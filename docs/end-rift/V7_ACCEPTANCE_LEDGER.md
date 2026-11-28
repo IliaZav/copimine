@@ -352,8 +352,11 @@ contains `BossCopyCooperationPolicy`, `RageEchoSummonPolicy` and
 
 - `NATIVE_BLOCKED`: no graphical Minecraft 26.3 client session in this agent
   environment; the owner playtest is the native/visual acceptance path.
-- Underground site plan / production-world mutation: BLOCKED without an approved
-  location-bound plan.
+- ~~Underground site plan / production-world mutation~~ — resolved 2026-11-29: the
+  location-bound plan is approved on production (`last-seal-arena.tsv`, 16,736
+  cells, digest `e72c64c8…`), `arena admission` is green, and
+  `reveal-preview` reports the map matches the blocks. Only the native visual
+  confirmation of the reveal/restore sequence remains `NATIVE_BLOCKED`.
 - V7-15 Wave7 V4 asset integration: BLOCKED (no native client; the
   `CopiMine_Wave7_V4.zip` content is not present anywhere on this workstation and
   cannot be extracted to author/verify the models, textures or bars).
@@ -625,6 +628,14 @@ Restore over the `plugins/` names and restart `copimine-game.service`.
 `CopiMineNarcotics-B4D026B2.jar`), the deployed jars, and
 `CopiMineClient-0.1.5+26.3.jar` (`5ef04b42…`). Branch pushed to
 `github.com/IliaZav/copimine`.
+
+Final bundle (arena Y contract + this documentation):
+`/opt/copimine-game/code-uploads/20261128-end-rift-v7-956b64f0/` —
+`end-rift-v7-release-956b64f0-src.tgz` (17,010,479 B, `9f4c3b80…`),
+`CopiMineEndEvent-2C8A77CF.jar` (2,702,376 B, `2c8a77cf…`), the deployed
+Dungeon/Narcotics jars and `CopiMineClient-0.1.5+26.3.jar`; owner copy at
+`/home/qwerty/end-rift-v7-review-956b64f0/`. Branches
+`codex/end-rift-v7-release` and `codex/end-rift-v7-phase6` are at `956b64f0`.
 
 ### Automated suite status (this release)
 

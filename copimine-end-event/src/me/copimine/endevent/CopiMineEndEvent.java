@@ -27867,7 +27867,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         AttributeInstance carrierMax = carrier.getAttribute(Attribute.GENERIC_MAX_HEALTH);
         if (carrierMax == null || ownerMaximumHealth <= 0.0D || ownerHealth <= 0.0D) return false;
         // ECHO-011: the copy is built from the owner's stable maximum health at
-        // admission and scaled by 2.5x, so it outlasts the player it mirrors.
+        // admission and scaled by EchoScalingPolicy (3.0x, the raised Wave 7
+        // value), so it outlasts the player it mirrors.
         double copyMaximumHealth = me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(ownerMaximumHealth);
         if (copyMaximumHealth <= 0.0D) return false;
         me.copimine.endevent.runtime.RealitySplitEchoDuelState.DuelRecord checkpoint = duel;

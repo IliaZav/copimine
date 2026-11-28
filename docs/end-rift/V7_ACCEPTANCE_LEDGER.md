@@ -638,28 +638,45 @@ pre-conditions** (absent Gradle client build, un-staged `paper-26.3-205.jar`,
 absent resource-pack `build/` + `_stage/`, un-staged first-party/official 26.3
 migration candidates), all reproducible without any End Rift behaviour change.
 
+### Arena Y contract resolved — 2026-11-29 (commit `d24b8b0a`)
+
+The owner confirmed the measured rule: the playable ceiling is **20 blocks below the
+topmost blocks of the authored square**. Measured on production: floor block `y71`,
+wall top `y131`, so the active normal arena band is **`y71..111`** (69×41×69 =
+195,201), while the concealment wall mask keeps rising to `y131`.
+
+Implementation split (published data vs relative rule):
+
+- The measured band is published data: `event-layout.yml` and `event-state.yml` now
+  carry `[2014,71,2014]..[2082,111,2082]`; no measured arena coordinate is a Java
+  constant (master-spec line 967).
+- `LastSealStructuralGeometryPolicy.WALL_TOP_HEADROOM = 20` encodes only the owner's
+  relative rule, so all 16,278 wall cells up to `y131` remain approved and the
+  16,736-cell plan digest stays `e72c64c8…`.
+- `isArenaLocation`, spawns, targets, spell ceilings and the reported `arenaVolume`
+  use the playable band; `lastSealSquare()` and snapshot persistence use the same
+  published box.
+
+Deployment: `CopiMineEndEvent.jar` sha256
+`2c8a77cf9bc64806a5deb281c875bb525d2a81f2fcc593a0b59cc47dba034b95`
+(2,702,376 B, built with `build-plugin.ps1` on JDK 25; the Gradle-pinned `67f6a22c…`
+differs only in debug info and 15 directory entries). Backup set:
+`/opt/copimine-game/deploy-backups/20261128T203838Z/`.
+
+Verification after the restart: `cmend arena info` =
+`[2014,71,2014]..[2082,111,2082] volume=195201`; `reveal-preview` =
+`e72c64c8f31b0ea869d9173678872daffdde24ce0a1c8571065850cead950015`; `invariants
+failures=0`; `admission` green; gate `RESTORED` volume 25; service active; no
+SEVERE/ERROR. Tests: 167 focused End Rift / last-seal / Kagune / guardian tests, plus
+a broad 255-file run (`1707 passed, 2 skipped`).
+
 ### Open items for the owner
 
-1. **Ceiling rule.** The rule "потолок на 20 блоков ниже блоков квадратной арены"
-   (a ceiling 20 blocks below the square-arena blocks) is **not** stated in the V7
-   master spec or either canonical file, and the site arena region
-   (`[2014,10,2014]..[2082,134,2082]`, volume 595,125) is taller than the built
-   square (`[2014,72,2014]..[2082,131,2082]`, volume 290,421). Guessing would
-   violate the canonical "do not invent layout" rule, so the exact meaning is
-   **BLOCKED-OWNER** pending the owner's clarification.
+1. **~~Ceiling rule~~ / ~~Arena Y band~~ — resolved 2026-11-29** (see the section
+   above): the playable band is `y71..111`, the wall mask keeps rising to `y131`, and
+   the published plan digest is unchanged.
 
-2. **Arena Y-band (V7 §20.2; master-spec line 967).** The master spec explicitly
-   rejects the observed `Y=10..134` combat bounds and requires the real floor and
-   ceiling. The built structure is floor `y72` (fissure `y71`) to ceiling `y131`;
-   the approved reveal plan (`last-seal-arena.tsv`, 16,736 cells, digest
-   `e72c64c8…`) already records that exact vertical extent, and every
-   reveal/restore/collision check runs from the **plan**, not from `arena info`.
-   The `arena info` box is still derived symmetrically from
-   `arena.vertical-radius=62` around `coreY=72` (`10..134`), which cannot express
-   the asymmetric built square (the same config key also feeds the playable-surface
-   search). Tightening it to `y71..131` is recommended and awaits owner approval.
-
-3. **Portal-room coordinates** remain `BLOCKED-OWNER`: the configured point
+2. **Portal-room coordinates** remain `BLOCKED-OWNER`: the configured point
    `CopiMine_the_end 0.5,80,0.5` is not standable (`y=80` is above the island
    surface at `y=60`), and no real `end_portal`/`end_portal_frame` blocks were
    found near the arena. The spec forbids inventing coordinates, so the exact

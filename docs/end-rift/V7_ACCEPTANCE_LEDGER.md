@@ -629,13 +629,13 @@ Restore over the `plugins/` names and restart `copimine-game.service`.
 `CopiMineClient-0.1.5+26.3.jar` (`5ef04b42…`). Branch pushed to
 `github.com/IliaZav/copimine`.
 
-Final bundle (arena Y contract + this documentation):
-`/opt/copimine-game/code-uploads/20261128-end-rift-v7-956b64f0/` —
-`end-rift-v7-release-956b64f0-src.tgz` (17,010,479 B, `9f4c3b80…`),
-`CopiMineEndEvent-2C8A77CF.jar` (2,702,376 B, `2c8a77cf…`), the deployed
-Dungeon/Narcotics jars and `CopiMineClient-0.1.5+26.3.jar`; owner copy at
-`/home/qwerty/end-rift-v7-review-956b64f0/`. Branches
-`codex/end-rift-v7-release` and `codex/end-rift-v7-phase6` are at `956b64f0`.
+Final bundle (arena Y contract + this documentation) is published under
+`/opt/copimine-game/code-uploads/20261128-end-rift-v7-*/` with an identical
+owner copy under `/home/qwerty/end-rift-v7-review-*/`. It carries the source
+tarball for the release tip, `CopiMineEndEvent-2C8A77CF.jar` (2,702,376 B,
+`2c8a77cf…`), the deployed Dungeon/Narcotics jars and
+`CopiMineClient-0.1.5+26.3.jar`. Both `codex/end-rift-v7-release` and
+`codex/end-rift-v7-phase6` are pushed to `github.com/IliaZav/copimine`.
 
 ### Automated suite status (this release)
 

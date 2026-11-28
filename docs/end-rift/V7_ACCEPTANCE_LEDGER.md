@@ -638,7 +638,7 @@ pre-conditions** (absent Gradle client build, un-staged `paper-26.3-205.jar`,
 absent resource-pack `build/` + `_stage/`, un-staged first-party/official 26.3
 migration candidates), all reproducible without any End Rift behaviour change.
 
-### Arena Y contract resolved — 2026-11-29 (commit `d24b8b0a`)
+### Arena Y contract resolved — 2026-11-29 (commit `d24b8b0a`, shipped `a8b24d09`)
 
 The owner confirmed the measured rule: the playable ceiling is **20 blocks below the
 topmost blocks of the authored square**. Measured on production: floor block `y71`,

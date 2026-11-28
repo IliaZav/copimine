@@ -5,15 +5,27 @@ package me.copimine.endevent.domain;
  * site plan authorises, and only inside the geometry those cells are allowed to
  * occupy. A concealed corridor must really be inside the configured corridor and
  * strictly above the arena floor; an approved inner wall panel is confined to the
- * outer-hall boundary ring, above the floor and no higher than the hall, and may
- * coexist with a configured corridor (V7 A-01); an outer floor fissure opens only
- * outside the hall at exactly floor level. Anything else is refused.
+ * outer-hall boundary ring, above the floor and no higher than the published
+ * ceiling plus {@link #WALL_TOP_HEADROOM}, and may coexist with a configured
+ * corridor (V7 A-01); an outer floor fissure opens only outside the hall at
+ * exactly floor level. Anything else is refused.
  *
  * <p>This is kept as a pure, Bukkit-free decision so a regression cannot quietly
  * start removing a real block outside the approved corridor: the live reveal
  * delegates its per-cell geometry test here and this class is unit tested.
  */
 public final class LastSealStructuralGeometryPolicy {
+
+    /**
+     * Owner ceiling rule (V7 §20.2): the active arena ceiling sits 20 blocks
+     * below the topmost blocks of the author-built square, so a published arena
+     * box is the <em>playable</em> band, not the whole wall stack. The authored
+     * inner-wall mask may therefore still reach this far above
+     * {@link Box#maxY()}; without it a plan whose walls rise above the playable
+     * ceiling would be rejected as "outside the hall". The measured floor and
+     * ceiling stay in the published layout; only this relative rule lives here.
+     */
+    public static final int WALL_TOP_HEADROOM = 20;
 
     private LastSealStructuralGeometryPolicy() {
     }
@@ -58,8 +70,10 @@ public final class LastSealStructuralGeometryPolicy {
             // Requiring `corridor == null` here rejected every combined plan, so
             // the reveal could never open the round arena through its approved
             // panels. A wall cell is still confined to the boundary ring, above
-            // the floor and no higher than the hall.
-            case "wall" -> onOuterHallBoundary(x, z, square) && y > floor && y <= square.maxY();
+            // the floor and no higher than the published ceiling plus the
+            // owner's measured wall headroom (V7 §20.2).
+            case "wall" -> onOuterHallBoundary(x, z, square) && y > floor
+                    && y <= square.maxY() + WALL_TOP_HEADROOM;
             case "fissure" -> !square.horizontal(x, z) && y == floor;
             default -> false;
         };

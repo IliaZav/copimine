@@ -9237,9 +9237,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         arenaMaxX = Math.max(first.x(), second.x());
         arenaMaxY = Math.max(first.y(), second.y());
         arenaMaxZ = Math.max(first.z(), second.z());
-        // V7 §12: the underground arena is a 69x61x69 square (290,421 blocks).
-        // The retired 262,144 ceiling was smaller than the owner-authored hall, so
-        // a legitimate layout could never be applied or saved. Keep a hard bound
+        // V7 §20.2: the published box is the ACTIVE NORMAL ARENA band, not the
+        // whole vertical column. The owner-authored square is 69x69 with floor
+        // y71; its ceiling sits 20 blocks below the topmost wall blocks (y131),
+        // so the playable band is 69x41x69 = 195,201 blocks. The concealed wall
+        // mask may still rise into that 20-block headroom
+        // (LastSealStructuralGeometryPolicy.WALL_TOP_HEADROOM). The retired
+        // 262,144 ceiling was smaller than even the playable band, so a
+        // legitimate layout could never be applied or saved. Keep a hard bound
         // (2^20) so a mistyped corner still cannot select a whole dimension.
         return arenaVolume() > 0L && arenaVolume() <= 1_048_576L;
     }
@@ -33452,9 +33457,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         long width = (long) arenaMaxX - arenaMinX + 1L;
         long height = (long) arenaMaxY - arenaMinY + 1L;
         long depth = (long) arenaMaxZ - arenaMinZ + 1L;
-        // V7 §12: the authored square hall is 69x61x69 = 290,421 blocks, larger
-        // than the retired 262,144 cap; bound it at 2^20 instead of rejecting the
-        // real arena, while still refusing a dimension-scale mistake.
+        // V7 §20.2: the published box is the playable arena band (69x41x69 =
+        // 195,201 for the prod floor y71 / ceiling y111), larger than the
+        // retired 262,144 cap; bound it at 2^20 instead of rejecting the real
+        // arena, while still refusing a dimension-scale mistake.
         if (width <= 0L || height <= 0L || depth <= 0L
                 || width > 1_048_576L || height > 1_048_576L || depth > 1_048_576L
                 || width * height > 1_048_576L || width * height * depth > 1_048_576L) {

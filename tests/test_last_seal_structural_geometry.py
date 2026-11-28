@@ -62,8 +62,14 @@ public class LastSealGeometryProbe {
                 "an interior wall cell is refused");
         require(!approved("wall", 0, 64, 10, square, floor, null),
                 "a wall cell at floor level is refused");
-        require(!approved("wall", 0, 81, 10, square, floor, null),
-                "a wall cell above the hall is refused");
+        // V7 §20.2: the published box is the playable band; the authored wall
+        // mask may rise into the owner's 20-block headroom above the ceiling.
+        require(approved("wall", 0, 81, 10, square, floor, null),
+                "a wall cell one block above the ceiling is approved inside the headroom");
+        require(approved("wall", 0, 100, 10, square, floor, null),
+                "a wall cell at the top of the 20-block headroom is approved");
+        require(!approved("wall", 0, 101, 10, square, floor, null),
+                "a wall cell above the 20-block headroom is refused");
         // V7 A-01: the inner partition panels are a separate authored mask from
         // the corridor. A legitimate plan carries both, so a wall cell on the
         // boundary ring must be approved even while a corridor is configured;
@@ -74,6 +80,24 @@ public class LastSealGeometryProbe {
                 "a boundary wall panel at the hall corner is accepted alongside a corridor");
         require(!approved("wall", 10, 70, 10, square, floor, corridor),
                 "an interior wall cell is still refused while a corridor is configured");
+
+        // Prod site (measured): published band x/z 2014..2082, floor 71,
+        // ceiling 111; the authored walls run to 131, exactly 20 blocks above
+        // the ceiling. The approved plan must keep validating against that band.
+        Box prod = new Box(2014, 71, 2014, 2082, 111, 2082);
+        int prodFloor = 71;
+        require(approved("wall", 2014, 72, 2014, prod, prodFloor, null),
+                "the first wall layer above the measured floor is approved");
+        require(approved("wall", 2014, 111, 2014, prod, prodFloor, null),
+                "a wall cell at the measured ceiling is approved");
+        require(approved("wall", 2082, 131, 2082, prod, prodFloor, null),
+                "a wall cell at the real top block is approved inside the headroom");
+        require(!approved("wall", 2082, 132, 2082, prod, prodFloor, null),
+                "a wall cell above the real top block is still refused");
+        require(!approved("wall", 2048, 100, 2048, prod, prodFloor, null),
+                "a cell in the open hall interior is still refused");
+        require(!approved("wall", 2014, 71, 2014, prod, prodFloor, null),
+                "a wall cell at the floor itself is still refused");
 
         // Floor fissure: only outside the hall, only at exactly floor level.
         require(approved("fissure", 30, 64, 30, square, floor, null),
@@ -109,6 +133,27 @@ public class LastSealGeometryProbe {
         text=True,
     )
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_the_published_box_is_the_playable_band_with_wall_headroom() -> None:
+    """V7 §20.2: the measured floor/ceiling live in the published layout.
+
+    The only vertical rule that stays in Java is the owner's relative ceiling
+    rule (walls may stand 20 blocks above the playable ceiling). The retired
+    ``Y=10..134`` column is explicitly not the contract, so it must never come
+    back as a literal band.
+    """
+    policy = POLICY.read_text(encoding="utf-8")
+    main = (
+        ROOT / "copimine-end-event/src/me/copimine/endevent/CopiMineEndEvent.java"
+    ).read_text(encoding="utf-8")
+    assert "public static final int WALL_TOP_HEADROOM = 20;" in policy
+    assert "square.maxY() + WALL_TOP_HEADROOM" in policy
+    # The band is bound from the durable published layout.
+    assert "arenaMinY = Math.min(first.y(), second.y());" in main
+    assert "arenaMaxY = Math.max(first.y(), second.y());" in main
+    assert "arenaMinY = 10;" not in main
+    assert "arenaMaxY = 134;" not in main
 
 
 def test_recovery_never_teleports_a_surface_or_stacked_floor_body(tmp_path):

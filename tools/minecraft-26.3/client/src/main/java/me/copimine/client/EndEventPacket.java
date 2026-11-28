@@ -1,6 +1,7 @@
 package me.copimine.client;
 
 import java.util.Set;
+import me.copimine.protocol.EndEventBridgeBodyCodec;
 
 /**
  * Current End Rift semantic packet after the shared bridge envelope has been
@@ -79,6 +80,38 @@ public record EndEventPacket(
                 visual ? payloadId : "",
                 phase ? payloadId : "",
                 payload.source());
+    }
+
+    /**
+     * Maps the signed V4 typed body to the same semantics as
+     * {@link #fromBridgePayload(String, BridgePayload)} without going through the
+     * fixed v3 envelope.
+     *
+     * <p>The v3 envelope has no health fields, so the V4 adapter used to smuggle
+     * {@code health}/{@code maxHealth} through {@code fadeInMillis}/{@code fadeOutMillis},
+     * which are clamped to 10 000. The V4 boss-bar path must read the typed
+     * values directly; this factory keeps the identity/phase mapping identical
+     * while the health values are passed separately to
+     * {@link EndEventClientState#applyBossBar}.</p>
+     */
+    static EndEventPacket fromBridgeBody(String eventType, EndEventBridgeBodyCodec.Body body) {
+        if (body == null) {
+            throw new IllegalArgumentException("End Rift bridge body is required");
+        }
+        String payloadId = !body.clearPolicy().isBlank()
+                ? body.clearPolicy() : body.visualId();
+        boolean visual = eventType.endsWith("_BIND");
+        boolean phase = eventType.endsWith("_PHASE") || "END_BOSS_BAR".equals(eventType);
+        return new EndEventPacket(
+                eventType,
+                body.eventUuid().toString(),
+                body.generation(),
+                body.instanceId(),
+                body.durationMillis(),
+                body.subjectOrMode(),
+                visual ? payloadId : "",
+                phase ? payloadId : "",
+                body.controlId());
     }
 
     private static String bounded(String value, String field) {

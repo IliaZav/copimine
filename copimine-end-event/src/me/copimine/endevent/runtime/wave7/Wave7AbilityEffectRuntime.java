@@ -29,6 +29,46 @@ public final class Wave7AbilityEffectRuntime {
                   double extra, Color color);
     }
 
+    /**
+     * Final spawn step. {@code dust} is non-null only when {@code particle} is
+     * {@link Particle#DUST}; every implementation can therefore forward it
+     * without re-checking the payload contract.
+     */
+    @FunctionalInterface
+    public interface ParticleSink {
+        void spawn(Particle particle, Location point, int count, double extra,
+                   Particle.DustOptions dust);
+    }
+
+    /** Authored dust sprite size, shared by every accent pass. */
+    public static final float DUST_SIZE = 1.1F;
+
+    /**
+     * Adapter from an authored {@link Emitter} to a payload-accurate
+     * {@link ParticleSink}.
+     *
+     * <p>Bukkit validates a {@code spawnParticle} payload against the particle's
+     * declared data type. A {@link Particle.DustOptions} passed to END_ROD, SOUL,
+     * SONIC_BOOM or any other {@code Void}-typed particle throws
+     * {@code IllegalArgumentException: data (class Particle$DustOptions) should
+     * be class java.lang.Void}, which used to escape the Wave 7 tick and abort
+     * the whole trial. Every payload decision now goes through this one adapter,
+     * so a caller cannot reintroduce the mismatch.</p>
+     *
+     * @param sink final spawn step, called once per authored particle point
+     * @return an emitter that only ever pairs DUST with a dust payload
+     */
+    public static Emitter dustAwareEmitter(ParticleSink sink) {
+        if (sink == null) {
+            throw new IllegalArgumentException("particle sink is required");
+        }
+        return (particle, point, count, spreadSquared, extra, color) -> {
+            Particle.DustOptions dust = particle == Particle.DUST && color != null
+                    ? new Particle.DustOptions(color, DUST_SIZE) : null;
+            sink.spawn(particle, point, count, extra, dust);
+        };
+    }
+
     private static final double RING_STEP_RADIANS = Math.toRadians(15.0D);
 
     private Wave7AbilityEffectRuntime() {
@@ -38,19 +78,18 @@ public final class Wave7AbilityEffectRuntime {
                                  Vector aim, Location impact) {
         List<Pass> passes = Wave7AbilityEffectPolicy.passes(abilityId);
         if (passes.isEmpty() || actorFeet == null || actorFeet.getWorld() == null) return false;
-        Emitter emitter = (particle, point, count, spread, extra, color) -> {
+        Emitter emitter = dustAwareEmitter((particle, point, count, extra, dust) -> {
             try {
-                if (particle != Particle.DUST || color == null) {
-                    actorFeet.getWorld().spawnParticle(particle, point, count,
-                            0.0D, 0.0D, 0.0D, extra);
+                World world = actorFeet.getWorld();
+                if (dust == null) {
+                    world.spawnParticle(particle, point, count, 0.0D, 0.0D, 0.0D, extra);
                 } else {
-                    actorFeet.getWorld().spawnParticle(particle, point, count,
-                            0.0D, 0.0D, 0.0D, extra, new Particle.DustOptions(color, 1.1F));
+                    world.spawnParticle(particle, point, count, 0.0D, 0.0D, 0.0D, extra, dust);
                 }
             } catch (RuntimeException rejected) {
                 // A particle pass must never abort the ability that authored it.
             }
-        };
+        });
         return render(abilityId, actorEye, actorFeet, aim, impact, emitter);
     }
 
@@ -71,8 +110,12 @@ public final class Wave7AbilityEffectRuntime {
                             authored.spread(),authored.particle(),authored.accentParticle(),authored.glow()) : authored;
             Particle primary = particle(pass.particle());
             if (primary == null) continue;
-            Color colour = colour(pass.accentParticle());
-            // DUST requires typed data; accent names do not make a non-dust particle typed.
+            // Only DUST carries a DustOptions payload. An authored accent name
+            // (DUST_PURPLE, ...) must never be handed to a non-dust particle:
+            // Paper validates the payload against the particle's declared data
+            // type and throws IllegalArgumentException, which previously escaped
+            // renderWave7AbilityBurst and aborted the Wave 7 combat tick.
+            Color colour = primary == Particle.DUST ? colour(pass.accentParticle()) : null;
             if (primary == Particle.DUST && colour == null) colour = Color.fromRGB(148,96,226);
             renderPass(pass, primary, colour, actorEye == null ? actorFeet : actorEye,
                     actorFeet, direction, impact, emitter);

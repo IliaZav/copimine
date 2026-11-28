@@ -31,9 +31,27 @@ public final class EchoPlayerView extends RemotePlayer {
 
     public EchoPlayerView(ClientLevel world, EchoPresentationState.Frame frame) {
         super(world, new GameProfile(frame.presentationId(), "RiftEcho"));
+        // A detached view is never inserted into ClientLevel, so the level never
+        // assigns it an entity id and Entity.id stays 0. Vanilla's
+        // ItemModelResolver.updateForLiving (reached from
+        // AvatarRenderer.extractRenderState) calls getId(), which throws
+        // "Tried to access entity ID before ID assignment" for id 0. Assign a
+        // deterministic negative id derived from the presentation identity so
+        // the vanilla avatar path is renderable without a second world actor.
+        setId(EchoPresentationIds.presentationEntityId(frame.presentationId()));
         skin = DefaultPlayerSkin.get(frame.owner());
         // All vanilla outer skin layers are enabled only on this detached view.
         getEntityData().set(DATA_PLAYER_MODE_CUSTOMISATION, (byte) 0x7f);
+    }
+
+    /**
+     * Deterministic, always-negative, never-zero presentation entity id.
+     *
+     * <p>Delegates to {@link EchoPresentationIds} so the derivation can be
+     * unit-tested without bootstrapping the game registries.</p>
+     */
+    static int presentationEntityId(java.util.UUID presentationId) {
+        return EchoPresentationIds.presentationEntityId(presentationId);
     }
 
     public void project(LivingEntity carrier, EchoPresentationState.View view, PlayerSkin ownerSkin,

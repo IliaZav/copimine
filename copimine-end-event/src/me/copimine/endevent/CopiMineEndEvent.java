@@ -17897,7 +17897,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         ItemStack held = event.getItem();
         if (!isCurrentCarrierInventoryChargeItem(player, held) || held.getAmount() != 1
                 || !isActiveArenaParticipant(player)) return true;
-        if (!held.hasData(io.papermc.paper.datacomponent.DataComponentTypes.CONSUMABLE)) {
+        if (!me.copimine.endevent.compat.PaperItemComponentCompat.hasConsumable(held)) {
             configureCarrierChargeUse(held);
             player.getInventory().setItem(event.getHand(), held);
             return true;
@@ -18125,11 +18125,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void configureCarrierChargeUse(ItemStack charge) {
-        charge.setData(io.papermc.paper.datacomponent.DataComponentTypes.CONSUMABLE,
-                io.papermc.paper.datacomponent.item.Consumable.consumable()
-                        .consumeSeconds(CORE_CHARGE_HOLD_MILLIS / 1_000F + 5F)
-                        .animation(io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation.NONE)
-                        .hasConsumeParticles(false));
+        // 26.3 sets a silent CONSUMABLE component so the charge is a genuinely
+        // usable item (release detection needs PlayerStopUsingItemEvent). The
+        // legacy 1.21.1 API has no component type, so the adapter no-ops there
+        // instead of failing the CI compile.
+        me.copimine.endevent.compat.PaperItemComponentCompat.configureConsumable(
+                charge, CORE_CHARGE_HOLD_MILLIS / 1_000F + 5F);
     }
 
     @EventHandler
@@ -39940,7 +39941,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     amount = rage ? RageEchoSummonPolicy.summonDamage(amount)
                             : me.copimine.endevent.domain.EchoScalingPolicy.copyDamage(amount);
                     if (smash) {
-                        var source = org.bukkit.damage.DamageSource.builder(org.bukkit.damage.DamageType.MACE_SMASH)
+                        var source = org.bukkit.damage.DamageSource.builder(maceSmashDamageType())
                                 .withDirectEntity(carrier).withCausingEntity(carrier).build();
                         owner.damage(Math.min(150.0D, amount), source);
                     } else {
@@ -40177,6 +40178,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double distance = Math.clamp(fallDistance, 0F, 12F);
         return 4D * Math.min(distance, 3D) + 2D * Math.clamp(distance - 3D, 0D, 5D)
                 + Math.max(distance - 8D, 0D) + .5D * Math.clamp(density, 0, 5) * distance;
+    }
+
+    /**
+     * Resolve the mace-smash damage type without a compile-time dependency.
+     *
+     * <p>{@code DamageType.MACE_SMASH} exists on Paper 26.3 but not on the legacy
+     * 1.21.1 API used by the CI compatibility gate, so a direct field reference
+     * breaks that compile. {@code valueOf} compiles against both; the fallback is
+     * only ever taken on the legacy API, which never runs this path.</p>
+     */
+    private static org.bukkit.damage.DamageType maceSmashDamageType() {
+        try {
+            return (org.bukkit.damage.DamageType) org.bukkit.damage.DamageType.class
+                    .getField("MACE_SMASH").get(null);
+        } catch (ReflectiveOperationException absentOnLegacyApi) {
+            return org.bukkit.damage.DamageType.GENERIC;
+        }
     }
 
     private ItemStack materializeNamedEchoItem(
@@ -41736,7 +41754,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                                 viewer.spawnParticle(particle, point, count, .015D, .015D, .015D,
                                         extra, new Particle.DustOptions(color, .8F));
                             else viewer.spawnParticle(particle, point, count, .015D, .015D, .015D, extra);
-                        } catch (IllegalArgumentException unsupported) { /* Cosmetic only. */ }
+                        } catch (RuntimeException unsupported) { /* Cosmetic only. */ }
                     }
                 };
         me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime.render(
@@ -43342,17 +43360,30 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void renderWave7AbilityBurst(Location point, String abilityId) {
         if (point == null || point.getWorld() == null || abilityId == null || abilityId.isBlank()) return;
         me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime.Emitter emitter =
-                (particle, at, count, spreadSquared, extra, color) -> {
-                    if (color == null) {
-                        spawnEventParticle(at, particle, count, 0.05D, 0.05D, 0.05D, extra);
-                    } else {
-                        for (Player viewer : eventAudience()) {
-                            if (!isEventParticleViewer(viewer, at)) continue;
-                            viewer.spawnParticle(particle, at, count, 0.05D, 0.05D, 0.05D,
-                                    extra, new Particle.DustOptions(color, 1.1F));
+                me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime.dustAwareEmitter(
+                        (particle, at, count, extra, dust) -> {
+                    // dustAwareEmitter only ever pairs a DustOptions payload
+                    // with Particle.DUST. A non-dust primary with an authored
+                    // dust accent used to reach spawnParticle with a DustOptions
+                    // payload; Paper rejected it and the IllegalArgumentException
+                    // escaped here, aborting the Wave 7 Archmage cast. VFX is
+                    // cosmetic and must never abort combat, so every viewer
+                    // spawn is also individually guarded.
+                    for (Player viewer : eventAudience()) {
+                        if (!isEventParticleViewer(viewer, at)) continue;
+                        try {
+                            if (dust == null) {
+                                viewer.spawnParticle(particle, at, count, 0.05D, 0.05D, 0.05D,
+                                        extra);
+                            } else {
+                                viewer.spawnParticle(particle, at, count, 0.05D, 0.05D, 0.05D,
+                                        extra, dust);
+                            }
+                        } catch (RuntimeException unsupported) {
+                            // Cosmetic only; never let a rejected particle abort combat.
                         }
                     }
-                };
+                });
         me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime.render(
                 abilityId, point, point, null, point, emitter);
     }

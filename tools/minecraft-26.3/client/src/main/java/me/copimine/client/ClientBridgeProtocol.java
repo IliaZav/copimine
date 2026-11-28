@@ -267,9 +267,58 @@ public final class ClientBridgeProtocol {
                     && "WAVE2_HUNT_MARK_V1".equals(body.visualId())) {
                 END_EVENT_WAVE_TWO_PHANTOM_LAYOUTS.apply(body, System.currentTimeMillis());
             }
+            if (body.type() == EndEventBridgeBodyCodec.Type.END_BOSS_BAR) {
+                // The V4 body carries typed health/maxHealth. The legacy v3
+                // envelope has no such fields, so the adapter used to squeeze
+                // them into fadeInMillis/fadeOutMillis, which are clamped to
+                // 10 000 and corrupted every bar above that. Route the typed
+                // values straight to the boss-bar state; the v3 fallback in
+                // applyEndEventPayload stays unchanged for old servers.
+                CopiMineClientLogger.runFromServer(() -> {
+                    boolean applied = applyTypedBossBar(END_EVENT_STATE, body,
+                            System.currentTimeMillis());
+                    logEndEventResult(TYPE_END_BOSS_BAR,
+                            body.eventUuid().toString(), body.generation(), applied);
+                });
+                return;
+            }
             BridgePayload payload = toLegacyAdapterPayload(body);
             CopiMineClientLogger.runFromServer(() -> applyEndEventPayload(payload));
             return;
+        }
+    }
+
+    /**
+     * Apply a signed V4 {@code END_BOSS_BAR} body without the legacy v3 fade
+     * fields, which clamp every value to 10 000.
+     *
+     * <p>Package-private so the real production routing can be exercised by a
+     * boundary test instead of re-implementing it.</p>
+     */
+    static boolean applyTypedBossBar(EndEventClientState state,
+                                     EndEventBridgeBodyCodec.Body body, long nowMillis) {
+        if (state == null || body == null
+                || body.type() != EndEventBridgeBodyCodec.Type.END_BOSS_BAR) {
+            return false;
+        }
+        EndEventPacket packet = EndEventPacket.fromBridgeBody(TYPE_END_BOSS_BAR, body);
+        return state.applyBossBar(packet, body.progressOrIntensity(),
+                clampHealth(body.health()), clampHealth(body.maxHealth()), nowMillis);
+    }
+
+    /** Saturating long-to-int health conversion; health never exceeds an int. */
+    private static int clampHealth(long value) {
+        return (int) Math.max(0L, Math.min(Integer.MAX_VALUE, value));
+    }
+
+    private static void logEndEventResult(String eventType, String eventId, long generation,
+                                          boolean applied) {
+        if (applied) {
+            CopiMineClientLogger.infoFromServer("End Rift client state applied: type=" + eventType
+                    + ", event=" + eventId + ", generation=" + generation);
+        } else {
+            CopiMineClientLogger.warnFromServer("End Rift client state ignored packet: type="
+                    + eventType + ", event=" + eventId);
         }
     }
 

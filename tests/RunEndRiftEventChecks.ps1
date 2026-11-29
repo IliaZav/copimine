@@ -567,6 +567,7 @@ $pureTests = @(
   'BossHitboxProfileTest',
   'BossHitboxTransformPolicyTest',
   'BossOrientedHitboxPolicyTest',
+  'BossCarrierHitTolerancePolicyTest',
   'BossProjectileSweepPolicyTest',
   'BossHitboxProxyReconciliationPolicyTest',
   'BossHitboxProxyMetadataPolicyTest',

@@ -41,6 +41,20 @@ import java.util.UUID;
 public final class BossHitboxController {
     public static final String KIND = "BOSS_HITBOX";
     public static final int MAX_PROXY_COUNT = BossHitboxProfile.MAX_PROXY_COUNT;
+    /**
+     * Near-miss tolerance for a carrier hit, in blocks.
+     *
+     * <p>Paper exposes only an axis-aligned Interaction selector while the
+     * authored model boxes are oriented and animation-sampled once per server
+     * tick, and the carrier's own vanilla AABB is 0.6 blocks wide. A real
+     * weapon hit on the rendered Guardian can therefore land inside the
+     * client's legal target box but a few centimetres outside the sampled
+     * oriented box. 0.45 covers half the carrier AABB (0.30) plus one tick of
+     * animation displacement, and is far smaller than the distance to a
+     * fabricated attack aimed away from the body (the live miss probe aims
+     * twenty blocks above the Guardian).</p>
+     */
+    public static final double CARRIER_RAY_TOLERANCE_BLOCKS = 0.45D;
 
     private final JavaPlugin plugin;
     private final BossHitboxProfile profile;
@@ -252,8 +266,18 @@ public final class BossHitboxController {
                 || !ray.origin().getWorld().equals(boss.getWorld())) {
             return false;
         }
-        return rayIntersects(transformedObb(boss, part, poses), ray.origin(),
-                ray.direction(), boundedDistance(maxDistance));
+        double distanceLimit = boundedDistance(maxDistance);
+        BossOrientedHitboxPolicy.OrientedBox box = transformedObb(boss, part, poses);
+        if (rayIntersects(box, ray.origin(), ray.direction(), distanceLimit)) {
+            return true;
+        }
+        // The proxy is a broad axis-aligned selector around an oriented box,
+        // so a click the client legally targeted on it can pass just outside
+        // the exact box. Use the same documented near-miss tolerance as the
+        // carrier route instead of cancelling a real weapon hit.
+        return rayIntersects(BossOrientedHitboxPolicy.inflate(
+                        box, CARRIER_RAY_TOLERANCE_BLOCKS),
+                ray.origin(), ray.direction(), distanceLimit);
     }
 
     /**
@@ -282,8 +306,23 @@ public final class BossHitboxController {
         }
         double distanceLimit = boundedDistance(maxDistance);
         for (BossHitboxProfile.Part part : profile.parts()) {
-            if (rayIntersects(transformedObb(boss, part, poses), ray.origin(),
-                    ray.direction(), distanceLimit)) {
+            BossOrientedHitboxPolicy.OrientedBox box = transformedObb(boss, part, poses);
+            if (rayIntersects(box, ray.origin(), ray.direction(), distanceLimit)) {
+                return true;
+            }
+            // A legitimate melee, bow or artifact hit can land a few
+            // centimetres outside the sampled box even though it is plainly on
+            // the rendered Guardian: Paper's selector is axis-aligned while
+            // the model boxes are oriented, and the client interpolates the
+            // animation between server ticks. Cancelling those near misses
+            // produced BOSS_CARRIER_DAMAGE_BLOCKED
+            // reason=outside-composite-hitbox for real weapon hits. The exact
+            // box above still attributes the sub-part; this backstop only
+            // widens acceptance to one predictable tolerance. A fabricated
+            // attack aimed away from the body is still far outside it.
+            if (rayIntersects(BossOrientedHitboxPolicy.inflate(
+                            box, CARRIER_RAY_TOLERANCE_BLOCKS),
+                    ray.origin(), ray.direction(), distanceLimit)) {
                 return true;
             }
         }

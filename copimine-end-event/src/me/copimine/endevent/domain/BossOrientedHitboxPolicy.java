@@ -51,6 +51,35 @@ public final class BossOrientedHitboxPolicy {
     }
 
     /**
+     * Grows an oriented box by the same margin on every local axis.
+     *
+     * <p>The damage gate uses this to forgive the unavoidable difference
+     * between the box the server samples and the body the client draws. The
+     * selector Paper lets us use is an axis-aligned Interaction box, the real
+     * model boxes are oriented, and the client interpolates animation between
+     * server ticks. A hit that is visually on the Guardian can therefore be a
+     * few centimetres outside the sampled box at the instant the event fires.
+     * The exact box is still evaluated first so sub-part attribution is
+     * unchanged; the inflated box is only a near-miss backstop.</p>
+     */
+    public static OrientedBox inflate(OrientedBox box, double margin) {
+        if (box == null) {
+            throw new IllegalArgumentException("box is required");
+        }
+        if (!Double.isFinite(margin) || margin < 0.0D) {
+            throw new IllegalArgumentException("margin must be finite and non-negative");
+        }
+        if (margin == 0.0D) {
+            return box;
+        }
+        Vec3 grown = new Vec3(
+                box.halfExtents().x() + margin,
+                box.halfExtents().y() + margin,
+                box.halfExtents().z() + margin);
+        return new OrientedBox(box.center(), grown, box.orientation());
+    }
+
+    /**
      * Returns the nearest non-negative distance along the finite ray, or an
      * empty result when the ray misses or the requested range is invalid.
      */

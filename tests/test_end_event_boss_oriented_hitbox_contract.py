@@ -30,7 +30,13 @@ def test_obb_policy_exposes_finite_ray_and_model_part_transforms() -> None:
 
 def test_controller_uses_obb_for_all_acceptance_routes() -> None:
     assert CONTROLLER.count("BossOrientedHitboxPolicy.fromPartWithPose(") >= 1
-    assert CONTROLLER.count("rayIntersects(transformedObb(") >= 2
+    # Both the carrier and the proxy route must decide through the oriented
+    # box policy: the carrier route tries the exact box and then the
+    # documented near-miss tolerance, the proxy route the exact box only.
+    assert CONTROLLER.count("transformedObb(boss, part, poses)") >= 1
+    assert CONTROLLER.count("rayIntersects(box, ray.origin()") >= 1
+    assert CONTROLLER.count("BossOrientedHitboxPolicy.inflate(") >= 1
+    assert "CARRIER_RAY_TOLERANCE_BLOCKS = 0.45D" in CONTROLLER
     assert CONTROLLER.count("BossOrientedHitboxPolicy.segmentIntersects(") >= 2
     assert "private boolean rayIntersects(BossOrientedHitboxPolicy.OrientedBox" in CONTROLLER
     assert "BossOrientedHitboxPolicy.nearestHitDistance(" in CONTROLLER

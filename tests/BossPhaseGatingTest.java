@@ -75,6 +75,18 @@ public final class BossPhaseGatingTest {
                 "Last Seal must expose the small melee Kagune summon");
         require(!BossPhasePolicy.spellPool(BossPhase.RIFT).contains(BossSpell.SMALL_KAGUNE),
                 "the small Kagune summon belongs to LAST_SEAL only");
+        // Owner decision of 2026-11-29: phase 5 (RAGE) is Echo-only. Every Kagune
+        // role -- shield defenders, the guaranteed ambush grab, the ring stab and
+        // the eruption -- belongs to LAST_SEAL, and the Echo decoy stays reachable.
+        require(BossPhasePolicy.spellPool(BossPhase.RAGE).contains(BossSpell.SUMMON_SERVANTS),
+                "Rage keeps the personal Echo decoy summon");
+        for (BossSpell kagune : new BossSpell[]{BossSpell.SMALL_KAGUNE, BossSpell.AMBUSH_GRAB,
+                BossSpell.KAGUNE_STAB, BossSpell.KAGUNE_ERUPTION}) {
+            require(!BossPhasePolicy.spellPool(BossPhase.RAGE).contains(kagune),
+                    "Rage is Echo-only and must not offer the Kagune ability " + kagune);
+            require(BossPhasePolicy.spellPool(BossPhase.LAST_SEAL).contains(kagune),
+                    "Last Seal must own the Kagune ability " + kagune);
+        }
 
         for (BossPhase phase : new BossPhase[]{BossPhase.AWAKENING, BossPhase.HUNT,
                 BossPhase.RIFT, BossPhase.OVERLOAD, BossPhase.RAGE}) {

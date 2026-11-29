@@ -7,6 +7,9 @@ import me.copimine.dungeon.domain.ScalingMode;
 import me.copimine.dungeon.domain.WaveSpec;
 import me.copimine.dungeon.domain.EditorOverlay;
 import me.copimine.dungeon.domain.GateStyle;
+import me.copimine.dungeon.domain.GateDefinition;
+import me.copimine.dungeon.command.CommandActor;
+import me.copimine.dungeon.command.CommandResponse;
 import me.copimine.dungeon.domain.UnlockMode;
 import me.copimine.dungeon.domain.OverlayType;
 import me.copimine.dungeon.store.DungeonDefinitionStore;
@@ -58,6 +61,22 @@ public final class EditorSessionListener implements Listener {
     private final DungeonBuilderWand wand;
     private final DungeonDefinitionStore store;
     private final Map<UUID, Integer> lastRightClickTick = new LinkedHashMap<>();
+    private final Map<UUID, GatePreview> gatePreviews = new LinkedHashMap<>();
+
+    private record GatePreview(GateDefinition gate, boolean opening, int expiresAt) { }
+
+    public CommandResponse previewGate(CommandActor actor, GateDefinition gate, boolean opening) {
+        Player player = actor.id() == null ? null : Bukkit.getPlayer(actor.id());
+        if (player == null || !mayEdit(player) || !gate.world().equals(player.getWorld().getName())) {
+            return CommandResponse.fail("Предпросмотр доступен строителю в мире шлюза.");
+        }
+        if (distanceToBoundsSquared(player.getEyeLocation(), gate.bounds()) > 96D * 96D) {
+            return CommandResponse.fail("Подойдите к шлюзу, чтобы увидеть предпросмотр.");
+        }
+        gatePreviews.put(player.getUniqueId(), new GatePreview(gate, opening, Bukkit.getCurrentTick() + 100));
+        return CommandResponse.ok(List.of("Предпросмотр «" + gate.id() + "» · "
+                + (opening ? "зелёный: проход" : "оранжевый: занятый объём") + " · 5 секунд."));
+    }
 
     public EditorSessionListener(EditorSessionManager sessions) {
         this(sessions, null, null);
@@ -551,6 +570,16 @@ public final class EditorSessionListener implements Listener {
         if (wand == null || store == null) return;
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID id = player.getUniqueId();
+            GatePreview preview = gatePreviews.get(id);
+            if (preview != null) {
+                if (!mayEdit(player) || !preview.gate().world().equals(player.getWorld().getName())
+                        || Bukkit.getCurrentTick() - preview.expiresAt() >= 0) {
+                    gatePreviews.remove(id);
+                } else {
+                    Color color = Color.fromRGB(preview.opening() ? 0x4BFF9C : 0xFF9D42);
+                    drawOutline(player, preview.gate().bounds(), player.getEyeLocation(), 96D, 220, color, true);
+                }
+            }
             if (!mayEdit(player) || !wand.isAuthentic(heldWand(player), id)) {
                 if (sessions.hasSession(id)) sessions.close(id);
                 continue;
@@ -570,7 +599,8 @@ public final class EditorSessionListener implements Listener {
                         + (session.overlayFilter() == null ? "" : " · фильтр " + session.overlayFilter().label())));
             }
             var entries = objects.stream()
-                    .sorted(Comparator.comparing((Inspect entry) -> entry != focused && !entry.selected())
+                    .sorted(Comparator.comparingInt((Inspect entry) -> entry.type() == OverlayType.DRAFT
+                                    ? 0 : entry == focused ? 1 : entry.selected() ? 2 : 3)
                             .thenComparingDouble(entry -> distanceToBoundsSquared(eye, entry.bounds())))
                     .limit(10)
                     .toList();
@@ -580,17 +610,22 @@ public final class EditorSessionListener implements Listener {
                 boolean active = entry == focused || entry.selected() || entry.type() == OverlayType.DRAFT;
                 int share = remaining / (entries.size() - index);
                 int budget = Math.min(remaining, active ? Math.max(share, 240) : share);
-                var outline = EditorOverlay.visibleOutline(entry.bounds(), eye.getX(), eye.getY(), eye.getZ(),
-                        range, budget, true);
-                var edge = new Particle.DustOptions(Color.fromRGB(entry.type().color()), active ? 1.7f : 1.2f);
-                var guide = new Particle.DustOptions(Color.fromRGB(entry.type().color()), active ? 1.2f : 1.0f);
-                for (var sample : outline) {
-                    Location at = new Location(player.getWorld(), sample.x(), sample.y(), sample.z());
-                    player.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, sample.guide() ? guide : edge, true);
-                }
-                remaining -= outline.size();
+                remaining -= drawOutline(player, entry.bounds(), eye, range, budget,
+                        Color.fromRGB(entry.type().color()), active);
             }
         }
+    }
+
+    private static int drawOutline(Player player, Cuboid bounds, Location eye, double range, int budget,
+                                   Color color, boolean active) {
+        var outline = EditorOverlay.visibleOutline(bounds, eye.getX(), eye.getY(), eye.getZ(), range, budget, true);
+        var edge = new Particle.DustOptions(color, active ? 1.7F : 1.2F);
+        var guide = new Particle.DustOptions(color, active ? 1.2F : 1.0F);
+        for (var sample : outline) {
+            Location at = new Location(player.getWorld(), sample.x(), sample.y(), sample.z());
+            player.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, sample.guide() ? guide : edge, true);
+        }
+        return outline.size();
     }
 
     private List<Inspect> nearbyObjects(Player player, EditorSession session) {
@@ -698,14 +733,17 @@ public final class EditorSessionListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onHeldSlotChange(PlayerItemHeldEvent event) {
         if (wand != null && !wand.isAuthentic(event.getPlayer().getInventory().getItem(event.getNewSlot()),
-                event.getPlayer().getUniqueId())) {
+                event.getPlayer().getUniqueId())
+                && !wand.isAuthentic(event.getPlayer().getInventory().getItemInOffHand(),
+                        event.getPlayer().getUniqueId())) {
             sessions.close(event.getPlayer().getUniqueId());
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onSwap(PlayerSwapHandItemsEvent event) {
-        if (wand != null && !wand.isAuthentic(event.getMainHandItem(), event.getPlayer().getUniqueId())) {
+        if (wand != null && !wand.isAuthentic(event.getMainHandItem(), event.getPlayer().getUniqueId())
+                && !wand.isAuthentic(event.getOffHandItem(), event.getPlayer().getUniqueId())) {
             sessions.close(event.getPlayer().getUniqueId());
         }
     }
@@ -713,17 +751,20 @@ public final class EditorSessionListener implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         lastRightClickTick.remove(event.getPlayer().getUniqueId());
+        gatePreviews.remove(event.getPlayer().getUniqueId());
         sessions.close(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void onWorldChange(PlayerChangedWorldEvent event) {
+        gatePreviews.remove(event.getPlayer().getUniqueId());
         sessions.close(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
+        gatePreviews.remove(player.getUniqueId());
         sessions.close(player.getUniqueId());
     }
 

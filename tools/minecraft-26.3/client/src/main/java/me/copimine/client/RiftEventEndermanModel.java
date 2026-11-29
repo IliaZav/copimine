@@ -262,8 +262,8 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
     void setupWaveTwoOpening(EndermanRenderState state, long age) {
         setupAnim(state);
         long screamAge = age - WaveTwoCinematicTimeline.SCREAM_MILLIS;
-        float gather = openingEase(age, 700, 1_430) * (1F - openingEase(screamAge, 0, 130));
-        float recoil = openingEase(screamAge, 0, 130) * (1F - openingEase(screamAge, 630, 1_450));
+        float gather = openingEase(screamAge, -750, -70) * (1F - openingEase(screamAge, 0, 130));
+        float recoil = openingEase(screamAge, 0, 130) * (1F - openingEase(screamAge, 2_250, 3_000));
         float pitch = .26F * gather - .32F * recoil;
         float hipY = body.y + 12F;
         float hipZ = body.z;

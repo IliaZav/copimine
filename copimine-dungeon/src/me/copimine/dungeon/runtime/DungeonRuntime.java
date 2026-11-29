@@ -985,6 +985,17 @@ public final class DungeonRuntime implements Listener {
                 && from.getBlockY() == to.getBlockY() && from.getBlockZ() == to.getBlockZ();
     }
 
+    public String describeGate(String gateId) {
+        for (RoomRuntime room : rooms.values()) {
+            for (GateRuntime gate : room.gates) {
+                if (gate.gate().id().equals(gateId)) {
+                    return gate.transaction().state().name() + (room.baselineReady ? "" : " · требуется восстановление");
+                }
+            }
+        }
+        return enabled ? "нет активной опубликованной привязки" : "данж выключен";
+    }
+
     public Map<String, String> describe() {
         Map<String, String> states = new LinkedHashMap<>();
         for (RoomRuntime room : rooms.values()) {

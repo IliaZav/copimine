@@ -10,7 +10,7 @@ import java.util.Objects;
  * concurrent rooms.
  *
  * <p>The arena contract is explicit: the trials are ordered
- * {@code WARDEN -> MOBILE_MARKSMAN -> RIFT_ARCHMAGE -> PERSONAL_ECHO}, every
+ * {@code WARDEN -> PERSONAL_ECHO -> MOBILE_MARKSMAN -> RIFT_ARCHMAGE}, every
  * admitted player fights every trial together, and no internal room partition
  * or personal wedge cell exists. The housing still needs a chamber index (it is
  * part of the persisted snapshot identity), but with a single open arena that
@@ -32,12 +32,11 @@ public final class Wave7TrialRoutePolicy {
     }
 
     /**
-     * The agreed engineering order. PERSONAL_ECHO is last because it is the only
-     * stage where a player fights their own copy: it needs the combat profile
-     * evidence gathered by the three minibosses that precede it.
+     * Personal Echo consumes the observations of the first six waves and the
+     * Warden trial. Later observations remain available to the Rage Echo.
      */
     public static final List<Stage> ORDER = List.of(
-            Stage.WARDEN, Stage.MOBILE_MARKSMAN, Stage.RIFT_ARCHMAGE, Stage.PERSONAL_ECHO);
+            Stage.WARDEN, Stage.PERSONAL_ECHO, Stage.MOBILE_MARKSMAN, Stage.RIFT_ARCHMAGE);
 
     /**
      * The arena houses exactly one trial at a time, so every trial shares

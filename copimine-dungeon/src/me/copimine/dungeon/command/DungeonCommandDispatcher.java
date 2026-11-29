@@ -48,6 +48,21 @@ public final class DungeonCommandDispatcher {
     private final List<String> playerNames = new ArrayList<>();
     private WandGateway wandGateway;
     private PublicationGateway publicationGateway;
+    private GatePreviewGateway gatePreviewGateway;
+    private java.util.function.Function<String, String> gateStatus;
+
+    @FunctionalInterface
+    public interface GatePreviewGateway {
+        CommandResponse show(CommandActor actor, GateDefinition gate, boolean opening);
+    }
+
+    public void setGatePreviewGateway(GatePreviewGateway gateway) {
+        gatePreviewGateway = gateway;
+    }
+
+    public void setGateStatus(java.util.function.Function<String, String> status) {
+        gateStatus = status;
+    }
 
     @FunctionalInterface
     public interface PublicationGateway {
@@ -384,10 +399,10 @@ public final class DungeonCommandDispatcher {
                         .direction(route.argument("direction")));
             }
             case "gate preview close", "gate preview open" -> {
-                String gesture = route.literals().get(route.literals().size() - 1);
-                lines.add("Призрачный предпросмотр шлюза '" + route.argument("gateId") + "' ("
-                        + gesture + "). Блоки не меняются.");
-                return CommandResponse.ok(lines);
+                GateDefinition gate = store.catalog().gate(route.argument("gateId"));
+                if (gate == null) return CommandResponse.fail("Шлюз не найден.");
+                if (gatePreviewGateway == null) return CommandResponse.fail("Предпросмотр шлюзов недоступен.");
+                return gatePreviewGateway.show(actor, gate, path.endsWith("open"));
             }
             case "gate validate", "gate status" -> {
                 GateDefinition gate = store.catalog().gate(route.argument("gateId"));
@@ -399,7 +414,10 @@ public final class DungeonCommandDispatcher {
                         + ", комната=" + gate.roomId()
                         + ", направление=" + gate.direction()
                         + ", маска=" + gate.bounds());
-                lines.add("Состояние: " + gate.initialState().name());
+                lines.add("Начальное состояние: " + gate.initialState().name());
+                if (path.equals("gate status")) {
+                    lines.add("Состояние в мире: " + (gateStatus == null ? "недоступно" : gateStatus.apply(gate.id())));
+                }
                 return CommandResponse.ok(lines);
             }
             case "secret add" -> {

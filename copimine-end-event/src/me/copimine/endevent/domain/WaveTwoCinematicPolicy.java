@@ -2,7 +2,7 @@ package me.copimine.endevent.domain;
 
 /** One authoritative opening clock per wave, independent of the three combat groups. */
 public final class WaveTwoCinematicPolicy {
-    public static final long INTRO_MILLIS = 10_000L;
+    public static final long INTRO_MILLIS = 18_000L;
     private WaveTwoCinematicPolicy() { }
 
     public static long age(long startedAtMillis, long nowMillis) {
@@ -21,5 +21,13 @@ public final class WaveTwoCinematicPolicy {
         if (started <= 0L || started > nowMillis)
             throw new IllegalArgumentException("Wave 2 intro clock is outside the current timeline");
         return started;
+    }
+    /** Legacy snapshots with live groups had no separate combat epoch. */
+    public static long restoreCombatStart(String saved, long introStarted, int groups, long now) {
+        if (saved != null && saved.matches("[0-9]{1,18}")) {
+            long at = Long.parseLong(saved);
+            if (at > 0L && at <= now) return at;
+        }
+        return groups > 0 ? Math.min(now, Math.max(1L, introStarted + INTRO_MILLIS)) : 0L;
     }
 }

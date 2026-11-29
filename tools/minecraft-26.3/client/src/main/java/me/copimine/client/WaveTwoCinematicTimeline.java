@@ -2,15 +2,15 @@ package me.copimine.client;
 
 /** Pure presentation clock. The signed wave age, never a group timer, owns this sequence. */
 final class WaveTwoCinematicTimeline {
-    static final long INTRO_MILLIS = 10_000L;
-    static final long SCREAM_MILLIS = 1_500L;
-    static final long FIELD_START_MILLIS = 3_500L;
-    static final long FIELD_FULL_MILLIS = 8_500L;
+    static final long INTRO_MILLIS = 18_000L;
+    static final long SCREAM_MILLIS = 13_000L;
+    static final long FIELD_START_MILLIS = 5_000L;
+    static final long FIELD_FULL_MILLIS = 10_000L;
 
     private WaveTwoCinematicTimeline() { }
 
-    static boolean firstObserverVisible(long age) { return age >= 0 && age < FIELD_START_MILLIS; }
-    static boolean screaming(long age) { return age >= SCREAM_MILLIS && age < FIELD_START_MILLIS; }
+    static boolean firstObserverVisible(long age) { return age >= 2_000L && age < FIELD_START_MILLIS; }
+    static boolean screaming(long age) { return age >= SCREAM_MILLIS && age < 16_000L; }
     static boolean combatReady(long age) { return age >= INTRO_MILLIS; }
     static int visibleCount(long age, int population) {
         if (age < FIELD_START_MILLIS || population <= 0) return 0;
@@ -25,14 +25,14 @@ final class WaveTwoCinematicTimeline {
     // Pinned vanilla minecraft:invert uses InverseAmount=.8, not full color inversion.
     static float shaderStrength(long age) { return 0.8F * smooth((age - SCREAM_MILLIS) / 1_000.0F); }
     static float darknessStrength(long age) {
-        return 0.65F * smooth((age - 2_000L) / 700.0F) * (1.0F - smooth((age - 3_300L) / 1_200.0F));
+        return 0.65F * smooth(age / 700.0F) * (1.0F - smooth((age - 2_000L) / 1_200.0F));
     }
     /** Skip stale queued appearances after a slow frame instead of bursting dozens of sounds. */
     static int firstAudibleAppearance(int previousCount, int currentCount) {
         return Math.max(previousCount, currentCount - 2);
     }
     static boolean screamCue(long previousAge, long age) {
-        return previousAge < SCREAM_MILLIS && age >= SCREAM_MILLIS && age < FIELD_START_MILLIS;
+        return previousAge < SCREAM_MILLIS && age >= SCREAM_MILLIS && age < 16_000L;
     }
     static int parseIntroAge(String value) {
         if (value == null || value.isEmpty()) return 0;

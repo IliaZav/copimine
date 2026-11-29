@@ -113,6 +113,8 @@ public final class CopiMineDungeon extends JavaPlugin {
         getServer().getServicesManager().register(java.util.function.Predicate.class, roomReadiness,
                 this, org.bukkit.plugin.ServicePriority.Normal);
         dispatcher.setPlaytestGateway(runtime::requestPlaytest);
+        dispatcher.setGatePreviewGateway(editor::previewGate);
+        dispatcher.setGateStatus(runtime::describeGate);
         getLogger().info("CopiMineDungeon enabled: schema v" + store.schemaVersion()
                 + ", " + store.catalog().totalDefinitions() + " definitions loaded.");
     }

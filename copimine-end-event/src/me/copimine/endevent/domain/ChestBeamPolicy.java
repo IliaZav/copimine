@@ -33,17 +33,17 @@ public final class ChestBeamPolicy {
     public static final double BEAM_RADIUS = 1.7D;
 
     /** Charging silhouette: plates open, core exposed, aim locks. About 2.5 s. */
-    public static final int CHARGE_TICKS = 50;
+    public static final int CHARGE_TICKS = 100;
     /** The core fires. Damage is applied only inside this window. */
-    public static final int FIRE_TICKS = 18;
+    public static final int FIRE_TICKS = 200;
     /** Aftermath: ribbons/shards decay, the Guardian staggers. */
-    public static final int AFTERMATH_TICKS = 20;
+    public static final int AFTERMATH_TICKS = 30;
     /** Whole authored ultimate, from charge start to control restored. */
     public static final int TOTAL_TICKS = CHARGE_TICKS + FIRE_TICKS + AFTERMATH_TICKS;
     /** Phase availability / noticeable cooldown so the ultimate cannot spam. */
     public static final int COOLDOWN_TICKS = 600;
 
-    public static final double DAMAGE = 16.0D;
+    public static final double DAMAGE = 6.0D;
     public static final double KNOCKBACK = 0.85D;
     public static final double LIFT = 0.22D;
 

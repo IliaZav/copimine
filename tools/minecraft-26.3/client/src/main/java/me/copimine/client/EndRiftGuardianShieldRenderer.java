@@ -18,8 +18,6 @@ import java.util.List;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -30,7 +28,10 @@ public final class EndRiftGuardianShieldRenderer {
     private static final int FULL_BRIGHT_LIGHT = 0x00F000F0;
     private static final float MODEL_UNITS_PER_BLOCK = 16.0F;
     private static final float HALF_DEPTH_PIXELS = 1.5F;
-    private static final Map<UUID, EndRiftGuardianShieldModel.Orbit> ORBITS = new HashMap<>();
+    private static final ShellVertex[] CLOSE_SHELL = buildShell(10, 6);
+    private static final ShellVertex[] DISTANT_SHELL = buildShell(6, 4);
+
+    private record ShellVertex(Vec3 point, Vec3 normal, int color, float u, float v) { }
     private static ClientLevel candidateWorld;
     private static long candidateGameTime = Long.MIN_VALUE;
     private static Set<UUID> cachedCandidateIds = new LinkedHashSet<>();
@@ -86,10 +87,7 @@ public final class EndRiftGuardianShieldRenderer {
         Vec3 cameraPos = camera.position();
         float tickDelta = context.levelState().worldPartialTicks;
         long time = world.getGameTime();
-        double renderTick = time + tickDelta;
-        Vec3 bossPosition = bossPosition(world, tickDelta);
         Set<UUID> candidateIds = candidateEntityIds(world);
-        ORBITS.keySet().retainAll(candidateIds);
         if (candidateIds.isEmpty()) return;
         EndRiftRenderSubmission.submit(context, cameraPos, RenderTypes.entityTranslucent(TEXTURE), (matrices, buffer) -> {
             for (UUID entityId : candidateIds) {
@@ -98,56 +96,83 @@ public final class EndRiftGuardianShieldRenderer {
                         || !isShieldCarrier(display)) continue;
                 Vec3 position = entity.getPosition(tickDelta);
                 if (!finite(position)) continue;
+                double distance = position.distanceToSqr(cameraPos);
+                if (distance > 96D * 96D) continue;
                 EndRiftGuardianShieldModel.Pose pose = EndRiftGuardianShieldModel.pose(
                         (time + tickDelta + (entityId.getLeastSignificantBits() & 31L)) / 40.0F);
                 if (!pose.isFinite()) continue;
                 matrices.pushPose();
-                EndRiftGuardianShieldModel.Orbit orbit = null;
-                if (finite(bossPosition)) {
-                    orbit = ORBITS.get(entityId);
-                    if (EndRiftGuardianShieldModel.shouldReseedOrbit(
-                            orbit, renderTick,
-                            bossPosition.x, bossPosition.y, bossPosition.z,
-                            position.x, position.y, position.z)) {
-                        orbit = EndRiftGuardianShieldModel.orbitFromCarrier(
-                                bossPosition.x, bossPosition.y, bossPosition.z,
-                                position.x, position.y, position.z, renderTick);
-                        if (orbit.isFinite()) {
-                            ORBITS.put(entityId, orbit);
-                        }
-                    }
-                }
-                if (orbit != null && orbit.isFinite()) {
-                    matrices.translate(orbit.xAt(renderTick, bossPosition.x),
-                            orbit.yAt(renderTick, bossPosition.y),
-                            orbit.zAt(renderTick, bossPosition.z));
-                    matrices.rotate(Axis.YP, (float) Math.toRadians(orbit.faceRotationDegreesAt(renderTick)));
-                } else {
-                    matrices.translate(position.x, position.y, position.z);
-                    float yaw = EndRiftGuardianShieldModel.faceRotationDegrees(
-                            entity.yRotO, entity.getYRot(), tickDelta);
-                    matrices.rotate(Axis.YP, (float) Math.toRadians(yaw));
-                }
-                float scale = EndRiftGuardianShieldModel.worldRenderScale(pose);
-                matrices.scale(scale, scale, scale);
-                matrices.rotate(Axis.ZP, pose.shieldRoll());
+                matrices.translate(position.x, position.y, position.z);
+                float yaw = EndRiftGuardianShieldModel.faceRotationDegrees(
+                        entity.yRotO, entity.getYRot(), tickDelta);
+                matrices.rotate(Axis.YP, (float) Math.toRadians(yaw));
+                renderShell(matrices.last(), buffer, distance < 28D * 28D ? CLOSE_SHELL : DISTANT_SHELL);
+                matrices.scale(1.24F, 1.45F, 1.40F);
+                if (!SpellVisualRenderer.reducedMotion()) matrices.rotate(Axis.ZP, pose.shieldRoll());
                 renderShieldMesh(matrices, buffer);
                 matrices.popPose();
             }
         });
     }
 
-    private static Vec3 bossPosition(ClientLevel world, float tickDelta) {
-        String bossId = ClientBridgeProtocol.endEventState().bossUuid();
-        if (bossId == null || bossId.isBlank()) {
-            return null;
+    private static ShellVertex[] buildShell(int segments, int sides) {
+        var vertices = new java.util.ArrayList<ShellVertex>(2 * (segments + 2) * sides * 4);
+        for (int branch : new int[]{-1, 1}) {
+            ShellVertex[][] sections = new ShellVertex[segments + 1][sides];
+            for (int row = 0; row <= segments; row++) {
+                double t = row / (double) segments;
+                double y = 5.1D * (t - .5D);
+                double bow = Math.sin(t * Math.PI);
+                double x = branch * (.24D + .44D * bow + .16D * Math.sin(t * Math.PI * 2D));
+                double z = 1.66D * (1D - bow) - .15D;
+                Vec3 center = new Vec3(x, y, z);
+                double slope = Math.PI * Math.cos(t * Math.PI);
+                Vec3 tangent = new Vec3(branch * (.44D * slope + .32D * Math.PI * Math.cos(t * Math.PI * 2D)),
+                        5.1D, -1.66D * slope).normalize();
+                Vec3 normal = new Vec3(0, 0, 1).cross(tangent).normalize();
+                Vec3 binormal = tangent.cross(normal);
+                double radius = .04D + .27D * bow;
+                for (int side = 0; side < sides; side++) {
+                    double angle = side * Math.PI * 2D / sides;
+                    Vec3 outward = normal.scale(Math.cos(angle)).add(binormal.scale(Math.sin(angle)));
+                    boolean vein = side == 1;
+                    sections[row][side] = new ShellVertex(center.add(outward.scale(radius)), outward,
+                            vein ? 0xFFDBCBFF : 0xEE977BFB, vein ? .507F : .458F, .47F + (float) t * .07F);
+                }
+            }
+            for (int row = 0; row < segments; row++) {
+                for (int side = 0; side < sides; side++) {
+                    int next = (side + 1) % sides;
+                    vertices.add(sections[row][side]);
+                    vertices.add(sections[row][next]);
+                    vertices.add(sections[row + 1][next]);
+                    vertices.add(sections[row + 1][side]);
+                }
+            }
+            for (int side = 1; side + 1 < sides; side++) {
+                vertices.add(sections[0][0]);
+                vertices.add(sections[0][side + 1]);
+                vertices.add(sections[0][side]);
+                vertices.add(sections[0][side]);
+                vertices.add(sections[segments][0]);
+                vertices.add(sections[segments][side]);
+                vertices.add(sections[segments][side + 1]);
+                vertices.add(sections[segments][side + 1]);
+            }
         }
-        try {
-            Entity boss = ((ClientWorldAccessor) world).copimine$getEntities()
-                    .get(UUID.fromString(bossId));
-            return boss == null || boss.isRemoved() ? null : boss.getPosition(tickDelta);
-        } catch (IllegalArgumentException ignored) {
-            return null;
+        return vertices.toArray(ShellVertex[]::new);
+    }
+
+    private static void renderShell(PoseStack.Pose pose, VertexConsumer buffer, ShellVertex[] mesh) {
+        for (ShellVertex vertex : mesh) {
+            Vec3 point = vertex.point();
+            Vec3 normal = vertex.normal();
+            buffer.addVertex(pose, (float) point.x, (float) point.y, (float) point.z)
+                    .setColor(vertex.color())
+                    .setUv(vertex.u(), vertex.v())
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(FULL_BRIGHT_LIGHT)
+                    .setNormal(pose, (float) normal.x, (float) normal.y, (float) normal.z);
         }
     }
 

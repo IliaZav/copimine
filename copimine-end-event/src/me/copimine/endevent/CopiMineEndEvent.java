@@ -1021,7 +1021,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Set<Block> arenaInfernoBlocks = new LinkedHashSet<>();
     /** 14.3: the cold patches of the live cast, by floor column. */
     private final Map<HazardPlanner.Point, Block> arenaInfernoSafeBlocks = new LinkedHashMap<>();
-    private final Map<HazardPlanner.Point, String> arenaInfernoSafeSurface = new LinkedHashMap<>();
     /** The authored cast stage, so the ticker asks the policy, never itself. */
     private InfernoArenaLifecyclePolicy.Stage arenaInfernoStage;
     /** Per-player last damage tick: the ledger that makes a hit single. */
@@ -1033,8 +1032,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * health), the more often the cold patches go out and come back. The stage
      * policy owns the cadence; these fields only remember it between ticks.
      */
-    private long arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.FULL_HEALTH_RELOCATE_TICKS;
-    private int arenaInfernoLastRelocateTick = -1_000_000;
     /**
      * Owner request: the Phase 4 signature spells (Rift Fire Ring, Infernal
      * Forge) fire at most once per configured HP threshold. Each set records the
@@ -1605,6 +1602,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean restoredWaveTwoGroupCleared;
     private boolean waveTwoStageRehydrated;
     private long waveTwoIntroStartedMillis;
+    private long waveTwoCombatStartedMillis;
     private boolean waveTwoIntroStagingPending;
     private int waveTwoPhantomAdmissionFailures;
     private long waveNextSpawnAtMillis;
@@ -1752,7 +1750,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** Player UUIDs whose damage event is being issued by our impact transaction. */
     private final Map<UUID, UUID> pendingRiftFireballPlayerDamage = new HashMap<>();
     private final TentacleController tentacleController = new TentacleController();
-    private long nextTentacleTemporaryTick;
     private int tentacleTargetCursor;
     private final Set<UUID> tentacleContactResolved = new HashSet<>();
     private final Set<UUID> tentacleReleaseResolved = new HashSet<>();
@@ -3294,8 +3291,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // restart. Recreate the generation-scoped controller and let the
             // boss tick rebuild a fresh, bounded set for the current fight.
             tentacleController.begin(generation);
-            nextTentacleTemporaryTick = TentacleScalingPolicy.initialTemporaryAttemptTick(
-                    eventTickCounter);
             boolean defeatPending = keyBossDefeatPending != null
                     && boss.getPersistentDataContainer().getOrDefault(
                     keyBossDefeatPending, PersistentDataType.BYTE, (byte) 0) != 0;
@@ -4941,6 +4936,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             currentHuntCycles = restoredHuntCycles;
             waveTwoGroupsSpawned = restoredWaveTwoGroupsSpawned;
             waveTwoIntroStartedMillis = restoredWaveTwoIntroStartedMillis;
+            waveTwoCombatStartedMillis = WaveTwoCinematicPolicy.restoreCombatStart(
+                    snapshot.objectiveProgress().get("wave2-combat-started-at"),
+                    restoredWaveTwoIntroStartedMillis, restoredWaveTwoGroupsSpawned, System.currentTimeMillis());
             waveTwoMarkCycle = restoredWaveTwoMarkAssignmentId;
             waveTwoGroupCleared = restoredWaveTwoCleared;
             waveTwoOutstandingEntityUuids.clear();
@@ -5855,6 +5853,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (phase == EventPhase.WAVE_2) {
             Map<String, String> encoded = new LinkedHashMap<>();
             encoded.put("wave2-intro-started-at", Long.toString(waveTwoIntroStartedMillis));
+            encoded.put("wave2-combat-started-at", Long.toString(waveTwoCombatStartedMillis));
             encoded.put(WAVE_TWO_CYCLES_PROGRESS_KEY, Integer.toString(currentHuntCycles));
             encoded.put(WAVE_TWO_GROUPS_SPAWNED_PROGRESS_KEY, Integer.toString(waveTwoGroupsSpawned));
             encoded.put(WAVE_TWO_GROUP_CLEARED_PROGRESS_KEY, Boolean.toString(waveTwoGroupCleared));
@@ -6091,11 +6090,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         EventPhase next = encounterController.phase();
         phase = encounterController.phase();
-        // Wave 7 is the last training window. Once the attempt leaves it the
-        // compiled profiles are consumed and dropped, so a later attempt starts
-        // from observations again instead of blending two unrelated runs.
-        if (current == EventPhase.WAVE_7 && next != EventPhase.WAVE_7) {
-            discardCombatProfilesAfterWaveSeven();
+        // The phase gates close observation, but Rage still consumes this
+        // attempt's recorded strategies and the snapshot must retain them.
+        if (current == EventPhase.WAVE_7 && next != EventPhase.WAVE_7
+                && combatProfileListener != null) {
+            combatProfileListener.clear();
         }
         if (!rotateEncounterResourceScope(next)) {
             recoveryReason = "END_RIFT_PHASE_SCOPE_CLEANUP_FAILED";
@@ -6124,27 +6123,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             saveStateAsync();
         }
         return true;
-    }
-
-    /**
-     * Ends profile training for this attempt.
-     *
-     * <p>BRAIN-002 requires a frozen profile for the duel that consumes it; the
-     * user additionally requires that nothing survives the attempt, so a rerun
-     * teaches the copies again from wave 1 instead of mixing two runs. Copies
-     * already admitted keep the strategy object they were created with, so
-     * clearing the service never changes a live duel mid-fight.</p>
-     */
-    private void discardCombatProfilesAfterWaveSeven() {
-        if (!combatProfiles.hasProfiles()) return;
-        getLogger().info("ECHO_PROFILE_TRAINING_CLOSED event=" + eventId
-                + " generation=" + generation
-                + " roster=" + combatProfiles.frozenRosterSize()
-                + " reason=wave7-complete");
-        combatProfiles.clear();
-        if (combatProfileListener != null) combatProfileListener.clear();
-        lastCombatProfileSaveRevision = -1L;
-        saveStateAsync();
     }
 
     private void forcePhase(EventPhase next, String reason) {
@@ -6652,7 +6630,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             case READY_FOR_PLAYERS -> config.ritualWaitMusic();
             case START_RITUAL -> config.ritualWaitMusic();
             case WAVE_1 -> config.phaseMusic("wave-1");
-            case WAVE_2 -> config.phaseMusic("wave-2");
+            case WAVE_2 -> waveTwoIntroReady() ? config.phaseMusic("wave-2") : null;
             case WAVE_3 -> config.phaseMusic("wave-3");
             case WAVE_4 -> config.phaseMusic("wave-4");
             case WAVE_5 -> config.phaseMusic("wave-5");
@@ -8847,19 +8825,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         lastSealAscentOrigin = null;
         if (lastSealArena == null || !lastSealArena.needsRecovery()) return true;
         try {
-            lastSealArena.restore();
-            // V7-43: the restored walls are physically real, but a stale client
-            // packet can still push a body through them in the settling ticks.
-            // A short, damage-free virtual seal closes that exact window.
             beginRestorationSeal();
+            lastSealArena.restore();
             return true;
         } catch (java.io.IOException | RuntimeException error) {
-            phase = EventPhase.RECOVERY_REQUIRED;
-            recoveryReason = "LAST_SEAL_ARENA_RESTORE_REQUIRED";
-            getLogger().severe(recoveryReason + " " + error.getMessage());
-            saveStateSync();
+            failLastSealRestoration(error);
             return false;
         }
+    }
+
+    private void failLastSealRestoration(Exception error) {
+        endRestorationSeal("restoration-recovery");
+        phase = EventPhase.RECOVERY_REQUIRED;
+        recoveryReason = "LAST_SEAL_ARENA_RESTORE_REQUIRED";
+        getLogger().log(Level.SEVERE, recoveryReason, error);
+        saveStateSync();
     }
 
     /**
@@ -8902,16 +8882,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (restorationSealTask != holder[0] || restorationSealTicksRemaining <= 0) {
                 return;
             }
-            if (restorationSealTicksRemaining % 5 == 0) {
-                renderRestorationSeal();
+            if (callbackGeneration != generation) {
+                endRestorationSeal("generation-changed");
+                return;
             }
+            if (restorationSealTicksRemaining % 5 == 0
+                    || lastSealArena != null && lastSealArena.restoring()) {
+                if (eventTickCounter % 5L == 0L) renderRestorationSeal();
+            }
+            if (lastSealArena != null && lastSealArena.restoring()) return;
             restorationSealTicksRemaining--;
             if (restorationSealTicksRemaining <= 0) {
                 endRestorationSeal("elapsed");
             }
         }, 1L, 1L);
+        // The settling seal can outlive BOSS_FINISH's combat task registry.
+        // It owns its task and retires it on generation change or elapsed time.
         restorationSealTask = holder[0];
-        registerEncounterTask(holder[0]);
         getLogger().info("RESTORATION_SEAL_ACTIVE event=" + eventId
                 + " bounds=" + square.minX() + "," + square.minY() + "," + square.minZ()
                 + ".." + square.maxX() + "," + square.maxY() + "," + square.maxZ()
@@ -9004,10 +8991,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location from = event.getFrom();
         Location to = event.getTo();
         if (from.getWorld() == null || to.getWorld() == null
-                || !from.getWorld().equals(to.getWorld())) {
-            return;
-        }
-        if (restorationSealPlayers.contains(player.getUniqueId())
+                || !from.getWorld().equals(to.getWorld())
+                || !from.getWorld().getName().equalsIgnoreCase(worldName)) return;
+        if (lastSealArena != null && lastSealArena.obstructsRestoration(player, from, to)
+                || restorationSealPlayers.contains(player.getUniqueId())
+                && RestorationSealPolicy.shouldSeal(restorationSealBounds, from.getX(), from.getY(), from.getZ())
                 && RestorationSealPolicy.blocksTransition(restorationSealBounds,
                 from.getX(), from.getZ(), to.getX(), to.getZ())) {
             Location corrected = to.clone();
@@ -9024,7 +9012,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || restorationSealBounds == null || restorationSealTicksRemaining <= 0) {
             return;
         }
-        if (!restorationSealPlayers.contains(event.getPlayer().getUniqueId())
+        if (lastSealArena != null && lastSealArena.obstructsRestoration(
+                event.getPlayer(), event.getFrom(), event.getTo())) {
+            event.setCancelled(true);
+            return;
+        }
+        Location from = event.getFrom();
+        if (from.getWorld() == null || !from.getWorld().getName().equalsIgnoreCase(worldName)
+                || !RestorationSealPolicy.shouldSeal(restorationSealBounds, from.getX(), from.getY(), from.getZ())
+                || !restorationSealPlayers.contains(event.getPlayer().getUniqueId())
                 || restorationSealPermits.contains(event.getPlayer().getUniqueId())) {
             return;
         }
@@ -30519,6 +30515,24 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 tag(entity, combat ? EVENT_KIND_WAVE_MOB : EVENT_KIND_DISPLAY, 6, isOfficialCurrentAttempt());
                 entity.addScoreboardTag("clearlag_exclude");
             }
+            public void ownSwarm(Mob actor) {
+                EliteAbilityPolicy.Role role = switch (actor.getType()) {
+                    case SKELETON -> EliteAbilityPolicy.Role.SKELETON;
+                    case ENDERMAN -> EliteAbilityPolicy.Role.ENDERMAN;
+                    case SPIDER -> EliteAbilityPolicy.Role.SPIDER;
+                    default -> null;
+                };
+                if (role == null) {
+                    own(actor, true);
+                    return;
+                }
+                tag(actor, EVENT_KIND_ELITE, 6, isOfficialCurrentAttempt());
+                actor.addScoreboardTag("clearlag_exclude");
+                applyEliteCombatStats(actor, 0D);
+                configureEliteAbility(actor, 6, role);
+                if (actor instanceof Skeleton skeleton && skeleton.getEquipment() != null)
+                    skeleton.getEquipment().setItemInMainHand(new ItemStack(Material.BOW));
+            }
             public void remove(Entity entity) {
                 unregisterOwnedEntity(entity.getUniqueId(), "rift-ram-cleanup");
                 if (entity.isValid()) entity.remove();
@@ -31841,7 +31855,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean waveTwoIntroReady() {
-        return waveSpawnGroupIndex > 0 || waveTwoPresentedIntro == waveTwoIntroStartedMillis && waveTwoLastIntroBeat == 4;
+        return waveSpawnGroupIndex > 0 || waveTwoPresentedIntro == waveTwoIntroStartedMillis && waveTwoLastIntroBeat == 6;
     }
 
     private void tickWaveTwoIntroPresentation() {
@@ -31854,20 +31868,34 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             waveTwoLastIntroBeat = -1;
         }
         long age = waveTwoIntroAgeMillis();
-        int due = age < 2_600L ? 0 : age < 6_100L ? 1 : age < 8_800L ? 2 : age < 10_000L ? 3 : 4;
+        int due = age < 2_000L ? 0 : age < 5_000L ? 1 : age < 10_000L ? 2
+                : age < 13_000L ? 3 : age < 16_000L ? 4 : age < 18_000L ? 5 : 6;
         if (due <= waveTwoLastIntroBeat) return;
         int beat = ++waveTwoLastIntroBeat;
         Sound sound = switch (beat) {
-            case 0 -> Sound.AMBIENT_CAVE;
             case 1 -> Sound.BLOCK_SCULK_SENSOR_CLICKING;
             case 2 -> Sound.ENTITY_WARDEN_HEARTBEAT;
             case 3 -> Sound.ENTITY_ENDERMAN_STARE;
-            default -> Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE;
+            case 4 -> Sound.ENTITY_ENDERMAN_SCREAM;
+            case 5 -> Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE;
+            default -> null;
         };
         for (Player viewer : activeWaveParticipants()) {
             if (!isEventParticleViewer(viewer, core)) continue;
-            viewer.playSound(core, sound, SoundCategory.HOSTILE,
-                    beat == 2 ? 1.1F : .75F, beat == 4 ? .58F : .70F);
+            if (sound != null) viewer.playSound(core, sound, SoundCategory.HOSTILE,
+                    beat == 4 ? 1.6F : beat == 2 ? 1.1F : .75F, beat == 4 ? .65F : .70F);
+            if (beat == 1 || beat == 4) {
+                var energy = new Particle.DustOptions(Color.fromRGB(beat == 4 ? 0xE6C4FF : 0x8754BB), 1.25F);
+                for (int sample = 0; sample < 28; sample++) {
+                    double phi = sample * Math.PI * 2D / 28;
+                    for (int layer = 0; layer < 3; layer++) {
+                        double radius = (beat == 4 ? 7D : 2.5D) + layer * .85D;
+                        double height = .18D + layer * .64D + Math.abs(Math.sin(phi * 3D)) * .27D;
+                        Location at = core.clone().add(Math.cos(phi) * radius, height, Math.sin(phi) * radius);
+                        if (isArenaLocation(at)) viewer.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, energy);
+                    }
+                }
+            }
             if (beat < 1 || beat >= 4) continue;
             Vector forward = viewer.getLocation().getDirection().setY(0);
             if (forward.lengthSquared() < .001D) forward.setZ(1);
@@ -31900,6 +31928,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             updateMarkedTargetObjective(now);
             tickWaveTwoIntroPresentation();
             if (!waveTwoIntroReady()) return;
+            if (waveTwoCombatStartedMillis <= 0L) waveTwoCombatStartedMillis = now;
             Location core = coreCombatAnchorLocation();
             if (core == null || core.getWorld() == null) return;
             playEventMusic(config.phaseMusic("wave-2"));
@@ -42265,10 +42294,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<Location> points = new ArrayList<>();
         for (ArchmageV5CombatPolicy.Jaw jaw : ArchmageV5CombatPolicy.circleJaws(
                 ArchmageV5CombatPolicy.circleJaws(wave7FrozenRosterSize()),
-                ArchmageV5CombatPolicy.circleRadius(2.5D), ArchmageV5CombatPolicy.CIRCLE_GAP_BLOCKS_MIN,
+                ArchmageV5CombatPolicy.circleRadius(7.5D), ArchmageV5CombatPolicy.CIRCLE_GAP_BLOCKS_MIN,
                 lock.floor().getYaw())) {
             Location at = center.clone().add(jaw.x(), 0, jaw.z());
-            if (isSafeCombatEntityLocation(at, actor)) points.add(at);
+            if (isArenaLocation(at) && isSafeCombatEntityLocation(at, actor)) points.add(at);
         }
         return points;
     }
@@ -47859,7 +47888,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || !frozenOwners.contains(participant.getUniqueId())) continue;
             marked.add(participant.getUniqueId());
         }
-        long epoch = WaveTwoHuntPolicy.markEpoch(waveTwoIntroStartedMillis, now);
+        long epoch = WaveTwoHuntPolicy.markEpoch(waveTwoCombatStartedMillis <= 0L ? now : waveTwoCombatStartedMillis, now);
         UUID selected = WaveTwoHuntPolicy.markedParticipant(
                 waveTwoAssignmentRoster, marked, epoch, waveSpawnGroupIndex);
         // Finish an already committed materialisation before changing its owner.
@@ -48526,6 +48555,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean clearWaveObjectiveState() {
         portalShockwaveReceiptMask = 0;
         waveTwoIntroStartedMillis = 0L;
+        waveTwoCombatStartedMillis = 0L;
         waveTwoPresentedIntro = 0L;
         waveTwoLastIntroBeat = -1;
         waveTwoIntroStagingPending = false;
@@ -50500,7 +50530,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         startBossHitboxAnimation(BossAnimationId.IDLE_BREATH.wireId());
         freezeShowroomEntity(boss);
         tentacleController.begin(generation);
-        nextTentacleTemporaryTick = TentacleScalingPolicy.initialTemporaryAttemptTick(eventTickCounter);
         spawnShowroomMobVariants(world, core);
         tickCurrentTentacles(boss);
         ensureBossBar();
@@ -50818,8 +50847,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // A new boss generation starts on the restored floor.
             clearArenaInferno();
             tentacleController.begin(generation);
-            nextTentacleTemporaryTick = TentacleScalingPolicy.initialTemporaryAttemptTick(
-                    eventTickCounter);
             tentacleTargetCursor = 0;
             ensureBossBar();
             bindBossClientForOnlinePlayers();
@@ -51266,6 +51293,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         // Owner request: the two Phase 4 signature spells fire at most once per
         // configured HP threshold, so the fight is never overloaded.
+        if (bossPhase == BossPhase.OVERLOAD && arenaInfernoTask == null
+                && eventTickCounter % 20L == 0L) {
+            arenaInferno(boss, null);
+        }
         tickOverloadSignatureCasts(boss);
         // Owner request: the body reads slightly fiery through Phase 4. A low
         // cadence keeps it an aura, not a particle flood.
@@ -51897,11 +51928,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<Integer> slots = livingTentacleGuardianSlots();
         if (slots.isEmpty()) return;
         Location center = boss.getLocation().add(0D, ShieldOrbitPolicy.TORSO_HEIGHT, 0D);
-        var ribs = ShieldOrbitPolicy.positions(center.getX(), boss.getY(), center.getZ(), eventTickCounter, slots.size());
+        var ribs = guardianShieldSegments(boss, slots);
         var glow = new Particle.DustOptions(Color.fromRGB(139, 61, 210), 1.2F);
-        for (var rib : ribs) {
+        for (int slot : slots) {
+            var rib = ribs.get(slot);
             double heading = rib.yaw();
-            for (int node = -4; node <= 4; node++) {
+            for (int node = -4; node <= 4; node += 2) {
                 double latitude = node * Math.PI / 10D;
                 double radius = ShieldOrbitPolicy.ORBIT_RADIUS * Math.cos(latitude);
                 double twist = heading + .37D * Math.sin(latitude);
@@ -53973,12 +54005,40 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             bossDefeatDeathTask = null;
         }
         boss.setInvulnerable(true);
-        // The staged clips have already played. Restore is still attempted
-        // before the terminal health commit so the arena boundary is safe when
-        // the death event runs the victory machine; a failed restore leaves the
-        // durable defeat pending for recovery, exactly as before.
-        if (!restoreLastSealArena()) return;
-        boss.setHealth(0.0D);
+        if (lastSealArena == null || !lastSealArena.needsRecovery()) {
+            boss.setHealth(0.0D);
+            return;
+        }
+        beginRestorationSeal();
+        long ownerGeneration = generation;
+        String ownerEvent = eventId;
+        BukkitTask[] holder = new BukkitTask[1];
+        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (bossDefeatDeathTask != holder[0]) {
+                holder[0].cancel();
+                return;
+            }
+            if (generation != ownerGeneration || !Objects.equals(eventId, ownerEvent)
+                    || !boss.isValid() || boss.isDead()) {
+                holder[0].cancel();
+                bossDefeatDeathTask = null;
+                endRestorationSeal("restoration-owner-changed");
+                return;
+            }
+            try {
+                if (!lastSealArena.restoreNext(true)) return;
+            } catch (java.io.IOException | RuntimeException error) {
+                holder[0].cancel();
+                bossDefeatDeathTask = null;
+                failLastSealRestoration(error);
+                return;
+            }
+            holder[0].cancel();
+            bossDefeatDeathTask = null;
+            boss.setHealth(0.0D);
+        }, 1L, 2L);
+        bossDefeatDeathTask = holder[0];
+        registerEncounterTask(holder[0]);
     }
 
     private boolean castBossSpell(LivingEntity boss, boolean forced) {
@@ -54098,7 +54158,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     : BossSummonAdmissionPolicy.allowsSkeletonSummon(bossPhase, "SPIDER")
                         && livingBossServantCount() < Math.min(config.maxSummonedServants(),
                                 currentBossCombatProfile().summonCap());
-            case SMALL_KAGUNE, AMBUSH_GRAB, KAGUNE_STAB, KAGUNE_ERUPTION -> !guardianDeaths.cocoonBroken();
+            case SMALL_KAGUNE, AMBUSH_GRAB, KAGUNE_STAB, KAGUNE_ERUPTION ->
+                    bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken();
             default -> true;
         };
     }
@@ -56766,6 +56827,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (ChestBeamPolicy.chargingAt(tick)) {
                 renderChestBeamCharge(chest, aims, tick);
             } else if (ChestBeamPolicy.damagesAt(tick)) {
+                if ((tick - ChestBeamPolicy.CHARGE_TICKS) % 20 == 0) attempted.clear();
                 renderChestBeamStage(chest, aims, tick, true);
                 applyChestBeamPull(chest, aims, world);
                 for (Player player : activeLivingPlayers()) {
@@ -57353,8 +57415,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 boundedCombatRadius(config.arenaRadius()))));
         int fireY = combatLevelY();
         int players = Math.max(1, activeLivingPlayers().size());
-        List<InfernoArenaLifecyclePolicy.Cell> arena = new ArrayList<>();
-        Set<InfernoArenaLifecyclePolicy.Cell> protectedCells = new HashSet<>();
+        arenaInfernoSafeBlocks.clear();
         Map<InfernoArenaLifecyclePolicy.Cell, Block> blocksByCell = new LinkedHashMap<>();
         Map<InfernoArenaLifecyclePolicy.Cell, String> originalsByCell = new LinkedHashMap<>();
         for (int x = coreX - radius; x <= coreX + radius; x++) {
@@ -57363,6 +57424,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         > (long) radius * radius) {
                     continue;
                 }
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
                 Block floor = world.getBlockAt(x, fireY - 1, z);
                 boolean solid = floor.getType().isSolid();
                 boolean liquid = floor.isLiquid();
@@ -57372,12 +57434,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         || InfernoArenaLifecyclePolicy.traversalLane(x - coreX, z - coreZ, radius);
                 InfernoArenaLifecyclePolicy.Cell cell = new InfernoArenaLifecyclePolicy.Cell(
                         x, z, solid, liquid, reserved, false, x == coreX && z == coreZ);
-                arena.add(cell);
                 if (reserved) {
-                    protectedCells.add(cell);
+                    if (solid && !liquid) arenaInfernoSafeBlocks.put(new HazardPlanner.Point(x, z), floor);
                     continue;
                 }
                 if (!solid || liquid || !isArenaLocation(floor.getLocation())
+                        || floor.getState(false) instanceof org.bukkit.block.TileState
                         || floor.getType() == Material.MAGMA_BLOCK) {
                     continue;
                 }
@@ -57385,36 +57447,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 originalsByCell.put(cell, floor.getBlockData().getAsString());
             }
         }
-        // 14.3 + owner request: visibly cold patches that DECAY with the fight.
-        // They are chosen for REACHABILITY (no walkable cell further than a few
-        // blocks from one), so the party can always find a refuge; the patch
-        // count and the relocation cadence come from InfernoDecayPolicy so the
-        // arena churns harder as the Guardian's health drops. Only cells that are
-        // really part of this cast (blocksByCell) may be a refuge, so a chosen
-        // patch is always paintable.
-        double hpFraction = bossHealthFraction(boss);
-        arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.relocateIntervalTicks(hpFraction);
-        arenaInfernoLastRelocateTick = 0;
-        List<InfernoArenaLifecyclePolicy.Cell> safeCells = InfernoDecayPolicy.selectCovering(
-                new ArrayList<>(blocksByCell.keySet()), Set.of(),
-                InfernoDecayPolicy.safePatchCount(hpFraction, players),
-                InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS,
-                INFERNO_CYCLE_SEED * (long) eventId.hashCode() + 31L * generation);
-        getLogger().info("BOSS_SPELL_ARENA_INFERNO_DECAY event=" + eventId + " "
-                + InfernoDecayPolicy.describe(hpFraction, players));
-        int safeIndex = 0;
-        for (InfernoArenaLifecyclePolicy.Cell safe : safeCells) {
-            Block block = blocksByCell.get(safe);
-            if (block == null) {
-                continue;
-            }
-            arenaInfernoSafeBlocks.put(new HazardPlanner.Point(safe.x(), safe.z()), block);
-            arenaInfernoSafeSurface.put(new HazardPlanner.Point(safe.x(), safe.z()),
-                    InfernoArenaLifecyclePolicy.safeSurfaceFor(safeIndex++));
-        }
+        // Authored floor is retained along the connected traversal lanes.
         if (blocksByCell.isEmpty()) {
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoSafeSurface.clear();
             return;
         }
         // The journal is shared with the Wave 4 obelisks and the Phase 3
@@ -57424,7 +57459,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!activeCurrentRiftFractures.isEmpty()
                 || !hazardJournalIsIdle("phase-4-inferno")) {
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoSafeSurface.clear();
             getLogger().info("BOSS_SPELL_ARENA_INFERNO_REFUSED event=" + eventId
                     + " reason=journal-busy");
             return;
@@ -57442,14 +57476,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (journalEntries.isEmpty()) {
             arenaInfernoOriginalBlocks.clear();
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoSafeSurface.clear();
             return;
         }
         if (hazardJournal == null || !hazardJournal.prepare(eventId, generation, world.getName(), journalEntries)) {
             arenaInfernoBlocks.clear();
             arenaInfernoOriginalBlocks.clear();
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoSafeSurface.clear();
             getLogger().severe("BOSS_SPELL_ARENA_INFERNO_REFUSED event=" + eventId
                     + " reason=journal-prepare-failed");
             return;
@@ -57457,12 +57489,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         try {
             // The wave starts at the centre: the inner cells burn immediately,
             // the rim follows with the policy's outward sweep.
-            for (InfernoArenaLifecyclePolicy.Cell cell : safeCells) {
-                Block block = blocksByCell.get(cell);
-                if (block != null) {
-                    block.setBlockData(infernoSafeBlockData(cell), false);
-                }
-            }
+
             // 14.2: the front STARTS at the centre. Passing 1.0 here would mean
             // "the sweep already reached the rim", which lit every cell on tick
             // zero and made the authored outward heating invisible.
@@ -57571,21 +57598,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * agree on which point is cold; its block comes from the policy, never from
      * a literal here.
      */
-    private BlockData infernoSafeBlockData(InfernoArenaLifecyclePolicy.Cell cell) {
-        String surface = cell == null ? null
-                : arenaInfernoSafeSurface.get(new HazardPlanner.Point(cell.x(), cell.z()));
-        if (surface == null) {
-            surface = InfernoArenaLifecyclePolicy.safeSurfaceBlock();
-        }
-        try {
-            return Bukkit.createBlockData(surface);
-        } catch (IllegalArgumentException invalid) {
-            getLogger().warning("BOSS_SPELL_ARENA_INFERNO_SAFE_REFUSED event=" + eventId
-                    + " reason=invalid-safe-block-data block_data=" + surface);
-            return Bukkit.createBlockData(InfernoArenaLifecyclePolicy.safeSurfaceBlock());
-        }
-    }
-
     /**
      * A burning cell is a visibly hot material, never the safe surface. The
      * two surfaces are checked against the policy's own visible-safety rule
@@ -57604,7 +57616,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + " burning=" + burning + " safe=" + safe);
             return;
         }
-        block.setBlockData(Bukkit.createBlockData(burning), false);
+        int tile = Math.floorMod(17 * block.getX() + 31 * block.getZ(), 16);
+        Material surface = tile < 9 ? Material.MAGMA_BLOCK : tile < 12
+                ? Material.CRACKED_NETHER_BRICKS : Material.CRACKED_POLISHED_BLACKSTONE_BRICKS;
+        block.setType(surface, false);
     }
 
     private void startArenaInfernoTicker(int durationTicks) {
@@ -57629,7 +57644,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     && ownerId.equals(live.getUniqueId());
             if (!bossMobile
                     || bossPhase != BossPhase.OVERLOAD
-                    || (phase != EventPhase.BOSS_ACTIVE && !isTestBoss(live))) {
+                    || !isBossCombatRuntimeActive(live)) {
                 // Phase change, abandoned encounter or a dead boss: the floor
                 // goes back exactly as it was, whatever ended the cast.
                 clearArenaInferno();
@@ -57637,11 +57652,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             InfernoArenaLifecyclePolicy.Stage currentStage = arenaInfernoStage != null
                     ? arenaInfernoStage : infernoStage(durationTicks);
-            // 14.4: the policy, not the ticker, decides when the cast is over.
-            if (currentStage.shouldRestore(castTick)) {
-                clearArenaInferno();
-                return;
-            }
+            // Heat preparation is finite; the terrain belongs to Overload
+            // itself and cools only when that phase or its owner ends.
             elapsedTicks[0] = castTick + 1;
             tickArenaInferno(live, castTick, currentStage);
         }, 0L, 1L);
@@ -57655,13 +57667,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                                   InfernoArenaLifecyclePolicy.Stage stage) {
         if (stage == null) {
             return;
-        }
-        // Owner request: the longer the fight drags (lower Guardian health), the
-        // more often the cold patches go out and come back. The cadence is the
-        // decay policy's; this tick only obeys it.
-        if (castTick - arenaInfernoLastRelocateTick >= arenaInfernoRelocateIntervalTicks) {
-            arenaInfernoLastRelocateTick = castTick;
-            relocateInfernoSafeCells(boss, castTick);
         }
         // 14.2: the flame front moves outward once per authored heat step; a
         // cell joins the fire only after the wave reaches it.
@@ -57682,9 +57687,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         // 14.3: geysers erupt on the policy cadence and, while cooling, the
         // floor is already going back.
-        if (!stage.shouldRestore(castTick)) {
-            spawnArenaInfernoSteamVents(boss, castTick);
-        }
+        spawnArenaInfernoSteamVents(boss, castTick);
         // N23-P1-09: the bounded infernal pack and the overhead scenery share
         // this one cast. The pack is fail-closed by its own window policy, so a
         // phase change retires every body on the very next tick.
@@ -58334,59 +58337,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * burning set, so {@link #restoreArenaInfernoBlocks()} still restores every
      * original from the shared journal.</p>
      */
-    private void relocateInfernoSafeCells(LivingEntity boss, int castTick) {
-        if (boss == null || arenaInfernoOriginalBlocks.isEmpty()) {
-            return;
-        }
-        List<InfernoArenaLifecyclePolicy.Cell> burnable = blocksByCellSnapshot();
-        if (burnable.isEmpty()) {
-            return;
-        }
-        double hpFraction = bossHealthFraction(boss);
-        int players = Math.max(1, activeLivingPlayers().size());
-        List<InfernoArenaLifecyclePolicy.Cell> nextSafe = InfernoDecayPolicy.selectCovering(
-                burnable, Set.of(),
-                InfernoDecayPolicy.safePatchCount(hpFraction, players),
-                InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS,
-                INFERNO_CYCLE_SEED * (long) eventId.hashCode() + 131L * generation + castTick);
-        Set<HazardPlanner.Point> nextPoints = new HashSet<>();
-        for (InfernoArenaLifecyclePolicy.Cell cell : nextSafe) {
-            nextPoints.add(new HazardPlanner.Point(cell.x(), cell.z()));
-        }
-        // Cells that stop being cold burn again.
-        for (HazardPlanner.Point point : new ArrayList<>(arenaInfernoSafeBlocks.keySet())) {
-            if (nextPoints.contains(point)) {
-                continue;
-            }
-            arenaInfernoSafeBlocks.remove(point);
-            arenaInfernoSafeSurface.remove(point);
-            Block block = infernoBlockFor(new InfernoArenaLifecyclePolicy.Cell(point.x(), point.z()));
-            if (block != null) {
-                applyInfernoBurningBlock(block);
-                arenaInfernoBlocks.add(block);
-            }
-        }
-        // Cells that become cold are painted safe and stop burning.
-        int safeIndex = 0;
-        for (InfernoArenaLifecyclePolicy.Cell cell : nextSafe) {
-            HazardPlanner.Point point = new HazardPlanner.Point(cell.x(), cell.z());
-            Block block = infernoBlockFor(cell);
-            if (block == null) {
-                continue;
-            }
-            if (!arenaInfernoSafeBlocks.containsKey(point)) {
-                arenaInfernoSafeBlocks.put(point, block);
-                arenaInfernoSafeSurface.put(point,
-                        InfernoArenaLifecyclePolicy.safeSurfaceFor(safeIndex));
-                block.setBlockData(infernoSafeBlockData(cell), false);
-                arenaInfernoBlocks.remove(block);
-            }
-            safeIndex++;
-        }
-        getLogger().info("PHASE4_INFERNO_RELOCATE event=" + eventId + " cast_tick=" + castTick
-                + " " + InfernoDecayPolicy.describe(hpFraction, players)
-                + " safe_cells=" + arenaInfernoSafeBlocks.size());
-    }
+
 
     // --- Phase 4 transition cinematic + fiery body (owner request) ----------
 
@@ -58892,7 +58843,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double damage = InfernoArenaLifecyclePolicy.environmentDamage(
                 scopedTick, onBurningCell, onSafeCell, lastHitTick);
         // 14.3: only the live inferno may burn the floor.
-        if (damage <= 0.0D || !stage.damages(scopedTick)) {
+        if (damage <= 0.0D || !stage.damages(Math.min(scopedTick, stage.durationTicks() - 1L))) {
             return false;
         }
         if (!applyBossAbilityDamage(boss, player, damage)) {
@@ -59063,7 +59014,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (restored) {
             arenaInfernoBlocks.clear();
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoSafeSurface.clear();
         }
         // Damage stops, but recovery retains the originals/journal on failure.
         arenaInfernoStage = null;
@@ -59077,7 +59027,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * it never clobbers a block a player or another plugin changed.
      */
     private boolean isArenaInfernoSurface(Material type) {
-        if (type == null || type == Material.MAGMA_BLOCK) {
+        if (type == null) return false;
+        if (isRiftFractureSurface(type)) {
             return true;
         }
         String name = type.getKey().getKey();
@@ -59555,6 +59506,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * decided here on the server and never by a client bone position.
      */
     private void tickCurrentTentacles(LivingEntity boss) {
+        if (bossPhase != BossPhase.LAST_SEAL) {
+            if (tentacleController.count() > 0 || !tentacleHitboxesByDisplay.isEmpty()) {
+                clearTentacles("outside-last-seal");
+            }
+            return;
+        }
         boolean showroomBoss = localTextureShowcase && testCombatAiMode
                 && boss != null && isTestBoss(boss);
         if (boss == null || config == null
@@ -59579,23 +59536,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         advanceTentacleActiveClock();
         if (!tentacleController.owns(generation)) {
             tentacleController.begin(generation);
-            nextTentacleTemporaryTick = TentacleScalingPolicy.initialTemporaryAttemptTick(
-                    eventTickCounter);
         }
         List<Player> participants = activeBossParticipants();
         if (smallKaguneRecovery != null && !smallKaguneRecovery.tick(eventId, generation, eventTickCounter)) return;
         int permanentTarget = tentacleGuardiansEnabled() ? permanentTentacleTarget(showroomBoss) : 0;
-        int temporaryTarget = showroomBoss || bossPhase == BossPhase.LAST_SEAL ? 0
-                : TentacleScalingPolicy.temporaryFor(participants.size(), bossPhase);
-        // A phase transition can leave a previous cadence timestamp behind.
-        // Do not make the first cast tentacle wait eight seconds just because
-        // the boss entered RAGE/LAST_SEAL between controller ticks.
-        if (temporaryTarget > 0 && tentacleController.temporaryCount() == 0
-                && nextTentacleTemporaryTick > eventTickCounter) {
-            nextTentacleTemporaryTick = TentacleScalingPolicy.initialTemporaryAttemptTick(
-                    eventTickCounter);
-        }
-        trimTentacles(permanentTarget, temporaryTarget);
+        trimTentacles(permanentTarget, 0);
         if (permanentTarget > 0 && guardianRosterOriginal <= 0) {
             // Freeze the roster at phase entry: the escalation denominator is a
             // property of this fight, never of the current party or respawns.
@@ -59621,36 +59566,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         reconcileGuardianShieldOrbit(boss, !damageWindowOpen && tentacleGuardianShielded());
         // Spec 6.4: the approved small regeneration only exists behind living shields.
         tickGuardianProtectedRegeneration(boss);
-        if (!damageWindowOpen && temporaryTarget > tentacleController.temporaryCount()
-                && eventTickCounter >= nextTentacleTemporaryTick) {
-            // A cast is a bounded refill, not a single attempt every eight
-            // seconds.  The old loop often spawned one temporary tentacle,
-            // then its short retract animation finished before the next
-            // attempt, making the mechanic look absent in a real fight.
-            int missing = temporaryTarget - tentacleController.temporaryCount();
-            int attempts = Math.min(2, Math.max(0, missing));
-            int spawned = 0;
-            for (int attempt = 0; attempt < attempts; attempt++) {
-                Player target = chooseTentacleTarget(participants, boss.getLocation());
-                if (target == null) {
-                    break;
-                }
-                int slot = tentacleController.temporaryCount();
-                ItemDisplay temporarySpawned = spawnTentacle(
-                        boss, target.getLocation(), true, slot, target);
-                if (temporarySpawned != null) {
-                    spawned++;
-                } else {
-                    getLogger().warning("RIFT_TENTACLE_CAST_RETRY event=" + eventId
-                            + " target=" + target.getUniqueId() + " slot=" + slot
-                            + " retry_ticks=10");
-                }
-            }
-            // A refused location is retried quickly.  A successful refill is
-            // allowed to add another pair during the same active phase.
-            nextTentacleTemporaryTick = eventTickCounter
-                    + (spawned == 0 ? 10L : TENTACLE_TEMPORARY_INTERVAL_TICKS);
-        }
         if (permanentTarget <= 0) {
             tickTentaclesWithoutGuardians(participants);
             return;
@@ -62498,6 +62413,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 0.9F, broken ? 0.65F : 1.15F);
     }
 
+    private List<ShieldOrbitPolicy.Segment> guardianShieldSegments(LivingEntity boss, List<Integer> livingSlots) {
+        int count = livingSlots.isEmpty() ? 0 : Math.max(guardianRosterOriginal, livingSlots.getLast() + 1);
+        Location at = boss.getLocation();
+        return ShieldOrbitPolicy.positions(at.getX(), at.getY(), at.getZ(), eventTickCounter, count);
+    }
+
     /** Reconciles visual shield segments from the authoritative living-guardian ledger. */
     private void reconcileGuardianShieldOrbit(LivingEntity boss, boolean shieldActive) {
         if (boss == null || boss.getWorld() == null || !shieldActive) {
@@ -62505,10 +62426,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         List<Integer> guardianSlots = livingTentacleGuardianSlots();
-        List<ShieldOrbitPolicy.Segment> segments = ShieldOrbitPolicy.positions(
-                boss.getLocation().getX(), boss.getLocation().getY(), boss.getLocation().getZ(),
-                eventTickCounter, guardianSlots.size());
-        if (segments.size() != guardianSlots.size()) {
+        List<ShieldOrbitPolicy.Segment> segments = guardianShieldSegments(boss, guardianSlots);
+        if (guardianSlots.isEmpty() || segments.size() <= guardianSlots.getLast()) {
             clearGuardianShieldOrbit("guardian-shield-invalid-orbit");
             return;
         }
@@ -62518,9 +62437,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 removeGuardianShieldDisplay(slot, "guardian-slot-no-longer-living");
             }
         }
-        for (int index = 0; index < guardianSlots.size(); index++) {
-            int guardianSlot = guardianSlots.get(index);
-            ShieldOrbitPolicy.Segment segment = segments.get(index);
+        for (int guardianSlot : guardianSlots) {
+            ShieldOrbitPolicy.Segment segment = segments.get(guardianSlot);
             if (!segment.isFinite()) {
                 removeGuardianShieldDisplay(guardianSlot, "guardian-shield-non-finite");
                 continue;
@@ -62610,6 +62528,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             entity = Bukkit.getEntity(entityId);
         }
         if (entity != null && entity.isValid()) {
+            if ("guardian-slot-no-longer-living".equals(reason)) {
+                Location at = entity.getLocation();
+                at.getWorld().playSound(at, Sound.BLOCK_AMETHYST_BLOCK_BREAK, SoundCategory.HOSTILE, 1.25F, .65F);
+                spawnEventParticle(at, Particle.END_ROD, 15, .7D, 1.3D, .7D, .10D);
+            }
             entity.remove();
         }
     }
@@ -62781,6 +62704,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private ItemDisplay spawnTentacle(LivingEntity boss, Location requested,
                                       TentacleAnimationPolicy.Kind kind, int slot, Player target) {
+        if (bossPhase != BossPhase.LAST_SEAL) return null;
         boolean temporary = kind != TentacleAnimationPolicy.Kind.PERMANENT;
         Location anchor = coreCombatAnchorLocation();
         Location location = resolveTentacleLocation(anchor, requested);
@@ -63118,7 +63042,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location socket = origin.clone().add(0, TENTACLE_GRAB_SOCKET_HEIGHT, 0);
         if (!isArenaLocation(socket) || !isSafeTentacleHoldLocation(socket, target)
                 || !hasProjectileBlockLineOfSight(target.getEyeLocation(), socket)) return false;
-        if (!applyTentacleReleaseHit(display, target) || target.isDead() || !isActiveBossParticipant(target)) return false;
+        if (!applyTentacleReleaseHit(display, target, false) || target.isDead() || !isActiveBossParticipant(target)) return false;
         guardianHeavyContactUntil.put(target.getUniqueId(), eventTickCounter + 180L);
         return true;
     }
@@ -63725,7 +63649,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if ((role == null || role.temporary()) && TentacleThrowPolicy.shouldApplyReleaseDamage(isActiveBossParticipant(target),
                 isBossCombatRuntimeActive(liveBoss()), localTestBossShowroom)) {
             double healthBefore = target.getHealth();
-            if (!applyTentacleReleaseHit(display, target)) {
+            if (!applyTentacleReleaseHit(display, target, true)) {
                 if (releaseGeneration == generation && Objects.equals(releaseEvent, eventId)) {
                     dropHeldTentaclePlayer(held, "throw-damage-rejected");
                 }
@@ -63818,7 +63742,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /** The living tentacle owns this hit; boss-only multipliers must not apply. */
-    private boolean applyTentacleReleaseHit(ItemDisplay display, Player target) {
+    private boolean applyTentacleReleaseHit(ItemDisplay display, Player target, boolean committedRelease) {
         UUID carrierId = tentacleHitboxesByDisplay.get(display.getUniqueId());
         Entity entity = carrierId == null ? null : ownedEntities.get(carrierId);
         if (!(entity instanceof LivingEntity carrier) || !carrier.isValid() || carrier.isDead()
@@ -63828,8 +63752,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || target.isInvulnerable()) {
             return false;
         }
-        if (!applyBossActorAbilityDamage(liveBoss(), carrier, target, TentacleThrowPolicy.RELEASE_DAMAGE)
-                || !display.isValid() || display.isDead() || !ownedBySession(display, eventId, generation)) {
+        // Another hit during the hold must not suppress the one committed throw
+        // before Paper even offers it to damage listeners. Protection and absorption
+        // still run normally; restore the original window when the throw is denied.
+        int invulnerabilityTicks = target.getNoDamageTicks();
+        boolean clearWindow = committedRelease && invulnerabilityTicks > target.getMaximumNoDamageTicks() / 2;
+        if (clearWindow) target.setNoDamageTicks(0);
+        boolean accepted = false;
+        try {
+            accepted = applyBossActorAbilityDamage(liveBoss(), carrier, target, TentacleThrowPolicy.RELEASE_DAMAGE);
+        } finally {
+            if (clearWindow && !accepted && !target.isDead() && target.getNoDamageTicks() == 0) {
+                target.setNoDamageTicks(invulnerabilityTicks);
+            }
+        }
+        if (!accepted || !display.isValid() || display.isDead() || !ownedBySession(display, eventId, generation)) {
             return false;
         }
         target.playEffect(EntityEffect.HURT);
@@ -64073,7 +64010,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         tentacleHitboxesByDisplay.clear();
         tentacleDisplaysByHitbox.clear();
         resetTentacleGuardianLedger();
-        nextTentacleTemporaryTick = 0L;
         tentacleTargetCursor = 0;
         if (count > 0) {
             getLogger().info("RIFT_TENTACLES_CLEANUP event=" + eventId
@@ -72620,17 +72556,29 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<me.copimine.endevent.domain.SpellCastPacket.Lane> geometry = points.stream()
                 .map(at -> spellLane(at, new Vector(0, 1, 0), 0.5f, 0)).toList();
         List<Player> viewers = eventAudience().stream().filter(viewer -> isTrialViewer(actor, viewer, origin)).toList();
-        spellCasts.publishScoped(trialFangKey(actor.getUniqueId(), token), eventId, generation,
-                worldVfxDimension(origin), origin, geometry, eventTickCounter, duration, stage,
-                viewers, this::sendSpellCast);
+        int limit = me.copimine.endevent.domain.SpellCastPacketCodec.MAX_FANG_POINTS;
+        for (int batch = 0; batch < 2; batch++) {
+            int from = batch * limit;
+            var key = trialFangKey(actor.getUniqueId(), token, batch);
+            if (from >= geometry.size()) {
+                spellCasts.cancel(key, generation, viewers, this::sendSpellCast);
+                continue;
+            }
+            spellCasts.publishScoped(key, eventId, generation, worldVfxDimension(origin), origin,
+                    geometry.subList(from, Math.min(from + limit, geometry.size())), eventTickCounter,
+                    duration, stage, viewers, this::sendSpellCast);
+        }
     }
 
-    private static me.copimine.endevent.runtime.SpellCastRuntime.CastKey trialFangKey(UUID actor, String token) {
-        return new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(token, cueSeedFor(actor), actor);
+    private static me.copimine.endevent.runtime.SpellCastRuntime.CastKey trialFangKey(UUID actor, String token, int batch) {
+        return new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(token, cueSeedFor(actor) + batch, actor);
     }
 
     private void clearTrialFangCast(UUID actor, String token) {
-        spellCasts.cancel(trialFangKey(actor, token), generation, eventAudience(), this::sendSpellCast);
+        var viewers = eventAudience();
+        for (int batch = 0; batch < 2; batch++) {
+            spellCasts.cancel(trialFangKey(actor, token, batch), generation, viewers, this::sendSpellCast);
+        }
     }
 
     private void publishSpellContact(String token, LivingEntity actor, UUID contact,

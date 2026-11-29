@@ -37,6 +37,7 @@ public final class RiftRamEncounter {
         int floorY();
         boolean inArena(Location location);
         void own(Entity entity, boolean combat);
+        default void ownSwarm(Mob actor) { own(actor, true); }
         boolean owns(Entity entity);
         boolean damage(Ravager source, Player player, double amount);
         /** Damages a player from an event-owned actor that is not the Ram. */
@@ -108,7 +109,7 @@ public final class RiftRamEncounter {
     /** Overlapping fronts; up to two are alive at the one-second cadence. */
     private final List<TrampleFront> trampleFronts = new ArrayList<>();
     private final Set<UUID> activeSwarm = new HashSet<>();
-    private final Map<UUID, Endermite> mites = new HashMap<>();
+    private final Map<UUID, Mob> swarmActors = new HashMap<>();
     private static final NamespacedKey SWARM_SLOT = new NamespacedKey("copimineendevent", "ram_swarm_slot");
     private static final org.bukkit.persistence.PersistentDataType<String, String> SWARM_DATA =
             org.bukkit.persistence.PersistentDataType.STRING;
@@ -976,9 +977,18 @@ public final class RiftRamEncounter {
         return persistentId + ":" + pillarOrdinal + ":" + index;
     }
 
+    private static Class<? extends Mob> swarmType(int pillar, int slot) {
+        if (slot == 0) return switch (Math.floorMod(pillar, 3)) {
+            case 0 -> Enderman.class;
+            case 1 -> Skeleton.class;
+            default -> Spider.class;
+        };
+        return Math.floorMod(slot, 3) == 0 ? Zombie.class : Endermite.class;
+    }
+
     private void tickSwarms(List<Player> players) {
         if (players.isEmpty()) return;
-        for (Endermite mite : List.copyOf(mites.values())) {
+        for (Mob mite : List.copyOf(swarmActors.values())) {
             if (!mite.isValid()) continue;
             LivingEntity current = mite.getTarget();
             if (!(current instanceof Player player) || players.stream().noneMatch(player::equals)) {
@@ -998,14 +1008,14 @@ public final class RiftRamEncounter {
                         || !host.inArena(site) || !site.getBlock().isPassable()
                         || !site.clone().add(0D, 1D, 0D).getBlock().isPassable()) break;
                 String slot = swarmSlot(entry.getKey(), release.admitted);
-                Endermite mite = world.spawn(site, Endermite.class, actor -> {
+                Mob mite = world.spawn(site, swarmType(entry.getKey(), release.admitted), actor -> {
                     actor.getPersistentDataContainer().set(SWARM_SLOT, SWARM_DATA, slot);
                     actor.setPersistent(true);
                     actor.setRemoveWhenFarAway(false);
-                    host.own(actor, true);
+                    host.ownSwarm(actor);
                 });
                 if (!mite.isValid() || mite.isDead()) break;
-                mites.put(mite.getUniqueId(), mite);
+                swarmActors.put(mite.getUniqueId(), mite);
                 activeSwarm.add(mite.getUniqueId());
                 mite.setTarget(nearest(site, players));
                 release.admitted++;
@@ -1030,7 +1040,7 @@ public final class RiftRamEncounter {
             ramDefeated = true;
         } else {
             if (!activeSwarm.remove(entity)) return;
-            mites.remove(entity);
+            swarmActors.remove(entity);
         }
         if (ramDefeated) action = Action.DEAD;
         commitActorProgress("actor-death-checkpoint-failed");
@@ -1483,8 +1493,8 @@ public final class RiftRamEncounter {
         for(Debris d:debris) host.remove(d.display()); debris.clear();
         // Suspend keeps persistent combat bodies available for restart adoption.
         if (!preserveActors) {
-            for (Endermite mite : mites.values()) host.remove(mite);
-            mites.clear();
+            for (Mob mite : swarmActors.values()) host.remove(mite);
+            swarmActors.clear();
             activeSwarm.clear();
             if (pillarSkeleton != null && pillarSkeleton.isValid()) host.remove(pillarSkeleton);
             // The actor is gone; its UUID remains the durable death identity.
@@ -1644,7 +1654,7 @@ public final class RiftRamEncounter {
         } catch(RuntimeException failure) { fail("restore-refused:"+failure.getMessage()); }
     }
     public static boolean isPersistedSwarm(Entity entity, Map<String, String> data) {
-        if (!(entity instanceof Endermite)) return false;
+        if (!(entity instanceof Mob)) return false;
         String slot = entity.getPersistentDataContainer().get(SWARM_SLOT, SWARM_DATA);
         String owner = data.get("ram.uuid");
         if (slot == null || owner == null || !slot.startsWith(owner + ":")) return false;
@@ -1690,10 +1700,10 @@ public final class RiftRamEncounter {
                 if (!activeSwarm.add(UUID.fromString(identity))) throw new IllegalArgumentException("duplicate-swarm-id");
             }
         }
-        Map<String, Endermite> found = new HashMap<>();
-        for (Endermite mite : world.getEntitiesByClass(Endermite.class)) {
+        Map<String, Mob> found = new HashMap<>();
+        for (Mob mite : world.getEntitiesByClass(Mob.class)) {
             if (!mite.isValid() || mite.isDead() || !isPersistedSwarm(mite, data) || !host.owns(mite)) continue;
-            mites.put(mite.getUniqueId(), mite);
+            swarmActors.put(mite.getUniqueId(), mite);
             activeSwarm.add(mite.getUniqueId());
             String slot = mite.getPersistentDataContainer().get(SWARM_SLOT, SWARM_DATA);
             if (slot != null && found.putIfAbsent(slot, mite) != null) {
@@ -1713,11 +1723,11 @@ public final class RiftRamEncounter {
     }
 
     public void adoptReloadedSwarm(Entity entity, Map<String, String> checkpoint) {
-        if (closed || completed || !(entity instanceof Endermite mite) || !host.owns(mite)
+        if (closed || completed || !(entity instanceof Mob mite) || !host.owns(mite)
                 || !isPersistedSwarm(mite, checkpoint)) return;
         UUID id = mite.getUniqueId();
         if (activeSwarm.contains(id)) {
-            mites.put(id, mite);
+            swarmActors.put(id, mite);
             return;
         }
         String slot = mite.getPersistentDataContainer().get(SWARM_SLOT, SWARM_DATA);
@@ -1729,7 +1739,7 @@ public final class RiftRamEncounter {
                 return;
             }
             activeSwarm.add(id);
-            mites.put(id, mite);
+            swarmActors.put(id, mite);
             release.admitted++;
             commitActorProgress("reloaded-swarm-checkpoint-failed");
             return;

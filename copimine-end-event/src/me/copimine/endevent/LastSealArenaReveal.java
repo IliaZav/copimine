@@ -36,6 +36,9 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.logging.Level;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -88,6 +91,7 @@ final class LastSealArenaReveal {
     private final Path coreVisuals;
     private final Path journal;
     private final List<Fragment> fragments = new ArrayList<>();
+    private final List<BlockDisplay> suspendedTerrain = new ArrayList<>();
     private List<CollapseCell> collapse = List.of();
     private Plan plan;
     private Square square;
@@ -306,7 +310,15 @@ final class LastSealArenaReveal {
                 next++;
             }
         }
-        open = next == collapse.size() && age >= 88;
+        boolean justOpened = !open && next == collapse.size() && age >= 88;
+        open = open || justOpened;
+        if (justOpened) {
+            try {
+                buildSuspendedTerrain(world);
+            } catch (RuntimeException failure) {
+                Bukkit.getLogger().log(Level.WARNING, "Could not finish Last Seal suspended terrain", failure);
+            }
+        }
         if (open && age % 12 == 0) renderOpenFissures(world, age);
         if (age >= 100) {
             for (Player player : world.getPlayers()) {
@@ -320,6 +332,46 @@ final class LastSealArenaReveal {
                         && Math.abs(change.cell().z() - at.getBlockZ()) <= 1)) {
                     evacuate(player, plan.landing(), world);
                 }
+            }
+        }
+    }
+
+    private void buildSuspendedTerrain(World world) {
+        int verticalRoom = square.maxY() - plan.floor() - 5;
+        if (verticalRoom < 11) return;
+        var shape = new java.util.Random(plan.digest().hashCode());
+        for (int cluster = 0; cluster < 6; cluster++) {
+            double heading = cluster * Math.PI / 3D + (shape.nextDouble() - .5D) * .30D;
+            double distance = plan.radius() * (.64D + shape.nextDouble() * .17D);
+            double height = plan.floor() + Math.min(verticalRoom - 3D, 10D + cluster % 3 * 3D);
+            Location center = new Location(world, plan.x() + .5D + Math.cos(heading) * distance,
+                    height, plan.z() + .5D + Math.sin(heading) * distance);
+            for (int piece = 0; piece < 8; piece++) {
+                double around = piece * 2.399963D + heading;
+                double width = piece == 0 ? 0 : 1.1D + piece * .20D;
+                Location at = center.clone().add(Math.cos(around) * width,
+                        -.38D * piece, Math.sin(around) * width);
+                if (!plan.horizontal(at.getX(), at.getZ()) || protects(at, owner)
+                        || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)
+                        || !at.getBlock().isPassable()) continue;
+                Material material = switch (piece) {
+                    case 0, 1, 3 -> Material.END_STONE;
+                    case 2, 5 -> Material.DEEPSLATE_TILES;
+                    case 4, 6 -> Material.END_STONE_BRICKS;
+                    default -> Material.CRYING_OBSIDIAN;
+                };
+                float scale = piece == 0 ? 2.3F : 1.25F + shape.nextFloat() * .55F;
+                var transform = new Transformation(new Vector3f(-scale * .5F, -scale * .35F, -scale * .5F),
+                        new Quaternionf().rotateXYZ(.17F * piece, (float) around, -.09F * piece),
+                        new Vector3f(scale, scale * (piece == 0 ? .75F : .58F), scale * .84F), new Quaternionf());
+                BlockDisplay display = world.spawn(at, BlockDisplay.class, body -> {
+                    body.setBlock(material.createBlockData());
+                    body.setPersistent(false);
+                    body.setViewRange(1.5F);
+                    body.setBrightness(new Display.Brightness(material == Material.CRYING_OBSIDIAN ? 14 : 8, 8));
+                    body.setTransformation(transform);
+                });
+                suspendedTerrain.add(display);
             }
         }
     }
@@ -411,11 +463,75 @@ final class LastSealArenaReveal {
                 .42, .40, .42, 0, new Particle.DustOptions(Color.fromRGB(157, 70, 231), 1.25f));
     }
 
+    private record Restoration(World world, List<Change> changes, Set<Long> restoredCells) { }
+
+    private Restoration restoration;
+    private int restorationCursor;
+
+    boolean restoring() {
+        return restoration != null;
+    }
+
+    boolean obstructsRestoration(Player player, Location from, Location to) {
+        if (restoration == null || to.getWorld() != restoration.world()) return false;
+        BoundingBox body = player.getBoundingBox().clone().shift(
+                to.getX() - from.getX(), to.getY() - from.getY(), to.getZ() - from.getZ());
+        for (int x = (int) Math.floor(body.getMinX()); x <= Math.floor(Math.nextDown(body.getMaxX())); x++) {
+            for (int z = (int) Math.floor(body.getMinZ()); z <= Math.floor(Math.nextDown(body.getMaxZ())); z++) {
+                for (int y = (int) Math.floor(body.getMinY()); y <= Math.floor(Math.nextDown(body.getMaxY())); y++) {
+                    if (restoration.restoredCells().contains(cellKey(x, y, z))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void restore() throws IOException {
+        restoreNext(false);
+    }
+
+    boolean restoreNext(boolean animated) throws IOException {
+        if (restoration == null) {
+            restoration = prepareRestoration();
+            restorationCursor = 0;
+        }
+        if (restoration == null) return true;
+        World world = restoration.world();
+        List<Change> changes = restoration.changes();
+        int stop = animated ? Math.min(changes.size(), restorationCursor + BATCH) : changes.size();
+        int previousStage = -1;
+        for (; restorationCursor < stop; restorationCursor++) {
+            Change change = changes.get(restorationCursor);
+            Block block = change.cell().block(world);
+            if (block.getBlockData().getAsString().equals(change.original())) continue;
+            if (!block.getType().isAir()) throw new IOException("non-owned restoration block at " + change.cell());
+            block.setBlockData(Bukkit.createBlockData(change.original()), false);
+            if (animated && (restorationCursor % 53 == 0 || previousStage != (change.wall() ? 1 : 0))) {
+                Location at = block.getLocation().add(.5D, .5D, .5D);
+                world.spawnParticle(Particle.BLOCK, at, 7, .45D, .45D, .45D, .025D, block.getBlockData());
+                if (previousStage >= 0 && previousStage != (change.wall() ? 1 : 0)) {
+                    world.playSound(at, Sound.BLOCK_DEEPSLATE_PLACE, SoundCategory.BLOCKS, 1.35F, .65F);
+                }
+            }
+            previousStage = change.wall() ? 1 : 0;
+        }
+        if (restorationCursor < changes.size()) return false;
+        world.save();
+        Files.delete(journal);
+        restoration = null;
+        restorationCursor = 0;
+        plan = null;
+        open = false;
+        return true;
+    }
+
+    private Restoration prepareRestoration() throws IOException {
+        for (BlockDisplay island : suspendedTerrain) island.remove();
+        suspendedTerrain.clear();
         for (Fragment fragment : fragments) fragment.display().remove();
         fragments.clear();
         collapse = List.of();
-        if (!needsRecovery()) { plan = null; open = false; return; }
+        if (!needsRecovery()) { plan = null; open = false; return null; }
         String contents = new String(readBounded(journal), StandardCharsets.UTF_8);
         List<String> lines = java.util.Arrays.asList(contents.split("\\R"));
         String[] header = lines.getFirst().split("\t", -1);
@@ -473,64 +589,47 @@ final class LastSealArenaReveal {
             LastSealStructuralGeometryPolicy.Box arenaBox = new LastSealStructuralGeometryPolicy.Box(
                     original.minX(), originalMinY, original.minZ(),
                     original.maxX(), originalMaxY, original.maxZ());
-            // V7-42 / master V7 §20.11.3: every displaced player gets their own
-            // verified free landing inside the restored square. The pure ladder
-            // keeps 2/5/10/11/20 bodies from stacking on one cell; the Bukkit
-            // side still rejects unsupported, unloaded or about-to-be-restored
-            // cells and falls back to the authored landing when nothing fits.
             List<int[]> ladder = ArenaEvacuationLadderPolicy.offsetsWithin(
                     Math.min(radius, 12), ArenaEvacuationLadderPolicy.MAX_OFFSETS);
-            int ladderCursor = 0;
-            Set<Long> usedLandings = new HashSet<>();
             Set<Long> restoredCells = new HashSet<>();
             for (Change change : changes) {
                 Cell cell = change.cell();
                 restoredCells.add(cellKey(cell.x(), cell.y(), cell.z()));
             }
-            for (Player player : world.getPlayers()) {
+            List<Player> occupants = world.getPlayers().stream().filter(player -> !player.isDead()).toList();
+            Map<Player, Cell> destinations = new LinkedHashMap<>();
+            List<BoundingBox> reserved = new ArrayList<>();
+            for (Player player : occupants) {
                 Location at = player.getLocation();
                 if (safeZone != null && safeZone.contains(at)) continue;
                 BoundingBox body = player.getBoundingBox();
-                // A body may only be displaced by the broad sweep when the
-                // journal knows the true vertical volume (V2) and the body is
-                // actually inside the arena's floor/ceiling band. A player on
-                // the surface above an underground complex, or on a stacked
-                // neighbouring floor, shares X/Z but is not in the arena, so
-                // the horizontal radius test alone must never teleport them.
-                boolean evacuate = LastSealStructuralGeometryPolicy.recoveryEvacuation(
+                if (!LastSealStructuralGeometryPolicy.recoveryEvacuation(
                         body.getMinX(), body.getMinY(), body.getMinZ(),
                         body.getMaxX(), body.getMaxY(), body.getMaxZ(),
                         at.getX(), at.getY(), at.getZ(),
-                        changedBoxes, arenaBox, centerX, centerZ, radius, v2, wasRevealed);
-                if (evacuate) {
-                    Cell spot = null;
-                    while (ladderCursor < ladder.size()) {
-                        int[] offset = ladder.get(ladderCursor++);
-                        int x = landing.x() + offset[0];
-                        int z = landing.z() + offset[1];
-                        if (!original.horizontal(x, z) || landing.y() < originalMinY
-                                || landing.y() > originalMaxY) continue;
-                        long key = cellKey(x, landing.y(), z);
-                        if (usedLandings.contains(key) || restoredCells.contains(key)) continue;
-                        Cell candidate = new Cell(x, landing.y(), z);
-                        if (!candidate.loaded(world) || !safeLanding(candidate, world)) continue;
-                        spot = candidate;
-                        break;
-                    }
-                    if (spot == null) spot = landing;
-                    usedLandings.add(cellKey(spot.x(), spot.y(), spot.z()));
-                    evacuate(player, spot, world);
+                        changedBoxes, arenaBox, centerX, centerZ, radius, v2, wasRevealed)) continue;
+                Cell spot = null;
+                for (int[] offset : ladder) {
+                    Cell candidate = new Cell(landing.x() + offset[0], landing.y(), landing.z() + offset[1]);
+                    if (!original.contains(candidate.at(world)) || !candidate.loaded(world)
+                            || !safeLanding(candidate, world)) continue;
+                    BoundingBox moved = body.clone().shift(candidate.x() + .5D - at.getX(),
+                            candidate.y() - at.getY(), candidate.z() + .5D - at.getZ());
+                    if (!restorationLandingClear(world, moved, original, safeZone, restoredCells)
+                            || reserved.stream().anyMatch(moved::overlaps)
+                            || occupants.stream().anyMatch(other -> other != player
+                                    && moved.overlaps(other.getBoundingBox()))) continue;
+                    spot = candidate;
+                    reserved.add(moved);
+                    break;
                 }
+                if (spot == null) throw new IOException("no distinct safe restoration landing for " + player.getUniqueId());
+                destinations.put(player, spot);
             }
-            for (Change change : changes.reversed()) {
-                var block = change.cell().block(world);
-                if (block.getType().isAir()) block.setBlockData(Bukkit.createBlockData(change.original()), false);
-            }
-            // Flush restored terrain before releasing the only recovery receipt.
-            world.save();
-            Files.delete(journal);
-            plan = null;
-            open = false;
+            for (var entry : destinations.entrySet()) evacuate(entry.getKey(), entry.getValue(), world);
+            return new Restoration(world, changes.stream()
+                    .sorted(Comparator.comparing(Change::wall).thenComparingInt(change -> change.cell().y()))
+                    .toList(), Set.copyOf(restoredCells));
         } catch (IllegalArgumentException invalid) {
             throw new IOException("invalid arena recovery data", invalid);
         }
@@ -626,6 +725,27 @@ final class LastSealArenaReveal {
         return feet.getType().isAir() && feet.getRelative(0, 1, 0).getType().isAir()
                 && below.getType().isSolid() && !below.isLiquid()
                 && below.getType() != Material.MAGMA_BLOCK && below.getType() != Material.CAMPFIRE;
+    }
+
+    private static boolean restorationLandingClear(World world, BoundingBox body, Square arena,
+                                                   Square protectedZone, Set<Long> restoredCells) {
+        int maxX = (int) Math.floor(Math.nextDown(body.getMaxX()));
+        int maxY = (int) Math.floor(Math.nextDown(body.getMaxY()));
+        int maxZ = (int) Math.floor(Math.nextDown(body.getMaxZ()));
+        for (int x = (int) Math.floor(body.getMinX()); x <= maxX; x++) {
+            for (int z = (int) Math.floor(body.getMinZ()); z <= maxZ; z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
+                for (int y = (int) Math.floor(body.getMinY()); y <= maxY; y++) {
+                    Cell cell = new Cell(x, y, z);
+                    Location at = cell.at(world);
+                    if (!arena.contains(at) || protectedZone != null && protectedZone.contains(at)
+                            || restoredCells.contains(cellKey(x, y, z)) || !cell.block(world).getType().isAir()) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     private static long cellKey(int x, int y, int z) {

@@ -140,10 +140,10 @@ public final class ArchmageV5CombatPolicy {
     // Circle of Fangs
     // ------------------------------------------------------------------
 
-    public static final int CIRCLE_JAWS_MIN = 7;
-    public static final int CIRCLE_JAWS_MAX = 9;
-    public static final double CIRCLE_RADIUS_MIN = 2.3D;
-    public static final double CIRCLE_RADIUS_MAX = 2.7D;
+    public static final int CIRCLE_JAWS_MIN = 17;
+    public static final int CIRCLE_JAWS_MAX = 23;
+    public static final double CIRCLE_RADIUS_MIN = 6.9D;
+    public static final double CIRCLE_RADIUS_MAX = 8.1D;
     /** Smallest gap the owner accepts as a real escape route. */
     public static final double CIRCLE_GAP_BLOCKS_MIN = 2.0D;
     /** 1.0..1.3 s; 1.2 s (24 ticks at 20 tps) keeps the ring readable. */
@@ -164,7 +164,7 @@ public final class ArchmageV5CombatPolicy {
             return CIRCLE_JAWS_MIN;
         }
         if (admittedPlayers <= 9) {
-            return 8;
+            return 20;
         }
         return CIRCLE_JAWS_MAX;
     }

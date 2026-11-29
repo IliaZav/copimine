@@ -8,6 +8,9 @@ public final class RiftEventEndermanModelRenderer {
     private final RiftEventEndermanModel ordinary = new RiftEventEndermanModel(
             RiftEventEndermanModel.getTexturedModelData(RiftEventEndermanModel.Variant.ORDINARY).bakeRoot(),
             RiftEventEndermanModel.Variant.ORDINARY);
+    private final RiftEventEndermanModel materialized = new RiftEventEndermanModel(
+            RiftEventEndermanModel.getTexturedModelData(RiftEventEndermanModel.Variant.MATERIALIZED_OBSERVER).bakeRoot(),
+            RiftEventEndermanModel.Variant.MATERIALIZED_OBSERVER);
     private final RiftEventEndermanModel elite = new RiftEventEndermanModel(
             RiftEventEndermanModel.getTexturedModelData(RiftEventEndermanModel.Variant.ELITE).bakeRoot(),
             RiftEventEndermanModel.Variant.ELITE);
@@ -24,6 +27,7 @@ public final class RiftEventEndermanModelRenderer {
     public EntityModel<EndermanRenderState> modelFor(EndermanRendererSelection.Kind kind) {
         return switch (kind) {
             case EVENT_ENDERMAN -> ordinary;
+            case MATERIALIZED_OBSERVER -> materialized;
             case ELITE -> elite;
             case WAVE_GUARDIAN -> waveGuardian;
             case RITUAL_GUARD -> ritualGuard;

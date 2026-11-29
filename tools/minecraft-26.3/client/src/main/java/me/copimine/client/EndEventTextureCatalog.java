@@ -80,6 +80,7 @@ public final class EndEventTextureCatalog {
     private static Map<String, Identifier> createVisualTextures() {
         Map<String, Identifier> textures = new LinkedHashMap<>();
         textures.put("END_RIFT_ENDERMAN_V1", entityTexture("end_rift_user_enderman.png"));
+        textures.put("END_RIFT_MATERIALIZED_OBSERVER_V1", entityTexture("end_rift_materialized_observer.png"));
         textures.put("END_RIFT_ELITE_V1", entityTexture("end_rift_elite.png"));
         textures.put("END_RIFT_ZOMBIE_V1", entityTexture("end_rift_zombie.png"));
         textures.put("END_RIFT_ELITE_ZOMBIE_V1", entityTexture("end_rift_elite_zombie.png"));

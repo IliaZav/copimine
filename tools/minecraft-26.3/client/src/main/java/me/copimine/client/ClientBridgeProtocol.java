@@ -828,6 +828,18 @@ public final class ClientBridgeProtocol {
                 entityUuid, END_EVENT_STATE.bossUuid(), END_EVENT_STATE.bossBar());
     }
 
+    public static boolean hasMaterializedObserverLift(String entityId) {
+        if (entityId == null || entityId.isBlank()) return false;
+        java.util.UUID id;
+        try {
+            id = java.util.UUID.fromString(entityId);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+        return END_SPELL_VISUALS.hasObserverLift(id.getMostSignificantBits() ^ id.getLeastSignificantBits(),
+                System.currentTimeMillis());
+    }
+
     public static void clearEndEventState() {
         END_EVENT_STATE.clear();
         clearEndEventLocalPresentation();

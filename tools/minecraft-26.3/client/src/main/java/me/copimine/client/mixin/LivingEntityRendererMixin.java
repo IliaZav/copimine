@@ -129,6 +129,11 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
 
         if (state instanceof EndRiftRenderStateAccess bound) {
             String visual = bound.copimine$visual();
+            if ("END_RIFT_MATERIALIZED_OBSERVER_V1".equals(visual) && state.deathTime > 0
+                    && ClientBridgeProtocol.hasMaterializedObserverLift(bound.copimine$uuid())) {
+                ci.cancel();
+                return;
+            }
             if ("END_RIFT_TENTACLE_HITBOX_V1".equals(visual)) {
                 // The invisible living hitbox exists for targeting; the authored
                 // ItemDisplay is its only visible body.

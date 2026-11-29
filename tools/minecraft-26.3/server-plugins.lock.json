@@ -1045,7 +1045,7 @@
       "candidate": {
         "filename": "CopiMineEndEvent-26.3.jar",
         "runtimeFilename": "CopiMineEndEvent.jar",
-        "sha256": "0cd4831e74bfe305b6e93e612d9451284efce14f0888d672933bbe2c086cc5be",
+        "sha256": "2870ef994f293b6437bcae949724eab6181e6d884edae5b4117b97bac0b9c816",
         "apiVersion": "26.3",
         "buildArtifact": "build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar",
         "compatibilityStatus": "requires-runtime-validation",
@@ -1370,7 +1370,7 @@
       "candidate": {
         "filename": "CopiMineNarcotics-26.3.jar",
         "runtimeFilename": "CopiMineNarcotics.jar",
-        "sha256": "53ac40d4bbcdcf0fc54238876d20e8edc92ae6ae27e349288ef6daf767d11306",
+        "sha256": "1544b28113201467c6d96748b1b5ddbe54ce0c7a26fb665e830f429b2d98371e",
         "apiVersion": "26.3",
         "buildArtifact": "build/minecraft-26.3/plugins/jars/CopiMineNarcotics-26.3.jar",
         "compatibilityStatus": "requires-runtime-validation",

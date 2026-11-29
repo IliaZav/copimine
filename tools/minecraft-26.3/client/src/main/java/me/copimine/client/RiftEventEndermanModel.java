@@ -23,6 +23,7 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
 
     public enum Variant {
         ORDINARY,
+        MATERIALIZED_OBSERVER,
         ELITE,
         WAVE_GUARDIAN,
         RITUAL_GUARD,
@@ -84,8 +85,8 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
         this.casterFocus.visible = variant == Variant.RITUAL_CASTER;
         this.bodyShell.visible = armored;
         this.chestRift.visible = variant != Variant.ORDINARY;
-        this.leftForearm.visible = armored;
-        this.rightForearm.visible = armored;
+        this.leftForearm.visible = armored || variant == Variant.MATERIALIZED_OBSERVER;
+        this.rightForearm.visible = armored || variant == Variant.MATERIALIZED_OBSERVER;
         this.leftShin.visible = armored;
         this.rightShin.visible = armored;
         root.getChild("head").getChild("jaw_plate").visible = armored;
@@ -137,6 +138,24 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
                 PartPose.offset(2.0F, -5.0F, 0.0F));
         PartDefinition head = root.getChild("head");
         PartDefinition body = root.getChild("body");
+        if (variant == Variant.MATERIALIZED_OBSERVER) {
+            head.addOrReplaceChild("shattered_mask", ModelUvBounds.cuboid(TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                    0, 16, -4.2F, -6.4F, -4.55F, 8.4F, 4.6F, 1.35F), PartPose.ZERO);
+            head.addOrReplaceChild("rift_crown_left", ModelUvBounds.cuboid(TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                    38, 3, -1.25F, -6.8F, -1.2F, 2.5F, 7.5F, 2.4F),
+                    PartPose.offsetAndRotation(-3.5F, -6.3F, .9F, -.24F, 0, -.36F));
+            head.addOrReplaceChild("rift_crown_right", ModelUvBounds.cuboid(TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                    38, 3, -1.25F, -4.75F, -1.2F, 2.5F, 5.25F, 2.4F),
+                    PartPose.offsetAndRotation(3.4F, -7.0F, 1.15F, .29F, .18F, .51F));
+            for (int rib = 0; rib < 3; rib++) {
+                body.addOrReplaceChild("crystal_rib_" + rib, ModelUvBounds.cuboid(TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                        31, 18, -4.7F + rib * .38F, 0, -1.0F, 9.4F - rib * .76F, 1.55F, 2.0F),
+                        PartPose.offsetAndRotation(0, 2 + rib * 2.55F, -2.25F, -.14F, 0, .075F * (rib - 1)));
+            }
+            body.addOrReplaceChild("rift_spine", ModelUvBounds.cuboid(TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                    42, 7, -1.65F, -.9F, .1F, 3.3F, 11.75F, 3.15F),
+                    PartPose.offsetAndRotation(0, -.65F, 1.55F, -.25F, 0, .14F));
+        }
         root.addOrReplaceChild("rift_core", ModelUvBounds.cuboid(TEXTURE_WIDTH, TEXTURE_HEIGHT,
                         0, 0, -2.5F, -5.0F, -3.0F, 5.0F, 5.0F, 2.0F),
                 PartPose.offset(0.0F, -8.0F, -2.25F));

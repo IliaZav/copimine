@@ -559,6 +559,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private static final String EVENT_KIND_RAGE_ECHO = "RAGE_ECHO";
     private static final String CLIENT_VISUAL_ENDERMAN = "END_RIFT_ENDERMAN_V1";
+    private static final String CLIENT_VISUAL_MATERIALIZED_OBSERVER = "END_RIFT_MATERIALIZED_OBSERVER_V1";
+    private static final int OBSERVER_DEATH_LIFT_TICKS = 60;
     private static final String CLIENT_VISUAL_ELITE = "END_RIFT_ELITE_V1";
     /** N23-P1-09: the three authored Phase 4 infernal summons. */
     private static final String CLIENT_VISUAL_INFERNO_MAGMA = "END_RIFT_INFERNO_MAGMA_V1";
@@ -12160,6 +12162,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private String clientVisualResourcePath(String visualId) {
         return switch (visualId) {
             case CLIENT_VISUAL_ENDERMAN -> "assets/copimineclient/textures/entity/end_rift_user_enderman.png";
+            case CLIENT_VISUAL_MATERIALIZED_OBSERVER -> "assets/copimineclient/textures/entity/end_rift_materialized_observer.png";
             case CLIENT_VISUAL_ELITE -> "assets/copimineclient/textures/entity/end_rift_elite.png";
             case CLIENT_VISUAL_INFERNO_MAGMA ->
                     "assets/copimineclient/textures/entity/end_rift_inferno_magma.png";
@@ -29769,6 +29772,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 // elite roll survives a reload and cannot be re-attributed.
                 enderman.getPersistentDataContainer().set(keyWaveTwoPhantomSource,
                         PersistentDataType.STRING, sourcePhantomId);
+                for (Player viewer : eventAudience()) bindEventEntitiesClient(viewer, false);
             }
             portalPackSlot = tagWaveThreePusher(
                     enderman,
@@ -68824,6 +68828,54 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 ritualPrisonerId() != null, testRitualCombatMode);
     }
 
+    private boolean isMaterializedWaveTwoObserver(Entity entity) {
+        return entity instanceof Enderman && readInt(entity, keyWave, 0) == 2
+                && !readString(entity, keyWaveTwoPhantomSource).isBlank()
+                && ownedBySession(entity, eventId, generation);
+    }
+
+    private void playMaterializedObserverDeath(Entity entity) {
+        Location origin = entity.getLocation().add(0, 1.30, 0);
+        World world = origin.getWorld();
+        if (!isArenaLocation(origin) || !world.isChunkLoaded(origin.getBlockX() >> 4, origin.getBlockZ() >> 4)) return;
+        double rise = 0;
+        for (double step = .25; step <= 2.75; step += .25) {
+            Location head = origin.clone().add(0, step + 1.55, 0);
+            if (!isArenaLocation(head) || !head.getBlock().isPassable() || head.getBlock().isLiquid()) break;
+            rise = step;
+        }
+        Location apex = origin.clone().add(0, rise, 0);
+        long owner = generation;
+        String encounter = eventId;
+        long seed = cueSeedFor(entity.getUniqueId());
+        var audience = activeWaveParticipants().stream()
+                .filter(player -> isEventParticleViewer(player, origin)).toList();
+        if (audience.isEmpty()) return;
+        var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey("wave2_observer_death", seed, null);
+        var lane = spellLane(origin, new Vector(0, 1, 0), 1.52F, (float) rise);
+        spellCasts.publishScoped(key, encounter, owner, worldVfxDimension(origin), origin, List.of(lane),
+                eventTickCounter, OBSERVER_DEATH_LIFT_TICKS + 60, 0, audience, this::sendSpellCast);
+        for (Player viewer : audience) {
+            viewer.playSound(origin, Sound.BLOCK_BEACON_DEACTIVATE, SoundCategory.HOSTILE, .7F, .66F);
+            viewer.spawnParticle(Particle.REVERSE_PORTAL, origin, 10, .27, .52, .27, .04);
+        }
+        if (taskRegistry == null || !taskRegistry.owns(owner)) return;
+        taskRegistry.register(Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!Objects.equals(encounter, eventId) || generation != owner || activeWave != 2
+                    || taskRegistry == null || !taskRegistry.owns(owner) || !isArenaLocation(apex)) return;
+            var nearby = activeWaveParticipants().stream()
+                    .filter(viewer -> isEventParticleViewer(viewer, apex)).toList();
+            spellCasts.publishScoped(key, encounter, owner, worldVfxDimension(origin), origin, List.of(lane),
+                    eventTickCounter, 18, 1, nearby, this::sendSpellCast);
+            for (Player viewer : nearby) {
+                viewer.playSound(apex, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, SoundCategory.HOSTILE, .95F, .7F);
+                viewer.playSound(apex, Sound.BLOCK_AMETHYST_BLOCK_BREAK, SoundCategory.HOSTILE, .8F, .88F);
+                viewer.spawnParticle(Particle.END_ROD, apex, 14, .38, .42, .38, .15);
+                viewer.spawnParticle(Particle.ELECTRIC_SPARK, apex, 18, .46, .55, .46, .18);
+            }
+        }, OBSERVER_DEATH_LIFT_TICKS));
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onOwnedEntityDeath(EntityDeathEvent event) {
         Entity entity = event.getEntity();
@@ -68896,6 +68948,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!lootIssuedEntityUuids.add(entity.getUniqueId())) {
             return;
         }
+        if (isMaterializedWaveTwoObserver(entity)) playMaterializedObserverDeath(entity);
         String kind = readString(entity, keyKind);
         boolean resurrectedFogMob = wave5ResurrectedEntities.remove(entity.getUniqueId());
         if (resurrectedFogMob) event.setDroppedExp(0);
@@ -72173,6 +72226,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return isSkeletonMiniBoss(entity) ? CLIENT_VISUAL_ELITE_SKELETON : CLIENT_VISUAL_SKELETON;
         }
         if (entity.getType() == EntityType.ENDERMAN) {
+            if (isMaterializedWaveTwoObserver(entity)) return CLIENT_VISUAL_MATERIALIZED_OBSERVER;
             if (EVENT_KIND_BOSS.equals(kind)) {
                 return CLIENT_VISUAL_BOSS;
             }

@@ -56,6 +56,8 @@ public final class EndermanRendererSelection {
         return switch (visualId.trim().toUpperCase(java.util.Locale.ROOT)) {
             case "END_RIFT_ENDERMAN_V1" -> new Decision(Kind.EVENT_ENDERMAN, texture,
                     "END_RIFT_ENDERMAN_V1", "end_rift_enderman_v1", "END_RIFT_ENDERMAN");
+            case "END_RIFT_MATERIALIZED_OBSERVER_V1" -> new Decision(Kind.MATERIALIZED_OBSERVER, texture,
+                    "END_RIFT_MATERIALIZED_OBSERVER_V1", "end_rift_materialized_observer", "END_RIFT_ENDERMAN");
             case "END_RIFT_ELITE_V1" -> new Decision(Kind.ELITE, texture,
                     "END_RIFT_ELITE_V1", "end_rift_elite_v1", "END_RIFT_ELITE");
             case "END_RIFT_WAVE_GUARDIAN_ENDERMAN_V1" -> new Decision(Kind.WAVE_GUARDIAN, texture,
@@ -98,6 +100,7 @@ public final class EndermanRendererSelection {
             return vanilla().diagnosticLine() + ", resourcePresent=" + textureAvailable;
         }
         if (normalized.equals("END_RIFT_ENDERMAN_V1")
+                || normalized.equals("END_RIFT_MATERIALIZED_OBSERVER_V1")
                 || normalized.equals("END_RIFT_ELITE_V1")
                 || normalized.equals("END_RIFT_WAVE_GUARDIAN_ENDERMAN_V1")
                 || normalized.equals("END_RIFT_RITUAL_GUARD_ENDERMAN_V1")
@@ -179,6 +182,7 @@ public final class EndermanRendererSelection {
     public enum Kind {
         VANILLA,
         EVENT_ENDERMAN,
+        MATERIALIZED_OBSERVER,
         ELITE,
         WAVE_GUARDIAN,
         RITUAL_GUARD,

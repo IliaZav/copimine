@@ -74,7 +74,8 @@ final class SignedSpellVisuals {
         }
         if (cast.lanes().isEmpty() || SpellVisualGeometry.Spell.fromToken(cast.spellId()) == null
                 && SpellContactMesh.find(cast.spellId()) == null
-                && !LastSealWorldMesh.recognizes(cast.spellId())) return;
+                && !LastSealWorldMesh.recognizes(cast.spellId())
+                && !WaveTwoObserverDeathRenderer.SPELL.equals(cast.spellId())) return;
         if (previous != null && previous.cast().startTick() > cast.startTick()) return;
 
         int elapsed = Integer.parseInt(body.status());
@@ -94,6 +95,15 @@ final class SignedSpellVisuals {
         active.values().removeIf(scene -> scene.expiryMillis() <= now);
         if (expire <= now || active.size() >= MAX_ACTIVE && !active.containsKey(id)) return;
         active.put(id, new Scene(id, body.subjectOrMode(), cast, start, expire, sentAt));
+    }
+
+    synchronized boolean hasObserverLift(long seed, long now) {
+        for (Scene scene : active.values()) {
+            SpellCastPacket cast = scene.cast();
+            if (WaveTwoObserverDeathRenderer.SPELL.equals(cast.spellId()) && cast.seed() == seed
+                    && cast.stage() == 0 && scene.expiryMillis() > now) return true;
+        }
+        return false;
     }
 
     synchronized void suspend() {
@@ -186,6 +196,11 @@ final class SignedSpellVisuals {
         EndRiftRenderSubmission.submit(context, cameraAt, SpellVisualRenderer.layer(), (matrices, buffer) -> {
             int verticesRemaining = 56_000;
             for (Scene scene : scenes) {
+                if (WaveTwoObserverDeathRenderer.SPELL.equals(scene.cast().spellId())) {
+                    verticesRemaining -= WaveTwoObserverDeathRenderer.drawEnergy(matrices, buffer,
+                            scene.cast(), now - scene.startMillis(), verticesRemaining);
+                    continue;
+                }
                 if ("seal_cocoon".equals(scene.cast().spellId())) {
                     int drawn = LastSealWorldMesh.drawCocoon(matrices, buffer, scene.cast(),
                             (now - scene.startMillis()) / 1000D, cameraAt, verticesRemaining);
@@ -197,6 +212,18 @@ final class SignedSpellVisuals {
                         scene.startMillis(), scene.expiryMillis(), now, verticesRemaining);
             }
         });
+        if (scenes.stream().anyMatch(scene -> WaveTwoObserverDeathRenderer.SPELL.equals(scene.cast().spellId()))) {
+            EndRiftRenderSubmission.submit(context, cameraAt, WaveTwoObserverDeathRenderer.bodyLayer(),
+                    (matrices, buffer) -> {
+                int bodies = 0;
+                for (Scene scene : scenes) {
+                    if (!WaveTwoObserverDeathRenderer.SPELL.equals(scene.cast().spellId())
+                            || scene.cast().stage() != 0) continue;
+                    WaveTwoObserverDeathRenderer.drawBody(matrices, buffer, scene.cast(), now - scene.startMillis());
+                    if (++bodies == 8) break;
+                }
+            });
+        }
         if (scenes.stream().anyMatch(scene -> LastSealWorldMesh.isEnvironment(scene.cast().spellId()))) {
             var look = camera.forwardVector();
             Vec3 forward = new Vec3(look.x(), look.y(), look.z());

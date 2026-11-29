@@ -66,6 +66,16 @@ public final class InfernoFrontProbe {
         @Override public String toString() { return data; }
     }
 
+    /** Detached port of the three Bukkit materials the burning writer uses. */
+    static final class Material {
+        final String id;
+        Material(String id) { this.id = id; }
+        static final Material MAGMA_BLOCK = new Material("minecraft:magma_block");
+        static final Material CRACKED_NETHER_BRICKS = new Material("minecraft:cracked_nether_bricks");
+        static final Material CRACKED_POLISHED_BLACKSTONE_BRICKS =
+                new Material("minecraft:cracked_polished_blackstone_bricks");
+    }
+
     static final class Block {
         final int x, y, z;
         BlockData data;
@@ -75,6 +85,7 @@ public final class InfernoFrontProbe {
         }
         void setBlockData(BlockData next) { this.data = next; }
         void setBlockData(BlockData next, boolean physics) { this.data = next; }
+        void setType(Material type, boolean physics) { this.data = new BlockData(type.id); }
         int getX() { return x; }
         int getY() { return y; }
         int getZ() { return z; }

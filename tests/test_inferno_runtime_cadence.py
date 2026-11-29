@@ -77,6 +77,7 @@ public class InfernoRuntimeCadenceProbe {
     void presentInfernoVentColumn(Location point,int index,List<Player> viewers){}
     LivingEntity liveBoss(){return boss;}
     void clearArenaInferno(){arenaInfernoSequence++;cleared=true;}
+    boolean isBossCombatRuntimeActive(LivingEntity boss){return true;}
     void renderArenaInferno(LivingEntity boss,int castTick,InfernoArenaLifecyclePolicy.Stage stage){floorCalls++;}
     void registerEncounterTask(BukkitTask task){ }
     List<Player> eventAudience(){return List.of(target);}
@@ -138,16 +139,19 @@ public class InfernoRuntimeCadenceProbe {
         p.target.cancelled=true;
         for(int tick=60;tick<=76;tick++)Bukkit.scheduler.callback.run();
         check(p.target.hits==2 && p.target.impulses==1,"cancelled steam damage still launched the player");
-        // Ticks 77..119 leave the cast live; tick 120 must restore it. The second
-        // check is the important one: the callback is NOT auto-cancelled, so a
-        // stale ticker would keep rendering the floor past its lifetime.
+        // Master V7 §22.3: the inferno is the OVERLOAD environment from 45% to
+        // 30% HP, not a fixed 400-tick cast. It must stay live well past the
+        // authored heat cycle and end only when the phase ends.
         for(int tick=77;tick<120;tick++)Bukkit.scheduler.callback.run();
-        check(!p.cleared,"the inferno restored six ticks early");
+        check(!p.cleared,"the phase-long inferno restored before the phase ended");
         Bukkit.scheduler.callback.run();
-        check(p.floorCalls==7,"the last live tick of a 120-tick cast was dropped");
-        check(!p.cleared,"the cast restored one tick before its requested 120 ticks");
+        check(p.floorCalls==7,"the tick-120 floor frame was dropped");
+        check(!p.cleared,"the phase-long inferno restored at its 120-tick cycle");
         Bukkit.scheduler.callback.run();
-        check(p.floorCalls==7,"the floor was still rendered after the cast ended");
+        check(p.floorCalls==7,"the floor cadence drifted past the cycle");
+        p.bossPhase=BossPhase.LAST_SEAL;
+        Bukkit.scheduler.callback.run();
+        check(p.cleared,"leaving OVERLOAD must retire the phase-long inferno");
         var viewer=new InfernoRuntimeCadenceProbe();viewer.admitted=false;
         viewer.startArenaInfernoTicker(120);
         for(int tick=0;tick<=16;tick++)Bukkit.scheduler.callback.run();
@@ -184,17 +188,14 @@ public class InfernoRuntimeCadenceProbe {
         check(WORLD.lavaWarnings==3,"lava warnings did not match the next cycle's vent count");
         var full=new InfernoRuntimeCadenceProbe();
         full.startArenaInfernoTicker(400);
-        // Contract 14.4: the POLICY owns the end of the cast. This probe pins
-        // arenaInfernoStage to a 400/20/60/200 stage, so Stage.phase() enters
-        // COOLING at burningEnd() = 20 + 60 + 200 = 280 and the cast ends on
-        // that tick - not on the ticker's own counter. Driving to 279 must
-        // leave it live and 280 must retire it, which is the property the
-        // previous 120-tick assumption could not express.
-        int coolingAt = 20 + 60 + 200;
-        for(int tick=0;tick<coolingAt;tick++)Bukkit.scheduler.callback.run();
-        check(!full.cleared,"the authored inferno was retired before the policy's cooling tail");
+        // Master V7 §22.3: the 400-tick stage is only one heat cycle. The
+        // environment must continue while OVERLOAD is live and retire only on
+        // the phase change, which is what the owner saw missing in playtest.
+        for(int tick=0;tick<400;tick++)Bukkit.scheduler.callback.run();
+        check(!full.cleared,"the phase-long inferno ended at its authored 400-tick cycle");
+        full.bossPhase=BossPhase.LAST_SEAL;
         Bukkit.scheduler.callback.run();
-        check(full.cleared,"the inferno outlived the policy's cooling tail");
+        check(full.cleared,"the inferno outlived OVERLOAD");
     }
 }
 ''', encoding="utf-8")

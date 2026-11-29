@@ -8,49 +8,60 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 /**
- * Client-only decorative health bar for the End Rift Guardian.
+ * Compact client-only health bar for the End Rift Guardian.
  *
- * The server remains authoritative for health and phase.  This class only
- * renders a bounded snapshot received through the optional bridge, so a
- * missing client mod falls back to the ordinary Bukkit BossBar unchanged.
+ * <p>The primary bar is deliberately one vanilla anchor/width class: 220x24
+ * pixels with the real supplied head, the Guardian's Russian name, the exact
+ * authoritative HP readout, one segmented health strip, five phase ticks and
+ * the Phase 6 shield pips. The old 360x140 ornamental panel was rejected by the
+ * 2026-11-29 owner directive; nothing here blinks or pulses while idle.</p>
+ *
+ * <p>The server remains authoritative for health, phase and the shield ledger.
+ * This class only renders a bounded snapshot received through the optional
+ * bridge, so a missing client mod falls back to the ordinary Bukkit BossBar
+ * unchanged. Animation happens only on real events: a short trailing chip when
+ * true HP drops and one restrained sweep when the authoritative phase changes.</p>
  */
 public final class EndRiftBossBarHud {
     private static final Identifier FRAME = Identifier.fromNamespaceAndPath(
-            "copimineclient", "textures/gui/end_rift_bossbar_frame_v3.png");
+            "copimineclient", "textures/gui/end_rift_guardian_compact_frame.png");
     private static final Identifier PORTRAIT = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/gui/end_rift_guardian_head_portrait.png");
-    private static final Identifier PHASE_OVERLAY = Identifier.fromNamespaceAndPath(
-            "copimineclient", "textures/gui/end_rift_guardian_phase_overlay.png");
     private static final Identifier PORTRAIT_AURA = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/gui/end_rift_guardian_portrait_aura.png");
     private static final Identifier STATE_GLYPHS = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/gui/end_rift_guardian_state_glyphs.png");
-    // Actual RGBA frame dimensions; the head is separately rendered from
-    // the original supplied mesh and UV, without repainting its identity. Keep texture sampling and fill geometry paired.
-    private static final int SOURCE_WIDTH = 2172;
-    private static final int SOURCE_HEIGHT = 724;
-    private static final int WIDTH = 360;
-    private static final int HEIGHT = 140;
+
+    // Compact geometry, pinned by tests: 220x24 stays inside the owner's
+    // 210-230 x 22-26 allowance and the vanilla HUD anchor class.
+    private static final int WIDTH = 220;
+    private static final int HEIGHT = 24;
+    private static final int SOURCE_WIDTH = 220;
+    private static final int SOURCE_HEIGHT = 24;
+    private static final int PORTRAIT_X = 2;
+    private static final int PORTRAIT_Y = 2;
+    private static final int PORTRAIT_SIZE = 20;
     private static final int TITLE_Y = 1;
-    private static final int DETAIL_Y = 61;
-    private static final int FRAME_Y = 30;
-    private static final int FRAME_HEIGHT = 120;
-    private static final int PHASE_LABEL_OFFSET = 112;
-    private static final int CAST_LABEL_OFFSET = 128;
-    private static final int INNER_LEFT = 30;
-    private static final int INNER_RIGHT = 330;
-    private static final int INNER_TOP = 92;
-    private static final int INNER_BOTTOM = 101;
-    private static final int SEGMENT_COUNT = 20;
+    private static final int STATUS_Y = 15;
+    private static final int INNER_LEFT = 26;
+    private static final int INNER_RIGHT = 218;
+    private static final int INNER_TOP = 11;
+    private static final int INNER_BOTTOM = 15;
+    private static final int NAME_X = 37;
+    private static final int GLYPH_X = 26;
+    private static final int GLYPH_SIZE = 9;
+    private static final int SEGMENT_COUNT = 10;
+    private static final int MAX_SHIELD_PIPS = 8;
+    private static final int SHIELD_PIP_STEP = 6;
+
     /** Health thresholds for the five transitions between six boss phases. */
     private static final float[] PHASE_MARKERS = {0.20F, 0.30F, 0.45F, 0.60F, 0.80F};
-    private static final String[] PHASE_MARKER_LABELS = {"SEAL", "RAGE", "OVER", "RIFT", "HUNT"};
     /** Pre-built text nodes: render() runs every frame and must not allocate. */
     private static final Component TITLE_COMPONENT = Component.literal("СТРАЖ РАЗЛОМА");
-    private static final String[] PHASE_IDS =
-            {"", "HUNT", "RIFT", "OVERLOAD", "RAGE", "LAST_SEAL"};
-    private static final Component[] PHASE_COMPONENTS = new Component[PHASE_IDS.length];
-    private static final Component[] MARKER_COMPONENTS = new Component[PHASE_MARKER_LABELS.length];
+    private static final String[] SHORT_PHASE_LABELS =
+            {"ПРОБУЖДЕНИЕ", "ОХОТА", "РАЗЛОМ", "ПЕРЕГРУЗКА", "ЯРОСТЬ", "ПЕЧАТЬ"};
+    private static final Component[] PHASE_COMPONENTS =
+            new Component[SHORT_PHASE_LABELS.length];
     private static final Component CAST_COMBAT = Component.literal(castLabel(""));
     private static final Component CAST_CHANNEL = Component.literal(castLabel("TELEGRAPHING"));
     private static final Component CAST_ATTACK = Component.literal(castLabel("EXECUTING"));
@@ -58,31 +69,19 @@ public final class EndRiftBossBarHud {
 
     static {
         for (int i = 0; i < PHASE_COMPONENTS.length; i++) {
-            PHASE_COMPONENTS[i] = Component.literal(phaseLabel(PHASE_IDS[i]));
+            PHASE_COMPONENTS[i] = Component.literal(
+                    SHORT_PHASE_LABELS[Math.min(i, SHORT_PHASE_LABELS.length - 1)]);
         }
-        for (int i = 0; i < MARKER_COMPONENTS.length; i++) {
-            MARKER_COMPONENTS[i] = Component.literal(PHASE_MARKER_LABELS[i]);
-        }
-    }
-
-    static {
-        if (PHASE_MARKERS.length == 5 && PHASE_MARKER_LABELS.length != PHASE_MARKERS.length) {
-            throw new IllegalStateException("End Rift phase marker labels are out of sync");
+        if (PHASE_MARKERS.length != 5) {
+            throw new IllegalStateException("End Rift phase markers must be five");
         }
     }
 
     /** Envelope of the trailing damage chip, in milliseconds. */
     private static final long DAMAGE_CHIP_MILLIS = 700L;
-    /** One-shot sweep when the server accepts a new phase. */
-    private static final long PHASE_SWEEP_MILLIS = 900L;
-    /**
-     * Phase 6 (LAST_SEAL) presentation: a slow breathing pulse and a coiling
-     * tentacle band, both derived from the wall clock so the HUD stays smooth
-     * independently of the server tick rate. Reduced-motion renders neither.
-     */
-    private static final long COIL_PERIOD_MILLIS = 2600L;
-    private static final int COIL_SEGMENTS = 26;
-    private static final long LAST_SEAL_PULSE_MILLIS = 1800L;
+    /** One restrained sweep when the server accepts a new phase. */
+    private static final long PHASE_SWEEP_MILLIS = 700L;
+
     private static String trackedBossIdentity = "";
     private static float lastProgress = Float.NaN;
     private static long lastProgressChangeMillis;
@@ -145,7 +144,14 @@ public final class EndRiftBossBarHud {
         }
     }
 
-    public static void render(GuiGraphicsExtractor context) {
+    /**
+     * Draws the compact Guardian bar in the vanilla boss-bar slot.
+     *
+     * @param context GUI graphics
+     * @param barX    the vanilla slot x the overlay assigned to this bar
+     * @param barY    the vanilla slot y the overlay assigned to this bar
+     */
+    public static void render(GuiGraphicsExtractor context, int barX, int barY) {
         if (context == null) {
             return;
         }
@@ -158,38 +164,25 @@ public final class EndRiftBossBarHud {
             return;
         }
 
-        float scale = Math.min(1.0F, Math.max(1, context.guiWidth() - 8) / (float) WIDTH);
-        context.pose().pushMatrix();
-        context.pose().scale(scale, scale);
-        try {
-        int x = Math.max(0, Math.round((context.guiWidth() / scale - WIDTH) / 2.0F));
-        int y = 4;
+        // Stay inside the vanilla slot: centre on the screen and keep the
+        // overlay-assigned row so other boss bars still stack in order.
+        int x = Math.max(0, (context.guiWidth() - WIDTH) / 2);
+        if (barX > 0 && context.guiWidth() >= WIDTH + 8) {
+            x = Math.max(0, Math.min(context.guiWidth() - WIDTH,
+                    barX + 91 - WIDTH / 2));
+        }
+        int y = Math.max(0, barY);
         int phaseColor = phaseColor(state.phaseId());
         float progress = clampProgress(state.progress());
         int phase = phaseIndex(state.phaseId());
         boolean reduced = reducedMotion();
         long now = nowMillis();
 
-        // Keep the ornate frame transparent over the world. The native bar
-        // for this bound boss is independently suppressed by its own mixin.
-        context.fill(x + INNER_LEFT, y + 2, x + INNER_RIGHT, y + 12, 0x680A0611);
-        context.centeredText(client.font, TITLE_COMPONENT,
-                x + (INNER_LEFT + INNER_RIGHT) / 2, y + TITLE_Y, 0xFFF6E8FF);
-        // A silhouette-first state glyph sits before the phase word, so the
-        // six states stay distinguishable without relying on colour alone.
-        context.blit(RenderPipelines.GUI_TEXTURED, STATE_GLYPHS,
-                x + INNER_LEFT + 2, y + DETAIL_Y - 2, phase * 16F, 0F,
-                16, 16, 16, 16, 96, 16);
-        context.text(client.font, PHASE_COMPONENTS[phase],
-                x + INNER_LEFT + 22, y + DETAIL_Y, phaseColor);
-        // Six stage pips: the same count as the six re-authored body sheets,
-        // so the bar and the boss agree on how far the fight has ground it
-        // down. Read as a row rather than a word, so it survives any locale.
-        drawStagePips(context, x, y, phase);
-        Component healthLabel = healthComponent(state.health(), state.maxHealth());
-        context.text(client.font, healthLabel,
-                x + INNER_RIGHT - 2 - client.font.width(cachedHealthText),
-                y + DETAIL_Y, 0xFFE7E8F2);
+        // Authored obsidian-metal frame; the health recess inside it is
+        // transparent so the authoritative fill is always visible.
+        context.blit(RenderPipelines.GUI_TEXTURED, FRAME, x, y,
+                0F, 0F, WIDTH, HEIGHT,
+                SOURCE_WIDTH, SOURCE_HEIGHT, SOURCE_WIDTH, SOURCE_HEIGHT);
 
         trackProgress(trackKey(state.instanceId(), state.bossUuid()), progress);
         String currentPhaseId = state.phaseId() == null ? "" : state.phaseId();
@@ -201,88 +194,82 @@ public final class EndRiftBossBarHud {
             }
             lastPhaseId = currentPhaseId;
         }
-        int filled = Math.round((INNER_RIGHT - INNER_LEFT) * progress);
+
+        int trackWidth = INNER_RIGHT - INNER_LEFT;
+        int filled = Math.round(trackWidth * progress);
+        context.fill(x + INNER_LEFT, y + INNER_TOP,
+                x + INNER_RIGHT, y + INNER_BOTTOM, 0xFF171526);
         // Fading chip over the health the boss just lost: the party sees its
         // damage register even when the bar is already past a phase marker.
-        int chipFilled = Math.round((INNER_RIGHT - INNER_LEFT) * trailingProgress);
+        int chipFilled = Math.round(trackWidth * trailingProgress);
         if (chipFilled > filled) {
             long age = nowMillis() - lastProgressChangeMillis;
             float fade = 1.0F - Math.min(1.0F, age / (float) DAMAGE_CHIP_MILLIS);
             if (fade > 0.0F) {
-                int alpha = (int) (fade * 130.0F) & 0xFF;
+                int alpha = (int) (fade * 140.0F) & 0xFF;
                 context.fill(x + INNER_LEFT + filled, y + INNER_TOP,
                         x + INNER_LEFT + chipFilled, y + INNER_BOTTOM,
                         (alpha << 24) | 0x00FF6B7A);
             }
         }
         if (filled > 0) {
-            context.fill(x + INNER_LEFT, y + INNER_TOP,
-                    x + INNER_LEFT + filled, y + INNER_BOTTOM, 0xFF171526);
             drawSegmentedFill(context, x, y, filled, phaseColor);
-            // A restrained highlight keeps the bar readable without spawning
-            // particles or adding per-frame allocations.
+            // A single bright top edge is enough to read the fill against the
+            // dark obsidian; it never pulses while idle.
             context.fill(x + INNER_LEFT, y + INNER_TOP,
-                    x + INNER_LEFT + filled, y + INNER_TOP + 2, brighten(phaseColor));
+                    x + INNER_LEFT + filled, y + INNER_TOP + 1, brighten(phaseColor));
         }
         for (int notch = 1; notch < SEGMENT_COUNT; notch++) {
-            int notchX = x + INNER_LEFT + Math.round(
-                    (INNER_RIGHT - INNER_LEFT) * notch / (float) SEGMENT_COUNT);
-            context.fill(notchX, y + INNER_TOP - 1, notchX + 1,
-                    y + INNER_BOTTOM + 1, 0xA0080914);
+            int notchX = x + INNER_LEFT + Math.round(trackWidth * notch / (float) SEGMENT_COUNT);
+            context.fill(notchX, y + INNER_TOP, notchX + 1, y + INNER_BOTTOM, 0xA0080914);
         }
-        for (int marker = 0; marker < PHASE_MARKERS.length; marker++) {
-            int markerX = x + INNER_LEFT + Math.round(
-                    (INNER_RIGHT - INNER_LEFT) * PHASE_MARKERS[marker]);
-            drawPhaseMarker(context, client, markerX, y,
-                    MARKER_COMPONENTS[marker], progress <= PHASE_MARKERS[marker] + 0.001F,
-                    phaseColor);
+        for (float marker : PHASE_MARKERS) {
+            int markerX = x + INNER_LEFT + Math.round(trackWidth * marker);
+            drawPhaseMarker(context, markerX, y, progress <= marker + 0.001F, phaseColor);
         }
-        // Phase transition sweep: one pass, triggered only by an accepted
-        // server phase change, never by render-call count.
+        // One-shot sweep, triggered only by an accepted server phase change,
+        // never by render-call count. Reduced motion renders no sweep.
         if (!reduced && phaseChangedAtMillis > 0L) {
             long age = now - phaseChangedAtMillis;
             if (age >= 0L && age < PHASE_SWEEP_MILLIS) {
                 float t = age / (float) PHASE_SWEEP_MILLIS;
-                int innerWidth = INNER_RIGHT - INNER_LEFT;
-                int sweepX = x + INNER_LEFT + Math.round(innerWidth * t);
-                int alpha = Math.max(0, (int) ((1.0F - t) * 110.0F));
-                context.fill(x + INNER_LEFT, y + INNER_TOP - 1, x + INNER_RIGHT,
-                        y + INNER_BOTTOM + 1, (alpha / 3 << 24) | (phaseColor & 0x00FFFFFF));
-                context.fill(sweepX - 2, y + INNER_TOP - 3, sweepX + 3,
-                        y + INNER_BOTTOM + 3, (alpha << 24) | (phaseColor & 0x00FFFFFF));
+                int sweepX = x + INNER_LEFT + Math.round(trackWidth * t);
+                int alpha = Math.max(0, (int) ((1.0F - t) * 130.0F));
+                context.fill(sweepX - 1, y + INNER_TOP - 1, sweepX + 2,
+                        y + INNER_BOTTOM + 1, (alpha << 24) | (phaseColor & 0x00FFFFFF));
             }
         }
 
-        context.blit(RenderPipelines.GUI_TEXTURED, FRAME, x, y + FRAME_Y,
-                0F, 0F, WIDTH, FRAME_HEIGHT,
-                SOURCE_WIDTH, SOURCE_HEIGHT, SOURCE_WIDTH, SOURCE_HEIGHT);
-        // Owner request: Phase 6 is the ritual finale, so the bar itself must
-        // feel alive. A slow breathing accent and a coiling tentacle ribbon are
-        // layered over the authored frame; both are wall-clock driven, bounded
-        // and fully suppressed by reduced-motion.
-        if (phase == 5) {
-            drawLastSealAccents(context, x, y, now, reduced, phaseColor);
-        }
-        // Phase-specific metal, obsidian, veins and cracks. The atlas cell is
-        // sampled with an explicit source rect so atlas height never stretches
-        // the artwork.
-        context.blit(RenderPipelines.GUI_TEXTURED, PHASE_OVERLAY, x, y,
-                0F, phase * (float) HEIGHT, WIDTH, HEIGHT,
-                WIDTH, HEIGHT, WIDTH, HEIGHT * 6);
-        // Exact UV-rendered head of the supplied 37-cube model; no replacement creature.
-        int portraitY = y + 14;
-        context.blit(RenderPipelines.GUI_TEXTURED, PORTRAIT, x + (WIDTH - 44) / 2, portraitY,
-                0F, 0F, 44, 44, 128, 128, 128, 128);
-        // A phase aura over the real head: the centre stays transparent, so the
-        // supplied portrait remains the identity.
+        // Real supplied 37-cube head, exactly as extracted from the model.
+        context.blit(RenderPipelines.GUI_TEXTURED, PORTRAIT,
+                x + PORTRAIT_X, y + PORTRAIT_Y,
+                0F, 0F, PORTRAIT_SIZE, PORTRAIT_SIZE, 128, 128, 128, 128);
+        // A phase aura ring surrounds the identity without repainting it.
         context.blit(RenderPipelines.GUI_TEXTURED, PORTRAIT_AURA,
-                x + (WIDTH - 44) / 2, portraitY,
-                phase * 64F, 0F, 44, 44,
+                x + PORTRAIT_X, y + PORTRAIT_Y,
+                phase * 64F, 0F, PORTRAIT_SIZE, PORTRAIT_SIZE,
                 64, 64, 64 * 6, 64);
-        context.centeredText(client.font, castComponent(state.castState()),
-                x + (INNER_LEFT + INNER_RIGHT) / 2, y + CAST_LABEL_OFFSET, 0xFFBEB8D5);
-        } finally {
-            context.pose().popMatrix();
+        // Silhouette-first phase glyph so the six states stay distinguishable
+        // without relying on colour alone.
+        context.blit(RenderPipelines.GUI_TEXTURED, STATE_GLYPHS,
+                x + GLYPH_X, y + TITLE_Y, phase * 16F, 0F,
+                GLYPH_SIZE, GLYPH_SIZE, 16, 16, 96, 16);
+
+        context.text(client.font, TITLE_COMPONENT, x + NAME_X, y + TITLE_Y, 0xFFF6E8FF);
+        Component healthLabel = healthComponent(state.health(), state.maxHealth());
+        context.text(client.font, healthLabel,
+                x + INNER_RIGHT - client.font.width(cachedHealthText),
+                y + TITLE_Y, 0xFFE7E8F2);
+        context.text(client.font, PHASE_COMPONENTS[phase],
+                x + INNER_LEFT, y + STATUS_Y, phaseColor);
+
+        if (phase == 5 && state.shieldTotal() > 0) {
+            drawShieldPips(context, x, y, state.shieldLiving(), state.shieldTotal());
+        } else {
+            Component cast = castComponent(state.castState());
+            context.text(client.font, cast,
+                    x + INNER_RIGHT - client.font.width(cast.getString()),
+                    y + STATUS_Y, 0xFFBEB8D5);
         }
     }
 
@@ -290,10 +277,8 @@ public final class EndRiftBossBarHud {
                                           int filled, int color) {
         int innerWidth = INNER_RIGHT - INNER_LEFT;
         for (int segment = 0; segment < SEGMENT_COUNT; segment++) {
-            // Do not truncate the 278px inner track to 260px by using an
-            // integer segment width.  Rounded boundaries distribute the
-            // remainder across the twenty segments and make full health
-            // reach the frame on both sides.
+            // Rounded boundaries distribute the remainder across the ten
+            // segments so full health reaches both sides of the recess.
             int segmentLeft = Math.round(innerWidth * segment / (float) SEGMENT_COUNT);
             int segmentRight = Math.round(innerWidth * (segment + 1) / (float) SEGMENT_COUNT);
             int left = x + INNER_LEFT + segmentLeft;
@@ -305,91 +290,43 @@ public final class EndRiftBossBarHud {
         }
     }
 
-    /**
-     * Phase 6 accents: one breathing top-edge glow and a coiling tentacle ribbon
-     * along the lower frame. Both shapes are plain filled quads, so they cost no
-     * texture bindings and cannot smear the authored frame artwork.
-     */
-    private static void drawLastSealAccents(GuiGraphicsExtractor context, int x, int y,
-                                            long nowMillis, boolean reduced, int color) {
-        if (reduced) {
-            return;
-        }
-        int innerWidth = INNER_RIGHT - INNER_LEFT;
-        float pulse = lastSealPulse(nowMillis);
-        int glow = Math.round(2.0F + pulse * 2.0F);
-        int alpha = Math.round(90.0F + pulse * 90.0F) & 0xFF;
-        context.fill(x + INNER_LEFT, y + INNER_TOP - glow - 1,
-                x + INNER_RIGHT, y + INNER_TOP - 1,
-                (alpha << 24) | (color & 0x00FFFFFF));
-        // Two offset ribbons read as a coil rather than a single wobbling line.
-        int baseY = y + FRAME_Y + FRAME_HEIGHT - 10;
-        int left = x + INNER_LEFT;
-        int stepWidth = Math.max(1, innerWidth / COIL_SEGMENTS);
-        for (int pass = 0; pass < 2; pass++) {
-            int passAlpha = pass == 0 ? 0x88 : 0x50;
-            int passColor = pass == 0 ? color : brighten(color);
-            int offset = pass == 0 ? 0 : 4;
-            for (int segment = 0; segment < COIL_SEGMENTS; segment++) {
-                int px = left + segment * stepWidth;
-                int py = baseY + offset + coilOffset(segment, nowMillis, reduced)
-                        + (pass == 0 ? 0 : 3);
-                int segmentAlpha = (int) Math.min(0xFFL,
-                        passAlpha + Math.round(Math.sin(segment * 0.7D + nowMillis / 180.0D) * 20.0D));
-                context.fill(px, py, px + stepWidth, py + 2,
-                        (segmentAlpha << 24) | (passColor & 0x00FFFFFF));
-            }
-        }
-    }
-
-    /** Breathing scale in 0..1 for the Phase 6 accent. */
-    static float lastSealPulse(long nowMillis) {
-        double phase = (nowMillis % LAST_SEAL_PULSE_MILLIS)
-                / (double) LAST_SEAL_PULSE_MILLIS;
-        return (float) (0.5D + 0.5D * Math.sin(phase * Math.PI * 2.0D));
-    }
-
-    /** Vertical offset of one coil segment; the ribbon travels slowly leftwards. */
-    static int coilOffset(int segment, long nowMillis, boolean reduced) {
-        if (reduced) {
-            return 0;
-        }
-        double travel = (nowMillis % COIL_PERIOD_MILLIS) / (double) COIL_PERIOD_MILLIS;
-        double t = (double) segment / Math.max(1, COIL_SEGMENTS - 1);
-        return (int) Math.round(Math.sin((t * 2.0D + travel) * Math.PI * 2.0D) * 3.0D);
-    }
-
-    private static void drawStagePips(GuiGraphicsExtractor context, int x, int y, int phase) {
-        int right = x + INNER_RIGHT - 2;
-        for (int pip = 0; pip < 6; pip++) {
-            int left = right - (6 - pip) * 7;
-            boolean reached = pip <= phase;
-            int color = reached ? (pip == 5 ? 0xFFF4EBDD : 0xFFC9B8DB) : 0x661F1B2C;
-            context.fill(left, y + 4, left + 5, y + 9, color);
-        }
-    }
-
     /** Test seam: how many stage pips are filled for a phase id. */
     static int stagePips(String phaseId) {
         return phaseIndex(phaseId) + 1;
     }
 
-    private static void drawPhaseMarker(GuiGraphicsExtractor context, Minecraft client, int x,
-                                        int frameY, Component label, boolean active, int color) {
+    /**
+     * Last Seal shield readout: one pip per living defender, hollow for the
+     * defenders this generation still requires. The values come from the
+     * server's real cocoon ledger, never from a client guess.
+     */
+    private static void drawShieldPips(GuiGraphicsExtractor context, int x, int y,
+                                       int living, int total) {
+        int safeTotal = Math.max(0, Math.min(MAX_SHIELD_PIPS, total));
+        int safeLiving = Math.max(0, Math.min(safeTotal, living));
+        int start = x + INNER_RIGHT - safeTotal * SHIELD_PIP_STEP;
+        for (int index = 0; index < safeTotal; index++) {
+            int px = start + index * SHIELD_PIP_STEP;
+            int py = y + STATUS_Y;
+            boolean filled = index < safeLiving;
+            int color = filled ? 0xFFF4F0FF : 0x80725F8C;
+            context.fill(px + 1, py, px + 4, py + 1, color);
+            context.fill(px, py + 1, px + 5, py + 4, color);
+            context.fill(px + 1, py + 4, px + 4, py + 5, color);
+        }
+    }
+
+    private static void drawPhaseMarker(GuiGraphicsExtractor context, int x, int frameY,
+                                        boolean active, int color) {
         int markerColor = active ? brighten(color) : 0xFF6D6880;
-        context.fill(x - 1, frameY + INNER_TOP - 2, x + 1, frameY + INNER_BOTTOM + 2, markerColor);
-        context.fill(x - 3, frameY + INNER_TOP - 3, x + 3, frameY + INNER_TOP - 1, markerColor);
-        context.centeredText(client.font, label, x,
-                frameY + PHASE_LABEL_OFFSET, active ? 0xFFF0E8FF : 0xFF8B879B);
+        context.fill(x, frameY + INNER_TOP - 1, x + 1, frameY + INNER_BOTTOM + 1, markerColor);
     }
 
     /** Cached health label; formatted once per distinct rounded value. */
-    private static Component healthComponent(double health, double maxHealth) {
-        double safeHealth = Math.max(0.0D, Double.isFinite(health) ? health : 0.0D);
-        double safeMax = Math.max(1.0D, Double.isFinite(maxHealth) ? maxHealth : 1.0D);
-        long roundedHealth = Math.round(Math.min(safeHealth, safeMax));
-        long roundedMax = Math.round(safeMax);
-        long key = (roundedHealth << 32) ^ (roundedMax & 0xFFFFFFFFL);
+    private static Component healthComponent(int health, int maxHealth) {
+        int safeMax = Math.max(1, maxHealth);
+        int safeHealth = Math.max(0, Math.min(safeMax, health));
+        long key = ((long) safeHealth << 32) ^ (safeMax & 0xFFFFFFFFL);
         if (key != cachedHealthKey) {
             cachedHealthKey = key;
             cachedHealthText = formatHealth(safeHealth, safeMax);
@@ -418,21 +355,31 @@ public final class EndRiftBossBarHud {
         };
     }
 
-    private static String formatHealth(double health, double maxHealth) {
-        double safeHealth = Math.max(0.0D, Double.isFinite(health) ? health : 0.0D);
-        double safeMax = Math.max(1.0D, Double.isFinite(maxHealth) ? maxHealth : 1.0D);
-        return String.format(Locale.ROOT, "%.0f / %.0f", Math.min(safeHealth, safeMax), safeMax);
+    /**
+     * Exact current / maximum HP with a thin-space thousands separator and an
+     * explicit HP suffix. Rounding is defined: a still-living boss never reads
+     * as zero, and the shown value never exceeds the authoritative maximum.
+     */
+    private static String formatHealth(int health, int maxHealth) {
+        int safeMax = Math.max(1, maxHealth);
+        int shown = Math.max(0, Math.min(safeMax, health));
+        return String.format(Locale.ROOT, "%s / %s HP",
+                groupDigits(shown), groupDigits(safeMax));
     }
 
-    private static String phaseLabel(String phaseId) {
-        return switch (phaseId == null ? "" : phaseId) {
-            case "HUNT" -> "ОХОТА";
-            case "RIFT" -> "РАЗЛОМ";
-            case "OVERLOAD" -> "ПЕРЕГРУЗКА";
-            case "RAGE" -> "ЯРОСТЬ";
-            case "LAST_SEAL" -> "ПОСЛЕДНЯЯ ПЕЧАТЬ";
-            default -> "ПРОБУЖДЕНИЕ";
-        };
+    private static String groupDigits(int value) {
+        String digits = Integer.toString(Math.max(0, value));
+        int lead = digits.length() % 3;
+        if (lead == 0) {
+            lead = 3;
+        }
+        StringBuilder out = new StringBuilder(digits.length() + digits.length() / 3);
+        out.append(digits, 0, lead);
+        for (int index = lead; index < digits.length(); index += 3) {
+            out.append(' ');
+            out.append(digits, index, index + 3);
+        }
+        return out.toString();
     }
 
     private static String castLabel(String castState) {
@@ -462,8 +409,8 @@ public final class EndRiftBossBarHud {
     }
 
     // Test seams: the renderer itself needs a live GuiGraphics context, but the
-    // chip arithmetic and the phase thresholds are plain numbers and are the
-    // parts that can actually regress unnoticed.
+    // chip arithmetic, geometry and phase thresholds are plain numbers and are
+    // the parts that can actually regress unnoticed.
     static void resetTrackingForTest() {
         trackedBossIdentity = "";
         lastProgress = Float.NaN;
@@ -471,9 +418,15 @@ public final class EndRiftBossBarHud {
         lastProgressChangeMillis = 0L;
         lastPhaseId = "";
         phaseChangedAtMillis = 0L;
+        cachedHealthKey = Long.MIN_VALUE;
+        cachedHealthText = "";
+        cachedHealthComponent = CAST_COMBAT;
+        cachedTrackKey = "";
+        cachedInstanceId = null;
+        cachedBossUuid = null;
     }
 
-    /** Index into the six-frame phase overlay/aura/glyph atlases. */
+    /** Index into the six-frame phase aura/glyph atlases. */
     static int phaseIndex(String phaseId) {
         return switch (phaseId == null ? "" : phaseId) {
             case "HUNT" -> 1;
@@ -504,6 +457,18 @@ public final class EndRiftBossBarHud {
 
     static float[] phaseMarkersForTest() {
         return PHASE_MARKERS.clone();
+    }
+
+    static int widthForTest() {
+        return WIDTH;
+    }
+
+    static int heightForTest() {
+        return HEIGHT;
+    }
+
+    static String healthTextForTest(int health, int maxHealth) {
+        return formatHealth(health, maxHealth);
     }
 
     private static int brighten(int color) {

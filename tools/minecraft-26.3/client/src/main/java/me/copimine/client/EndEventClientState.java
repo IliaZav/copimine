@@ -112,10 +112,32 @@ public final class EndEventClientState {
         if (!BOSS_PHASES.contains(phaseId) || !BOSS_CAST_STATES.contains(castState)) {
             return false;
         }
+        // Optional third field is the real Last Seal shield ledger
+        // "living/total". Older servers send two fields; the bar then shows
+        // no shield pips instead of inventing defenders.
+        int shieldTotal = 0;
+        int shieldLiving = 0;
+        if (phaseParts.length > 2) {
+            String[] shieldParts = phaseParts[2].trim().split("/", -1);
+            if (shieldParts.length == 2) {
+                shieldTotal = boundedShieldCount(shieldParts[1]);
+                shieldLiving = Math.min(shieldTotal, boundedShieldCount(shieldParts[0]));
+            }
+        }
         bossBar = new BossBarState(
                 packet.instanceId(), packet.subjectId(), phaseId, castState,
-                normalizedHealth, normalizedMax, normalizedProgress, true, nowMillis);
+                normalizedHealth, normalizedMax, normalizedProgress, true, nowMillis,
+                shieldLiving, shieldTotal);
         return true;
+    }
+
+    /** Bounded, non-throwing parse so a malformed shield field never drops the bar. */
+    private static int boundedShieldCount(String raw) {
+        try {
+            return Math.max(0, Math.min(8, Integer.parseInt(raw.trim())));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     public synchronized boolean isReverseActive(long nowMillis) {
@@ -899,7 +921,16 @@ public final class EndEventClientState {
             int maxHealth,
             float progress,
             boolean visible,
-            long updatedAtMillis) {
+            long updatedAtMillis,
+            int shieldLiving,
+            int shieldTotal) {
+        /** Backwards-compatible view for callers that predate the shield ledger. */
+        public BossBarState(String instanceId, String bossUuid, String phaseId,
+                            String castState, int health, int maxHealth, float progress,
+                            boolean visible, long updatedAtMillis) {
+            this(instanceId, bossUuid, phaseId, castState, health, maxHealth, progress,
+                    visible, updatedAtMillis, 0, 0);
+        }
     }
 
     private record EntityVisualBinding(String instanceId, String visualId) {

@@ -71476,11 +71476,35 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double max = bossMaxHealth(boss);
         double health = Math.max(0.0D, Math.min(max, boss.getHealth()));
         int encodedHealth = (int) Math.round(health);
+        if (encodedHealth <= 0 && health > 0.0D) {
+            // A living Guardian must never read "0 HP" on the HUD.
+            encodedHealth = 1;
+        }
         int encodedMax = (int) Math.round(max);
         float progress = (float) Math.max(0.0D, Math.min(1.0D, health / max));
-        String phaseSpec = stage.name() + "|" + bossAbilityState.name();
+        String phaseSpec = bossBarPhaseSpec(stage);
         sendClientPacket(player, "END_BOSS_BAR", bossBindingInstanceId, 1_000L,
                 boss.getUniqueId().toString(), phaseSpec, encodedHealth, encodedMax, progress);
+    }
+
+    /**
+     * Phase spec for the custom Guardian bar: {@code stage|abilityState} plus
+     * the real Last Seal shield ledger {@code |living/total}.
+     *
+     * <p>The HUD needs the defender count to show legible Phase 6 shield pips,
+     * and the count must come from the same durable cocoon ledger the fight
+     * uses. No client-side inference is allowed, and older clients simply
+     * ignore the extra field.</p>
+     */
+    private String bossBarPhaseSpec(BossPhase stage) {
+        String base = stage.name() + "|" + bossAbilityState.name();
+        if (stage != BossPhase.LAST_SEAL) {
+            return base;
+        }
+        int total = Math.max(0, Math.min(TentacleScalingPolicy.MAX_PERMANENT,
+                permanentTentacleTarget(false)));
+        int living = Math.max(0, Math.min(total, livingTentacleGuardianCount()));
+        return base + "|" + living + "/" + total;
     }
 
     private void sendBossPhaseVisualUpdate(Entity boss, BossPhase stage) {
@@ -71513,9 +71537,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         double max = Math.max(1.0D, bossMaxHealth(boss));
         double health = Math.max(0.0D, Math.min(max, boss.getHealth()));
+        int encodedHealth = (int) Math.round(health);
+        if (encodedHealth <= 0 && health > 0.0D) {
+            // A living Guardian must never read "0 HP" on the HUD.
+            encodedHealth = 1;
+        }
         sendClientPacket(player, "END_BOSS_BAR", bossBindingInstanceId, 1_000L,
-                boss.getUniqueId().toString(), stage.name() + "|" + bossAbilityState.name(),
-                (int) Math.round(health), (int) Math.round(max), (float) (health / max));
+                boss.getUniqueId().toString(), bossBarPhaseSpec(stage),
+                encodedHealth, (int) Math.round(max), (float) (health / max));
     }
 
     /** Sends a short client-only animation cue; gameplay remains server-authoritative. */

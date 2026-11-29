@@ -75,8 +75,9 @@ def test_the_generator_reproduces_every_shipped_and_archived_png(tmp_path):
     shipped += sorted(GUI.glob("end_rift_guardian_phase_overlay*.png"))
     shipped += sorted(GUI.glob("end_rift_guardian_portrait_aura*.png"))
     shipped += sorted(GUI.glob("end_rift_guardian_state_glyphs*.png"))
+    shipped += sorted(GUI.glob("end_rift_guardian_compact_frame*.png"))
     shipped += sorted(GUI.glob("wave7v2_*.png"))
-    assert len(shipped) == 2 + 3 + 8, [p.name for p in shipped]
+    assert len(shipped) == 2 + 3 + 8 + 1, [p.name for p in shipped]
     for path in shipped:
         rebuilt = tmp_path / "gui" / path.name
         assert rebuilt.is_file(), f"{path.name} is not produced by the generator"
@@ -241,7 +242,10 @@ def test_guardian_six_phase_overlays_never_cover_the_health_track():
 
 def test_guardian_hud_preserves_thresholds_and_adds_phase_state():
     source = (CLIENT / "EndRiftBossBarHud.java").read_text(encoding="utf-8")
-    assert "end_rift_guardian_phase_overlay.png" in source
+    # The compact bar ships its own 220x24 frame; the old 360x140 overlay is
+    # no longer sampled by the primary HUD.
+    assert "end_rift_guardian_compact_frame.png" in source
+    assert "end_rift_guardian_phase_overlay.png" not in source
     assert "end_rift_guardian_portrait_aura.png" in source
     assert "end_rift_guardian_state_glyphs.png" in source
     assert "PHASE_SWEEP_MILLIS" in source and "phaseChangedAtMillis" in source
@@ -249,11 +253,19 @@ def test_guardian_hud_preserves_thresholds_and_adds_phase_state():
     # Only the phase transition animates the overlay. Continuous pulses made
     # the health display look as if it disconnected during combat.
     assert "VEIN_PERIOD_MILLIS" not in source
+    assert "LAST_SEAL_PULSE_MILLIS" not in source
+    assert "coilOffset" not in source
     assert "PORTRAIT_AURA" in source and "STATE_GLYPHS" in source
+    # Exact HP readout with a thousands separator and explicit HP suffix.
+    assert '"%s / %s HP"' in source
+    assert "groupDigits(" in source
     # The six canonical thresholds are still exact and ordered.
     assert "PHASE_MARKERS = {0.20F, 0.30F, 0.45F, 0.60F, 0.80F}" in source
     for phase in ("AWAKENING", "HUNT", "RIFT", "OVERLOAD", "RAGE", "LAST_SEAL"):
         assert phase in source
+    # Phase 6 shows the real server shield ledger, never an invented count.
+    assert "state.shieldLiving()" in source
+    assert "state.shieldTotal()" in source
 
 
 def test_reduced_motion_is_a_persisted_client_setting():

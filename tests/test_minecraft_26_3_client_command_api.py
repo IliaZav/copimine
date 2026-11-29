@@ -179,9 +179,9 @@ def test_minecraft_26_3_client_textures_use_gui_pipeline_and_source_coordinates(
     ).read_text(encoding="utf-8")
     compact = lambda source: re.sub(r"\s+", " ", source)
 
-    assert "context.blit(RenderPipelines.GUI_TEXTURED, FRAME" in compact(boss_hud)
+    assert "context.blit(RenderPipelines.GUI_TEXTURED, FRAME, x, y" in compact(boss_hud)
     assert (
-        "x, y + FRAME_Y, 0F, 0F, WIDTH, FRAME_HEIGHT, "
+        "0F, 0F, WIDTH, HEIGHT, "
         "SOURCE_WIDTH, SOURCE_HEIGHT, SOURCE_WIDTH, SOURCE_HEIGHT"
     ) in compact(boss_hud)
     assert "context.blit(RenderPipelines.GUI_TEXTURED, ICONS[index]" in compact(prisoner_hud)
@@ -238,7 +238,11 @@ def test_26_3_registers_custom_end_rift_boss_bar_and_prisoner_mixins_use_current
     client = CLIENT_ENTRYPOINT.read_text(encoding="utf-8")
 
     assert "EndRiftBossBarHudMixin" in config["client"]
-    assert "EndRiftBossBarHud.render(drawContext);" in client
+    # The compact Guardian bar is drawn by the mixin inside the vanilla boss bar
+    # slot, so it stacks with other bars instead of overlaying them.
+    mixin = (CLIENT_SOURCE_ROOT / "me/copimine/client/mixin/EndRiftBossBarHudMixin.java").read_text(encoding="utf-8")
+    assert "EndRiftBossBarHud.render(context, x, y);" in mixin
+    assert "EndRiftBossBarHud.render(drawContext);" not in client
     assert '@Accessor("cubes")' in model_accessor
     assert '@Accessor("polygons")' in cube_accessor
     for target in ("attack(", "startDestroyBlock(", "continueDestroyBlock(", "destroyBlock(",

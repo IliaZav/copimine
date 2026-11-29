@@ -112,4 +112,69 @@ public final class EndEventBossBarHealthTest {
         assertTrue(ClientBridgeProtocol.applyTypedBossBar(state, barBody(GENERATION, 25000L, 20000L), 300L));
         assertEquals(20000, state.bossBar().health());
     }
+
+    private static EndEventBridgeBodyCodec.Body barBodyWithShield(
+            long generation, long health, long maxHealth, String shield) {
+        return new EndEventBridgeBodyCodec.Body(
+                EndEventBridgeBodyCodec.Type.END_BOSS_BAR, generation, 0L, EVENT_UUID,
+                INSTANCE, "", "LAST_SEAL|NONE|" + shield, 0L,
+                (float) health / (float) maxHealth, health, maxHealth, BOSS,
+                "", "", "", "");
+    }
+
+    @Test
+    void lastSealShieldLedgerComesFromTheServerPhaseSpec() {
+        EndEventClientState state = boundState();
+        // The real party-scaled cocoon is six to eight defenders.
+        assertTrue(ClientBridgeProtocol.applyTypedBossBar(state,
+                barBodyWithShield(GENERATION, 12000L, 20000L, "5/8"), 200L));
+        assertEquals(5, state.bossBar().shieldLiving());
+        assertEquals(8, state.bossBar().shieldTotal());
+
+        // Killing defenders lowers the living count without touching HP.
+        assertTrue(ClientBridgeProtocol.applyTypedBossBar(state,
+                barBodyWithShield(GENERATION, 12000L, 20000L, "0/8"), 300L));
+        assertEquals(0, state.bossBar().shieldLiving());
+        assertEquals(8, state.bossBar().shieldTotal());
+        assertEquals(12000, state.bossBar().health());
+    }
+
+    @Test
+    void malformedOrAbsentShieldLedgerNeverDropsTheBar() {
+        EndEventClientState state = boundState();
+        // Older servers send only stage|cast: the bar still renders, with no
+        // invented defenders.
+        assertTrue(ClientBridgeProtocol.applyTypedBossBar(state, barBody(GENERATION, 9000L, 20000L), 200L));
+        assertEquals(0, state.bossBar().shieldLiving());
+        assertEquals(0, state.bossBar().shieldTotal());
+
+        // Garbage and out-of-range values are bounded, not fatal.
+        assertTrue(ClientBridgeProtocol.applyTypedBossBar(state,
+                barBodyWithShield(GENERATION, 9000L, 20000L, "nonsense"), 300L));
+        assertEquals(0, state.bossBar().shieldTotal());
+        assertTrue(ClientBridgeProtocol.applyTypedBossBar(state,
+                barBodyWithShield(GENERATION, 9000L, 20000L, "99/99"), 400L));
+        assertEquals(8, state.bossBar().shieldLiving());
+        assertEquals(8, state.bossBar().shieldTotal());
+    }
+
+    @Test
+    void compactBarStaysInsideTheOwnerAllowanceAndFormatsTrueHp() {
+        assertTrue(EndRiftBossBarHud.widthForTest() >= 210
+                && EndRiftBossBarHud.widthForTest() <= 230,
+                "bar width must stay in the approved compact class");
+        assertTrue(EndRiftBossBarHud.heightForTest() >= 22
+                && EndRiftBossBarHud.heightForTest() <= 26,
+                "bar height must stay in the approved compact class");
+        assertEquals("20 000 / 20 000 HP",
+                EndRiftBossBarHud.healthTextForTest(20000, 20000));
+        assertEquals("9 999 / 20 000 HP",
+                EndRiftBossBarHud.healthTextForTest(9999, 20000));
+        assertEquals("0 / 20 000 HP",
+                EndRiftBossBarHud.healthTextForTest(0, 20000),
+                "a true zero is a legal snapshot");
+        assertEquals("20 000 / 20 000 HP",
+                EndRiftBossBarHud.healthTextForTest(25000, 20000),
+                "the readout never exceeds the authoritative maximum");
+    }
 }

@@ -1,6 +1,7 @@
 package me.copimine.client.mixin;
 
 import me.copimine.client.ClientBridgeProtocol;
+import me.copimine.client.EndRiftBossBarHud;
 import me.copimine.client.RiftRamBossBarHud;
 import me.copimine.client.Wave7MinibossBossBarHud;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -42,6 +43,9 @@ public abstract class EndRiftBossBarHudMixin {
             return;
         }
         if (copimine$isEndRiftBossBar(bossBar)) {
+            // Draw the compact Guardian bar in the exact vanilla slot so other
+            // boss bars keep their stacking order.
+            EndRiftBossBarHud.render(context, x, y);
             copimine$customBarRendered = bossBar;
             callback.cancel();
         }

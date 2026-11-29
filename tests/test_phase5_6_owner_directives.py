@@ -278,16 +278,20 @@ def test_server_wiring_for_the_new_owner_directives():
     assert "Particle.SWEEP_ATTACK, ring, 1," in source
 
 
-def test_client_boss_bar_has_the_phase_six_coil():
+def test_client_boss_bar_has_the_phase_six_shield_readout():
     source = CLIENT_HUD.read_text(encoding="utf-8")
-    assert "drawLastSealAccents(context, x, y, now, reduced, phaseColor);" in source
-    assert "private static void drawLastSealAccents(" in source
-    assert "static float lastSealPulse(" in source
-    assert "static int coilOffset(" in source
-    assert "COIL_PERIOD_MILLIS" in source
-    assert "LAST_SEAL_PULSE_MILLIS" in source
+    # The owner rejected the perpetual breathing coil: Phase 6 shows the real
+    # server shield ledger as pips, and reduced motion only suppresses the
+    # one-shot phase sweep.
+    assert "drawLastSealAccents(" not in source
+    assert "lastSealPulse(" not in source
+    assert "coilOffset(" not in source
+    assert "COIL_PERIOD_MILLIS" not in source
+    assert "LAST_SEAL_PULSE_MILLIS" not in source
+    assert "drawShieldPips(context, x, y, state.shieldLiving(), state.shieldTotal());" in source
+    assert "MAX_SHIELD_PIPS = 8" in source
     # Reduced motion must suppress the whole accent.
-    assert "if (reduced) {\n            return;\n        }" in source
+    assert "if (!reduced && phaseChangedAtMillis > 0L)" in source
     # Phase 6 is the LAST_SEAL index in the authored atlas.
     assert 'case "LAST_SEAL" -> 5;' in source
 
@@ -353,19 +357,17 @@ public class PlayerEchoProbe {
     assert "PASS player echo" in output
 
 
-def test_boss_bar_coil_arithmetic_is_bounded():
+def test_boss_bar_shield_pip_arithmetic_is_bounded():
     """Mirror the pure client helpers: no dependency on Minecraft is needed."""
-    import math
-
-    period = 2600
-    segments = 26
-    for now in (0, 1, 999, 1300, 2599, 2600, 123456):
-        for segment in range(segments):
-            travel = (now % period) / period
-            t = segment / max(1, segments - 1)
-            offset = round(math.sin((t * 2.0 + travel) * math.pi * 2.0) * 3.0)
-            assert -3 <= offset <= 3
-    for now in (0, 449, 900, 1350, 1799, 1800, 54321):
-        phase = (now % 1800) / 1800.0
-        pulse = 0.5 + 0.5 * math.sin(phase * math.pi * 2.0)
-        assert 0.0 - 1e-9 <= pulse <= 1.0 + 1e-9
+    inner_left, inner_right = 26, 218
+    step = 6
+    for total in range(0, 9):
+        for living in range(0, total + 1):
+            start = inner_right - total * step
+            assert inner_left <= start <= inner_right
+            # Every pip stays inside the recess.
+            if total > 0:
+                assert start + (total - 1) * step + 5 <= inner_right
+            assert 0 <= living <= total
+    # Nine defenders are impossible: the contract caps the cocoon at eight.
+    assert 8 * step < inner_right - inner_left

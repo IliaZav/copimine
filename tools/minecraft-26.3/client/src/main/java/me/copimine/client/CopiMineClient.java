@@ -58,7 +58,9 @@ public final class CopiMineClient implements ClientModInitializer {
             ClientBridgeProtocol.endEventWorldVfx().renderHud(drawContext);
             EndEventPlayerVisualRenderer.render(drawContext);
             PrisonerHudRenderer.render(drawContext);
-            EndRiftBossBarHud.render(drawContext);
+            // The Guardian bar is drawn by EndRiftBossBarHudMixin in the
+            // vanilla boss-bar slot, so it stacks with other bars instead of
+            // overlaying them from a fixed top anchor.
         });
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             ClientBridgeProtocol.renderEndEventWorldVfx(context);

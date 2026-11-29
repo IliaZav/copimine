@@ -62,6 +62,12 @@ GUARDIAN_INNER = (30, 92, 330, 101)
 GUARDIAN_ATLAS = (360, 840)
 GUARDIAN_AURA = (384, 64)
 GUARDIAN_GLYPHS = (96, 16)
+# Owner directive 2026-11-29: the primary Guardian bar must be compact, roughly
+# one vanilla anchor/width class.  220x24 holds the real head, the Russian name,
+# the exact HP readout, one health strip, five phase ticks and the Phase 6
+# shield pips without the oversized 360x140 frame.
+GUARDIAN_COMPACT = (220, 24)
+GUARDIAN_COMPACT_INNER = (26, 11, 218, 15)
 
 WAVE7_FRAME = (256, 32)
 WAVE7_INNER = (14, 12, 242, 20)
@@ -427,6 +433,56 @@ def guardian_overlay(phase: int, direction: str) -> Image.Image:
     return image
 
 
+def guardian_compact_frame() -> Image.Image:
+    """One 220x24 obsidian-metal frame with a transparent health recess.
+
+    The compact bar keeps the hand-authored Vanilla End/Rift material story:
+    a thin dark obsidian shell, a bevelled steel edge, four rivets and a small
+    broken-seal stamp on the right.  The health band is cleared last so the
+    renderer's authoritative HP fill and damage chip are never occluded.
+    """
+    width, height = GUARDIAN_COMPACT
+    image = Image.new("RGBA", GUARDIAN_COMPACT, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    edge = 0xFF0E0A14
+    body = 0xEC181422
+    steel = 0xFF4A4656
+    light = 0xFF8E8799
+    bone = 0xFFD8CDB4
+    ember = 0xFF9662FF
+
+    # Outer shell, then the bevelled inner plate.
+    draw.rectangle([0, 0, width - 1, height - 1], fill=rgba(edge))
+    draw.rectangle([1, 1, width - 2, height - 2], fill=rgba(body))
+    draw.line([(2, 1), (width - 3, 1)], fill=rgba(light))
+    draw.line([(1, 2), (1, height - 3)], fill=rgba(steel))
+    draw.line([(2, height - 2), (width - 3, height - 2)], fill=rgba(edge))
+    draw.line([(width - 2, 2), (width - 2, height - 3)], fill=rgba(edge))
+
+    # Corner brackets and a restrained bone divider beside the portrait.
+    for x, y, dx, dy in ((3, 2, 1, 1), (width - 4, 2, -1, 1),
+                         (3, height - 3, 1, -1), (width - 4, height - 3, -1, -1)):
+        draw.line([(x, y), (x + 4 * dx, y)], fill=rgba(bone))
+        draw.line([(x, y), (x, y + 2 * dy)], fill=rgba(bone))
+    draw.line([(22, 2), (22, height - 3)], fill=rgba(steel))
+
+    # A tiny broken-seal stamp on the right end, never over the fill band.
+    seal_x = width - 10
+    draw.rectangle([seal_x, 3, seal_x + 5, 8], outline=rgba(bone))
+    draw.point((seal_x + 2, 5), fill=rgba(ember))
+
+    # Four rivets in the top and bottom rails.
+    for x in (30, 78, 140, 196):
+        _rivet(draw, x, 1, light, edge)
+        _rivet(draw, x, height - 3, light, edge)
+
+    # Health recess: dark throat first, then a fully transparent interior.
+    left, top, right, bottom = GUARDIAN_COMPACT_INNER
+    draw.rectangle([left - 1, top - 1, right, bottom], fill=rgba(edge))
+    draw.rectangle([left, top, right - 1, bottom - 1], fill=(0, 0, 0, 0))
+    return image
+
+
 def _hex(draw: ImageDraw.ImageDraw, cx: int, cy: int, radius: int, accent, light) -> None:
     points = []
     for index in range(6):
@@ -711,6 +767,9 @@ def build(out: Path = OUT, archive: Path = ARCHIVE) -> list[Path]:
     _save(atlas, out / "end_rift_guardian_phase_overlay.png", written)
     _save(aura, out / "end_rift_guardian_portrait_aura.png", written)
     _save(state_glyph_strip(), out / "end_rift_guardian_state_glyphs.png", written)
+    # 2026-11-29 owner directive: the primary bar is compact, so it ships a
+    # dedicated 220x24 frame instead of stretching the 360x140 overlay.
+    _save(guardian_compact_frame(), out / "end_rift_guardian_compact_frame.png", written)
     _save(atlas, archive / "guardian_phase_overlay_a.png", written)
     _save(atlas_b, archive / "guardian_phase_overlay_b.png", written)
     _save(aura, archive / "guardian_portrait_aura_a.png", written)

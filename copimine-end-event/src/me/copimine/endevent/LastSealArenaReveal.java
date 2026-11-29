@@ -569,7 +569,12 @@ final class LastSealArenaReveal {
         return true;
     }
 
-    private void stopEnvironment() {
+    /**
+     * Idempotent teardown of the reveal's own scheduled work. The host calls
+     * this whenever the seal scene is retired (abort, completed restoration,
+     * boss cleanup) so no tick can outlive the arena it renders into.
+     */
+    public void stopEnvironment() {
         environment.stop();
         environmentStarted = false;
         environmentAttempts = 0;

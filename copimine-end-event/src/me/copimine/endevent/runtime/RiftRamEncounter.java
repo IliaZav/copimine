@@ -1067,7 +1067,11 @@ public final class RiftRamEncounter {
                     born.getPersistentDataContainer().set(SWARM_SLOT, SWARM_DATA, swarmSlot(ordinal, index));
                     born.setPersistent(true);
                     born.setRemoveWhenFarAway(false);
-                    host.ownSwarm(born);
+                    // Wave 2 skeletons own a triple-arrow/arrow-rain profile, so
+                    // "elite swarm" must stay a WAVE MOB. `ownSwarm` promotes the
+                    // roster to EVENT_KIND_ELITE, which would silently give these
+                    // Wave 6 reinforcements elite HP and abilities.
+                    host.own(born, true);
                 });
                 if (!actor.isValid() || actor.isDead()) {
                     host.remove(actor);

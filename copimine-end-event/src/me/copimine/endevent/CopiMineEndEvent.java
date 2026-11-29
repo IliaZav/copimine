@@ -561,6 +561,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final String CLIENT_VISUAL_ENDERMAN = "END_RIFT_ENDERMAN_V1";
     private static final String CLIENT_VISUAL_MATERIALIZED_OBSERVER = "END_RIFT_MATERIALIZED_OBSERVER_V1";
     private static final int OBSERVER_DEATH_LIFT_TICKS = 60;
+    /** Burst tail; must cover the client's 1.4 s rupture so the shell is not cut. */
+    private static final int OBSERVER_DEATH_BURST_TICKS = 30;
+    /**
+     * Owner-approved "reborn copy" death: the body rises for three seconds
+     * (60 ticks, matching the client lift clip exactly) and then ruptures.
+     */
+    private static final String OBSERVER_DEATH_SPELL_ID = "wave2_observer_death";
+    /** Highest a reborn copy may float before it bursts; keeps it in the fight's view. */
+    private static final double OBSERVER_DEATH_RISE_BLOCKS = 2.75D;
+    /** Non-pickable shards of the ruptured illusion; they expire with the effect. */
+    private static final Material OBSERVER_DEATH_DEBRIS_MATERIAL = Material.AMETHYST_SHARD;
     private static final String CLIENT_VISUAL_ELITE = "END_RIFT_ELITE_V1";
     /** N23-P1-09: the three authored Phase 4 infernal summons. */
     private static final String CLIENT_VISUAL_INFERNO_MAGMA = "END_RIFT_INFERNO_MAGMA_V1";
@@ -8861,6 +8872,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             for (var key : lastSealSceneCasts) spellCasts.cancel(key, generation, audience, this::sendSpellCast);
             lastSealSceneCasts.clear();
         }
+        // The reveal owns a real scheduled task. Canceling only the signed
+        // scene casts left it running after an abort or a completed seal, so
+        // it kept ticking (and kept drawing fissure particles) against an
+        // arena that was already restored.
+        if (lastSealArena != null) lastSealArena.stopEnvironment();
         lastSealScenePublishTick = Long.MIN_VALUE;
         lastSealSceneDeathCount = -1;
         lastSealSceneFirstTick = Long.MIN_VALUE;
@@ -49124,6 +49140,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && viewer.getLocation().distanceSquared(point) <= 64.0D * 64.0D;
     }
 
+    /**
+     * LAST_SEAL only: the ritual pieces stand up to ~9 blocks from the seal
+     * centre and float 7 blocks above it, so a viewer who keeps a genuine
+     * fighting distance from the hovering boss must still see them. Still
+     * per-viewer and still finite; no player model reaches a camera.
+     */
+    private boolean isLastSealRitualViewer(Player viewer, Location center) {
+        return viewer != null && viewer.isOnline() && center != null && center.getWorld() != null
+                && viewer.getWorld().equals(center.getWorld())
+                && viewer.getLocation().distanceSquared(center) <= 48.0D * 48.0D;
+    }
+
     private void spawnWaveArrivalEffect(World world, Location core, int wave, boolean guardianWave) {
         if (world == null || core == null) {
             return;
@@ -52079,6 +52107,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         -tick * 0.09D, Particle.DRAGON_BREATH);
                 viewer.spawnParticle(Particle.END_ROD, hover, 3,
                         0.28D, 0.55D, 0.28D, 0.02D);
+                // Each viewer only sees their own client's copy of a particle,
+                // so the arena-wide reach is bounded per viewer, not clipped to
+                // the boss halo's proximity rule (which hid the floor spikes
+                // and the overhead sigil from anyone holding distance).
+                if (!isLastSealRitualViewer(viewer, hover)) {
+                    continue;
+                }
                 if (!ritual) {
                     continue;
                 }
@@ -68828,20 +68863,55 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 ritualPrisonerId() != null, testRitualCombatMode);
     }
 
+    /**
+     * A Wave 2 phantom that actually became a real Enderman ("восставшая копия").
+     *
+     * <p>This method is the ONLY gate for both halves of that actor's
+     * presentation: the colour-distinct observer visual binding
+     * ({@link #clientVisualId(Entity)}) and the death rupture
+     * ({@link #playMaterializedObserverDeath(Entity)}). It requires the phantom
+     * provenance tag, which is written exactly once when the server materializes
+     * the phantom, so the real Enderman that replaces a phantom can never be
+     * confused with the caster role of section 2.2, and a stale generation can
+     * never repaint a recycled UUID.</p>
+     *
+     * <p>The elite roll of the materialization policy keeps the promoted body:
+     * it is a genuine elite of the wave, so it uses the elite model and the real
+     * elite profile instead of the observer variant.</p>
+     */
     private boolean isMaterializedWaveTwoObserver(Entity entity) {
-        return entity instanceof Enderman && readInt(entity, keyWave, 0) == 2
+        if (!(entity instanceof Enderman) || keyWaveTwoPhantomSource == null) return false;
+        return readInt(entity, keyWave, 0) == 2
+                && !isMaterializedObserverElite(entity)
                 && !readString(entity, keyWaveTwoPhantomSource).isBlank()
                 && ownedBySession(entity, eventId, generation);
     }
 
+    /**
+     * The promoted 30% elite keeps its elite body and ability; it is not a
+     * "reborn copy" and must not be repainted into the observer variant.
+     */
+    private boolean isMaterializedObserverElite(Entity entity) {
+        return EVENT_KIND_ELITE.equals(readString(entity, keyKind));
+    }
+
     private void playMaterializedObserverDeath(Entity entity) {
+        if (entity == null || entity.getWorld() == null || !entity.isDead()) return;
         Location origin = entity.getLocation().add(0, 1.30, 0);
         World world = origin.getWorld();
         if (!isArenaLocation(origin) || !world.isChunkLoaded(origin.getBlockX() >> 4, origin.getBlockZ() >> 4)) return;
+        // Owner-approved "reborn copy" death: the body floats up for exactly three
+        // seconds (the client lift clip is 3000 ms), hangs there, then ruptures.
+        // The apex is the highest point whose whole 2.7-block column is free, so
+        // the raised body never clips the roof or a wall.
         double rise = 0;
-        for (double step = .25; step <= 2.75; step += .25) {
+        for (double step = .25; step <= OBSERVER_DEATH_RISE_BLOCKS; step += .25) {
             Location head = origin.clone().add(0, step + 1.55, 0);
-            if (!isArenaLocation(head) || !head.getBlock().isPassable() || head.getBlock().isLiquid()) break;
+            Location feet = origin.clone().add(0, step - 0.6, 0);
+            if (!isArenaLocation(head) || !isArenaLocation(feet) || !isFreeObserverLiftColumn(head, feet)
+                    || !isFreeObserverLiftColumn(head, feet.clone().add(0, 0.9, 0))) {
+                break;
+            }
             rise = step;
         }
         Location apex = origin.clone().add(0, rise, 0);
@@ -68851,29 +68921,107 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         var audience = activeWaveParticipants().stream()
                 .filter(player -> isEventParticleViewer(player, origin)).toList();
         if (audience.isEmpty()) return;
-        var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey("wave2_observer_death", seed, null);
+        var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(
+                OBSERVER_DEATH_SPELL_ID, seed, null);
+        // The lane length is the exact apex the client's lift clip reaches, so
+        // the mesh, the rupture and the server's particles agree on one point.
         var lane = spellLane(origin, new Vector(0, 1, 0), 1.52F, (float) rise);
         spellCasts.publishScoped(key, encounter, owner, worldVfxDimension(origin), origin, List.of(lane),
                 eventTickCounter, OBSERVER_DEATH_LIFT_TICKS + 60, 0, audience, this::sendSpellCast);
         for (Player viewer : audience) {
             viewer.playSound(origin, Sound.BLOCK_BEACON_DEACTIVATE, SoundCategory.HOSTILE, .7F, .66F);
-            viewer.spawnParticle(Particle.REVERSE_PORTAL, origin, 10, .27, .52, .27, .04);
+            viewer.playSound(origin, Sound.ENTITY_ENDERMAN_SCREAM, SoundCategory.HOSTILE, .55F, 1.35F);
+            viewer.spawnParticle(Particle.REVERSE_PORTAL, origin, 12, .27, .42, .27, .035);
+            viewer.spawnParticle(Particle.SOUL, origin, 6, .22, .18, .22, .012);
         }
         if (taskRegistry == null || !taskRegistry.owns(owner)) return;
         taskRegistry.register(Bukkit.getScheduler().runTaskLater(this, () -> {
             if (!Objects.equals(encounter, eventId) || generation != owner || activeWave != 2
-                    || taskRegistry == null || !taskRegistry.owns(owner) || !isArenaLocation(apex)) return;
+                    || taskRegistry == null || !taskRegistry.owns(owner)) return;
+            // Move into the bursting stage only after the three-second lift has
+            // really elapsed on this server, so a lagging tick can never launch
+            // the rupture before the body arrived.
             var nearby = activeWaveParticipants().stream()
                     .filter(viewer -> isEventParticleViewer(viewer, apex)).toList();
-            spellCasts.publishScoped(key, encounter, owner, worldVfxDimension(origin), origin, List.of(lane),
-                    eventTickCounter, 18, 1, nearby, this::sendSpellCast);
+            if (!nearby.isEmpty()) {
+                // Same scoped audience as the lift: a player who joined the wave
+                // after the kill does not suddenly see an unrelated explosion,
+                // and a player who left keeps no stale burst. 30 ticks covers the
+                // client's full 1.4 s rupture so the shell is not cut mid-fade.
+                spellCasts.publishScoped(key, encounter, owner, worldVfxDimension(apex), origin, List.of(lane),
+                        eventTickCounter, OBSERVER_DEATH_BURST_TICKS, 1, nearby, this::sendSpellCast);
+            }
+            if (!isArenaLocation(apex)) return;
             for (Player viewer : nearby) {
                 viewer.playSound(apex, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, SoundCategory.HOSTILE, .95F, .7F);
                 viewer.playSound(apex, Sound.BLOCK_AMETHYST_BLOCK_BREAK, SoundCategory.HOSTILE, .8F, .88F);
-                viewer.spawnParticle(Particle.END_ROD, apex, 14, .38, .42, .38, .15);
-                viewer.spawnParticle(Particle.ELECTRIC_SPARK, apex, 18, .46, .55, .46, .18);
+                viewer.playSound(apex, Sound.ENTITY_ENDERMAN_STARE, SoundCategory.HOSTILE, .5F, 1.6F);
+                viewer.spawnParticle(Particle.EXPLOSION_EMITTER, apex, 1, 0, 0, 0, 0);
+                viewer.spawnParticle(Particle.SCULK_SOUL, apex, 18, .46, .52, .46, .16);
+                viewer.spawnParticle(Particle.ELECTRIC_SPARK, apex, 22, .52, .62, .52, .22);
+                viewer.spawnParticle(Particle.END_ROD, apex, 16, .38, .42, .38, .15);
+                viewer.spawnParticle(Particle.DUST, apex, 14, .40, .34, .40, .05,
+                        new Particle.DustOptions(Color.fromRGB(150, 212, 255), 1.25F));
+                viewer.spawnParticle(Particle.DRAGON_BREATH, apex, 26, .55, .48, .55, .03);
             }
+            launchObserverDeathDebris(apex, seed, nearby);
         }, OBSERVER_DEATH_LIFT_TICKS));
+    }
+
+    /**
+     * Every block between the bottom and top sample must be free, so the raised
+     * body can never be pushed through a roof, a wall or a liquid surface.
+     */
+    private boolean isFreeObserverLiftColumn(Location top, Location bottom) {
+        if (top == null || bottom == null || top.getWorld() == null) return false;
+        World world = top.getWorld();
+        int x = top.getBlockX();
+        int z = top.getBlockZ();
+        if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        int topY = top.getBlockY();
+        int bottomY = bottom.getBlockY();
+        for (int y = Math.min(bottomY, topY); y <= Math.max(bottomY, topY); y++) {
+            Block block = world.getBlockAt(x, y, z);
+            if (!block.isPassable() || block.isLiquid() || isFireBlock(block)
+                    || isWebBlock(block) || isTemporaryMovementHazard(block)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** A short outward scatter of shards, so the rupture reads as a break-up, not a puff. */
+    private void launchObserverDeathDebris(Location apex, long seed, List<Player> viewers) {
+        if (apex == null || apex.getWorld() == null || viewers.isEmpty()) return;
+        java.util.Random random = new java.util.Random(seed ^ 0x5DEECE66DL);
+        // One shared display per apex: a per-viewer loop would spawn N copies of
+        // the same shards in the same world.
+        Player owner = viewers.get(0);
+        for (int index = 0; index < 8; index++) {
+            Location from = apex.clone().add(
+                    (random.nextDouble() - .5D) * .9D,
+                    (random.nextDouble() - .45D) * .6D,
+                    (random.nextDouble() - .5D) * .9D);
+            Vector velocity = new Vector(
+                    (random.nextDouble() - .5D) * .62D,
+                    .18D + random.nextDouble() * .34D,
+                    (random.nextDouble() - .5D) * .62D);
+            try {
+                org.bukkit.entity.Item shard = owner.getWorld().dropItem(from,
+                        new ItemStack(OBSERVER_DEATH_DEBRIS_MATERIAL, 1));
+                shard.setVelocity(velocity);
+                shard.setPickupDelay(Integer.MAX_VALUE);
+                shard.setCanPlayerPickup(false);
+                shard.setCanMobPickup(false);
+                shard.setPersistent(false);
+                // Despawn a minute after the rupture; ownership stays display-only.
+                shard.setTicksLived(5_200);
+            } catch (RuntimeException failed) {
+                getLogger().fine("WAVE_TWO_OBSERVER_DEBRIS_SKIPPED event=" + eventId
+                        + " reason=" + failed.getClass().getSimpleName());
+                return;
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

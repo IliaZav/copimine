@@ -874,6 +874,7 @@ public final class BlackFogAdapterProbe {
         "javac", "-proc:none", "-encoding", "UTF-8", "-d", str(output), str(java), str(api),
         str(domain / "BlackFogTimingPolicy.java"), str(domain / "EndRiftObjective.java"),
         str(domain / "RiftRamPolicy.java"),
+        str(domain / "RiftRamSwarmPolicy.java"),
         str(domain / "BlackFogRecoverySnapshot.java"), str(domain / "BlackFogSafeZonePolicy.java"),
         str(domain / "BlackFogSafeZoneCapacityPolicy.java"),
         str(domain / "BlackFogRefugeAccessPolicy.java"),

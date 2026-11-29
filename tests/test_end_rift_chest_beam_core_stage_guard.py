@@ -144,8 +144,11 @@ def test_already_at_core_and_successful_teleport_both_succeed():
     source = _event_source()
     start = source.index("private boolean stageBossForChestBeam(")
     body = source[start:source.index("private void startChestBeam(", start)]
-    # Already standing on the Core is a legal center cast.
-    assert "dx * dx + dz * dz <= 16.0D" in body
+    # Master V7 section 10.1 retires the old four-block tolerance: the ray must
+    # start from a confirmed central position, so the legal center stand is the
+    # tightened 2.25-block radius rather than a 4-block square.
+    assert "double radius = 2.25D" in body
+    assert "dx * dx + dz * dz <= radius * radius" in body
     # A validated safe stand point that the teleport committed also succeeds.
     assert "return true;" in body
     assert "return false;" in body, "an unstageable Core volume must fail closed"

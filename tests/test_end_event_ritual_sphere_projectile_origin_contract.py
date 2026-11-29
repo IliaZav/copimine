@@ -120,7 +120,11 @@ def test_ordinary_caster_arrow_adapter_keeps_its_existing_origin() -> None:
     source = read(SOURCE)
     ordinary = method_body(source, "private void riftArrowVolley")
 
-    assert "Location start = caster.getEyeLocation().clone();" in ordinary
+    # Only the boss carrier's salvo is retargeted to the authored chest/muzzle
+    # socket. Every ordinary caster still fires from its own eyes exactly as before.
+    assert "isCurrentBossCarrier(caster)" in ordinary
+    assert "bossProjectileMuzzle(caster, EndRiftAiPolicy.BossSpell.RIFT_ARROWS, aim)" in ordinary
+    assert ": caster.getEyeLocation();" in ordinary
     assert "caster.getWorld().spawn(start, Arrow.class)" in ordinary
     assert "arrow.setShooter(caster)" in ordinary
     assert "RitualSphereProjectilePolicy" not in ordinary

@@ -242,7 +242,21 @@ def test_current_boss_is_real_health_and_damage_is_explicit() -> None:
     assert_contains(damage, "DamageImmunityReason", "Normal current-phase damage")
     assert_contains(phase, "damageAllowed", "BOSS_CINEMATIC", "FINAL_STRIKE_COMMIT")
     assert "BossVirtualHealthPolicy" not in root_text
-    assert "setNoDamageTicks(0" not in root_text
+    # Canonical boss section 6.5 requires the committed Kagune throw to land a
+    # single damage-bearing hit even through an ordinary i-frame window. That one
+    # reset is legal, but only inside the throw adapter, only gated on the
+    # committed release, and it must be restored when the throw is denied.
+    throw_start = root_text.index("private boolean applyTentacleReleaseHit(")
+    throw_end = root_text.index("private TentacleThrowPolicy.Launch safeTentacleThrowLaunch(", throw_start)
+    throw_body = root_text[throw_start:throw_end]
+    assert throw_body.count("setNoDamageTicks(0)") == 1, (
+        "only the committed throw may clear an i-frame window"
+    )
+    assert "boolean clearWindow = committedRelease" in throw_body
+    assert "target.setNoDamageTicks(invulnerabilityTicks)" in throw_body
+    assert "setNoDamageTicks(0" not in root_text.replace(
+        "if (clearWindow) target.setNoDamageTicks(0);", ""
+    ), "no other code path may force damage through i-frames"
     assert "setLastDamage(0" not in root_text
     assert "virtualHealth" not in root_text
     assert "handleCurrentBossDamage" in root_text
@@ -723,12 +737,22 @@ def test_temporary_tentacle_spawn_retries_from_a_safe_nearby_location() -> None:
     spawn = source[spawn_start:spawn_end]
     assert "resolveTemporaryTentacleLocation" in spawn
 
-    tick_start = source.index("private void tickCurrentTentacles")
-    tick_end = source.index("private void ensurePermanentTentacles", tick_start)
-    tick = source[tick_start:tick_end]
-    assert "ItemDisplay temporarySpawned" in tick
-    assert "spawned == 0 ? 10L : TENTACLE_TEMPORARY_INTERVAL_TICKS" in tick
-    assert "RIFT_TENTACLE_CAST_RETRY" in tick
+    # Master V7 section 22 supersedes the old periodic temporary spawn: the small
+    # Kagune is a distinct finite role driven by its own cadence, and a spawn that
+    # cannot be confirmed is removed so the next bounded poll retries cleanly
+    # instead of leaving a phantom actor or a fake shield.
+    spawner_start = source.index("private void tickSmallKaguneSpawner")
+    spawner_end = source.index("private int livingSmallKaguneCount", spawner_start)
+    spawner = source[spawner_start:spawner_end]
+    assert "smallKaguneCadence.poll(" in spawner
+    assert "spawnSmallKaguneBatch(" in spawner
+    assert "activeBossParticipants().isEmpty()" in spawner
+
+    batch_start = source.index("private int spawnSmallKaguneBatch")
+    batch_end = source.index("private EventConfig.SmallKaguneTuning smallKaguneTuning", batch_start)
+    batch = source[batch_start:batch_end]
+    assert "SmallKaguneSpawnPolicy.admission(" in batch
+    assert 'removeTentacle(display.getUniqueId(), "small-kagune-spawn-unconfirmed")' in batch
 
     assert "TentacleAnimationPolicy.State.TELEGRAPH_GRAB" in spawn
     lifecycle_start = source.index("private void tickTentacle")
@@ -741,7 +765,8 @@ def test_temporary_tentacle_spawn_retries_from_a_safe_nearby_location() -> None:
     release_end = source.index("private void setTentacleState", release_start)
     release = source[release_start:release_end]
     assert "tentacleThrowLaunches.remove" in release
-    assert "tentacleThrowLandingIsSafe" in release
+    assert "safeTentacleThrowLaunch(display, target, requestedLaunch)" in release
+    assert 'dropHeldTentaclePlayer(held, "throw-landing-unsafe")' in release
     assert "target.setVelocity(new Vector(launch.x(), launch.y(), launch.z()))" in release
 
 

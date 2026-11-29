@@ -71,6 +71,8 @@ public class DungeonCommandProbe {
 
         Rig() {
             dispatcher.setPublicationGateway((id, enable) -> check(id.equals("rose"), "wrong publication owner"));
+            dispatcher.setGatePreviewGateway((actor, gate, opening) ->
+                    CommandResponse.ok("preview " + gate.id() + (opening ? " open" : " close")));
             dispatcher.setPlaytestGateway((actor, roomId, solo) ->
                     CommandResponse.ok("playtest " + roomId + (solo ? " solo" : " party")));
             EditorSession session = sessions.open(BUILDER, "Builder");

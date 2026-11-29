@@ -949,3 +949,49 @@ irreducible owner input. The full disposition table is in
 Verification after the audit: full 26.3 client `test` task green (including the
 two new contract tests), and the full `RunEndRiftEventChecks.ps1` gate green
 (`End Rift current local checks passed`, 27 passed, 155 passed with 2 skipped).
+
+## Release 2026-11-29f — Wave 2 "reborn copy" presentation
+
+Owner directive: a materialized Wave 2 copy must be colour-distinct, use a
+different model, and on death rise for three seconds and then burst.
+
+- **One gate, both halves.** `isMaterializedWaveTwoObserver` is now the single
+  decision for the observer visual binding and the death rupture. It requires the
+  phantom provenance tag written once at materialization, the Wave 2 tag and the
+  live event generation, and it excludes the promoted elite roll
+  (`EliteAbilityPolicy` 30 %, cap 2), which keeps the genuine elite body and
+  ability. A real Wave 2 Enderman can therefore never be repainted by accident,
+  and a recycled UUID can never inherit an old rupture.
+- **Colour and model are real, not procedural tints.** The copy binds
+  `END_RIFT_MATERIALIZED_OBSERVER_V1` → `end_rift_materialized_observer.png`
+  (teal/cyan body, amber eyes) and
+  `RiftEventEndermanModel.Variant.MATERIALIZED_OBSERVER` (crystal ribs, rift
+  spine, shattered mask, rift crowns, forearms), while ordinary Wave 2 Endermen
+  stay on the dark-purple sheet and the ordinary geometry.
+- **Death sequence.** `playMaterializedObserverDeath` picks the highest apex whose
+  whole 2.7-block column is free (arena, no liquid, no fire/web/hazard), publishes
+  the signed `wave2_observer_death` lift for 60 ticks (3 000 ms) with the
+  arm-raised scream pose, and only then publishes the burst stage to the same
+  scoped audience. The burst is a growing shell, a wide shock ring and 26
+  straight-flying shards; both the client clip (1 400 ms) and the server stage
+  (30 ticks) were extended so the rupture is not cut mid-fade. Non-pickable
+  amethyst shards are display-only and despawn after a minute.
+- **Wave 6 swarm double-scaling.** `RiftRamEncounter.tickSwarms` no longer calls
+  `ownSwarm`; reinforcements are owned as `EVENT_KIND_WAVE_MOB`, so the Wave 2
+  elite profile cannot leak elite HP/abilities into Wave 6 (or mark a Wave 6
+  skeleton as a promoted Wave 2 copy).
+- **LAST_SEAL lifetime and reach.** `retireLastSealEnvironment` now stops the
+  reveal's scheduled task (`LastSealArenaReveal.stopEnvironment`), so an aborted
+  or finished seal cannot keep drawing fissures into a restored arena, and the
+  arena ritual is gated by a per-viewer 48-block rule instead of the 64-block
+  combat-particle rule that hid the floor spikes and the overhead sigil from
+  players holding distance from the hovering boss.
+
+### Verification
+
+- Plugin compiles against Paper 26.3 (`build-plugin.ps1 -CompileOnly`, JDK
+  25.0.4.1); 26.3 client `jar` builds on Gradle 9.8.1 / JDK 25.0.4.1.
+- No automated test was run and no Minecraft client was launched for this
+  release (code-first scope). On-screen lift, colour separation, rupture and
+  audience visibility remain `NATIVE_BLOCKED` until the owner playtest through
+  `D:\Desktop\connect_server.bat`.

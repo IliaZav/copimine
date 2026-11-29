@@ -517,6 +517,10 @@ $pureTests = @(
         'BossRepelPolicyTest',
   'BossFinalSealAnchorPolicyTest',
   'LastSealArenaRitualPolicyTest',
+  # V7 §22.7.2-§22.7.4: the bounded, seeded collision-of-worlds scene. The
+  # fissure/plate/debris/fragment bands, determinism, arena containment and the
+  # display budget are pure, so a regression fails here without a server.
+  'LastSealSceneCompositionPolicyTest',
   'BossAnimationIdTest',
   'BossAnimationPosePolicyTest',
   'BossPhaseTransitionCinematicPolicyTest',

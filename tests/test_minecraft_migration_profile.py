@@ -354,10 +354,14 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # opening and the compact Last-Seal HUD changed the merged client again.
     # Repinned from two clean cold `clean build` runs that agreed byte for byte
     # (30 712 398 B, SHA-512 d85fe606…); README updated in the same commit.
-    assert artifact['size'] == 30_712_398
+    # 29-November (Wave 2 reborn copy): the three-second lift now ends in a
+    # larger rupture with rings and shards, so the merged client changed again
+    # (30 869 690 B). A repin here must come from a clean cold `jar` build and
+    # the README hash is updated in the same commit.
+    assert artifact['size'] == 30_869_690
     assert artifact['sha512'] == (
-        'd85fe60629bbb63aa96c531fe1b1e560093e6eb35c2104fc349be685cb28393e'
-        '93e856d75066d268937d00dc6c51469bdbf1f0924746d168e9ab1cce8e4bd248'
+        '96c97e5d5ca2fdb8f8571b4dcf01d2ccc0190bf204aee5e9b7a680edd7ac014'
+        '33a695b8686ae1637e13aff730676a09750bc8e479ece201edcc2ae40a90f2f2d'
     )
 
 

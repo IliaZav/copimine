@@ -103,6 +103,9 @@ import me.copimine.endevent.domain.BossContactStrikePolicy;
 import me.copimine.endevent.domain.BossCopyCooperationPolicy;
 import me.copimine.endevent.domain.BossDamagePolicy;
 import me.copimine.endevent.domain.BossDefeatCinematicPolicy;
+import me.copimine.endevent.domain.BossDefeatSequencePolicy;
+import me.copimine.endevent.domain.VictoryCeremonyPolicy;
+import me.copimine.endevent.domain.RestorationSealPolicy;
 import me.copimine.endevent.domain.BossFinalStrikePolicy;
 import me.copimine.endevent.domain.BossGroupAggroPolicy;
 import me.copimine.endevent.domain.Wave7TrialTargetPolicy;
@@ -2161,6 +2164,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private BukkitTask bossDefeatCinematicTask;
     /** Terminal health commit deferred so the authored Dying2 clip can play. */
     private BukkitTask bossDefeatDeathTask;
+    /** Post-death energy streams travelling to the Core (master V7 §20.10). */
+    private BukkitTask bossDefeatCoreStreamTask;
+    /** Presentation-only victory ceremony (master V7 §20.12, V7-45). */
+    private BukkitTask victoryCeremonyTask;
+    private boolean victoryCeremonyStarted;
+    private final List<ItemDisplay> victoryCeremonyDisplays = new java.util.ArrayList<>();
+    private List<VictoryCeremonyPolicy.Entry> victoryCeremonyEntries = List.of();
+    /** Short-lived virtual seal around the square while restored walls settle. */
+    private RestorationSealPolicy.Bounds restorationSealBounds;
+    private int restorationSealTicksRemaining;
+    private BukkitTask restorationSealTask;
+    private final Set<UUID> restorationSealPlayers = new LinkedHashSet<>();
+    private final Set<UUID> restorationSealPermits = new LinkedHashSet<>();
     private BukkitTask currentLastSealVisualTask;
     /**
      * True once the approved Last Seal site plan has already fired its own
@@ -6293,6 +6309,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         cancelBossSpawnTask();
         cancelBossFinalStrike();
         cancelBossDefeatCinematic();
+        cancelVictoryCeremony();
+        endRestorationSeal("session-cancellation");
         clearArenaInferno();
         if (preserveCombatForRestart) {
             // A plugin/server stop is not a gameplay reset. Keep active
@@ -8830,6 +8848,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (lastSealArena == null || !lastSealArena.needsRecovery()) return true;
         try {
             lastSealArena.restore();
+            // V7-43: the restored walls are physically real, but a stale client
+            // packet can still push a body through them in the settling ticks.
+            // A short, damage-free virtual seal closes that exact window.
+            beginRestorationSeal();
             return true;
         } catch (java.io.IOException | RuntimeException error) {
             phase = EventPhase.RECOVERY_REQUIRED;
@@ -8837,6 +8859,188 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             getLogger().severe(recoveryReason + " " + error.getMessage());
             saveStateSync();
             return false;
+        }
+    }
+
+    /**
+     * V7-43: a bounded virtual boundary around the restored square. It only
+     * captures players who are physically inside the restored volume, never
+     * damages, never pulls and never affects the outer ring, a neighbouring
+     * floor, the safe zone or another world. Administrative command teleports
+     * and real portal exits remain an authorized escape.
+     */
+    private void beginRestorationSeal() {
+        LastSealArenaReveal.Square square = lastSealSquare();
+        if (square == null || square.minX() > square.maxX()
+                || square.minZ() > square.maxZ()) {
+            return;
+        }
+        endRestorationSeal("replace");
+        restorationSealBounds = new RestorationSealPolicy.Bounds(
+                square.minX(), square.minY(), square.minZ(),
+                square.maxX(), square.maxY(), square.maxZ());
+        restorationSealTicksRemaining = RestorationSealPolicy.SEAL_TICKS;
+        World world = Bukkit.getWorld(worldName);
+        int sealed = 0;
+        if (world != null) {
+            for (Player player : world.getPlayers()) {
+                if (player == null || !player.isOnline()) {
+                    continue;
+                }
+                Location at = player.getLocation();
+                if (RestorationSealPolicy.shouldSeal(restorationSealBounds,
+                        at.getX(), at.getY(), at.getZ())) {
+                    restorationSealPlayers.add(player.getUniqueId());
+                    sealed++;
+                }
+            }
+            world.playSound(coreLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.7F, 1.35F);
+        }
+        long callbackGeneration = generation;
+        BukkitTask[] holder = new BukkitTask[1];
+        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (restorationSealTask != holder[0] || restorationSealTicksRemaining <= 0) {
+                return;
+            }
+            if (restorationSealTicksRemaining % 5 == 0) {
+                renderRestorationSeal();
+            }
+            restorationSealTicksRemaining--;
+            if (restorationSealTicksRemaining <= 0) {
+                endRestorationSeal("elapsed");
+            }
+        }, 1L, 1L);
+        restorationSealTask = holder[0];
+        registerEncounterTask(holder[0]);
+        getLogger().info("RESTORATION_SEAL_ACTIVE event=" + eventId
+                + " bounds=" + square.minX() + "," + square.minY() + "," + square.minZ()
+                + ".." + square.maxX() + "," + square.maxY() + "," + square.maxZ()
+                + " sealed_players=" + sealed
+                + " ticks=" + RestorationSealPolicy.SEAL_TICKS
+                + " generation=" + callbackGeneration);
+    }
+
+    private void renderRestorationSeal() {
+        RestorationSealPolicy.Bounds bounds = restorationSealBounds;
+        if (bounds == null || bounds.maxY() < bounds.minY()) {
+            return;
+        }
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) {
+            return;
+        }
+        Location center = new Location(world,
+                (bounds.minX() + bounds.maxX() + 1) / 2.0D,
+                bounds.minY(),
+                (bounds.minZ() + bounds.maxZ() + 1) / 2.0D);
+        double topY = bounds.minY() + Math.min(8, bounds.maxY() - bounds.minY() + 1);
+        Particle.DustOptions violet = new Particle.DustOptions(
+                Color.fromRGB(157, 70, 231), 1.15F);
+        for (Player viewer : eventAudience()) {
+            if (!isEventParticleViewer(viewer, center)) {
+                continue;
+            }
+            for (int x = bounds.minX(); x <= bounds.maxX() + 1; x += 3) {
+                spawnRestorationSealPoint(viewer, world, x, bounds.minZ(), violet);
+                spawnRestorationSealPoint(viewer, world, x, bounds.maxZ() + 1, violet);
+            }
+            for (int z = bounds.minZ(); z <= bounds.maxZ() + 1; z += 3) {
+                spawnRestorationSealPoint(viewer, world, bounds.minX(), z, violet);
+                spawnRestorationSealPoint(viewer, world, bounds.maxX() + 1, z, violet);
+            }
+            int[][] corners = {
+                    {bounds.minX(), bounds.minZ()},
+                    {bounds.maxX() + 1, bounds.minZ()},
+                    {bounds.minX(), bounds.maxZ() + 1},
+                    {bounds.maxX() + 1, bounds.maxZ() + 1}
+            };
+            for (int index = 0; index < corners.length; index++) {
+                sendWorldBeamPacket(viewer,
+                        "restoration-seal-" + eventId + "-" + index,
+                        new Location(world, corners[index][0] + 0.5D, bounds.minY(),
+                                corners[index][1] + 0.5D),
+                        new Location(world, corners[index][0] + 0.5D, topY,
+                                corners[index][1] + 0.5D),
+                        0x9D46E7, 0.12F);
+            }
+        }
+    }
+
+    private void spawnRestorationSealPoint(Player viewer, World world, int x, int z,
+                                           Particle.DustOptions dust) {
+        Location at = new Location(world, x + 0.5D, restorationSealBounds.minY() + 0.15D,
+                z + 0.5D);
+        viewer.spawnParticle(Particle.DUST, at, 1, 0.0D, 0.0D, 0.0D, 0.0D, dust);
+        viewer.spawnParticle(Particle.END_ROD, at.clone().add(0.0D, 0.7D, 0.0D),
+                1, 0.06D, 0.25D, 0.06D, 0.0D);
+    }
+
+    private void endRestorationSeal(String reason) {
+        boolean wasActive = restorationSealBounds != null
+                || restorationSealTask != null
+                || restorationSealTicksRemaining > 0;
+        if (restorationSealTask != null) {
+            restorationSealTask.cancel();
+            restorationSealTask = null;
+        }
+        restorationSealTicksRemaining = 0;
+        restorationSealBounds = null;
+        restorationSealPlayers.clear();
+        restorationSealPermits.clear();
+        if (wasActive) {
+            getLogger().info("RESTORATION_SEAL_RELEASED event=" + eventId
+                    + " reason=" + reason + " generation=" + generation);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onRestorationSealMove(PlayerMoveEvent event) {
+        if (event == null || event.getPlayer() == null
+                || event.getFrom() == null || event.getTo() == null
+                || restorationSealBounds == null || restorationSealTicksRemaining <= 0) {
+            return;
+        }
+        Player player = event.getPlayer();
+        Location from = event.getFrom();
+        Location to = event.getTo();
+        if (from.getWorld() == null || to.getWorld() == null
+                || !from.getWorld().equals(to.getWorld())) {
+            return;
+        }
+        if (restorationSealPlayers.contains(player.getUniqueId())
+                && RestorationSealPolicy.blocksTransition(restorationSealBounds,
+                from.getX(), from.getZ(), to.getX(), to.getZ())) {
+            Location corrected = to.clone();
+            corrected.setX(from.getX());
+            corrected.setY(from.getY());
+            corrected.setZ(from.getZ());
+            event.setTo(corrected);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onRestorationSealTeleport(PlayerTeleportEvent event) {
+        if (event == null || event.getPlayer() == null || event.getTo() == null
+                || restorationSealBounds == null || restorationSealTicksRemaining <= 0) {
+            return;
+        }
+        if (!restorationSealPlayers.contains(event.getPlayer().getUniqueId())
+                || restorationSealPermits.contains(event.getPlayer().getUniqueId())) {
+            return;
+        }
+        PlayerTeleportEvent.TeleportCause cause = event.getCause();
+        if (cause == PlayerTeleportEvent.TeleportCause.COMMAND
+                || cause == PlayerTeleportEvent.TeleportCause.NETHER_PORTAL
+                || cause == PlayerTeleportEvent.TeleportCause.END_PORTAL
+                || cause == PlayerTeleportEvent.TeleportCause.END_GATEWAY) {
+            // An operator rescue and a real portal remain authorized exits.
+            return;
+        }
+        Location to = event.getTo();
+        if (to.getWorld() == null
+                || RestorationSealPolicy.blocksTeleport(restorationSealBounds,
+                to.getX(), to.getZ())) {
+            event.setCancelled(true);
         }
     }
 
@@ -12644,6 +12848,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossRewardStatus = BOSS_REWARDS_PENDING;
         bossRewardRecipientUuid = null;
         returnStoneStatus = "PENDING";
+        victoryCeremonyStarted = false;
         victoryStep = "NONE";
         recoveryReason = "";
         activeWave = 0;
@@ -52112,6 +52317,30 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
+    /**
+     * A ceremony is cosmetic: cancellation never touches the durable reward
+     * ledger or the global End access. It only removes its own display entities
+     * so a reset or shutdown cannot leave floating artifact models behind.
+     */
+    private void cancelVictoryCeremony() {
+        if (victoryCeremonyTask != null) {
+            victoryCeremonyTask.cancel();
+            victoryCeremonyTask = null;
+        }
+        victoryCeremonyStarted = false;
+        for (ItemDisplay display : victoryCeremonyDisplays) {
+            if (display == null) {
+                continue;
+            }
+            if (display.isValid()) {
+                unregisterOwnedEntity(display.getUniqueId(), "victory-ceremony-cancel");
+                display.remove();
+            }
+        }
+        victoryCeremonyDisplays.clear();
+        victoryCeremonyEntries = List.of();
+    }
+
     private void cancelBossDefeatCinematic() {
         if (bossDefeatCinematicTask != null) {
             bossDefeatCinematicTask.cancel();
@@ -52120,6 +52349,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (bossDefeatDeathTask != null) {
             bossDefeatDeathTask.cancel();
             bossDefeatDeathTask = null;
+        }
+        if (bossDefeatCoreStreamTask != null) {
+            bossDefeatCoreStreamTask.cancel();
+            bossDefeatCoreStreamTask = null;
         }
         bossDefeatCinematicStarted = false;
         bossDefeatCinematicBossUuid = null;
@@ -53514,14 +53747,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossDefeatCinematicBossUuid = boss.getUniqueId();
         bossDefeatCinematicElapsedTicks = 0;
         boss.setInvulnerable(true);
-        sendBossAnimationVisualUpdate(boss, "FINAL_STRIKE");
         announceEventTitle("§5РАЗЛОМ СХОДИТСЯ", "§fПоследний удар запечатал судьбу Стража", true);
         boss.getWorld().playSound(boss.getLocation(), Sound.ENTITY_WITHER_AMBIENT,
                 1.0F, 0.55F);
+        Location energyOrigin = boss.getLocation().clone();
         long callbackGeneration = generation;
         UUID bossId = boss.getUniqueId();
         BukkitTask[] holder = new BukkitTask[1];
         holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            int elapsed = bossDefeatCinematicElapsedTicks;
             boolean allowed = taskRegistry != null && taskRegistry.owns(callbackGeneration)
                     && bossDefeatCinematicStarted
                     && bossDefeatCinematicBossUuid != null
@@ -53535,21 +53769,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 holder[0].cancel();
                 return;
             }
-            renderBossDefeatCinematic(boss, bossDefeatCinematicElapsedTicks);
-            if (BossDefeatCinematicPolicy.shouldCommit(bossDefeatCinematicElapsedTicks)) {
-                completeBossDefeatCinematic(boss, finisher);
-                holder[0].cancel();
-                if (bossDefeatCinematicTask == holder[0]) {
-                    bossDefeatCinematicTask = null;
-                }
-                return;
+            BossDefeatSequencePolicy.Stage stage = BossDefeatSequencePolicy.stageAt(elapsed);
+            if (BossDefeatSequencePolicy.startsAnimationAt(elapsed)) {
+                sendBossAnimationVisualUpdate(boss,
+                        BossDefeatSequencePolicy.animationFor(stage));
             }
-            if (bossDefeatCinematicElapsedTicks >= BossDefeatCinematicPolicy.TOTAL_TICKS) {
+            renderBossDefeatCinematic(boss, elapsed);
+            if (BossDefeatSequencePolicy.commitsHealthAt(elapsed)) {
                 completeBossDefeatCinematic(boss, finisher);
-                holder[0].cancel();
                 if (bossDefeatCinematicTask == holder[0]) {
                     bossDefeatCinematicTask = null;
                 }
+                holder[0].cancel();
+                startBossDefeatCoreStream(energyOrigin);
                 return;
             }
             bossDefeatCinematicElapsedTicks++;
@@ -53558,7 +53790,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         registerEncounterTask(holder[0]);
         getLogger().info("BOSS_DEFEAT_CINEMATIC_START event=" + eventId
                 + " boss=" + boss.getUniqueId() + " finisher=" + finisher.getUniqueId()
-                + " commit_tick=" + BossDefeatCinematicPolicy.COMMIT_TICK
+                + " stagger=" + BossDefeatSequencePolicy.STAGGER_TICKS
+                + " kneel=" + BossDefeatSequencePolicy.KNEEL_TICKS
+                + " shatter=" + BossDefeatSequencePolicy.SHATTER_TICKS
+                + " health_commit_tick=" + BossDefeatSequencePolicy.HEALTH_COMMIT_TICK
+                + " total_ticks=" + BossDefeatSequencePolicy.TOTAL_TICKS
                 + " generation=" + generation);
     }
 
@@ -53566,24 +53802,28 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (boss == null || boss.getWorld() == null) {
             return;
         }
-        BossDefeatCinematicPolicy.Phase cinematicPhase =
-                BossDefeatCinematicPolicy.phaseAt(elapsedTicks);
+        BossDefeatSequencePolicy.Stage stage = BossDefeatSequencePolicy.stageAt(elapsedTicks);
+        double progress = BossDefeatSequencePolicy.stageProgress(elapsedTicks);
         Location center = boss.getLocation().clone().add(0.0D, 0.12D, 0.0D);
-        if (elapsedTicks == 0) playBossImpactPresentation(boss, BossImpactGeometryPolicy.Kind.DEFEAT,
-                center, contactFacing(center), 7.0D, false, false);
-        double progress = Math.max(0.0D, Math.min(1.0D,
-                elapsedTicks / (double) BossDefeatCinematicPolicy.COMMIT_TICK));
-        double radius = cinematicPhase == BossDefeatCinematicPolicy.Phase.TELEGRAPH
-                ? 1.0D + progress * 2.0D
-                : 3.0D + progress * 2.0D;
+        if (elapsedTicks == 0) {
+            playBossImpactPresentation(boss, BossImpactGeometryPolicy.Kind.DEFEAT,
+                    center, contactFacing(center), 7.0D, false, false);
+        }
+        double radius = switch (stage) {
+            case STAGGER -> 1.0D + progress * 2.0D;
+            case KNEEL -> 3.0D + progress * 1.5D;
+            case SHATTER -> 4.5D + progress * 2.5D;
+            default -> 6.0D;
+        };
         Particle.DustOptions magenta = new Particle.DustOptions(Color.fromRGB(244, 60, 255), 1.25F);
         Particle.DustOptions cyan = new Particle.DustOptions(Color.fromRGB(69, 218, 255), 1.10F);
+        Location core = coreLocation();
         for (Player viewer : eventAudience()) {
             if (!isEventParticleViewer(viewer, center)) {
                 continue;
             }
             if (elapsedTicks % 2 == 0) {
-                Particle ringParticle = cinematicPhase == BossDefeatCinematicPolicy.Phase.COLLAPSE
+                Particle ringParticle = stage == BossDefeatSequencePolicy.Stage.SHATTER
                         ? Particle.DRAGON_BREATH : Particle.REVERSE_PORTAL;
                 spawnPatternRing(viewer, center,
                         new Vector(1.0D, 0.0D, 0.0D), new Vector(0.0D, 0.0D, 1.0D),
@@ -53591,26 +53831,127 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 viewer.spawnParticle(Particle.DUST, center, 10,
                         Math.min(1.0D, radius * 0.18D), 0.2D,
                         Math.min(1.0D, radius * 0.18D), 0.0D,
-                        cinematicPhase == BossDefeatCinematicPolicy.Phase.COLLAPSE
-                                ? cyan : magenta);
+                        stage == BossDefeatSequencePolicy.Stage.KNEEL ? cyan : magenta);
                 viewer.spawnParticle(Particle.END_ROD,
                         center.clone().add(0.0D, 1.1D + progress, 0.0D),
-                        cinematicPhase == BossDefeatCinematicPolicy.Phase.FINAL_FLASH ? 24 : 6,
+                        stage == BossDefeatSequencePolicy.Stage.SHATTER ? 32 : 6,
                         0.35D, 0.75D, 0.35D, 0.02D);
             }
-            if (cinematicPhase == BossDefeatCinematicPolicy.Phase.COLLAPSE) {
-                sendWorldBeamPacket(viewer, "boss-defeat-collapse",
+            if (stage == BossDefeatSequencePolicy.Stage.KNEEL
+                    || stage == BossDefeatSequencePolicy.Stage.SHATTER) {
+                sendWorldBeamPacket(viewer, "boss-defeat-cracks-" + eventId,
                         boss.getLocation().add(0.0D, 2.4D, 0.0D),
                         center.clone().add(0.0D, 0.4D, 0.0D),
-                        0xF43CFF, 0.18F);
+                        stage == BossDefeatSequencePolicy.Stage.SHATTER ? 0x45DAFF : 0xF43CFF,
+                        stage == BossDefeatSequencePolicy.Stage.SHATTER ? 0.30F : 0.18F);
+                if (core != null && core.getWorld() != null
+                        && core.getWorld().equals(center.getWorld())) {
+                    sendWorldBeamPacket(viewer, "boss-defeat-core-pull-" + eventId,
+                            center.clone().add(0.0D, 1.2D, 0.0D),
+                            core.clone().add(0.0D, 0.5D, 0.0D),
+                            0xF43CFF, 0.10F);
+                }
+            }
+            if (stage == BossDefeatSequencePolicy.Stage.SHATTER
+                    && elapsedTicks % 4 == 0) {
+                viewer.spawnParticle(Particle.SQUID_INK, center, 12,
+                        1.4D, 1.0D, 1.4D, 0.05D);
+                viewer.spawnParticle(Particle.ASH, center, 16,
+                        1.8D, 0.9D, 1.8D, 0.02D);
             }
         }
         if (elapsedTicks % 8 == 0) {
-            Sound sound = cinematicPhase == BossDefeatCinematicPolicy.Phase.FINAL_FLASH
+            Sound sound = stage == BossDefeatSequencePolicy.Stage.SHATTER
                     ? Sound.ENTITY_ENDER_DRAGON_GROWL : Sound.ENTITY_WITHER_AMBIENT;
             boss.getWorld().playSound(center, sound, 0.7F,
-                    cinematicPhase == BossDefeatCinematicPolicy.Phase.FINAL_FLASH ? 0.6F : 0.8F);
+                    stage == BossDefeatSequencePolicy.Stage.SHATTER ? 0.6F : 0.8F);
         }
+    }
+
+    /**
+     * Master V7 §20.10C: after the body is gone the remaining energy is a
+     * non-damaging stream into the Core. It is a separate bounded task so a
+     * successful authoritative death is never delayed or blocked by cosmetics.
+     */
+    private void startBossDefeatCoreStream(Location origin) {
+        if (origin == null || origin.getWorld() == null) {
+            return;
+        }
+        Location core = coreLocation();
+        if (core == null || core.getWorld() == null
+                || !core.getWorld().equals(origin.getWorld())) {
+            return;
+        }
+        if (bossDefeatCoreStreamTask != null) {
+            bossDefeatCoreStreamTask.cancel();
+            bossDefeatCoreStreamTask = null;
+        }
+        final Location from = origin.clone();
+        final Vector direction = core.toVector().subtract(from.toVector());
+        final long callbackGeneration = generation;
+        final int totalTicks = BossDefeatSequencePolicy.CORE_STREAM_TICKS;
+        BukkitTask[] holder = new BukkitTask[1];
+        final int[] elapsed = {0};
+        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (taskRegistry == null || !taskRegistry.owns(callbackGeneration)
+                    || elapsed[0] >= totalTicks) {
+                if (bossDefeatCoreStreamTask == holder[0]) {
+                    bossDefeatCoreStreamTask = null;
+                }
+                holder[0].cancel();
+                return;
+            }
+            Location target = coreLocation();
+            if (target == null || target.getWorld() == null
+                    || !target.getWorld().equals(from.getWorld())) {
+                if (bossDefeatCoreStreamTask == holder[0]) {
+                    bossDefeatCoreStreamTask = null;
+                }
+                holder[0].cancel();
+                return;
+            }
+            double fraction = (elapsed[0] + 1) / (double) totalTicks;
+            for (Player viewer : eventAudience()) {
+                if (viewer == null || !viewer.isOnline()
+                        || !viewer.getWorld().equals(from.getWorld())) {
+                    continue;
+                }
+                for (int trail = 0; trail < 4; trail++) {
+                    double point = fraction - trail * 0.07D;
+                    if (point <= 0.0D) {
+                        continue;
+                    }
+                    Location sample = from.clone().add(direction.clone().multiply(point));
+                    viewer.spawnParticle(Particle.REVERSE_PORTAL, sample, 2,
+                            0.08D, 0.08D, 0.08D, 0.0D);
+                    viewer.spawnParticle(Particle.END_ROD, sample, 1,
+                            0.05D, 0.05D, 0.05D, 0.0D);
+                }
+                if (elapsed[0] % 2 == 0) {
+                    sendWorldBeamPacket(viewer, "boss-defeat-core-stream-" + eventId,
+                            from.clone().add(0.0D, 1.4D, 0.0D),
+                            target.clone().add(0.0D, 0.5D, 0.0D), 0xF43CFF, 0.10F);
+                }
+            }
+            if (elapsed[0] == totalTicks - 1) {
+                for (Player viewer : eventAudience()) {
+                    if (viewer == null || !viewer.isOnline()
+                            || !viewer.getWorld().equals(from.getWorld())) {
+                        continue;
+                    }
+                    viewer.spawnParticle(Particle.TOTEM_OF_UNDYING,
+                            target.clone().add(0.0D, 0.6D, 0.0D), 24,
+                            0.6D, 0.5D, 0.6D, 0.05D);
+                    viewer.playSound(viewer.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 0.8F, 0.8F);
+                }
+                getLogger().info("BOSS_DEFEAT_CORE_STREAM_COMPLETE event=" + eventId
+                        + " generation=" + callbackGeneration
+                        + " ticks=" + totalTicks);
+            }
+            elapsed[0]++;
+        }, 1L, 1L);
+        bossDefeatCoreStreamTask = holder[0];
+        registerEncounterTask(holder[0]);
     }
 
     private void completeBossDefeatCinematic(LivingEntity boss, Player finisher) {
@@ -53620,36 +53961,24 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || !bossDefeatCinematicBossUuid.equals(boss.getUniqueId())) {
             return;
         }
-        sendBossAnimationVisualUpdate(boss, "DEFEAT_COLLAPSE");
         playBossImpactPresentation(boss, BossImpactGeometryPolicy.Kind.DEFEAT,
                 boss.getLocation(), contactFacing(boss.getLocation()), 10.0D, true, false);
-        renderBossDefeatCinematic(boss, BossDefeatCinematicPolicy.COMMIT_TICK);
         getLogger().info("BOSS_DEFEAT_COMMITTED event=" + eventId
                 + " boss=" + boss.getUniqueId() + " phase=" + bossPhase
-                + " mode=player-finisher finisher="
-                + (finisher == null ? "unknown" : finisher.getUniqueId()));
-        // B-A08: Dying2 is a 2.0 s authored clip.  Zeroing health in the same tick
-        // replaced it with the vanilla death animation, so the terminal health
-        // commit is deferred by exactly the clip length while victory/reward
-        // bookkeeping still happens at COMMIT_TICK.
+                + " mode=player-finisher-epic finisher="
+                + (finisher == null ? "unknown" : finisher.getUniqueId())
+                + " presentation_ticks=" + BossDefeatSequencePolicy.TOTAL_TICKS);
         if (bossDefeatDeathTask != null) {
             bossDefeatDeathTask.cancel();
             bossDefeatDeathTask = null;
         }
-        long callbackGeneration = generation;
-        UUID bossId = boss.getUniqueId();
         boss.setInvulnerable(true);
-        bossDefeatDeathTask = Bukkit.getScheduler().runTaskLater(this, () -> {
-            bossDefeatDeathTask = null;
-            if (taskRegistry == null || !taskRegistry.owns(callbackGeneration)
-                    || bossUuid == null || !bossUuid.equals(bossId)
-                    || !boss.isValid() || boss.isDead()) {
-                return;
-            }
-            boss.setInvulnerable(false);
-            if (!restoreLastSealArena()) return;
-            boss.setHealth(0.0D);
-        }, BossDefeatCinematicPolicy.DEFEAT_DYING_TICKS);
+        // The staged clips have already played. Restore is still attempted
+        // before the terminal health commit so the arena boundary is safe when
+        // the death event runs the victory machine; a failed restore leaves the
+        // durable defeat pending for recovery, exactly as before.
+        if (!restoreLastSealArena()) return;
+        boss.setHealth(0.0D);
     }
 
     private boolean castBossSpell(LivingEntity boss, boolean forced) {
@@ -69018,6 +69347,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         forcePhase(EventPhase.UNLOCKED, "victory saga complete");
         rebuildPersistedVisuals();
         saveStateSync();
+        // §20.12/V7-45: the ceremony is a bounded presentation of outcomes the
+        // durable machine has already committed. It never creates an item,
+        // delays delivery or blocks the safe exit/portal.
+        startVictoryCeremony();
     }
 
     private void resumeVictorySaga() {
@@ -69113,6 +69446,278 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + (memorial.truncated() ? " hidden=" + memorial.overflow() : ""));
     }
 
+    /**
+     * Master V7 §20.12/V7-45: a bounded, presentation-only ceremony of the
+     * artifacts the durable reward machine already granted. The ceremony never
+     * rolls, delivers or retries a reward and never blocks the safe exit. A
+     * restart may replay this cosmetic stage, but it can neither duplicate an
+     * item nor change who earned one.
+     */
+    private void startVictoryCeremony() {
+        if (victoryCeremonyStarted || victoryCeremonyTask != null
+                || officialRewardRoster.isEmpty()) {
+            return;
+        }
+        Location core = coreLocation();
+        if (core == null || core.getWorld() == null) {
+            return;
+        }
+        boolean nightCloakWon = officialRewardRoster.stream()
+                .anyMatch(playerUuid -> NightCloakRollPolicy.isWon(
+                        nightCloakRolls.get(playerUuid)));
+        List<VictoryCeremonyPolicy.Entry> entries = VictoryCeremonyPolicy.entries(
+                officialRewardRoster.size(), nightCloakWon, returnStoneAccepted());
+        if (entries.isEmpty()) {
+            return;
+        }
+        World world = core.getWorld();
+        Location anchor = core.clone().add(0.0D, 0.45D, 0.0D);
+        victoryCeremonyStarted = true;
+        victoryCeremonyEntries = entries;
+        long callbackGeneration = generation;
+        BukkitTask[] holder = new BukkitTask[1];
+        final int[] elapsed = {0};
+        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+            if (taskRegistry == null || !taskRegistry.owns(callbackGeneration)
+                    || phase != EventPhase.UNLOCKED) {
+                cancelVictoryCeremony();
+                return;
+            }
+            int tick = elapsed[0];
+            VictoryCeremonyPolicy.Stage stage = VictoryCeremonyPolicy.stageAt(tick);
+            if (tick == 0) {
+                world.playSound(anchor, Sound.BLOCK_BEACON_ACTIVATE, 1.0F, 0.7F);
+                world.playSound(anchor, Sound.ENTITY_ENDER_DRAGON_AMBIENT, 0.55F, 1.4F);
+            }
+            if (stage == VictoryCeremonyPolicy.Stage.CORE_AWAKEN
+                    || stage == VictoryCeremonyPolicy.Stage.RINGS) {
+                renderVictoryCoreAwakening(anchor, tick, stage);
+            }
+            if (tick == VictoryCeremonyPolicy.artifactsAppearAt()) {
+                spawnVictoryCeremonyDisplays(anchor, entries, world);
+            }
+            if (stage == VictoryCeremonyPolicy.Stage.ARTIFACTS
+                    || stage == VictoryCeremonyPolicy.Stage.RARE_FOCUS
+                    || stage == VictoryCeremonyPolicy.Stage.DISPERSE) {
+                animateVictoryCeremonyDisplays(anchor, tick, stage);
+            }
+            if (tick == VictoryCeremonyPolicy.rareFocusAt()) {
+                renderVictoryRareAccent(anchor);
+            }
+            if (tick >= VictoryCeremonyPolicy.disperseAt()
+                    && tick % 4 == 0) {
+                renderVictoryRecipientStreams(anchor);
+            }
+            if (tick >= VictoryCeremonyPolicy.TOTAL_TICKS) {
+                getLogger().info("VICTORY_CEREMONY_COMPLETE event=" + eventId
+                        + " artifacts=" + entries.size()
+                        + " rare=" + entries.stream().anyMatch(
+                                VictoryCeremonyPolicy.Entry::rare)
+                        + " ticks=" + VictoryCeremonyPolicy.TOTAL_TICKS
+                        + " generation=" + callbackGeneration);
+                cancelVictoryCeremony();
+                return;
+            }
+            elapsed[0]++;
+        }, 0L, 1L);
+        victoryCeremonyTask = holder[0];
+        registerEncounterTask(holder[0]);
+        getLogger().info("VICTORY_CEREMONY_START event=" + eventId
+                + " artifacts=" + entries.size()
+                + " rare=" + entries.stream().anyMatch(VictoryCeremonyPolicy.Entry::rare)
+                + " shard_winners=" + officialRewardRoster.size()
+                + " night_cloak_won=" + nightCloakWon
+                + " return_stone=" + returnStoneAccepted()
+                + " ticks=" + VictoryCeremonyPolicy.TOTAL_TICKS
+                + " generation=" + callbackGeneration);
+    }
+
+    private void renderVictoryCoreAwakening(Location anchor, int tick,
+                                            VictoryCeremonyPolicy.Stage stage) {
+        World world = anchor.getWorld();
+        if (world == null) {
+            return;
+        }
+        double progress = stage == VictoryCeremonyPolicy.Stage.CORE_AWAKEN
+                ? tick / (double) VictoryCeremonyPolicy.CORE_AWAKEN_TICKS
+                : 1.0D;
+        double rings = stage == VictoryCeremonyPolicy.Stage.RINGS
+                ? 1.0D + (tick - VictoryCeremonyPolicy.CORE_AWAKEN_TICKS)
+                        / (double) VictoryCeremonyPolicy.RING_TICKS * 3.0D
+                : 0.6D;
+        Location beamTop = victoryCeremonyBeamTop(anchor);
+        for (Player viewer : eventAudience()) {
+            if (!isEventParticleViewer(viewer, anchor)) {
+                continue;
+            }
+            if (tick % 2 == 0) {
+                spawnPatternRing(viewer, anchor.clone().add(0.0D, 0.1D, 0.0D),
+                        new Vector(1.0D, 0.0D, 0.0D), new Vector(0.0D, 0.0D, 1.0D),
+                        rings, 36, tick * 0.12D, Particle.END_ROD);
+                viewer.spawnParticle(Particle.REVERSE_PORTAL, anchor, 12,
+                        0.8D, 0.5D + progress, 0.8D, 0.02D);
+            }
+            if (beamTop != null && tick % 3 == 0) {
+                sendWorldBeamPacket(viewer, "victory-ceremony-core-" + eventId,
+                        anchor, beamTop, 0xF43CFF, 0.20F);
+            }
+        }
+        if (tick % 10 == 0) {
+            world.playSound(anchor, Sound.BLOCK_BEACON_AMBIENT, 0.8F,
+                    stage == VictoryCeremonyPolicy.Stage.RINGS ? 1.6F : 0.9F);
+        }
+    }
+
+    /**
+     * The vertical column is clipped at the first real solid block so the
+     * ceremony can never visually pierce the user's ceiling.
+     */
+    private Location victoryCeremonyBeamTop(Location anchor) {
+        if (anchor == null || anchor.getWorld() == null) {
+            return null;
+        }
+        Location top = anchor.clone();
+        for (int step = 0; step < 10; step++) {
+            top.add(0.0D, 1.0D, 0.0D);
+            Block block = top.getBlock();
+            if (!block.isPassable() || block.isLiquid()) {
+                top.subtract(0.0D, 1.0D, 0.0D);
+                break;
+            }
+        }
+        return top;
+    }
+
+    private void spawnVictoryCeremonyDisplays(Location anchor,
+                                              List<VictoryCeremonyPolicy.Entry> entries,
+                                              World world) {
+        int count = entries.size();
+        for (int index = 0; index < count; index++) {
+            VictoryCeremonyPolicy.Entry entry = entries.get(index);
+            double angle = VictoryCeremonyPolicy.orbitAngle(index, count, 0L);
+            double radius = count <= 1 ? 0.0D : 2.4D;
+            Location location = anchor.clone().add(
+                    Math.cos(angle) * radius, 0.9D,
+                    Math.sin(angle) * radius);
+            ItemStack stack = new ItemStack(victoryCeremonyMaterial(entry.artifact()));
+            ItemDisplay display = world.spawn(location, ItemDisplay.class, entity -> {
+                entity.setItemStack(stack);
+                entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+                entity.setBillboard(Display.Billboard.FIXED);
+                entity.setBrightness(new Display.Brightness(15, 15));
+                entity.setViewRange(64.0F);
+                entity.setGravity(false);
+                entity.setPersistent(false);
+                entity.setShadowRadius(0.0F);
+            });
+            tag(display, EVENT_KIND_DISPLAY, 0, false);
+            display.setTransformation(victoryCeremonyTransform(entry, 0L));
+            victoryCeremonyDisplays.add(display);
+        }
+    }
+
+    private void animateVictoryCeremonyDisplays(Location anchor, int tick,
+                                                VictoryCeremonyPolicy.Stage stage) {
+        int count = victoryCeremonyDisplays.size();
+        for (int index = 0; index < count; index++) {
+            ItemDisplay display = victoryCeremonyDisplays.get(index);
+            if (display == null || !display.isValid()) {
+                continue;
+            }
+            VictoryCeremonyPolicy.Entry entry = index < victoryCeremonyEntries.size()
+                    ? victoryCeremonyEntries.get(index)
+                    : new VictoryCeremonyPolicy.Entry(
+                            VictoryCeremonyPolicy.Artifact.SHARD, false);
+            double angle = VictoryCeremonyPolicy.orbitAngle(index, count, tick);
+            double radius = count <= 1 ? 0.0D : 2.4D;
+            if (stage == VictoryCeremonyPolicy.Stage.DISPERSE) {
+                double progress = Math.max(0.0D, Math.min(1.0D,
+                        (tick - VictoryCeremonyPolicy.disperseAt())
+                                / (double) Math.max(1, VictoryCeremonyPolicy.DISPERSE_TICKS)));
+                radius += progress * 2.0D;
+            }
+            Location location = anchor.clone().add(
+                    Math.cos(angle) * radius,
+                    0.9D + VictoryCeremonyPolicy.bobOffset(index, tick),
+                    Math.sin(angle) * radius);
+            display.teleport(location);
+            display.setTransformation(victoryCeremonyTransform(entry, tick));
+        }
+    }
+
+    private Transformation victoryCeremonyTransform(
+            VictoryCeremonyPolicy.Entry entry, long tick) {
+        float scale = entry.rare() ? 0.72F : 0.52F;
+        if (entry.rare()
+                && VictoryCeremonyPolicy.stageAt(tick) == VictoryCeremonyPolicy.Stage.RARE_FOCUS) {
+            double pulse = 0.5D + 0.5D * Math.sin(tick * 0.35D);
+            scale += (float) (0.16D * pulse);
+        }
+        return new Transformation(
+                new Vector3f(),
+                new AxisAngle4f((float) (tick * 0.05D), 0.0F, 1.0F, 0.0F),
+                new Vector3f(scale, scale, scale),
+                new AxisAngle4f());
+    }
+
+    private void renderVictoryRareAccent(Location anchor) {
+        World world = anchor.getWorld();
+        if (world == null) {
+            return;
+        }
+        world.playSound(anchor, Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0F, 1.0F);
+        world.playSound(anchor, Sound.BLOCK_BEACON_ACTIVATE, 0.8F, 1.5F);
+        for (Player viewer : eventAudience()) {
+            if (!isEventParticleViewer(viewer, anchor)) {
+                continue;
+            }
+            viewer.spawnParticle(Particle.TOTEM_OF_UNDYING, anchor, 48,
+                    1.4D, 1.1D, 1.4D, 0.08D);
+            viewer.spawnParticle(Particle.END_ROD, anchor.clone().add(0.0D, 1.0D, 0.0D),
+                    24, 0.6D, 0.8D, 0.6D, 0.04D);
+        }
+    }
+
+    private void renderVictoryRecipientStreams(Location anchor) {
+        World world = anchor.getWorld();
+        if (world == null) {
+            return;
+        }
+        for (Player viewer : eventAudience()) {
+            if (!isEventParticleViewer(viewer, anchor)) {
+                continue;
+            }
+            for (UUID recipientId : new LinkedHashSet<>(officialRewardRoster)) {
+                Player recipient = Bukkit.getPlayer(recipientId);
+                if (recipient == null || !recipient.isOnline()
+                        || !recipient.getWorld().equals(world)) {
+                    continue;
+                }
+                sendWorldBeamPacket(viewer,
+                        "victory-ceremony-stream-" + eventId + "-" + recipientId,
+                        anchor.clone().add(0.0D, 0.8D, 0.0D),
+                        recipient.getEyeLocation(), 0xF7D46A, 0.10F);
+            }
+        }
+    }
+
+    private Material victoryCeremonyMaterial(VictoryCeremonyPolicy.Artifact artifact) {
+        String configured = switch (artifact) {
+            case SHARD -> config == null ? null : config.shardItemId();
+            case NIGHT_CLOAK -> "night_cloak";
+            case RETURN_STONE -> config == null ? null : config.returnStoneItemId();
+        };
+        Material material = configured == null ? null : Material.matchMaterial(configured);
+        if (material != null) {
+            return material;
+        }
+        return switch (artifact) {
+            case SHARD -> Material.AMETHYST_SHARD;
+            case NIGHT_CLOAK -> Material.ELYTRA;
+            case RETURN_STONE -> Material.ENDER_EYE;
+        };
+    }
+
     private void announceVictory() {
         String names = participantUuids.stream().map(this::offlineName).sorted()
                 .reduce((left, right) -> left + ", " + right).orElse("участники");
@@ -69139,6 +69744,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Player player = event.getPlayer();
         updateCurrentCarrierSlowness(player, false);
         UUID playerUuid = player.getUniqueId();
+        if (restorationSealBounds != null && restorationSealTicksRemaining > 0
+                && player.getWorld() != null
+                && player.getWorld().getName().equalsIgnoreCase(worldName)
+                && RestorationSealPolicy.shouldSeal(restorationSealBounds,
+                player.getLocation().getX(), player.getLocation().getY(),
+                player.getLocation().getZ())) {
+            // A late login inside the settling square is sealed too; a login
+            // outside it is an unrelated player and is never restricted.
+            restorationSealPlayers.add(playerUuid);
+        }
         if (endEventBridgeV4 != null) {
             endEventBridgeV4.registerPlayer(player);
             endEventBridgeV4.requestFreshChallenges(java.util.List.of(playerUuid));

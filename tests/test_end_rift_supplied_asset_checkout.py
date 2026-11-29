@@ -29,7 +29,9 @@ def test_supplied_guardian_json_bytes_survive_windows_checkout(tmp_path):
     expected = {ASSETS / "geometry.json"} | {
         ASSETS / "animations" / f"{name}.json" for name in (
             "cast_charge.animation", "cast_recovery.animation", "cast_release.animation",
-            "cocoon_fall.animation", "cocoon_land.animation", "dying",
+            "cocoon_fall.animation", "cocoon_land.animation",
+            "death_kneel.animation", "death_shatter.animation",
+            "death_stagger.animation", "dying",
             "final_strike.animation", "hurt", "idle", "last_stand.animation",
             "phase_shift.animation",
             "running", "spell_arena_inferno.animation", "spell_rift_arrows.animation",

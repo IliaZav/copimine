@@ -81,6 +81,9 @@ final class UserEndBossAnimationPlayer {
         load(clips, "swipe.json", "MELEE_SWIPE", false);
         load(clips, "hurt.json", "HURT", false);
         load(clips, "dying.json", "DYING", false);
+        load(clips, "death_stagger.animation.json", "DEATH_STAGGER", false);
+        load(clips, "death_kneel.animation.json", "DEATH_KNEEL", false);
+        load(clips, "death_shatter.animation.json", "DEATH_SHATTER", false);
         load(clips, "udar_iz_grudi.json", "CHEST_STRIKE", false);
         load(clips, "udar_po_zemle.animation.json", "GROUND_SLAM", false);
         load(clips, "cocoon_fall.animation.json", "COCOON_FALL", false);

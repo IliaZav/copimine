@@ -863,3 +863,46 @@ SHA-256 `689d3385d738b4e264867e4bac2b26865d6de5be9d501a452f9e1e4501bfb1ce`.
   `ArenaEvacuationLadderPolicyTest OK`; `git diff --check` clean.
 - The native teleport observation for V7-42 stays `NATIVE_BLOCKED` until the
   owner playtest; a unit/build pass is not visual proof.
+
+## Release 2026-11-29e - staged epic death, victory ceremony and restoration seal
+
+Source `codex/end-rift-v7-phase6` runtime with the three new domain policies;
+built `CopiMineEndEvent.jar` SHA-256
+`57304128fa82ff5b910213d2ce7c0cda8ab3dabb01fc27fc001acf728b83dce6`.
+
+- **Staged epic death (V7-41 / master V7 20.10).** The official defeat path no
+  longer plays one short clip and removes the body. `BossDefeatSequencePolicy`
+  owns a 280-tick (14 s at 20 TPS) non-damaging sequence: 60 t stagger, 80 t
+  kneel, 60 t shatter, then real health commit and an 80 t energy stream into the
+  Core. Three authored clips (`DEATH_STAGGER`, `DEATH_KNEEL`, `DEATH_SHATTER`)
+  exist in the client resource tree and are registered in both active 26.3
+  client trees; the pose generator was regenerated. The durable defeat marker
+  and `victoryStep` machine remain the only authority; cosmetics cannot lose or
+  double a victory. `BossDefeatSequencePolicyTest` pins stage order, distinct
+  clips, one health commit and the 12-20 s owner window.
+- **Grand victory ceremony (V7-45 / master V7 20.12).** `VictoryCeremonyPolicy`
+  stages a presentation-only 13 s sequence: Core awakening, expanding rings,
+  one 3D item model per actually issued shard, the night cloak only when its
+  durable roll was won, the return stone only when accepted, a distinct rare
+  light/sound accent and beams to online lawful recipients. No reward is rerolled,
+  delivered or delayed by the ceremony; displays are bounded and removed.
+  `VictoryCeremonyPolicyTest` pins those outcome-only and rare-vs-common rules.
+- **Restoration seal (V7-43 / master V7 20.11.4).** `RestorationSealPolicy` and
+  its listeners add a damage-free 100-tick virtual boundary around the restored
+  square. It rejects walk/jump/pearl/plugin-teleport exits for a player already
+  inside, seals a late login only when that login is inside the affected volume,
+  leaves the outer ring/neighbouring floors/safe zone/world untouched, permits
+  command and real portal rescue, and renders a bounded violet perimeter.
+  `RestorationSealPolicyTest` pins the geometry and the "outside is never
+  captured" rule.
+
+### Verification
+
+- Full `tests/RunEndRiftEventChecks.ps1` with pinned JDK 25.0.4.1 and legacy
+  JDK 21: `End Rift current local checks passed`, 27 passed, 155 passed with
+  2 skipped; `BossDefeatSequencePolicyTest OK`, `VictoryCeremonyPolicyTest OK`,
+  `RestorationSealPolicyTest OK`; `git diff --check` clean.
+- These are code/automation proofs only. On-screen death choreography, ceremony
+  models, seal readability and native movement observation remain
+  `NATIVE_BLOCKED` until the owner playtest through
+  `D:\Desktop\connect_server.bat`.

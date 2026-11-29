@@ -1,4 +1,52 @@
 {
+  "wave2.core_breath": {
+    "sounds": [
+      {
+        "name": "copimineclient:wave2/core_breath",
+        "attenuation_distance": 57
+      }
+    ]
+  },
+  "wave2.fracture": {
+    "sounds": [
+      {
+        "name": "copimineclient:wave2/fracture",
+        "attenuation_distance": 57
+      }
+    ]
+  },
+  "wave2.council": {
+    "sounds": [
+      {
+        "name": "copimineclient:wave2/council",
+        "attenuation_distance": 57
+      }
+    ]
+  },
+  "wave2.gaze": {
+    "sounds": [
+      {
+        "name": "copimineclient:wave2/gaze",
+        "attenuation_distance": 57
+      }
+    ]
+  },
+  "wave2.scream": {
+    "sounds": [
+      {
+        "name": "copimineclient:wave2/scream",
+        "attenuation_distance": 72
+      }
+    ]
+  },
+  "wave2.hunt_release": {
+    "sounds": [
+      {
+        "name": "copimineclient:wave2/hunt_release",
+        "attenuation_distance": 57
+      }
+    ]
+  },
   "spell.fangline": {
     "sounds": [
       { "name": "copimineclient:spell/fangline", "volume": 0.9, "pitch": 1.0, "attenuation_distance": 48 }

@@ -53,24 +53,20 @@ public class CinematicProbe {
 
 def test_intro_post_chain_has_bounded_real_fade_and_world_only_darkness():
     resources = ROOT / 'tools/minecraft-26.3/client/src/main/resources/assets/copimineclient'
-    levels = []
-    for stage in range(24):
-        chain = json.loads((resources / f'post_effect/wave2_intro_{stage}.json').read_text())
-        first = chain['passes'][0]
-        assert first['fragment_shader'] == 'copimineclient:post/wave2_intro'
-        assert first['inputs'][0]['target'] == 'minecraft:main'
-        config = {item['name']: item['value'] for item in first['uniforms']['IntroConfig']}
-        assert 0 <= config['InvertStrength'] <= 1
-        assert 0 <= config['DarknessStrength'] <= .65
-        levels.append(config)
-    assert levels[0]['InvertStrength'] < levels[8]['InvertStrength']
-    assert max(stage['DarknessStrength'] for stage in levels) > .6
-    # Pinned minecraft-client.jar post_effect/invert.json uses InverseAmount=.8.
-    assert levels[-1]['InvertStrength'] == .8
-    assert levels[-1]['DarknessStrength'] < .05
+    chain = json.loads((resources / 'post_effect/wave2_intro.json').read_text())
+    assert chain['passes'][0]['fragment_shader'] == 'copimineclient:post/wave2_intro'
+    assert chain['passes'][0]['inputs'][0]['target'] == 'minecraft:main'
+    assert [item['name'] for item in chain['passes'][0]['uniforms']['IntroConfig']] == [
+        'InvertStrength', 'DarknessStrength']
+    uniforms = (SRC / 'WaveTwoIntroUniforms.java').read_text()
+    post_pass = (SRC / 'mixin/BlackFogPostPassMixin.java').read_text()
+    assert 'WaveTwoCinematicTimeline.shaderStrength(frameAge)' in uniforms
+    assert 'WaveTwoCinematicTimeline.darknessStrength(frameAge)' in uniforms
+    assert 'copimine$writeUniforms("IntroConfig", WaveTwoIntroUniforms.uniforms())' in post_pass
+    assert not list((resources / 'post_effect').glob('wave2_intro_*.json'))
 
 
-def test_intro_controller_really_requests_fade_stages(tmp_path):
+def test_intro_controller_uses_one_chain_then_matches_vanilla(tmp_path):
     stub = tmp_path / 'ClientPostProcessController.java'
     stub.write_text('''package me.copimine.client;
 public class ClientPostProcessController {
@@ -85,15 +81,23 @@ public class FadeProbe {
  static void check(boolean value,String message) { if(!value) throw new AssertionError(message); }
  public static void main(String[] args) {
   var post=new ClientPostProcessController(); var controller=new EndermanMarkShaderController(post);
-  controller.updateIntro(12999); check(post.requested==null,"no premature effect");
-  controller.updateIntro(13000); check("WAVE2_INTRO_0".equals(post.requested),"first actual fade stage");
-  controller.updateIntro(15999); check("WAVE2_INTRO_23".equals(post.requested),"last actual fade stage");
-  controller.updateIntro(16000); check("ENDERMAN".equals(post.requested),"vanilla effect after fade");
+  controller.updateIntro(12199); check(post.requested==null,"no premature effect");
+  controller.updateIntro(12200); check("WAVE2_INTRO".equals(post.requested),"start with darkening");
+  controller.updateIntro(13450);
+  float first=WaveTwoIntroUniforms.uniforms().getFloat();
+  controller.updateIntro(13480);
+  check("WAVE2_INTRO".equals(post.requested),"same chain during inversion");
+  check(WaveTwoIntroUniforms.uniforms().getFloat()>first,"strength advances within former 125ms steps");
+  controller.updateIntro(17999);
+  var last=WaveTwoIntroUniforms.uniforms();
+  check(Math.abs(last.getFloat()-.8F)<.00001 && last.getFloat() == 0F,"fade matches vanilla");
+  controller.updateIntro(18000); check("ENDERMAN".equals(post.requested),"vanilla effect after intro");
   controller.update(false); check(post.requested==null && post.clears==1,"withdraw on clear");
  }
 }''', encoding='utf-8')
     result = subprocess.run([str(_jdk_bin('javac')), '-d', str(tmp_path), str(stub), str(probe),
                              str(SRC/'WaveTwoCinematicTimeline.java'),
+                             str(SRC/'WaveTwoIntroUniforms.java'),
                              str(SRC/'EndermanMarkShaderController.java')], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     result = subprocess.run([str(_jdk_bin('java')), '-cp', str(tmp_path), 'me.copimine.client.FadeProbe'],

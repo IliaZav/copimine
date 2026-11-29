@@ -15,6 +15,7 @@ final class WaveTwoCinematicTimeline {
     static final long RIFT_START_MILLIS = 2_000L;
     static final long COUNCIL_START_MILLIS = 5_000L;
     static final long GAZE_START_MILLIS = 10_000L;
+    static final long EYES_DARKEN_MILLIS = 12_200L;
     static final long SCREAM_MILLIS = 13_000L;
     static final long SCREAM_END_MILLIS = 16_000L;
     static final long HUNT_PREP_MILLIS = 16_000L;
@@ -61,9 +62,9 @@ final class WaveTwoCinematicTimeline {
     }
 
     // Pinned vanilla minecraft:invert uses InverseAmount=.8, not full color inversion.
-    static float shaderStrength(long age) { return 0.8F * smooth((age - SCREAM_MILLIS) / 1_000.0F); }
+    static float shaderStrength(long age) { return 0.8F * smooth((age - SCREAM_MILLIS) / 2_450.0F); }
     static float darknessStrength(long age) {
-        return 0.65F * smooth((age - 12_200L) / 800.0F)
+        return 0.45F * smooth((age - EYES_DARKEN_MILLIS) / 1_100.0F)
                 * (1.0F - smooth((age - SCREAM_END_MILLIS) / 1_200.0F));
     }
     /** Skip stale queued appearances after a slow frame instead of bursting dozens of sounds. */

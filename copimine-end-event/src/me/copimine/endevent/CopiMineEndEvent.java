@@ -31997,30 +31997,33 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         getLogger().info("WAVE_TWO_INTRO_STAGE event=" + eventId + " stage=" + stage
                 + " age_ms=" + age + " ticks=" + Math.min(WaveTwoCinematicPolicy.INTRO_TICKS,
                         age * WaveTwoCinematicPolicy.TICKS_PER_SECOND / 1_000L));
-        Sound sound = switch (stage) {
-            case 0 -> Sound.BLOCK_BEACON_AMBIENT;
-            case 1 -> Sound.BLOCK_SCULK_SENSOR_CLICKING;
-            case 2 -> Sound.ENTITY_WARDEN_HEARTBEAT;
-            case 3 -> Sound.ENTITY_ENDERMAN_STARE;
-            case 4 -> Sound.ENTITY_ENDERMAN_SCREAM;
-            case 5 -> Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE;
+        String score = switch (stage) {
+            case 0 -> "core_breath";
+            case 1 -> "fracture";
+            case 2 -> "council";
+            case 3 -> "gaze";
+            case 4 -> "scream";
+            case 5 -> "hunt_release";
             default -> null;
         };
-        float volume = switch (stage) {
-            case 0 -> .45F;
-            case 2 -> 1.1F;
-            case 4 -> 1.6F;
-            default -> .75F;
-        };
-        float pitch = switch (stage) {
-            case 0 -> .55F;
-            case 4 -> .65F;
-            default -> .70F;
+        long stageAge = age - switch (stage) {
+            case 1 -> WaveTwoCinematicPolicy.RIFT_START_MILLIS;
+            case 2 -> WaveTwoCinematicPolicy.COUNCIL_START_MILLIS;
+            case 3 -> WaveTwoCinematicPolicy.GAZE_START_MILLIS;
+            case 4 -> WaveTwoCinematicPolicy.SCREAM_START_MILLIS;
+            case 5 -> WaveTwoCinematicPolicy.HUNT_PREP_START_MILLIS;
+            default -> 0L;
         };
         for (Player viewer : activeWaveParticipants()) {
             if (!isEventParticleViewer(viewer, core)) continue;
-            if (sound != null) {
-                viewer.playSound(core, sound, SoundCategory.HOSTILE, volume, pitch);
+            if (score != null && stageAge <= 350L) {
+                Location source = core.clone().add(0, stage == 4 ? 2.4D : stage == 1 ? 1.5D : .25D, 0);
+                viewer.playSound(source, "copimineclient:wave2." + score, SoundCategory.HOSTILE,
+                        stage == 4 ? 1.1F : .82F, 1.0F);
+                if (stage == 1 || stage == 4) {
+                    viewer.playSound(source, stage == 4 ? Sound.ENTITY_ENDERMAN_SCREAM
+                            : Sound.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.HOSTILE, .42F, .70F);
+                }
             }
             if (stage == 1 || stage == 4 || stage == 5) {
                 var energy = new Particle.DustOptions(

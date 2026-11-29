@@ -6,8 +6,10 @@ import com.mojang.blaze3d.resource.ResourceHandle;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import java.nio.ByteBuffer;
 import java.util.Map;
 import me.copimine.client.BlackFogVolumeRuntime;
+import me.copimine.client.WaveTwoIntroUniforms;
 import net.minecraft.client.renderer.PostPass;
 import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Final;
@@ -25,14 +27,24 @@ public abstract class BlackFogPostPassMixin {
     @Inject(method = "addToFrame", at = @At("HEAD"))
     private void copimine$updateVolume(FrameGraphBuilder graph,
             Map<Identifier, ResourceHandle<RenderTarget>> targets, GpuBufferSlice projection, CallbackInfo ci) {
-        GpuBuffer buffer = customUniforms.get("Wave5VolumeConfig");
-        if (buffer == null) return;
-        if ((buffer.usage() & GpuBuffer.USAGE_COPY_DST) == 0) {
-            buffer.close();
-            buffer = RenderSystem.getDevice().createBuffer(() -> "CopiMine Wave5 volume",
-                    GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, BlackFogVolumeRuntime.UNIFORM_BYTES);
-            customUniforms.put("Wave5VolumeConfig", buffer);
+        if (customUniforms.containsKey("Wave5VolumeConfig")) {
+            copimine$writeUniforms("Wave5VolumeConfig", BlackFogVolumeRuntime.uniforms());
         }
-        RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(), BlackFogVolumeRuntime.uniforms());
+        if (customUniforms.containsKey("IntroConfig")) {
+            copimine$writeUniforms("IntroConfig", WaveTwoIntroUniforms.uniforms());
+        }
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private void copimine$writeUniforms(String name, ByteBuffer data) {
+        GpuBuffer buffer = customUniforms.get(name);
+        if ((buffer.usage() & GpuBuffer.USAGE_COPY_DST) == 0) {
+            GpuBuffer replacement = RenderSystem.getDevice().createBuffer(() -> "CopiMine " + name,
+                    GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST, data.remaining());
+            customUniforms.put(name, replacement);
+            buffer.close();
+            buffer = replacement;
+        }
+        RenderSystem.getDevice().createCommandEncoder().writeToBuffer(buffer.slice(), data);
     }
 }

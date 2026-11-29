@@ -835,6 +835,7 @@ public final class ClientBridgeProtocol {
 
     /** Death hides local player effects while keeping signed entity model bindings. */
     public static void clearEndEventLocalPresentation() {
+        ENDERMAN_MARK_SHADER.update(false);
         END_EVENT_WORLD_VFX.clear();
         END_SPELL_VISUALS.suspend();
         END_EVENT_BLACK_FOG.clear();
@@ -846,6 +847,7 @@ public final class ClientBridgeProtocol {
     }
 
     private static void resetEndEventConnection() {
+        ENDERMAN_MARK_SHADER.update(false);
         END_EVENT_STATE.clear();
         END_EVENT_WORLD_VFX.reset();
         END_SPELL_VISUALS.reset();

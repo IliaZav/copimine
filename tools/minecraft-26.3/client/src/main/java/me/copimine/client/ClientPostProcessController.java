@@ -16,6 +16,7 @@ public final class ClientPostProcessController {
             // real in-game shader rather than an imitation, and it needs no Iris, OptiFine or
             // Sodium: requestedPostEffects is vanilla render state.
             Map.entry("ENDERMAN", Identifier.withDefaultNamespace("invert")),
+            Map.entry("WAVE2_INTRO", Identifier.fromNamespaceAndPath("copimineclient", "wave2_intro")),
             Map.entry("INVERT", Identifier.withDefaultNamespace("invert")),
             Map.entry("WOBBLE", Identifier.fromNamespaceAndPath("copimineclient", "copimine_wobble")),
             Map.entry("BLOBS", Identifier.fromNamespaceAndPath("copimineclient", "copimine_blobs")),
@@ -30,9 +31,6 @@ public final class ClientPostProcessController {
     public boolean apply(String effectId, float intensity) {
         String normalized = normalize(effectId);
         Identifier identifier = EFFECT_POST_PROCESSORS.get(normalized);
-        if (normalized.matches("WAVE2_INTRO_(?:[0-9]|1[0-9]|2[0-3])")) {
-            identifier = Identifier.fromNamespaceAndPath("copimineclient", normalized.toLowerCase(Locale.ROOT));
-        }
         if (identifier == null) {
             clear();
             status = "unknown post effect " + normalized;

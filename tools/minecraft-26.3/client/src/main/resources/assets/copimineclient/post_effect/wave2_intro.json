@@ -18,12 +18,12 @@
           {
             "name": "InvertStrength",
             "type": "float",
-            "value": 0.8
+            "value": 0.0
           },
           {
             "name": "DarknessStrength",
             "type": "float",
-            "value": 0.042648
+            "value": 0.0
           }
         ]
       }

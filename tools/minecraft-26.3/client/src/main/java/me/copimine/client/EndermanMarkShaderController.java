@@ -42,13 +42,13 @@ public final class EndermanMarkShaderController {
         updateEffect(marked ? EFFECT_ID : null);
     }
 
-    /** The pinned post-chain API has static uniforms; 24 bounded 125ms stages provide the fade. */
+    /** Drives one continuous world post-pass using the signed presentation age. */
     public void updateIntro(long waveAgeMillis) {
-        if (waveAgeMillis < WaveTwoCinematicTimeline.SCREAM_MILLIS) {
+        if (waveAgeMillis < WaveTwoCinematicTimeline.EYES_DARKEN_MILLIS) {
             updateEffect(null);
-        } else if (waveAgeMillis < WaveTwoCinematicTimeline.SCREAM_END_MILLIS) {
-            int stage = (int) ((waveAgeMillis - WaveTwoCinematicTimeline.SCREAM_MILLIS) / 125L);
-            updateEffect("WAVE2_INTRO_" + Math.min(23, stage));
+        } else if (waveAgeMillis < WaveTwoCinematicTimeline.INTRO_MILLIS) {
+            WaveTwoIntroUniforms.update(waveAgeMillis);
+            updateEffect("WAVE2_INTRO");
         } else {
             updateEffect(EFFECT_ID);
         }

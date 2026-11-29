@@ -1043,13 +1043,13 @@
       "candidate": {
         "filename": "CopiMineEndEvent-26.3.jar",
         "runtimeFilename": "CopiMineEndEvent.jar",
-        "sha256": "31ef1d64ba69340d3eada21bea8551d6bc5c150c88fe478f02e7e6d9250680d1",
+        "sha256": "04791ea5423e7fa5d00164e004f16c319b43b9b7c001e17e2c4b4f7bb213db24",
         "apiVersion": "26.3",
         "buildArtifact": "build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar",
         "compatibilityStatus": "requires-runtime-validation",
         "nativeVerified": false,
-        "size": 3073444,
-        "sha512": "bed04c562b8aa256a5c190f3a37edaee33c77eb325308dcc0b3aa6d138f0443c5ec83a6dad9dd22fca782e3daac0c9776d2a85e48b5401450c8bf67e8f95f418",
+        "size": 3074267,
+        "sha512": "726e8ac156917e34d64c515d670db352feeb4f74373db5dd25c9e6b1c183b35ba233791929d8c0bc05bb1a1445e9e201200410cfd55510f1b7c3376311d03161",
         "runtimeEligible": true,
         "replaceSha256": [
           "67f6a22c372e16c60adb37ff3b970d00beb76164587c5407a325ffe53e6deb27",

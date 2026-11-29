@@ -15,6 +15,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.TileState;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Transformation;
@@ -499,12 +500,19 @@ final class LastSealArenaReveal {
         World world = restoration.world();
         List<Change> changes = restoration.changes();
         int stop = animated ? Math.min(changes.size(), restorationCursor + BATCH) : changes.size();
+        List<BoundingBox> liveBodies = world.getPlayers().stream()
+                .filter(player -> !player.isDead()).map(Player::getBoundingBox).toList();
         int previousStage = -1;
         for (; restorationCursor < stop; restorationCursor++) {
             Change change = changes.get(restorationCursor);
             Block block = change.cell().block(world);
             if (block.getBlockData().getAsString().equals(change.original())) continue;
             if (!block.getType().isAir()) throw new IOException("non-owned restoration block at " + change.cell());
+            Cell cell = change.cell();
+            var volume = new BoundingBox(cell.x(), cell.y(), cell.z(), cell.x() + 1D, cell.y() + 1D, cell.z() + 1D);
+            if (liveBodies.stream().anyMatch(volume::overlaps)) {
+                throw new IOException("restoration doorway occupied at " + change.cell());
+            }
             block.setBlockData(Bukkit.createBlockData(change.original()), false);
             if (animated && (restorationCursor % 53 == 0 || previousStage != (change.wall() ? 1 : 0))) {
                 Location at = block.getLocation().add(.5D, .5D, .5D);
@@ -589,8 +597,7 @@ final class LastSealArenaReveal {
             LastSealStructuralGeometryPolicy.Box arenaBox = new LastSealStructuralGeometryPolicy.Box(
                     original.minX(), originalMinY, original.minZ(),
                     original.maxX(), originalMaxY, original.maxZ());
-            List<int[]> ladder = ArenaEvacuationLadderPolicy.offsetsWithin(
-                    Math.min(radius, 12), ArenaEvacuationLadderPolicy.MAX_OFFSETS);
+            List<int[]> ladder = restorationOffsets(Math.min(radius, 12));
             Set<Long> restoredCells = new HashSet<>();
             for (Change change : changes) {
                 Cell cell = change.cell();
@@ -617,8 +624,8 @@ final class LastSealArenaReveal {
                             candidate.y() - at.getY(), candidate.z() + .5D - at.getZ());
                     if (!restorationLandingClear(world, moved, original, safeZone, restoredCells)
                             || reserved.stream().anyMatch(moved::overlaps)
-                            || occupants.stream().anyMatch(other -> other != player
-                                    && moved.overlaps(other.getBoundingBox()))) continue;
+                            || !world.getNearbyEntities(moved, actor -> actor != player && actor instanceof LivingEntity living
+                                    && living.isValid() && !living.isDead() && moved.overlaps(living.getBoundingBox())).isEmpty()) continue;
                     spot = candidate;
                     reserved.add(moved);
                     break;
@@ -727,6 +734,23 @@ final class LastSealArenaReveal {
                 && below.getType() != Material.MAGMA_BLOCK && below.getType() != Material.CAMPFIRE;
     }
 
+    private static List<int[]> restorationOffsets(int radius) {
+        List<int[]> offsets = new ArrayList<>(ArenaEvacuationLadderPolicy.offsetsWithin(
+                radius, ArenaEvacuationLadderPolicy.MAX_OFFSETS));
+        Set<Long> seen = new HashSet<>();
+        for (int[] offset : offsets) seen.add(cellKey(offset[0], 0, offset[1]));
+        for (int ring = 1; ring <= radius; ring++) {
+            for (int x = -ring; x <= ring; x++) {
+                for (int z = -ring; z <= ring; z++) {
+                    if (Math.max(Math.abs(x), Math.abs(z)) == ring && seen.add(cellKey(x, 0, z))) {
+                        offsets.add(new int[]{x, z});
+                    }
+                }
+            }
+        }
+        return offsets;
+    }
+
     private static boolean restorationLandingClear(World world, BoundingBox body, Square arena,
                                                    Square protectedZone, Set<Long> restoredCells) {
         int maxX = (int) Math.floor(Math.nextDown(body.getMaxX()));
@@ -735,7 +759,12 @@ final class LastSealArenaReveal {
         for (int x = (int) Math.floor(body.getMinX()); x <= maxX; x++) {
             for (int z = (int) Math.floor(body.getMinZ()); z <= maxZ; z++) {
                 if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
-                for (int y = (int) Math.floor(body.getMinY()); y <= maxY; y++) {
+                int feetY = (int) Math.floor(body.getMinY());
+                Block floor = world.getBlockAt(x, feetY - 1, z);
+                if (!floor.getType().isSolid() || floor.isLiquid()
+                        || floor.getType() == Material.MAGMA_BLOCK || floor.getType() == Material.CAMPFIRE
+                        || floor.getType() == Material.SOUL_CAMPFIRE) return false;
+                for (int y = feetY; y <= maxY; y++) {
                     Cell cell = new Cell(x, y, z);
                     Location at = cell.at(world);
                     if (!arena.contains(at) || protectedZone != null && protectedZone.contains(at)

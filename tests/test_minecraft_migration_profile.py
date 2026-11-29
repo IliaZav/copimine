@@ -346,10 +346,14 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # older 5x4 pin, so the merged client source changed again. Repinned from
     # two clean cold `clean build` runs that agreed byte for byte
     # (30 707 712 B, SHA-512 bd4cfd7f…); README updated in the same commit.
-    assert artifact['size'] == 30_707_712
+    # 29-November (V7 epic death): the authored DEATH_STAGGER/KNEEL/SHATTER
+    # clips and their client catalogue entries changed the merged client.
+    # Repinned from two clean cold `clean build` runs that agreed byte for byte
+    # (30 709 949 B, SHA-512 6d03d989…); README updated in the same commit.
+    assert artifact['size'] == 30_709_949
     assert artifact['sha512'] == (
-        'bd4cfd7f0a845976164904ce2db9a82b92378425251303ad1c4680fbb393ae11'
-        'f018d5aeb40aa45eaf2d2dc89d16cd53fa6a1ece582d118c1f27c44d66bacbf8'
+        '6d03d98972f8d561596c0e3147423bbb339ca40003de48e4ec1fd1ebc4ecaaeeb'
+        'c39a1a54cd4c6763ca27ca8cf84a6fe19196cf0282f0a7cf0621636e2575a88'
     )
 
 

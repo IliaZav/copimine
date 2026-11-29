@@ -1,8 +1,9 @@
 # CopiMine End Rift V7 — руководство владельца по визуальной приёмке
 
 Дата: **2026-11-29**
-Ветка: `codex/end-rift-v7-release`, commit **`a8b24d09`** (поведение `d24b8b0a`)
-Плагин (прод): `CopiMineEndEvent.jar` SHA-256 **`2C8A77CF9BC64806A5DEB281C875BB525D2A81F2FCC593A0B59CC47DBA034B95`** (2 702 376 B, собрано `build-plugin.ps1` на JDK 25)
+Ветка: `codex/end-rift-v7-phase6`, commit **`62e7c2fa`** (эпичная смерть + церемония + печать восстановления)
+Плагин (прод): `CopiMineEndEvent.jar` SHA-256 **`57304128FA82FF5B910213D2CE7C0CDA8AB3DABB01FC27FC001ACF728B83DCE6`** (2 710 383 B, собрано `build-plugin.ps1` на JDK 25)
+Клиент 26.3 (обязательно обновить): `CopiMineClient-0.1.5+26.3.jar` SHA-512 **`6d03d989…75a88`** (30 709 949 B) — в этой сборке появились клипы смерти `DEATH_STAGGER/KNEEL/SHATTER`.
 Сопутствующие: `CopiMineDungeon.jar` `4DC78028…`, `CopiMineNarcotics.jar` `B4D026B2…`
 Статус автоматики: арена раскрывается и восстанавливается, `invariants=0`,
 `arena admission` = зелёное, ошибок загрузки нет.
@@ -24,22 +25,27 @@
 | Ворота события (gate) | `RESTORED`, кубоид `2014,72..76,2046..2050`, volume 25; `cmend arena admission` = «Площадка готова к официальной попытке» |
 | Инварианты события | `END_RIFT_INVARIANTS failures=0` (entityCount=5, tasks=0, bossProxies=0) |
 | Данж | `/cmdungeon status` → 6 комнат, 1 шлюз, 0 проблем загрузки |
-| Загрузка плагина | без ошибок; `state=COLLECTING`, generation 24, core `2048,72,2048`, арена `[2014,71,2014]..[2082,111,2082]` |
+| Загрузка плагина | без ошибок; `state=READY_FOR_PLAYERS`, generation 24, core `2048,72,2048`, арена `[2014,71,2014]..[2082,111,2082]` |
 
 ---
 
 ## 1. Как зайти и базовая проверка
 
-1. Запустите `D:\Desktop\connect_server.bat` и зайдите на сервер под своим аккаунтом
+1. **Обновите клиент:** возьмите `CopiMineClient-0.1.5+26.3.jar` из папки выгрузки
+   (`/opt/copimine-game/code-uploads/20261129-end-rift-v7-62e7c2fa/`) и положите его в
+   `mods` своего 26.3-профиля вместо старого файла. Без этого клиент не знает новые
+   клипы смерти и финал будет выглядеть как «застывшая модель».
+2. Запустите `D:\Desktop\connect_server.bat` и зайдите на сервер под своим аккаунтом
    (у вас операторские права).
-2. Проверьте базовое состояние:
+3. Проверьте базовое состояние:
 
 ```
 /cmend status
 /cmend debug invariants
 ```
 
-Норма: `END_RIFT_INVARIANTS failures=0`, состояние `COLLECTING`, `core=CopiMine 2048,72,2048`.
+Норма: `END_RIFT_INVARIANTS failures=0`, состояние `READY_FOR_PLAYERS`, `core=CopiMine 2048,72,2048`,
+арена `[2014,71,2014]..[2082,111,2082]`, gate `RESTORED`.
 
 ---
 

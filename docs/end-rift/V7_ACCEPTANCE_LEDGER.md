@@ -905,7 +905,7 @@ built `CopiMineEndEvent.jar` SHA-256
 - **Required 26.3 client rebuilt** (`CopiMineClient-0.1.5+26.3.jar`, two clean
   `clean test jar` builds on Gradle 9.8.1 / Temurin 25.0.4.1 agreed byte for
   byte): 30,709,949 bytes, SHA-512
-  `6d03d98972f8d561596c0e3147423bbb339ca40003de48e4ec1fd1ebc4ecaaeebc39a1a54cd4c6763ca27ca8cf84a6fe19196cf0282f0a7cf0621636e2575a88`.
+  `d85fe60629bbb63aa96c531fe1b1e560093e6eb35c2104fc349be685cb28393e93e856d75066d268937d00dc6c51469bdbf1f0924746d168e9ab1cce8e4bd248`.
   The pin in `tools/minecraft-26.3/profile.lock.json` and the documented hash in
   `docs/minecraft-26.3/README.md` were updated together, and
   `tests/test_minecraft_migration_profile.py` pins the new value. Without this

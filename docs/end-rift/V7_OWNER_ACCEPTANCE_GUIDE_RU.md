@@ -3,7 +3,7 @@
 Дата: **2026-11-29**
 Ветка: `codex/end-rift-v7-phase6`, commit **`50e8c723`** (эпичная смерть + церемония + печать восстановления; клиентские контракты клипов)
 Плагин (прод): `CopiMineEndEvent.jar` SHA-256 **`57304128FA82FF5B910213D2CE7C0CDA8AB3DABB01FC27FC001ACF728B83DCE6`** (2 724 510 B, собрано `build-plugin.ps1` на JDK 25)
-Клиент 26.3 (обязательно обновить): `CopiMineClient-0.1.5+26.3.jar` SHA-512 **`6d03d989…75a88`** (30 709 949 B) — в этой сборке появились клипы смерти `DEATH_STAGGER/KNEEL/SHATTER`.
+Клиент 26.3 (обязательно обновить): `CopiMineClient-0.1.5+26.3.jar` SHA-512 **`d85fe606…bd248`** (30 712 398 B) — в этой сборке появились клипы смерти `DEATH_STAGGER/KNEEL/SHATTER`, 8×6 удар Warden и слоистые колонны Rift Ram.
 Сопутствующие: `CopiMineDungeon.jar` `4DC78028…`, `CopiMineNarcotics.jar` `B4D026B2…`
 Статус автоматики: арена раскрывается и восстанавливается, `invariants=0`,
 `arena admission` = зелёное, ошибок загрузки нет.

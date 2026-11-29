@@ -350,10 +350,14 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # clips and their client catalogue entries changed the merged client.
     # Repinned from two clean cold `clean build` runs that agreed byte for byte
     # (30 709 949 B, SHA-512 6d03d989…); README updated in the same commit.
-    assert artifact['size'] == 30_709_949
+    # 29-November (V7 Wave 6): the layered Rift Ram pillars, the 360-tick Wave 2
+    # opening and the compact Last-Seal HUD changed the merged client again.
+    # Repinned from two clean cold `clean build` runs that agreed byte for byte
+    # (30 712 398 B, SHA-512 d85fe606…); README updated in the same commit.
+    assert artifact['size'] == 30_712_398
     assert artifact['sha512'] == (
-        '6d03d98972f8d561596c0e3147423bbb339ca40003de48e4ec1fd1ebc4ecaaeeb'
-        'c39a1a54cd4c6763ca27ca8cf84a6fe19196cf0282f0a7cf0621636e2575a88'
+        'd85fe60629bbb63aa96c531fe1b1e560093e6eb35c2104fc349be685cb28393e'
+        '93e856d75066d268937d00dc6c51469bdbf1f0924746d168e9ab1cce8e4bd248'
     )
 
 

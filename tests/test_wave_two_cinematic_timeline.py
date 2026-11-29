@@ -15,23 +15,24 @@ def test_intro_clock_and_bounded_shortest_angle_turns(tmp_path):
 public class CinematicProbe {
  static void check(boolean value, String message) { if (!value) throw new AssertionError(message); }
  public static void main(String[] args) {
-  check(WaveTwoCinematicTimeline.visibleCount(0,70)==0,"field hidden initially");
-  check(WaveTwoCinematicTimeline.firstObserverVisible(0),"one opening observer");
-  check(!WaveTwoCinematicTimeline.firstObserverVisible(3500),"opening observer retires");
-  check(WaveTwoCinematicTimeline.visibleCount(6000,70)>0 && WaveTwoCinematicTimeline.visibleCount(6000,70)<70,"progressive reveal");
-  check(WaveTwoCinematicTimeline.visibleCount(9000,70)==70,"full stare before combat");
-  check(!WaveTwoCinematicTimeline.combatReady(9999) && WaveTwoCinematicTimeline.combatReady(10000),"ten second boundary");
-  check(WaveTwoCinematicTimeline.shaderStrength(1500)==0 && WaveTwoCinematicTimeline.shaderStrength(3000)>0,"effect follows scream");
-  check(Math.abs(WaveTwoCinematicTimeline.shaderStrength(4500)-.8F)<.00001,"fade ends at vanilla 26.3 invert amount");
-  check(WaveTwoCinematicTimeline.darknessStrength(3000)>0 && WaveTwoCinematicTimeline.darknessStrength(10000)==0,"temporary darkness");
-  check(WaveTwoCinematicTimeline.parseIntroAge("intro-age=10000")==10000,"late join finished");
-  check(WaveTwoCinematicTimeline.parseIntroAge("intro-age=10001")==-1,"invalid age rejected");
+  check(WaveTwoCinematicTimeline.visibleCount(0,70)==0,"field hidden during calm");
+  check(!WaveTwoCinematicTimeline.firstObserverVisible(0),"calm has no observer");
+  check(WaveTwoCinematicTimeline.firstObserverVisible(2000),"one observer appears at the rift");
+  check(!WaveTwoCinematicTimeline.firstObserverVisible(5000),"the council replaces the lone observer");
+  check(WaveTwoCinematicTimeline.visibleCount(7000,70)>1 && WaveTwoCinematicTimeline.visibleCount(7000,70)<70,"progressive reveal");
+  check(WaveTwoCinematicTimeline.visibleCount(10000,70)==70,"full stare before combat");
+  check(!WaveTwoCinematicTimeline.combatReady(17999) && WaveTwoCinematicTimeline.combatReady(18000),"eighteen second boundary");
+  check(WaveTwoCinematicTimeline.shaderStrength(12999)==0 && WaveTwoCinematicTimeline.shaderStrength(13500)>0,"effect follows scream");
+  check(Math.abs(WaveTwoCinematicTimeline.shaderStrength(16000)-.8F)<.00001,"fade ends at vanilla 26.3 invert amount");
+  check(WaveTwoCinematicTimeline.darknessStrength(13000)>0 && WaveTwoCinematicTimeline.darknessStrength(18000)==0,"temporary darkness");
+  check(WaveTwoCinematicTimeline.parseIntroAge("intro-age=18000")==18000,"late join finished");
+  check(WaveTwoCinematicTimeline.parseIntroAge("intro-age=18001")==-1,"invalid age rejected");
   check(WaveTwoCinematicTimeline.parseIntroAge("intro-age=-1")==-1,"negative rejected");
   check(WaveTwoCinematicTimeline.firstAudibleAppearance(0,70)==68,"lag catch-up bounded to two cues");
   check(WaveTwoCinematicTimeline.firstAudibleAppearance(20,21)==20,"normal appearance has one cue");
-  check(WaveTwoCinematicTimeline.screamCue(1499,1500),"one opening scream boundary");
-  check(!WaveTwoCinematicTimeline.screamCue(1500,1501),"no repeated scream");
-  check(!WaveTwoCinematicTimeline.screamCue(0,10000),"no delayed scream after intro");
+  check(WaveTwoCinematicTimeline.screamCue(12999,13000),"scream starts at the approved stage");
+  check(!WaveTwoCinematicTimeline.screamCue(13000,13001),"no repeated scream");
+  check(!WaveTwoCinematicTimeline.screamCue(0,16000),"no delayed scream after hunt prep");
   check(Math.abs(WaveTwoPhantomLayout.shortestAngle(179,-179)-2)<.001,"wrap shortest arc");
   var origin=new WaveTwoPhantomLayout.Position(0,64,0);
   for (int angle=-180;angle<=180;angle++) {
@@ -84,10 +85,10 @@ public class FadeProbe {
  static void check(boolean value,String message) { if(!value) throw new AssertionError(message); }
  public static void main(String[] args) {
   var post=new ClientPostProcessController(); var controller=new EndermanMarkShaderController(post);
-  controller.updateIntro(1499); check(post.requested==null,"no premature effect");
-  controller.updateIntro(1500); check("WAVE2_INTRO_0".equals(post.requested),"first actual fade stage");
-  controller.updateIntro(4499); check("WAVE2_INTRO_23".equals(post.requested),"last actual fade stage");
-  controller.updateIntro(4500); check("ENDERMAN".equals(post.requested),"vanilla effect after fade");
+  controller.updateIntro(12999); check(post.requested==null,"no premature effect");
+  controller.updateIntro(13000); check("WAVE2_INTRO_0".equals(post.requested),"first actual fade stage");
+  controller.updateIntro(15999); check("WAVE2_INTRO_23".equals(post.requested),"last actual fade stage");
+  controller.updateIntro(16000); check("ENDERMAN".equals(post.requested),"vanilla effect after fade");
   controller.update(false); check(post.requested==null && post.clears==1,"withdraw on clear");
  }
 }''', encoding='utf-8')
@@ -125,12 +126,12 @@ public class AgeProbe {
   check(manager.apply(packet(300,1,"intro-age=2000","ACTIVE"),21000),"lower age refresh");
   check(manager.visualState("the_end",21000).startedAtMillis()==17000,"cannot rewind presentation");
   check(manager.apply(packet(400,1,"server-cleanup","CLEAR"),22000),"clear metadata cannot block withdrawal");
-  check(manager.apply(packet(500,2,"intro-age=10000","ACTIVE"),26000),"next group");
+  check(manager.apply(packet(500,2,"intro-age=18000","ACTIVE"),26000),"next group");
   check(WaveTwoCinematicTimeline.combatReady(26000-manager.visualState("the_end",26000).startedAtMillis()),"no per-group replay");
   manager.reset();
-  check(manager.apply(packet(600,2,"intro-age=10000","ACTIVE"),30000),"relog");
+  check(manager.apply(packet(600,2,"intro-age=18000","ACTIVE"),30000),"relog");
   check(WaveTwoCinematicTimeline.combatReady(30000-manager.visualState("the_end",30000).startedAtMillis()),"no relog replay");
-  check(!manager.apply(packet(700,2,"intro-age=10001","ACTIVE"),30010),"reject malformed authoritative age");
+  check(!manager.apply(packet(700,2,"intro-age=18001","ACTIVE"),30010),"reject malformed authoritative age");
  }
 }''', encoding='utf-8')
     result = subprocess.run([str(_jdk_bin('javac')), '-d', str(tmp_path), str(stub), str(probe),

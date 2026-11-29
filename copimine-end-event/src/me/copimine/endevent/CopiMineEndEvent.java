@@ -43829,28 +43829,69 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private boolean evacuateBlackFogShelters() {
         if (currentSafeZoneCells.isEmpty()) return true;
-        var cells = currentSafeZoneCells.stream().map(p ->
+        List<me.copimine.endevent.domain.BlackFogShelterMobPolicy.Cell> cells =
+                currentSafeZoneCells.stream().map(p ->
                 new me.copimine.endevent.domain.BlackFogShelterMobPolicy.Cell(p.x(), p.z())).toList();
+        Location anchor = coreCombatAnchorLocation();
         for (Entity entity : new ArrayList<>(ownedEntities.values())) {
             if (!(entity instanceof Mob mob) || !isLiveOwnedEntity(entity.getUniqueId())
                     || readInt(entity, keyWave, 0) != 5 || !isWaveCombatKind(readString(entity, keyKind))) continue;
             Location from = entity.getLocation();
             if (!me.copimine.endevent.domain.BlackFogShelterMobPolicy.overlaps(
                     from.getX(), from.getZ(), entity.getWidth(), cells)) continue;
-            var exit = me.copimine.endevent.domain.BlackFogShelterMobPolicy.exit(
-                    from.getX(), from.getZ(), entity.getWidth(), cells,
-                    (x, z) -> isSafeCombatEntityLocation(new Location(from.getWorld(),
-                            x + .5D, combatFloorY(), z + .5D), entity));
-            if (exit == null || !teleportCombatEntity(entity, new Location(from.getWorld(),
-                    exit.x() + .5D, combatFloorY(), exit.z() + .5D, from.getYaw(), from.getPitch()))) {
-                markBlackFogRecoveryRequired("WAVE5_SAFE_CHAMBER_MOB_NO_EXIT");
-                return false;
+            Location destination = firstBlackFogShelterExit(from, entity, cells);
+            if (destination == null && anchor != null) {
+                // A refuge can be a room sealed into the arena wall, so a local
+                // standable cell may genuinely not exist. Use the same bounded
+                // flank placement every other wave mob uses instead of failing
+                // the wave.
+                destination = findSafeCombatLocation(anchor, waveCoreFlankDestination(anchor, mob),
+                        waveMovementRadius(), MIN_WAVE_CORE_DISTANCE_BLOCKS,
+                        realitySplitChamberId(mob), mob);
+            }
+            if (destination == null || !teleportCombatEntity(entity, destination)) {
+                // Last resort: an event-owned body that cannot be placed outside
+                // the refuge must not pin Wave 5 in a recovery loop. Retire this
+                // one body with an explicit receipt; the rest of the wave and
+                // the refuge mechanics are untouched.
+                getLogger().warning("WAVE5_SAFE_CHAMBER_MOB_RETIRED event=" + eventId
+                        + " generation=" + generation + " entity=" + entity.getUniqueId()
+                        + " type=" + entity.getType() + " from=" + locationText(from)
+                        + " reason=no-safe-exit");
+                unregisterOwnedEntity(entity.getUniqueId(), "wave5-safe-chamber-no-exit");
+                removeOwnedWaveEntity(entity);
+                continue;
             }
             mob.setTarget(null);
             mob.getPathfinder().stopPathfinding();
             mob.setVelocity(new Vector());
         }
         return true;
+    }
+
+    /**
+     * First standable landing outside every Wave 5 refuge for a trapped body.
+     *
+     * <p>The crawl runs at the body's own height first: a flyer, or a mob
+     * standing on authored arena elevation, is not a {@code combatFloorY}
+     * ground mob and the floor-height probe rejected every candidate for it.
+     * The floor height is still tried second so ordinary ground mobs keep the
+     * original behaviour.</p>
+     */
+    private Location firstBlackFogShelterExit(Location from, Entity entity,
+                                              List<me.copimine.endevent.domain.BlackFogShelterMobPolicy.Cell> cells) {
+        if (from == null || from.getWorld() == null || entity == null) return null;
+        for (double y : new double[]{from.getY(), combatFloorY()}) {
+            var exit = me.copimine.endevent.domain.BlackFogShelterMobPolicy.exit(
+                    from.getX(), from.getZ(), entity.getWidth(), cells,
+                    (x, z) -> isSafeCombatEntityLocation(new Location(from.getWorld(),
+                            x + .5D, y, z + .5D), entity));
+            if (exit != null) {
+                return new Location(from.getWorld(), exit.x() + .5D, y, exit.z() + .5D,
+                        from.getYaw(), from.getPitch());
+            }
+        }
+        return null;
     }
 
     private void applyBlackFogEffects(long now, Location core) {

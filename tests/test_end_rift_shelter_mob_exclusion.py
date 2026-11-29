@@ -135,3 +135,47 @@ public final class ExitProbe {
 }
 """,
     )
+
+
+def test_exit_reaches_out_of_a_sealed_refuge_room(tmp_path):
+    """A refuge cut into the arena wall is a room, not a single cell.
+
+    Production raised ``WAVE5_SAFE_CHAMBER_MOB_NO_EXIT`` and forced a whole-wave
+    recovery when a Wave 5 mob ended up inside such a room: every cell inside
+    the sealed footprint and its wall is unwalkable, so the original 8-block
+    crawl returned ``null``. The crawl has to clear the room, and it still has
+    to stay bounded.
+    """
+    run_probe(
+        tmp_path,
+        "SealedRoomProbe",
+        """
+import me.copimine.endevent.domain.*;
+import java.util.*;
+
+public final class SealedRoomProbe {
+    static void check(boolean c, String m) { if (!c) throw new AssertionError(m); }
+
+    public static void main(String[] args) {
+        List<BlackFogShelterMobPolicy.Cell> cells = List.of(
+                new BlackFogShelterMobPolicy.Cell(5, 5));
+        // A sealed room 21 blocks across, centred on the mob: nothing inside the
+        // footprint and its wall is standable, everything outside is.
+        java.util.function.BiPredicate<Integer,Integer> sealedRoom =
+                (x, z) -> Math.max(Math.abs(x - 5), Math.abs(z - 5)) > 10;
+
+        check(BlackFogShelterMobPolicy.exit(5.5, 5.5, 1.0, cells, sealedRoom, 8) == null,
+                "the original 8-block crawl cannot leave the room");
+
+        BlackFogShelterMobPolicy.Cell out =
+                BlackFogShelterMobPolicy.exit(5.5, 5.5, 1.0, cells, sealedRoom);
+        check(out != null, "the bounded crawl must still find the arena floor");
+        check(!BlackFogShelterMobPolicy.overlaps(out.x() + .5, out.z() + .5, 1.0, cells),
+                "the exit cell is outside the refuge");
+        double hop = Math.hypot(out.x() + .5 - 5.5, out.z() + .5 - 5.5);
+        check(hop > 10.0 && hop <= BlackFogShelterMobPolicy.MAX_EXIT_SEARCH_RADIUS + 1.0,
+                "the exit clears the room wall but stays inside the bound: " + hop);
+    }
+}
+""",
+    )

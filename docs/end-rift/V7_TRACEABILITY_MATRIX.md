@@ -219,19 +219,22 @@ Full owner-facing list: `docs/end-rift/V7_OWNER_DECISIONS_AND_ASSETS_RU.md`.
 
 ## G. Deployment evidence of this release
 
-- Branch `codex/end-rift-v7-phase6`, HEAD `b72b499b44557f4413d169e238000a3c368ec638`
-  (runtime `34ae43fe`; later commits are documentation only).
-- EndEvent runtime source `34ae43fe`; installed
-  `CopiMineEndEvent.jar` SHA-256
-  `689d3385d738b4e264867e4bac2b26865d6de5be9d501a452f9e1e4501bfb1ce`,
-  confirmed on production with `sha256sum`.
+- Branch `codex/end-rift-v7-phase6`, audit commit
+  `50e8c723473049762ac1f2d0a19690ec35b1a072`. The EndEvent runtime source is
+  unchanged since `62e7c2fa`; later commits are the client rebuild, the clip
+  contract tests and documentation.
+- Installed `CopiMineEndEvent.jar` SHA-256
+  `57304128fa82ff5b910213d2ce7c0cda8ab3dabb01fc27fc001acf728b83dce6`
+  (2,724,510 bytes), confirmed on production with `sha256sum`.
+- Required client `CopiMineClient-0.1.5+26.3.jar` 30,709,949 bytes, SHA-512
+  `6d03d98972f8d561596c0e3147423bbb339ca40003de48e4ec1fd1ebc4ecaaeebc39a1a54cd4c6763ca27ca8cf84a6fe19196cf0282f0a7cf0621636e2575a88`.
 - Service `copimine-game.service` active; port 25565 listening; prod probes:
   `state=READY_FOR_PLAYERS`, arena `[2014,71,2014]..[2082,111,2082]` volume
   195201, gate `RESTORED`, wave 0, admission ready, `cmdungeon` 6 rooms /
   1 airlock / 10 spawns / 0 problems, `invariants failures=0`.
 - Review bundle:
-  `/opt/copimine-game/code-uploads/20261129-end-rift-v7-b1884c0d/` with source
-  archive, git log/stat, `MANIFEST`, `SHA256SUMS`, jars and client pin.
+  `/opt/copimine-game/code-uploads/20261129-end-rift-v7-50e8c723/` with source
+  archive, git log/stat, `MANIFEST`, `SHA256SUMS`, jars and the pinned client.
 
 Playtest entry: run `D:\Desktop\connect_server.bat`, then follow
 `docs/end-rift/V7_OWNER_ACCEPTANCE_GUIDE_RU.md` §12/§13.

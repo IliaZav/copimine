@@ -23,7 +23,7 @@
 **Перед заходом обязательно замените клиентский мод** на файл из выгрузки:
 
 ```
-/opt/copimine-game/code-uploads/20261129-end-rift-v7-01f5f43c/CopiMineClient-0.1.5+26.3.jar
+/opt/copimine-game/code-uploads/20261129-end-rift-v7-50e8c723/CopiMineClient-0.1.5+26.3.jar
 ```
 
 Старый клиент не знает клипы `DEATH_STAGGER / DEATH_KNEEL / DEATH_SHATTER` и
@@ -133,4 +133,4 @@ gate `RESTORED`.
 30 709 949 байт.
 
 Все артефакты и контрольные суммы:
-`/opt/copimine-game/code-uploads/20261129-end-rift-v7-01f5f43c/SHA256SUMS`.
+`/opt/copimine-game/code-uploads/20261129-end-rift-v7-50e8c723/SHA256SUMS`.

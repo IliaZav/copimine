@@ -915,3 +915,37 @@ built `CopiMineEndEvent.jar` SHA-256
   models, seal readability and native movement observation remain
   `NATIVE_BLOCKED` until the owner playtest through
   `D:\Desktop\connect_server.bat`.
+
+### PARTIAL-row audit (2026-11-29)
+
+Every `PARTIAL` row in the matrix was re-opened and either closed or tied to an
+irreducible owner input. The full disposition table is in
+`V7_TRACEABILITY_MATRIX.md` §F.1; the owner-facing list is
+`V7_OWNER_DECISIONS_AND_ASSETS_RU.md`.
+
+- **Kagune §4** is no longer `PARTIAL`. The new
+  `CanonicalBossClipContractTest` loads the active client clips and asserts the
+  seven canonical lengths (4.0 / 2.0417 / 3.0 / 1.0 / 2.0 / 4.0417 / 9.0417 s),
+  every artist alias via `BossAnimationId.fromWire`, and the staged 3/4/3 s death
+  clips plus proof that each death clip actually moves instead of holding the
+  bind pose. Native animation acceptance stays `NATIVE_BLOCKED`.
+- **Kagune §7** is no longer `PARTIAL`. The new
+  `EndRiftTentacleAnimatorContractTest` loads the imported Blockbench model and
+  asserts all twelve authored clip lengths, that every server gameplay state
+  resolves, and that TELEGRAPH_GRAB / GRAB_SUCCESS / HOLD / THROW are distinct
+  gestures with THROW using the authored `trow` clip (18 ticks).
+  `TentacleRigTransformPolicyTest` already pins the continuous-rig order.
+- **Canonical Waves §10** is no longer `PARTIAL`: the presentation layer has
+  behavioural coverage (`Wave7ModelAtlasCoverageTest` checks every baked face
+  against painted atlas texels; recipient-routing/HUD suites cover the rest).
+- **V7-15** stays `PARTIAL` only for the optional `CopiMine_Wave7_V4.zip` source
+  asset and the native visual check; the shipped Warden/Archmage/Marksman rigs,
+  arrows and boss-bar assets are implemented and tested.
+- **V7-47 / V7-48** stay `PARTIAL` because no genuine 2/5/10/11/20 or 32+ session
+  exists; the synthetic packet model is not promoted to native proof.
+- **Kagune §8.4** stays `BLOCKED-OWNER` for the portal-room coordinates; the
+  mandatory global End unlock is implemented and tested.
+
+Verification after the audit: full 26.3 client `test` task green (including the
+two new contract tests), and the full `RunEndRiftEventChecks.ps1` gate green
+(`End Rift current local checks passed`, 27 passed, 155 passed with 2 skipped).

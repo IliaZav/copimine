@@ -720,6 +720,7 @@ $pureTests = @(
   'VictorySagaRecoveryPolicyTest',
   'EndRiftVictoryCoordinatorPolicyTest',
   'ArenaTransformationPolicyTest',
+  'ArenaEvacuationLadderPolicyTest',
   'CinematicEffectCoordinatorPolicyTest',
   'Wave4PressurePackPolicyTest',
   'IntermissionWatchdogPolicyTest',

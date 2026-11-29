@@ -1,5 +1,6 @@
 package me.copimine.endevent;
 
+import me.copimine.endevent.domain.ArenaEvacuationLadderPolicy;
 import me.copimine.endevent.domain.LastSealStructuralGeometryPolicy;
 
 import org.bukkit.Bukkit;
@@ -35,6 +36,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -471,6 +473,20 @@ final class LastSealArenaReveal {
             LastSealStructuralGeometryPolicy.Box arenaBox = new LastSealStructuralGeometryPolicy.Box(
                     original.minX(), originalMinY, original.minZ(),
                     original.maxX(), originalMaxY, original.maxZ());
+            // V7-42 / master V7 §20.11.3: every displaced player gets their own
+            // verified free landing inside the restored square. The pure ladder
+            // keeps 2/5/10/11/20 bodies from stacking on one cell; the Bukkit
+            // side still rejects unsupported, unloaded or about-to-be-restored
+            // cells and falls back to the authored landing when nothing fits.
+            List<int[]> ladder = ArenaEvacuationLadderPolicy.offsetsWithin(
+                    Math.min(radius, 12), ArenaEvacuationLadderPolicy.MAX_OFFSETS);
+            int ladderCursor = 0;
+            Set<Long> usedLandings = new HashSet<>();
+            Set<Long> restoredCells = new HashSet<>();
+            for (Change change : changes) {
+                Cell cell = change.cell();
+                restoredCells.add(cellKey(cell.x(), cell.y(), cell.z()));
+            }
             for (Player player : world.getPlayers()) {
                 Location at = player.getLocation();
                 if (safeZone != null && safeZone.contains(at)) continue;
@@ -486,7 +502,25 @@ final class LastSealArenaReveal {
                         body.getMaxX(), body.getMaxY(), body.getMaxZ(),
                         at.getX(), at.getY(), at.getZ(),
                         changedBoxes, arenaBox, centerX, centerZ, radius, v2, wasRevealed);
-                if (evacuate) evacuate(player, landing, world);
+                if (evacuate) {
+                    Cell spot = null;
+                    while (ladderCursor < ladder.size()) {
+                        int[] offset = ladder.get(ladderCursor++);
+                        int x = landing.x() + offset[0];
+                        int z = landing.z() + offset[1];
+                        if (!original.horizontal(x, z) || landing.y() < originalMinY
+                                || landing.y() > originalMaxY) continue;
+                        long key = cellKey(x, landing.y(), z);
+                        if (usedLandings.contains(key) || restoredCells.contains(key)) continue;
+                        Cell candidate = new Cell(x, landing.y(), z);
+                        if (!candidate.loaded(world) || !safeLanding(candidate, world)) continue;
+                        spot = candidate;
+                        break;
+                    }
+                    if (spot == null) spot = landing;
+                    usedLandings.add(cellKey(spot.x(), spot.y(), spot.z()));
+                    evacuate(player, spot, world);
+                }
             }
             for (Change change : changes.reversed()) {
                 var block = change.cell().block(world);
@@ -592,6 +626,10 @@ final class LastSealArenaReveal {
         return feet.getType().isAir() && feet.getRelative(0, 1, 0).getType().isAir()
                 && below.getType().isSolid() && !below.isLiquid()
                 && below.getType() != Material.MAGMA_BLOCK && below.getType() != Material.CAMPFIRE;
+    }
+
+    private static long cellKey(int x, int y, int z) {
+        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF);
     }
 
     private static void evacuate(Player player, Cell p, World world) throws IOException {

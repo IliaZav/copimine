@@ -72,6 +72,44 @@ public final class WaveTwoPhantomLayoutPolicy {
         return List.copyOf(result);
     }
 
+    /** Jittered cells cover the entire legal rectangle, including its outer corners. */
+    public static List<Phantom> selectArena(Position anchor, long seed, double minX, double minZ,
+                                             double maxX, double maxZ, int count,
+                                             Function<Position, Position> resolve) {
+        double width = maxX - minX, depth = maxZ - minZ;
+        if (!finiteWorldPosition(anchor) || !Double.isFinite(width) || !Double.isFinite(depth)
+                || width <= 0 || depth <= 0 || resolve == null || count < 1 || count > 192) return List.of();
+        int columns = Math.clamp((int) Math.round(Math.sqrt(count * width / depth)), 1, count);
+        int rows = (count + columns - 1) / columns;
+        double stepX = width / columns, stepZ = depth / rows;
+        double separation = Math.min(stepX, stepZ) * .44D;
+        SplittableRandom random = new SplittableRandom(mixSeed(seed));
+        List<Integer> cells = new ArrayList<>(columns * rows);
+        for (int cell = 0; cell < columns * rows; cell++) cells.add(cell);
+        for (int index = cells.size() - 1; index > 0; index--) {
+            java.util.Collections.swap(cells, index, random.nextInt(index + 1));
+        }
+        Set<Position> accepted = new LinkedHashSet<>(count);
+        for (int cell : cells) {
+            for (int retry = 0; retry < 8; retry++) {
+                double x = minX + (cell % columns + random.nextDouble()) * stepX;
+                double z = minZ + (cell / columns + random.nextDouble()) * stepZ;
+                Position position = resolve.apply(new Position(x, anchor.y(), z));
+                if (!finiteWorldPosition(position)
+                        || position.x() < minX || position.x() >= maxX
+                        || position.z() < minZ || position.z() >= maxZ
+                        || tooClose(position, accepted, separation * separation)) continue;
+                if (accepted.add(position)) break;
+            }
+            if (accepted.size() >= count) break;
+        }
+        List<Phantom> result = new ArrayList<>(accepted.size());
+        for (Position position : accepted) {
+            result.add(new Phantom(String.format(Locale.ROOT, "phantom-%02d", result.size()), position));
+        }
+        return List.copyOf(result);
+    }
+
     /**
      * Tightest allowed horizontal gap between two phantom figures.
      *

@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 /** Strict fixed-record codec for signed End Event v4 bodies. */
 public final class EndEventBridgeBodyCodec {
     public static final String WAVE_TWO_LAYOUT_SNAPSHOT = "layout-v2";
+    public static final int WAVE_TWO_MAX_OBSERVERS = 192;
+    public static final int WAVE_TWO_LAYOUT_MAX_CHARS = 4_096;
     /** Owner-approved Wave 2 opening: exactly 18 s (360 server ticks at 20 TPS). */
     public static final int WAVE_TWO_INTRO_MILLIS = 18_000;
     public static final int MAX_BODY_BYTES = BridgeSigningPolicy.MAX_BODY_BYTES;
@@ -465,11 +467,11 @@ public final class EndEventBridgeBodyCodec {
 
     /** A complete ordered observer field in one signed mark packet. */
     public static String[] waveTwoLayoutPositions(String snapshot) {
-        if (snapshot == null || snapshot.length() > MAX_GENERAL_STRING_BYTES) {
+        if (snapshot == null || snapshot.length() > WAVE_TWO_LAYOUT_MAX_CHARS) {
             throw new IllegalArgumentException("Wave 2 layout exceeds its wire budget");
         }
         String[] positions = snapshot.split(";", -1);
-        if (positions.length < 50 || positions.length > 70) {
+        if (positions.length < 50 || positions.length > WAVE_TWO_MAX_OBSERVERS) {
             throw new IllegalArgumentException("Invalid Wave 2 observer count");
         }
         for (String position : positions) requireServerPosition(position);

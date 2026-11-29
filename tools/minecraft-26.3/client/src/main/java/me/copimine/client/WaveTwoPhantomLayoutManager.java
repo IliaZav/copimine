@@ -93,8 +93,12 @@ final class WaveTwoPhantomLayoutManager {
                 String id = String.format(Locale.ROOT, "phantom-%02d", i);
                 incoming.put(id, new Phantom(id, parsePosition(coordinates[i])));
             }
-            if (!positions.isEmpty() && positions.entrySet().stream()
-                    .anyMatch(entry -> !entry.getValue().equals(incoming.get(entry.getKey())))) return false;
+            if (positions.entrySet().stream().anyMatch(entry -> incoming.containsKey(entry.getKey())
+                    && !entry.getValue().equals(incoming.get(entry.getKey())))) return false;
+            // The server precedes the dense roster with a compatible prefix for older clients.
+            // A later prefix may refresh these entries, but must never retire the dense suffix.
+            if (!incoming.keySet().containsAll(positions.keySet())
+                    && incoming.size() != WaveTwoPhantomLayout.TARGET_PHANTOM_COUNT) return false;
             positions.putAll(incoming);
         } else if (hasPosition) {
             WaveTwoPhantomLayout.Position position = parsePosition(body.controlId());

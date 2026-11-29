@@ -29397,7 +29397,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         WaveTwoPhantomMaterializationPolicy.Fence fence =
                 new WaveTwoPhantomMaterializationPolicy.Fence(eventId, generation, groupNumber);
         final Location markedPosition = marked.getLocation();
+        // Extra spectators are presentation only. Keep the legacy activation pool and pressure.
         List<WaveTwoPhantomLayoutPolicy.Phantom> nearestFirst = layout.stream()
+                .limit(WaveTwoPhantomLayoutPolicy.TARGET_PHANTOM_COUNT)
                 .sorted(java.util.Comparator.comparingDouble(phantom -> {
                     double dx = phantom.position().x() - markedPosition.getX();
                     double dz = phantom.position().z() - markedPosition.getZ();
@@ -48413,11 +48415,24 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         UUID viewer = player.getUniqueId();
         var layout = waveTwoPhantomLayouts.getOrDefault(viewer, List.of());
         if (!layout.isEmpty() && now >= waveTwoLayoutRefreshAt.getOrDefault(viewer, 0L)) {
-            String positions = layout.stream().map(phantom -> encodeWaveTwoPosition(phantom.position()))
-                    .collect(java.util.stream.Collectors.joining(";"));
-            if (sendClientPacket(player, "END_PLAYER_STATE", "wave2-hunt-mark",
-                    WAVE_TWO_MARK_PACKET_MILLIS, mode, "WAVE2_HUNT_MARK_V1", 0, 0, 0.25F, intro,
-                    "ACTIVE", me.copimine.protocol.EndEventBridgeBodyCodec.WAVE_TWO_LAYOUT_SNAPSHOT, positions)) {
+            int legacyCount = Math.min(layout.size(), WaveTwoPhantomLayoutPolicy.TARGET_PHANTOM_COUNT);
+            StringBuilder positions = new StringBuilder();
+            int sent = 0;
+            boolean prefixSent = false;
+            for (var phantom : layout) {
+                String next = encodeWaveTwoPosition(phantom.position());
+                if (positions.length() + next.length() + 1
+                        > me.copimine.protocol.EndEventBridgeBodyCodec.WAVE_TWO_LAYOUT_MAX_CHARS) break;
+                if (!positions.isEmpty()) positions.append(';');
+                positions.append(next);
+                sent++;
+                if (sent == legacyCount) {
+                    prefixSent = sendWaveTwoLayout(player, mode, intro, positions.toString());
+                    if (!prefixSent) break;
+                }
+            }
+            if (prefixSent) {
+                if (sent > legacyCount) sendWaveTwoLayout(player, mode, intro, positions.toString());
                 // A low-rate snapshot also repairs a local clear or a delayed stream re-open.
                 waveTwoLayoutRefreshAt.put(viewer, now + WAVE_TWO_MARK_PACKET_MILLIS);
                 return;
@@ -48428,6 +48443,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 0, 0, 0.25F, intro, "ACTIVE");
     }
 
+    private boolean sendWaveTwoLayout(Player player, String mode, String intro, String positions) {
+        return sendClientPacket(player, "END_PLAYER_STATE", "wave2-hunt-mark",
+                WAVE_TWO_MARK_PACKET_MILLIS, mode, "WAVE2_HUNT_MARK_V1", 0, 0, 0.25F, intro,
+                "ACTIVE", me.copimine.protocol.EndEventBridgeBodyCodec.WAVE_TWO_LAYOUT_SNAPSHOT, positions);
+    }
+
     /** Build one immutable server-authored layout per marked participant. */
     private void ensureWaveTwoPhantomLayout(Player player, Location anchor) {
         if (player == null || anchor == null || anchor.getWorld() == null) return;
@@ -48436,7 +48457,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (cached != null && waveTwoPhantomLayoutGeneration == generation
                 && waveTwoPhantomLayoutCycle == waveTwoMarkCycle
                 && cached.size() >= WaveTwoPhantomLayoutPolicy.MIN_PHANTOM_COUNT
-                && cached.size() <= WaveTwoPhantomLayoutPolicy.TARGET_PHANTOM_COUNT) {
+                && cached.size() <= me.copimine.protocol.EndEventBridgeBodyCodec.WAVE_TWO_MAX_OBSERVERS) {
             return;
         }
 
@@ -48447,10 +48468,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         seed = seed * 31L + player.getUniqueId().getLeastSignificantBits();
         WaveTwoPhantomLayoutPolicy.Position corePosition = new WaveTwoPhantomLayoutPolicy.Position(
                 anchor.getX(), anchor.getY(), anchor.getZ());
-        double phantomFieldRadius = Math.max(1.0D,
-                boundedCombatRadius(config.arenaRadius()) - 2.0D);
-        List<WaveTwoPhantomLayoutPolicy.Phantom> resolved = WaveTwoPhantomLayoutPolicy.selectSafe(
-                corePosition, seed, phantomFieldRadius,
+        List<WaveTwoPhantomLayoutPolicy.Phantom> resolved = WaveTwoPhantomLayoutPolicy.selectArena(
+                corePosition, seed, arenaMinX + 1D, arenaMinZ + 1D, arenaMaxX, arenaMaxZ,
+                me.copimine.protocol.EndEventBridgeBodyCodec.WAVE_TWO_MAX_OBSERVERS,
                 candidate -> resolveWaveTwoPhantomPosition(anchor, candidate));
         List<WaveTwoPhantomLayoutPolicy.Phantom> layout =
                 resolved.size() >= WaveTwoPhantomLayoutPolicy.MIN_PHANTOM_COUNT
@@ -48461,7 +48481,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         getLogger().info("WAVE_TWO_PHANTOM_LAYOUT event=" + eventId
                 + " generation=" + generation + " cycle=" + waveTwoMarkCycle
                 + " player=" + player.getUniqueId() + " count=" + layout.size()
-                + " radius=" + phantomFieldRadius + " randomized=true");
+                + " bounds=" + arenaMinX + "," + arenaMinZ + ".." + arenaMaxX + "," + arenaMaxZ);
         if (layout.isEmpty()) {
             getLogger().fine("WAVE_TWO_PHANTOM_LAYOUT_UNAVAILABLE event=" + eventId
                     + " generation=" + generation + " cycle=" + waveTwoMarkCycle
@@ -48484,12 +48504,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             int feetY = baseY + offset;
             if (feetY <= world.getMinHeight() || feetY + 2 >= world.getMaxHeight()) continue;
             Location standing = new Location(world, blockX + 0.5D, feetY, blockZ + 0.5D);
-            Block feet = world.getBlockAt(blockX, feetY, blockZ);
-            Block head = world.getBlockAt(blockX, feetY + 1, blockZ);
             Block upper = world.getBlockAt(blockX, feetY + 2, blockZ);
             Block floor = world.getBlockAt(blockX, feetY - 1, blockZ);
             if (!isArenaLocation(standing) || isGateLocation(standing)
-                    || !isSafeCombatStep(anchor, standing, boundedCombatRadius(config.arenaRadius()),
+                    || !isSafeCombatStep(anchor, standing,
+                    Math.hypot(Math.max(Math.abs(anchor.getX() - arenaMinX), Math.abs(anchor.getX() - arenaMaxX - 1D)),
+                            Math.max(Math.abs(anchor.getZ() - arenaMinZ), Math.abs(anchor.getZ() - arenaMaxZ - 1D))),
                     MIN_WAVE_CORE_DISTANCE_BLOCKS, -1)
                     || !upper.isPassable() || upper.isLiquid() || isFireBlock(upper)
                     || isWebBlock(upper) || isTemporaryMovementHazard(upper)

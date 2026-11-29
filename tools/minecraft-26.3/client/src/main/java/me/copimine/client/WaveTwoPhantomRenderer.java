@@ -16,8 +16,6 @@ import net.minecraft.sounds.SoundSource;
 
 import java.util.List;
 import java.util.Set;
-import java.util.HashMap;
-import java.util.Map;
 
 /** Renders local-only grey Enderman phantoms while the local player is marked in Wave 2. */
 public final class WaveTwoPhantomRenderer {
@@ -26,14 +24,12 @@ public final class WaveTwoPhantomRenderer {
             "copimineclient", "textures/entity/end_rift_user_enderman_scream.png");
     private static final int PHANTOM_TINT = 0x99B0B0B0;
     private static final int FULL_BRIGHT = 0x00F000F0;
-    private static final int MAX_RENDER_DISTANCE_SQUARED = 64 * 64;
+    private static final int MAX_RENDER_DISTANCE_SQUARED = 128 * 128;
 
     private static final RiftEventEndermanModel MODEL = createModel();
     private static final EndermanRenderState MODEL_STATE = stationaryModelState();
     private static ClientLevel currentWorld;
-    private static final Map<String, WaveTwoPhantomLayout.LookPose> LOOKS = new HashMap<>();
     private static String presentationKey = "";
-    private static long lastFrameMillis;
     private static long lastAge;
     private static long nextAppearanceSoundMillis;
     private static int lastVisibleCount;
@@ -107,6 +103,8 @@ public final class WaveTwoPhantomRenderer {
         var camera = client.gameRenderer.mainCamera();
         if (camera == null || !camera.isInitialized()) return;
         Vec3 cameraPosition = camera.position();
+        var forward = camera.forwardVector();
+        Vec3 cameraForward = new Vec3(forward.x(), forward.y(), forward.z());
         WaveTwoPhantomLayout.Position target = new WaveTwoPhantomLayout.Position(
                 playerPosition.x, playerPosition.y + client.player.getBbHeight() * 0.82D,
                 playerPosition.z);
@@ -115,16 +113,12 @@ public final class WaveTwoPhantomRenderer {
         int visibleCount = WaveTwoCinematicTimeline.visibleCount(age, phantoms.size());
         boolean fresh = !key.equals(presentationKey);
         if (fresh) {
-            LOOKS.clear();
             presentationKey = key;
             firstObserverIndex = openingObserver(phantoms, target, client.player.getYRot());
-            lastFrameMillis = nowMillis;
             nextAppearanceSoundMillis = nowMillis;
             lastAge = age;
             lastVisibleCount = visibleCount;
         }
-        float turnStep = Math.min(100L, Math.max(0L, nowMillis - lastFrameMillis)) * 0.065F;
-        lastFrameMillis = nowMillis;
         // Private cinematic sounds follow only this living marked viewer. The server owns
         // materialization warnings; these cues never repeat that combat scream.
         if (!fresh && WaveTwoCinematicTimeline.screamCue(lastAge, age) && !phantoms.isEmpty()) {
@@ -158,18 +152,16 @@ public final class WaveTwoPhantomRenderer {
                         if (isRetiredPhantom(index, selectedActivationIndex, phantom.id(),
                                 materializedPhantomIds)) continue;
                         WaveTwoPhantomLayout.Position position = phantom.position();
-                        Vec3 phantomPosition = new Vec3(position.x(), position.y(), position.z());
-                        if (cameraPosition.distanceToSqr(phantomPosition) > MAX_RENDER_DISTANCE_SQUARED) continue;
-                        WaveTwoPhantomLayout.LookPose desired = WaveTwoPhantomLayout.lookAt(position, target);
-                        WaveTwoPhantomLayout.LookPose previous = LOOKS.get(phantom.id());
-                        if (previous == null) previous = new WaveTwoPhantomLayout.LookPose(
-                                desired.bodyYawDegrees() + (opening ? 100.0F : 65.0F), 0.0F);
-                        WaveTwoPhantomLayout.LookPose lookPose = opening || WaveTwoCinematicTimeline.gazing(age)
-                                ? WaveTwoPhantomLayout.turnToward(position, target, previous.bodyYawDegrees(),
-                                        previous.headYawDegrees(), turnStep) : previous;
-                        LOOKS.put(phantom.id(), lookPose);
+                        double dx = position.x() - cameraPosition.x;
+                        double dy = position.y() + 1.5D - cameraPosition.y;
+                        double dz = position.z() - cameraPosition.z;
+                        if (dx * dx + dy * dy + dz * dz > MAX_RENDER_DISTANCE_SQUARED
+                                || dx * cameraForward.x + dy * cameraForward.y + dz * cameraForward.z < -3D) continue;
+                        WaveTwoPhantomLayout.LookPose lookPose = WaveTwoPhantomLayout.lookAt(position, target);
                         applyHeadLook(MODEL_STATE, lookPose);
-                        MODEL_STATE.xRot = 0.0F;
+                        double distance = Math.hypot(target.x() - position.x(), target.z() - position.z());
+                        MODEL_STATE.xRot = (float) Math.clamp(Math.toDegrees(
+                                Math.atan2(position.y() + 2.65D - target.y(), distance)), -55D, 55D);
                         matrices.pushPose();
                         // Match LivingEntityRenderer's feet-anchored model transform:
                         // Rotate the body in world space; model yRot is bounded relative head yaw.
@@ -239,9 +231,7 @@ public final class WaveTwoPhantomRenderer {
     }
 
     private static void clearActivationPresentation() {
-        LOOKS.clear();
         presentationKey = "";
-        lastFrameMillis = 0L;
         ClientBridgeProtocol.waveTwoPhantomActivations().clearPresentation();
         ClientBridgeProtocol.waveTwoPhantomLayouts().clearPresentation();
     }

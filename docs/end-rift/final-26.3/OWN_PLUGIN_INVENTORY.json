@@ -236,7 +236,7 @@
         "tests/PrisonerAbilityControllerTest.java"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineEndEvent.jar",
-      "candidateSha256": "043eceab82f924a439d20fe74bd10eaa56148ea612d3cda882c08b8f5a07e00f",
+      "candidateSha256": "65e65d70ac732d0546f902ca8ac316b2b6b885f94d31291a22ceec00243c43f5",
       "sha256": "22f511f347bfb3e55b71fd2713be5db71b080a19c8ab6f7f169b2dd0cad30cc5",
       "sourceBuild": "PASS",
       "unitContract": "PASS",
@@ -271,7 +271,7 @@
         "tests/test_client_legacy_bridge_auth_contract.py"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineNarcotics.jar",
-      "candidateSha256": "8d1dfe448837984a8f4bc81a43266492c61224fd2141662f43b8b1c61a7cd516",
+      "candidateSha256": "53ac40d4bbcdcf0fc54238876d20e8edc92ae6ae27e349288ef6daf767d11306",
       "sha256": "ec2ef8d50c780d2faf52469bd52d20724d8be9c5f8c23a76c5c9d459782e35a6",
       "sourceBuild": "PASS",
       "unitContract": "PASS",

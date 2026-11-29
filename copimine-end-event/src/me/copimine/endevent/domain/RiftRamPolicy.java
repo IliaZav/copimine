@@ -496,10 +496,10 @@ public final class RiftRamPolicy {
     // ------------------------------------------------------------------
 
     /** How many elite pack bodies one shattered pillar releases, inclusive bounds. */
-    public static final int SWARM_MIN = RiftRamSwarmPolicy.MIN_PER_RELEASE;
-    public static final int SWARM_MAX = RiftRamSwarmPolicy.MAX_PER_RELEASE;
+    public static final int SWARM_MIN = 2;
+    public static final int SWARM_MAX = 6;
     /** Hard ceiling on living event-owned pack actors, so a spawn loop cannot run away. */
-    public static final int SWARM_CAP = RiftRamSwarmPolicy.LIVING_CAP;
+    public static final int SWARM_CAP = 8;
     /** Ticks a shattered pillar site stays clear before the next pillar rises. */
     public static final int PILLAR_RERAISE_DELAY_TICKS = 40;
 
@@ -515,7 +515,13 @@ public final class RiftRamPolicy {
      * @param requested  the roll for this pillar
      */
     public static int swarmToRelease(int livingPack, int requested) {
-        return RiftRamSwarmPolicy.admitted(livingPack, requested);
+        int living = Math.max(0, livingPack);
+        int room = SWARM_CAP - living;
+        if (room <= 0) {
+            return 0;
+        }
+        int wanted = Math.max(SWARM_MIN, Math.min(SWARM_MAX, requested));
+        return Math.min(room, wanted);
     }
 
     /** True only when a further pillar may still be raised. */

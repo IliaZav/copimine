@@ -273,7 +273,8 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
                 WaveTwoCinematicTimeline.SCREAM_MILLIS + 450L);
         float fall = 1F - openingEase(age, WaveTwoCinematicTimeline.SCREAM_END_MILLIS - 500L,
                 WaveTwoCinematicTimeline.SCREAM_END_MILLIS);
-        applyWaveTwoPose(1F, rise * fall);
+        float blend = rise * fall;
+        applyWaveTwoPose(blend, blend);
     }
 
     private void applyWaveTwoPose(float gather, float recoil) {

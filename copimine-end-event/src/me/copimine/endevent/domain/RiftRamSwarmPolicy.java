@@ -23,13 +23,13 @@ public final class RiftRamSwarmPolicy {
     public static final int RELEASE_EVENTS = RiftRamPolicy.PILLAR_COUNT;
 
     /** Smallest legal release; a pillar never pops a single token body. */
-    public static final int MIN_PER_RELEASE = 2;
+    public static final int MIN_PER_RELEASE = RiftRamPolicy.SWARM_MIN;
 
     /** Largest roll before the shared living cap is applied. */
-    public static final int MAX_PER_RELEASE = 6;
+    public static final int MAX_PER_RELEASE = RiftRamPolicy.SWARM_MAX;
 
     /** Hard ceiling on living event-owned pack actors. */
-    public static final int LIVING_CAP = 8;
+    public static final int LIVING_CAP = RiftRamPolicy.SWARM_CAP;
 
     /** Approved ordinary archetypes; no Endermite and no decorative body. */
     public enum Archetype {
@@ -60,13 +60,7 @@ public final class RiftRamSwarmPolicy {
 
     /** Bodies admitted now, bounded by the shared living cap. */
     public static int admitted(int livingPack, int requested) {
-        int living = Math.max(0, livingPack);
-        int room = LIVING_CAP - living;
-        if (room <= 0) {
-            return 0;
-        }
-        int wanted = Math.max(MIN_PER_RELEASE, Math.min(MAX_PER_RELEASE, requested));
-        return Math.min(room, wanted);
+        return RiftRamPolicy.swarmToRelease(livingPack, requested);
     }
 
     /** Deterministic archetype for a slot of one release. */

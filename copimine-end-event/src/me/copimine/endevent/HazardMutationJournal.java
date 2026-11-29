@@ -245,7 +245,7 @@ public final class HazardMutationJournal {
             floorOriginal = floorOriginal;
             webOriginal = webOriginal == null ? "" : webOriginal;
             mutation = mutation == null || mutation.isBlank() ? "MAGMA" : mutation.toUpperCase(java.util.Locale.ROOT);
-            if (!mutation.equals("MAGMA") && !mutation.equals("FIRE")
+            if (!mutation.equals("MAGMA") && !mutation.equals("INFERNO") && !mutation.equals("FIRE")
                     && !mutation.equals("EMERALD_BARRIER") && !mutation.equals("BARRIER")
                     && !mutation.equals("ICE") && !mutation.equals("OBELISK")
                     && !mutation.equals("REALITY_SPLIT_BARRIER")

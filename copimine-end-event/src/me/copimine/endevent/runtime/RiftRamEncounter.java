@@ -2,7 +2,6 @@ package me.copimine.endevent.runtime;
 
 import me.copimine.endevent.domain.RiftRamPolicy;
 import me.copimine.endevent.domain.RiftRamSwarmPolicy;
-import me.copimine.endevent.domain.EliteCombatStatsPolicy;
 import me.copimine.endevent.domain.RamMovingEarthquakePolicy;
 import me.copimine.endevent.domain.RiftRamRecoveryPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
@@ -1019,53 +1018,6 @@ public final class RiftRamEncounter {
         };
     }
 
-    /**
-     * Apply the shared elite contract exactly once to a released body.
-     *
-     * <p>These are real elite actors, not cosmetic adds: health is the role
-     * maximum times {@link EliteCombatStatsPolicy#HEALTH_MULTIPLIER}, and the
-     * bounded attack/speed/armour bonuses make the pack a threat. Every value
-     * is clamped by the policy, so a template cannot smuggle an unbounded stat
-     * through this path.</p>
-     */
-    private static void applyEliteSwarm(Mob actor, RiftRamSwarmPolicy.Archetype archetype) {
-        var health = actor.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-        if (health != null) {
-            double base = health.getBaseValue();
-            if (base > 0.0D && Double.isFinite(base)) {
-                health.setBaseValue(EliteCombatStatsPolicy.eliteHealth(base));
-                actor.setHealth(health.getValue());
-            }
-        }
-        var speed = actor.getAttribute(Attribute.GENERIC_MOVEMENT_SPEED);
-        if (speed != null) {
-            speed.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_MOVEMENT_SPEED,
-                    speed.getBaseValue() * EliteCombatStatsPolicy.MOVEMENT_SPEED_MULTIPLIER));
-        }
-        var attack = actor.getAttribute(Attribute.GENERIC_ATTACK_DAMAGE);
-        if (attack != null) {
-            attack.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_ATTACK_DAMAGE,
-                    attack.getBaseValue() * EliteCombatStatsPolicy.ATTACK_MULTIPLIER));
-        }
-        var armor = actor.getAttribute(Attribute.GENERIC_ARMOR);
-        if (armor != null) {
-            armor.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_ARMOR,
-                    armor.getBaseValue() + EliteCombatStatsPolicy.ARMOR_BONUS));
-        }
-        var toughness = actor.getAttribute(Attribute.GENERIC_ARMOR_TOUGHNESS);
-        if (toughness != null) {
-            toughness.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_ARMOR_TOUGHNESS,
-                    toughness.getBaseValue() + EliteCombatStatsPolicy.ARMOR_TOUGHNESS_BONUS));
-        }
-        actor.setCustomName("Rift " + switch (archetype) {
-            case ZOMBIE -> "Tank";
-            case SKELETON -> "Archer";
-            case SPIDER -> "Weaver";
-            case ENDERMAN -> "Caster";
-        });
-        actor.setCustomNameVisible(false);
-    }
-
     private void tickSwarms(List<Player> players) {
         if (players.isEmpty() || tick % SWARM_RETRY_INTERVAL != 0) return;
         Set<UUID> activePlayers = new HashSet<>();
@@ -1121,7 +1073,6 @@ public final class RiftRamEncounter {
                     host.remove(actor);
                     break;
                 }
-                applyEliteSwarm(actor, archetype);
                 swarmActors.put(actor.getUniqueId(), actor);
                 activeSwarm.add(actor.getUniqueId());
                 actor.setTarget(nearest(site, players));
@@ -1221,8 +1172,9 @@ public final class RiftRamEncounter {
         for (int index = 0; index < layers.size(); index++) {
             BlockDisplay display = pillarDisplays.get(index);
             PillarLayer layer = layers.get(index);
-            host.move(display, layerOrigin(pillar, layer));
-            pillarRestPositions.put(display.getUniqueId(), display.getLocation().clone());
+            Location destination = layerOrigin(pillar, layer);
+            pillarRestPositions.put(display.getUniqueId(), destination);
+            if (!host.move(display, destination)) pillarSettlePending = true;
             display.setBlock(layer.material().createBlockData());
             display.setBrightness(layer.luminous() ? new Display.Brightness(15, 10) : null);
             display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),

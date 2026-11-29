@@ -1,6 +1,7 @@
 package me.copimine.endevent;
 
 import me.copimine.endevent.domain.ArenaEvacuationLadderPolicy;
+import me.copimine.endevent.domain.LastSealSceneCompositionPolicy;
 import me.copimine.endevent.domain.LastSealStructuralGeometryPolicy;
 
 import org.bukkit.Bukkit;
@@ -92,7 +93,8 @@ final class LastSealArenaReveal {
     private final Path coreVisuals;
     private final Path journal;
     private final List<Fragment> fragments = new ArrayList<>();
-    private final List<BlockDisplay> suspendedTerrain = new ArrayList<>();
+    private final LastSealSceneComposer environment = new LastSealSceneComposer();
+    private boolean environmentStarted;
     private List<CollapseCell> collapse = List.of();
     private Plan plan;
     private Square square;
@@ -276,7 +278,8 @@ final class LastSealArenaReveal {
                 && at.getY() < square.maxY() + 1.0;
     }
 
-    void tick(World world, Location core, long generation, long now) throws IOException {
+    void tick(World world, Location core, long generation, long now,
+              Predicate<Location> protectedCell) throws IOException {
         if (!active(generation)) return;
         if (!world.getUID().equals(plan.worldId())) throw new IOException("arena world changed");
         fragments.removeIf(fragment -> {
@@ -313,14 +316,16 @@ final class LastSealArenaReveal {
         }
         boolean justOpened = !open && next == collapse.size() && age >= 88;
         open = open || justOpened;
-        if (justOpened) {
-            try {
-                buildSuspendedTerrain(world);
-            } catch (RuntimeException failure) {
-                Bukkit.getLogger().log(Level.WARNING, "Could not finish Last Seal suspended terrain", failure);
-            }
+        if (open && !environmentStarted) {
+            environmentStarted = true;
+            Location floor = new Location(world, plan.x() + .5D, plan.floor() + 1D, plan.z() + .5D);
+            environment.start(world, floor, fissureScene(), now,
+                    (at, envelope) -> visualEnvelopeClear(at, envelope, protectedCell));
         }
-        if (open && age % 12 == 0) renderOpenFissures(world, age);
+        if (open) {
+            environment.tick(now);
+            if (age % 12 == 0) renderOpenFissures(world, age, protectedCell);
+        }
         if (age >= 100) {
             for (Player player : world.getPlayers()) {
                 Location at = player.getLocation();
@@ -337,125 +342,62 @@ final class LastSealArenaReveal {
         }
     }
 
-    private void buildSuspendedTerrain(World world) {
-        int verticalRoom = square.maxY() - plan.floor() - 5;
-        if (verticalRoom < 11) return;
-        var shape = new java.util.Random(plan.digest().hashCode());
-        for (int cluster = 0; cluster < 6; cluster++) {
-            double heading = cluster * Math.PI / 3D + (shape.nextDouble() - .5D) * .30D;
-            double distance = plan.radius() * (.64D + shape.nextDouble() * .17D);
-            double height = plan.floor() + Math.min(verticalRoom - 3D, 10D + cluster % 3 * 3D);
-            Location center = new Location(world, plan.x() + .5D + Math.cos(heading) * distance,
-                    height, plan.z() + .5D + Math.sin(heading) * distance);
-            suspendedStrata(center, heading, cluster);
-            brokenSealArc(world, heading, cluster);
-            for (int piece = 0; piece < 8; piece++) {
-                double around = piece * 2.399963D + heading;
-                double width = piece == 0 ? 0 : 1.1D + piece * .20D;
-                Location at = center.clone().add(Math.cos(around) * width,
-                        -.38D * piece, Math.sin(around) * width);
-                if (!plan.horizontal(at.getX(), at.getZ()) || protects(at, owner)
-                        || !world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)
-                        || !at.getBlock().isPassable()) continue;
-                Material material = switch (piece) {
-                    case 0, 1, 3 -> Material.END_STONE;
-                    case 2, 5 -> Material.DEEPSLATE_TILES;
-                    case 4, 6 -> Material.END_STONE_BRICKS;
-                    default -> Material.CRYING_OBSIDIAN;
-                };
-                float scale = piece == 0 ? 2.3F : 1.25F + shape.nextFloat() * .55F;
-                var transform = new Transformation(new Vector3f(-scale * .5F, -scale * .35F, -scale * .5F),
-                        new Quaternionf().rotateXYZ(.17F * piece, (float) around, -.09F * piece),
-                        new Vector3f(scale, scale * (piece == 0 ? .75F : .58F), scale * .84F), new Quaternionf());
-                BlockDisplay display = world.spawn(at, BlockDisplay.class, body -> {
-                    body.setBlock(material.createBlockData());
-                    body.setPersistent(false);
-                    body.setViewRange(1.5F);
-                    body.setBrightness(new Display.Brightness(material == Material.CRYING_OBSIDIAN ? 14 : 8, 8));
-                    body.setTransformation(transform);
-                });
-                suspendedTerrain.add(display);
+    private boolean visualEnvelopeClear(Location at, double envelope, Predicate<Location> protectedCell) {
+        World world = at.getWorld();
+        if (at.getY() - envelope < plan.floor() + 4.0D
+                || at.getY() + envelope >= square.maxY()) return false;
+        int minX = (int)Math.floor(at.getX() - envelope), maxX = (int)Math.floor(at.getX() + envelope);
+        int minY = (int)Math.floor(at.getY() - envelope), maxY = (int)Math.floor(at.getY() + envelope);
+        int minZ = (int)Math.floor(at.getZ() - envelope), maxZ = (int)Math.floor(at.getZ() + envelope);
+        for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
+            if (!plan.horizontal(x, z) || !plan.horizontal(x + 1D, z + 1D)
+                    || !plan.horizontal(x + 1D, z) || !plan.horizontal(x, z + 1D)
+                    || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
+            for (int y = minY; y <= maxY; y++) {
+                Location cell = new Location(world, x + .5D, y + .5D, z + .5D);
+                Block block = world.getBlockAt(x, y, z);
+                if (protectedCell.test(cell) || protects(cell, owner)
+                        || !block.isPassable() || block.isLiquid()) return false;
             }
         }
+        return true;
     }
 
-    /** Suspended strata and broken seal, kept entirely outside physical collision. */
-    private void suspendedStrata(Location center, double heading, int cluster) {
-        float twist = (float) (.23D * Math.sin(heading));
-        Location base = center.clone().subtract(0, 1.8D, 0);
-        addSuspendedPiece(base, Material.CRYING_OBSIDIAN, (float) heading,
-                3.2F, 1.4F, 2.8F, twist, true, cluster * 4);
-        addSuspendedPiece(base.clone().add(0, 1.15D, 0), Material.DEEPSLATE_BRICKS,
-                (float) heading + .16F, 5.1F, .85F, 3.4F, twist, false, cluster * 4 + 2);
-        addSuspendedPiece(base.clone().add(.64D, 2D, -.55D), Material.END_STONE_BRICKS,
-                (float) heading - .17F, 3.7F, .65F, 4.7F, -twist, false, cluster * 4 + 4);
-    }
-
-    private void brokenSealArc(World world, double heading, int cluster) {
-        double radius = plan.radius() * .53D;
-        for (int rib = 0; rib < 3; rib++) {
-            double phi = heading + .079D * (rib - 1);
-            Location at = new Location(world, plan.x() + .5D + Math.cos(phi) * radius,
-                    plan.floor() + 6.7D + cluster % 2 + rib * .28D,
-                    plan.z() + .5D + Math.sin(phi) * radius);
-            addSuspendedPiece(at, rib == 1 ? Material.CRYING_OBSIDIAN : Material.CHISELED_DEEPSLATE,
-                    (float) -phi, 1.55F, .78F, (float) Math.clamp(radius * .082D, 1.1D, 3.2D),
-                    rib == 1 ? -.11F : .19F, rib == 1, cluster * 4 + rib * 2);
-        }
-    }
-
-    private void addSuspendedPiece(Location at, Material material, float yaw,
-                                   float width, float height, float depth, float tilt, boolean glow, int delay) {
-        World world = at.getWorld();
-        double extent = Math.hypot(width, depth) * .5D;
-        for (int x : new int[]{-1, 1}) for (int z : new int[]{-1, 1}) {
-            var corner = at.clone().add(x * extent, 0, z * extent);
-            if (!plan.horizontal(corner.getX(), corner.getZ()) || protects(corner, owner)
-                    || !world.isChunkLoaded(corner.getBlockX() >> 4, corner.getBlockZ() >> 4)
-                    || !corner.getBlock().isPassable()) return;
-        }
-        if (at.getY() - 3.5D <= plan.floor() || at.getY() + height + 2D >= square.maxY()
-                || !at.getBlock().isPassable() || protects(at, owner)) return;
-        var angle = new Quaternionf().rotateXYZ(tilt, yaw, -.15F * tilt);
-        var settled = new Transformation(new Vector3f(-width * .5F, -height * .5F, -depth * .5F),
-                angle, new Vector3f(width, height, depth), new Quaternionf());
-        BlockDisplay display = world.spawn(at, BlockDisplay.class, body -> {
-            body.setBlock(material.createBlockData());
-            body.setPersistent(false);
-            body.setViewRange(1.55F);
-            body.setBrightness(new Display.Brightness(glow ? 15 : 9, 8));
-            body.setTransformation(new Transformation(
-                    new Vector3f(-width * .42F, -3.15F, -depth * .42F),
-                    new Quaternionf(angle).rotateZ(.26F),
-                    new Vector3f(width * .74F, height * .74F, depth * .74F), new Quaternionf()));
-        });
-        display.setInterpolationDuration(34 + delay);
-        display.setInterpolationDelay(1 + delay);
-        display.setTransformation(settled);
-        suspendedTerrain.add(display);
-    }
-
-    private void renderOpenFissures(World world, long age) {
-        int count = plan.changes().size();
-        int cursor = (int) ((age / 12L * 31L) % count);
-        int emitted = 0;
-        for (int i = 0; i < count && emitted < 5; i++) {
-            Change change = plan.changes().get((cursor + i) % count);
-            if (change.wall() || !change.cell().loaded(world)
-                    || !change.cell().block(world).getType().isAir()) continue;
-            Location rim = change.cell().at(world).add(0, .84D, 0);
-            world.spawnParticle(Particle.DUST, rim, 4, .21D, .08D, .21D, 0,
-                    new Particle.DustOptions(Color.fromRGB(0x9749c2), 1.25F));
+    private void renderOpenFissures(World world, long age, Predicate<Location> protectedCell) {
+        if (fissureEdges.isEmpty()) return;
+        int first = Math.floorMod(age / 12L * 11L, fissureEdges.size());
+        for (int offset = 0; offset < Math.min(8, fissureEdges.size()); offset++) {
+            Cell cell = fissureEdges.get((first + offset) % fissureEdges.size());
+            if (!cell.loaded(world) || !cell.block(world).getType().isAir()) continue;
+            Location rim = cell.at(world).add(0, .84D, 0);
+            if (protectedCell.test(rim) || protects(rim, owner)) continue;
+            world.spawnParticle(Particle.DUST, rim, 3, .21D, .06D, .21D, 0, FISSURE_EDGE);
             for (int layer = 1; layer <= 4; layer++) {
                 Location depth = rim.clone().subtract(0, layer * .67D, 0);
-                if (!depth.getBlock().isPassable() || protects(depth, owner)) break;
-                world.spawnParticle(layer == 1 ? Particle.ELECTRIC_SPARK : Particle.REVERSE_PORTAL,
-                        depth, 2, .15D + layer * .05D, .23D, .15D + layer * .05D, .02D);
+                if (!depth.getBlock().isPassable() || protects(depth, owner) || protectedCell.test(depth)) break;
+                if (layer == 1) world.spawnParticle(Particle.ELECTRIC_SPARK, depth, 2, .15D, .23D, .15D, .02D);
+                else world.spawnParticle(Particle.DUST, depth, 2, .15D, .23D, .15D, 0D, FISSURE_DEPTH);
             }
-            if (emitted++ == 0 && age % 60 == 0)
+            if (offset == 0 && age % 60 == 0) {
                 world.playSound(rim, Sound.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.BLOCKS, .42F, .51F);
+            }
         }
     }
+
+    private static final Particle.DustOptions FISSURE_EDGE = new Particle.DustOptions(Color.fromRGB(0xc77dff), 1.35F);
+    private static final Particle.DustOptions FISSURE_DEPTH = new Particle.DustOptions(Color.fromRGB(0x6d2fa0), 1.10F);
+    private List<Cell> fissureEdges = List.of();
+
+    private LastSealSceneCompositionPolicy.Scene fissureScene() {
+        if (fissureScene == null) {
+            fissureEdges = plan.changes().stream().filter(change -> !change.wall()).map(Change::cell).toList();
+            fissureScene = LastSealSceneCompositionPolicy.compose(
+                    plan.digest().hashCode(), plan.radius());
+        }
+        return fissureScene;
+    }
+
+    private LastSealSceneCompositionPolicy.Scene fissureScene;
 
     private static int collapseTick(Plan plan, Change change) {
         Cell cell = change.cell();
@@ -481,7 +423,7 @@ final class LastSealArenaReveal {
                     wall ? .9f : .65f, wall ? .58f : .82f);
             world.spawnParticle(Particle.ELECTRIC_SPARK, center.clone().add(0, wall ? 1.2 : .38, 0),
                     wall ? 11 : 7, .55, wall ? .85 : .18, .55, .075);
-            if (!wall) world.spawnParticle(Particle.REVERSE_PORTAL, center, 5, .48, .14, .48, .026);
+            if (!wall) world.spawnParticle(Particle.DRAGON_BREATH, center, 5, .48, .14, .48, .026);
         }
     }
 
@@ -596,8 +538,10 @@ final class LastSealArenaReveal {
     }
 
     private Restoration prepareRestoration() throws IOException {
-        for (BlockDisplay island : suspendedTerrain) island.remove();
-        suspendedTerrain.clear();
+        environment.stop();
+        environmentStarted = false;
+        fissureScene = null;
+        fissureEdges = List.of();
         for (Fragment fragment : fragments) fragment.display().remove();
         fragments.clear();
         collapse = List.of();

@@ -186,8 +186,12 @@ public final class ArchmageV5CombatPolicy {
                                        double gapCenterDegrees) {
         int count = Math.max(CIRCLE_JAWS_MIN, Math.min(CIRCLE_JAWS_MAX, jaws));
         double r = circleRadius(radius);
-        double gap = Math.max(CIRCLE_GAP_BLOCKS_MIN, Math.min(2.0D * r, gapBlocks));
-        double gapAngle = Math.toDegrees(2.0D * Math.asin(gap / (2.0D * r)));
+        // Centre spacing includes the two paired side clearances: a player
+        // (0.6 m wide) must pass the 0.5 m wide jaws without touching either.
+        double chordClearance = 1.1D;
+        double gap = Math.min(2D * r, Math.max(CIRCLE_GAP_BLOCKS_MIN, gapBlocks) + chordClearance);
+        double gapAngle = Math.max(1.45D * 360D / count,
+                Math.toDegrees(2D * Math.asin(gap / (2D * r))));
         double available = 360.0D - gapAngle;
         double start = gapCenterDegrees + gapAngle / 2.0D;
         List<Jaw> out = new ArrayList<>(count);

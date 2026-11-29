@@ -53,7 +53,6 @@ import me.copimine.endevent.domain.ArenaInfernoPolicy;
 import me.copimine.endevent.domain.BossSignatureCastGatePolicy;
 import me.copimine.endevent.domain.CoreMemorialLayoutPolicy;
 import me.copimine.endevent.domain.InfernoArenaLifecyclePolicy;
-import me.copimine.endevent.domain.InfernoDecayPolicy;
 import me.copimine.endevent.domain.InfernoMobWindowPolicy;
 import me.copimine.endevent.domain.InfernoSceneryPolicy;
 import me.copimine.endevent.domain.InfernoTransitionCinematicPolicy;
@@ -1032,10 +1031,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * health), the more often the cold patches go out and come back. The stage
      * policy owns the cadence; these fields only remember it between ticks.
      */
-    private final Set<HazardPlanner.Point> arenaInfernoColdPatchCells = new LinkedHashSet<>();
-    private int arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.FULL_HEALTH_RELOCATE_TICKS;
-    private int arenaInfernoLastRelocateTick = -1_000_000;
-    private long arenaInfernoCycleSeed = 7919L;
     /**
      * Owner request: the Phase 4 signature spells (Rift Fire Ring, Infernal
      * Forge) fire at most once per configured HP threshold. Each set records the
@@ -2179,6 +2174,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Set<UUID> restorationSealPlayers = new LinkedHashSet<>();
     private final Set<UUID> restorationSealPermits = new LinkedHashSet<>();
     private BukkitTask currentLastSealVisualTask;
+    /** §22.7.2–§22.7.4 bounded collision-of-worlds scene; presentation only. */
     /**
      * True once the approved Last Seal site plan has already fired its own
      * ascension burst during the directed merge scene, so the scene's ignite
@@ -4603,7 +4599,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         try {
             Block floor = world.getBlockAt(entry.x(), entry.floorY(), entry.z());
             if (!entry.floorOriginal().equals(floor.getBlockData().getAsString())) {
-                if (!isRiftFractureSurface(floor.getType())) return false;
+                if (entry.mutation().equals("INFERNO")) {
+                    if (!floor.getBlockData().equals(infernoSurface(entry.x(), entry.z()).createBlockData())) return true;
+                } else if (!isRiftFractureSurface(floor.getType())) return false;
                 restoreBlock(floor, entry.floorOriginal());
                 if (!entry.floorOriginal().equals(floor.getBlockData().getAsString())) return false;
             }
@@ -8774,7 +8772,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (lastSealArena == null || !lastSealArena.active(generation)) return false;
         try {
             boolean wasOpen = lastSealArena.opened(generation) != null;
-            lastSealArena.tick(boss.getWorld(), coreCombatAnchorLocation(), generation, eventTickCounter);
+            lastSealArena.tick(boss.getWorld(), coreCombatAnchorLocation(), generation, eventTickCounter, this::protectedLastSealCell);
             if (!wasOpen && lastSealArena.opened(generation) != null) {
                 for (Player viewer : eventAudience()) refreshClientBindingsForPlayer(viewer);
             }
@@ -30539,6 +30537,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 };
                 if (role == null) {
                     own(actor, true);
+                    if (actor instanceof Zombie) applyEliteCombatStats(actor, 0D);
                     return;
                 }
                 tag(actor, EVENT_KIND_ELITE, 6, isOfficialCurrentAttempt());
@@ -51938,9 +51937,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (!isEventParticleViewer(viewer, hover)) {
                     continue;
                 }
+                // §22.7.3: the halo is light and dragon breath, never a
+                // portal-like disc or swirl.
                 spawnPatternRing(viewer, hover, new Vector(1.0D, 0.0D, 0.0D),
                         new Vector(0.0D, 1.0D, 0.0D), 1.0D + (tick % 30) * 0.015D,
-                        18, tick * 0.11D, Particle.REVERSE_PORTAL);
+                        18, tick * 0.11D, Particle.END_ROD);
                 spawnPatternRing(viewer, hover.clone().add(0.0D, -0.75D, 0.0D),
                         new Vector(1.0D, 0.0D, 0.0D), new Vector(0.0D, 0.0D, 1.0D),
                         1.4D + Math.sin(tick * 0.08D) * 0.15D, 24,
@@ -52044,6 +52045,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             spawnPatternSegment(viewer, base, hover, Particle.DUST, spikeDust);
         }
     }
+
 
     /**
      * One-shot arena-wide ascension read when LAST_SEAL begins. A single
@@ -56652,7 +56654,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && isSafeCombatParticipantLocation(current, boss);
         Location stand = alreadyCentered ? current
                 : findSafeCombatLocation(core, core, radius, 0.8D, -1, boss);
-        if (stand != null && (stand.distanceSquared(core) > radius * radius
+        if (stand != null && (horizontalDistanceSquared(stand, core) > radius * radius
                 || Math.abs(stand.getY() - core.getY()) > 1D)) stand = null;
         // One authoritative admission rule, shared with the pure policy the tests
         // exercise: the shot must own a legal center stand and must not be staged
@@ -57522,32 +57524,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             arenaInfernoSafeBlocks.clear();
             return;
         }
-        // V7-19 owner request: the cold refuges decay with the Guardian's
-        // health. The policy owns both the count and the reachable placement;
-        // this adapter only paints what it returns, so a lower HP really means
-        // fewer, smaller, more frequently relocated safe patches.
-        double hpFraction = bossHealthFraction(boss);
-        int patchCount = Math.min(InfernoDecayPolicy.safePatchCount(hpFraction, players),
-                Math.max(0, blocksByCell.size() - 1));
-        long cycleSeed = ++arenaInfernoCycleSeed + eventTickCounter * 31L;
-        List<InfernoArenaLifecyclePolicy.Cell> coldPatches = InfernoDecayPolicy.selectCovering(
-                new ArrayList<>(blocksByCell.keySet()), Set.of(), patchCount,
-                InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS, cycleSeed);
-        arenaInfernoColdPatchCells.clear();
-        List<Block> coldPatchBlocks = new ArrayList<>(coldPatches.size());
-        Map<InfernoArenaLifecyclePolicy.Cell, Block> affectedBlocks = new LinkedHashMap<>(blocksByCell);
-        for (InfernoArenaLifecyclePolicy.Cell cold : coldPatches) {
-            Block block = blocksByCell.remove(cold);
-            if (block == null) {
-                continue;
-            }
-            HazardPlanner.Point point = new HazardPlanner.Point(cold.x(), cold.z());
-            arenaInfernoColdPatchCells.add(point);
-            arenaInfernoSafeBlocks.put(point, block);
-            coldPatchBlocks.add(block);
-        }
-        arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.relocateIntervalTicks(hpFraction);
-        arenaInfernoLastRelocateTick = 0;
         // The journal is shared with the Wave 4 obelisks and the Phase 3
         // fracture batches. A busy journal means another live mutation owns the
         // floor; skip this cast and let the next attempt retry, rather than
@@ -57555,19 +57531,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!activeCurrentRiftFractures.isEmpty()
                 || !hazardJournalIsIdle("phase-4-inferno")) {
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoColdPatchCells.clear();
             getLogger().info("BOSS_SPELL_ARENA_INFERNO_REFUSED event=" + eventId
                     + " reason=journal-busy");
             return;
         }
         List<HazardMutationJournal.Entry> journalEntries = new ArrayList<>();
-        for (Map.Entry<InfernoArenaLifecyclePolicy.Cell, Block> entry : affectedBlocks.entrySet()) {
+        for (Map.Entry<InfernoArenaLifecyclePolicy.Cell, Block> entry : blocksByCell.entrySet()) {
             InfernoArenaLifecyclePolicy.Cell cell = entry.getKey();
             String original = originalsByCell.get(cell);
             HazardPlanner.Point point = new HazardPlanner.Point(cell.x(), cell.z());
             arenaInfernoOriginalBlocks.put(point, original);
             journalEntries.add(new HazardMutationJournal.Entry(
-                    cell.x(), fireY - 1, cell.z(), original, "", "MAGMA",
+                    cell.x(), fireY - 1, cell.z(), original, "", "INFERNO",
                     world.getUID().toString(), eventId, generation));
         }
         if (journalEntries.isEmpty()) {
@@ -57593,15 +57568,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             for (InfernoArenaLifecyclePolicy.Cell cell : heatedInfernoCells(blocksByCell.keySet(), 0.0D)) {
                 Block block = blocksByCell.get(cell);
                 if (block != null) {
-                    applyInfernoBurningBlock(block);
-                    arenaInfernoBlocks.add(block);
+                    if (applyInfernoBurningBlock(block)) arenaInfernoBlocks.add(block);
                 }
-            }
-            // The decaying refuges are painted with the authored cold surface,
-            // never left as "burning texture with an invisible flag".
-            int safeIndex = 0;
-            for (Block block : coldPatchBlocks) {
-                applyInfernoSafeBlock(block, safeIndex++);
             }
             if (!hazardJournal.markApplied()) {
                 getLogger().severe("BOSS_SPELL_ARENA_INFERNO_JOURNAL_FAILED event=" + eventId
@@ -57625,7 +57593,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // Master V7 §22.3: the inferno is the OVERLOAD environment from 45% to
         // 30% HP, not a single 400-tick cast.
         announceEventTitle("§4ПЛАМЯ РАЗЛОМА",
-                "§cПол горит до конца фазы — ищите холодные плиты", true);
+                "§cПол горит до конца фазы — держитесь каменных троп", true);
         getLogger().info("BOSS_SPELL_ARENA_INFERNO event=" + eventId
                 + " " + InfernoArenaLifecyclePolicy.describe(players)
                 + " logical_hazards=" + arenaInfernoBlocks.size()
@@ -57708,97 +57676,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * before either is written, so a safe cell can never hide inside an
      * identical burning texture.
      */
-    private void applyInfernoBurningBlock(Block block) {
-        String burning = InfernoArenaLifecyclePolicy.burningSurfaceBlock();
-        String safe = InfernoArenaLifecyclePolicy.safeSurfaceBlock();
-        if (block == null
-                || InfernoArenaLifecyclePolicy.isVisiblySafe(burning, burning)
-                || !InfernoArenaLifecyclePolicy.isVisiblySafe(safe, burning)) {
-            // The contract surfaces disagree: write nothing rather than light a
-            // floor hundreds of cells deep with an unverifiable texture.
-            getLogger().warning("BOSS_SPELL_ARENA_INFERNO_SURFACE_REFUSED event=" + eventId
-                    + " burning=" + burning + " safe=" + safe);
-            return;
-        }
-        int tile = Math.floorMod(17 * block.getX() + 31 * block.getZ(), 16);
-        Material surface = tile < 9 ? Material.MAGMA_BLOCK : tile < 12
+    private static Material infernoSurface(int x, int z) {
+        int tile = Math.floorMod(17 * x + 31 * z, 16);
+        return tile < 9 ? Material.MAGMA_BLOCK : tile < 12
                 ? Material.CRACKED_NETHER_BRICKS : Material.CRACKED_POLISHED_BLACKSTONE_BRICKS;
-        block.setType(surface, false);
     }
 
-    /**
-     * V7-19: paint one decaying cold refuge with a visibly cold material.
-     * The policy supplies the surface and the visible-safety proof; this
-     * adapter refuses to write an "invisible" safe flag.
-     */
-    private void applyInfernoSafeBlock(Block block, int index) {
-        if (block == null) {
-            return;
-        }
-        String safe = InfernoArenaLifecyclePolicy.safeSurfaceFor(index);
-        if (!InfernoArenaLifecyclePolicy.isVisiblySafe(
-                safe, InfernoArenaLifecyclePolicy.burningSurfaceBlock())) {
-            getLogger().warning("BOSS_SPELL_ARENA_INFERNO_SAFE_REFUSED event=" + eventId
-                    + " safe=" + safe);
-            return;
-        }
-        block.setBlockData(Bukkit.createBlockData(safe), false);
-    }
-
-    /**
-     * V7-19: move the decaying cold refuges on the health-scaled cadence. Only
-     * cells this cast already journals are eligible, so the restore still owns
-     * every original and no foreign edit is repainted.
-     */
-    private void relocateInfernoSafeCells(LivingEntity boss, int castTick) {
-        if (boss == null || boss.getWorld() == null || arenaInfernoOriginalBlocks.isEmpty()) {
-            return;
-        }
-        World world = boss.getWorld();
-        double hpFraction = bossHealthFraction(boss);
-        arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.relocateIntervalTicks(hpFraction);
-        arenaInfernoLastRelocateTick = castTick;
-        List<InfernoArenaLifecyclePolicy.Cell> candidates = new ArrayList<>();
-        for (HazardPlanner.Point point : arenaInfernoOriginalBlocks.keySet()) {
-            Block block = world.getBlockAt(point.x(), combatLevelY() - 1, point.z());
-            if (block != null && isArenaInfernoSurface(block.getType())) {
-                candidates.add(new InfernoArenaLifecyclePolicy.Cell(point.x(), point.z()));
-            }
-        }
-        if (candidates.isEmpty()) {
-            return;
-        }
-        int patchCount = Math.min(InfernoDecayPolicy.safePatchCount(hpFraction,
-                        Math.max(1, activeLivingPlayers().size())),
-                Math.max(0, candidates.size() - 1));
-        long cycleSeed = ++arenaInfernoCycleSeed + castTick * 31L;
-        List<InfernoArenaLifecyclePolicy.Cell> chosen = InfernoDecayPolicy.selectCovering(
-                candidates, Set.of(), patchCount, InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS, cycleSeed);
-        Set<HazardPlanner.Point> next = new LinkedHashSet<>();
-        for (InfernoArenaLifecyclePolicy.Cell cell : chosen) {
-            next.add(new HazardPlanner.Point(cell.x(), cell.z()));
-        }
-        for (HazardPlanner.Point point : new ArrayList<>(arenaInfernoColdPatchCells)) {
-            if (next.contains(point)) {
-                continue;
-            }
-            Block block = world.getBlockAt(point.x(), combatLevelY() - 1, point.z());
-            applyInfernoBurningBlock(block);
-            arenaInfernoBlocks.add(block);
-            arenaInfernoSafeBlocks.remove(point);
-        }
-        int index = 0;
-        for (HazardPlanner.Point point : next) {
-            if (arenaInfernoColdPatchCells.contains(point)) {
-                continue;
-            }
-            Block block = world.getBlockAt(point.x(), combatLevelY() - 1, point.z());
-            applyInfernoSafeBlock(block, index++);
-            arenaInfernoBlocks.remove(block);
-            arenaInfernoSafeBlocks.put(point, block);
-        }
-        arenaInfernoColdPatchCells.clear();
-        arenaInfernoColdPatchCells.addAll(next);
+    private boolean applyInfernoBurningBlock(Block block) {
+        if (block == null || !block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)) return false;
+        String original = arenaInfernoOriginalBlocks.get(new HazardPlanner.Point(block.getX(), block.getZ()));
+        if (!block.getBlockData().getAsString().equals(original)) return false;
+        block.setType(infernoSurface(block.getX(), block.getZ()), false);
+        return true;
     }
 
     private void startArenaInfernoTicker(int durationTicks) {
@@ -57835,9 +57724,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // itself and cools only when that phase or its owner ends.
             elapsedTicks[0] = castTick + 1;
             tickArenaInferno(live, castTick, currentStage);
-            if (castTick - arenaInfernoLastRelocateTick >= arenaInfernoRelocateIntervalTicks) {
-                relocateInfernoSafeCells(live, castTick);
-            }
         }, 0L, 1L);
         arenaInfernoTask = holder[0];
         if (taskRegistry != null) {
@@ -57859,12 +57745,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     new LinkedHashSet<>(blocksByCellSnapshot()), progress)) {
                 Block block = infernoBlockFor(cell);
                 if (block != null && !arenaInfernoBlocks.contains(block)) {
-                    applyInfernoBurningBlock(block);
-                    arenaInfernoBlocks.add(block);
+                    if (applyInfernoBurningBlock(block)) arenaInfernoBlocks.add(block);
                 }
             }
         }
         if (castTick % 20 == 0) {
+            arenaInfernoBlocks.removeIf(block -> block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)
+                    && !block.getBlockData().equals(infernoSurface(block.getX(), block.getZ()).createBlockData()));
             renderArenaInferno(boss, castTick, stage);
         }
         // 14.3: geysers erupt on the policy cadence and, while cooling, the
@@ -58506,20 +58393,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return 1.0D;
         }
         double max = Math.max(1.0D, bossMaxHealth(boss));
-        return InfernoDecayPolicy.clampFraction(boss.getHealth() / max);
+        return Math.clamp(boss.getHealth() / max, 0D, 1D);
     }
-
-    /**
-     * Owner request: relocate the Phase 4 cold patches mid-cast.
-     *
-     * <p>The new patches are chosen for reachability over the cells this cast
-     * really mutated, so the coverage guarantee survives. A cell that stops being
-     * cold is re-lit through the one authored burning writer; a cell that becomes
-     * cold is painted with the one authored safe writer and dropped from the
-     * burning set, so {@link #restoreArenaInfernoBlocks()} still restores every
-     * original from the shared journal.</p>
-     */
-
 
     // --- Phase 4 transition cinematic + fiery body (owner request) ----------
 
@@ -59196,7 +59071,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (restored) {
             arenaInfernoBlocks.clear();
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoColdPatchCells.clear();
         }
         // Damage stops, but recovery retains the originals/journal on failure.
         arenaInfernoStage = null;
@@ -59258,7 +59132,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     // blocked the whole restore forever (three such cells spammed
                     // BOSS_SPELL_ARENA_INFERNO_RESTORE_BLOCKED for minutes and the
                     // firestorm never released its journal).
-                    if (!isArenaInfernoSurface(block.getType())) {
+                    if (!arenaInfernoBlocks.contains(block)
+                            || !block.getBlockData().equals(infernoSurface(point.x(), point.z()).createBlockData())) {
                         foreign++;
                         continue;
                     }
@@ -61639,7 +61514,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     if (!traversable(mark)) continue;
                     spawnEventParticle(mark, Particle.DUST, 1, 0D, 0D, 0D, 0D, front);
                     if ((sample & 3) == 0)
-                        spawnEventParticle(mark.add(0, .55D, 0), Particle.REVERSE_PORTAL, 2, .08D, .22D, .08D, .015D);
+                        spawnEventParticle(mark.add(0, .55D, 0), Particle.END_ROD, 2, .08D, .22D, .08D, .015D);
                 }
                 for (double gap : frame.gaps()) {
                     for (double side : new double[]{-margin, margin}) {
@@ -61675,7 +61550,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     for (int i = 0; i < 20; i++) {
                         double angle = Math.PI * 2D * i / 20D;
                         spawnEventParticle(ground.clone().add(Math.cos(angle)*radius, 0D, Math.sin(angle)*radius),
-                                Particle.REVERSE_PORTAL, 1, 0D, 0D, 0D, 0D);
+                                Particle.END_ROD, 1, 0D, 0D, 0D, 0D);
                     }
                 }
                 if (!release) return;
@@ -61820,7 +61695,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         Location at = origin.clone().add(
                                 point.x()+Math.cos(frame.heading())*forward-Math.sin(frame.heading())*side,
                                 y,point.z()+Math.sin(frame.heading())*forward+Math.cos(frame.heading())*side);
-                        spawnEventParticle(at, strand==0 ? Particle.REVERSE_PORTAL : Particle.END_ROD,
+                        spawnEventParticle(at, strand==0 ? Particle.SOUL : Particle.END_ROD,
                                 1,0D,0D,0D,0D);
                     }
                 }
@@ -64422,19 +64297,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return List.of();
         }
         int floorY = combatFloorY();
-        int radius = (int) Math.floor(Math.max(2.0D, Math.min(config.arenaRadius(),
-                boundedCombatRadius(config.arenaRadius()))));
-        int centerX = anchor.getBlockX();
-        int centerZ = anchor.getBlockZ();
         List<RiftFractureEruptionPolicy.Cell> arena = new ArrayList<>();
-        Set<RiftFractureEruptionPolicy.Cell> protectedCells = new HashSet<>();
-        Set<RiftFractureEruptionPolicy.Cell> occupied = new HashSet<>();
-        for (int x = centerX - radius; x <= centerX + radius; x++) {
-            for (int z = centerZ - radius; z <= centerZ + radius; z++) {
-                if ((long) (x - centerX) * (x - centerX) + (long) (z - centerZ) * (z - centerZ)
-                        > (long) radius * radius || !world.isChunkLoaded(x >> 4, z >> 4)) {
-                    continue;
-                }
+        Set<RiftFractureEruptionPolicy.Cell> blocked = new HashSet<>();
+        for (int x = arenaMinX; x <= arenaMaxX; x++) {
+            for (int z = arenaMinZ; z <= arenaMaxZ; z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
                 BlockCellKey key = new BlockCellKey(world.getUID(), x, floorY, z);
                 boolean reserved = isRiftFractureReservedCell(world, x, floorY, z);
                 Block floor = world.getBlockAt(x, floorY, z);
@@ -64443,13 +64310,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 RiftFractureEruptionPolicy.Cell cell = new RiftFractureEruptionPolicy.Cell(
                         x, z, solid, liquid, reserved, false, false, false);
                 arena.add(cell);
-                if (reserved) {
-                    protectedCells.add(cell);
-                    continue;
-                }
-                if (currentRiftFractureCells.containsKey(key)
-                        || isLiveInfernoCell(x, floorY, z)) {
-                    occupied.add(cell);
+                if (reserved || currentRiftFractureCells.containsKey(key) || isLiveInfernoCell(x, floorY, z)) {
+                    blocked.add(cell);
                     continue;
                 }
                 if (solid && !liquid && targetTiles.contains(new RiftFractureEruptionPolicy.TargetTile(x, z))
@@ -64460,7 +64322,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         List<RiftFractureEruptionPolicy.Cell> chosen = RiftFractureEruptionPolicy.selectCells(
-                arena, protectedCells, occupied, wanted, RiftFractureEruptionPolicy.MAX_SIMULTANEOUS,
+                arena, blocked, Set.of(), wanted, RiftFractureEruptionPolicy.MAX_SIMULTANEOUS,
                 RiftFractureEruptionPolicy.MIN_CELL_SPACING,
                 RiftFractureEruptionPolicy.MINIMUM_SAFE_RATIO, seed, targetTiles);
         // Never hand a cell to the journal whose original data was not captured.
@@ -64512,7 +64374,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         Location at = new Location(world, x + 0.5D, floorY, z + 0.5D);
-        return isGateLocation(at) || isObeliskReserved(at);
+        return protectedLastSealCell(at) || isGateLocation(at) || isObeliskReserved(at);
     }
 
     /** A cell the Phase 4 inferno currently holds as burning magma. */

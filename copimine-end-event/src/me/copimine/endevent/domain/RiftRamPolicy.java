@@ -86,6 +86,19 @@ public final class RiftRamPolicy {
     public static final int HEALTH_SCALING_PLAYERS = 20;
     public static final double MELEE_DAMAGE = 6.0D;
     public static final double CHARGE_DAMAGE = 8.0D;
+    /**
+     * Owner-approved stun after an accepted charge hit (§6 and §20.4: "стан
+     * 5 с ... но не бесконечный контроль").
+     *
+     * <p>Slowness VII drives the movement attribute negative, so the victim
+     * genuinely cannot walk for the five seconds; it is not merely a slow. The
+     * effect expires on its own, and {@code chargeHits} admits at most one hit
+     * per player per charge, so the control cannot chain.</p>
+     */
+    public static final int CHARGE_STUN_TICKS = 100;
+    public static final int CHARGE_STUN_SLOWNESS_AMPLIFIER = 6;
+    /** Blindness that accompanies the stun; bounded and never re-applied by the same charge. */
+    public static final int CHARGE_BLINDNESS_TICKS = 40;
     /** The Ravager stands still and roars for this long before it commits. */
     public static final int WARNING_TICKS = 40;
     /**

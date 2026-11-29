@@ -40,15 +40,21 @@ PROBE = textwrap.dedent("""
                     RamMovingEarthquakePolicy.BEATS_MIN >= 5
                             && RamMovingEarthquakePolicy.BEATS_MAX <= 6);
 
-            // --- one owned timeline per footfall -------------------------------
-            int period = RamMovingEarthquakePolicy.BEAT_PERIOD_TICKS;
-            check("a footfall is tell + owned window + planted gap",
-                    period == RamMovingEarthquakePolicy.BEAT_WARNING_TICKS
-                            + RamMovingEarthquakePolicy.BEAT_FRONT_TICKS
-                            + RamMovingEarthquakePolicy.BEAT_GAP_TICKS);
-            check("the whole Trample is bounded",
-                    RamMovingEarthquakePolicy.totalTicks(RamMovingEarthquakePolicy.BEATS_MAX)
-                            == period * RamMovingEarthquakePolicy.BEATS_MAX);
+            // --- one owned timeline per footfall, overlapping by design --------
+            int cadence = RamMovingEarthquakePolicy.BEAT_CADENCE_TICKS;
+            check("a new foot lands once per cadence",
+                    cadence == RamMovingEarthquakePolicy.BEAT_CADENCE_TICKS);
+            check("the next foot lands while the previous front travels",
+                    cadence < RamMovingEarthquakePolicy.BEAT_WARNING_TICKS
+                            + RamMovingEarthquakePolicy.BEAT_FRONT_TICKS);
+            int totalMin = RamMovingEarthquakePolicy.totalTicks(
+                    RamMovingEarthquakePolicy.BEATS_MIN);
+            int totalMax = RamMovingEarthquakePolicy.totalTicks(
+                    RamMovingEarthquakePolicy.BEATS_MAX);
+            check("five fronts finish inside 5-7 seconds",
+                    totalMin >= 100 && totalMin <= 140);
+            check("six fronts finish inside 5-7 seconds",
+                    totalMax >= 100 && totalMax <= 140);
             check("the tell starts at zero",
                     RamMovingEarthquakePolicy.phaseWithin(0) == BeatPhase.WARNING);
             check("the release begins the front",
@@ -57,9 +63,14 @@ PROBE = textwrap.dedent("""
             check("the gap follows the front",
                     RamMovingEarthquakePolicy.phaseWithin(RamMovingEarthquakePolicy.BEAT_WARNING_TICKS
                             + RamMovingEarthquakePolicy.BEAT_FRONT_TICKS) == BeatPhase.GAP);
-            check("the beat index is monotonic per period",
-                    RamMovingEarthquakePolicy.beatIndex(5, period) == 1
-                            && RamMovingEarthquakePolicy.beatIndex(5, period * 4) == 4);
+            check("the beat index is monotonic per cadence",
+                    RamMovingEarthquakePolicy.beatIndex(5, cadence) == 1
+                            && RamMovingEarthquakePolicy.beatIndex(5, cadence * 4) == 4);
+            int overlapTick = RamMovingEarthquakePolicy.frontStartTick(2) + 1;
+            check("three fronts are alive at different radii",
+                    RamMovingEarthquakePolicy.frontActive(5, 0, overlapTick)
+                            && RamMovingEarthquakePolicy.frontActive(5, 1, overlapTick)
+                            && RamMovingEarthquakePolicy.frontActive(5, 2, overlapTick));
 
             // --- the front is a travelling annulus, not an instant radius -------
             check("not hit before the front arrives",

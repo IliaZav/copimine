@@ -12,7 +12,8 @@ package me.copimine.endevent.domain;
  *
  * <ul>
  *   <li>a bounded beat count (5..6) derived from the living party size;</li>
- *   <li>a fixed per-beat timeline (tell, one owned damage window, planted gap);</li>
+ *   <li>a fixed, overlapping per-beat timeline (tell, one owned damage window)
+ *       that keeps three fronts alive at different radii;</li>
  *   <li>one owned front radius per beat, clamped to the arena-spanning maximum;</li>
  *   <li>a swept-annulus hit test so a grounded player is hit once per front and a
  *       player who times a jump (or stands on a raised block) is safe;</li>
@@ -34,14 +35,21 @@ public final class RamMovingEarthquakePolicy {
     /** At or above this many living players the tell gains one extra footfall. */
     public static final int LARGE_PARTY = 8;
 
-    /** Plants the foot and marks the ground before the front is released. */
-    public static final int BEAT_WARNING_TICKS = 16;
-    /** The single owned damage window while the front travels outward. */
-    public static final int BEAT_FRONT_TICKS = 24;
-    /** Feet planted, no damage, between two footfalls. */
-    public static final int BEAT_GAP_TICKS = 8;
-    /** Total time for one footfall, warning through gap. */
-    public static final int BEAT_PERIOD_TICKS = BEAT_WARNING_TICKS + BEAT_FRONT_TICKS + BEAT_GAP_TICKS;
+    /** Plants the foot and marks the ground before the front is released (0.6 s). */
+    public static final int BEAT_WARNING_TICKS = 12;
+    /** The single owned damage window while the front travels outward (1.8 s). */
+    public static final int BEAT_FRONT_TICKS = 36;
+    /**
+     * Time between two consecutive hoof contacts (0.8 s).
+     *
+     * <p>Deliberately shorter than warning + front, so up to three fronts are
+     * alive at different radii at the same time — the owner-approved visual
+     * reference is "3+ pulse fronts exist at different stages". The whole
+     * Trample must stay inside the 5-7 second window: 5 beats last 5.6 s and 6
+     * beats 6.4 s. The earlier 48-tick non-overlapping period ran 12-14.4 s,
+     * which was the audit's concrete mismatch against §20.4.</p>
+     */
+    public static final int BEAT_CADENCE_TICKS = 16;
 
     /**
      * How far a front travels before it stops.
@@ -80,26 +88,62 @@ public final class RamMovingEarthquakePolicy {
 
     /** Total ticks the whole Trample lasts for the given (clamped) beat count. */
     public static int totalTicks(int beats) {
-        return Math.max(1, Math.min(BEATS_MAX, beats)) * BEAT_PERIOD_TICKS;
+        return (clampedBeats(beats) - 1) * BEAT_CADENCE_TICKS
+                + BEAT_WARNING_TICKS + BEAT_FRONT_TICKS;
+    }
+
+    private static int clampedBeats(int beats) {
+        return Math.max(1, Math.min(BEATS_MAX, beats));
+    }
+
+    /** The tick on which the given footfall plants its foot and starts its tell. */
+    public static int beatStartTick(int beat) {
+        return Math.max(0, Math.min(BEATS_MAX - 1, beat)) * BEAT_CADENCE_TICKS;
+    }
+
+    /** The tick on which the given footfall releases its front. */
+    public static int frontStartTick(int beat) {
+        return beatStartTick(beat) + BEAT_WARNING_TICKS;
     }
 
     /** Which 0-based footfall an elapsed tick falls in; clamps at the last beat. */
     public static int beatIndex(int beats, int elapsed) {
-        int count = Math.max(1, Math.min(BEATS_MAX, beats));
+        int count = clampedBeats(beats);
         if (elapsed < 0) return 0;
-        return Math.min(count - 1, elapsed / BEAT_PERIOD_TICKS);
+        return Math.min(count - 1, elapsed / BEAT_CADENCE_TICKS);
     }
 
-    /** The tick offset inside the current footfall. */
+    /** The tick offset inside the current footfall; clamped before tick zero. */
     public static int withinBeat(int elapsed) {
         if (elapsed < 0) return 0;
-        return elapsed % BEAT_PERIOD_TICKS;
+        return elapsed % BEAT_CADENCE_TICKS;
+    }
+
+    /** 1 on the first released frame of a front, growing to {@link #BEAT_FRONT_TICKS}. */
+    public static int intoFront(int beat, int elapsed) {
+        return elapsed - frontStartTick(beat) + 1;
+    }
+
+    /** True while the given front still owns a live damage window. */
+    public static boolean frontActive(int beats, int beat, int elapsed) {
+        if (beat < 0 || beat >= clampedBeats(beats)) return false;
+        int into = intoFront(beat, elapsed);
+        return into >= 1 && into <= BEAT_FRONT_TICKS;
     }
 
     /** The sub-phase of one footfall. */
     public enum BeatPhase { WARNING, FRONT, GAP }
 
-    /** The sub-phase at the given offset inside a footfall. */
+    /**
+     * The sub-phase at the given offset measured from the moment this footfall
+     * planted its foot (not the global modulo of {@link #BEAT_CADENCE_TICKS}).
+     *
+     * <p>Because the next foot lands before this front is finished, a live
+     * timeline normally has no {@link BeatPhase#GAP}; callers ask
+     * {@link #frontActive} for liveness. GAP exists only for a footfall whose
+     * own front has fully retired and is kept for diagnostics and for the
+     * single-beat model.</p>
+     */
     public static BeatPhase phaseWithin(int elapsedWithinBeat) {
         if (elapsedWithinBeat < BEAT_WARNING_TICKS) return BeatPhase.WARNING;
         if (elapsedWithinBeat < BEAT_WARNING_TICKS + BEAT_FRONT_TICKS) return BeatPhase.FRONT;

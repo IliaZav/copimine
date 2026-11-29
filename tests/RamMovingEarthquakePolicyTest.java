@@ -18,6 +18,7 @@ public final class RamMovingEarthquakePolicyTest {
         beatCountIsBounded();
         timelineIsFixedAndOwned();
         beatIndexIsMonotonicAndClamped();
+        frontsOverlapByDesign();
         phaseBoundariesAreExact();
         frontRadiusIsOwnedAndClamped();
         frontIsASweptAnnulusNotAnInstantRadius();
@@ -45,32 +46,50 @@ public final class RamMovingEarthquakePolicyTest {
     }
 
     private static void timelineIsFixedAndOwned() {
-        int period = RamMovingEarthquakePolicy.BEAT_WARNING_TICKS
-                + RamMovingEarthquakePolicy.BEAT_FRONT_TICKS
-                + RamMovingEarthquakePolicy.BEAT_GAP_TICKS;
-        check(RamMovingEarthquakePolicy.BEAT_PERIOD_TICKS == period,
-                "one footfall is exactly tell + owned window + planted gap");
-        check(RamMovingEarthquakePolicy.totalTicks(RamMovingEarthquakePolicy.BEATS_MIN)
-                        == period * RamMovingEarthquakePolicy.BEATS_MIN,
-                "the whole Trample is bounded by beats times period");
-        check(RamMovingEarthquakePolicy.totalTicks(RamMovingEarthquakePolicy.BEATS_MAX)
-                        == period * RamMovingEarthquakePolicy.BEATS_MAX,
-                "the large-party Trample is still bounded");
+        int totalMin = RamMovingEarthquakePolicy.totalTicks(RamMovingEarthquakePolicy.BEATS_MIN);
+        int totalMax = RamMovingEarthquakePolicy.totalTicks(RamMovingEarthquakePolicy.BEATS_MAX);
+        // §20.4: the continuous Trample lasts 5-7 seconds and carries 5-6 fronts.
+        check(totalMin >= 100 && totalMin <= 140,
+                "five footfalls finish inside the 5.0-7.0 second window");
+        check(totalMax >= 100 && totalMax <= 140,
+                "six footfalls also finish inside the 5.0-7.0 second window");
+        check(RamMovingEarthquakePolicy.BEAT_CADENCE_TICKS
+                        < RamMovingEarthquakePolicy.BEAT_WARNING_TICKS
+                        + RamMovingEarthquakePolicy.BEAT_FRONT_TICKS,
+                "the next foot lands while the previous front still travels (overlap)");
         check(RamMovingEarthquakePolicy.BEAT_WARNING_TICKS > 0
                         && RamMovingEarthquakePolicy.BEAT_FRONT_TICKS > 0,
                 "there is a real tell and a real damage window");
     }
 
     private static void beatIndexIsMonotonicAndClamped() {
-        int period = RamMovingEarthquakePolicy.BEAT_PERIOD_TICKS;
+        int cadence = RamMovingEarthquakePolicy.BEAT_CADENCE_TICKS;
         check(RamMovingEarthquakePolicy.beatIndex(5, -5) == 0, "a negative tick clamps to the first beat");
         check(RamMovingEarthquakePolicy.beatIndex(5, 0) == 0, "tick zero is the first footfall");
-        check(RamMovingEarthquakePolicy.beatIndex(5, period) == 1, "the next period is the next footfall");
-        check(RamMovingEarthquakePolicy.beatIndex(5, period * 4) == 4, "the fifth footfall is index four");
-        check(RamMovingEarthquakePolicy.beatIndex(5, period * 99) == 4,
+        check(RamMovingEarthquakePolicy.beatIndex(5, cadence) == 1, "the next cadence is the next footfall");
+        check(RamMovingEarthquakePolicy.beatIndex(5, cadence * 4) == 4, "the fifth footfall is index four");
+        check(RamMovingEarthquakePolicy.beatIndex(5, cadence * 99) == 4,
                 "an over-long tick clamps at the last beat instead of overflowing");
-        check(RamMovingEarthquakePolicy.withinBeat(period + 3) == 3,
-                "the within-beat offset wraps per period");
+        check(RamMovingEarthquakePolicy.withinBeat(cadence + 3) == 3,
+                "the within-beat offset wraps per cadence");
+    }
+
+    private static void frontsOverlapByDesign() {
+        int first = 0, second = 1, third = 2;
+        int bothAlive = RamMovingEarthquakePolicy.frontStartTick(second) + 4;
+        check(RamMovingEarthquakePolicy.frontActive(5, first, bothAlive),
+                "the first front is still travelling when the second is released");
+        check(RamMovingEarthquakePolicy.frontActive(5, second, bothAlive),
+                "the second front owns its own live damage window");
+        int threeAlive = RamMovingEarthquakePolicy.frontStartTick(third) + 1;
+        check(RamMovingEarthquakePolicy.frontActive(5, first, threeAlive)
+                        && RamMovingEarthquakePolicy.frontActive(5, second, threeAlive)
+                        && RamMovingEarthquakePolicy.frontActive(5, third, threeAlive),
+                "three fronts are alive at different radii, as the visual brief requires");
+        check(!RamMovingEarthquakePolicy.frontActive(5, first,
+                        RamMovingEarthquakePolicy.frontStartTick(first)
+                                + RamMovingEarthquakePolicy.BEAT_FRONT_TICKS),
+                "a front retires after exactly its owned window");
     }
 
     private static void phaseBoundariesAreExact() {
@@ -85,9 +104,6 @@ public final class RamMovingEarthquakePolicyTest {
                 "the front runs to its last tick");
         check(RamMovingEarthquakePolicy.phaseWithin(warning + front) == BeatPhase.GAP,
                 "the planted gap follows the front");
-        check(RamMovingEarthquakePolicy.phaseWithin(RamMovingEarthquakePolicy.BEAT_PERIOD_TICKS - 1)
-                        == BeatPhase.GAP,
-                "the gap holds to the end of the footfall");
     }
 
     private static void frontRadiusIsOwnedAndClamped() {

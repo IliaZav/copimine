@@ -53457,6 +53457,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (boss == null || boss.isDead() || !boss.isValid()) {
             return false;
         }
+        // §20.10/§8.6: a legal lethal hit must retire every owned hazard before
+        // the presentation. The immediate-death branch never reaches tickBoss(),
+        // so an active Crushing Gravity field used to survive victory. End it
+        // here, where both the cinematic and direct-death paths converge.
+        if (crushingGravityBounds != null) {
+            endCrushingGravity("official-boss-defeat");
+        }
         // DEFEAT_COLLAPSE is the forced terminal cue before the actual death
         // commit.  The player finisher adds its own animation after this cue.
         playBossVisualCue(boss,
@@ -64452,7 +64459,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         double y = height * level / 8.0D;
                         double angle = eventTickCounter * .23D + level * .82D;
                         double x = radius * Math.cos(angle), z = radius * Math.sin(angle);
-                        if (geyser.shape == RiftFractureEruptionPolicy.Footprint.SQUARE) {
+                        if (geyser.shape.isSquare()) {
                             double scale = radius / Math.max(Math.abs(x), Math.abs(z));
                             x *= scale;
                             z *= scale;
@@ -64482,7 +64489,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 for (int edge = 0; edge < 12; edge++) {
                     double angle = Math.PI * edge / 6.0D;
                     double x = Math.cos(angle), z = Math.sin(angle);
-                    double extent = geyser.shape == RiftFractureEruptionPolicy.Footprint.SQUARE
+                    double extent = geyser.shape.isSquare()
                             ? radius / Math.max(Math.abs(x), Math.abs(z)) : radius;
                     viewer.spawnParticle(Particle.DUST, center.clone().add(x * extent, .12D, z * extent), 1,
                             0.0D, 0.0D, 0.0D, 0.0D, dust);
@@ -68697,7 +68704,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void issueVictoryRewards() {
-        if (!retainVictoryMemorial() || rewardService == null) return;
+        if (rewardService == null) return;
+        // §20.12: the durable reward entitlement is independent of the
+        // memorial ceremony. A failed CoreMemorialStore write used to return
+        // here and silently block every shard forever; now the memorial is a
+        // best-effort side effect that retries on the next victory step while
+        // the earned delivery proceeds.
+        retainVictoryMemorial();
         if (!VICTORY_COMPLETE.equals(victoryStep)
                 && !VICTORY_REWARDS_PENDING.equals(victoryStep)
                 && !VICTORY_REWARDS_DELIVERED.equals(victoryStep)) {

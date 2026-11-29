@@ -100,7 +100,9 @@ public class RamRuntimeProbe {
   // Cleanup restores armour plates to where they stood; the probe keeps the same
   // rest ledger so the real cleanupDisplays() body compiles unmodified.
   Map<UUID,Location> pillarRestPositions=new HashMap<>();
-  Set<UUID> trampleHits=new HashSet<>(),trampleRoster=new HashSet<>(),trampleBeatResolved=new HashSet<>(),chargeHits=new HashSet<>();
+  Set<UUID> trampleHits=new HashSet<>(),trampleRoster=new HashSet<>(),chargeHits=new HashSet<>();
+  List<Object> trampleFronts=new ArrayList<>();
+  int trampleNextFrontBeat,trampleWarnedBeat=-1;
   // V7 durable pillar swarm: a spent pillar records an owed release that a
   // later admitted spawn drains. Victory waits for every owed release and every
   // live pack actor, so this ledger is part of the real contract.

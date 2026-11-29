@@ -23,6 +23,7 @@ public final class RiftFractureEruptionPolicyTest {
 
     public static void main(String[] args) {
         batchSizing();
+        superGeyserFootprint();
         wideningAndWarning();
         singleDamagePerEruption();
         journalLadder();
@@ -31,6 +32,41 @@ public final class RiftFractureEruptionPolicyTest {
         directionalSections();
         System.out.println(failures == 0 ? "OK" : "FAILURES " + failures);
         if (failures != 0) System.exit(1);
+    }
+
+    /**
+     * Owner directive 2026-11-29: the super geyser is a 10x10 block footprint.
+     * It was a 3.6-block circle (7.2 blocks across), so a group standing 4-5
+     * blocks apart was never punished by the "rare, group-targeting" eruption.
+     * The footprint is square: the body test uses max(|dx|,|dz|) and the half
+     * extent is 5.0, so the covered area is exactly ten blocks on each axis.
+     */
+    private static void superGeyserFootprint() {
+        var superGeyser = RiftFractureEruptionPolicy.Footprint.SUPER;
+        check("the super geyser radius is a 5-block half-extent",
+                superGeyser.radius(0L) == 5.0D);
+        check("the super geyser covers a full 10x10 block square",
+                superGeyser.contains(4.99D, 4.99D, superGeyser.radius(0L))
+                        && superGeyser.contains(-4.99D, 4.99D, superGeyser.radius(0L)));
+        check("the square corner is covered, not clipped to a circle",
+                superGeyser.contains(4.9D, 4.9D, 5.0D));
+        check("a body just outside the 10x10 edge is safe",
+                !superGeyser.contains(5.01D, 0.0D, 5.0D)
+                        && !superGeyser.contains(0.0D, -5.01D, 5.0D));
+        check("the super footprint is explicitly square",
+                superGeyser.isSquare()
+                        && RiftFractureEruptionPolicy.Footprint.SQUARE.isSquare()
+                        && !RiftFractureEruptionPolicy.Footprint.ROUND.isSquare());
+        check("the existing client token is still published",
+                "geyser_super".equals(superGeyser.cue()));
+        // The ordinary round/square variants keep their own authored sizes.
+        var square = RiftFractureEruptionPolicy.Footprint.SQUARE;
+        check("an ordinary square stays 3-4 blocks across",
+                square.radius(0L) >= 1.5D && square.radius(0L) <= 2.0D);
+        var round = RiftFractureEruptionPolicy.Footprint.ROUND;
+        check("a round geyser stays circular",
+                round.contains(1.4D, 1.4D, 2.1D)
+                        && !round.contains(1.6D, 1.6D, 2.1D));
     }
 
     private static void directionalSections() {

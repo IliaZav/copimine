@@ -25,7 +25,8 @@ RUNTIME = ROOT / 'copimine-end-event/src/me/copimine/endevent/runtime/RiftRamEnc
 def test_trample_travels_skips_jump_and_late_join_and_damages_once_per_front(tmp_path):
     runtime = RUNTIME.read_text('utf-8')
     methods = (extract(runtime, 'void trample(List<Player> players)')
-               + '\n' + extract(runtime, 'void drawTrampleFront(List<Player> viewers, double radius)'))
+               + '\n' + extract(runtime,
+                   'void drawTrampleFront(List<Player> viewers, TrampleFront front, double radius)'))
     java = r'''
 import java.util.*;
 import me.copimine.endevent.domain.RamMovingEarthquakePolicy;
@@ -94,10 +95,19 @@ public class TrampleRuntimeProbe {
     List<Player> players(){return roster;}
   }
   final Host host=new Host(); int tick,actionTick;
-  Ram ram; Location trampleOrigin,priorTrampleFootfall; double trampleRadius;
-  int trampleFootfallTick=-1;
-  int trampleBeats,trampleBeat=-1,trampleWarnedBeat=-1;
-  Set<UUID> trampleHits=new HashSet<>(),trampleRoster=new HashSet<>(),trampleBeatResolved=new HashSet<>();
+  Ram ram;
+  int trampleBeats,trampleWarnedBeat=-1,trampleNextFrontBeat;
+  Set<UUID> trampleHits=new HashSet<>(),trampleRoster=new HashSet<>();
+  // Mirrors the production nested front so the extracted adapter compiles and
+  // keeps one owned origin, timeline and receipt set per footfall.
+  static final class TrampleFront {
+    final Location origin; final int beat; final int footfallTick;
+    double radius; final Set<UUID> resolved=new HashSet<>();
+    TrampleFront(Location origin,int beat,int footfallTick){
+      this.origin=origin;this.beat=beat;this.footfallTick=footfallTick;}
+    int intoFront(int now){return now-footfallTick+1;}
+  }
+  final List<TrampleFront> trampleFronts=new ArrayList<>();
   boolean recovered; void begin(Action a){recovered=true;}
   void dust(Location at,int count,double spread,double height){}
   Player nearest(Location at,List<Player> players){return players.isEmpty()?null:players.get(0);}
@@ -140,7 +150,7 @@ public class TrampleRuntimeProbe {
       check(protectedPlayer.damageTaken==0,"refused damage is never applied");
       check(protectedPlayer.applications==0,"refused damage grants no secondary slow");
       check(cast.trampleHits.isEmpty()&&cast.trampleRoster.isEmpty()
-            &&cast.trampleBeatResolved.isEmpty(),"cast cleanup");
+            &&cast.trampleFronts.isEmpty(),"cast cleanup");
       check(ground.packets>0,"the front is drawn for a nearby viewer");
     }
     System.out.println("OK");

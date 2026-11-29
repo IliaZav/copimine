@@ -94,20 +94,19 @@ public final class RiftRamEncounter {
     private boolean completed, closed, banked;
     private UUID target;
     private Vector direction;
-    private Location pillar, trampleOrigin, chargeAim;
+    private Location pillar, chargeAim;
     private UUID chaseFocus;
     private int chaseFocusUntil;
     private UUID pillarId;
-    private double trampleRadius;
     private final List<BlockDisplay> pillarDisplays = new ArrayList<>();
     private final Map<UUID,Location> pillarRestPositions = new HashMap<>();
     private final List<Piece> armor = new ArrayList<>();
     private final List<Debris> debris = new ArrayList<>();
-    private final Set<UUID> chargeHits = new HashSet<>(), trampleHits = new HashSet<>(), trampleRoster = new HashSet<>(), trampleBeatResolved = new HashSet<>();
+    private final Set<UUID> chargeHits = new HashSet<>(), trampleHits = new HashSet<>(), trampleRoster = new HashSet<>();
     /** Bounded multi-footfall state for the N23-P1-10 moving earthquake. */
-    private int trampleBeats, trampleBeat = -1, trampleWarnedBeat = -1;
-    private int trampleFootfallTick;
-    private Location priorTrampleFootfall;
+    private int trampleBeats, trampleWarnedBeat = -1, trampleNextFrontBeat;
+    /** Overlapping fronts; up to two are alive at the one-second cadence. */
+    private final List<TrampleFront> trampleFronts = new ArrayList<>();
     private final Set<UUID> activeSwarm = new HashSet<>();
     private final Map<UUID, Endermite> mites = new HashMap<>();
     private static final NamespacedKey SWARM_SLOT = new NamespacedKey("copimineendevent", "ram_swarm_slot");
@@ -519,14 +518,13 @@ public final class RiftRamEncounter {
                     // be hit by a front it never saw, and every per-beat set is
                     // reset before the first foot lands.
                     trampleBeats=RamMovingEarthquakePolicy.beatsFor(players.size());
-                    trampleOrigin=ram.getLocation().clone(); trampleRadius=0;
-                    trampleHits.clear(); trampleBeatResolved.clear(); trampleRoster.clear();
-                    trampleBeat=-1; trampleWarnedBeat=-1;
+                    trampleHits.clear(); trampleRoster.clear();
+                    trampleFronts.clear(); trampleNextFrontBeat=0; trampleWarnedBeat=-1;
                     for(Player p:players) trampleRoster.add(p.getUniqueId());
                     lastStomp=tick; begin(Action.TRAMPLE);
-                    dust(trampleOrigin,120,1.7,.25);
-                    ram.getWorld().playSound(trampleOrigin,Sound.ENTITY_RAVAGER_STEP,2.4f,.5f);
-                    ram.getWorld().playSound(trampleOrigin,Sound.BLOCK_ANVIL_LAND,1.5f,.55f);
+                    dust(ram.getLocation(),120,1.7,.25);
+                    ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_STEP,2.4f,.5f);
+                    ram.getWorld().playSound(ram.getLocation(),Sound.BLOCK_ANVIL_LAND,1.5f,.55f);
                 }
             }
             case TRAMPLE -> trample(players);
@@ -680,8 +678,15 @@ public final class RiftRamEncounter {
             chargeHits.add(player.getUniqueId());
             if(host.damage(ram, player, RiftRamPolicy.CHARGE_DAMAGE)) {
                 player.setVelocity(direction.clone().multiply(.5).setY(.2));
-                player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS,20,0));
-                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,100,1));
+                // Owner-approved 5 s stun + Blindness on a legitimate hit (§6,
+                // §20.4). Slowness VII drives movement negative, so this is a
+                // real stop, not a token slow; chargeHits admits one hit per
+                // player per charge, so it cannot chain into permanent control.
+                player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS,
+                        RiftRamPolicy.CHARGE_BLINDNESS_TICKS, 0));
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
+                        RiftRamPolicy.CHARGE_STUN_TICKS,
+                        RiftRamPolicy.CHARGE_STUN_SLOWNESS_AMPLIFIER));
                 ram.getWorld().playSound(player.getLocation(),Sound.ENTITY_RAVAGER_ATTACK,1.2f,.8f);
                 // A victim consumes only its own hit receipt. Continue along
                 // the locked segment; body-blocking must not cancel the pillar run.
@@ -748,20 +753,22 @@ public final class RiftRamEncounter {
      * The N23-P1-10 moving arena-wide earthquake.
      *
      * <p>Replaces the old single stationary radius-12 seam. The Ram stampedes
-     * while making a bounded 5..6 footfalls; each deliberate foot contact owns
-     * exactly one expanding front that travels out to the arena edge. A grounded
-     * player who does not jump is hit once per front that sweeps them; a timed
-     * jump (or a raised block) clears it. The per-beat resolved set is reset at
-     * each footfall so a player can be caught by more than one front, which is
-     * what makes the sustained stampede dangerous, but the whole cast can never
-     * exceed {@link RamMovingEarthquakePolicy#BEATS_MAX} hits and each front only
-     * claims a body it actually reached.</p>
+     * while making a bounded 5..6 footfalls at a one-second cadence; each
+     * deliberate foot contact owns exactly one expanding front that travels out
+     * to the arena edge. Because a front lives 1.2 s while the next foot lands
+     * after 1.0 s, two fronts are normally visible at different radii — the
+     * owner-approved reading of "3+ pulse fronts exist at different stages".
+     * The whole Trample lasts 5.8-6.8 s, inside the pinned 5-7 s window. A
+     * grounded player who does not jump is hit once per front that sweeps them;
+     * a timed jump (or a raised block) clears it. Each front carries its own
+     * resolved set, so a player can be caught by more than one front, but no
+     * single front can hit them twice.</p>
      */
     private void trample(List<Player> players) {
         if (ram == null || !ram.isValid()) { begin(Action.RECOVER); return; }
         int elapsed=tick-actionTick;
         if(elapsed>=RamMovingEarthquakePolicy.totalTicks(trampleBeats)) {
-            trampleRoster.clear(); trampleHits.clear(); trampleBeatResolved.clear();
+            trampleRoster.clear(); trampleHits.clear(); trampleFronts.clear();
             begin(Action.RECOVER); return;
         }
         // Keep the Ram genuinely moving: native AI hunts the nearest body, which
@@ -769,62 +776,81 @@ public final class RiftRamEncounter {
         // pulsing from one spot.
         ram.setAI(true);
         ram.setTarget(nearest(ram.getLocation(),players));
-        int beat=RamMovingEarthquakePolicy.beatIndex(trampleBeats,elapsed);
-        int within=RamMovingEarthquakePolicy.withinBeat(elapsed);
-        RamMovingEarthquakePolicy.BeatPhase phase=RamMovingEarthquakePolicy.phaseWithin(within);
-        if(phase==RamMovingEarthquakePolicy.BeatPhase.WARNING) {
-            if(beat!=trampleWarnedBeat) {
-                trampleWarnedBeat=beat;
-                // A readable ground tell under the approaching foot, so the party
-                // can see where the next front starts and time the jump.
-                dust(ram.getLocation(),32,1.3,.12);
-                ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_STEP,1.5f,.7f);
-            }
-            return;
+        int latest=RamMovingEarthquakePolicy.beatIndex(trampleBeats,elapsed);
+        if(latest!=trampleWarnedBeat) {
+            trampleWarnedBeat=latest;
+            // A readable ground tell under the approaching foot, so the party
+            // can see where the next front starts and time the jump.
+            dust(ram.getLocation(),32,1.3,.12);
+            ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_STEP,1.5f,.7f);
         }
-        if(phase==RamMovingEarthquakePolicy.BeatPhase.GAP) return;
-        if (beat != trampleBeat) {
-            Location contact = ram.getLocation();
-            boolean moved = beat == 0 || priorTrampleFootfall == null
-                    || priorTrampleFootfall.getWorld() != contact.getWorld()
-                    || priorTrampleFootfall.distanceSquared(contact) >= 0.36D;
-            if (!ram.isOnGround() || !moved) return;
-            trampleBeat = beat;
-            trampleOrigin = contact.clone();
-            priorTrampleFootfall = contact;
-            trampleFootfallTick = tick;
-            trampleRadius = 0;
-            trampleBeatResolved.clear();
-            dust(trampleOrigin, 90, 1.5, .3);
-            ram.getWorld().playSound(trampleOrigin, Sound.ENTITY_RAVAGER_STEP, 2.1f, .5f);
-            ram.getWorld().playSound(trampleOrigin, Sound.BLOCK_ANVIL_LAND, 1.4f, .55f);
+        // Release every footfall whose tell has elapsed from the CURRENT hoof
+        // contact, and retire fronts that have finished travelling. A server
+        // hiccup can release two due beats in one frame; both keep their own
+        // origin and damage set, and the cast still ends on the frozen timeline.
+        while(trampleNextFrontBeat<=latest
+                && elapsed>=RamMovingEarthquakePolicy.frontStartTick(trampleNextFrontBeat)) {
+            int beat=trampleNextFrontBeat++;
+            Location contact=ram.getLocation().clone();
+            trampleFronts.add(new TrampleFront(contact,beat,elapsed));
+            dust(contact,90,1.5,.3);
+            ram.getWorld().playSound(contact,Sound.ENTITY_RAVAGER_STEP,2.1f,.5f);
+            ram.getWorld().playSound(contact,Sound.BLOCK_ANVIL_LAND,1.4f,.55f);
         }
-        int intoFront = tick - trampleFootfallTick + 1;
-        double radius=RamMovingEarthquakePolicy.frontRadius(intoFront);
-        drawTrampleFront(players,radius);
-        double damage=RamMovingEarthquakePolicy.damageFor(beat,trampleBeats);
         Set<UUID> eligible=new HashSet<>();
-        for(Player p:players) {
-            eligible.add(p.getUniqueId());
-            if(!trampleRoster.contains(p.getUniqueId()) || !p.getWorld().equals(trampleOrigin.getWorld())) continue;
-            double distance=Math.hypot(p.getX()-trampleOrigin.getX(),p.getZ()-trampleOrigin.getZ());
-            if(RamMovingEarthquakePolicy.frontHits(distance,p.getY()-host.floorY()-1,p.isOnGround(),
-                    trampleRadius,radius,trampleBeatResolved.contains(p.getUniqueId()))) {
-                // Resolve once per front, but only an ACCEPTED damage application
-                // becomes a hit: a protected or otherwise refused body must not be
-                // recorded as struck nor receive the secondary slow, so the shown
-                // front can never disagree with an accepted receipt.
-                trampleBeatResolved.add(p.getUniqueId());
-                if(!host.damage(ram,p,damage)) continue;
-                trampleHits.add(p.getUniqueId());
-                p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
-                        RamMovingEarthquakePolicy.BEAT_SLOW_TICKS,
-                        RamMovingEarthquakePolicy.BEAT_SLOW_AMPLIFIER));
-                p.getWorld().playSound(p.getLocation(),Sound.BLOCK_ANVIL_LAND,0.9F,0.55F);
+        for(Player p:players) eligible.add(p.getUniqueId());
+        for(TrampleFront front : new ArrayList<>(trampleFronts)) {
+            int intoFront=front.intoFront(elapsed);
+            if(intoFront>RamMovingEarthquakePolicy.BEAT_FRONT_TICKS) {
+                trampleFronts.remove(front);
+                continue;
             }
+            if(intoFront<1) continue;
+            double radius=RamMovingEarthquakePolicy.frontRadius(intoFront);
+            drawTrampleFront(players,front,radius);
+            double damage=RamMovingEarthquakePolicy.damageFor(front.beat,trampleBeats);
+            for(Player p:players) {
+                if(!trampleRoster.contains(p.getUniqueId())
+                        || !p.getWorld().equals(front.origin.getWorld())) continue;
+                double distance=Math.hypot(p.getX()-front.origin.getX(),p.getZ()-front.origin.getZ());
+                if(RamMovingEarthquakePolicy.frontHits(distance,p.getY()-host.floorY()-1,p.isOnGround(),
+                        front.radius,radius,front.resolved.contains(p.getUniqueId()))) {
+                    // Resolve once per front, but only an ACCEPTED damage
+                    // application becomes a hit: a protected or otherwise refused
+                    // body must not be recorded as struck nor receive the
+                    // secondary slow, so the shown front never disagrees with an
+                    // accepted receipt.
+                    front.resolved.add(p.getUniqueId());
+                    if(!host.damage(ram,p,damage)) continue;
+                    trampleHits.add(p.getUniqueId());
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
+                            RamMovingEarthquakePolicy.BEAT_SLOW_TICKS,
+                            RamMovingEarthquakePolicy.BEAT_SLOW_AMPLIFIER));
+                    p.getWorld().playSound(p.getLocation(),Sound.BLOCK_ANVIL_LAND,0.9F,0.55F);
+                }
+            }
+            front.radius=radius;
         }
         trampleRoster.retainAll(eligible);
-        trampleRadius=radius;
+    }
+
+    /** One live expanding earthquake front with its own origin and hit receipt set. */
+    private static final class TrampleFront {
+        final Location origin;
+        final int beat;
+        final int footfallTick;
+        double radius;
+        final Set<UUID> resolved = new HashSet<>();
+
+        TrampleFront(Location origin, int beat, int footfallTick) {
+            this.origin = origin;
+            this.beat = beat;
+            this.footfallTick = footfallTick;
+        }
+
+        int intoFront(int now) {
+            return now - footfallTick + 1;
+        }
     }
 
     /**
@@ -835,22 +861,22 @@ public final class RiftRamEncounter {
      * sample count is capped by the host's particle budget and drawn only for
      * nearby viewers, so a large party cannot multiply the cost.</p>
      */
-    private void drawTrampleFront(List<Player> viewers, double radius) {
-        if(trampleOrigin==null) return;
+    private void drawTrampleFront(List<Player> viewers, TrampleFront front, double radius) {
+        if(front.origin==null) return;
         int samples=Math.max(16,Math.min(Math.min(96,host.particleBudget()/3),
                 (int)Math.ceil(2*Math.PI*Math.max(1.0D,radius)/.65)));
         double floor = host.floorY() + 1.0D;
         var stone = Material.DEEPSLATE.createBlockData();
         var hotSeam = new Particle.DustOptions(Color.fromRGB(0xD48DFF), 1.1F);
-        List<Player> nearby = viewers.stream().filter(viewer -> viewer.getWorld().equals(trampleOrigin.getWorld()))
-                .filter(viewer -> viewer.getLocation().distanceSquared(trampleOrigin) <= (radius + 36) * (radius + 36))
+        List<Player> nearby = viewers.stream().filter(viewer -> viewer.getWorld().equals(front.origin.getWorld()))
+                .filter(viewer -> viewer.getLocation().distanceSquared(front.origin) <= (radius + 36) * (radius + 36))
                 .toList();
         for (int i = 0; i < samples; i++) {
             double angle = 2 * Math.PI * i / samples;
             double cos = Math.cos(angle), sin = Math.sin(angle);
-            double crest = .36D + .23D * Math.abs(Math.sin(angle * 5 + trampleBeat * .8D));
-            Location seam = new Location(trampleOrigin.getWorld(),
-                    trampleOrigin.getX() + cos * radius, floor + .08D, trampleOrigin.getZ() + sin * radius);
+            double crest = .36D + .23D * Math.abs(Math.sin(angle * 5 + front.beat * .8D));
+            Location seam = new Location(front.origin.getWorld(),
+                    front.origin.getX() + cos * radius, floor + .08D, front.origin.getZ() + sin * radius);
             if (!host.inArena(seam)) continue;
             Location lip = seam.clone().add(-cos * .23D, crest, -sin * .23D);
             for (Player viewer : nearby) {
@@ -1464,7 +1490,8 @@ public final class RiftRamEncounter {
             // The actor is gone; its UUID remains the durable death identity.
             pillarSkeleton = null;
         }
-        trampleHits.clear(); trampleRoster.clear(); trampleBeatResolved.clear(); chargeHits.clear();
+        trampleHits.clear(); trampleRoster.clear(); trampleFronts.clear(); chargeHits.clear();
+        trampleNextFrontBeat = 0; trampleWarnedBeat = -1;
     }
     public void close() {
         if(closed) return;

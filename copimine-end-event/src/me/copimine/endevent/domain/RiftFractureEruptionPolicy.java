@@ -56,13 +56,21 @@ public final class RiftFractureEruptionPolicy {
         ROUND, SQUARE, SUPER;
 
         public double radius(long seed) {
-            if (this == SUPER) return 3.6D;
+            // Owner directive 2026-11-29: the super geyser is a 10x10 block
+            // footprint, i.e. a square with a 5-block half-extent. The earlier
+            // 3.6-block circle covered only 7.2 blocks across.
+            if (this == SUPER) return 5.0D;
             double minimum = this == SQUARE ? 1.5D : 2.15D;
             return minimum + Math.floorMod(seed >>> 7, 4) * .16D;
         }
 
+        /** True for the square footprints (ordinary square and the 10x10 super). */
+        public boolean isSquare() {
+            return this == SQUARE || this == SUPER;
+        }
+
         public boolean contains(double dx, double dz, double radius) {
-            return this == SQUARE ? Math.max(Math.abs(dx), Math.abs(dz)) <= radius
+            return isSquare() ? Math.max(Math.abs(dx), Math.abs(dz)) <= radius
                     : dx * dx + dz * dz <= radius * radius;
         }
 

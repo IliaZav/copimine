@@ -1,6 +1,6 @@
 # End Rift V7 traceability matrix
 
-Date: 2026-11-29 (release `a2eb83bf`, deployed EndEvent `f311b24b`)
+Date: 2026-11-29 (docs `b72b499b`, runtime `34ae43fe`, deployed EndEvent jar `689d3385…`)
 
 Purpose: map every requirement group of the master V7 directive and of both
 canonical specifications to the real owner code, the behavioural test that
@@ -202,17 +202,18 @@ then runs the Python contract suites and the Java policy/runtime probes.
 
 ## G. Deployment evidence of this release
 
-- Branch `codex/end-rift-v7-phase6`, HEAD `a2eb83bf45af4f70da08ef1c4996027d8a91af7a`.
-- EndEvent runtime source `f311b24b`; installed
+- Branch `codex/end-rift-v7-phase6`, HEAD `b72b499b44557f4413d169e238000a3c368ec638`
+  (runtime `34ae43fe`; later commits are documentation only).
+- EndEvent runtime source `34ae43fe`; installed
   `CopiMineEndEvent.jar` SHA-256
-  `598f99817856709c84953b1b204a031f72480e9424fbb1c610399b211e83d06b`,
+  `689d3385d738b4e264867e4bac2b26865d6de5be9d501a452f9e1e4501bfb1ce`,
   confirmed on production with `sha256sum`.
 - Service `copimine-game.service` active; port 25565 listening; prod probes:
   `state=READY_FOR_PLAYERS`, arena `[2014,71,2014]..[2082,111,2082]` volume
   195201, gate `RESTORED`, wave 0, admission ready, `cmdungeon` 6 rooms /
   1 airlock / 10 spawns / 0 problems, `invariants failures=0`.
 - Review bundle:
-  `/opt/copimine-game/code-uploads/20261129-end-rift-v7-f311b24b/` with source
+  `/opt/copimine-game/code-uploads/20261129-end-rift-v7-b1884c0d/` with source
   archive, git log/stat, `MANIFEST`, `SHA256SUMS`, jars and client pin.
 
 Playtest entry: run `D:\Desktop\connect_server.bat`, then follow

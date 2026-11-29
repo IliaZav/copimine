@@ -36,7 +36,16 @@ def test_controller_uses_obb_for_all_acceptance_routes() -> None:
     assert CONTROLLER.count("transformedObb(boss, part, poses)") >= 1
     assert CONTROLLER.count("rayIntersects(box, ray.origin()") >= 1
     assert CONTROLLER.count("BossOrientedHitboxPolicy.inflate(") >= 1
-    assert "CARRIER_RAY_TOLERANCE_BLOCKS = 0.45D" in CONTROLLER
+    # The near-miss tolerance has one source of truth in the pure policy layer,
+    # so the behavioural regression can compile without the Bukkit-dependent
+    # controller. The controller re-exports the same constant instead of
+    # duplicating the literal.
+    assert "public static final double CARRIER_RAY_TOLERANCE_BLOCKS = 0.45D;" in POLICY
+    assert "CARRIER_RAY_TOLERANCE_BLOCKS = 0.45D" not in CONTROLLER
+    assert (
+        "public static final double CARRIER_RAY_TOLERANCE_BLOCKS =\n"
+        "            BossOrientedHitboxPolicy.CARRIER_RAY_TOLERANCE_BLOCKS;"
+    ) in CONTROLLER
     assert CONTROLLER.count("BossOrientedHitboxPolicy.segmentIntersects(") >= 2
     assert "private boolean rayIntersects(BossOrientedHitboxPolicy.OrientedBox" in CONTROLLER
     assert "BossOrientedHitboxPolicy.nearestHitDistance(" in CONTROLLER

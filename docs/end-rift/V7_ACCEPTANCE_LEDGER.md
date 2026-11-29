@@ -32,7 +32,7 @@ never a pass without real Minecraft 26.3 evidence.
 | V7-10 | Wave 6: one Rift Ram, 7 contacts, 5 swarms, moving quakes, tower fall | EndEvent W6 runtime | W6 probes | SRC+TEST (native BLOCKED) |
 | V7-11 | Sky Hail: two charge stages, real arrow rain, ceiling-bounded, cancel | `beginMarksmanSkyHail` / `releaseMarksmanHail` | `test_end_rift_sky_hail_and_guardian_permanence.py` | SRC+TEST (native BLOCKED) |
 | V7-12 | Wave 7: 4 sequential trials on one arena, 2/3 marksmen, no extra elites | Wave 7 runtime | W7 probes | SRC+TEST (native BLOCKED) |
-| V7-13 | Warden: real base, 5×4, 20t/60t, R6 through-wall, resonance counterplay | W5.1 Warden runtime | `test_warden_v5_runtime.py` | SRC+TEST (native BLOCKED) |
+| V7-13 | Warden: real base, **8×6** frontal sweep (owner directive 2026-11-29 supersedes the pinned 5×4), 20t/60t, R6 through-wall, solo/duo radial echo, resonance counterplay | W5.1 Warden runtime | `test_warden_v5_runtime.py`, `WardenV5CombatPolicyTest`, `WardenSlamTriggerPolicyTest` | SRC+TEST (native BLOCKED) |
 | V7-14 | Archmage: frequent bounded Vexes, 3-block fang line, crown gap, staff | Archmage runtime | `test_wave7_archmage_*` | SRC+TEST (native BLOCKED; low-HP cadence pending owner approval) |
 | V7-15 | Distinct skeleton models/arrows, textured bars, no Echo bar | active 26.3 client | `SpellVisualGeometryTest`, `GuardianSpellMeshTest` | IMPLEMENTED_UNVERIFIED (Wave7 V4 ZIP content not extractable; native BLOCKED) |
 | V7-16 | Echo AI: 4 distinct + hybrid profiles, independent tactics, finite resources | `runtime/wave7/EchoDuelCombatRuntimeAdapter`, `domain/wave7/EchoBehaviorStrategy`, `EchoDuelCombatPolicy`, `EventCombatProfileService` | `EchoDuelCombatRuntimeAdapterTest` (110 assertions), `EchoCombatDiagnosticThrottleTest` (15 assertions), `EchoWoundedRetreatTest` (actor-phase lockstep divergence), `EchoBehaviorPersonalisationTest` (115 assertions: personalised heal threshold, axe-vs-sword preference, melee + ranged draw cadence), `EchoBehaviorStrategyTest` (schema-2→3 migration), `EchoDuelCapabilityPolicyTest` | IMPLEMENTED_UNVERIFIED (E-02 navigation dead zones + E-03 actor-local phase + E-04 confidence-blended weapon/cadence/sustain evidence + E-05 ranged draw/charge cadence + E-05 draw→release/cancel lifecycle + E-06 throttled structured diagnostics/bounded recovery 2026-11-26; native BLOCKED) |
@@ -697,3 +697,57 @@ a broad 255-file run (`1707 passed, 2 skipped`).
 
 VFX / model / HUD / animation confirmation remains **NATIVE_BLOCKED** — the owner
 playtest on the signed Fabric 26.3 client is the native/visual acceptance path.
+
+## Release 2026-11-29b — Wave 7 arena lock, Warden sweep, Wave 5 refuge exit
+
+Owner directive of 2026-11-29 (the newest decision supersedes the pinned master
+V7 §V5.1 sweep size). Three live-playtest defects, each reproduced before the
+change, plus the Wave 5 recovery loop:
+
+- **Wave 7 movement lock (`30a53d51`).** Wave 7 runs every named trial in one open
+  arena, which `RealitySplitChamberController` models as a single-chamber or
+  merged assignment, but `RealitySplitPlayerTeleportPolicy` still applied the
+  closed-room rules: a ±3-block combat band around the Core and an 18-block
+  sector radius. Jumps, knockback, the ring lift and a move toward the arena edge
+  were rewound, and boundary recovery recentred the player again (the reported
+  134 move blocks / 15 recoveries / 70 blocked teleports). Open and merged arenas
+  now delegate their vertical and radial bounds to the real arena cuboid the
+  adapter already validates; sectored rooms keep the flat room rules, and
+  boundary recovery no longer fires where no second room exists.
+- **Warden heavy strike (`30a53d51`).** The committed sweep was 5×4, which one
+  strafe left. It is now **8 wide × 6 forward** (`sweepVolume() = 8x6x4.0`), same
+  readable 18-tick windup, one accepted hit per cast, same 20-tick stun and
+  60-tick slow; the tell grid and the six rolling chevrons are derived from the
+  same constants in both client trees.
+- **Warden radial echo (`30a53d51`).** The trigger required three players, so
+  solo and duo fights never saw the radial. `WardenSlamTriggerPolicy.Reason.SOLO`
+  now allows a party of one or two when somebody actually starts inside the
+  six-block echo; pile and encirclement keep precedence and a spread duo outside
+  the blast still gets no slam.
+- **Carrier tolerance single source (`30a53d51`).** `CARRIER_RAY_TOLERANCE_BLOCKS`
+  moved to the pure `BossOrientedHitboxPolicy` and is re-exported by
+  `BossHitboxController`, so the behavioural regression compiles without the
+  Bukkit-dependent controller; the source contract now asserts one definition.
+- **Wave 5 sealed refuge (`2b6f5224`).** `WAVE5_SAFE_CHAMBER_MOB_NO_EXIT` fired
+  because the evacuation crawled only 8 rings at `combatFloorY`. The refuge is a
+  sealed room with an emerald floor and a barrier ring, sometimes cut into the
+  arena wall, so every candidate was rejected and the wave was forced into
+  recovery. The crawl is now bounded at 16 rings
+  (`BlackFogShelterMobPolicy.MAX_EXIT_SEARCH_RADIUS`), tried at the body's own
+  height first, then through the same bounded flank placement every wave mob
+  uses; only a body that still cannot be placed is retired with an explicit
+  receipt.
+
+Verification: `WardenV5CombatPolicyTest`, `WardenSlamTriggerPolicyTest` (solo,
+duo, out-of-reach duo), `tests/test_warden_v5_runtime.py` (8×6: deep edge 5.8 in,
+past 6.4 out, wide 4.2 out, 3 hits), `RealitySplitPlayerTeleportPolicyTest`
+(open-arena elevation, past-18 movement, unassigned, non-finite, merged),
+`test_end_rift_shelter_mob_exclusion.py` (sealed 21-block room: the old 8-ring
+bound fails, the bounded 16-ring crawl finds floor), `SpellVisualGeometryTest` in
+both client trees, plus the 26.3 plugin/dungeon/AuthEffects/client rebuilds and
+the full `tests/RunEndRiftEventChecks.ps1` gate.
+
+### Native acceptance
+
+VFX / model / HUD / animation confirmation for this release remains
+**NATIVE_BLOCKED** until the owner playtest.

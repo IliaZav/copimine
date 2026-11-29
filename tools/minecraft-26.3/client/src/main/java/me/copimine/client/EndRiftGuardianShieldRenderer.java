@@ -32,7 +32,7 @@ public final class EndRiftGuardianShieldRenderer {
     private static final ShellVertex[] DISTANT_SHELL = buildShell(6, 4);
 
     private record ShellVertex(Vec3 point, Vec3 normal, int color, float u, float v) { }
-    private static ClientLevel candidateWorld;
+    private static java.lang.ref.WeakReference<ClientLevel> candidateWorld;
     private static long candidateGameTime = Long.MIN_VALUE;
     private static Set<UUID> cachedCandidateIds = new LinkedHashSet<>();
 
@@ -184,7 +184,7 @@ public final class EndRiftGuardianShieldRenderer {
             return cachedCandidateIds;
         }
         long gameTime = world.getGameTime();
-        if (candidateWorld == world && candidateGameTime == gameTime) return cachedCandidateIds;
+        if (candidateWorld != null && candidateWorld.get() == world && candidateGameTime == gameTime) return cachedCandidateIds;
 
         LinkedHashSet<UUID> ids = new LinkedHashSet<>(EndRiftGuardianShieldCandidatePolicy.MAX_CANDIDATES);
         var entityLookup = ((ClientWorldAccessor) world).copimine$getEntities();
@@ -219,7 +219,7 @@ public final class EndRiftGuardianShieldRenderer {
                 }
             }
         }
-        candidateWorld = world;
+        candidateWorld = new java.lang.ref.WeakReference<>(world);
         candidateGameTime = gameTime;
         cachedCandidateIds = ids;
         return cachedCandidateIds;

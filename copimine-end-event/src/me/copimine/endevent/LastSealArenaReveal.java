@@ -95,6 +95,10 @@ final class LastSealArenaReveal {
     private final List<Fragment> fragments = new ArrayList<>();
     private final LastSealSceneComposer environment = new LastSealSceneComposer();
     private boolean environmentStarted;
+    private int environmentAttempts;
+    private long nextEnvironmentAttempt;
+
+    LastSealSceneComposer environment() { return environment; }
     private List<CollapseCell> collapse = List.of();
     private Plan plan;
     private Square square;
@@ -316,14 +320,22 @@ final class LastSealArenaReveal {
         }
         boolean justOpened = !open && next == collapse.size() && age >= 88;
         open = open || justOpened;
-        if (open && !environmentStarted) {
-            environmentStarted = true;
+        if (open && !environmentStarted && environmentAttempts < 5 && now >= nextEnvironmentAttempt) {
+            environmentAttempts++;
+            nextEnvironmentAttempt = now + 20;
             Location floor = new Location(world, plan.x() + .5D, plan.floor() + 1D, plan.z() + .5D);
-            environment.start(world, floor, fissureScene(), now,
-                    (at, envelope) -> visualEnvelopeClear(at, envelope, protectedCell));
+            try {
+                environmentStarted = environment.start(floor, fissureScene(),
+                        (at, envelope) -> visualEnvelopeClear(at, envelope, protectedCell),
+                        (at, width) -> visualVolumeClear(at, width, at.getBlockY(), at.getBlockY(), protectedCell),
+                        approvedCavityAnchors(world, protectedCell), Bukkit.getLogger());
+            } catch (RuntimeException failure) {
+                environment.stop();
+                Bukkit.getLogger().log(java.util.logging.Level.WARNING, "LAST_SEAL_SCENE_ADMISSION_FAILED", failure);
+            }
         }
         if (open) {
-            environment.tick(now);
+            environment.tick(now, Bukkit.getLogger());
             if (age % 12 == 0) renderOpenFissures(world, age, protectedCell);
         }
         if (age >= 100) {
@@ -343,24 +355,43 @@ final class LastSealArenaReveal {
     }
 
     private boolean visualEnvelopeClear(Location at, double envelope, Predicate<Location> protectedCell) {
-        World world = at.getWorld();
         if (at.getY() - envelope < plan.floor() + 4.0D
                 || at.getY() + envelope >= square.maxY()) return false;
+        return visualVolumeClear(at, envelope, (int) Math.floor(at.getY() - envelope),
+                (int) Math.floor(at.getY() + envelope), protectedCell);
+    }
+
+    private boolean visualVolumeClear(Location at, double envelope, int minY, int maxY,
+                                      Predicate<Location> protectedCell) {
+        World world = at.getWorld();
         int minX = (int)Math.floor(at.getX() - envelope), maxX = (int)Math.floor(at.getX() + envelope);
-        int minY = (int)Math.floor(at.getY() - envelope), maxY = (int)Math.floor(at.getY() + envelope);
         int minZ = (int)Math.floor(at.getZ() - envelope), maxZ = (int)Math.floor(at.getZ() + envelope);
+        Location cell = new Location(world, 0, 0, 0);
         for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
             if (!plan.horizontal(x, z) || !plan.horizontal(x + 1D, z + 1D)
                     || !plan.horizontal(x + 1D, z) || !plan.horizontal(x, z + 1D)
                     || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
             for (int y = minY; y <= maxY; y++) {
-                Location cell = new Location(world, x + .5D, y + .5D, z + .5D);
                 Block block = world.getBlockAt(x, y, z);
+                cell.set(x + .5D, y + .5D, z + .5D);
                 if (protectedCell.test(cell) || protects(cell, owner)
                         || !block.isPassable() || block.isLiquid()) return false;
             }
         }
         return true;
+    }
+
+    private List<Location> approvedCavityAnchors(World world, Predicate<Location> protectedCell) {
+        List<Location> accepted = new ArrayList<>();
+        for (Cell cell : fissureEdges) {
+            if (accepted.size() == 18) break;
+            if (cell.y() != plan.floor() || !cell.loaded(world) || !cell.block(world).getType().isAir()) continue;
+            Location rim = cell.at(world).add(0, .96, 0);
+            if (protectedCell.test(rim) || protects(rim, owner)
+                    || protectedCell.test(rim.clone().subtract(0, .9, 0))) continue;
+            accepted.add(rim);
+        }
+        return List.copyOf(accepted);
     }
 
     private void renderOpenFissures(World world, long age, Predicate<Location> protectedCell) {
@@ -532,20 +563,26 @@ final class LastSealArenaReveal {
         Files.delete(journal);
         restoration = null;
         restorationCursor = 0;
+        stopEnvironment();
         plan = null;
         open = false;
         return true;
     }
 
-    private Restoration prepareRestoration() throws IOException {
+    private void stopEnvironment() {
         environment.stop();
         environmentStarted = false;
+        environmentAttempts = 0;
+        nextEnvironmentAttempt = 0;
         fissureScene = null;
         fissureEdges = List.of();
+    }
+
+    private Restoration prepareRestoration() throws IOException {
         for (Fragment fragment : fragments) fragment.display().remove();
         fragments.clear();
         collapse = List.of();
-        if (!needsRecovery()) { plan = null; open = false; return null; }
+        if (!needsRecovery()) { stopEnvironment(); plan = null; open = false; return null; }
         String contents = new String(readBounded(journal), StandardCharsets.UTF_8);
         List<String> lines = java.util.Arrays.asList(contents.split("\\R"));
         String[] header = lines.getFirst().split("\t", -1);

@@ -1,0 +1,384 @@
+package me.copimine.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import me.copimine.endevent.domain.SpellCastPacket;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/** Immutable CPU-baked rock, ruins and fault geometry shared by all signed scene instances. */
+final class LastSealWorldMesh {
+    private static final Identifier MATERIALS = Identifier.fromNamespaceAndPath(
+            "copimineclient", "textures/world/last_seal_strata.png");
+    private static final int FULL_BRIGHT = 0xf000f0;
+    private static final int ROCK_LIGHT = 0xb00070;
+    private static final int END_STONE = 0;
+    private static final int BASALT = 1;
+    private static final int OBSIDIAN = 2;
+    private static final int CARVED = 3;
+    private static final int CRYSTAL = 4;
+    private static final int VEIN = 5;
+    private static final int CAVITY = 6;
+    private static final Face[][] ISLANDS = { island(31), island(19), island(53) };
+    private static final Face[][] DEBRIS = { debris(11), debris(29), debris(61) };
+    private static final Face[] RIB = rib();
+    private static final Face[] CAVITY_MESH = cavity();
+    private static final Face[][] SHELL = { shell(6), shell(7), shell(8) };
+    private static final Face[][] FRACTURES = { fracture(2), fracture(3), fracture(4) };
+
+    private LastSealWorldMesh() {}
+
+    static boolean recognizes(String token) {
+        return switch (token) {
+            case "seal_island", "seal_debris", "seal_rib",
+                 "seal_fracture_2", "seal_fracture_3", "seal_fracture_4",
+                 "seal_fissure_cavity", "seal_cocoon" -> true;
+            default -> false;
+        };
+    }
+
+    static boolean isEnvironment(String token) {
+        return recognizes(token) && !token.equals("seal_cocoon");
+    }
+
+    static RenderType layer() { return RenderTypes.entityCutout(MATERIALS); }
+
+    static int draw(PoseStack matrices, VertexConsumer vertices, SpellCastPacket cast,
+                    double seconds, Vec3 camera, Vec3 forward, int budget) {
+        String token = cast.spellId();
+        boolean fault = token.startsWith("seal_fracture_");
+        boolean shard = token.equals("seal_debris");
+        boolean cavity = token.equals("seal_fissure_cavity");
+        boolean rib = token.equals("seal_rib");
+        boolean restoring = cast.stage() == 255;
+        boolean broken = rib && (cast.stage() & 3) != 0 && !restoring;
+        boolean entering = !restoring && !broken && (cast.stage() & 16) == 0;
+        double intro = entering && !fault && !cavity && !SpellVisualRenderer.reducedMotion()
+                ? Math.clamp(seconds / 2.2, 0, 1) : 1;
+        double rise = intro * intro * (3 - 2 * intro);
+        boolean moving = !SpellVisualRenderer.reducedMotion();
+        double retreat = restoring ? Math.clamp(seconds / 2.0, 0, 1) : 0;
+        if (retreat >= 1) return 0;
+        double breakAge = broken ? Math.clamp(seconds * .55, 0, 1) : 0;
+        int drawn = 0;
+        int laneIndex = 0;
+        for (var lane : cast.lanes()) {
+            int variant = Math.floorMod(cast.seed() + laneIndex++, 3);
+            double dx = lane.x() + lane.dx() * lane.length() / 2D - camera.x;
+            double dy = lane.y() - camera.y;
+            double dz = lane.z() + lane.dz() * lane.length() / 2D - camera.z;
+            double extent = Math.max(lane.radius() * 1.2, lane.length() / 2D + 3);
+            double range = shard ? 60 : 132;
+            if (dx * dx + dy * dy + dz * dz > range * range
+                    || dx * forward.x + dy * forward.y + dz * forward.z < -extent) continue;
+            Face[] mesh = fault ? FRACTURES[token.charAt(token.length() - 1) - '2']
+                    : rib ? RIB : cavity ? CAVITY_MESH : shard ? DEBRIS[variant] : ISLANDS[variant];
+            int cost = 4 * mesh.length;
+            if (drawn + cost > budget) break;
+            double drift = moving && !fault && !cavity ? Math.sin(lane.x() * .61 + lane.z() * .21
+                    + seconds * (shard ? .87 : .43)) * (shard ? .24D : .34D) : 0;
+            double separation = breakAge * breakAge * .85;
+            matrices.pushPose();
+            matrices.translate(lane.x(), lane.y() + drift - (fault || cavity ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
+            matrices.rotate(Axis.YP, (float) (-Math.atan2(lane.dz(), lane.dx())
+                    + (moving ? drift * .09 : 0) + separation * .36));
+            if (fault) {
+                matrices.scale(lane.length(), (float) (1 - retreat), lane.radius());
+            } else if (cavity) {
+                matrices.scale(lane.radius(), (float) (1 - retreat), lane.radius());
+            } else {
+                matrices.translate(separation, 0, 0);
+                float size = (float) (lane.radius() * (1 - retreat * retreat) * (.62 + .38 * rise));
+                matrices.scale(size, size, size);
+                if (moving || broken) matrices.rotate(Axis.ZP, (float) (drift * .25 + separation * .35));
+            }
+            PoseStack.Pose pose = matrices.last();
+            for (Face face : mesh) {
+                boolean emissive = face.material() == VEIN || face.material() == CRYSTAL;
+                double pulse = .7 + .28 * Math.cos(seconds * 2.7 - face.a().x * 15);
+                if (fault && (cast.stage() & 15) > 0 && !restoring && seconds < 1.4) {
+                    pulse += .7 * Math.max(0, 1 - Math.abs(seconds * .85 - face.a().x) * 6);
+                }
+                double intensity = emissive ? (moving ? pulse : .9) * (1 - retreat)
+                        * (broken ? .55 : 1) : 1 - retreat * .4;
+                emit(vertices, pose, face, Math.clamp((int) (255 * intensity), 32, 255),
+                        emissive ? FULL_BRIGHT : ROCK_LIGHT);
+            }
+            matrices.popPose();
+            drawn += cost;
+        }
+        return drawn;
+    }
+
+    static int drawCocoon(PoseStack matrices, VertexConsumer vertices, SpellCastPacket cast,
+                          double seconds, Vec3 camera, int budget) {
+        var lane = cast.lanes().getFirst();
+        int roster = (int) lane.length();
+        if (roster < 6 || roster > 8 || lane.radius() < 2 || lane.radius() > 6
+                || camera.distanceToSqr(lane.x(), lane.y(), lane.z()) > 96 * 96) return 0;
+        int mask = cast.stage();
+        boolean rupture = mask == 0;
+        boolean reducedMotion = SpellVisualRenderer.reducedMotion();
+        float burst = (float) Math.clamp(seconds / .95, 0, 1);
+        int alpha = rupture ? (int) (135 * (1 - burst)) : 110;
+        if (alpha <= 0) return 0;
+        Face[] section = SHELL[roster - 6];
+        int drawn = 0;
+        for (int slot = 0; slot < roster; slot++) {
+            if (!rupture && (mask & (1 << slot)) == 0) continue;
+            if (drawn + section.length * 4 > budget) break;
+            matrices.pushPose();
+            matrices.translate(lane.x(), lane.y(), lane.z());
+            matrices.rotate(Axis.YP, (float) -(Math.PI * 2D * slot / roster));
+            if (rupture && !reducedMotion) {
+                matrices.translate(burst * 2.4F, burst * .55F, 0);
+                matrices.rotate(Axis.ZP, burst * .9F);
+            }
+            matrices.scale(lane.radius(), lane.radius(), lane.radius());
+            PoseStack.Pose pose = matrices.last();
+            for (Face face : section) {
+                int tint = switch (face.material()) {
+                    case VEIN -> alpha << 24 | 0xe8d5ff;
+                    case CRYSTAL -> alpha << 24 | 0xab85e1;
+                    default -> (alpha / 2) << 24 | 0x8864bd;
+                };
+                shellVertex(vertices, pose, face.a(), face.normal(), .46F, .46F, tint);
+                shellVertex(vertices, pose, face.b(), face.normal(), .54F, .46F, tint);
+                shellVertex(vertices, pose, face.c(), face.normal(), .54F, .54F, tint);
+                shellVertex(vertices, pose, face.d(), face.normal(), .46F, .54F, tint);
+            }
+            matrices.popPose();
+            drawn += section.length * 4;
+        }
+        return drawn;
+    }
+
+    private static void shellVertex(VertexConsumer out, PoseStack.Pose pose, Vec3 p, Vec3 normal,
+                                    float u, float v, int color) {
+        out.addVertex(pose, (float) p.x, (float) p.y, (float) p.z)
+                .setColor(color).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(FULL_BRIGHT).setNormal(pose, (float) normal.x, (float) normal.y, (float) normal.z);
+    }
+
+    private static Face[] shell(int roster) {
+        List<Face> mesh = new ArrayList<>();
+        double span = Math.PI * 2 / roster;
+        int rings = 8;
+        for (int layer = 0; layer < 3; layer++) {
+            Vec3[][] ring = new Vec3[rings + 1][5];
+            for (int y = 0; y <= rings; y++) {
+                double height = y / (double) rings;
+                double arc = Math.pow(Math.sin(Math.PI * (.045 + .91 * height)), .72);
+                double radius = arc * (1 - layer * .12) + .10;
+                for (int x = 0; x < 5; x++) {
+                    double angle = (x / 4D - .5) * span * (.95 - layer * .18) + .055 * Math.sin(height * 9);
+                    ring[y][x] = new Vec3(radius * Math.cos(angle),
+                            (height - .5) * (2.09 - layer * .3), radius * Math.sin(angle));
+                }
+            }
+            for (int y = 0; y < rings; y++) {
+                for (int x = 0; x < 4; x++) {
+                    if (layer > 0 && (x == 1 || x == 2)) continue;
+                    int material = x == (y % 4) ? VEIN : layer > 0 ? CRYSTAL : OBSIDIAN;
+                    face(mesh, material, ring[y][x], ring[y + 1][x],
+                            ring[y + 1][x + 1], ring[y][x + 1]);
+                }
+            }
+        }
+        return mesh.toArray(Face[]::new);
+    }
+
+    private static Face[] cavity() {
+        var mesh = new ArrayList<Face>();
+        for (int side = 0; side < 4; side++) {
+            Vec3 a = cavityCorner(side, 0, .96);
+            Vec3 b = cavityCorner(side + 1, 0, .96);
+            Vec3 A = cavityCorner(side, -.83, .59);
+            Vec3 B = cavityCorner(side + 1, -.83, .59);
+            Vec3 ledgeA = cavityCorner(side, -.31, .77);
+            Vec3 ledgeB = cavityCorner(side + 1, -.31, .77);
+            face(mesh, BASALT, b, a, ledgeA, ledgeB);
+            face(mesh, OBSIDIAN, ledgeB, ledgeA, A, B);
+            face(mesh, VEIN, ledgeB.add(0, -.06, 0), ledgeA.add(0, -.06, 0),
+                    ledgeA.scale(1.02), ledgeB.scale(1.02));
+        }
+        face(mesh, CAVITY, cavityCorner(3, -.86, .59), cavityCorner(2, -.86, .59),
+                cavityCorner(1, -.86, .59), cavityCorner(0, -.86, .59));
+        return mesh.toArray(Face[]::new);
+    }
+
+    private static Vec3 cavityCorner(int i, double y, double size) {
+        double angle = Math.PI / 4 + Math.PI / 2 * i;
+        return new Vec3(Math.cos(angle) * size, y, Math.sin(angle) * size);
+    }
+
+    private record Face(Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 normal, int material) {}
+
+    private static void face(List<Face> mesh, int material, Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
+        Vec3 normal = b.subtract(a).cross(c.subtract(a)).normalize();
+        mesh.add(new Face(a, b, c, d, normal, material));
+    }
+
+    private static void emit(VertexConsumer out, PoseStack.Pose pose, Face face, int intensity, int light) {
+        float u = ((face.material() % 4) * 16 + .5F) / 64;
+        float v = ((face.material() / 4) * 16 + .5F) / 32;
+        float right = u + 15F / 64;
+        float bottom = v + 15F / 32;
+        vertex(out, pose, face.a(), face.normal(), u, v, intensity, light);
+        vertex(out, pose, face.b(), face.normal(), right, v, intensity, light);
+        vertex(out, pose, face.c(), face.normal(), right, bottom, intensity, light);
+        vertex(out, pose, face.d(), face.normal(), u, bottom, intensity, light);
+    }
+
+    private static void vertex(VertexConsumer out, PoseStack.Pose pose, Vec3 p, Vec3 n,
+                               float u, float v, int intensity, int light) {
+        out.addVertex(pose, (float)p.x, (float)p.y, (float)p.z)
+                .setColor(intensity, intensity, intensity, 255).setUv(u, v)
+                .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light)
+                .setNormal(pose, (float)n.x, (float)n.y, (float)n.z);
+    }
+
+    private static Face[] island(long seed) {
+        var mesh = new ArrayList<Face>();
+        Random r = new Random(seed);
+        rock(mesh, r, 0, 0, 0, .46, .32, .36);
+        rock(mesh, r, -.22, .09, -.12, .25, .18, .15);
+        rock(mesh, r, .29, .06, .17, .21, .19, .19);
+        for (int i = 0; i < 4; i++) {
+            double x = -.27 + i * .13;
+            double z = -.12 + x * .3;
+            block(mesh, CARVED, x, .125, z, .115, .055 + .025 * i, .15);
+            if (i != 1) block(mesh, OBSIDIAN, x, .205 + i * .015, z, .095, .12, .105);
+        }
+        block(mesh, CARVED, -.27, .27, -.2, .12, .06, .13);
+        for (int i = 0; i < 5; i++) crystal(mesh, r, .09 + r.nextDouble() * .32,
+                .12, -.08 + r.nextDouble() * .31, .035 + r.nextDouble() * .025, .06 + r.nextDouble() * .16);
+        return mesh.toArray(Face[]::new);
+    }
+
+    private static Face[] debris(long seed) {
+        var mesh = new ArrayList<Face>();
+        var random = new Random(seed);
+        rock(mesh, random, 0, 0, 0, .37, .3, .49);
+        crystal(mesh, random, .08, .09, 0, .12, .22);
+        return mesh.toArray(Face[]::new);
+    }
+
+    private static void rock(List<Face> mesh, Random r, double x, double y, double z,
+                             double width, double depth, double drop) {
+        final int sides = 9;
+        Vec3[][] rings = new Vec3[4][sides];
+        double[] sizes = {.80, 1, .73, .25};
+        double[] heights = {.13, .01, -drop * .55, -drop};
+        int[] stratum = {END_STONE, BASALT, OBSIDIAN};
+        Vec3 offset = new Vec3(x, y, z);
+        for (int j = 0; j < sides; j++) {
+            double angle = Math.PI * 2 * j / sides;
+            double jag = .72 + r.nextDouble() * .25;
+            for (int i = 0; i < rings.length; i++) {
+                double skew = i * .037;
+                rings[i][j] = offset.add(Math.cos(angle) * width * sizes[i] * jag + skew,
+                        heights[i] + r.nextDouble() * .052, Math.sin(angle) * depth * sizes[i] * jag);
+            }
+        }
+        for (int j = 0; j < sides; j++) {
+            int k = (j + 1) % sides;
+            Vec3 summit = offset.add(0, .14, 0);
+            face(mesh, END_STONE, rings[0][k], rings[0][j], summit, summit);
+            for (int i = 0; i < 3; i++) {
+                int material = i == 1 && j % 4 == 0 ? CARVED : stratum[i];
+                face(mesh, material, rings[i][j], rings[i][k], rings[i+1][k], rings[i+1][j]);
+            }
+            Vec3 bottom = offset.add(.11, -drop - .02, 0);
+            face(mesh, OBSIDIAN, rings[3][j], rings[3][k], bottom, bottom);
+        }
+    }
+
+    private static void crystal(List<Face> mesh, Random random, double x, double y, double z,
+                                double radius, double height) {
+        Vec3 tip = new Vec3(x + radius * (random.nextFloat() - .2), y + height, z + radius * .3);
+        for (int i = 0; i < 5; i++) {
+            double angle = i * Math.PI * .4;
+            double next = (i + 1) * Math.PI * .4;
+            Vec3 a = new Vec3(x + Math.cos(angle) * radius, y, z + Math.sin(angle) * radius);
+            Vec3 b = new Vec3(x + Math.cos(next) * radius, y, z + Math.sin(next) * radius);
+            face(mesh, i % 2 == 0 ? CRYSTAL : OBSIDIAN, b, a, tip, tip);
+        }
+    }
+
+    private static Face[] rib() {
+        var mesh = new ArrayList<Face>();
+        for (int i = -4; i < 4; i++) {
+            double x = i * .115;
+            double z = x * x * .84;
+            double y = .045 + Math.abs(x) * .08;
+            double width = i == -4 || i == 3 ? .09 : .157;
+            block(mesh, OBSIDIAN, x, 0, z, .125, .185, width);
+            block(mesh, CARVED, x, y + .07, z, .11, .055, width * 1.2);
+            block(mesh, VEIN, x, y + .103, z, .117, .018, .028);
+            if (i % 2 == 0) block(mesh, BASALT, x, -.10, z, .087, .19, .10);
+        }
+        return mesh.toArray(Face[]::new);
+    }
+
+    private static void block(List<Face> mesh, int material, double x, double y, double z,
+                              double w, double h, double d) {
+        Vec3 a = new Vec3(x-w/2, y-h/2, z-d/2);
+        Vec3 b = a.add(w,0,0), c = a.add(w,0,d), e = a.add(0,0,d);
+        Vec3 A = a.add(0,h,0), B = b.add(0,h,0), C = c.add(0,h,0), E = e.add(0,h,0);
+        face(mesh, material, a, b, c, e);
+        face(mesh, material, E, C, B, A);
+        face(mesh, material, b, a, A, B);
+        face(mesh, material, c, b, B, C);
+        face(mesh, material, e, c, C, E);
+        face(mesh, material, a, e, E, A);
+    }
+
+    private static Face[] fracture(int branches) {
+        var mesh = new ArrayList<Face>();
+        var random = new Random(30 + branches);
+        Vec3[] spine = new Vec3[15];
+        for (int i = 0; i < spine.length; i++) {
+            double progress = i / (double) (spine.length - 1);
+            spine[i] = new Vec3(progress, 0,
+                    Math.sin(progress * 7) * .25 + (random.nextDouble() - .5) * .21);
+        }
+        faultPath(mesh, spine, .19, .31);
+        for (int branch = 1; branch <= branches; branch++) {
+            Vec3 anchor = spine[branch * 12 / (branches + 1) + 1];
+            Vec3[] leg = {anchor,
+                    anchor.add(.06, 0, branch % 2 == 0 ? .26 : -.26),
+                    anchor.add(.11, 0, branch % 2 == 0 ? .48 : -.48),
+                    anchor.add(.19, 0, branch % 2 == 0 ? .57 : -.57)};
+            faultPath(mesh, leg, .085, .21);
+        }
+        return mesh.toArray(Face[]::new);
+    }
+
+    private static void faultPath(List<Face> mesh, Vec3[] path, double width, double height) {
+        for (int i = 1; i < path.length; i++) {
+            Vec3 a = path[i - 1];
+            Vec3 b = path[i];
+            double end = i == path.length - 1 ? width * .16 : width;
+            Vec3 l = a.add(0, height, -width), r = a.add(0, height * .7, width);
+            Vec3 L = b.add(0, height, -end), R = b.add(0, height * .7, end);
+            Vec3 left = a.add(0, .035, -width * .26), right = a.add(0, .036, width * .26);
+            Vec3 eLeft = b.add(0, .035, -end * .26), eRight = b.add(0, .036, end * .26);
+            face(mesh, BASALT, l, L, b.add(0, 0, -end * 1.44), a.add(0, 0, -width * 1.44));
+            face(mesh, CARVED, left, eLeft, L, l);
+            face(mesh, OBSIDIAN, r, R, eRight, right);
+            face(mesh, BASALT, a.add(0, 0, width * 1.44), b.add(0, 0, end * 1.44), R, r);
+            face(mesh, CAVITY, a.add(0, .026, .8 * width), b.add(0, .026, .8 * end),
+                    b.add(0, .026, -.8 * end), a.add(0, .026, -.8 * width));
+            face(mesh, VEIN, right, eRight, eLeft, left);
+        }
+    }
+}

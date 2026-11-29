@@ -73,7 +73,8 @@ final class SignedSpellVisuals {
             return;
         }
         if (cast.lanes().isEmpty() || SpellVisualGeometry.Spell.fromToken(cast.spellId()) == null
-                && SpellContactMesh.find(cast.spellId()) == null) return;
+                && SpellContactMesh.find(cast.spellId()) == null
+                && !LastSealWorldMesh.recognizes(cast.spellId())) return;
         if (previous != null && previous.cast().startTick() > cast.startTick()) return;
 
         int elapsed = Integer.parseInt(body.status());
@@ -185,10 +186,33 @@ final class SignedSpellVisuals {
         EndRiftRenderSubmission.submit(context, cameraAt, SpellVisualRenderer.layer(), (matrices, buffer) -> {
             int verticesRemaining = 56_000;
             for (Scene scene : scenes) {
+                if ("seal_cocoon".equals(scene.cast().spellId())) {
+                    int drawn = LastSealWorldMesh.drawCocoon(matrices, buffer, scene.cast(),
+                            (now - scene.startMillis()) / 1000D, cameraAt, verticesRemaining);
+                    verticesRemaining -= drawn;
+                    continue;
+                }
+                if (LastSealWorldMesh.recognizes(scene.cast().spellId())) continue;
                 verticesRemaining -= SpellVisualRenderer.drawCast(matrices, buffer, scene.cast(),
                         scene.startMillis(), scene.expiryMillis(), now, verticesRemaining);
             }
         });
+        if (scenes.stream().anyMatch(scene -> LastSealWorldMesh.isEnvironment(scene.cast().spellId()))) {
+            var look = camera.forwardVector();
+            Vec3 forward = new Vec3(look.x(), look.y(), look.z());
+            EndRiftRenderSubmission.submit(context, cameraAt, LastSealWorldMesh.layer(), (matrices, buffer) -> {
+                int remaining = switch (SpellVisualRenderer.quality()) {
+                    case REDUCED -> 8_000;
+                    case BALANCED -> 15_000;
+                    case FULL -> 22_000;
+                };
+                for (Scene scene : scenes) {
+                    if (!LastSealWorldMesh.isEnvironment(scene.cast().spellId())) continue;
+                    remaining -= LastSealWorldMesh.draw(matrices, buffer, scene.cast(),
+                            (now - scene.startMillis()) / 1000D, cameraAt, forward, remaining);
+                }
+            });
+        }
     }
 
     private synchronized List<Scene> visible(String dimension, Vec3 camera, long now) {

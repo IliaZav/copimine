@@ -8700,18 +8700,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean protectedLastSealCell(Location at) {
-        if (isPermanentRestArea(at)) return true;
+        return lastSealProtectedCells().test(at);
+    }
+
+    private java.util.function.Predicate<Location> lastSealProtectedCells() {
         Location core = coreCombatAnchorLocation();
-        if (core == null || at.distanceSquared(core) < 16.0D) return true;
+        var safe = lastSealConfiguredVolume("protected-safe-zone");
         EventLayoutState.Portal portal = portalRoom();
-        if (portal != null && portal.world().equals(at.getWorld().getName())
-                && at.distanceSquared(new Location(at.getWorld(), portal.x(), portal.y(), portal.z())) < 36D) return true;
         EventLayoutState.Point a = layoutState.gatePos1(), b = layoutState.gatePos2();
-        return a != null && b != null && a.world().equals(at.getWorld().getName())
-                && b.world().equals(a.world())
-                && at.getBlockX() >= Math.min(a.x(), b.x()) - 1 && at.getBlockX() <= Math.max(a.x(), b.x()) + 1
-                && at.getBlockY() >= Math.min(a.y(), b.y()) - 1 && at.getBlockY() <= Math.max(a.y(), b.y()) + 1
-                && at.getBlockZ() >= Math.min(a.z(), b.z()) - 1 && at.getBlockZ() <= Math.max(a.z(), b.z()) + 1;
+        return at -> {
+            if (safe != null && safe.contains(at) || core == null || at.distanceSquared(core) < 16D) return true;
+            if (portal != null && portal.world().equals(at.getWorld().getName())) {
+                double x = at.getX() - portal.x(), y = at.getY() - portal.y(), z = at.getZ() - portal.z();
+                if (x*x + y*y + z*z < 36D) return true;
+            }
+            return a != null && b != null && a.world().equals(at.getWorld().getName())
+                    && b.world().equals(a.world())
+                    && at.getBlockX() >= Math.min(a.x(), b.x()) - 1 && at.getBlockX() <= Math.max(a.x(), b.x()) + 1
+                    && at.getBlockY() >= Math.min(a.y(), b.y()) - 1 && at.getBlockY() <= Math.max(a.y(), b.y()) + 1
+                    && at.getBlockZ() >= Math.min(a.z(), b.z()) - 1 && at.getBlockZ() <= Math.max(a.z(), b.z()) + 1;
+        };
     }
 
     private void previewLastSealArena(CommandSender sender) {
@@ -8768,14 +8776,109 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
+    private long lastSealScenePublishTick = Long.MIN_VALUE;
+    private int lastSealSceneDeathCount = -1;
+    private long lastSealSceneFirstTick = Long.MIN_VALUE;
+    private long sealCocoonRefreshTick;
+    private int sealCocoonMask = -1;
+    private UUID sealCocoonActor;
+    private final Set<me.copimine.endevent.runtime.SpellCastRuntime.CastKey> lastSealSceneCasts =
+            new java.util.HashSet<>();
+
+    private void publishLastSealEnvironment(boolean restoring, boolean openingsJustRevealed) {
+        var scene = lastSealArena.environment();
+        Location origin = scene.origin();
+        if (origin == null) return;
+        int deaths = guardianDeaths.destroyedCount();
+        long tick = eventTickCounter;
+        if (lastSealSceneFirstTick == Long.MIN_VALUE) lastSealSceneFirstTick = tick;
+        boolean settled = tick - lastSealSceneFirstTick >= 65;
+        if (!restoring && lastSealScenePublishTick != Long.MIN_VALUE
+                && tick - lastSealScenePublishTick < 100 && deaths == lastSealSceneDeathCount) return;
+        lastSealScenePublishTick = tick;
+        lastSealSceneDeathCount = deaths;
+        var audience = eventAudience();
+        for (var cue : scene.cues()) {
+            long seed = scene.seed() * 0x9e3779b9L + cue.index();
+            var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(cue.token(), seed, null);
+            int stage = 0;
+            if (cue.guardianSlot() >= 0) {
+                if (guardianDeaths.isDestroyed(cue.guardianSlot())) stage = 1;
+                // Arena supports up to eight guardians; the last two share the final structural sector.
+                if (cue.guardianSlot() == 6 && guardianDeaths.isDestroyed(7)) stage |= 2;
+            } else if (cue.token().startsWith("seal_fracture_")) {
+                stage = Math.min(8, deaths);
+            }
+            if (settled) stage |= 16;
+            if (restoring) stage = 255;
+            if (spellCasts.publish(key, eventId, generation, worldVfxDimension(origin), origin,
+                    cue.lanes(), tick, restoring ? 42 : 260, stage, !restoring, audience, this::sendSpellCast)) {
+                lastSealSceneCasts.add(key);
+            }
+        }
+        if (openingsJustRevealed) {
+            origin.getWorld().playSound(origin, Sound.BLOCK_RESPAWN_ANCHOR_SET_SPAWN,
+                    SoundCategory.BLOCKS, 2.1F, .48F);
+        }
+    }
+
+    private void publishSealCocoon(LivingEntity boss) {
+        if (bossPhase != BossPhase.LAST_SEAL) return;
+        int roster = permanentTentacleTarget(isTestBoss(boss));
+        if (roster < 1 || roster > 8) return;
+        int mask = 0;
+        for (int slot = 0; slot < roster; slot++) {
+            if (guardianDeaths.isLiving(slot)) mask |= 1 << slot;
+        }
+        if (mask == 0 && (sealCocoonMask <= 0 || !guardianDeaths.cocoonBroken())) return;
+        if (mask == sealCocoonMask && eventTickCounter < sealCocoonRefreshTick
+                && boss.getUniqueId().equals(sealCocoonActor)) return;
+        Location anchor = finalSealCoreAnchorLocation();
+        if (anchor == null || !isArenaLocation(anchor)
+                || !anchor.getWorld().equals(boss.getWorld())) return;
+        anchor.add(0, boss.getHeight() * .60, 0);
+        float radius = (float) Math.clamp(boss.getHeight() * .77D, 3.3D, 5D);
+        var placement = new me.copimine.endevent.domain.SpellCastPacket.Lane(
+                (float) anchor.getX(), (float) anchor.getY(), (float) anchor.getZ(),
+                0, 0, 0, radius, roster);
+        var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(
+                "seal_cocoon", generation, boss.getUniqueId());
+        if (spellCasts.publish(key, eventId, generation, worldVfxDimension(anchor), anchor,
+                List.of(placement), eventTickCounter, mask == 0 ? 20 : 260, mask, mask != 0,
+                eventAudience(), this::sendSpellCast)) {
+            lastSealSceneCasts.add(key);
+            sealCocoonRefreshTick = eventTickCounter + 100;
+            sealCocoonMask = mask;
+            sealCocoonActor = boss.getUniqueId();
+        }
+    }
+
+    private void retireLastSealEnvironment() {
+        if (!lastSealSceneCasts.isEmpty()) {
+            var audience = eventAudience();
+            for (var key : lastSealSceneCasts) spellCasts.cancel(key, generation, audience, this::sendSpellCast);
+            lastSealSceneCasts.clear();
+        }
+        lastSealScenePublishTick = Long.MIN_VALUE;
+        lastSealSceneDeathCount = -1;
+        lastSealSceneFirstTick = Long.MIN_VALUE;
+        sealCocoonMask = -1;
+        sealCocoonActor = null;
+        sealCocoonRefreshTick = 0;
+    }
+
     private boolean tickLastSealArenaReveal(LivingEntity boss) {
         if (lastSealArena == null || !lastSealArena.active(generation)) return false;
         try {
             boolean wasOpen = lastSealArena.opened(generation) != null;
-            lastSealArena.tick(boss.getWorld(), coreCombatAnchorLocation(), generation, eventTickCounter, this::protectedLastSealCell);
-            if (!wasOpen && lastSealArena.opened(generation) != null) {
+            lastSealArena.tick(boss.getWorld(), coreCombatAnchorLocation(), generation, eventTickCounter,
+                    lastSealProtectedCells());
+            boolean justOpened = !wasOpen && lastSealArena.opened(generation) != null;
+            if (justOpened) {
                 for (Player viewer : eventAudience()) refreshClientBindingsForPlayer(viewer);
             }
+            publishLastSealEnvironment(false, justOpened);
+            if (lastSealArena.opened(generation) != null) publishSealCocoon(boss);
             if (lastSealArena.playing(generation, eventTickCounter)) {
                 freezeLastSealActor(boss);
                 if (lastSealArena.takeAscension(generation, eventTickCounter)) {
@@ -8831,6 +8934,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (lastSealArena == null || !lastSealArena.needsRecovery()) return true;
         try {
             beginRestorationSeal();
+            retireLastSealEnvironment();
             lastSealArena.restore();
             return true;
         } catch (java.io.IOException | RuntimeException error) {
@@ -54054,6 +54158,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         beginRestorationSeal();
+        publishLastSealEnvironment(true, false);
         long ownerGeneration = generation;
         String ownerEvent = eventId;
         BukkitTask[] holder = new BukkitTask[1];
@@ -54071,6 +54176,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             try {
                 if (!lastSealArena.restoreNext(true)) return;
+                retireLastSealEnvironment();
             } catch (java.io.IOException | RuntimeException error) {
                 holder[0].cancel();
                 bossDefeatDeathTask = null;
@@ -61280,7 +61386,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private Location cocoonBeamChest(LivingEntity boss) {
-        return boss.getLocation().add(0D, boss.getHeight() * BossContactStrikePolicy.CHEST_HEIGHT_RATIO, 0D);
+        return chestBeamSocket(boss, ChestBeamPolicy.CHARGE_TICKS);
     }
 
     private static Location cocoonBeamTorso(Player player) {
@@ -72781,6 +72887,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void clearWorldVfx() {
+        retireLastSealEnvironment();
         spellCasts.clear(generation, eventAudience(), this::sendSpellCast);
         if (!activeWorldVfxInstances.isEmpty()) {
             for (Player player : Bukkit.getOnlinePlayers()) {

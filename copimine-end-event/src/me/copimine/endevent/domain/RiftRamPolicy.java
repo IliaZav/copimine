@@ -495,31 +495,27 @@ public final class RiftRamPolicy {
     // Pillar roster
     // ------------------------------------------------------------------
 
-    /** How many Endermites one shattered pillar releases, inclusive bounds. */
-    public static final int ENDERMITES_MIN = 2;
-    public static final int ENDERMITES_MAX = 4;
-    /** Hard ceiling on living event-owned Endermites, so a spawn loop cannot run away. */
-    public static final int ENDERMITES_CAP = 6;
+    /** How many elite pack bodies one shattered pillar releases, inclusive bounds. */
+    public static final int SWARM_MIN = RiftRamSwarmPolicy.MIN_PER_RELEASE;
+    public static final int SWARM_MAX = RiftRamSwarmPolicy.MAX_PER_RELEASE;
+    /** Hard ceiling on living event-owned pack actors, so a spawn loop cannot run away. */
+    public static final int SWARM_CAP = RiftRamSwarmPolicy.LIVING_CAP;
     /** Ticks a shattered pillar site stays clear before the next pillar rises. */
     public static final int PILLAR_RERAISE_DELAY_TICKS = 40;
 
     /**
-     * How many Endermites a shattered pillar may actually release.
+     * How many elite pack bodies a shattered pillar may actually release.
      *
      * <p>The cap is a ceiling on the WHOLE encounter, not on one pillar: a party
-     * that left four Endermites alive from earlier pillars has two slots left,
-     * not four. Returning zero is normal and must not be treated as an error,
+     * that left four bodies alive from earlier pillars has two slots left, not
+     * four. Returning zero is normal and must not be treated as an error,
      * otherwise the last pillar would look broken.</p>
      *
-     * @param livingEndermites Endermites already owned by this encounter
-     * @param requested        the roll for this pillar
+     * @param livingPack bodies already owned by this encounter
+     * @param requested  the roll for this pillar
      */
-    public static int endermitesToRelease(int livingEndermites, int requested) {
-        int living = Math.max(0, livingEndermites);
-        int wanted = Math.max(ENDERMITES_MIN, Math.min(ENDERMITES_MAX, requested));
-        int room = ENDERMITES_CAP - living;
-        if (room <= 0) return 0;
-        return Math.min(wanted, room);
+    public static int swarmToRelease(int livingPack, int requested) {
+        return RiftRamSwarmPolicy.admitted(livingPack, requested);
     }
 
     /** True only when a further pillar may still be raised. */
@@ -687,18 +683,18 @@ public final class RiftRamPolicy {
     // ------------------------------------------------------------------
 
     /**
-     * Extra Endermites a plate release may call in, by party size.
+     * Extra elite pack bodies a plate release may call in, by party size.
      *
      * <p>W6-03 asked to "increase encounter challenge with bounded scaling".
      * Unbounded scaling is what makes a raid wave unplayable: the adds double
-     * with every extra player and the party drowns. This adds at most one extra
-     * body per plate, and only once the party is big enough to actually split
-     * damage, so a two-player run is exactly the fight it was and a full raid
-     * feels denser without becoming a spawn flood.</p>
+     * with every extra player and the party drowns. This adds at most two extra
+     * bodies per release, and only once the party is big enough to actually
+     * split damage, so a two-player run is exactly the fight it was and a full
+     * raid feels denser without becoming a spawn flood.</p>
      *
-     * <p>The hard {@link #ENDERMITES_CAP} still applies on top, so this can
-     * never raise the ceiling -- it only decides whether the release asks for
-     * the top of its existing roll.</p>
+     * <p>The hard {@link #SWARM_CAP} still applies on top, so this can never
+     * raise the ceiling -- it only decides whether the release asks for the top
+     * of its existing roll.</p>
      */
     public static int releasePressureBonus(int livingPlayers) {
         int players = Math.max(1, livingPlayers);

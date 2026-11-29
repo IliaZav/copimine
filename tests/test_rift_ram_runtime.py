@@ -18,6 +18,7 @@ def test_pillar_receipts_bounded_adds_and_real_death(tmp_path):
     probe = r'''
 import java.util.*;
 import me.copimine.endevent.domain.RiftRamPolicy;
+import me.copimine.endevent.domain.RiftRamSwarmPolicy;
 import me.copimine.endevent.domain.RiftRamRecoveryPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 public class RamRuntimeProbe {
@@ -47,7 +48,8 @@ public class RamRuntimeProbe {
     Location getLocation(){return at;}
     World getWorld(){return at.world;}boolean isDead(){return !valid;}
   }
-  static class Endermite extends Entity {
+  static class Mob extends Entity {}
+  static class Endermite extends Mob {
     void setPersistent(boolean b){} void setRemoveWhenFarAway(boolean b){} void setTarget(Object p){}
   }
   static class Skeleton extends Entity {
@@ -96,7 +98,9 @@ public class RamRuntimeProbe {
   boolean pillarSettlePending,pillarColliderPending;
   UUID pillarId,persistentId,target; Location pillar;Vector direction;
   List<BlockDisplay> pillarDisplays=new ArrayList<>(); List<Piece> armor=new ArrayList<>();
-  List<Debris> debris=new ArrayList<>(); Map<UUID,Endermite> mites=new HashMap<>();
+  List<Debris> debris=new ArrayList<>();
+  final Map<UUID,Mob> swarmActors=new HashMap<>();
+  final Map<UUID,Integer> swarmMissingSince=new HashMap<>();
   // Cleanup restores armour plates to where they stood; the probe keeps the same
   // rest ledger so the real cleanupDisplays() body compiles unmodified.
   Map<UUID,Location> pillarRestPositions=new HashMap<>();
@@ -178,7 +182,7 @@ public class RamRuntimeProbe {
         check(!p.pillarDisplays.isEmpty(),"an unfinished pillar keeps its displays");
       }
       check(p.armor.size()==plates-i,"one 3D armor section retired");
-      check(p.mites.size()<=6,"living Endermite cap");
+      check(p.swarmActors.size()<=RiftRamPolicy.SWARM_CAP,"living elite pack cap");
       p.impact();check(p.impacts==i,"duplicate callback ignored");
       check(p.impactsPresented==i,"impact effect was lost or duplicated");
       check(p.finalImpactsPresented==(i==plates?1:0),"final effect emitted on the wrong impact");
@@ -200,18 +204,18 @@ public class RamRuntimeProbe {
         "every physically destroyed pillar owes exactly one durable swarm release");
     for(Map.Entry<Integer,SwarmRelease> e:p.swarmReleases.entrySet()){
       check(e.getKey()>=1&&e.getKey()<=RiftRamPolicy.PILLAR_COUNT,"swarm release key is a real pillar ordinal");
-      check(e.getValue().count>=RiftRamPolicy.ENDERMITES_MIN&&e.getValue().count<=RiftRamPolicy.ENDERMITES_MAX,
+      check(e.getValue().count>=RiftRamPolicy.SWARM_MIN&&e.getValue().count<=RiftRamPolicy.SWARM_MAX,
           "a pillar's swarm stays inside the bounded pack: "+e.getValue().count);
       check(e.getValue().admitted<=e.getValue().count,"no release over-admits its owed pack");
     }
-    check(p.activeSwarm.size()<=RiftRamPolicy.ENDERMITES_CAP,"living swarm never exceeds the shared cap");
+    check(p.activeSwarm.size()<=RiftRamPolicy.SWARM_CAP,"living swarm never exceeds the shared cap");
     // V7: the final tower owes its own bounded swarm too; it is not silently
     // dropped just because the encounter is about to end.
     RamRuntimeProbe finalPillar=new RamRuntimeProbe();
     finalPillar.impacts=plates-1;finalPillar.raiseTestPillar();finalPillar.impact();
     check(finalPillar.impacts==plates&&finalPillar.swarmReleases.containsKey(RiftRamPolicy.PILLAR_COUNT),
         "the final tower still owes its own bounded swarm");
-    check(finalPillar.swarmReleases.get(RiftRamPolicy.PILLAR_COUNT).count>=RiftRamPolicy.ENDERMITES_MIN,
+    check(finalPillar.swarmReleases.get(RiftRamPolicy.PILLAR_COUNT).count>=RiftRamPolicy.SWARM_MIN,
         "the final tower swarm is a real release, not a token");
     check(!p.completed,"the final impact alone cannot complete");
     // Victory waits for every owed release and every live pack actor, so drain
@@ -222,7 +226,7 @@ public class RamRuntimeProbe {
     p.died(p.id());check(!p.completed&&p.ramDefeated,"Ram death deleted a live elite or completed early");
     p.pillarSkeleton.skeletonValid=false;p.died(p.pillarSkeletonId);
     check(p.completed,"both legitimate deaths must complete");
-    check(p.debris.isEmpty()&&p.mites.isEmpty(),"final cleanup");
+    check(p.debris.isEmpty()&&p.swarmActors.isEmpty(),"final cleanup");
     int removals=p.host.removed;p.died(p.id());check(p.host.removed==removals,"death once");
     RamRuntimeProbe guardFirst=new RamRuntimeProbe();guardFirst.impacts=plates;guardFirst.raiseTestPillar();
     guardFirst.pillarSkeleton=new Skeleton(guardFirst.world);guardFirst.pillarSkeletonId=guardFirst.pillarSkeleton.getUniqueId();
@@ -254,6 +258,7 @@ public class RamRuntimeProbe {
     java = tmp_path/'RamRuntimeProbe.java'
     java.write_text(probe+'\n'+methods+'\n}',encoding='utf-8')
     built = subprocess.run(['javac','-d',str(tmp_path),str(ROOT/'copimine-end-event/src/me/copimine/endevent/domain/RiftRamPolicy.java'),
+        str(ROOT/'copimine-end-event/src/me/copimine/endevent/domain/RiftRamSwarmPolicy.java'),
         str(ROOT/'copimine-end-event/src/me/copimine/endevent/domain/RiftRamRecoveryPolicy.java'),str(ROOT/'copimine-end-event/src/me/copimine/endevent/domain/WaveSixPillarSkeletonPolicy.java'),str(java)],capture_output=True,text=True)
     assert built.returncode == 0, built.stderr
     ran = subprocess.run(['java','-cp',str(tmp_path),'RamRuntimeProbe'],capture_output=True,text=True)

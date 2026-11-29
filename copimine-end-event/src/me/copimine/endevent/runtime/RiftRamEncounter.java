@@ -1,6 +1,8 @@
 package me.copimine.endevent.runtime;
 
 import me.copimine.endevent.domain.RiftRamPolicy;
+import me.copimine.endevent.domain.RiftRamSwarmPolicy;
+import me.copimine.endevent.domain.EliteCombatStatsPolicy;
 import me.copimine.endevent.domain.RamMovingEarthquakePolicy;
 import me.copimine.endevent.domain.RiftRamRecoveryPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
@@ -733,9 +735,10 @@ public final class RiftRamEncounter {
         Location struck = pillar.clone();
         if (spent) {
             pillarId=null; pillar=null; nextPillarTick=tick+35;
-            int requested = 2 + impacts % 3 + RiftRamPolicy.releasePressureBonus(scalePlayers);
+            int requested = RiftRamSwarmPolicy.requestedFor(pillarOrdinal,
+                    RiftRamPolicy.releasePressureBonus(scalePlayers));
             swarmReleases.putIfAbsent(pillarOrdinal, new SwarmRelease(struck,
-                    Math.clamp(requested, RiftRamPolicy.ENDERMITES_MIN, RiftRamPolicy.ENDERMITES_MAX), 0));
+                    RiftRamPolicy.swarmToRelease(activeSwarm.size(), requested), 0));
         }
         begin(Action.STUN);
         if(!host.checkpoint()) { fail("impact-checkpoint-failed"); return; }
@@ -999,13 +1002,68 @@ public final class RiftRamEncounter {
         return persistentId + ":" + pillarOrdinal + ":" + index;
     }
 
-    private static Class<? extends Mob> swarmType(int pillar, int slot) {
-        if (slot == 0) return switch (Math.floorMod(pillar, 3)) {
-            case 0 -> Enderman.class;
-            case 1 -> Skeleton.class;
-            default -> Spider.class;
+    /**
+     * The approved elite archetype for one deterministic pack slot.
+     *
+     * <p>Master V7 §22.2 retired the Endermite-only release: every shattered
+     * pillar now mixes the canonical zombie/skeleton/spider/enderman roles, so
+     * the pack changes shape from release to release instead of repeating one
+     * small body.</p>
+     */
+    private static Class<? extends Mob> swarmClass(RiftRamSwarmPolicy.Archetype archetype) {
+        return switch (archetype) {
+            case ZOMBIE -> Zombie.class;
+            case SKELETON -> Skeleton.class;
+            case SPIDER -> Spider.class;
+            case ENDERMAN -> Enderman.class;
         };
-        return Math.floorMod(slot, 3) == 0 ? Zombie.class : Endermite.class;
+    }
+
+    /**
+     * Apply the shared elite contract exactly once to a released body.
+     *
+     * <p>These are real elite actors, not cosmetic adds: health is the role
+     * maximum times {@link EliteCombatStatsPolicy#HEALTH_MULTIPLIER}, and the
+     * bounded attack/speed/armour bonuses make the pack a threat. Every value
+     * is clamped by the policy, so a template cannot smuggle an unbounded stat
+     * through this path.</p>
+     */
+    private static void applyEliteSwarm(Mob actor, RiftRamSwarmPolicy.Archetype archetype) {
+        var health = actor.getAttribute(Attribute.GENERIC_MAX_HEALTH);
+        if (health != null) {
+            double base = health.getBaseValue();
+            if (base > 0.0D && Double.isFinite(base)) {
+                health.setBaseValue(EliteCombatStatsPolicy.eliteHealth(base));
+                actor.setHealth(health.getValue());
+            }
+        }
+        var speed = actor.getAttribute(Attribute.GENERIC_MOVEMENT_SPEED);
+        if (speed != null) {
+            speed.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_MOVEMENT_SPEED,
+                    speed.getBaseValue() * EliteCombatStatsPolicy.MOVEMENT_SPEED_MULTIPLIER));
+        }
+        var attack = actor.getAttribute(Attribute.GENERIC_ATTACK_DAMAGE);
+        if (attack != null) {
+            attack.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_ATTACK_DAMAGE,
+                    attack.getBaseValue() * EliteCombatStatsPolicy.ATTACK_MULTIPLIER));
+        }
+        var armor = actor.getAttribute(Attribute.GENERIC_ARMOR);
+        if (armor != null) {
+            armor.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_ARMOR,
+                    armor.getBaseValue() + EliteCombatStatsPolicy.ARMOR_BONUS));
+        }
+        var toughness = actor.getAttribute(Attribute.GENERIC_ARMOR_TOUGHNESS);
+        if (toughness != null) {
+            toughness.setBaseValue(Math.min(EliteCombatStatsPolicy.MAX_ARMOR_TOUGHNESS,
+                    toughness.getBaseValue() + EliteCombatStatsPolicy.ARMOR_TOUGHNESS_BONUS));
+        }
+        actor.setCustomName("Rift " + switch (archetype) {
+            case ZOMBIE -> "Tank";
+            case SKELETON -> "Archer";
+            case SPIDER -> "Weaver";
+            case ENDERMAN -> "Caster";
+        });
+        actor.setCustomNameVisible(false);
     }
 
     private void tickSwarms(List<Player> players) {
@@ -1035,7 +1093,7 @@ public final class RiftRamEncounter {
             }
         }
         if (!hasPendingSwarms()) return;
-        int room = RiftRamPolicy.ENDERMITES_CAP - activeSwarm.size();
+        int room = RiftRamPolicy.SWARM_CAP - activeSwarm.size();
         if (room <= 0) {
             for (SwarmRelease release : swarmReleases.values()) release.lastProgress = -1;
             return;
@@ -1048,8 +1106,10 @@ public final class RiftRamEncounter {
             while (room > 0 && release.admitted < release.count) {
                 int ordinal = entry.getKey();
                 int index = release.admitted;
-                Class<? extends Mob> type = swarmType(ordinal, index);
-                Location site = swarmSpawnSite(release.site, type, ordinal + index);
+                RiftRamSwarmPolicy.Archetype archetype =
+                        RiftRamSwarmPolicy.archetypeFor(ordinal, index);
+                Class<? extends Mob> type = swarmClass(archetype);
+                Location site = swarmSpawnSite(release.site, archetype, ordinal + index);
                 if (site == null) break;
                 Mob actor = site.getWorld().spawn(site, type, born -> {
                     born.getPersistentDataContainer().set(SWARM_SLOT, SWARM_DATA, swarmSlot(ordinal, index));
@@ -1061,6 +1121,7 @@ public final class RiftRamEncounter {
                     host.remove(actor);
                     break;
                 }
+                applyEliteSwarm(actor, archetype);
                 swarmActors.put(actor.getUniqueId(), actor);
                 activeSwarm.add(actor.getUniqueId());
                 actor.setTarget(nearest(site, players));
@@ -1077,8 +1138,8 @@ public final class RiftRamEncounter {
         if (changed) commitActorProgress("swarm-release-checkpoint-failed");
     }
 
-    private Location swarmSpawnSite(Location origin, Class<? extends Mob> type, int seed) {
-        int height = type == Enderman.class ? 3 : 2;
+    private Location swarmSpawnSite(Location origin, RiftRamSwarmPolicy.Archetype archetype, int seed) {
+        int height = archetype == RiftRamSwarmPolicy.Archetype.ENDERMAN ? 3 : 2;
         for (int distance = 0; distance <= 4; distance++) {
             int alternatives = distance == 0 ? 1 : 8;
             for (int step = 0; step < alternatives; step++) {
@@ -1763,14 +1824,14 @@ public final class RiftRamEncounter {
             int count = Integer.parseInt(fields[3]), admitted = Integer.parseInt(fields[4]);
             Location site = new Location(world, x, y, z);
             if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z) || !host.inArena(site)
-                    || count < RiftRamPolicy.ENDERMITES_MIN || count > RiftRamPolicy.ENDERMITES_MAX
+                    || count < RiftRamPolicy.SWARM_MIN || count > RiftRamPolicy.SWARM_MAX
                     || admitted < 0 || admitted > count) throw new IllegalArgumentException("invalid-swarm-receipt");
             swarmReleases.put(ordinal, new SwarmRelease(site, count, admitted));
         }
         String active = data.get("ram.active-swarm");
         if (active != null) {
             String[] identities = active.split(",", -1);
-            if (identities.length > RiftRamPolicy.ENDERMITES_CAP)
+            if (identities.length > RiftRamPolicy.SWARM_CAP)
                 throw new IllegalArgumentException("swarm-cap-exceeded");
             for (String identity : identities) {
                 if (!activeSwarm.add(UUID.fromString(identity))) throw new IllegalArgumentException("duplicate-swarm-id");
@@ -1793,7 +1854,7 @@ public final class RiftRamEncounter {
                 release.admitted++;
             }
         }
-        if (activeSwarm.size() > RiftRamPolicy.ENDERMITES_CAP)
+        if (activeSwarm.size() > RiftRamPolicy.SWARM_CAP)
             throw new IllegalArgumentException("swarm-cap-exceeded");
         completed = ramDefeated && pillarSkeletonDefeated && !hasPendingSwarms() && activeSwarm.isEmpty();
     }
@@ -1810,7 +1871,7 @@ public final class RiftRamEncounter {
         for (var entry : swarmReleases.entrySet()) {
             SwarmRelease release = entry.getValue();
             if (release.admitted >= release.count || !swarmSlot(entry.getKey(), release.admitted).equals(slot)) continue;
-            if (activeSwarm.size() >= RiftRamPolicy.ENDERMITES_CAP) {
+            if (activeSwarm.size() >= RiftRamPolicy.SWARM_CAP) {
                 fail("reloaded-swarm-cap-exceeded");
                 return;
             }

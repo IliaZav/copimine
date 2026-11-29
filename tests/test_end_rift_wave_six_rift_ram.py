@@ -17,6 +17,7 @@ DOMAIN = ROOT / "copimine-end-event/src/me/copimine/endevent/domain"
 PROBE = textwrap.dedent("""
     import me.copimine.endevent.domain.RiftRamPolicy;
     import me.copimine.endevent.domain.RiftRamPolicy.State;
+    import me.copimine.endevent.domain.RiftRamSwarmPolicy;
 
     public final class RiftRamProbe {
         private static int checks = 0;
@@ -200,17 +201,44 @@ PROBE = textwrap.dedent("""
                     RiftRamPolicy.activePillarNumber(RiftRamPolicy.REQUIRED_IMPACTS - 1) > 0
                     && RiftRamPolicy.damageMultiplier(RiftRamPolicy.REQUIRED_IMPACTS - 1) < 1.0D);
 
-            // --- Endermite cap ----------------------------------------------------
+            // --- Elite pack composition (V7 §22.2) --------------------------------
+            // The old release was Endermite-only. The current contract requires a
+            // real, diverse mix of the four approved combat archetypes, five
+            // bounded releases, and a hard living cap.
+            check("one release per physically destroyed pillar",
+                    RiftRamSwarmPolicy.RELEASE_EVENTS == 5);
             check("an empty arena releases the full roll",
-                    RiftRamPolicy.endermitesToRelease(0, 4) == 4);
+                    RiftRamPolicy.swarmToRelease(0, 4) == 4);
             check("the roll is clamped to the authored band",
-                    RiftRamPolicy.endermitesToRelease(0, 99) == 4
-                    && RiftRamPolicy.endermitesToRelease(0, 0) == 2);
-            check("the cap counts the living mites, not the pillar",
-                    RiftRamPolicy.endermitesToRelease(5, 4) == 1);
+                    RiftRamPolicy.swarmToRelease(0, 99) == 6
+                    && RiftRamPolicy.swarmToRelease(0, 0) == 2);
+            check("the cap counts the living pack, not the pillar",
+                    RiftRamPolicy.swarmToRelease(7, 6) == 1);
             check("a full arena releases nothing but stays legal",
-                    RiftRamPolicy.endermitesToRelease(6, 4) == 0
-                    && RiftRamPolicy.endermitesToRelease(99, 4) == 0);
+                    RiftRamPolicy.swarmToRelease(8, 6) == 0
+                    && RiftRamPolicy.swarmToRelease(99, 6) == 0);
+            check("release rolls stay inside the band",
+                    RiftRamSwarmPolicy.requestedFor(0, 0) == 2
+                    && RiftRamSwarmPolicy.requestedFor(1, 0) == 3
+                    && RiftRamSwarmPolicy.requestedFor(2, 0) == 4
+                    && RiftRamSwarmPolicy.requestedFor(2, 2) == 6);
+            check("no Endermite archetype exists in the release table",
+                    java.util.Arrays.stream(RiftRamSwarmPolicy.Archetype.values())
+                            .noneMatch(value -> value.name().equals("ENDERMITE")));
+            java.util.Set<RiftRamSwarmPolicy.Archetype> seen = new java.util.HashSet<>();
+            for (int release = 1; release <= RiftRamSwarmPolicy.RELEASE_EVENTS; release++) {
+                var pack = RiftRamSwarmPolicy.composition(release, 2);
+                check("release " + release + " is diverse",
+                        RiftRamSwarmPolicy.releaseIsDiverse(release, 2));
+                seen.addAll(pack);
+                check("release " + release + " is deterministic",
+                        pack.equals(RiftRamSwarmPolicy.composition(release, 2)));
+            }
+            check("all four approved archetypes appear across the encounter",
+                    seen.contains(RiftRamSwarmPolicy.Archetype.ZOMBIE)
+                    && seen.contains(RiftRamSwarmPolicy.Archetype.SKELETON)
+                    && seen.contains(RiftRamSwarmPolicy.Archetype.SPIDER)
+                    && seen.contains(RiftRamSwarmPolicy.Archetype.ENDERMAN));
 
             // --- Seismic stomp timing ---------------------------------------------
             long stompGap = RiftRamPolicy.STOMP_COOLDOWN_TICKS * 50L;
@@ -267,7 +295,7 @@ def test_rift_ram_rules(tmp_path):
     java.write_text(PROBE, encoding="utf-8")
     compiled = subprocess.run(
         ["javac", "-encoding", "UTF-8", "-d", str(tmp_path),
-         str(DOMAIN / "RiftRamPolicy.java"), str(java)],
+         str(DOMAIN / "RiftRamPolicy.java"), str(DOMAIN / "RiftRamSwarmPolicy.java"), str(java)],
         capture_output=True, text=True)
     assert compiled.returncode == 0, compiled.stdout + compiled.stderr
     ran = subprocess.run(["java", "-cp", str(tmp_path), "RiftRamProbe"],

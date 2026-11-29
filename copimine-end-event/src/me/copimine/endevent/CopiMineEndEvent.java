@@ -29141,7 +29141,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     && (activation.phase() == WaveTwoPhantomMaterializationPolicy.Phase.WARNING
                     || activation.phase() == WaveTwoPhantomMaterializationPolicy.Phase.TARGETABLE)) {
                 return false;
-            } else if (!tryBeginWaveTwoPhantomActivation(world, core, group, groupNumber)) {
+            } else if (groupNumber > 1 && !tryBeginWaveTwoPhantomActivation(world, core, group, groupNumber)) {
                 // The layout only resolves for a marked player standing on a
                 // legal phantom position, so the opening subwaves can be
                 // cleared before that settles. Record the shortfall as a debt
@@ -29170,7 +29170,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 } else {
                     return false;
                 }
-            } else {
+            } else if (groupNumber > 1) {
                 waveTwoPhantomAdmissionFailures = 0;
                 return false;
             }
@@ -29234,7 +29234,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " wave=" + waveSpawnWave + " group=" + groupNumber + "/"
                 + waveSpawnSchedule.size() + " spawned=" + group.total()
                 + " next_ms=" + waveNextSpawnAtMillis);
-        if (waveSpawnWave == 2) checkpointWaveTwoGroupSpawn();
+        if (waveSpawnWave == 2) {
+            checkpointWaveTwoGroupSpawn();
+            if (phase == EventPhase.RECOVERY_REQUIRED) return false;
+            if (groupNumber == 1) playEventMusic(config.phaseMusic("wave-2"));
+        }
         return true;
     }
 
@@ -31957,13 +31961,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (waveSpawnGroupIndex == 0) {
             updateMarkedTargetObjective(now);
             tickWaveTwoIntroPresentation();
-            if (!waveTwoIntroReady()) return;
             Location core = coreCombatAnchorLocation();
             if (core == null || core.getWorld() == null) return;
-            if (spawnNextWaveGroup(core.getWorld(), core) && phase != EventPhase.RECOVERY_REQUIRED) {
-                playEventMusic(config.phaseMusic("wave-2"));
-                updateMarkedTargetObjective(now);
+            if (!waveTwoIntroReady()) {
+                // Reuse the last second of the scene for the first body warning.
+                // The callback may reserve a body early; admission stays gated at 360t.
+                long warningAt = WaveTwoCinematicPolicy.INTRO_MILLIS - WAVE_TWO_PHANTOM_WARNING_TICKS * 50L;
+                if (waveTwoIntroAgeMillis() == warningAt && !waveSpawnSchedule.isEmpty()
+                        && waveSpawnSchedule.getFirst().endermen() > 0 && waveTwoPhantomWarningTask == null) {
+                    tryBeginWaveTwoPhantomActivation(core.getWorld(), core, waveSpawnSchedule.getFirst(), 1);
+                }
+                return;
             }
+            if (spawnNextWaveGroup(core.getWorld(), core)) updateMarkedTargetObjective(now);
             return;
         }
         if (waveSpawnGroupIndex > 0) {

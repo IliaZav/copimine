@@ -751,3 +751,84 @@ the full `tests/RunEndRiftEventChecks.ps1` gate.
 
 VFX / model / HUD / animation confirmation for this release remains
 **NATIVE_BLOCKED** until the owner playtest.
+
+## Release 2026-11-29c — Ram stop and moving earthquake, 10×10 super geyser, victory hazard/reward decoupling
+
+Source `f311b24b` (branch `codex/end-rift-v7-release`), deployed as
+`CopiMineEndEvent.jar` SHA-256
+`598f99817856709c84953b1b204a031f72480e9424fbb1c610399b211e83d06b`.
+This release implements the remaining combat-timing and victory-hygiene items of
+the 2026-11-29 owner directive; visual confirmation is still the owner's.
+
+- **Ram charge stop.** An accepted charge previously applied only Blindness 20t
+  and Slowness 100t at amplifier 1, which read as a light slow. It now applies
+  the approved **5-second hard stop**: `CHARGE_STUN_TICKS = 100` at
+  `CHARGE_STUN_SLOWNESS_AMPLIFIER = 6` (Slowness VII), plus
+  `CHARGE_BLINDNESS_TICKS = 40` (2 s), each applied **once per charge** through
+  the existing accepted-hit receipt. Constants live in the pure
+  `RiftRamPolicy`; no second inline effect list exists in the runtime.
+- **Ram moving earthquake (trample).** The old cadence produced a single front
+  and a 12–14.4 s total. `RamMovingEarthquakePolicy` now uses
+  `BEAT_CADENCE_TICKS = 16`, `BEAT_FRONT_TICKS = 36`, `BEAT_WARNING_TICKS = 12`,
+  so 5–6 beats complete in **5.6–6.4 s** and up to **three fronts overlap** at
+  different radii. Each `TrampleFront` owns its origin, beat, release tick and
+  resolved set; `phaseWithin(offset)` is evaluated on the front's own elapsed
+  offset so WARNING → FRONT → GAP stays observable and a jump/rise above a
+  front still saves the player.
+- **Super geyser 10×10.** `RiftFractureEruptionPolicy.Footprint.SUPER` is a
+  square with radius 5.0 (exactly 10×10 blocks), and both damage containment and
+  the preview/visual pass call the same `isSquare()` branch. The cue remains
+  `geyser_super`; the ordinary radial and fast variants are unchanged.
+- **Victory cleanup.** A legal lethal hit reaches the death presentation without
+  another `tickBoss()` pass, so an active Crushing Gravity field could survive
+  into victory. `prepareOfficialBossDefeat()` now calls
+  `endCrushingGravity("official-boss-defeat")` before the death cue, covering
+  both the cinematic and immediate-death branches.
+- **Rewards independent of the memorial.** `issueVictoryRewards()` returned
+  early when the memorial write failed, silently dropping earned rewards. The
+  entitlement path no longer depends on the memorial result; the memorial is
+  best-effort and is reported separately.
+
+### Documentation decisions in this release
+
+- **One geyser executor.** `RiftGeyserWave` stays the only active Guardian
+  geyser executor (warn 14t, step 5t, section life 10t, cooldown 280t, height
+  3.2, reach 8–42). `SequentialGeyserWavePolicy` and its runtime are not
+  scheduled (the `tickSequentialGeyserWaves` call is retired) and are retained
+  only as a tested geometry reference. They must never run at the same time.
+- **One victory coordinator.** The live `victoryStep` machine
+  (`prepareOfficialBossDefeat` → `commitOfficialBossDefeat` →
+  `startBossDefeatCinematic` → `completeBossDefeatCinematic` →
+  `issueVictoryRewards` → `setEndEnabled` → `VICTORY_COMPLETE`) owns victory.
+  `EndRiftVictoryCoordinatorPolicy` has no runtime caller and is documented as a
+  pure reference ladder for tests; it is not a second source of truth.
+
+### Verification
+
+- Full `tests/RunEndRiftEventChecks.ps1` with JDK 25 and legacy JDK 21:
+  **`GATE_EXIT=0`**, all builds green (EndEvent, Dungeon, AuthEffects, legacy
+  client, resource pack), 208+2 skipped, 374, 169, 155+2 skipped and the
+  remaining suites passed; `RamMovingEarthquakePolicyTest`,
+  `RiftFractureEruptionPolicyTest`, `SequentialGeyserWavePolicyTest`,
+  `EndRiftVictoryCoordinatorPolicyTest`, `ShieldOrbitPolicyTest` all OK.
+- Focused probes: `tests/test_rift_ram_runtime.py`,
+  `tests/test_rift_ram_trample_runtime.py`,
+  `tests/test_end_rift_wave_six_seismic_stomp.py` → 4 passed before the full
+  gate; `git diff --check` clean.
+- Production: `copimine-game.service` active, boot log shows
+  `CopiMineEndEvent services ready; phase=READY_FOR_PLAYERS` and `Done`; installed
+  EndEvent SHA-256 matches the local build
+  (`598f9981…`); `cmend status` = `READY_FOR_PLAYERS`, wave 0, gate `RESTORED`,
+  arena `[2014,71,2014]..[2082,111,2082]` volume 195201;
+  `cmend debug invariants failures=0`, `cmend arena admission` green,
+  `cmdungeon status` 6 rooms / 1 airlock / 10 spawns / 0 load problems.
+- Deploy backup: `/opt/copimine-game/deploy-backups/20261129T044312Z`
+  (previous EndEvent `2c8a77cf…`); review bundle:
+  `/opt/copimine-game/code-uploads/20261129-end-rift-v7-f311b24b/`.
+
+### Native acceptance
+
+Warden 8×6 sweep, the 5–7 s overlapping trample, the 10×10 super geyser and the
+victory scene remain **NATIVE_BLOCKED** until the owner playtest through
+`D:\Desktop\connect_server.bat`. Compilation and server proofs are not visual
+proof.

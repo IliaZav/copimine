@@ -76,6 +76,33 @@ def test_warden_emergence_is_bounded_and_eases_out():
     assert 'elapsedTicks == ROAR_TICKS' in policy
 
 
+def test_persisted_emergence_checkpoint_never_traps_the_warden():
+    # A crash after the last frame but before the checkpoint was cleared used to
+    # read back as corrupt, which pinned the Warden permanently invulnerable and
+    # stalled the trial. The reader must distinguish a resumable checkpoint from
+    # one whose clip already finished.
+    policy = (SRC / 'domain' / 'Wave7WardenEmergePolicy.java').read_text(encoding='utf-8')
+    assert 'enum Persisted' in policy
+    for state in ('RESUME', 'COMPLETE', 'INVALID'):
+        assert state in policy, 'the persisted checkpoint needs a ' + state + ' outcome'
+    assert 'static Persisted persisted(int elapsedTicks)' in policy
+
+    root = source()
+    read = method(root, 'private boolean isWardenEmerging(')
+    assert 'Wave7WardenEmergePolicy.persisted(elapsed)' in read, (
+        'the saved checkpoint must be classified before it is used'
+    )
+    assert 'Persisted.COMPLETE' in read or 'case COMPLETE' in read, (
+        'a completed checkpoint must release the actor, not be treated as corrupt'
+    )
+    assert 'Persisted.INVALID' in read or 'case INVALID' in read, (
+        'genuinely corrupt data still fails closed'
+    )
+    assert 'end_event_warden_emergence' in read and 'remove(' in read, (
+        'the stale completed checkpoint must be cleared'
+    )
+
+
 def test_every_warden_spawn_path_starts_the_same_emergence():
     # Two very different factories create the Wave 7 Warden (the named trial and
     # the plain trial room). One of them popping in while the other rises was the

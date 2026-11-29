@@ -30,6 +30,32 @@ public final class Wave7WardenEmergePolicy {
         return elapsedTicks >= 0 && elapsedTicks < EMERGE_TICKS;
     }
 
+    /**
+     * What a saved emergence checkpoint means when it is read back.
+     *
+     * <p>The checkpoint is written every tick and removed on the completing
+     * tick. A crash between those two operations leaves a valid checkpoint whose
+     * elapsed time is already past {@link #EMERGE_TICKS}. Treating that as
+     * corruption trapped the Warden permanently invulnerable and stalled the
+     * trial, so the only correct reading is "the sequence finished": drop the
+     * checkpoint and let the actor fight.</p>
+     */
+    public enum Persisted {
+        /** Still inside the clip: resume from the saved elapsed time. */
+        RESUME,
+        /** The clip already ended: clear the checkpoint and fight. */
+        COMPLETE,
+        /** Unusable; never release a buried actor into combat on bad data. */
+        INVALID
+    }
+
+    public static Persisted persisted(int elapsedTicks) {
+        if (elapsedTicks < 0) {
+            return Persisted.INVALID;
+        }
+        return elapsedTicks >= EMERGE_TICKS ? Persisted.COMPLETE : Persisted.RESUME;
+    }
+
     /** Vertical offset of the body at {@code elapsedTicks} of the sequence. */
     public static double verticalOffset(int elapsedTicks) {
         if (elapsedTicks < 0) return 0.0D;

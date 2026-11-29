@@ -44157,11 +44157,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             float yaw = Float.parseFloat(fields[6]);
             int elapsed = Integer.parseInt(fields[7]);
             if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
-                    || !Float.isFinite(yaw) || !Wave7WardenEmergePolicy.emerging(elapsed))
-                throw new IllegalArgumentException();
-            Location anchor = new Location(actor.getWorld(), x, y, z, yaw, 0.0F);
-            wardenEmergences.put(actor.getUniqueId(),
-                    new WardenEmergence(eventId, generation, anchor, eventTickCounter - elapsed));
+                    || !Float.isFinite(yaw)) throw new IllegalArgumentException();
+            switch (Wave7WardenEmergePolicy.persisted(elapsed)) {
+                case INVALID -> throw new IllegalArgumentException();
+                case COMPLETE -> {
+                    // The clip finished before the crash; the checkpoint is only
+                    // a resume marker, so drop it and release the actor.
+                    actor.getPersistentDataContainer().remove(
+                            new NamespacedKey(this, "end_event_warden_emergence"));
+                    return false;
+                }
+                case RESUME -> {
+                    Location anchor = new Location(actor.getWorld(), x, y, z, yaw, 0.0F);
+                    wardenEmergences.put(actor.getUniqueId(),
+                            new WardenEmergence(eventId, generation, anchor, eventTickCounter - elapsed));
+                    return true;
+                }
+            }
         } catch (RuntimeException invalid) {
             enterNamedRealitySplitRecovery("WAVE7_WARDEN_EMERGE_CHECKPOINT_INVALID");
         }

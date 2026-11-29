@@ -44,6 +44,23 @@ public final class Wave7WardenEmergePolicyTest {
                 "the rumble is silent once the body is out");
         check(Wave7WardenEmergePolicy.easeOut(-5.0D) == 0.0D
                 && Wave7WardenEmergePolicy.easeOut(5.0D) == 1.0D, "easing clamps its input");
+
+        // A persisted checkpoint is only a resume marker. Anything at or past the
+        // clip length means the emergence already finished, so the actor must be
+        // released instead of being trapped permanently invulnerable.
+        check(Wave7WardenEmergePolicy.persisted(0) == Wave7WardenEmergePolicy.Persisted.RESUME,
+                "a checkpoint at the first tick resumes the clip");
+        check(Wave7WardenEmergePolicy.persisted(Wave7WardenEmergePolicy.EMERGE_TICKS - 1)
+                        == Wave7WardenEmergePolicy.Persisted.RESUME,
+                "the last in-clip tick still resumes");
+        check(Wave7WardenEmergePolicy.persisted(Wave7WardenEmergePolicy.EMERGE_TICKS)
+                        == Wave7WardenEmergePolicy.Persisted.COMPLETE,
+                "a checkpoint at the clip length has already completed");
+        check(Wave7WardenEmergePolicy.persisted(Wave7WardenEmergePolicy.EMERGE_TICKS + 400)
+                        == Wave7WardenEmergePolicy.Persisted.COMPLETE,
+                "a late checkpoint must not rewind or relaunch the clip");
+        check(Wave7WardenEmergePolicy.persisted(-1) == Wave7WardenEmergePolicy.Persisted.INVALID,
+                "a negative elapsed tick is corrupt, never completed");
         System.out.println("Wave7WardenEmergePolicyTest OK");
     }
 }

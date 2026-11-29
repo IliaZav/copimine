@@ -342,10 +342,14 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # source. Repinned from two clean cold builds of the merged tree that agreed
     # byte for byte and matched the clean CI build (30 706 521 B); README updated
     # in the same commit.
-    assert artifact['size'] == 30_706_349
+    # 29-November (V7 final): the 8x6 frontal Warden strike supersedes the
+    # older 5x4 pin, so the merged client source changed again. Repinned from
+    # two clean cold `clean build` runs that agreed byte for byte
+    # (30 707 712 B, SHA-512 bd4cfd7f…); README updated in the same commit.
+    assert artifact['size'] == 30_707_712
     assert artifact['sha512'] == (
-        'd17c0602733cb951ce3b0abbbeb508dd57139d38d6ce4325f8f1f915bc655ad6'
-        'c06a32a6acd067ab821b932bd6d6d9fabec9a15c322a401c003d58109c879db5'
+        'bd4cfd7f0a845976164904ce2db9a82b92378425251303ad1c4680fbb393ae11'
+        'f018d5aeb40aa45eaf2d2dc89d16cd53fa6a1ece582d118c1f27c44d66bacbf8'
     )
 
 

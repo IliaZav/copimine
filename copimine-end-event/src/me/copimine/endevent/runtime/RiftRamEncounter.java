@@ -75,6 +75,8 @@ public final class RiftRamEncounter {
     }
     private enum Action { CHASE, CHARGE_WARNING, CHARGE, STUN, TRAMPLE_WARN, TRAMPLE, RECOVER, DEAD }
     private record Piece(BlockDisplay display, Vector offset, Vector3f size, int section) {}
+    private record PillarLayer(Material material, double x, double y, double z,
+                               Vector3f scale, boolean luminous) {}
     private record Debris(BlockDisplay display, Location start, Vector velocity, int born) {}
     private record SpireCast(WaveSixPillarSkeletonPolicy.Ability ability, UUID target,
                              Location locked, int releaseTick) { }
@@ -110,6 +112,9 @@ public final class RiftRamEncounter {
     private final List<TrampleFront> trampleFronts = new ArrayList<>();
     private final Set<UUID> activeSwarm = new HashSet<>();
     private final Map<UUID, Mob> swarmActors = new HashMap<>();
+    private final Map<UUID, Integer> swarmMissingSince = new HashMap<>();
+    private static final int SWARM_RETRY_INTERVAL = 5;
+    private static final int SWARM_RECOVERY_GRACE = 600;
     private static final NamespacedKey SWARM_SLOT = new NamespacedKey("copimineendevent", "ram_swarm_slot");
     private static final org.bukkit.persistence.PersistentDataType<String, String> SWARM_DATA =
             org.bukkit.persistence.PersistentDataType.STRING;
@@ -117,6 +122,7 @@ public final class RiftRamEncounter {
         final Location site;
         final int count;
         int admitted;
+        int lastProgress = -1;
 
         SwarmRelease(Location site, int count, int admitted) {
             this.site = site;
@@ -349,39 +355,13 @@ public final class RiftRamEncounter {
     private boolean buildPillar() {
         Location site = pillar;
         try {
-            // The final pillar is the finale of the wave, so it is built at
-            // roughly double the footprint and height of an ordinary one and
-            // carries a glowing core seam that reads from across the arena.
-            // Every dimension comes from RiftRamPolicy, so the model, the
-            // marksman's platform and the collider can never disagree.
-            int ordinal = RiftRamPolicy.pillarOrdinal(impacts);
-            boolean finale = RiftRamPolicy.isFinalPillar(ordinal);
-            float shrink = RiftRamPolicy.pillarFootprintShrink(impacts);
-            float height = (float) RiftRamPolicy.pillarSilhouetteHeight(impacts);
-            float footprint = (finale ? RiftRamPolicy.FINAL_PILLAR_FOOTPRINT
-                    : RiftRamPolicy.PILLAR_FOOTPRINT) * shrink;
-            int damageStage = finale ? RiftRamPolicy.finalPillarStage(impacts) : 0;
-            float capWidth  = (finale ? RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH
-                    : RiftRamPolicy.PILLAR_CAP_WIDTH) * shrink;
-            float bodyHalf  = footprint / 2f;
-            float capHalf   = capWidth / 2f;
-            pillarDisplays.add(block(site.clone().add(-bodyHalf,0,-bodyHalf),
-                    damageStage >= 2 ? Material.MAGMA_BLOCK : Material.OBSIDIAN,
-                    new Vector3f(footprint,height-.65f,footprint)));
-            pillarDisplays.add(block(site.clone().add(-capHalf,height-.65f,-capHalf),
-                    Material.CRYING_OBSIDIAN,new Vector3f(capWidth,.45f,capWidth)));
-            pillarDisplays.add(block(site.clone().add(-(capHalf-.05f),height-.2f,-(capHalf-.05f)),
-                    finale ? Material.MAGMA_BLOCK : Material.OBSIDIAN,
-                    new Vector3f(capWidth-.1f,.2f,capWidth-.1f)));
-            if (finale) {
-                // Exposed core band, hidden again by crackPillar() once the
-                // shell finally breaks.
-                pillarDisplays.add(block(site.clone().add(-(bodyHalf+.03f),height*.45f,-(bodyHalf+.03f)),
-                        Material.CRYING_OBSIDIAN,new Vector3f(footprint+.06f,.25f,footprint+.06f)));
+            boolean finale = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts));
+            for (PillarLayer layer : pillarShape()) {
+                BlockDisplay display = block(layerOrigin(site, layer), layer.material(), layer.scale());
+                if (layer.luminous()) display.setBrightness(new Display.Brightness(15, 10));
+                pillarDisplays.add(display);
+                pillarRestPositions.put(display.getUniqueId(), display.getLocation().clone());
             }
-            pillarRestPositions.clear();
-            for (BlockDisplay display:pillarDisplays)
-                pillarRestPositions.put(display.getUniqueId(),display.getLocation().clone());
             // A real solid volume, so the pillar is not just a picture. The host
             // journals it, so it is removed with the pillar and restored on a
             // crash; a refusal fails the wave rather than leaving a ghost tower.
@@ -397,6 +377,48 @@ public final class RiftRamEncounter {
             }
             return true;
         } catch(RuntimeException failure) { clearPillar(); return false; }
+    }
+
+    private List<PillarLayer> pillarShape() {
+        boolean finale = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts));
+        float shrink = RiftRamPolicy.pillarFootprintShrink(impacts);
+        float height = (float) RiftRamPolicy.pillarSilhouetteHeight(impacts);
+        float width = (finale ? RiftRamPolicy.FINAL_PILLAR_FOOTPRINT : RiftRamPolicy.PILLAR_FOOTPRINT) * shrink;
+        float cap = (finale ? RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH : RiftRamPolicy.PILLAR_CAP_WIDTH) * shrink;
+        int cracks = finale ? RiftRamPolicy.finalPillarStage(impacts) : 0;
+        var layers = new ArrayList<PillarLayer>(finale ? 13 : 8);
+        layers.add(pillarTier(Material.DEEPSLATE_TILES, width * 1.08F, 0, .36F, false));
+        layers.add(pillarTier(Material.POLISHED_BLACKSTONE_BRICKS, width * .94F, .36D, .29F, false));
+        layers.add(pillarTier(cracks >= 2 ? Material.MAGMA_BLOCK : Material.OBSIDIAN, width * .78F,
+                .65D, height - 1.35F, cracks >= 2));
+        layers.add(pillarTier(Material.CHISELED_POLISHED_BLACKSTONE, cap, height - .70D, .38F, false));
+        layers.add(pillarTier(finale ? Material.GILDED_BLACKSTONE : Material.CRYING_OBSIDIAN, cap * .83F,
+                height - .32D, .32F, true));
+        layers.add(pillarTier(Material.CRYING_OBSIDIAN, width * .88F, height * .28D, .19F, true));
+        layers.add(pillarTier(cracks >= 1 ? Material.MAGMA_BLOCK : Material.AMETHYST_BLOCK,
+                width * .86F, height * .63D, .22F, true));
+        layers.add(pillarTier(Material.POLISHED_DEEPSLATE, width * .9F, height * .76D, .18F, false));
+        if (finale) {
+            float rib = width * .14F;
+            double edge = width * (cracks >= 2 ? .47D : .39D);
+            Material ribMaterial = cracks >= 1 ? Material.CRACKED_DEEPSLATE_TILES : Material.DEEPSLATE_BRICKS;
+            for (int sideX : new int[]{-1, 1}) for (int sideZ : new int[]{-1, 1}) {
+                layers.add(new PillarLayer(ribMaterial, sideX * edge - rib * .5D, .35D,
+                        sideZ * edge - rib * .5D, new Vector3f(rib, height - 1.03F, rib), false));
+            }
+            layers.add(pillarTier(cracks >= 2 ? Material.SHROOMLIGHT : Material.CRYING_OBSIDIAN,
+                    width * .92F, height * .47D, .28F, true));
+        }
+        return layers;
+    }
+
+    private static PillarLayer pillarTier(Material material, float width, double y, float height, boolean luminous) {
+        return new PillarLayer(material, -width * .5D, y, -width * .5D,
+                new Vector3f(width, height, width), luminous);
+    }
+
+    private static Location layerOrigin(Location site, PillarLayer layer) {
+        return site.clone().add(layer.x(), layer.y(), layer.z());
     }
 
     public void tick() {
@@ -432,7 +454,7 @@ public final class RiftRamEncounter {
             fail("armor-visual-missing"); return;
         }
         int expectedPillarDisplays = RiftRamPolicy.isFinalPillar(
-                RiftRamPolicy.pillarOrdinal(impacts)) ? 4 : 3;
+                RiftRamPolicy.pillarOrdinal(impacts)) ? 13 : 8;
         if(pillarId!=null && (pillarDisplays.size()!=expectedPillarDisplays
                 || pillarDisplays.stream().anyMatch(display->!display.isValid()))) {
             fail("active-pillar-visual-missing"); return;
@@ -987,43 +1009,109 @@ public final class RiftRamEncounter {
     }
 
     private void tickSwarms(List<Player> players) {
-        if (players.isEmpty()) return;
-        for (Mob mite : List.copyOf(swarmActors.values())) {
-            if (!mite.isValid()) continue;
-            LivingEntity current = mite.getTarget();
-            if (!(current instanceof Player player) || players.stream().noneMatch(player::equals)) {
-                mite.setTarget(nearest(mite.getLocation(), players));
+        if (players.isEmpty() || tick % SWARM_RETRY_INTERVAL != 0) return;
+        Set<UUID> activePlayers = new HashSet<>();
+        for (Player player : players) activePlayers.add(player.getUniqueId());
+        for (UUID id : activeSwarm) {
+            Mob actor = swarmActors.get(id);
+            if (actor == null || !actor.isValid() || actor.isDead()) {
+                Entity loaded = Bukkit.getEntity(id);
+                if (loaded instanceof Mob candidate && candidate.isValid() && !candidate.isDead() && host.owns(candidate)) {
+                    actor = candidate;
+                    swarmActors.put(id, actor);
+                } else {
+                    int missing = swarmMissingSince.computeIfAbsent(id, ignored -> tick);
+                    if (tick - missing >= SWARM_RECOVERY_GRACE) {
+                        suspendForSwarmRecovery("missing-swarm-body:" + id);
+                        return;
+                    }
+                    continue;
+                }
+            }
+            swarmMissingSince.remove(id);
+            LivingEntity current = actor.getTarget();
+            if (!(current instanceof Player player) || !activePlayers.contains(player.getUniqueId())) {
+                actor.setTarget(nearest(actor.getLocation(), players));
             }
         }
-        if (!hasPendingSwarms() || tick % 5 != 0) return;
+        if (!hasPendingSwarms()) return;
         int room = RiftRamPolicy.ENDERMITES_CAP - activeSwarm.size();
-        if (room <= 0) return;
+        if (room <= 0) {
+            for (SwarmRelease release : swarmReleases.values()) release.lastProgress = -1;
+            return;
+        }
         boolean changed = false;
         for (var entry : swarmReleases.entrySet()) {
             SwarmRelease release = entry.getValue();
-            Location site = release.site;
-            World world = site.getWorld();
+            if (release.admitted >= release.count || room <= 0) continue;
+            if (release.lastProgress < 0) release.lastProgress = tick;
             while (room > 0 && release.admitted < release.count) {
-                if (!world.isChunkLoaded(site.getBlockX() >> 4, site.getBlockZ() >> 4)
-                        || !host.inArena(site) || !site.getBlock().isPassable()
-                        || !site.clone().add(0D, 1D, 0D).getBlock().isPassable()) break;
-                String slot = swarmSlot(entry.getKey(), release.admitted);
-                Mob mite = world.spawn(site, swarmType(entry.getKey(), release.admitted), actor -> {
-                    actor.getPersistentDataContainer().set(SWARM_SLOT, SWARM_DATA, slot);
-                    actor.setPersistent(true);
-                    actor.setRemoveWhenFarAway(false);
-                    host.ownSwarm(actor);
+                int ordinal = entry.getKey();
+                int index = release.admitted;
+                Class<? extends Mob> type = swarmType(ordinal, index);
+                Location site = swarmSpawnSite(release.site, type, ordinal + index);
+                if (site == null) break;
+                Mob actor = site.getWorld().spawn(site, type, born -> {
+                    born.getPersistentDataContainer().set(SWARM_SLOT, SWARM_DATA, swarmSlot(ordinal, index));
+                    born.setPersistent(true);
+                    born.setRemoveWhenFarAway(false);
+                    host.ownSwarm(born);
                 });
-                if (!mite.isValid() || mite.isDead()) break;
-                swarmActors.put(mite.getUniqueId(), mite);
-                activeSwarm.add(mite.getUniqueId());
-                mite.setTarget(nearest(site, players));
+                if (!actor.isValid() || actor.isDead()) {
+                    host.remove(actor);
+                    break;
+                }
+                swarmActors.put(actor.getUniqueId(), actor);
+                activeSwarm.add(actor.getUniqueId());
+                actor.setTarget(nearest(site, players));
                 release.admitted++;
+                release.lastProgress = tick;
                 room--;
                 changed = true;
             }
+            if (release.admitted < release.count && tick - release.lastProgress >= SWARM_RECOVERY_GRACE) {
+                suspendForSwarmRecovery("no-safe-swarm-site:" + entry.getKey() + ":" + release.admitted);
+                return;
+            }
         }
         if (changed) commitActorProgress("swarm-release-checkpoint-failed");
+    }
+
+    private Location swarmSpawnSite(Location origin, Class<? extends Mob> type, int seed) {
+        int height = type == Enderman.class ? 3 : 2;
+        for (int distance = 0; distance <= 4; distance++) {
+            int alternatives = distance == 0 ? 1 : 8;
+            for (int step = 0; step < alternatives; step++) {
+                double angle = (seed + step) * Math.PI / 4D;
+                Location site = origin.clone().add(Math.round(Math.cos(angle) * distance), 0D,
+                        Math.round(Math.sin(angle) * distance));
+                World world = site.getWorld();
+                if (!world.isChunkLoaded(site.getBlockX() >> 4, site.getBlockZ() >> 4)
+                        || !host.inArena(site) || !host.inArena(site.clone().add(0, height - 1D, 0))
+                        || !host.volumeFree(site, 0, height)) continue;
+                Block floor = site.clone().subtract(0, 1, 0).getBlock();
+                if (!floor.getType().isSolid() || floor.isLiquid() || floor.getType() == Material.MAGMA_BLOCK) continue;
+                boolean clear = true;
+                for (int y = 0; y < height; y++) {
+                    Block block = site.clone().add(0, y, 0).getBlock();
+                    if (!block.isPassable() || block.isLiquid() || block.getType() == Material.FIRE
+                            || block.getType() == Material.SOUL_FIRE || block.getType() == Material.POWDER_SNOW) {
+                        clear = false;
+                        break;
+                    }
+                }
+                if (clear) return site;
+            }
+        }
+        return null;
+    }
+
+    private void suspendForSwarmRecovery(String reason) {
+        // Leave the booked UUIDs and persistent bodies available to the normal
+        // restore path. Losing sight of a mob is never a death receipt.
+        host.checkpoint();
+        suspend();
+        host.fail("RIFT_RAM:" + reason);
     }
 
     /** Only a real owned death or an admitted deferred swarm can advance completion. */
@@ -1041,6 +1129,7 @@ public final class RiftRamEncounter {
         } else {
             if (!activeSwarm.remove(entity)) return;
             swarmActors.remove(entity);
+            swarmMissingSince.remove(entity);
         }
         if (ramDefeated) action = Action.DEAD;
         commitActorProgress("actor-death-checkpoint-failed");
@@ -1067,30 +1156,16 @@ public final class RiftRamEncounter {
      */
     private void crackPillar() {
         if (pillar==null || pillarDisplays.isEmpty()) return;
-        int stage = RiftRamPolicy.finalPillarStage(impacts);
-        // Absolute geometry from the policy, never cumulative scale/sink.
-        // Cold recovery uses the same dimensions in buildPillar(), and the
-        // collider is re-placed below from the same numbers.
-        float shrink = RiftRamPolicy.pillarFootprintShrink(impacts);
-        float height = (float) RiftRamPolicy.pillarSilhouetteHeight(impacts);
-        float footprint = RiftRamPolicy.FINAL_PILLAR_FOOTPRINT * shrink;
-        float cap = RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH * shrink;
-        double[][] offsets = {{-footprint/2,0,-footprint/2},
-                {-cap/2,height-.65F,-cap/2},
-                {-(cap/2-.05F),height-.2F,-(cap/2-.05F)},
-                {-(footprint/2+.03F),height*.45F,-(footprint/2+.03F)}};
-        Vector3f[] sizes = {new Vector3f(footprint,height-.65F,footprint),
-                new Vector3f(cap,.45F,cap), new Vector3f(cap-.1F,.2F,cap-.1F),
-                new Vector3f(footprint+.06F,.25F,footprint+.06F)};
-        for (int i=0;i<pillarDisplays.size();i++) {
-            BlockDisplay display=pillarDisplays.get(i);
-            double[] offset=offsets[i];
-            host.move(display,pillar.clone().add(offset[0],offset[1],offset[2]));
-            pillarRestPositions.put(display.getUniqueId(),display.getLocation().clone());
-            Transformation t=display.getTransformation();
-            display.setTransformation(new Transformation(t.getTranslation(),t.getLeftRotation(),
-                    sizes[i],t.getRightRotation()));
-            if (i==0) display.setBlock((stage >= 2 ? Material.MAGMA_BLOCK : Material.OBSIDIAN).createBlockData());
+        List<PillarLayer> layers = pillarShape();
+        for (int index = 0; index < layers.size(); index++) {
+            BlockDisplay display = pillarDisplays.get(index);
+            PillarLayer layer = layers.get(index);
+            host.move(display, layerOrigin(pillar, layer));
+            pillarRestPositions.put(display.getUniqueId(), display.getLocation().clone());
+            display.setBlock(layer.material().createBlockData());
+            display.setBrightness(layer.luminous() ? new Display.Brightness(15, 10) : null);
+            display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
+                    layer.scale(), new Quaternionf()));
         }
         if (skeletonAlive() && !skeletonFallen) {
             host.move(pillarSkeleton,pillar.clone().add(0,standingPillarPlatformHeight(),0));
@@ -1495,6 +1570,7 @@ public final class RiftRamEncounter {
         if (!preserveActors) {
             for (Mob mite : swarmActors.values()) host.remove(mite);
             swarmActors.clear();
+            swarmMissingSince.clear();
             activeSwarm.clear();
             if (pillarSkeleton != null && pillarSkeleton.isValid()) host.remove(pillarSkeleton);
             // The actor is gone; its UUID remains the durable death identity.

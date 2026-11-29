@@ -55163,7 +55163,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     Location signatureTarget = spell == EndRiftAiPolicy.BossSpell.SUMMON_SERVANTS
                             ? boss.getLocation().clone().add(0.0D, 0.2D, 0.0D) : castMark;
                     if (physicalDelivery) {
-                        chestOrigin = bossProjectileMuzzle(boss, spell);
+                        Location muzzle = bossProjectileMuzzle(boss, spell, projectileAim[0]);
+                        if (muzzle != null) chestOrigin = muzzle;
                         // Until the lock, the cue is a charge local to the caster.
                         signatureTarget = projectileAim[0] == null ? chestOrigin : projectileAim[0];
                     }
@@ -57407,6 +57408,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // The warning already ended on the release marker. The old generic
             // eight-tick fake flight reached the target, then spawned a second
             // projectile back at the boss. Keep one visible/collision owner.
+            if (mark == null || bossProjectileMuzzle(boss, spell, mark) == null) return false;
             release.run();
             return true;
         }
@@ -59175,12 +59177,28 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return true;
     }
 
-    private Location bossProjectileMuzzle(LivingEntity boss, EndRiftAiPolicy.BossSpell spell) {
-        return spell == EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE ? cocoonBeamChest(boss) : boss.getEyeLocation();
+    private Location bossProjectileMuzzle(LivingEntity boss, EndRiftAiPolicy.BossSpell spell, Location aim) {
+        Location body = spell == EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE ? cocoonBeamChest(boss) : boss.getEyeLocation();
+        if (!isArenaLocation(body) || !body.getBlock().isPassable()) return null;
+        if (aim == null) return body;
+        if (!isFiniteLocation(aim) || !body.getWorld().equals(aim.getWorld())) return null;
+        Vector direction = aim.toVector().subtract(body.toVector());
+        double reach = direction.length();
+        if (reach < .35D || !Double.isFinite(reach)) return null;
+        direction.multiply(1D / reach);
+        double extension = switch (spell) {
+            case BOSS_FIREBALL -> 1.25D;
+            case RIFT_PROJECTILE -> .66D;
+            default -> .22D;
+        };
+        Location muzzle = body.clone().add(direction.multiply(Math.min(extension, reach * .45D)));
+        return isArenaLocation(muzzle) && muzzle.getBlock().isPassable()
+                && hasProjectileBlockLineOfSight(body, muzzle) ? muzzle : null;
     }
 
     private void renderBossProjectileAim(LivingEntity boss, EndRiftAiPolicy.BossSpell spell, Location aim) {
-        Location origin = bossProjectileMuzzle(boss, spell);
+        Location origin = bossProjectileMuzzle(boss, spell, aim);
+        if (origin == null) return;
         Vector direction = aim.toVector().subtract(origin.toVector());
         double distance = direction.length();
         if (distance < .1D) return;
@@ -59206,7 +59224,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || boss == null || target == null || boss.getWorld() == null) {
             return;
         }
-        Location start = bossProjectileMuzzle(boss, EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE);
+        Location start = bossProjectileMuzzle(boss, EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE, committedAim);
+        if (start == null) return;
         Vector offset = committedAim.toVector().subtract(start.toVector());
         if (offset.lengthSquared() < 0.01D) {
             return;
@@ -59275,9 +59294,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || caster.getWorld() == null || profile == null) {
             return;
         }
-        Location start = caster.getEyeLocation().clone();
         Location aim = committedAim == null ? target.getEyeLocation() : committedAim;
         if (!caster.getWorld().equals(aim.getWorld())) return;
+        Location start = isCurrentBossCarrier(caster)
+                ? bossProjectileMuzzle(caster, EndRiftAiPolicy.BossSpell.RIFT_ARROWS, aim)
+                : caster.getEyeLocation();
+        if (start == null) return;
         Vector base = aim.toVector().subtract(start.toVector());
         if (base.lengthSquared() < 0.01D) {
             return;
@@ -66792,16 +66814,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + " reason=invalid-target-or-world");
             return false;
         }
-        Location start = boss.getEyeLocation().clone();
-        Vector direction = committedAim.toVector().subtract(start.toVector());
-        if (direction.lengthSquared() < 0.01D) {
-            direction = boss.getLocation().getDirection();
-        }
-        if (direction.lengthSquared() < 0.01D) {
-            direction = new Vector(0.0D, 0.0D, 1.0D);
-        }
-        direction.normalize();
-        start.add(direction.clone().multiply(1.35D));
+        Location start = bossProjectileMuzzle(boss, EndRiftAiPolicy.BossSpell.BOSS_FIREBALL, committedAim);
+        if (start == null) return false;
+        Vector direction = committedAim.toVector().subtract(start.toVector()).normalize();
         LargeFireball fireball = boss.getWorld().spawn(start, LargeFireball.class);
         fireball.setGravity(false);
         fireball.setVisualFire(false);

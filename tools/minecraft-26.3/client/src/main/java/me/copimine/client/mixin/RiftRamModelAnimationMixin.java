@@ -85,13 +85,23 @@ public abstract class RiftRamModelAnimationMixin {
                     if(leg!=null) leg.xRot+=.18F*first;
             }
             case "WAVE_COMBAT" -> {
-                if(neck!=null && state.walkAnimationSpeed>.20F) {
-                    float bob=(float)Math.sin(state.walkAnimationPos*.9F)*.16F
-                            *Math.min(1F,state.walkAnimationSpeed*2.4F);
-                    neck.xRot+=.22F+bob;
+                float pace = Math.clamp((state.walkAnimationSpeed - .12F) * 2.8F, 0F, 1F);
+                float stride = state.walkAnimationPos * .6662F;
+                float diagonal = (float) Math.cos(stride);
+                float suspension = Math.max(0F, 1F - Math.abs(diagonal));
+                if (neck != null) {
+                    neck.xRot += pace * (.21F + diagonal * .11F);
+                    neck.z -= pace * .85F;
                 }
-                if(body!=null && state.walkAnimationSpeed>.20F)
-                    body.y+=Math.abs((float)Math.sin(state.walkAnimationPos*.9F))*.22F;
+                if (body != null) {
+                    body.y -= pace * (suspension * 1.10F + .25F);
+                    body.xRot += pace * diagonal * .055F;
+                    body.zRot += pace * diagonal * .035F;
+                }
+                if (frontRight != null) frontRight.xRot += pace * diagonal * .24F;
+                if (frontLeft != null) frontLeft.xRot -= pace * diagonal * .24F;
+                if (hindLeft != null) hindLeft.xRot += pace * diagonal * .17F;
+                if (hindRight != null) hindRight.xRot -= pace * diagonal * .17F;
             }
             case "WAVE_HIT" -> {
                 // Full-body stagger away from the hit, head thrown aside.
@@ -135,6 +145,6 @@ public abstract class RiftRamModelAnimationMixin {
     }
 
     private static ModelPart child(ModelPart root,String name) {
-        return root.hasChild(name)?root.getChild(name):null;
+        return root != null && root.hasChild(name) ? root.getChild(name) : null;
     }
 }

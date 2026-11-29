@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>These assert the visible contract the server already implements: five
  * curved Crown arms that rotate, a jaw circle with a genuinely traversable gap,
- * a 3-block Fang Line, the committed 5x4 Warden front box, a radius-6
+ * a 3-block Fang Line, the committed 8x6 Warden front box, a radius-6
  * self-centred echo shell, a seeded sculk trace, the Guardian fan/heavy
  * wedges, separation expansion and a bounded gravity field. A cosmetic change
  * that closed the Crown gap, dropped a spoke or unbounded the mesh fails here
@@ -115,7 +115,11 @@ class SpellVisualGeometryTest {
     }
 
     @Test
-    void wardenSweepIsTheCommittedFiveByFourFrontBox() {
+    void wardenSweepIsTheCommittedEightBySixFrontBox() {
+        assertEquals(8.0D, SpellVisualGeometry.WARDEN_SWEEP_WIDTH, 1.0E-9D,
+                "the owner-enlarged frontal strike is eight blocks across");
+        assertEquals(6.0D, SpellVisualGeometry.WARDEN_SWEEP_FORWARD, 1.0E-9D,
+                "the owner-enlarged frontal strike reaches six blocks forward");
         List<SpellVisualGeometry.Stroke> strokes = SpellVisualGeometry.build(
                 SpellVisualGeometry.Spell.WARDEN_SWEEP, 0L, SEED, 0.0D,
                 SpellVisualGeometry.Quality.FULL);

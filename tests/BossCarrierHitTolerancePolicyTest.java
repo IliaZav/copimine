@@ -94,10 +94,9 @@ public final class BossCarrierHitTolerancePolicyTest {
         check(BossOrientedHitboxPolicy.inflate(chestBox, 0.0D) == chestBox,
                 "a zero margin must return the same box");
 
-        // The tolerance is the documented gate constant, not an unbounded fudge.
+        // The tolerance is the documented domain constant, not an unbounded fudge.
         check(Math.abs(TOLERANCE
-                        - me.copimine.endevent.runtime.BossHitboxController
-                        .CARRIER_RAY_TOLERANCE_BLOCKS) < 1.0E-12D,
+                        - BossOrientedHitboxPolicy.CARRIER_RAY_TOLERANCE_BLOCKS) < 1.0E-12D,
                 "the test must exercise the production tolerance constant");
         check(TOLERANCE > 0.30D && TOLERANCE < 1.0D,
                 "tolerance must cover half the carrier AABB without swallowing open air");

@@ -82,6 +82,33 @@ public final class RealitySplitPlayerTeleportPolicyTest {
                         Math.sin(firstAngle) * (ChamberIsolationPolicy.OUTER_RADIUS + 0.20D),
                         false),
                 "a move from the room center must keep the normal boundary correction");
+
+        // Wave 7 runs every trial in ONE open arena (a single-chamber assignment).
+        // The flat closed-room band and the 18-block sector radius must not apply
+        // there: they blocked legitimate jumps, knockbacks and edge movement.
+        ChamberIsolationPolicy.Assignment openArena =
+                ChamberIsolationPolicy.assignOpenArena(List.of(first));
+        check(openArena.chamberCount() == 1, "the wave 7 assignment is a single open arena");
+        check(RealitySplitPlayerTeleportPolicy.allows(first, openArena,
+                        30.0D, 0.0D, 8.0D, false),
+                "the open arena must allow movement past the closed-sector radius and band");
+        check(RealitySplitPlayerTeleportPolicy.allows(first, openArena,
+                        0.0D, 0.0D, -12.0D, false),
+                "the open arena must allow authored elevation and lift-ring height");
+        check(!RealitySplitPlayerTeleportPolicy.allows(first, openArena,
+                        Double.NaN, 0.0D, 0.0D, false),
+                "a non-finite open-arena target is still rejected");
+        check(!RealitySplitPlayerTeleportPolicy.allows(
+                        UUID.fromString("00000000-0000-0000-0000-000000000099"), openArena,
+                        0.0D, 0.0D, 0.0D, false),
+                "an unassigned player gains nothing from the open-arena bypass");
+        check(!RealitySplitPlayerTeleportPolicy.requiresBoundaryRecovery(
+                        first, openArena,
+                        0.0D, 0.0D, 30.0D, 30.0D, false),
+                "the open arena must not run closed-room boundary recovery");
+        check(RealitySplitPlayerTeleportPolicy.allows(first, assignment,
+                        30.0D, 0.0D, 8.0D, true),
+                "a merged round arena is bounded by the real cuboid, not the room sector");
         System.out.println("RealitySplitPlayerTeleportPolicyTest OK");
     }
 

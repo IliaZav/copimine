@@ -128,8 +128,8 @@ public final class SpellVisualGeometry {
     public static final double FANG_LINE_PATH_BLOCKS = 3.0D;
     public static final int FANG_LINE_TEETH = 3;
 
-    public static final double WARDEN_SWEEP_FORWARD = 4.0D;
-    public static final double WARDEN_SWEEP_WIDTH = 5.0D;
+    public static final double WARDEN_SWEEP_FORWARD = 6.0D;
+    public static final double WARDEN_SWEEP_WIDTH = 8.0D;
 
     public static final double ECHO_SPHERE_RADIUS = 6.0D;
 
@@ -534,7 +534,7 @@ public final class SpellVisualGeometry {
     }
 
     // ------------------------------------------------------------------
-    // WARDEN SWEEP: the committed 5x4 box plus vertical edge curtains,
+    // WARDEN SWEEP: the committed 8x6 box plus vertical edge curtains,
     // rolling chevrons and forward-tumbling dust.
     // ------------------------------------------------------------------
     private static List<Stroke> wardenSweep(long elapsedMillis, Quality quality) {
@@ -565,10 +565,10 @@ public final class SpellVisualGeometry {
                             new Point(forward, curtain, side * halfWidth)),
                     List.of(0.050F, 0.010F), 0.90F, 0.75F));
         }
-        for (int chevron = 0; chevron < 4; chevron++) {
+        for (int chevron = 0; chevron < 6; chevron++) {
             double x = 1.3D + chevron * 0.8D;
             double wave = Math.sin(Math.toRadians(elapsedMillis * 0.22D + chevron * 55.0D));
-            // The tip stops at the authored 4.0-block contact edge: a decorative
+            // The tip stops at the authored 6.0-block contact edge: a decorative
             // chevron may never draw past the committed sweep volume.
             List<Point> line = List.of(new Point(x, 0.07D, -halfWidth * 0.72D),
                     new Point(Math.min(forward, x + 0.30D), 0.07D + 0.02D * wave, 0.0D),
@@ -578,7 +578,7 @@ public final class SpellVisualGeometry {
         strokes.add(new Stroke(Style.LANE,
                 List.of(new Point(0.6D, 0.07D, 0.0D), new Point(forward, 0.11D, 0.0D)),
                 List.of(0.02F, 0.01F), 0.65F, 0.50F));
-        int dust = quality == Quality.REDUCED ? 3 : 5;
+        int dust = quality == Quality.REDUCED ? 4 : 7;
         for (int mote = 0; mote < dust; mote++) {
             double t = frac(elapsedMillis / 900.0D + mote / (double) dust);
             double x = 0.6D + (forward - 0.8D) * t;

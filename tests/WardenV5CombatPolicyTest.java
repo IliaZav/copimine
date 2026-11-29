@@ -6,13 +6,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * V5.1 Warden contract: exact 5x4 sweep volume, wall-piercing radius-6 sphere,
- * quiet-before-lock footstep counterplay and fair scheduling between them.
+ * V5.1 Warden contract: the owner-enlarged 8x6 sweep volume, wall-piercing
+ * radius-6 sphere, quiet-before-lock footstep counterplay and fair scheduling
+ * between them.
  */
 public final class WardenV5CombatPolicyTest {
     public static void main(String[] args) {
         legacyIdsMapOntoFinalActions();
-        sweepIsExactlyFiveByFour();
+        sweepIsExactlyEightBySix();
         sweepEffectsAreBounded();
         echoIsASelfCentredWallPiercingSphere();
         sculkResonanceIsACounterableTrace();
@@ -22,7 +23,7 @@ public final class WardenV5CombatPolicyTest {
 
     private static void legacyIdsMapOntoFinalActions() {
         check(WardenV5CombatPolicy.action("WARDEN_WIDE_STRIKE") == Action.FRONTAL_SWEEP,
-                "the wide strike becomes the committed 5x4 sweep");
+                "the wide strike becomes the committed 8x6 sweep");
         check(WardenV5CombatPolicy.action("WARDEN_SLAM") == Action.ECHO_SPACE_EXPLOSION,
                 "the old radial slam is reconciled with the final self burst");
         check(WardenV5CombatPolicy.action("WAVE7_WARDEN_SCULK_RESONANCE") == Action.SCULK_RESONANCE,
@@ -33,19 +34,19 @@ public final class WardenV5CombatPolicyTest {
                 "the existing lunge is not duplicated as a custom major");
     }
 
-    private static void sweepIsExactlyFiveByFour() {
-        check(WardenV5CombatPolicy.SWEEP_WIDTH_BLOCKS == 5.0D,
-                "the sweep is exactly five blocks across");
-        check(WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS == 4.0D,
-                "the sweep reaches exactly four blocks forward");
+    private static void sweepIsExactlyEightBySix() {
+        check(WardenV5CombatPolicy.SWEEP_WIDTH_BLOCKS == 8.0D,
+                "the sweep is exactly eight blocks across");
+        check(WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS == 6.0D,
+                "the sweep reaches exactly six blocks forward");
         check(WardenV5CombatPolicy.sweepHits(0.5D, 0.0D, 0.0D),
                 "a player at the Warden's feet in front is hit");
-        check(WardenV5CombatPolicy.sweepHits(4.0D, 2.5D, 1.4D),
+        check(WardenV5CombatPolicy.sweepHits(6.0D, 4.0D, 1.4D),
                 "the true forward and lateral edges still hit");
-        check(!WardenV5CombatPolicy.sweepHits(4.05D, 0.0D, 0.0D),
-                "one step beyond four blocks forward is a miss");
-        check(!WardenV5CombatPolicy.sweepHits(2.0D, 2.55D, 0.0D),
-                "one step outside the five-block width is a miss");
+        check(!WardenV5CombatPolicy.sweepHits(6.05D, 0.0D, 0.0D),
+                "one step beyond six blocks forward is a miss");
+        check(!WardenV5CombatPolicy.sweepHits(2.0D, 4.05D, 0.0D),
+                "one step outside the eight-block width is a miss");
         check(!WardenV5CombatPolicy.sweepHits(-0.5D, 0.0D, 0.0D),
                 "a player behind the Warden is a miss");
         check(!WardenV5CombatPolicy.sweepHits(2.0D, 0.0D, 2.6D),
@@ -70,7 +71,7 @@ public final class WardenV5CombatPolicyTest {
                 "the one-hit window is short enough to deduplicate a tick");
         check(WardenV5CombatPolicy.SWEEP_COOLDOWN_TICKS > WardenV5CombatPolicy.SWEEP_PREP_TICKS,
                 "the sweep owns a real cooldown");
-        check(WardenV5CombatPolicy.sweepVolume().startsWith("5x4"),
+        check(WardenV5CombatPolicy.sweepVolume().startsWith("8x6"),
                 "the diagnostic volume states the exact footprint");
     }
 

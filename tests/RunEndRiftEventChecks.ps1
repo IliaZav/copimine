@@ -591,7 +591,7 @@ $pureTests = @(
   'Wave7RoomLayoutPolicyTest',
   'Wave7NamedTrialActorPolicyTest',
   # V5.1 actor combat contracts: the Archmage's short lane / gap circle /
-  # bounded rotating Crown / warned Repulse, the Warden's committed 5x4 sweep,
+  # bounded rotating Crown / warned Repulse, the Warden's committed 8x6 sweep,
   # wall-piercing radius-6 burst and counterable Sculk trace, the Guardian's
   # melee-first move set and the arena-wide Crushing Gravity field.
   'ArchmageV5CombatPolicyTest',

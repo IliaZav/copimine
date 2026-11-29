@@ -42372,7 +42372,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private static final int WARDEN_SLAM_PATTERN = 3;
     /**
-     * Pattern id for the V5.1 5x4 Frontal Crushing Sweep. The cyclic wide
+     * Pattern id for the 8x6 Frontal Crushing Sweep. The cyclic wide
      * strike is upgraded in place to the committed volume, so the party always
      * reads the same tell from the same slot in the rotation.
      */
@@ -42389,7 +42389,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final double WARDEN_SLAM_DAMAGE = WardenV5CombatPolicy.ECHO_DAMAGE;
 
     /**
-     * Warden answers a cluster or an encirclement with a radial ground slam.
+     * Warden answers a cluster, an encirclement or a small party inside the
+     * blast with a radial ground slam.
      *
      * @return true when the slam was started and this tick's normal attack must
      *         be skipped
@@ -42433,7 +42434,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " coverage=" + String.format(java.util.Locale.ROOT, "%.2f", decision.coverage())
                 + " players=" + around.size());
         emitDiagnostic("BOSS_ABILITY", "SLAM", "INFO", 7,
-                "warden-group-slam:" + decision.reason(), null, warden.getUniqueId(),
+                "warden-echo-slam:" + decision.reason(), null, warden.getUniqueId(),
                 "wave7-warden-slam:" + generation + ":" + state.attackCount,
                 Map.of("reason", decision.reason().name(),
                         "pile", decision.pileSize(),
@@ -42514,9 +42515,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /**
-     * V5.1 5x4 Frontal Crushing Sweep resolution.
+     * V5.1 Frontal Crushing Sweep resolution, enlarged to 8x6 by the
+     * 2026-11-29 owner directive.
      *
-     * <p>The volume is exactly five blocks across by four blocks forward of the
+     * <p>The volume is eight blocks across by six blocks forward of the
      * committed heading. A hit applies the 20-tick movement stun and the
      * 60-tick Slowness <em>only</em> when the damage is actually accepted, so
      * an i-frame, a protection plugin or a dead target never receives the
@@ -42528,7 +42530,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location origin = state.castOrigin;
         broadcastSpellVisualCue("sweep", cueSeedFor(warden.getUniqueId()),
                 origin.clone().add(0.0D, 0.05D, 0.0D),
-                origin.clone().add(state.direction.clone().multiply(4.0D)), 0x58E0C8);
+                origin.clone().add(state.direction.clone()
+                        .multiply(WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS)), 0x58E0C8);
         int accepted = 0;
         for (Player player : realitySplitTrialTargets(warden)) {
             if (!isCurrentRealitySplitTrialTarget(warden, player)
@@ -42622,7 +42625,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /**
-     * The committed 5x4 sweep tell: a fixed rectangular volume that does not
+     * The committed 8x6 sweep tell: a fixed rectangular volume that does not
      * drift with the aim, so the party can read exactly where the coming hit
      * lands and step out of it. The closing front line is the countdown.
      */
@@ -42636,8 +42639,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double half = WardenV5CombatPolicy.SWEEP_HALF_WIDTH_BLOCKS;
         double forward = WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS;
         Location base = state.castOrigin.clone().add(0.0D, 0.12D, 0.0D);
-        int rows = 4;
-        int cols = 5;
+        int rows = Math.max(4, (int) Math.round(
+                forward / WardenV5CombatPolicy.SWEEP_TELL_CELL_BLOCKS));
+        int cols = Math.max(5, (int) Math.round(
+                (2.0D * half) / WardenV5CombatPolicy.SWEEP_TELL_CELL_BLOCKS));
         for (int r = 0; r <= rows; r++) {
             double f = forward * r / rows;
             for (int c = 0; c <= cols; c++) {
@@ -42652,8 +42657,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double remaining = Math.max(0.0D, (state.phaseUntilTick - eventTickCounter)
                 / (double) Math.max(1, WardenV5CombatPolicy.SWEEP_PREP_TICKS));
         double front = forward * (1.0D - remaining);
-        for (int c = 0; c <= 8; c++) {
-            double lat = -half + (2.0D * half) * c / 8.0D;
+        int frontSteps = Math.max(8, cols);
+        for (int c = 0; c <= frontSteps; c++) {
+            double lat = -half + (2.0D * half) * c / frontSteps;
             spawnEventParticle(base.clone().add(dir.clone().multiply(front))
                     .add(side.clone().multiply(lat)), Particle.SONIC_BOOM, 1,
                     0.0D, 0.0D, 0.0D, 0.0D);
@@ -46453,9 +46459,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return assignment.chamberCount() == 1
                     && assignment.chamberByPlayer().containsKey(playerId);
         }
+        // A merged arena is one open round room: the real arena cuboid above is
+        // its only boundary. The flat ±3 combat band exists to keep a player
+        // inside their own isolated wave-4/5/6 room and must not reject a jump,
+        // knockback or authored elevation in the open arena.
+        if (realitySplitChamberController.allChambersComplete(generation)) return true;
         double verticalDistance = Math.abs(target.getY() - anchor.getY());
         if (verticalDistance > configuredCombatVerticalRadius()) return false;
-        if (realitySplitChamberController.allChambersComplete(generation)) return true;
         double dx = target.getX() - anchor.getX();
         double dz = target.getZ() - anchor.getZ();
         double angle = Math.atan2(dz, dx);

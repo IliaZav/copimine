@@ -5,7 +5,17 @@ import java.util.UUID;
 
 /** Server-side admission rule for player teleports during Wave 7. */
 public final class RealitySplitPlayerTeleportPolicy {
-    /** Match the configured combat vertical band without depending on Bukkit. */
+    /**
+     * Closed-room combat vertical band, without depending on Bukkit.
+     *
+     * <p>Sectored rooms are fought on a flat plane around the Core, so a player
+     * may not climb arbitrarily far inside one room. An <em>open</em> arena
+     * (a single merged chamber, which is how Wave 6's final arena and every
+     * Wave 7 trial run) is bounded by the real arena cuboid in the adapter
+     * instead: the arena has authored elevation, a five-block lift ring and
+     * bosses that throw players upward, so applying the flat-room band there
+     * blocked legitimate jumps and knockbacks every tick.</p>
+     */
     public static final double MAX_VERTICAL_OFFSET = 3.0D;
     /** Recenter a player when knockback crosses the closed room's inner edge. */
     public static final double INNER_BOUNDARY_RECOVERY_BAND = 0.75D;
@@ -27,8 +37,17 @@ public final class RealitySplitPlayerTeleportPolicy {
                                  boolean merged) {
         if (player == null || assignment == null
                 || !assignment.chamberByPlayer().containsKey(player)
-                || !finite(xOffset) || !finite(zOffset) || !finite(yOffset)
-                || Math.abs(yOffset) > MAX_VERTICAL_OFFSET) {
+                || !finite(xOffset) || !finite(zOffset) || !finite(yOffset)) {
+            return false;
+        }
+        if (openArena(assignment, merged)) {
+            // One open arena: the adapter already validated the real arena
+            // cuboid, so the closed-room radial and vertical bands do not
+            // apply. Enforcing them here rejected valid jumps, knockbacks and
+            // arena-edge movement.
+            return true;
+        }
+        if (Math.abs(yOffset) > MAX_VERTICAL_OFFSET) {
             return false;
         }
         double radius = Math.hypot(xOffset, zOffset);
@@ -36,12 +55,21 @@ public final class RealitySplitPlayerTeleportPolicy {
                 || radius > ChamberIsolationPolicy.OUTER_RADIUS) {
             return false;
         }
-        if (merged) {
-            return true;
-        }
         int chamber = assignment.chamberByPlayer().getOrDefault(player, -1);
         return ChamberIsolationPolicy.containsPoint(chamber, xOffset, zOffset,
                 assignment.chamberCount());
+    }
+
+    /**
+     * Whether the roster counts as one open arena rather than isolated rooms.
+     *
+     * <p>{@link ChamberIsolationPolicy#assignOpenArena} is the Wave 7 assignment
+     * and yields a single chamber; merging the last wave-6 room yields the
+     * explicit {@code merged} flag. With no second room there is nothing to
+     * isolate, and the arena cuboid is the only meaningful boundary.</p>
+     */
+    private static boolean openArena(ChamberIsolationPolicy.Assignment assignment, boolean merged) {
+        return merged || assignment.chamberCount() <= 1;
     }
 
     /**
@@ -58,7 +86,7 @@ public final class RealitySplitPlayerTeleportPolicy {
             double toXOffset,
             double toZOffset,
             boolean merged) {
-        if (merged || player == null || assignment == null
+        if (player == null || assignment == null || openArena(assignment, merged)
                 || !assignment.chamberByPlayer().containsKey(player)
                 || !finite(fromXOffset) || !finite(fromZOffset)
                 || !finite(toXOffset) || !finite(toZOffset)) {
@@ -109,7 +137,7 @@ public final class RealitySplitPlayerTeleportPolicy {
             double toXOffset,
             double toZOffset,
             boolean merged) {
-        if (merged || player == null || assignment == null
+        if (player == null || assignment == null || openArena(assignment, merged)
                 || !assignment.chamberByPlayer().containsKey(player)
                 || !finite(fromXOffset) || !finite(fromZOffset)
                 || !finite(toXOffset) || !finite(toZOffset)) {

@@ -51,6 +51,25 @@ public final class BossOrientedHitboxPolicy {
     }
 
     /**
+     * Near-miss margin for a legitimate carrier hit, in blocks.
+     *
+     * <p>Paper exposes only an axis-aligned Interaction selector while the
+     * authored model boxes are oriented and animation-sampled once per server
+     * tick, and the carrier's own vanilla AABB is 0.6 blocks wide. A real
+     * weapon hit on the rendered Guardian can therefore land inside the
+     * client's legal target box but a few centimetres outside the sampled
+     * oriented box. 0.45 covers half the carrier AABB (0.30) plus one tick of
+     * animation displacement, and is far smaller than the distance to a
+     * fabricated attack aimed away from the body (the live miss probe aims
+     * twenty blocks above the Guardian, which must stay blocked).</p>
+     *
+     * <p>This lives in the policy layer so the behavioural regression can
+     * assert the production value without compiling a Bukkit-dependent runtime
+     * class; {@code BossHitboxController} re-exports it unchanged.</p>
+     */
+    public static final double CARRIER_RAY_TOLERANCE_BLOCKS = 0.45D;
+
+    /**
      * Grows an oriented box by the same margin on every local axis.
      *
      * <p>The damage gate uses this to forgive the unavoidable difference

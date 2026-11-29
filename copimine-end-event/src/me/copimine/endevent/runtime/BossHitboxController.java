@@ -44,17 +44,11 @@ public final class BossHitboxController {
     /**
      * Near-miss tolerance for a carrier hit, in blocks.
      *
-     * <p>Paper exposes only an axis-aligned Interaction selector while the
-     * authored model boxes are oriented and animation-sampled once per server
-     * tick, and the carrier's own vanilla AABB is 0.6 blocks wide. A real
-     * weapon hit on the rendered Guardian can therefore land inside the
-     * client's legal target box but a few centimetres outside the sampled
-     * oriented box. 0.45 covers half the carrier AABB (0.30) plus one tick of
-     * animation displacement, and is far smaller than the distance to a
-     * fabricated attack aimed away from the body (the live miss probe aims
-     * twenty blocks above the Guardian).</p>
+     * <p>Documented once in {@link BossOrientedHitboxPolicy}; re-exported here
+     * so the runtime gate and the pure policy test can never drift apart.</p>
      */
-    public static final double CARRIER_RAY_TOLERANCE_BLOCKS = 0.45D;
+    public static final double CARRIER_RAY_TOLERANCE_BLOCKS =
+            BossOrientedHitboxPolicy.CARRIER_RAY_TOLERANCE_BLOCKS;
 
     private final JavaPlugin plugin;
     private final BossHitboxProfile profile;

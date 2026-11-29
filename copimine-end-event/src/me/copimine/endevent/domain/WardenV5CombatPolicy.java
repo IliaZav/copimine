@@ -17,7 +17,7 @@ public final class WardenV5CombatPolicy {
 
     /** The final V5.1 Warden custom actions. */
     public enum Action {
-        /** 5 blocks across by 4 blocks forward committed crushing sweep. */
+        /** 8 blocks across by 6 blocks forward committed crushing sweep. */
         FRONTAL_SWEEP,
         /** Self-centred, wall-piercing radius-6 sonic detonation. */
         ECHO_SPACE_EXPLOSION,
@@ -50,14 +50,23 @@ public final class WardenV5CombatPolicy {
     }
 
     // ------------------------------------------------------------------
-    // 5 x 4 Frontal Crushing Sweep
+    // 8 x 6 Frontal Crushing Sweep
     // ------------------------------------------------------------------
 
-    /** Exactly five blocks across: 2.5 either side of the committed heading. */
-    public static final double SWEEP_WIDTH_BLOCKS = 5.0D;
+    /**
+     * Eight blocks across: four either side of the committed heading.
+     *
+     * <p>The 2026-11-29 owner directive enlarged the heavy frontal strike from
+     * the original 5x4 toward 8x6: the old volume let a party simply strafe one
+     * step out of a swing that is supposed to be the Warden's committed
+     * heavy attack. The wind-up, damage and crowd control are unchanged; only
+     * the committed footprint grew, and it is still a fixed box the party can
+     * read and step out of.</p>
+     */
+    public static final double SWEEP_WIDTH_BLOCKS = 8.0D;
     public static final double SWEEP_HALF_WIDTH_BLOCKS = SWEEP_WIDTH_BLOCKS / 2.0D;
-    /** Exactly four blocks forward. */
-    public static final double SWEEP_FORWARD_BLOCKS = 4.0D;
+    /** Six blocks forward. */
+    public static final double SWEEP_FORWARD_BLOCKS = 6.0D;
     /** 0.7..1.0 s of full-body preparation. */
     public static final int SWEEP_PREP_TICKS = 18;
     /** Player hitbox vertical tolerance; a legal player hitbox must intersect. */
@@ -68,6 +77,11 @@ public final class WardenV5CombatPolicy {
     public static final int SWEEP_SLOW_TICKS = 60;
     /** Slowness amplifier for the 60-tick slow (Slowness II reads as heavy). */
     public static final int SWEEP_SLOW_AMPLIFIER = 1;
+    /**
+     * The larger footprint is read out of a denser grid so the tell still
+     * covers the whole volume on screen.
+     */
+    public static final double SWEEP_TELL_CELL_BLOCKS = 1.0D;
     /**
      * Movement-lock amplifier for the 20-tick stun. Slowness VI removes almost
      * all walking input; the runtime also zeroes velocity once on application so
@@ -100,7 +114,8 @@ public final class WardenV5CombatPolicy {
 
     /** The sweep volume as an explicit diagnostic description. */
     public static String sweepVolume() {
-        return String.format(java.util.Locale.ROOT, "5x4x%.1f", SWEEP_VERTICAL_BLOCKS * 2.0D);
+        return String.format(java.util.Locale.ROOT, "%.0fx%.0fx%.1f",
+                SWEEP_WIDTH_BLOCKS, SWEEP_FORWARD_BLOCKS, SWEEP_VERTICAL_BLOCKS * 2.0D);
     }
 
     // ------------------------------------------------------------------

@@ -21,10 +21,12 @@ import java.util.UUID;
  *       the only attack that does not need to pick a facing.</li>
  * </ul>
  *
- * <p>Both answers are rate limited by the caller's cooldown, and both require a
- * minimum party size, because against one or two players the slam would be
- * strictly worse than the authored swing. Pure: distances and identities in,
- * one decision out.</p>
+ * <p>Both answers are rate limited by the caller's cooldown. Against one or two
+ * players neither shape exists, but the echo is still the Warden's answer to a
+ * player who orbits just outside swing range, so a small party gets the same
+ * radial cast whenever it can actually catch somebody (2026-11-29 owner
+ * directive: the radial must not require three players). Pure: distances and
+ * identities in, one decision out.</p>
  */
 public final class WardenSlamTriggerPolicy {
     /** Two players this close to each other count as one pile. */
@@ -35,6 +37,17 @@ public final class WardenSlamTriggerPolicy {
     public static final double ENCIRCLE_MIN_COVERAGE = 0.6D;
     /** ... by at least this many players. */
     public static final int ENCIRCLE_MIN_PLAYERS = 3;
+    /**
+     * A party this small never forms a pile or an encirclement, but it still
+     * deserves the radial cast when it is inside the blast.
+     */
+    public static final int SOLO_MAX_PLAYERS = 2;
+    /**
+     * A small-party echo is only worth the cast when it can actually catch
+     * somebody. The radius is the authored six-block sphere, so an echo that
+     * starts with nobody inside it is a wasted telegraph.
+     */
+    public static final double SOLO_REACH_BLOCKS = WardenV5CombatPolicy.ECHO_RADIUS_BLOCKS;
     /** Rings are measured around the Warden, not around the whole arena. */
     public static final double ENCIRCLE_RADIUS_BLOCKS = 6.0D;
     /** The compass is cut into this many sectors when measuring coverage. */
@@ -59,7 +72,9 @@ public final class WardenSlamTriggerPolicy {
         /** A pile of players is standing together. */
         CLUSTER,
         /** The party has the Warden surrounded. */
-        ENCIRCLED
+        ENCIRCLED,
+        /** One or two players inside the echo sphere; no pile or ring needed. */
+        SOLO
     }
 
     /**
@@ -106,7 +121,7 @@ public final class WardenSlamTriggerPolicy {
     public static Decision evaluate(List<Around> around, boolean ready) {
         List<Around> targets = around == null ? List.of() : around.stream()
                 .filter(java.util.Objects::nonNull).toList();
-        if (!ready || targets.size() < CLUSTER_MIN_PLAYERS) {
+        if (!ready || targets.isEmpty()) {
             return new Decision(Reason.NONE, 0, 0.0D);
         }
         int pile = largestPile(targets);
@@ -117,7 +132,22 @@ public final class WardenSlamTriggerPolicy {
         if (targets.size() >= ENCIRCLE_MIN_PLAYERS && coverage >= ENCIRCLE_MIN_COVERAGE) {
             return new Decision(Reason.ENCIRCLED, pile, coverage);
         }
+        // Solo/pair fights have no shape to answer, but the radial is still the
+        // only cast that punishes a player orbiting just outside swing range.
+        if (targets.size() <= SOLO_MAX_PLAYERS && anyWithinReach(targets)) {
+            return new Decision(Reason.SOLO, pile, coverage);
+        }
         return new Decision(Reason.NONE, pile, coverage);
+    }
+
+    /** Whether at least one small-party target starts inside the echo sphere. */
+    static boolean anyWithinReach(List<Around> targets) {
+        for (Around target : targets) {
+            if (target.distance() <= SOLO_REACH_BLOCKS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

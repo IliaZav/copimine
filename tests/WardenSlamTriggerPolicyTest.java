@@ -4,13 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Proves the Warden answers a pile and an encirclement, and not a spread party. */
+/** Proves the Warden answers a pile, an encirclement and a small party inside the blast. */
 public final class WardenSlamTriggerPolicyTest {
     private static int failures;
 
     public static void main(String[] args) {
         aPileOfThreeIsSlammed();
-        twoPlayersAreNeverAPile();
+        aLonePlayerInsideTheBlastIsEchoed();
+        aNearDuoIsEchoedWithoutAPile();
+        aSpreadDuoBeyondTheBlastIsNotEchoed();
         anEncirclementIsSlammed();
         aPartySwingingFromOneSideIsNotAnEncirclement();
         aCoolingWardenIgnoresAPile();
@@ -29,9 +31,28 @@ public final class WardenSlamTriggerPolicyTest {
         check("pile size three", decision.pileSize() == 3);
     }
 
-    private static void twoPlayersAreNeverAPile() {
-        var decision = WardenSlamTriggerPolicy.evaluate(List.of(at(0.5, 0.0), at(1.0, 0.5)), true);
-        check("two players never slam", !decision.slam());
+    private static void aLonePlayerInsideTheBlastIsEchoed() {
+        // 2026-11-29 owner directive: the radial no longer requires three
+        // players. A solo target orbiting at swing range must still be caught.
+        var decision = WardenSlamTriggerPolicy.evaluate(List.of(at(4.0, 0.0)), true);
+        check("a solo target inside the blast is slammed", decision.slam());
+        check("solo reason", decision.reason() == WardenSlamTriggerPolicy.Reason.SOLO);
+    }
+
+    private static void aNearDuoIsEchoedWithoutAPile() {
+        var decision = WardenSlamTriggerPolicy.evaluate(
+                List.of(at(0.5, 0.0), at(1.0, 0.5)), true);
+        check("a nearby duo is echoed", decision.slam());
+        check("a duo is still not a three-player pile",
+                decision.reason() == WardenSlamTriggerPolicy.Reason.SOLO);
+    }
+
+    private static void aSpreadDuoBeyondTheBlastIsNotEchoed() {
+        // No pile, no ring, nobody inside six blocks: the telegraph would be
+        // pure noise, so the authored swing keeps the slot.
+        var decision = WardenSlamTriggerPolicy.evaluate(
+                List.of(at(9.0, 0.0), at(-9.0, 0.0)), true);
+        check("nobody inside the blast means no wasted echo", !decision.slam());
     }
 
     private static void anEncirclementIsSlammed() {

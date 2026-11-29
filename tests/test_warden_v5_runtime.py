@@ -175,9 +175,10 @@ public class WardenV5RuntimeProbe {
         RealitySplitTrialRuntimeState state=new RealitySplitTrialRuntimeState();
         state.direction=new Vector(0,0,1);state.castOrigin=warden.getLocation();
         Player front=player(0,70,3);
-        Player edge=player(2.4,70,2);
-        Player past=player(0,70,4.5);
-        Player wide=player(2.6,70,2);
+        Player edge=player(3.8,70,2);
+        Player deep=player(0,70,5.8);
+        Player past=player(0,70,6.4);
+        Player wide=player(4.2,70,2);
         Player behind=player(0,70,-2);
         Player high=player(0,72.5,2);
         Player cover=player(1,70,3);cover.covered=true;
@@ -188,11 +189,12 @@ public class WardenV5RuntimeProbe {
             for(Player p:targets) require(!wardenControls.containsKey(p.id),"an immune sweep must apply no effect");
             return;
         }
-        require(state.hitPlayers.size()==2,"the committed 5x4 volume catches the near pair, got "+state.hitPlayers.size());
+        require(state.hitPlayers.size()==3,"the committed 8x6 volume catches the near pair plus the deep edge, got "+state.hitPlayers.size());
         require(state.hitPlayers.contains(front.getUniqueId()),"a straight-ahead target is inside the sweep");
-        require(state.hitPlayers.contains(edge.getUniqueId()),"the 2.4-block lateral edge is inside the sweep");
-        require(!state.hitPlayers.contains(past.getUniqueId()),"past four blocks is a range dodge");
-        require(!state.hitPlayers.contains(wide.getUniqueId()),"past 2.5 blocks across is a lateral dodge");
+        require(state.hitPlayers.contains(edge.getUniqueId()),"the 3.8-block lateral edge is inside the sweep");
+        require(state.hitPlayers.contains(deep.getUniqueId()),"the 5.8-block deep edge is inside the sweep");
+        require(!state.hitPlayers.contains(past.getUniqueId()),"past six blocks is a range dodge");
+        require(!state.hitPlayers.contains(wide.getUniqueId()),"past four blocks across is a lateral dodge");
         require(!state.hitPlayers.contains(behind.getUniqueId()),"behind the committed heading is never hit");
         require(!state.hitPlayers.contains(high.getUniqueId()),"2.5 blocks up is a vertical dodge");
         require(!state.hitPlayers.contains(cover.id),"solid cover blocks the frontal sweep");
@@ -258,7 +260,7 @@ public class WardenV5RuntimeProbe {
             case "echo-dodged" -> p.echo(false);
             default -> throw new AssertionError("unknown scenario "+args[0]);
         }
-        System.out.println("PASS Warden V5.1: committed 5x4 sweep, gated stun+slow, wall-piercing radius-6 echo");
+        System.out.println("PASS Warden V5.1: committed 8x6 sweep, gated stun+slow, wall-piercing radius-6 echo");
     }
 }
 """

@@ -180,9 +180,10 @@ public final class EndRiftBossBarHud {
 
         // Authored obsidian-metal frame; the health recess inside it is
         // transparent so the authoritative fill is always visible.
-        context.blit(RenderPipelines.GUI_TEXTURED, FRAME, x, y,
-                0F, 0F, WIDTH, HEIGHT,
-                SOURCE_WIDTH, SOURCE_HEIGHT, SOURCE_WIDTH, SOURCE_HEIGHT);
+        context.blit(RenderPipelines.GUI_TEXTURED, FRAME, x + INNER_LEFT - 2, y + INNER_TOP - 1,
+                INNER_LEFT - 2F, INNER_TOP - 1F, INNER_RIGHT - INNER_LEFT + 4,
+                INNER_BOTTOM - INNER_TOP + 2, INNER_RIGHT - INNER_LEFT + 4,
+                INNER_BOTTOM - INNER_TOP + 2, SOURCE_WIDTH, SOURCE_HEIGHT);
 
         trackProgress(trackKey(state.instanceId(), state.bossUuid()), progress);
         String currentPhaseId = state.phaseId() == null ? "" : state.phaseId();
@@ -244,32 +245,13 @@ public final class EndRiftBossBarHud {
         context.blit(RenderPipelines.GUI_TEXTURED, PORTRAIT,
                 x + PORTRAIT_X, y + PORTRAIT_Y,
                 0F, 0F, PORTRAIT_SIZE, PORTRAIT_SIZE, 128, 128, 128, 128);
-        // A phase aura ring surrounds the identity without repainting it.
-        context.blit(RenderPipelines.GUI_TEXTURED, PORTRAIT_AURA,
-                x + PORTRAIT_X, y + PORTRAIT_Y,
-                phase * 64F, 0F, PORTRAIT_SIZE, PORTRAIT_SIZE,
-                64, 64, 64 * 6, 64);
-        // Silhouette-first phase glyph so the six states stay distinguishable
-        // without relying on colour alone.
-        context.blit(RenderPipelines.GUI_TEXTURED, STATE_GLYPHS,
-                x + GLYPH_X, y + TITLE_Y, phase * 16F, 0F,
-                GLYPH_SIZE, GLYPH_SIZE, 16, 16, 96, 16);
-
-        context.text(client.font, TITLE_COMPONENT, x + NAME_X, y + TITLE_Y, 0xFFF6E8FF);
+        context.text(client.font, TITLE_COMPONENT, x + INNER_LEFT, y + TITLE_Y, 0xFFF6E8FF);
         Component healthLabel = healthComponent(state.health(), state.maxHealth());
         context.text(client.font, healthLabel,
                 x + INNER_RIGHT - client.font.width(cachedHealthText),
                 y + TITLE_Y, 0xFFE7E8F2);
-        context.text(client.font, PHASE_COMPONENTS[phase],
-                x + INNER_LEFT, y + STATUS_Y, phaseColor);
-
         if (phase == 5 && state.shieldTotal() > 0) {
             drawShieldPips(context, x, y, state.shieldLiving(), state.shieldTotal());
-        } else {
-            Component cast = castComponent(state.castState());
-            context.text(client.font, cast,
-                    x + INNER_RIGHT - client.font.width(cast.getString()),
-                    y + STATUS_Y, 0xFFBEB8D5);
         }
     }
 

@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
 /** Strict fixed-record codec for signed End Event v4 bodies. */
 public final class EndEventBridgeBodyCodec {
     public static final String WAVE_TWO_LAYOUT_SNAPSHOT = "layout-v2";
+    /** Owner-approved Wave 2 opening: exactly 18 s (360 server ticks at 20 TPS). */
+    public static final int WAVE_TWO_INTRO_MILLIS = 18_000;
     public static final int MAX_BODY_BYTES = BridgeSigningPolicy.MAX_BODY_BYTES;
     public static final int MESSAGE_SCHEMA = 4;
     public static final long MAX_GENERATION = Long.MAX_VALUE - 1;
@@ -439,7 +441,7 @@ public final class EndEventBridgeBodyCodec {
         boolean waveTwo = body.visualId().equals("WAVE2_HUNT_MARK_V1");
         boolean introAge = waveTwo && body.status().equals("ACTIVE")
                 && body.clearPolicy().matches("intro-age=[0-9]{1,5}")
-                && Integer.parseInt(body.clearPolicy().substring(10)) <= 10_000;
+                && Integer.parseInt(body.clearPolicy().substring(10)) <= WAVE_TWO_INTRO_MILLIS;
         boolean hasLayoutEntry = !body.controlId().isEmpty() || !body.reservedOne().isEmpty();
         if ((!waveTwo && (!body.controlId().isEmpty() || !body.reservedOne().isEmpty()))
                 || waveTwo && hasLayoutEntry

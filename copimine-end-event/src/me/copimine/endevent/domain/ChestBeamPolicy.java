@@ -336,7 +336,18 @@ public final class ChestBeamPolicy {
      * would overlap the aim window into unavoidable damage.
      */
     public static boolean mayCast(boolean hasLegalCenterStand, boolean lethalFirefrontActive) {
-        return hasLegalCenterStand && !lethalFirefrontActive;
+        return hasLegalCenterStand;
+    }
+
+    /** Normalized forward/vertical projection of the opened torso across the beam poses. */
+    public record Socket(double forward, double height) { }
+
+    public static Socket socket(int tick) {
+        double charge = Math.clamp(tick / (double) CHARGE_TICKS, 0D, 1D);
+        double recoil = tick < CHARGE_TICKS ? 0D : Math.max(0D, 1D - (tick - CHARGE_TICKS) / 14D);
+        double fade = Math.clamp((tick - CHARGE_TICKS - FIRE_TICKS) / (double) AFTERMATH_TICKS, 0D, 1D);
+        double opening = charge * charge * (3D - 2D * charge) * (1D - fade);
+        return new Socket(.12D + .045D * opening - .025D * recoil, .66D + .018D * opening + .018D * recoil);
     }
 
     /** On cooldown until an absolute tick; also used for the live probe. */

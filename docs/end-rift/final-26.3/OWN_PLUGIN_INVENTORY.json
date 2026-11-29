@@ -120,7 +120,7 @@
         "tests/dungeon_probe.py"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineDungeon.jar",
-      "candidateSha256": "f4d694871953d3bcece76633e9e4a4a1be99cca53e82a1f9da40b977aac3d544",
+      "candidateSha256": "f618c8f858ac81bfbacef20c376a9afd9c7d3468cca99d6d4389974669fb3b9e",
       "sha256": "416e40917e08e956230e2e602dbb51233986174f7988ac4d62bf857185d73e61",
       "sourceBuild": "PASS",
       "unitContract": "PASS",
@@ -236,7 +236,7 @@
         "tests/PrisonerAbilityControllerTest.java"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineEndEvent.jar",
-      "candidateSha256": "04791ea5423e7fa5d00164e004f16c319b43b9b7c001e17e2c4b4f7bb213db24",
+      "candidateSha256": "04cd7a8d98e6b77b699ce7ee686f525c9efaf4c74e0f4decb540bf87fc668d71",
       "sha256": "22f511f347bfb3e55b71fd2713be5db71b080a19c8ab6f7f169b2dd0cad30cc5",
       "sourceBuild": "PASS",
       "unitContract": "PASS",
@@ -271,7 +271,7 @@
         "tests/test_client_legacy_bridge_auth_contract.py"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineNarcotics.jar",
-      "candidateSha256": "b4d026b229bddd46fd09f95c2e3d404997e752958e7f7d6c73a6093a4b734d9e",
+      "candidateSha256": "8d1dfe448837984a8f4bc81a43266492c61224fd2141662f43b8b1c61a7cd516",
       "sha256": "ec2ef8d50c780d2faf52469bd52d20724d8be9c5f8c23a76c5c9d459782e35a6",
       "sourceBuild": "PASS",
       "unitContract": "PASS",

@@ -147,7 +147,7 @@ public final class ArchmageV5CombatPolicy {
     /** Smallest gap the owner accepts as a real escape route. */
     public static final double CIRCLE_GAP_BLOCKS_MIN = 2.0D;
     /** 1.0..1.3 s; 1.2 s (24 ticks at 20 tps) keeps the ring readable. */
-    public static final int CIRCLE_WARNING_TICKS = 24;
+    public static final int CIRCLE_WARNING_TICKS = 40;
     public static final double CIRCLE_FANG_DAMAGE = 8.0D;
 
     /** Clamp an authored radius into the ratified band. */

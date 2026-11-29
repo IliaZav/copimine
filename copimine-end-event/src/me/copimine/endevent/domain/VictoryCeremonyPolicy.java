@@ -50,12 +50,16 @@ public final class VictoryCeremonyPolicy {
      */
     public static List<Entry> entries(
             int shardWinners, boolean nightCloakWon, boolean returnStoneIssued) {
+        return entries(shardWinners, nightCloakWon ? 1 : 0, returnStoneIssued);
+    }
+
+    public static List<Entry> entries(int shardWinners, int nightCloakWinners, boolean returnStoneIssued) {
         List<Entry> entries = new ArrayList<>();
         int shards = Math.max(0, Math.min(MAX_SHARD_DISPLAYS, shardWinners));
         for (int index = 0; index < shards; index++) {
             entries.add(new Entry(Artifact.SHARD, false));
         }
-        if (nightCloakWon) {
+        for (int index = 0; index < Math.min(shards, nightCloakWinners); index++) {
             entries.add(new Entry(Artifact.NIGHT_CLOAK, true));
         }
         if (returnStoneIssued) {

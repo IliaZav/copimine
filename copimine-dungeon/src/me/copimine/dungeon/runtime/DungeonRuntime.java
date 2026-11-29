@@ -527,8 +527,14 @@ public final class DungeonRuntime implements Listener {
             this.secrets = secrets;
         }
 
+        private boolean availableForEncounter(Player player) {
+            UUID id = player.getUniqueId();
+            return rooms.values().stream().noneMatch(other -> other != this
+                    && other.life != null && other.roster.contains(id));
+        }
+
         private void enter(Player player) {
-            if (playtestRooms.contains(room.id())) return;
+            if (playtestRooms.contains(room.id()) || !availableForEncounter(player)) return;
             if (life == null && tick >= cooldownUntil) {
                 candidates.add(player.getUniqueId());
             } else if (life != null && life.state() == RoomState.FIGHTING
@@ -539,6 +545,7 @@ public final class DungeonRuntime implements Listener {
 
         private void activate() {
             List<Player> players = boundWorld.getPlayers().stream().filter(DungeonRuntime::eligible)
+                    .filter(this::availableForEncounter)
                     .filter(player -> inside(player.getLocation(), room.world(), room.trigger()))
                     .sorted(Comparator.comparing(Player::getUniqueId)).toList();
             UUID requested = playtestStarter;

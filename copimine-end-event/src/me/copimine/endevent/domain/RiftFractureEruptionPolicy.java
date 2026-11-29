@@ -84,7 +84,7 @@ public final class RiftFractureEruptionPolicy {
     }
 
     public static int rapidBatchGap(int players) {
-        return 25 + batchSizeForPlayers(players);
+        return 10 + batchSizeForPlayers(players) / 2;
     }
 
     public static boolean superDue(long tick, long lastSuper, long clusterSince) {

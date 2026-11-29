@@ -258,12 +258,25 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
         }
     }
 
-    /** The first observer gathers itself, screams, then lowers its arms. */
+    /** The first Observer gathers itself inside the vertical rift. */
     void setupWaveTwoOpening(EndermanRenderState state, long age) {
         setupAnim(state);
-        long screamAge = age - WaveTwoCinematicTimeline.SCREAM_MILLIS;
-        float gather = openingEase(screamAge, -750, -70) * (1F - openingEase(screamAge, 0, 130));
-        float recoil = openingEase(screamAge, 0, 130) * (1F - openingEase(screamAge, 2_250, 3_000));
+        float gather = openingEase(age, WaveTwoCinematicTimeline.RIFT_START_MILLIS + 250L,
+                WaveTwoCinematicTimeline.COUNCIL_START_MILLIS);
+        applyWaveTwoPose(gather, 0F);
+    }
+
+    /** Collective scream: every Observer raises its arms, then lowers them. */
+    void setupWaveTwoScream(EndermanRenderState state, long age) {
+        setupAnim(state);
+        float rise = openingEase(age, WaveTwoCinematicTimeline.SCREAM_MILLIS,
+                WaveTwoCinematicTimeline.SCREAM_MILLIS + 450L);
+        float fall = 1F - openingEase(age, WaveTwoCinematicTimeline.SCREAM_END_MILLIS - 500L,
+                WaveTwoCinematicTimeline.SCREAM_END_MILLIS);
+        applyWaveTwoPose(1F, rise * fall);
+    }
+
+    private void applyWaveTwoPose(float gather, float recoil) {
         float pitch = .26F * gather - .32F * recoil;
         float hipY = body.y + 12F;
         float hipZ = body.z;

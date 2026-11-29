@@ -1,6 +1,10 @@
 package me.copimine.endevent.runtime.wave7;
 
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import org.bukkit.Bukkit;
 import java.util.function.BiConsumer;
 import org.bukkit.Color;
 import org.bukkit.Location;
@@ -42,6 +46,8 @@ public final class Wave7AbilityEffectRuntime {
 
     /** Authored dust sprite size, shared by every accent pass. */
     public static final float DUST_SIZE = 1.1F;
+    private static final Color DEFAULT_DUST = Color.fromRGB(148, 96, 226);
+    private static final Set<Particle> REPORTED_PARTICLES = ConcurrentHashMap.newKeySet();
 
     /**
      * Adapter from an authored {@link Emitter} to a payload-accurate
@@ -63,10 +69,26 @@ public final class Wave7AbilityEffectRuntime {
             throw new IllegalArgumentException("particle sink is required");
         }
         return (particle, point, count, spreadSquared, extra, color) -> {
-            Particle.DustOptions dust = particle == Particle.DUST && color != null
-                    ? new Particle.DustOptions(color, DUST_SIZE) : null;
+            Particle.DustOptions dust = particle.getDataType() == Particle.DustOptions.class
+                    ? new Particle.DustOptions(color == null ? DEFAULT_DUST : color, DUST_SIZE) : null;
             sink.spawn(particle, point, count, extra, dust);
         };
+    }
+
+    public static Object particlePayload(Particle particle, Particle.DustOptions dust) {
+        Class<?> type = particle.getDataType();
+        if (type == Particle.DustOptions.class) {
+            return dust == null ? new Particle.DustOptions(DEFAULT_DUST, DUST_SIZE) : dust;
+        }
+        if (type == Float.class && particle == Particle.DRAGON_BREATH) return .65F;
+        if (type != Void.class) throw new IllegalArgumentException("Unsupported particle payload " + type.getName());
+        return null;
+    }
+
+    public static void reportRejectedParticle(Particle particle, RuntimeException cause) {
+        if (REPORTED_PARTICLES.add(particle)) {
+            Bukkit.getLogger().log(Level.WARNING, "End Rift Wave 7 particle rejected: " + particle, cause);
+        }
     }
 
     private static final double RING_STEP_RADIANS = Math.toRadians(15.0D);
@@ -81,13 +103,9 @@ public final class Wave7AbilityEffectRuntime {
         Emitter emitter = dustAwareEmitter((particle, point, count, extra, dust) -> {
             try {
                 World world = actorFeet.getWorld();
-                if (dust == null) {
-                    world.spawnParticle(particle, point, count, 0.0D, 0.0D, 0.0D, extra);
-                } else {
-                    world.spawnParticle(particle, point, count, 0.0D, 0.0D, 0.0D, extra, dust);
-                }
+                world.spawnParticle(particle, point, count, 0D, 0D, 0D, extra, particlePayload(particle, dust));
             } catch (RuntimeException rejected) {
-                // A particle pass must never abort the ability that authored it.
+                reportRejectedParticle(particle, rejected);
             }
         });
         return render(abilityId, actorEye, actorFeet, aim, impact, emitter);
@@ -116,7 +134,7 @@ public final class Wave7AbilityEffectRuntime {
             // type and throws IllegalArgumentException, which previously escaped
             // renderWave7AbilityBurst and aborted the Wave 7 combat tick.
             Color colour = primary == Particle.DUST ? colour(pass.accentParticle()) : null;
-            if (primary == Particle.DUST && colour == null) colour = Color.fromRGB(148,96,226);
+            if (primary == Particle.DUST && colour == null) colour = DEFAULT_DUST;
             renderPass(pass, primary, colour, actorEye == null ? actorFeet : actorEye,
                     actorFeet, direction, impact, emitter);
         }

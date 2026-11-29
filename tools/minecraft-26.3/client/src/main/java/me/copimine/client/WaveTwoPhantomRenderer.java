@@ -164,7 +164,7 @@ public final class WaveTwoPhantomRenderer {
                         WaveTwoPhantomLayout.LookPose previous = LOOKS.get(phantom.id());
                         if (previous == null) previous = new WaveTwoPhantomLayout.LookPose(
                                 desired.bodyYawDegrees() + (opening ? 100.0F : 65.0F), 0.0F);
-                        WaveTwoPhantomLayout.LookPose lookPose = opening || age >= WaveTwoCinematicTimeline.FIELD_FULL_MILLIS
+                        WaveTwoPhantomLayout.LookPose lookPose = opening || WaveTwoCinematicTimeline.gazing(age)
                                 ? WaveTwoPhantomLayout.turnToward(position, target, previous.bodyYawDegrees(),
                                         previous.headYawDegrees(), turnStep) : previous;
                         LOOKS.put(phantom.id(), lookPose);
@@ -177,8 +177,8 @@ public final class WaveTwoPhantomRenderer {
                         matrices.rotateDegrees(Axis.YP, 180.0F - lookPose.bodyYawDegrees());
                         matrices.scale(-1.0F, -1.0F, 1.0F);
                         MODEL_STATE.isCreepy = index == selectedActivationIndex;
-                        if (opening || scream || age >= 12_250L && age < WaveTwoCinematicTimeline.SCREAM_MILLIS)
-                            MODEL.setupWaveTwoOpening(MODEL_STATE, age);
+                        if (scream) MODEL.setupWaveTwoScream(MODEL_STATE, age);
+                        else if (opening) MODEL.setupWaveTwoOpening(MODEL_STATE, age);
                         else MODEL.setupAnim(MODEL_STATE);
                         MODEL.renderToBuffer(matrices, buffer, FULL_BRIGHT,
                                 OverlayTexture.NO_OVERLAY, PHANTOM_TINT);

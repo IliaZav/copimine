@@ -45,12 +45,12 @@ public final class InfernoMobWindowPolicy {
     }
 
     /** The hard upper bound on the whole infernal roster, at any party size. */
-    public static final int ROSTER_CAP = 9;
+    public static final int ROSTER_CAP = 13;
 
     /** A visible 3D breach tell before the first body lands. Never a head-drop. */
     public static final int SPAWN_BREACH_TICKS = 30;
     /** A refused placement retries no sooner than this; it never spam-stacks. */
-    public static final int SPAWN_RETRY_TICKS = 60;
+    public static final int SPAWN_RETRY_TICKS = 42;
     /** A body changes its target at most this many times before it resets. */
     public static final int MAX_TARGET_CHANGES = 3;
 
@@ -81,16 +81,16 @@ public final class InfernoMobWindowPolicy {
     public static int capFor(int livingPlayers) {
         int players = Math.max(1, livingPlayers);
         if (players <= 2) {
-            return 2;
+            return 3;
         }
         if (players <= 5) {
-            return 4;
+            return 5;
         }
         if (players <= 10) {
-            return 6;
+            return 8;
         }
         if (players <= 11) {
-            return 7;
+            return 9;
         }
         return ROSTER_CAP;
     }
@@ -110,23 +110,23 @@ public final class InfernoMobWindowPolicy {
         if (players <= 2) {
             magma = 1;
             blaze = 1;
-            wither = 0;
+            wither = 1;
         } else if (players <= 5) {
             magma = 2;
-            blaze = 1;
+            blaze = 2;
             wither = 1;
         } else if (players <= 10) {
             magma = 3;
-            blaze = 2;
-            wither = 1;
-        } else if (players <= 11) {
-            magma = 3;
-            blaze = 2;
+            blaze = 3;
             wither = 2;
-        } else {
+        } else if (players <= 11) {
             magma = 4;
             blaze = 3;
             wither = 2;
+        } else {
+            magma = 5;
+            blaze = 4;
+            wither = 4;
         }
         List<Role> roster = new ArrayList<>(magma + blaze + wither);
         add(roster, Role.MAGMA_CUBE, magma);

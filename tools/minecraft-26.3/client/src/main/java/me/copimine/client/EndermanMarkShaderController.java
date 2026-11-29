@@ -46,9 +46,9 @@ public final class EndermanMarkShaderController {
     public void updateIntro(long waveAgeMillis) {
         if (waveAgeMillis < WaveTwoCinematicTimeline.SCREAM_MILLIS) {
             updateEffect(null);
-        } else if (waveAgeMillis < 4_500L) {
+        } else if (waveAgeMillis < WaveTwoCinematicTimeline.SCREAM_END_MILLIS) {
             int stage = (int) ((waveAgeMillis - WaveTwoCinematicTimeline.SCREAM_MILLIS) / 125L);
-            updateEffect("WAVE2_INTRO_" + stage);
+            updateEffect("WAVE2_INTRO_" + Math.min(23, stage));
         } else {
             updateEffect(EFFECT_ID);
         }

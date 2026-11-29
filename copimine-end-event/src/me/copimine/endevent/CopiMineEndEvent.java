@@ -4936,6 +4936,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             currentHuntCycles = restoredHuntCycles;
             waveTwoGroupsSpawned = restoredWaveTwoGroupsSpawned;
             waveTwoIntroStartedMillis = restoredWaveTwoIntroStartedMillis;
+            waveTwoIntroRecoveredTicks = WaveTwoCinematicPolicy.restoreTicks(
+                    waveTwoProgress.get("wave2-intro-age-ticks"), restoredWaveTwoGroupsSpawned);
             waveTwoCombatStartedMillis = WaveTwoCinematicPolicy.restoreCombatStart(
                     snapshot.objectiveProgress().get("wave2-combat-started-at"),
                     restoredWaveTwoIntroStartedMillis, restoredWaveTwoGroupsSpawned, System.currentTimeMillis());
@@ -5853,6 +5855,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (phase == EventPhase.WAVE_2) {
             Map<String, String> encoded = new LinkedHashMap<>();
             encoded.put("wave2-intro-started-at", Long.toString(waveTwoIntroStartedMillis));
+            encoded.put("wave2-intro-age-ticks", Long.toString(waveTwoIntroAgeMillis() / 50L));
             encoded.put("wave2-combat-started-at", Long.toString(waveTwoCombatStartedMillis));
             encoded.put(WAVE_TWO_CYCLES_PROGRESS_KEY, Integer.toString(currentHuntCycles));
             encoded.put(WAVE_TWO_GROUPS_SPAWNED_PROGRESS_KEY, Integer.toString(waveTwoGroupsSpawned));
@@ -6630,7 +6633,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             case READY_FOR_PLAYERS -> config.ritualWaitMusic();
             case START_RITUAL -> config.ritualWaitMusic();
             case WAVE_1 -> config.phaseMusic("wave-1");
-            case WAVE_2 -> waveTwoIntroReady() ? config.phaseMusic("wave-2") : null;
+            case WAVE_2 -> waveSpawnGroupIndex > 0 ? config.phaseMusic("wave-2") : null;
             case WAVE_3 -> config.phaseMusic("wave-3");
             case WAVE_4 -> config.phaseMusic("wave-4");
             case WAVE_5 -> config.phaseMusic("wave-5");
@@ -29095,6 +29098,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      *         retire the phantom illusion exactly when the real Enderman exists.
      */
     private boolean spawnNextWaveGroup(World world, Location core) {
+        if (waveSpawnWave == 2 && waveSpawnGroupIndex == 0 && !waveTwoIntroReady()) return false;
         if (world == null || core == null || waveSpawnGroupIndex >= waveSpawnSchedule.size()) {
             return false;
         }
@@ -29220,6 +29224,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // subwave could never clear.
         waveTwoGroupsSpawned = waveSpawnWave == 2 ? groupNumber : waveTwoGroupsSpawned;
         waveSpawnGroupIndex++;
+        if (waveSpawnWave == 2 && groupNumber == 1) {
+            waveTwoCombatStartedMillis = System.currentTimeMillis();
+        }
         waveNextSpawnAtMillis = waveSpawnWave == 2 ? 0L
                 : waveSpawnGroupIndex < waveSpawnSchedule.size()
                 ? System.currentTimeMillis() + 6_000L : 0L;
@@ -31844,6 +31851,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private long waveTwoPresentedIntro;
     private long waveTwoIntroStartTick;
+    private int waveTwoIntroRecoveredTicks;
     private int waveTwoLastIntroBeat = -1;
 
     private long waveTwoIntroAgeMillis() {
@@ -31864,15 +31872,22 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (core == null || core.getWorld() == null) return;
         if (waveTwoPresentedIntro != waveTwoIntroStartedMillis) {
             waveTwoPresentedIntro = waveTwoIntroStartedMillis;
-            waveTwoIntroStartTick = eventTickCounter;
+            // Runtime age advances only on encounter ticks, including after a restart.
+            waveTwoIntroStartTick = eventTickCounter - waveTwoIntroRecoveredTicks;
+            waveTwoIntroRecoveredTicks = 0;
             waveTwoLastIntroBeat = -1;
         }
         long age = waveTwoIntroAgeMillis();
-        int due = age < 2_000L ? 0 : age < 5_000L ? 1 : age < 10_000L ? 2
-                : age < 13_000L ? 3 : age < 16_000L ? 4 : age < 18_000L ? 5 : 6;
-        if (due <= waveTwoLastIntroBeat) return;
-        int beat = ++waveTwoLastIntroBeat;
-        Sound sound = switch (beat) {
+        int stage = WaveTwoCinematicPolicy.stageAt(age);
+        if (stage <= waveTwoLastIntroBeat) return;
+        // A delayed tick advances straight to the due stage: stale cues are
+        // skipped, never replayed, so a lag spike cannot dump the soundtrack.
+        waveTwoLastIntroBeat = stage;
+        getLogger().info("WAVE_TWO_INTRO_STAGE event=" + eventId + " stage=" + stage
+                + " age_ms=" + age + " ticks=" + Math.min(WaveTwoCinematicPolicy.INTRO_TICKS,
+                        age * WaveTwoCinematicPolicy.TICKS_PER_SECOND / 1_000L));
+        Sound sound = switch (stage) {
+            case 0 -> Sound.BLOCK_BEACON_AMBIENT;
             case 1 -> Sound.BLOCK_SCULK_SENSOR_CLICKING;
             case 2 -> Sound.ENTITY_WARDEN_HEARTBEAT;
             case 3 -> Sound.ENTITY_ENDERMAN_STARE;
@@ -31880,36 +31895,51 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             case 5 -> Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE;
             default -> null;
         };
+        float volume = switch (stage) {
+            case 0 -> .45F;
+            case 2 -> 1.1F;
+            case 4 -> 1.6F;
+            default -> .75F;
+        };
+        float pitch = switch (stage) {
+            case 0 -> .55F;
+            case 4 -> .65F;
+            default -> .70F;
+        };
         for (Player viewer : activeWaveParticipants()) {
             if (!isEventParticleViewer(viewer, core)) continue;
-            if (sound != null) viewer.playSound(core, sound, SoundCategory.HOSTILE,
-                    beat == 4 ? 1.6F : beat == 2 ? 1.1F : .75F, beat == 4 ? .65F : .70F);
-            if (beat == 1 || beat == 4) {
-                var energy = new Particle.DustOptions(Color.fromRGB(beat == 4 ? 0xE6C4FF : 0x8754BB), 1.25F);
+            if (sound != null) {
+                viewer.playSound(core, sound, SoundCategory.HOSTILE, volume, pitch);
+            }
+            if (stage == 1 || stage == 4 || stage == 5) {
+                var energy = new Particle.DustOptions(
+                        Color.fromRGB(stage == 4 ? 0xE6C4FF : 0x8754BB), 1.25F);
+                double radiusBase = stage == 1 ? 2.5D : stage == 4 ? 7D : 4.5D;
                 for (int sample = 0; sample < 28; sample++) {
                     double phi = sample * Math.PI * 2D / 28;
                     for (int layer = 0; layer < 3; layer++) {
-                        double radius = (beat == 4 ? 7D : 2.5D) + layer * .85D;
+                        double radius = radiusBase + layer * .85D;
                         double height = .18D + layer * .64D + Math.abs(Math.sin(phi * 3D)) * .27D;
                         Location at = core.clone().add(Math.cos(phi) * radius, height, Math.sin(phi) * radius);
                         if (isArenaLocation(at)) viewer.spawnParticle(Particle.DUST, at, 1, 0, 0, 0, 0, energy);
                     }
                 }
             }
-            if (beat < 1 || beat >= 4) continue;
+            if (stage < 2 || stage > 3) continue;
+            // Council and gaze speak behind the individual viewer, never to the whole group.
             Vector forward = viewer.getLocation().getDirection().setY(0);
             if (forward.lengthSquared() < .001D) forward.setZ(1);
             forward.normalize();
             Vector right = new Vector(-forward.getZ(), 0, forward.getX());
-            Location behind = viewer.getLocation().subtract(forward.multiply(beat == 3 ? 3.0D : 5.0D))
-                    .add(right.multiply(beat == 2 ? -2.4D : 2.4D)).add(0, 1.0D, 0);
+            Location behind = viewer.getLocation().subtract(forward.multiply(stage == 3 ? 3.0D : 5.0D))
+                    .add(right.multiply(stage == 2 ? -2.4D : 2.4D)).add(0, 1.0D, 0);
             if (isArenaLocation(behind) && behind.getBlock().isPassable()) {
-                viewer.playSound(behind, beat == 3 ? Sound.ENTITY_ENDERMAN_STARE : Sound.BLOCK_SCULK_CATALYST_BLOOM,
-                        SoundCategory.HOSTILE, beat == 3 ? .67F : .46F, beat == 3 ? .83F : .52F);
+                viewer.playSound(behind, stage == 3 ? Sound.ENTITY_ENDERMAN_STARE : Sound.BLOCK_SCULK_CATALYST_BLOOM,
+                        SoundCategory.HOSTILE, stage == 3 ? .67F : .46F, stage == 3 ? .83F : .52F);
                 viewer.spawnParticle(Particle.ASH, behind, 14, .22D, .88D, .22D, .014D);
                 viewer.spawnParticle(Particle.REVERSE_PORTAL, behind.clone().add(0, 1.0D, 0),
                         5, .12D, .24D, .12D, .025D);
-                if (beat == 3) {
+                if (stage == 3) {
                     Location echo = behind.clone().add(2.2D, 0, -1.6D);
                     if (isArenaLocation(echo) && echo.getBlock().isPassable()) {
                         viewer.playSound(echo, Sound.ENTITY_ENDERMAN_AMBIENT, SoundCategory.HOSTILE, .36F, .48F);
@@ -31917,9 +31947,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     }
                 }
             }
-            double reach = 2.5D + 1.8D * beat;
+            double reach = stage == 2 ? 3.5D : 6.5D;
             spawnPatternRing(viewer, core.clone().add(0, .10D, 0),
-                    new Vector(1, 0, 0), new Vector(0, 0, 1), reach, 24, beat * .57D, Particle.REVERSE_PORTAL);
+                    new Vector(1, 0, 0), new Vector(0, 0, 1), reach, 24, stage * .57D, Particle.REVERSE_PORTAL);
         }
     }
 
@@ -31928,11 +31958,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             updateMarkedTargetObjective(now);
             tickWaveTwoIntroPresentation();
             if (!waveTwoIntroReady()) return;
-            if (waveTwoCombatStartedMillis <= 0L) waveTwoCombatStartedMillis = now;
             Location core = coreCombatAnchorLocation();
             if (core == null || core.getWorld() == null) return;
-            playEventMusic(config.phaseMusic("wave-2"));
-            if (spawnNextWaveGroup(core.getWorld(), core)) waveTwoGroupsSpawned = waveSpawnGroupIndex;
+            if (spawnNextWaveGroup(core.getWorld(), core) && phase != EventPhase.RECOVERY_REQUIRED) {
+                playEventMusic(config.phaseMusic("wave-2"));
+                updateMarkedTargetObjective(now);
+            }
             return;
         }
         if (waveSpawnGroupIndex > 0) {
@@ -40498,7 +40529,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && marksmanSkyHail.containsKey(trial.chamber())) return true;
         if (checkpoint.attack() == Wave7NamedTrialActorPolicy.Attack.NONE
                 && trial.trial() == RealitySplitTrialController.NamedTrial.MOBILE_MARKSMAN
-                && eventTickCounter % 12L == 0L) moveNamedTrialMarksman(actor, trial.chamber());
+                && eventTickCounter % 5L == 0L) moveNamedTrialMarksman(actor, trial.chamber());
         // MARK-007: the one support actor, triggered once around 50% HP. It uses
         // shared Giant AI, shields nothing and grants no reward.
         if (trial.trial() == RealitySplitTrialController.NamedTrial.MOBILE_MARKSMAN) {
@@ -41540,8 +41571,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<LivingEntity> squad = liveMarksmanSquad(chamber);
         int lane = squad.size() < 2 ? 0 : squad.indexOf(actor);
         double distanceSquared = horizontalDistanceSquared(actor.getLocation(), target.getLocation());
-        Vector laneStep = lane == 2 ? toward.clone().multiply(distanceSquared < 100D ? -.38D : .32D)
-                : side.clone().multiply(lane == 0 ? -.42D : .42D);
+        Vector laneStep;
+        if (distanceSquared < 25D) {
+            laneStep = away.clone().multiply(.42D).add(side.clone().multiply(lane == 0 ? -.22D : .22D));
+        } else if (distanceSquared > 196D) {
+            laneStep = toward.clone().multiply(.44D).add(side.clone().multiply(lane == 0 ? -.18D : .18D));
+        } else {
+            laneStep = lane == 2 ? toward.clone().multiply(distanceSquared < 100D ? -.38D : .32D)
+                    : side.clone().multiply(lane == 0 ? -.42D : .42D);
+        }
         List<Vector> movements = List.of(
                 laneStep, side.clone().multiply(0.36D), side.clone().multiply(-0.36D),
                 away.clone().multiply(0.42D), toward.clone().multiply(0.30D),
@@ -43602,26 +43640,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime.Emitter emitter =
                 me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime.dustAwareEmitter(
                         (particle, at, count, extra, dust) -> {
-                    // dustAwareEmitter only ever pairs a DustOptions payload
-                    // with Particle.DUST. A non-dust primary with an authored
-                    // dust accent used to reach spawnParticle with a DustOptions
-                    // payload; Paper rejected it and the IllegalArgumentException
-                    // escaped here, aborting the Wave 7 Archmage cast. VFX is
-                    // cosmetic and must never abort combat, so every viewer
-                    // spawn is also individually guarded.
-                    for (Player viewer : eventAudience()) {
-                        if (!isEventParticleViewer(viewer, at)) continue;
-                        try {
-                            if (dust == null) {
-                                viewer.spawnParticle(particle, at, count, 0.05D, 0.05D, 0.05D,
-                                        extra);
-                            } else {
-                                viewer.spawnParticle(particle, at, count, 0.05D, 0.05D, 0.05D,
-                                        extra, dust);
+                    try {
+                        Object payload = me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime
+                                .particlePayload(particle, dust);
+                        for (Player viewer : eventAudience()) {
+                            if (isEventParticleViewer(viewer, at)) {
+                                viewer.spawnParticle(particle, at, count, .05D, .05D, .05D, extra, payload);
                             }
-                        } catch (RuntimeException unsupported) {
-                            // Cosmetic only; never let a rejected particle abort combat.
                         }
+                    } catch (RuntimeException unsupported) {
+                        me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime
+                                .reportRejectedParticle(particle, unsupported);
                     }
                 });
         me.copimine.endevent.runtime.wave7.Wave7AbilityEffectRuntime.render(
@@ -48555,6 +48584,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean clearWaveObjectiveState() {
         portalShockwaveReceiptMask = 0;
         waveTwoIntroStartedMillis = 0L;
+        waveTwoIntroRecoveredTicks = 0;
         waveTwoCombatStartedMillis = 0L;
         waveTwoPresentedIntro = 0L;
         waveTwoLastIntroBeat = -1;
@@ -53782,7 +53812,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         announceEventTitle("§5РАЗЛОМ СХОДИТСЯ", "§fПоследний удар запечатал судьбу Стража", true);
         boss.getWorld().playSound(boss.getLocation(), Sound.ENTITY_WITHER_AMBIENT,
                 1.0F, 0.55F);
-        Location energyOrigin = boss.getLocation().clone();
         long callbackGeneration = generation;
         UUID bossId = boss.getUniqueId();
         BukkitTask[] holder = new BukkitTask[1];
@@ -53813,7 +53842,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     bossDefeatCinematicTask = null;
                 }
                 holder[0].cancel();
-                startBossDefeatCoreStream(energyOrigin);
                 return;
             }
             bossDefeatCinematicElapsedTicks++;
@@ -56603,18 +56631,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location current = boss.getLocation();
         double dx = current.getX() - core.getX();
         double dz = current.getZ() - core.getZ();
-        boolean alreadyCentered = dx * dx + dz * dz <= 16.0D;
-        Location stand = null;
-        if (!alreadyCentered) {
-            double length = Math.sqrt(dx * dx + dz * dz);
-            Location preferred = core.clone().add(dx / length * 2.5D, 0.0D, dz / length * 2.5D);
-            stand = findSafeCombatLocation(core, preferred, 5.0D, 1.5D, -1, boss);
-        }
+        double radius = 2.25D;
+        boolean alreadyCentered = dx * dx + dz * dz <= radius * radius
+                && Math.abs(current.getY() - core.getY()) <= 1D
+                && isSafeCombatParticipantLocation(current, boss);
+        Location stand = alreadyCentered ? current
+                : findSafeCombatLocation(core, core, radius, 0.8D, -1, boss);
+        if (stand != null && (stand.distanceSquared(core) > radius * radius
+                || Math.abs(stand.getY() - core.getY()) > 1D)) stand = null;
         // One authoritative admission rule, shared with the pure policy the tests
         // exercise: the shot must own a legal center stand and must not be staged
         // into an already-lethal full-arena firefront, which would overlap the aim
         // window into unavoidable damage (sections 7.1.1 and 9E.02).
-        if (!ChestBeamPolicy.mayCast(alreadyCentered || stand != null, !arenaInfernoBlocks.isEmpty())) {
+        if (!ChestBeamPolicy.mayCast(stand != null, false)) {
             getLogger().info("BOSS_CHEST_BEAM_CORE_STAGE_REFUSED event=" + eventId
                     + " boss=" + boss.getUniqueId() + " reason=no-legal-center");
             return false;
@@ -56654,8 +56683,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         World world = boss.getWorld();
-        Location chest = boss.getLocation().clone()
-                .add(0.0D, boss.getHeight() * BossContactStrikePolicy.CHEST_HEIGHT_RATIO, 0.0D);
         List<Player> participants = activeLivingPlayers().stream()
                 .filter(player -> player != null && player.isOnline() && !player.isDead()
                         && world.equals(player.getWorld()) && isActiveBossParticipant(player))
@@ -56666,8 +56693,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<ChestBeamPolicy.Aim> aims = new ArrayList<>();
         List<UUID> targets = new ArrayList<>();
         long laneSeed = bossChestBeamSequence + eventTickCounter + generation;
-        for (int index : ChestBeamPolicy.selectLaneIndices(participants.size(),
-                ChestBeamPolicy.laneCount(participants.size()), laneSeed)) {
+        int[] selected = ChestBeamPolicy.selectLaneIndices(participants.size(),
+                ChestBeamPolicy.laneCount(participants.size()), laneSeed);
+        if (selected.length == 0) return false;
+        aimBossCastAt(boss, participants.get(selected[0]).getEyeLocation());
+        Location chest = chestBeamSocket(boss, 0);
+        if (!isArenaLocation(chest) || !chest.getBlock().isPassable()) return false;
+        for (int index : selected) {
             Location eye = participants.get(index).getEyeLocation();
             aims.add(ChestBeamPolicy.aimAt(chest.getX(), chest.getY(), chest.getZ(),
                     eye.getX(), eye.getY(), eye.getZ()));
@@ -56700,6 +56732,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * cover between the core and the target stops the hit, and a player outside
      * the announced lane is never touched.</p>
      */
+    private Location chestBeamSocket(LivingEntity boss, int tick) {
+        Location body = boss.getLocation();
+        var socket = ChestBeamPolicy.socket(tick);
+        Vector facing = contactFacing(body);
+        return body.add(facing.multiply(boss.getHeight() * socket.forward()))
+                .add(0, boss.getHeight() * socket.height(), 0);
+    }
+
     private void startChestBeam(LivingEntity boss, Player target, long callbackGeneration) {
         if (generation != callbackGeneration || boss == null || !boss.isValid() || boss.isDead()
                 || !isCurrentBossCarrier(boss)
@@ -56774,6 +56814,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return;
             }
             int tick = elapsed[0];
+            Location animatedSocket = chestBeamSocket(boss, tick);
+            if (!isArenaLocation(animatedSocket) || !animatedSocket.getBlock().isPassable()) {
+                holder[0].cancel();
+                abortChestBeam(castSequence, "chest-socket-obstructed");
+                return;
+            }
+            chest.setX(animatedSocket.getX());
+            chest.setY(animatedSocket.getY());
+            chest.setZ(animatedSocket.getZ());
+            for (int index = 0; index < aims.size(); index++) {
+                ChestBeamPolicy.Aim lane = aims.get(index);
+                aims.set(index, new ChestBeamPolicy.Aim(chest.getX(), chest.getY(), chest.getZ(),
+                        lane.dx(), lane.dy(), lane.dz()));
+            }
             // Owner's latest decision: the live beam slowly hunts its assigned
             // body instead of staying a completely frozen ray. The per-tick turn
             // is capped far below a normal strafe (ChestBeamPolicy), so a player
@@ -63778,35 +63832,50 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (display == null || launch == null || !launch.isFinite()) {
             return null;
         }
-        // Prefer the warned direction. A near-wall defender can still throw
-        // sideways or back into the arena if the outward lane is obstructed.
-        double[] alternatives = {0D, Math.PI / 3D, -Math.PI / 3D, Math.PI};
-        for (double yaw : alternatives) {
-            double cos = Math.cos(yaw), sin = Math.sin(yaw);
-            var aim = new TentacleThrowPolicy.Launch(
-                    launch.x() * cos - launch.z() * sin, launch.y(),
-                    launch.x() * sin + launch.z() * cos);
-            var safe = TentacleThrowPolicy.strongestSafeLaunch(aim,
-                    candidate -> tentacleThrowLandingIsSafe(display, target, candidate), 0.85D);
-            if (safe != null) return safe;
+        // Search both low and high arcs against the playable volume. Score the
+        // actual landing distance so a short obstructed outward lane cannot beat
+        // a clear tangential lane. An equally strong throw keeps its authored aim.
+        double[] headings = {0D, .45D, -.45D, .90D, -.90D, 1.57D, -1.57D, Math.PI};
+        double[] heights = {launch.y(), .54D, .38D};
+        TentacleThrowPolicy.Launch best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (double heading : headings) {
+            double cos = Math.cos(heading), sin = Math.sin(heading);
+            for (double height : heights) {
+                var aim = new TentacleThrowPolicy.Launch(
+                        launch.x() * cos - launch.z() * sin, height,
+                        launch.x() * sin + launch.z() * cos);
+                for (double scale : new double[]{1D, .82D, .64D, .46D}) {
+                    var candidate = aim.withHorizontalScale(scale);
+                    double distance = tentacleThrowLandingDistance(display, target, candidate);
+                    double score = distance - Math.abs(heading) * .45D;
+                    if (distance >= 6D && score > bestScore) {
+                        bestScore = score;
+                        best = candidate;
+                    }
+                }
+            }
         }
-        return null;
+        return best;
     }
 
-    private boolean tentacleThrowLandingIsSafe(ItemDisplay display, Player target,
-                                                TentacleThrowPolicy.Launch launch) {
-        if (display == null || target == null || launch == null || !launch.isFinite()) {
-            return false;
-        }
+    private double tentacleThrowLandingDistance(ItemDisplay display, Player target,
+                                                 TentacleThrowPolicy.Launch launch) {
+        if (display == null || target == null || launch == null || !launch.isFinite()) return -1D;
         Location origin = target.getLocation();
         double floorOffset = combatFloorY() + 1D - origin.getY();
-        return TentacleThrowPolicy.hasSafeFlight(launch, floorOffset, (x, y, z, landing) -> {
+        double[] distance = {-1D};
+        boolean safe = TentacleThrowPolicy.hasSafeFlight(launch, floorOffset, (x, y, z, landing) -> {
             Location at = origin.clone().add(x, y, z);
             if (!isArenaLocation(at)
+                    || lastSealArena != null && lastSealArena.protects(at, generation)
                     || !at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return false;
-            return landing ? isSafeCombatParticipantLocation(at, target)
-                    : isSafeTentacleHoldLocation(at, target);
+            if (!landing) return isSafeTentacleHoldLocation(at, target);
+            if (!isSafeCombatParticipantLocation(at, target)) return false;
+            distance[0] = Math.hypot(x, z);
+            return true;
         });
+        return safe ? distance[0] : -1D;
     }
 
     private void setTentacleState(ItemDisplay display, TentacleAnimationPolicy.State next,
@@ -64033,7 +64102,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || activeCurrentRiftFractures.size() >= RIFT_FRACTURE_JOURNAL_SLOTS) return;
         List<Player> participants = activeBossParticipants();
         int wanted = Math.min(RiftFractureEruptionPolicy.batchSizeForPlayers(participants.size()),
-                RiftFractureEruptionPolicy.MAX_SIMULTANEOUS - currentRiftFractureCells.size());
+                RiftFractureEruptionPolicy.MAX_SIMULTANEOUS - activeCurrentRiftFractures.values().stream()
+                        .mapToInt(state -> state.geysers.size()).sum());
         if (wanted < 1) {
             nextCurrentRiftFractureBatchTick = eventTickCounter + 20L;
             return;
@@ -64082,16 +64152,30 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         Map<BlockCellKey, String> selectedOriginals = new LinkedHashMap<>();
-        List<HazardMutationJournal.Entry> journalEntries = new ArrayList<>();
+        Map<BlockCellKey, RiftGeyser> owners = new LinkedHashMap<>();
+        List<RiftGeyser> geysers = new ArrayList<>();
         for (RiftFractureEruptionPolicy.Cell cell : cells) {
-            BlockCellKey key = new BlockCellKey(world.getUID(), cell.x(),
-                    combatFloorY(), cell.z());
-            String original = originals.get(key);
-            selectedOriginals.put(key, original);
-            journalEntries.add(new HazardMutationJournal.Entry(
-                    key.x(), key.y(), key.z(), original, "", "MAGMA",
-                    world.getUID().toString(), eventId, generation));
+            long cue = seed + geysers.size() * 53L;
+            var shape = superGeyser ? RiftFractureEruptionPolicy.Footprint.SUPER
+                    : (cue & 1L) == 0L ? RiftFractureEruptionPolicy.Footprint.ROUND
+                    : RiftFractureEruptionPolicy.Footprint.SQUARE;
+            double offset = superGeyser ? 0D : .5D;
+            Location center = new Location(world, cell.x() + offset, floorY + 1D, cell.z() + offset);
+            Map<BlockCellKey, String> footprint = captureRiftGeyserFootprint(center, floorY, shape, cue);
+            if (footprint.isEmpty() || footprint.keySet().stream().anyMatch(owners::containsKey)) continue;
+            var geyser = new RiftGeyser(center, RiftFractureEruptionPolicy.Stage.rapid(
+                    eventTickCounter, cue, geysers.size(), shape), shape, shape.radius(cue));
+            geysers.add(geyser);
+            footprint.keySet().forEach(key -> owners.put(key, geyser));
+            selectedOriginals.putAll(footprint);
         }
+        if (geysers.isEmpty()) {
+            nextCurrentRiftFractureBatchTick = eventTickCounter + 12L;
+            return;
+        }
+        List<HazardMutationJournal.Entry> journalEntries = new ArrayList<>(selectedOriginals.size());
+        selectedOriginals.forEach((key, original) -> journalEntries.add(new HazardMutationJournal.Entry(
+                key.x(), key.y(), key.z(), original, "", "MAGMA", world.getUID().toString(), eventId, generation)));
         // Save-before-mutate: nothing is written to the world until the exact
         // original BlockData of every cell is durable on disk.
         if (!batch.prepare(eventId, generation, world.getName(), journalEntries)) {
@@ -64102,13 +64186,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         int batchGapTicks = RiftFractureEruptionPolicy.rapidBatchGap(participants.size());
         RiftFractureRuntimeState state = new RiftFractureRuntimeState(
-                UUID.randomUUID(), anchor.clone(), cells, selectedOriginals, eventTickCounter, seed, superGeyser, batch);
+                UUID.randomUUID(), geysers, owners, selectedOriginals, eventTickCounter, batch);
         int warningTicks = state.geysers.getFirst().stage.warningTicks(eventTickCounter);
         activeCurrentRiftFractures.put(state.id(), state);
-        for (RiftFractureEruptionPolicy.Cell cell : cells) {
-            currentRiftFractureCells.put(new BlockCellKey(world.getUID(), cell.x(),
-                    combatFloorY(), cell.z()), state.id());
-        }
+        for (BlockCellKey cell : state.cells()) currentRiftFractureCells.put(cell, state.id());
         boolean applied = applyRiftFractureSurface(state);
         if (applied) {
             applied = batch.markApplied();
@@ -64244,6 +64325,33 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return List.copyOf(prepared);
     }
 
+    private Map<BlockCellKey, String> captureRiftGeyserFootprint(Location center, int floorY,
+            RiftFractureEruptionPolicy.Footprint shape, long seed) {
+        World world = center.getWorld();
+        boolean large = shape == RiftFractureEruptionPolicy.Footprint.SUPER;
+        double radius = shape.radius(seed);
+        int minX = large ? center.getBlockX() - 5 : (int) Math.floor(center.getX() - radius + .5D);
+        int minZ = large ? center.getBlockZ() - 5 : (int) Math.floor(center.getZ() - radius + .5D);
+        int maxX = large ? center.getBlockX() + 4 : (int) Math.floor(center.getX() + radius - .5D);
+        int maxZ = large ? center.getBlockZ() + 4 : (int) Math.floor(center.getZ() + radius - .5D);
+        Map<BlockCellKey, String> footprint = new LinkedHashMap<>();
+        for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
+            boolean centralBase = Math.abs(x - center.getBlockX()) <= 1 && Math.abs(z - center.getBlockZ()) <= 1;
+            if (!large && !centralBase
+                    && !shape.contains(x + .5D - center.getX(), z + .5D - center.getZ(), radius)) continue;
+            var key = new BlockCellKey(world.getUID(), x, floorY, z);
+            Location feet = new Location(world, x + .5D, floorY + 1D, z + .5D);
+            if (!world.isChunkLoaded(x >> 4, z >> 4) || !isArenaLocation(feet)
+                    || isRiftFractureReservedCell(world, x, floorY, z)
+                    || currentRiftFractureCells.containsKey(key) || isLiveInfernoCell(x, floorY, z)
+                    || !feet.getBlock().isPassable() || !feet.clone().add(0, 1, 0).getBlock().isPassable()) return Map.of();
+            Block floor = world.getBlockAt(x, floorY, z);
+            if (!floor.getType().isSolid() || floor.isLiquid() || floor.getState(false) instanceof org.bukkit.block.TileState) return Map.of();
+            footprint.put(key, floor.getBlockData().getAsString());
+        }
+        return footprint;
+    }
+
     /** Core, runes, gates and the rune footprint are never fractured. */
     private boolean isRiftFractureReservedCell(World world, int x, int floorY, int z) {
         if (Math.abs(x - coreX) <= 2 && Math.abs(z - coreZ) <= 2) {
@@ -64280,10 +64388,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         Map<BlockCellKey, Block> surfaces = new LinkedHashMap<>();
         Map<BlockCellKey, String> material = new HashMap<>();
-        for (int i = 0; i < state.cells().size(); i++) {
-            var stage = state.geysers.get(i).stage;
+        for (BlockCellKey cell : state.cells()) {
+            var stage = state.owners.get(cell).stage;
             if (eventTickCounter < stage.preparedAt()) continue;
-            BlockCellKey cell = state.cells().get(i);
             String blockData = RiftFractureEruptionPolicy.surfaceBlockDataFor(stage.width(eventTickCounter),
                     stage.phase(eventTickCounter) == RiftFractureEruptionPolicy.Phase.ERUPTION);
             Block block = state.world().getBlockAt(cell.x(), cell.y(), cell.z());
@@ -67678,37 +67785,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         private final List<BlockCellKey> cells;
         private final Map<BlockCellKey, String> originals;
         private final List<RiftGeyser> geysers;
+        private final Map<BlockCellKey, RiftGeyser> owners;
         private final HazardMutationJournal journal;
         private final long restoreAt;
         private boolean restorationPending;
         private final Map<BlockCellKey, String> appliedSurfaces = new HashMap<>();
         private long nextRestoreAttemptTick;
 
-        private RiftFractureRuntimeState(UUID id, Location anchor,
-                                         List<RiftFractureEruptionPolicy.Cell> selected,
-                                         Map<BlockCellKey, String> originals, long tick, long seed,
-                                         boolean superGeyser, HazardMutationJournal journal) {
+        private RiftFractureRuntimeState(UUID id, List<RiftGeyser> roots,
+                                         Map<BlockCellKey, RiftGeyser> owners,
+                                         Map<BlockCellKey, String> originals, long tick,
+                                         HazardMutationJournal journal) {
             this.id = id;
             this.journal = journal;
-            World world = anchor.getWorld();
-            List<BlockCellKey> keys = new ArrayList<>(selected.size());
-            List<RiftGeyser> roots = new ArrayList<>(selected.size());
-            for (var cell : selected) {
-                BlockCellKey key = originals.keySet().stream()
-                        .filter(candidate -> world.getUID().equals(candidate.worldId())
-                                && candidate.x() == cell.x() && candidate.z() == cell.z())
-                        .findFirst().orElseThrow(() -> new IllegalArgumentException("unjournaled-fracture-cell"));
-                long cue = seed + roots.size() * 53L;
-                var shape = superGeyser ? RiftFractureEruptionPolicy.Footprint.SUPER
-                        : (cue & 1L) == 0L ? RiftFractureEruptionPolicy.Footprint.ROUND
-                        : RiftFractureEruptionPolicy.Footprint.SQUARE;
-                roots.add(new RiftGeyser(new Location(world, key.x() + .5D, key.y() + 1D, key.z() + .5D),
-                        RiftFractureEruptionPolicy.Stage.rapid(tick, cue, roots.size(), shape), shape, shape.radius(cue)));
-                keys.add(key);
-            }
-            this.cells = List.copyOf(keys);
+            this.cells = List.copyOf(originals.keySet());
             this.originals = Map.copyOf(originals);
             this.geysers = List.copyOf(roots);
+            this.owners = Map.copyOf(owners);
             this.restoreAt = roots.stream().mapToLong(root -> root.stage.restoreStart()).max().orElse(tick);
         }
 
@@ -68786,6 +68879,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     && isOfficialEntity(entity)
                     && isOfficialBoss(entity);
             if (naturalCurrentDeath || terminalOfficialDeath) {
+                String previousVictoryStep = victoryStep;
                 officialBossDeathCommitted = true;
                 victoryStep = VICTORY_BOSS_DEATH;
                 if (naturalCurrentDeath && !transition(EventPhase.BOSS_FINISH,
@@ -68797,9 +68891,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
                 getLogger().info("BOSS_DEFEAT_COMMITTED event=" + eventId
                         + " boss=" + entity.getUniqueId() + " mode=natural-entity-death");
-                saveStateSync();
+                if (!saveStateSync()) {
+                    officialBossDeathCommitted = false;
+                    victoryStep = previousVictoryStep;
+                    forcePhase(EventPhase.RECOVERY_REQUIRED, "Guardian death receipt could not be persisted");
+                    return;
+                }
+                Location energyOrigin = entity.getLocation().add(0, 1.2D, 0);
                 getLogger().info("BOSS_DEFEATED event=" + eventId + " boss=" + entity.getUniqueId());
                 beginVictory();
+                if (officialBossDeathCommitted && phase == EventPhase.VICTORY_PROCESSING) {
+                    startBossDefeatCoreStream(energyOrigin);
+                }
             } else if (!officialBossDeathCommitted) {
                 // /kill, cleanup, actor unload and test commands must not issue
                 // official loot or open the End without the durable receipt.
@@ -69398,11 +69501,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (core == null || core.getWorld() == null) {
             return;
         }
-        boolean nightCloakWon = officialRewardRoster.stream()
-                .anyMatch(playerUuid -> NightCloakRollPolicy.isWon(
-                        nightCloakRolls.get(playerUuid)));
+        int wonCloaks = (int) officialRewardRoster.stream()
+                .filter(playerUuid -> NightCloakRollPolicy.isWon(nightCloakRolls.get(playerUuid)))
+                .count();
         List<VictoryCeremonyPolicy.Entry> entries = VictoryCeremonyPolicy.entries(
-                officialRewardRoster.size(), nightCloakWon, returnStoneAccepted());
+                officialRewardRoster.size(), wonCloaks, returnStoneAccepted());
         if (entries.isEmpty()) {
             return;
         }
@@ -69437,7 +69540,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || stage == VictoryCeremonyPolicy.Stage.DISPERSE) {
                 animateVictoryCeremonyDisplays(anchor, tick, stage);
             }
-            if (tick == VictoryCeremonyPolicy.rareFocusAt()) {
+            if (tick == VictoryCeremonyPolicy.rareFocusAt() && wonCloaks > 0) {
                 renderVictoryRareAccent(anchor);
             }
             if (tick >= VictoryCeremonyPolicy.disperseAt()
@@ -69462,7 +69565,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " artifacts=" + entries.size()
                 + " rare=" + entries.stream().anyMatch(VictoryCeremonyPolicy.Entry::rare)
                 + " shard_winners=" + officialRewardRoster.size()
-                + " night_cloak_won=" + nightCloakWon
+                + " night_cloak_winners=" + wonCloaks
                 + " return_stone=" + returnStoneAccepted()
                 + " ticks=" + VictoryCeremonyPolicy.TOTAL_TICKS
                 + " generation=" + callbackGeneration);
@@ -69535,7 +69638,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             Location location = anchor.clone().add(
                     Math.cos(angle) * radius, 0.9D,
                     Math.sin(angle) * radius);
-            ItemStack stack = new ItemStack(victoryCeremonyMaterial(entry.artifact()));
+            ItemStack stack = victoryCeremonyItem(entry.artifact());
             ItemDisplay display = world.spawn(location, ItemDisplay.class, entity -> {
                 entity.setItemStack(stack);
                 entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
@@ -69637,21 +69740,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
-    private Material victoryCeremonyMaterial(VictoryCeremonyPolicy.Artifact artifact) {
-        String configured = switch (artifact) {
-            case SHARD -> config == null ? null : config.shardItemId();
-            case NIGHT_CLOAK -> "night_cloak";
-            case RETURN_STONE -> config == null ? null : config.returnStoneItemId();
-        };
-        Material material = configured == null ? null : Material.matchMaterial(configured);
-        if (material != null) {
-            return material;
-        }
-        return switch (artifact) {
-            case SHARD -> Material.AMETHYST_SHARD;
-            case NIGHT_CLOAK -> Material.ELYTRA;
-            case RETURN_STONE -> Material.ENDER_EYE;
-        };
+    private ItemStack victoryCeremonyItem(VictoryCeremonyPolicy.Artifact artifact) {
+        // These are presentation-only stacks. The signed reward service owns
+        // the authentic item and all delivery receipts.
+        ItemStack stack = new ItemStack(artifact == VictoryCeremonyPolicy.Artifact.NIGHT_CLOAK
+                ? Material.LEATHER_CHESTPLATE : Material.ECHO_SHARD);
+        ItemMeta meta = stack.getItemMeta();
+        meta.setCustomModelData(switch (artifact) {
+            case SHARD -> 830004;
+            case NIGHT_CLOAK -> 830005;
+            case RETURN_STONE -> 10026;
+        });
+        stack.setItemMeta(meta);
+        return stack;
     }
 
     private void announceVictory() {

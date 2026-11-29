@@ -347,6 +347,8 @@ final class LastSealArenaReveal {
             double height = plan.floor() + Math.min(verticalRoom - 3D, 10D + cluster % 3 * 3D);
             Location center = new Location(world, plan.x() + .5D + Math.cos(heading) * distance,
                     height, plan.z() + .5D + Math.sin(heading) * distance);
+            suspendedStrata(center, heading, cluster);
+            brokenSealArc(world, heading, cluster);
             for (int piece = 0; piece < 8; piece++) {
                 double around = piece * 2.399963D + heading;
                 double width = piece == 0 ? 0 : 1.1D + piece * .20D;
@@ -377,6 +379,62 @@ final class LastSealArenaReveal {
         }
     }
 
+    /** Suspended strata and broken seal, kept entirely outside physical collision. */
+    private void suspendedStrata(Location center, double heading, int cluster) {
+        float twist = (float) (.23D * Math.sin(heading));
+        Location base = center.clone().subtract(0, 1.8D, 0);
+        addSuspendedPiece(base, Material.CRYING_OBSIDIAN, (float) heading,
+                3.2F, 1.4F, 2.8F, twist, true, cluster * 4);
+        addSuspendedPiece(base.clone().add(0, 1.15D, 0), Material.DEEPSLATE_BRICKS,
+                (float) heading + .16F, 5.1F, .85F, 3.4F, twist, false, cluster * 4 + 2);
+        addSuspendedPiece(base.clone().add(.64D, 2D, -.55D), Material.END_STONE_BRICKS,
+                (float) heading - .17F, 3.7F, .65F, 4.7F, -twist, false, cluster * 4 + 4);
+    }
+
+    private void brokenSealArc(World world, double heading, int cluster) {
+        double radius = plan.radius() * .53D;
+        for (int rib = 0; rib < 3; rib++) {
+            double phi = heading + .079D * (rib - 1);
+            Location at = new Location(world, plan.x() + .5D + Math.cos(phi) * radius,
+                    plan.floor() + 6.7D + cluster % 2 + rib * .28D,
+                    plan.z() + .5D + Math.sin(phi) * radius);
+            addSuspendedPiece(at, rib == 1 ? Material.CRYING_OBSIDIAN : Material.CHISELED_DEEPSLATE,
+                    (float) -phi, 1.55F, .78F, (float) Math.clamp(radius * .082D, 1.1D, 3.2D),
+                    rib == 1 ? -.11F : .19F, rib == 1, cluster * 4 + rib * 2);
+        }
+    }
+
+    private void addSuspendedPiece(Location at, Material material, float yaw,
+                                   float width, float height, float depth, float tilt, boolean glow, int delay) {
+        World world = at.getWorld();
+        double extent = Math.hypot(width, depth) * .5D;
+        for (int x : new int[]{-1, 1}) for (int z : new int[]{-1, 1}) {
+            var corner = at.clone().add(x * extent, 0, z * extent);
+            if (!plan.horizontal(corner.getX(), corner.getZ()) || protects(corner, owner)
+                    || !world.isChunkLoaded(corner.getBlockX() >> 4, corner.getBlockZ() >> 4)
+                    || !corner.getBlock().isPassable()) return;
+        }
+        if (at.getY() - 3.5D <= plan.floor() || at.getY() + height + 2D >= square.maxY()
+                || !at.getBlock().isPassable() || protects(at, owner)) return;
+        var angle = new Quaternionf().rotateXYZ(tilt, yaw, -.15F * tilt);
+        var settled = new Transformation(new Vector3f(-width * .5F, -height * .5F, -depth * .5F),
+                angle, new Vector3f(width, height, depth), new Quaternionf());
+        BlockDisplay display = world.spawn(at, BlockDisplay.class, body -> {
+            body.setBlock(material.createBlockData());
+            body.setPersistent(false);
+            body.setViewRange(1.55F);
+            body.setBrightness(new Display.Brightness(glow ? 15 : 9, 8));
+            body.setTransformation(new Transformation(
+                    new Vector3f(-width * .42F, -3.15F, -depth * .42F),
+                    new Quaternionf(angle).rotateZ(.26F),
+                    new Vector3f(width * .74F, height * .74F, depth * .74F), new Quaternionf()));
+        });
+        display.setInterpolationDuration(34 + delay);
+        display.setInterpolationDelay(1 + delay);
+        display.setTransformation(settled);
+        suspendedTerrain.add(display);
+    }
+
     private void renderOpenFissures(World world, long age) {
         int count = plan.changes().size();
         int cursor = (int) ((age / 12L * 31L) % count);
@@ -388,8 +446,12 @@ final class LastSealArenaReveal {
             Location rim = change.cell().at(world).add(0, .84D, 0);
             world.spawnParticle(Particle.DUST, rim, 4, .21D, .08D, .21D, 0,
                     new Particle.DustOptions(Color.fromRGB(0x9749c2), 1.25F));
-            world.spawnParticle(Particle.REVERSE_PORTAL, rim.clone().subtract(0, .8D, 0),
-                    2, .16D, .52D, .16D, .025D);
+            for (int layer = 1; layer <= 4; layer++) {
+                Location depth = rim.clone().subtract(0, layer * .67D, 0);
+                if (!depth.getBlock().isPassable() || protects(depth, owner)) break;
+                world.spawnParticle(layer == 1 ? Particle.ELECTRIC_SPARK : Particle.REVERSE_PORTAL,
+                        depth, 2, .15D + layer * .05D, .23D, .15D + layer * .05D, .02D);
+            }
             if (emitted++ == 0 && age % 60 == 0)
                 world.playSound(rim, Sound.BLOCK_AMETHYST_BLOCK_RESONATE, SoundCategory.BLOCKS, .42F, .51F);
         }
@@ -437,7 +499,7 @@ final class LastSealArenaReveal {
             case 1 -> Sound.BLOCK_DEEPSLATE_BREAK;
             case 2 -> Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE;
             case 3 -> Sound.ENTITY_WARDEN_ROAR;
-            default -> Sound.BLOCK_END_PORTAL_SPAWN;
+            default -> Sound.BLOCK_BEACON_POWER_SELECT;
         };
         world.playSound(core, cue, SoundCategory.HOSTILE, beat == 1 ? 2.5f : 1.4f, .66f + .07f * beat);
     }

@@ -832,3 +832,34 @@ Warden 8×6 sweep, the 5–7 s overlapping trample, the 10×10 super geyser and 
 victory scene remain **NATIVE_BLOCKED** until the owner playtest through
 `D:\Desktop\connect_server.bat`. Compilation and server proofs are not visual
 proof.
+
+## Release 2026-11-29d — distinct restore landings and the requirement traceability matrix
+
+Source `34ae43fe` (branch `codex/end-rift-v7-phase6`), built `CopiMineEndEvent.jar`
+SHA-256 `689d3385d738b4e264867e4bac2b26865d6de5be9d501a452f9e1e4501bfb1ce`.
+
+- **Distinct restore landings (V7-42 / master V7 §20.11.3).** The
+  arena-restore evacuation ignored the roster and teleported every displaced
+  player to the single authored landing cell, so 2/5/10/11/20 players stacked on
+  one block. `ArenaEvacuationLadderPolicy` now yields ordered, distinct, bounded
+  offsets from that landing (radius, then manhattan, then Z, then X). The Bukkit
+  caller rejects candidates that are outside the restored square, unloaded,
+  unsupported, already used by another displaced player, or about to be
+  re-filled by the restoration, and falls back to the authored landing only when
+  nothing fits. The pure policy is pinned by `ArenaEvacuationLadderPolicyTest`
+  (distinctness, ordering, 2/5/10/11/20, degenerate bounds, inclusive edges).
+- **Traceability matrix.** `docs/end-rift/V7_TRACEABILITY_MATRIX.md` maps every
+  master V7 requirement group (V7-01…V7-48 plus §20/§21), every canonical Waves
+  section and every canonical Guardian/Kagune section to owner code, the
+  behavioural test that proves it and the runtime/deployment evidence, with
+  honest `UNIT_PASS` / `IMPLEMENTED_UNVERIFIED` / `PARTIAL` / `NATIVE_BLOCKED` /
+  `BLOCKED-*` statuses and the master-vs-canonical-vs-2026-10-31 authority notes.
+
+### Verification
+
+- Full `tests/RunEndRiftEventChecks.ps1` with JDK 25 and legacy JDK 21:
+  green `End Rift current local checks passed`, 27 passed, 155 passed with
+  2 skipped, all named Java policy/runtime probes including
+  `ArenaEvacuationLadderPolicyTest OK`; `git diff --check` clean.
+- The native teleport observation for V7-42 stays `NATIVE_BLOCKED` until the
+  owner playtest; a unit/build pass is not visual proof.

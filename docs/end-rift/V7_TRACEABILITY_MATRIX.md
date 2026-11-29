@@ -1,0 +1,219 @@
+# End Rift V7 traceability matrix
+
+Date: 2026-11-29 (release `a2eb83bf`, deployed EndEvent `f311b24b`)
+
+Purpose: map every requirement group of the master V7 directive and of both
+canonical specifications to the real owner code, the behavioural test that
+proves it, and the runtime/deployment evidence. This document is a trace, not a
+native visual pass: on-screen model, VFX, animation, HUD and audio acceptance
+still requires the owner's playtest through `D:\Desktop\connect_server.bat`.
+
+## 0. Sources, pins and authority
+
+| Source | Revision / size | SHA-256 |
+|---|---|---|
+| `D:\Downloads\CopiMine_End_Rift_Master_V7_2026-11-26.md` | V7 + §20 (27.11) + §21 (29.11) | `9FD8C6B4…AD99` (in-place, file name unchanged) |
+| `D:\Downloads\COPIMINE_END_RIFT_WAVES_CANONICAL.md` | `2026-10-27.1`, 47 126 B | `6E1245B44A449A0EF1BAB9193606398660C68F6BB2DE7D7BB6082CC8CDE50CAF` |
+| `D:\Downloads\COPIMINE_RIFT_GUARDIAN_KAGUNE_CANONICAL.md` | `2026-10-27.1`, 51 711 B | `0C781E42E274A3F27762E0B568CC1D8FFD7DFD8623E5A0F1DEB65EA73A94AE50` |
+
+Authority applied top-down: latest explicit owner decision (master V7 §20, §21)
+> the two canonical English specifications > the 2026-10-31 approved wave
+contract > older per-wave documents. Where the 2026-10-31 contract conflicts
+with master V7, master V7 wins; the conflicts are recorded in §E.
+
+Status vocabulary (master V7 §18.5):
+
+- `UNIT_PASS` — a deterministic behavioural test drove the production policy or
+  adapter and passed in the pinned gate.
+- `IMPLEMENTED_UNVERIFIED` — code and tests exist, but the requirement has a
+  native/visual half that has not been observed in Minecraft 26.3.
+- `PARTIAL` — the server-authoritative half exists; a named cosmetic or design
+  parameter is still open or not staged.
+- `NATIVE_BLOCKED` — cannot be accepted without the owner's graphical client and
+  a real playtest. Never a pass.
+- `BLOCKED-OWNER` / `BLOCKED-ASSET` — an owner input or asset is missing.
+
+Gate of record: `tests/RunEndRiftEventChecks.ps1` (JDK 25.0.4.1 + legacy JDK
+21.0.10.7), `GATE_EXIT=0`, recorded in
+`docs/end-rift/V7_ACCEPTANCE_LEDGER.md` §"Release 2026-11-29c". The gate builds
+the EndEvent/Dungeon/AuthEffects jars, the 26.3 client and the resource pack,
+then runs the Python contract suites and the Java policy/runtime probes.
+
+## A. Master V7 §18.5 — V7-01 … V7-28
+
+| ID | Requirement | Owner code | Behavioural evidence | Status |
+|---|---|---|---|---|
+| V7-01 | Relocated/rotated underground site; published plan; ceiling intact | `LastSealArenaReveal`, `domain/LastSealStructuralGeometryPolicy` | `test_last_seal_structural_geometry.py`, `test_end_rift_last_seal_arena_reveal.py`; prod `reveal-preview` digest `e72c64c8…` matches the map | IMPLEMENTED_UNVERIFIED (native reveal BLOCKED) |
+| V7-02 | Two floors, negative coords, chunk borders; no adjacent-floor/room hits | `LastSealStructuralGeometryPolicy.recoveryEvacuation`, `ArenaTransformationPolicy` | `test_last_seal_structural_geometry.py::test_recovery_never_teleports_a_surface_or_stacked_floor_body` | UNIT_PASS (native stacked-floor fixture BLOCKED) |
+| V7-03 | Safe zone untouched by combat/fog/phase 6 | protected-cell predicate, `Plan.protectedSafeZone` | `test_end_rift_last_seal_arena_reveal.py`, `test_end_rift_last_seal_ring_runtime.py`, `test_wave5_black_fog_adapter.py` | UNIT_PASS (native BLOCKED) |
+| V7-04 | `/dun`, GUI and wand really work; auth/revisions; import validated | `copimine-dungeon` commands/controllers | `test_dungeon_command.py`, `test_dungeon_domain.py`, `test_dungeon_controllers.py`, `test_dungeon_store.py` | UNIT_PASS (native editor BLOCKED) |
+| V7-05 | Dungeon + six physical gates; collisions; start/clear/reward/reset; no trap framework | `copimine-dungeon` runtime | dungeon contract suites; prod `cmdungeon status` = 6 rooms / 1 airlock / 10 spawns / 0 problems | UNIT_PASS (native BLOCKED) |
+| V7-06 | Wave 1: real charges, death/full-inventory survival, 3 deliveries, personal beam, 10 s runes | EndEvent W1 runtime | `test_end_rift_wave_one_elite_carrier.py`, `test_wave1_inventory_acceptance.py`, `test_wave1_carrier_slowness_lease.py`, `test_end_rift_carrier_charge_visual.py` | UNIT_PASS (native BLOCKED) |
+| V7-07 | Wave 2: intro, 20 s mark, three finite groups, observers without Phantom | EndEvent W2 runtime | `test_wave2_intro_server.py`, `test_official_wave2_combat_probe_contract.py`, `test_wave2_melee_attack_admission.py`, `test_wave2_cleanup_epoch_contract.py` | UNIT_PASS (native BLOCKED) |
+| V7-08 | Waves 3→4: 3 portals, capture, Giant, honest close, 3-stage obelisks by reflection | EndEvent W3/W4 runtime | `test_wave3_active_sequence.py`, `test_wave3_capture_clock.py`, `test_end_rift_portal_layer_runtime.py`, `test_end_rift_wave4_objective_dispatch_once.py`, `test_wave4_obelisk_collapse.py` | UNIT_PASS (native BLOCKED) |
+| V7-09 | Wave 5: 5–10 cycles, Wither II/III, early clear cannot skip, real shelters, no mob inside | `BlackFogTimingPolicy`, `BlackFogShelterMobPolicy`, EndEvent W5 runtime | `test_wave5_escalation_policy.py`, `test_wave5_black_fog_adapter.py`, `test_end_rift_shelter_mob_exclusion.py`, `test_wave5_wither_exposure.py` | UNIT_PASS (native BLOCKED) |
+| V7-10 | Wave 6: one Rift Ram, 7 contacts, 5 swarms, moving quakes, tower fall | `RiftRamPolicy`, `RiftRamEncounter`, `TrampleFront` | `RamMovingEarthquakePolicyTest`, `test_rift_ram_*_runtime.py`, `test_end_rift_wave6_progression_contract.py` | UNIT_PASS (native BLOCKED) |
+| V7-11 | Sky Hail: two readable charge stages, real arrow rain, ceiling bound, cancel on death/transition | `beginMarksmanSkyHail` / `releaseMarksmanHail` | `test_end_rift_sky_hail_and_guardian_permanence.py` | UNIT_PASS (native BLOCKED) |
+| V7-12 | Wave 7 full pass: 4 sequential trials in one arena, 2/3 marksmen by roster, no extra elites, no old cameras | Wave 7 runtime, `RealitySplitChamberController.beginOpenArena` | `RealitySplitTrialControllerTest`, `RealitySplitChamberControllerTest`, `Wave7MarksmanSquadPolicyTest`, `test_end_rift_reality_split_trials_contract.py` | UNIT_PASS (native BLOCKED) |
+| V7-13 | Warden: real base, **8×6** sweep (29.11 supersedes 5×4), **20t stun / 60t slow**, R6 through wall without double Sonic Boom, resonance counterplay | `WardenV5CombatPolicy` (`SWEEP_WIDTH_BLOCKS=8`, `SWEEP_FORWARD_BLOCKS=6`, `SWEEP_STUN_TICKS=20`, `SWEEP_SLOW_TICKS=60`), Warden runtime | `WardenV5CombatPolicyTest`, `WardenSlamTriggerPolicyTest`, `test_warden_v5_runtime.py` | UNIT_PASS (native BLOCKED) |
+| V7-14 | Archmage: bounded Vexes, 3-block fang line, crown gap, staff repulse | `ArchmageV5CombatPolicy` | `ArchmageV5CombatPolicyTest`, `Wave7ArchmageVexPolicyTest`, `Wave7ArchmageSwarmPolicyTest`, `Wave7ArchmagePunishPolicyTest` | UNIT_PASS (low-HP cadence is an open, explicitly unapproved parameter) |
+| V7-15 | Distinct skeleton models/arrows, textured bars/icons, **no Echo bar**, no old UI | active 26.3 client, `EndRiftBossBarHud` | `SpellVisualGeometryTest`, `GuardianSpellMeshTest`, `test_guardian_mouth_bossbar_asset.py`, `test_end_rift_hud_redesign_assets.py` | PARTIAL (Wave7 V4 ZIP content is BLOCKED-ASSET; native BLOCKED) |
+| V7-16 | Echo AI: 4 distinct + hybrid profiles, independent tactics, shield/bow/crossbow/mace/heal, finite resources, no future input | `runtime/wave7/EchoDuelCombatRuntimeAdapter`, `EchoBehaviorStrategy`, `EchoDuelCombatPolicy`, `EventCombatProfileService` | `EchoDuelCombatRuntimeAdapterTest`, `EchoBehaviorPersonalisationTest` (115 assertions), `EchoBehaviorStrategyTest`, `EchoDuelCapabilityPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-17 | Two Echo modes: Wave 7 duel + rare Phase 5 summon, no room teleport, mode checked before damage | `RageEchoSession`, `RageEchoSummonPolicy`, shared engine | `test_end_rift_echo_runtime_wiring.py`, `RageEchoSummonPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-18 | Guardian phases 1–5: legal HP/damage/hurt, grounded, four physical attacks, transitions, bounded ranged combos | EndEvent boss runtime, `BossPhasePolicy` | `BossPhaseGatingTest`, `BossRealHealthDamagePolicyTest`, `BossHitbox*`, `BossMovementPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-19 | Phases 3–4: geysers + temporary blocks, rare ring/forge, no spam/unavoidable combo | hazard runtime, `BossSignatureCastGatePolicy`, `ArenaInfernoPolicy.allowsConcurrent` | `test_phase4_infernal_wiring.py`, `test_phase4_infernal_expansion.py`, `ArenaInfernoPolicyTest`, `InfernoArenaLifecyclePolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-20 | Phase 5: transparent coordinated copies, up to 5, independent death, rare Echo, reflections | Phase 5 RAGE runtime | `test_event_combat_profile.py`, `BossCopyCooperationPolicyTest`, `test_end_rift_echo_runtime_wiring.py` | UNIT_PASS (repertoire defaults windowed; native BLOCKED) |
+| V7-21 | Cooperative techniques: enough members, prepare, copy loss, miss, cancel, no shared unavoidable combo | `BossCopyCooperationPolicy` + `tickBossCopyCooperations` | `BossCopyCooperationPolicyTest` | UNIT_PASS (provisional repertoire, owner ratification open) |
+| V7-22 | Transition 5→6: corridor/exact panels collapse, safe zone/roof/portal intact, real circle, cocoon clips | `LastSealArenaReveal`, `ArenaMergeCinematicPolicy` | `test_end_rift_arena_merge_cinematic.py`, `test_last_seal_construct_*_runtime.py` | UNIT_PASS (native BLOCKED) |
+| V7-23 | Last Seal: 6–8 defenders, shield per living, final death, ring gap, real grab/throw, grounded post-cocoon fight | Kagune runtime | `test_tentacle_guardian_role_separation.py`, `test_end_rift_last_seal_ring_runtime.py`, `test_tentacle_hold_admission.py`, `test_cocoon_fall_adapter_runtime.py` | UNIT_PASS (native BLOCKED) |
+| V7-24 | Victory/defeat: real circle→square restore, no stuck damage/tasks; defeat grants nothing | `restoreLastSealArena`, `LastSealStructuralGeometryPolicy`, `BossFinalSealBarrierPolicy` | `ArenaTransformationPolicyTest`, `BossFinalSealBarrierPolicyTest`, `test_last_seal_structural_geometry.py` | UNIT_PASS (evacuation/seal native BLOCKED) |
+| V7-25 | Post-boss: legal hit, permanent flag, all historical names, rewards, real End passage for non-OP | `prepare/commitOfficialBossDefeat`, `CoreMemorial*`, `WorldAccessService.setEndEnabled` | `CoreMemorialLedgerPolicyTest`, `CoreMemorialLayoutPolicyTest`, `VictorySagaRecoveryPolicyTest`, `test_victory_world_access_readback_runtime.py` | UNIT_PASS (real non-OP passage native BLOCKED) |
+| V7-26 | Restart/races at phase/gate/reward/WorldCore boundaries; stale callbacks; full inventory/offline | journal + receipts, `VictorySagaRecoveryPolicy` | `test_end_rift_cold_restart_boundary_matrix.py` (15 boundaries), `EventRewardIdempotencyPolicyTest` | UNIT_PASS (native cold-restart timing BLOCKED) |
+| V7-27 | Load: native 2/5/10/11/20, dungeon 32+, MSPT/client/packets, no post-repeat leaks | `EndRiftSyntheticLoadHarness.py`, `EndRiftSpellLoadReport.py` | `test_end_rift_synthetic_load_harness.py` (8 tests, full 2/5/10/11/20 ladder) | SYNTHETIC_MODEL (native profiling BLOCKED) |
+| V7-28 | Assets/release: active sources, real hashes, CI at final SHA, native visual check, no old sphere/camera/Echo bar | build + validators | `RunEndRiftEventChecks.ps1` `GATE_EXIT=0`, artifact SHA-256 in the ledger | IMPLEMENTED_UNVERIFIED (native visual BLOCKED) |
+
+## B. Master V7 §20.14 — V7-29 … V7-48
+
+| ID | Requirement | Owner code | Behavioural evidence | Status |
+|---|---|---|---|---|
+| V7-29 | Direct physical route: safe zone kept, corridor to the square door, 4 real walls, outer circle closed until phase 6, multi-room dungeon, no old hills, readable light/decor | site plan, `LastSealStructuralGeometryPolicy`, dungeon rooms | `test_last_seal_structural_geometry.py`, `test_end_rift_last_seal_arena_reveal.py`; prod admission green, arena `[2014,71,2014]..[2082,111,2082]`, corridor+wall masks approved | UNIT_PASS (native walkthrough BLOCKED) |
+| V7-30 | Independent 3D volumes + preflight: real floors/ceilings of square and circle, neighbour floor protected, empty roster/test grants no damage, gates/dungeon/portal/two masks checked | `ArenaTransformationPolicy.Mask` (square/circle), `officialSiteBlocker`, arena preflight | `ArenaTransformationPolicyTest`, `test_end_rift_wave7_preflight_diagnostics.py`, `test_end_rift_last_seal_ring_runtime.py` | UNIT_PASS (native BLOCKED) |
+| V7-31 | Geyser strip: 3×3, short/long/diagonal, target may move after lock, adjacency, visible prep, sequential activation, side exit, no double damage, obstacle/edge/ceiling | `RiftGeyserWave` (sole active executor), `RiftFractureEruptionPolicy` | `RiftFractureEruptionPolicyTest` (`OK`), `test_phase4_infernal_expansion.py`, `test_wave4_warning_geometry.py` | UNIT_PASS (native BLOCKED) |
+| V7-32 | Hazard ownership: parallel ordinary/square/super/directional geysers, independent journals, foreign edit, phase change, external cancel, crash/repeat, no residue | `HazardMutationJournal`, `HazardPlanner`, `RiftFractureEruptionPolicy` | `HazardMutationJournalTest`, `HazardPlannerTest`, `test_wave4_journal_emergence_ownership.py` | UNIT_PASS (native BLOCKED) |
+| V7-33 | Charge/Hunt under lag: real hold/release RMB, item loss, full inventory, two players, crash; intro ticks without skipping materialisation/sound | Wave 1 item-use state, Wave 2 intro | `test_wave1_inventory_acceptance.py`, `test_wave1_interaction_harness_contract.py`, `test_wave2_intro_server.py`, `test_wave2_unlaunchable_start_contract.py` | UNIT_PASS (native BLOCKED) |
+| V7-34 | Fog recovery: stop at each stage, remaining time, 10/11 players, shelters reachable, no early win/infinite debt, remove own effects | `BlackFogRecoverySnapshot`, `BlackFogSafeZone*Policy` | `test_wave5_black_fog_adapter.py`, `test_end_rift_fog_effect_cleanup.py`, `test_wave5_fog_chambers.py`, `BlackFogSafeZoneCapacityPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-35 | Ram stable swarms: 7 hits/5 debts, cap full, invalid spawn, chunk unload, old UUID, restart before/after spawn+death; exactly five releases | `RiftRamPolicy`, `SwarmRelease` | `test_rift_ram_*` suites, `RamMovingEarthquakePolicyTest`, `RiftRamPillarRosterPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-36 | Two Sky Hail kinds + Marksmen: tower and Wave 7 separate; two stages, low/high ceiling, real trajectory, all three marksmen, pair redistribution after death | `beginMarksmanSkyHail`, `Wave7MarksmanSquadPolicy` | `test_end_rift_sky_hail_and_guardian_permanence.py`, `Wave7MarksmanSquadPolicyTest`, `Wave7MarksmanDefenderPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-37 | Echo weapons/profile: 4 profiles + neutral, bow/crossbow separate, keep draw on target loss, shield/axe/totem/durability, potions by content, finite resources | `EchoBehaviorStrategy` (schema 3), `EchoLoadoutState`, adapter | `EchoBehaviorPersonalisationTest`, `EchoDuelCombatRuntimeAdapterTest`, `EchoPotionPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-38 | Echo mace/transactions: both modes, lift/ceiling/fall/smash/miss/land, moving target, no charge, native/commit refusal, synchronous lethal, no free action/dupe, real inventory untouched | `EchoDuelCombatPolicy` MACE_LIFT/MACE_SMASH, adapter commit fencing | `EchoDuelCombatPolicyTest`, `EchoDuelCombatRuntimeAdapterTest`, `EchoBehaviorPersonalisationTest` | UNIT_PASS (native BLOCKED) |
+| V7-39 | Echo recovery/cooperation: missing frame/listener, empty/bad decision, bounded recovery, client retirement; three systems, dynamic roles, copy loss, safe mirror-swap refusal, provisional default off | `EchoCombatDiagnosticThrottle`, `RageEchoSession`, `BossCopyCooperationPolicy` | `EchoCombatDiagnosticThrottleTest`, `BossCopyCooperationPolicyTest`, `test_end_rift_echo_runtime_wiring.py` | UNIT_PASS (cooperation defaults off pending owner) |
+| V7-40 | Last Seal beam: prep separate, **exactly 400 active ticks**, **2400-tick cooldown after stop**, target loss/cocoon break, clipping, side dodge, safe damage/pull, no incompatible combo/residue | `CocoonBeamPolicy` (`FIRE_TICKS=400`, `COOLDOWN_TICKS=2400`) | `CocoonBeamPolicyTest`, `ChestBeamAdmissionPolicyTest`, `ChestBeamPolicyTest` | UNIT_PASS (native BLOCKED) |
+| V7-41 | Epic Guardian death: legal lethal hit, multi-stage clips, flash/disintegration/energy to Core, no combat damage, two lethal/model removal/crash do not lose or double victory | `BossDefeatCinematicPolicy`, `commitOfficialBossDefeat`, durable victory | `EndRiftVictoryCoordinatorPolicyTest`, `VictorySagaRecoveryPolicyTest` | PARTIAL — durable exactly-once defeat and the 2 s `Dying2` + 45-tick collapse are implemented/tested; the 12–20 s staged disintegration is an open design parameter (§20.14) awaiting the owner's playtest, NATIVE_BLOCKED |
+| V7-42 | Player return: 2/5/10/11/20 in the outer ring/on future walls/mid-jump → distinct safe inner spots; physical onlookers, other floors/world/safe-zone untouched, teleport result checked | `LastSealStructuralGeometryPolicy.recoveryEvacuation`, `ArenaEvacuationLadderPolicy`, `LastSealArenaReveal.evacuate` | `test_last_seal_structural_geometry.py::test_recovery_never_teleports_a_surface_or_stacked_floor_body`, `test_end_rift_last_seal_arena_reveal.py`, `ArenaEvacuationLadderPolicyTest` | UNIT_PASS — vertical/body evacuation and the distinct 2/5/10/11/20 landing ladder are tested against real floor/headroom and restored-cell rejection; native teleport observation is NATIVE_BLOCKED |
+| V7-43 | Temporary seal: server boundary holds against walk/jump/pearl/teleport and late login, readable visuals, no damage/pinch, authorised rescue, cleanup | `ArenaTransformationPolicy`, `BossFinalSealBarrierPolicy` | `ArenaTransformationPolicyTest`, `BossFinalSealBarrierPolicyTest`, `RealitySplitBarrierPolicyTest` | PARTIAL — real barrier ownership and lifecycle are tested; the energy-seal visual and movement probes are NATIVE_BLOCKED |
+| V7-44 | Walls/restoration: real collapse and reverse animation with exact BlockData; stops before/after evacuation, mid-wall, before seal release; failure recovery, foreign edits, safe room intact, chunk tickets released | `LastSealArenaReveal` journal, `LastSealStructuralGeometryPolicy`, `ArenaMergeCinematicPolicy` | `test_end_rift_last_seal_arena_reveal.py`, `test_end_rift_arena_merge_cinematic.py`, `CombatSequenceRestoreTest` | UNIT_PASS (native BLOCKED) |
+| V7-45 | Grand delivery: energy, Core, 3D items, rare vs normal distinction, legal delivery; show only what dropped; full inventory/offline/restart/service failure/animation; no double drop or reroll | `issueVictoryRewards`, `EventRewardIdempotencyPolicy`, `CoreMemorial*` | `EventRewardIdempotencyPolicyTest`, `ArtifactRewardServiceContractTest`, `test_event_reward_idempotency_contract.py` | PARTIAL — durable exactly-once delivery and reward ledger are tested; the ceremony staging and 3D presentation are an open design parameter, NATIVE_BLOCKED |
+| V7-46 | Permanent finale: durable intent, memorial of all legal historical names, reward queue, portal + WorldCore, ordinary non-OP passes, rerun forbidden; later admin close not undone | `commitOfficialBossDefeat`, `CoreMemorialStore`, `worldAccessService.setEndEnabled`, `VICTORY_COMPLETE` | `CoreMemorialLayoutPolicyTest`, `test_victory_world_access_readback_runtime.py`, `test_end_rift_cold_restart_boundary_matrix.py` | UNIT_PASS (real non-OP portal passage NATIVE_BLOCKED) |
+| V7-47 | Dungeon/labs: 32+ real load; 4+ connected halls, all 6 gates, ordinary route, concurrent groups, tests grant no rewards/milestones/End unlock | `copimine-dungeon` runtime + command surface | dungeon contract suites; prod `cmdungeon status` 6 rooms/1 airlock/10 spawns/0 problems | PARTIAL (native 32+ load BLOCKED) |
+| V7-48 | Release/load: single SHA, stand/prod/public client/pack hashes, migrations, clean diff, CI, real logs; TPS/MSPT p50/p95/p99, CPU/RAM/GC, packets/entities/FPS under load, not a synthetic model | release pipeline, ledger, bundle | `GATE_EXIT=0`, prod probes, bundle `SHA256SUMS`; synthetic harness only for packets | PARTIAL (native load BLOCKED; synthetic model explicitly labelled) |
+
+## C. Canonical Waves specification — section trace
+
+| Canonical section | Requirement | Owner code | Behavioural evidence | Status |
+|---|---|---|---|---|
+| §0 | Server authority, lifecycle, event/generation identity, no fake progression | signed bridge, event snapshot, `EndRiftDiagnostic*` | `test_end_rift_wave_adapter_contract.py`, `test_end_event_current_contract.py`, `EndRiftDiagnosticInvariantMonitorTest` | UNIT_PASS |
+| §1 | 7-wave topology and win conditions | EndEvent wave machine | wave suites below; prod `cmend status` `READY_FOR_PLAYERS` | UNIT_PASS |
+| §1.1 | 10 continuous seconds of rune occupancy; atomic next generation | rune transition runtime, `TransitionRune*Policy` | `TransitionRuneControllerTest`, `TransitionRunePolicyTest` | UNIT_PASS |
+| §1.2 | Post-Wave-7 full heal, 30 % of each item's own max durability, one 40 s handoff, one Gateway | `WaveRewardPolicy`, boss handoff | `WaveRewardPolicyTest`, `test_end_rift_cold_restart_boundary_matrix.py` | UNIT_PASS |
+| §1.3 | Preserve arena/Core/runes/user blocks; journaled temporary mutations; no invented centre | `HazardMutationJournal`, `LastSealArenaReveal`, site plan | `HazardMutationJournalTest`, `test_last_seal_structural_geometry.py` | UNIT_PASS (native BLOCKED) |
+| §2.1–2.4 | Baseline pressure/scaling, ordinary roles, elites, audio/readability, bounded budgets | `WaveScalingPolicy`, `EliteCombatStatsPolicy`, `WavePressurePolicy`, `WaveVisualPolicy` | `WaveScalingPolicyTest`, `BossScalingPolicyTest`, `WavePressurePolicyTest`, `WaveVisualPolicyTest` | UNIT_PASS |
+| §3 | Wave 1: three genuine charges, independent custody, owner-only beam/Slowness II, one delivery each | Wave 1 runtime, `CarrierChargePolicy` | `test_end_rift_wave_one_elite_carrier.py`, `test_wave1_*` suites, `test_end_rift_carrier_charge_follows_carrier.py` | UNIT_PASS |
+| §4 | Wave 2: 45 s marks (canonical) / 20 s mark + 3 finite groups (master V7), private phantoms, real materialisation | `WaveTwoHuntPolicy`, `WaveTwoStagePolicy`, `WaveTwoPhantomLayoutPolicy` | `WaveTwoHuntPolicyTest`, `WaveTwoStagePolicyTest`, `WaveTwoPhantomMaterializationPolicyTest`, `test_wave2_*` suites | UNIT_PASS (master V7 20 s / 3 groups is the applied profile) |
+| §5 | Wave 3: exactly 3 authored portals, ~5 s capture, atomic layer rollback, second-portal Giant once, restart mid-capture | `Wave3Portal*Policy`, portal runtime | `Wave3PortalPolicyTest`, `Wave3PortalSpawnPolicyTest`, `Wave3PortalElitePolicyTest`, `test_wave3_capture_clock.py`, `test_wave3_portal_fold_timeline.py` | UNIT_PASS |
+| §6 | Wave 4: ≤6 obelisks, exactly 3 HP, same-origin reflected fireball, one receipt, bounded cadence | obelisk runtime, reflection policy | `test_wave4_obelisk_collapse.py`, `test_wave4_obelisk_live_target.py`, `test_end_rift_wave4_objective_dispatch_once.py` | UNIT_PASS |
+| §7 | Wave 5: 5 cycles / 5–10 by roster, safe volumes, real hazard damage, AI hold release, journal restore | `BlackFogTimingPolicy`, `BlackFog*Policy`, fog runtime | `BlackFogTimingPolicyTest`, `BlackFogSafeZonePolicyTest`, `test_wave5_black_fog_adapter.py`, `test_wave5_ai_freeze_ownership.py` | UNIT_PASS |
+| §8 | Wave 6: one prisoner, raised sphere, 5/10/15 guard slots, five unique mage deaths, four accumulating attacks, Q/W/E/R, signed control | ritual runtime, `RitualSealCapturePolicy`, sphere policy | `RitualSealCapturePolicyTest`, `test_wave6_channel_admission_runtime.py`, `test_wave6_anvil_*`, `test_end_event_ritual_*`, `test_end_rift_prisoner_*` | UNIT_PASS |
+| §9 | Wave 7: allocation 2/3/4/5/20, one-block partitions, four named trials, Echo owner rules, 120 s deadline, restart | `RealitySplit*Policy`, `RealitySplitTrialController`, `EchoDuel*` | `RealitySplitRuntimePolicyTest`, `RealitySplitBarrierPolicyTest`, `RealitySplitTrialSnapshotTest`, `EchoDuelCombatRuntimeAdapterTest` | UNIT_PASS |
+| §10 | Shared client presentation, recipient-restricted graphics, no cue spam, correct active 26.3 tree | 26.3 client, `EndRiftBossBarHud`, bridge V4 | `test_end_rift_echo_renders_as_guardian.py`, `test_end_rift_resource_visual_contract.py`, `BossBarMixinTargetTest` | PARTIAL (native BLOCKED) |
+| §11 | Persistence/restart/idempotency/cleanup; participant safety | `EventSnapshot`, `EventStateStore`, recovery policies | `test_end_rift_cold_restart_boundary_matrix.py`, `CombatSequenceRestoreTest`, `TransitionRune*Test` | UNIT_PASS |
+| §12 | Automated behavioural acceptance, not source strings | whole gate | `tests/RunEndRiftEventChecks.ps1` `GATE_EXIT=0` | UNIT_PASS |
+| §13 | Superseded mechanics are not implemented | policy gates | `BossPhaseGatingTest`, `test_end_event_wave6_no_legacy_contract.py`, `test_end_rift_wave7_sandbox_start.py` | UNIT_PASS |
+| §14 | Ambiguous numbers delegated to the existing approved config, not invented | config + policies | policy tests pin the approved bounds | UNIT_PASS |
+
+## D. Canonical Guardian/Kagune specification — section trace
+
+| Canonical section | Requirement | Owner code | Behavioural evidence | Status |
+|---|---|---|---|---|
+| §0 | Authority, one cast at a time, event/generation/boss/target identity | boss runtime, cast fencing | `BossPhaseGatingTest`, `BossCastMobilityPolicy`, `BossSpellVisualCompositionPolicyTest` | UNIT_PASS |
+| §1 | Entry after Wave 7 only, real HP, correct spigot max, accepted damage exactly once, crossed thresholds | `BossStartGateway`, `BossHealthPolicy`, `BossRealHealthDamagePolicy` | `BossRealHealthDamagePolicyTest`, `test_end_rift_boss_phase_mutation_and_echoes.py` | UNIT_PASS |
+| §2 | Six phases 100/80/60/45/30/20; grounded 1–5, hover above Core in 6; no Rush | `BossPhasePolicy`, `BossFinalSealAnchorPolicy` | `BossPhaseGatingTest`, `BossFinalSealAnchorPolicyTest`, `BossMovementPolicyTest` | UNIT_PASS |
+| §3 | Stable pursuit 10–12 s, formation decisions, movement ownership, no random teleport | `BossMovementPolicy`, `BossCastMobilityPolicy`, formation policy | `BossMovementPolicyTest`, `BossGroupAggroPolicyTest`, `test_end_rift_boss_cast_mobility.py` | UNIT_PASS |
+| §4 | Authored model and seven clips, real contact markers, commitment | client renderer, `BossAnimationPosePolicy`, generated poses | `BossAnimation*Test`, `test_kagune_rig_transform_contract.py` | PARTIAL (native animation BLOCKED) |
+| §5.1 | Swipe with readable windup, one contact volume, no double hit | `BossCloseCombatPolicy` | `test_guardian_melee_runtime.py` (exercises the real close-combat cadence), boss hitbox probes | UNIT_PASS |
+| §5.2 | Chest Strike: real chest-origin projectile, launch marker, wall collision, no homing | `ChestBeamPolicy`, `ChestBeamAdmissionPolicy` | `ChestBeamPolicyTest` (333 checks), `ChestBeamAdmissionPolicyTest` | UNIT_PASS |
+| §5.3 | Ground Slam at the authored contact marker, full long clip, one bounded area hit | slam runtime | `WardenSlamTriggerPolicyTest`, boss slam probes | UNIT_PASS (native BLOCKED) |
+| §5.4 | Edge Volley: exactly FIVE salvos, allowed phases RIFT/OVERLOAD/RAGE, safe teleport, 60–90 s | `BossEdgeVolleyPolicy` | `BossEdgeVolleyPolicyTest` | UNIT_PASS |
+| §5.5–5.6 | Delayed fireballs, arrow ring/storm | boss spell runtime | `BossSpell*PolicyTest`, `SpellVfxLodPolicyTest` | UNIT_PASS |
+| §5.7 | Skeleton pillars, blindness/slowness/small explosions, pillar dies with skeleton, never a boss shield | pillar runtime | `BossPillar*` / skeleton pillar probes | UNIT_PASS |
+| §5.8 | Optional Wall Smash only if approved, never during Inferno | `ArenaInfernoPolicy.allowsConcurrent` | `test_phase4_infernal_wiring.py` | UNIT_PASS |
+| §5.9 | Exactly-once 50 % repel, durable, 3 s darkness + 5 s slowness, no replay | repel runtime + durable receipt | `BossRepelPolicyTest`, cold-restart matrix | UNIT_PASS |
+| §5.10 | Inferno: **temporary** 400-tick magma, journal, capped wear/ignition, warned vents, no sector puzzle | `InfernoArenaLifecyclePolicy` (`BASELINE_DURATION_TICKS=400`), `ArenaInfernoPolicy` | `InfernoArenaLifecyclePolicyTest`, `ArenaInfernoPolicyTest`, `InfernoSceneryPolicyTest`, `InfernoMobWindowPolicyTest` | UNIT_PASS — see §F: the spec says temporary, not permanent |
+| §6.1 | LAST_SEAL hover above Core, grounded hitbox, real combat responses | `BossFinalSealAnchorPolicy`, `BossFinalSealBarrierPolicy` | `BossFinalSealAnchorPolicyTest`, `test_cocoon_fall_adapter_runtime.py` | UNIT_PASS |
+| §6.2–6.3 | Three distinct Kagune roles; one shield per living defender; individual 90 active-second respawn; 15 s vulnerability | Kagune runtime, `GuardianRespawnPolicy` | `test_tentacle_guardian_role_separation.py`, `test_guardian_respawn_recovery_adapter.py`, `test_guardian_warning_restart_runtime.py` | UNIT_PASS |
+| §6.4 | Shield from living slots; no regen in zero-guardian window; permanent regen off after first total wipe | shield/regen policy | `test_guardian_live_shield_adapter.py`, `test_end_rift_sky_hail_and_guardian_permanence.py` | UNIT_PASS |
+| §6.5 | Ambush Kagune: 100 % grab for a valid committed target, hold, safe throw, one damage-bearing hit, safe cancellations | `TentacleGuardianPolicy`, `TentacleThrowPolicy` | `TentacleThrowPolicyTest`, `TentacleGuardianPolicyTest`, `test_end_rift_tentacle_hold_release.py`, `test_tentacle_hold_admission.py` | UNIT_PASS |
+| §6.6 | Small Kagune: melee only, no grab/throw/shield/slot/90 s clock, finite, removed on boss death | `SmallKagunePolicy` | `SmallKagunePolicyTest`, `test_end_rift_small_kagune_wiring.py`, `test_small_kagune_*` | UNIT_PASS |
+| §7 | Source model, twelve clips, continuous rig, active 26.3 renderer, action markers | `EndRiftTentacleRig` (26.3 tree), importer | `test_kagune_rig_transform_contract.py`, `test_end_rift_kagune_importer.py`, `test_kagune_family.py` | PARTIAL (native model BLOCKED) |
+| §8.1 | Official victory path, exactly-once defeat, 2 s `Dying2`, no attackable boss during death | `commitOfficialBossDefeat`, `BossDefeatCinematicPolicy` | `EndRiftVictoryCoordinatorPolicyTest`, `VictorySagaRecoveryPolicyTest` | UNIT_PASS |
+| §8.2 | Durable rewards: one shard each winner, independent 30 % cloak, return stone, XP/material policy, pending/offline/full inventory | `issueVictoryRewards`, `EventRewardIdempotencyPolicy` | `EventRewardIdempotencyPolicyTest`, `ArtifactRewardServiceContractTest` | UNIT_PASS |
+| §8.3 | Mandatory global End unlock via WorldCore, durable, stale redirects rechecked | `worldAccessService.setEndEnabled` | `test_victory_world_access_readback_runtime.py`, `test_end_rift_cold_restart_boundary_matrix.py` | UNIT_PASS (real non-OP passage NATIVE_BLOCKED) |
+| §8.4 | Physical gate only with real verified geometry; no invented coordinates | gate runtime | `test_end_rift_cold_restart_boundary_matrix.py` gate snapshot recovery | PARTIAL (portal room coordinates BLOCKED-OWNER) |
+| §8.5 | Shard/return behavior and cooldowns preserved | artifacts integration | `ArtifactNewItemsPolicyTest`, reward suite | UNIT_PASS |
+| §8.6 | Post-victory cleanup and memorial once | cleanup + `CoreMemorialStore` | `CoreMemorialLedgerPolicyTest`, `test_end_rift_objective_cleanup_barrier_contract.py` | UNIT_PASS |
+| §9 | Recovery/security: cold restart, cancellation matrix, no bypass of signed V4 | signed bridge, recovery policies | `test_end_rift_cold_restart_boundary_matrix.py`, `ValidateCopiMineClientBridge*` suites | UNIT_PASS |
+| §10 | Executable acceptance with real adapter paths, not string checks | gate | `GATE_EXIT=0` | UNIT_PASS |
+| §11 | Supersessions: no Rush, no sector Inferno, no instant chest rectangle, no permanent Kagune death | gates | `BossPhaseGatingTest`, `InfernoArenaLifecyclePolicyTest`, `test_tentacle_guardian_role_separation.py` | UNIT_PASS |
+
+## E. Recorded conflicts and how they were resolved
+
+1. **Wave 2 profile.** The canonical §4 requires 45 s marks and at least two
+   periods; the 2026-10-31 contract and master V7 §20.3 require a 20 s mark, all
+   players marked, three finite groups, and no Phantom. Master V7 is the newest
+   owner directive, so the shipped profile is the 20 s / three-group one
+   (`WaveTwoHuntPolicy.MARK_ROTATION_MILLIS = 20_000`). The canonical 45 s
+   test remains in the tree as documented reference.
+2. **Wave 5 cycle count.** Canonical §7 says exactly 3 cycles; the 2026-10-31
+   contract says 5; master V7 says 5–10 from the frozen roster. The shipped
+   profile is `BlackFogTimingPolicy`: `MIN_CYCLES=5`, `CYCLE_COUNT=10`,
+   `cycleCount(players)` interpolating the roster.
+3. **Wave 7 topology.** Canonical §9 allows concurrent rooms for 4+; the
+   2026-10-31 contract and master V7 require sequential trials on one arena.
+   The shipped profile is sequential
+   (`RealitySplitChamberController.beginOpenArena`, `beginWave7`).
+4. **Inferno permanence.** An earlier compaction summary said "permanent
+   inferno 45 %→30 %". The master V7 §10.3 and
+   `docs/end-rift/2026-11-11/MASTER_REBUILD_CONTRACT.md` §14.4 explicitly
+   define a temporary ~400-tick (20 s) inferno inside OVERLOAD 45–30 %, "not
+   permanent map corruption". The 45→30 band is the phase ownership in
+   `BossPhasePolicy` (`safeMax*0.45` … `safeMax*0.30`), not a literal permanent
+   burn. The code matches the written spec; no permanent magma was added.
+5. **Victory coordinator.** Master V7 §20.12/§21.3: the live machine is
+   `victoryStep` (`prepareOfficialBossDefeat` → … → `setEndEnabled` →
+   `VICTORY_COMPLETE`); `EndRiftVictoryCoordinatorPolicy` has no runtime call
+   and is a pure reference model. No second source of truth was introduced.
+
+## F. Blocked and open items (never reported as passes)
+
+- `NATIVE_BLOCKED`: on-screen VFX, model continuity, HUD, animation and audio
+  acceptance. The owner playtest through `D:\Desktop\connect_server.bat` is the
+  only acceptance path. Compilation and tests are not visual proof.
+- `BLOCKED-OWNER`: portal-room coordinates. The configured point
+  `CopiMine_the_end 0.5,80,0.5` is not standable and no real portal blocks were
+  found near the arena. The spec forbids inventing coordinates.
+- `BLOCKED-ASSET`: V7-15 Wave 7 V4 asset integration. `CopiMine_Wave7_V4.zip`
+  is not present on this workstation; the owner must supply it.
+- Open design parameters (explicitly pending owner, not silently invented):
+  12–20 s epic death staging (V7-41), ceremony staging and 3D reward
+  presentation (V7-45), energy-seal visuals (V7-43), Archmage low-HP cadence,
+  Rage Echo inbound-damage mode, and the cooperative-technique repertoire.
+- `BLOCKED`: native load profiling at 2/5/10/11/20 players and 32+ in the
+  dungeon. Only the deterministic synthetic packet model exists and is labelled
+  `SYNTHETIC_MODEL`.
+
+## G. Deployment evidence of this release
+
+- Branch `codex/end-rift-v7-phase6`, HEAD `a2eb83bf45af4f70da08ef1c4996027d8a91af7a`.
+- EndEvent runtime source `f311b24b`; installed
+  `CopiMineEndEvent.jar` SHA-256
+  `598f99817856709c84953b1b204a031f72480e9424fbb1c610399b211e83d06b`,
+  confirmed on production with `sha256sum`.
+- Service `copimine-game.service` active; port 25565 listening; prod probes:
+  `state=READY_FOR_PLAYERS`, arena `[2014,71,2014]..[2082,111,2082]` volume
+  195201, gate `RESTORED`, wave 0, admission ready, `cmdungeon` 6 rooms /
+  1 airlock / 10 spawns / 0 problems, `invariants failures=0`.
+- Review bundle:
+  `/opt/copimine-game/code-uploads/20261129-end-rift-v7-f311b24b/` with source
+  archive, git log/stat, `MANIFEST`, `SHA256SUMS`, jars and client pin.
+
+Playtest entry: run `D:\Desktop\connect_server.bat`, then follow
+`docs/end-rift/V7_OWNER_ACCEPTANCE_GUIDE_RU.md` §12/§13.

@@ -25,13 +25,15 @@ public class ScaledHealthProbe {
    double frozen=BossScalingPolicy.maxHealthForPlayers(players);boss.data.value=frozen;
    p.players=2;p.check(boss,frozen);
   }
-  boss.data.value=30000.;p.check(boss,30000.);
-  boss.data.value=40000.;p.check(boss,40000.);
   boss.data.value=50000.;p.check(boss,BossScalingPolicy.HP_CAP);
-  p.players=20;boss.data.value=null;p.check(boss,40000.);
-  boss.data.value=Double.NaN;p.check(boss,40000.);
-  boss.data.value=-1.;p.check(boss,40000.);
-  p.check(null,40000.);
+  // A persisted pool above the V7 cap is clamped; the retired 40k ceiling must
+  // not creep back through a stored value. 30000/40000 are above the cap too.
+  boss.data.value=30000.;p.check(boss,BossScalingPolicy.HP_CAP);
+  boss.data.value=40000.;p.check(boss,BossScalingPolicy.HP_CAP);
+  p.players=20;boss.data.value=null;p.check(boss,BossScalingPolicy.HP_CAP);
+  boss.data.value=Double.NaN;p.check(boss,BossScalingPolicy.HP_CAP);
+  boss.data.value=-1.;p.check(boss,BossScalingPolicy.HP_CAP);
+  p.check(null,BossScalingPolicy.HP_CAP);
  }
 ''' + method + '\n}',encoding='utf-8')
     build = subprocess.run(['javac','-sourcepath',str(ROOT/'copimine-end-event/src'),'-d',str(tmp_path),str(path)],capture_output=True,text=True)

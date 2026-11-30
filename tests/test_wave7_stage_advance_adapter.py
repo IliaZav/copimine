@@ -35,11 +35,19 @@ public class Wave7AdvanceAdapterProbe {
  void removeRealitySplitTrialEntity(UUID id,String why){cleanups++;}
  void openCompletedRealitySplitRoom(int chamber,int count){opens++;}
  void releaseCompletedNamedEchoStage(String why){cleanups++;}
- void enterNamedRealitySplitRecovery(String why){phase=EventPhase.RECOVERY_REQUIRED;}
+ void enterNamedRealitySplitRecovery(String why){recoveryReason=why;phase=EventPhase.RECOVERY_REQUIRED;}
+ String recoveryReason="";
  Location coreCombatAnchorLocation(){return new Location();}
  UUID parseUuidOrNull(String id){return UUID.fromString(id);}
  Object currentNamedRealitySplitTrial(){return realitySplitTrialController.namedTrial(0).trial();}
- boolean startNamedRealitySplitTrials(World world,Location core){starts++;return true;}
+ boolean startNamedRealitySplitTrials(World world,Location core){
+  starts++;
+  // The real pass only builds actors in the live phase and returns false when
+  // it had nothing to present; a probe that always returned true hid a refused
+  // Echo start behind a fabricated success.
+  if(phase!=EventPhase.WAVE_7) return false;
+  return realitySplitTrialController.presentableNamedTrials().size()==1;
+ }
  Logger getLogger(){return Logger.getLogger("wave7-advance");}
  static void check(boolean value,String why){if(!value)throw new AssertionError(why);}
  void begin(int players){
@@ -49,20 +57,58 @@ public class Wave7AdvanceAdapterProbe {
     realitySplitChamberController.assignment(),RealitySplitTrialController.sequentialRoute());
  }
  void defeat(int room,RealitySplitTrialController.NamedTrial trial){
-  check(realitySplitTrialController.completeNamedActor(UUID.fromString(eventId),generation,room,trial),"real death receipt");
+  check(realitySplitTrialController.namedTrial(room)!=null&&realitySplitTrialController.namedTrial(room).trial()==trial,"trial under test is the live one");
+  // The owner-bound Echo completes through its per-owner duel receipt, not the
+  // generic actor death receipt every other stage uses.
+  boolean echoTrial = trial == RealitySplitTrialController.NamedTrial.PERSONAL_ECHO;
+  int owners = echoTrial ? realitySplitTrialController.namedTrial(room).owners().size() : 0;
+  int echoDead=0;
+  if(echoTrial) for(UUID owner:new ArrayList<>(realitySplitTrialController.namedTrial(room).owners())){
+    if(realitySplitTrialController.completePersonalEcho(echoDeath(room,owner)))echoDead++;
+  }
+  boolean recorded = echoTrial ? echoDead==owners
+    : realitySplitTrialController.completeNamedActor(UUID.fromString(eventId),generation,room,trial);
+  check(recorded,"real death receipt");
   finishNamedRealitySplitTrial(room,"real-death");
+ }
+ RealitySplitTrialController.EchoCompletionReceipt echoDeath(int room,UUID owner){
+  // Admit the owner's copy exactly as the live admission does: the duel stores
+  // the copy's scaled maximum, and only then can a death on it be authoritative.
+  var duel=realitySplitTrialController.namedSnapshot().personalEchoDuels().get(room).get(owner);
+  // The replica receipt is the owner's own 41 slots plus one reserved empty
+  // slot, exactly what the live admission builds.
+  var source=new ArrayList<me.copimine.endevent.domain.wave7.EchoLoadoutState.Item>();
+  for(int i=0;i<41;i++)source.add(new me.copimine.endevent.domain.wave7.EchoLoadoutState.Item(
+    "AIR",0,0,0,Map.of(),"",false));
+  var replica=me.copimine.endevent.domain.wave7.EchoLoadoutState.create(
+    duel.eventId(),duel.attemptGeneration(),duel.duelId(),duel.ownerUuid(),source,0);
+  double copyMax=me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(20.0D);
+  var actor=new me.copimine.endevent.runtime.RealitySplitEchoDuelState.ActorState(
+    UUID.randomUUID(),20.0D,copyMax,me.copimine.endevent.runtime.RealitySplitEchoDuelState.ActorLifecycle.ALIVE,
+    0L,1L,0L,0L,0L,0L,0L,0L,0L,0L);
+  var admitted=duel.withActor(duel.runtimeGeneration(),20.0D,
+    copyMax,0L,actor,
+    duel.revision()+1L,duel.replicaRevision(),replica.encode(),
+    me.copimine.endevent.domain.wave7.EchoBehaviorStrategy.from(
+      new me.copimine.endevent.domain.wave7.EchoBehaviorStrategy.ProfileCounts(
+        0L,0L,0L,0L,0L,0L,0,false,1.0D,0L,0L,500,500,500,20,500,20,20)));
+  check(realitySplitTrialController.registerPersonalEchoDuel(admitted),"owner duel admitted");
+  return realitySplitTrialController.receiptForConfirmedActorDeath(
+    UUID.fromString(eventId),generation,room,owner,actor.actorUuid());
  }
  public static void main(String[] args){
   for(int size:new int[]{2,3}){
    var p=new Wave7AdvanceAdapterProbe();p.begin(size);
    p.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);
-   check(p.realitySplitTrialController.namedTrial(0).trial()==RealitySplitTrialController.NamedTrial.MOBILE_MARKSMAN,"Warden death must start Marksman");
+   check(p.realitySplitTrialController.namedTrial(0).trial()==RealitySplitTrialController.NamedTrial.PERSONAL_ECHO,"route step two is the owner-bound Echo: "+p.realitySplitTrialController.namedTrial(0).trial());
    check(p.starts==1&&p.opens==0&&!p.realitySplitChamberController.allChambersComplete(7),"no premature chamber completion");
    p.finishNamedRealitySplitTrial(0,"duplicate");check(p.starts==1,"duplicate cannot advance active stage");
+   p.defeat(0,RealitySplitTrialController.NamedTrial.PERSONAL_ECHO);
+   check(p.phase==EventPhase.WAVE_7&&p.realitySplitTrialController.namedTrial(0)!=null,
+     "Echo completion leaves the event live: phase="+p.phase+" start="+p.starts+" open="+p.opens+" why="+p.recoveryReason);
    p.defeat(0,RealitySplitTrialController.NamedTrial.MOBILE_MARKSMAN);
-   p.defeat(0,RealitySplitTrialController.NamedTrial.RIFT_ARCHMAGE);
-   check(p.realitySplitTrialController.namedTrial(0).trial()==RealitySplitTrialController.NamedTrial.PERSONAL_ECHO,"all four trials remain required");
-   check(p.starts==3&&p.opens==0&&!p.realitySplitTrialController.allComplete(7),"Echo cannot be skipped");
+   check(p.realitySplitTrialController.namedTrial(0).trial()==RealitySplitTrialController.NamedTrial.RIFT_ARCHMAGE,"all four trials remain required");
+   check(p.starts==3&&p.opens==0&&!p.realitySplitTrialController.allComplete(7),"Archmage cannot be skipped");
   }
   var failed=new Wave7AdvanceAdapterProbe();failed.begin(2);failed.durable=false;
   failed.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);

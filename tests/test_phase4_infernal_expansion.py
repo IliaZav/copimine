@@ -78,6 +78,16 @@ public class InfernoSurfaceProbe {
             InfernoSurfacePolicy.Surface again = InfernoSurfacePolicy.paint(cells, 0, 0, radius);
             require(again.hot() == surface.hot() && again.safe() == surface.safe(),
                     "the safe network must not move between paints");
+            // CodeRabbit finding 4: equal hot/safe counts are not proof that the
+            // network stayed put. Compare every cell's own classification, so a
+            // future paint that swaps two positions without changing the totals
+            // still fails.
+            for (Cell cell : cells) {
+                boolean first = InfernoSurfacePolicy.isHot(cell, 0, 0, radius, surface);
+                boolean second = InfernoSurfacePolicy.isHot(cell, 0, 0, radius, again);
+                require(first == second,
+                        "cell " + cell + " changed classification between paints");
+            }
             // A painted cell that is the Core or a protected pad never burns.
             for (Cell cell : cells) {
                 if (cell.core())

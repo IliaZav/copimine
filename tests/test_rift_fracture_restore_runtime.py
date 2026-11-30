@@ -82,11 +82,26 @@ def test_cold_journal_recovery_verifies_exact_blocks(tmp_path,mode):
     java=tmp_path/"ColdFractureProbe.java"
     java.write_text(r'''
 public class ColdFractureProbe {
- static class Material {static String COBWEB="cobweb",MAGMA_BLOCK="magma";}
+ static class Material {static String COBWEB="cobweb",MAGMA_BLOCK="magma",
+  CRACKED_NETHER_BRICKS="cracked_nether_bricks",CRACKED_POLISHED_BLACKSTONE_BRICKS="cracked_polished_blackstone_bricks";}
  record BlockData(String data){String getAsString(){return data;}}
- static class Block {String data="cracked";boolean writable=true;String getType(){return data;}BlockData getBlockData(){return new BlockData(data);}}
+ // V7 §10.3: a burning cell is recognised by the exact tissue its own helper
+ // names, so the probe compares the same data the monolith would write.
+ static class SurfaceMaterial {
+  final String name;SurfaceMaterial(String name){this.name=name;}
+  BlockData createBlockData(){return new BlockData(name+"[inferno]");}
+ }
+ // The journal verify asks the monolith for the burning surface it writes, so
+ // the probe carries the production helper instead of guessing a material.
+ private static SurfaceMaterial infernoSurface(int x,int z){int tile=Math.floorMod(17*x+31*z,16);
+  return new SurfaceMaterial(tile<9?Material.MAGMA_BLOCK:tile<12?Material.CRACKED_NETHER_BRICKS:Material.CRACKED_POLISHED_BLACKSTONE_BRICKS);}
+ static class Block {String data="cracked";boolean writable=true;String getType(){return data;}BlockData getBlockData(){return new BlockData(data);}
+  // The recovery verify primes the exact burning data it will compare against.
+  BlockData createBlockData(){return new BlockData(data);}}
  static class World {Block floor=new Block(),web=new Block();Block getBlockAt(int x,int y,int z){return y==64?floor:web;}}
- static class HazardMutationJournal {record Entry(int x,int floorY,int z,String floorOriginal,String webOriginal){boolean hasWebMutation(){return !webOriginal.isEmpty();}}}
+ static class HazardMutationJournal {record Entry(int x,int floorY,int z,String floorOriginal,String webOriginal){boolean hasWebMutation(){return !webOriginal.isEmpty();}
+  // The verify reads the exact mutation it journalled before restoring it.
+  String mutation(){return floorOriginal + (webOriginal.isEmpty() ? "" : "|" + webOriginal);}}}
  boolean isRiftFractureSurface(String type){return type.equals("cracked")||type.equals("magma");}
  void restoreBlock(Block block,String data){if(block.writable)block.data=data;}
 '''+method+r'''

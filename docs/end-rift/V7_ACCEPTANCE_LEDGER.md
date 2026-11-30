@@ -1,8 +1,12 @@
 # CopiMine End Rift — V7 acceptance ledger
 
 Source of truth: `D:\Downloads\CopiMine_End_Rift_Master_V7_2026-11-26.md`
-(SHA-256 `1c9c1ae7c9c65575bffb1bf98d1e7e09de6ddc507c0cc332500e004224a96172`,
-780785 bytes) and `D:\Downloads\CopiMine_V7_Full_Repair_Echo_AI_Codex_2026-11-26.md`
+(atomic replacement measured 2026-11-30: SHA-256
+`3ef172bda0e310752aed3b1e8cbf8dbf8673747bfb1a5d3efe8b6e5c645d3657`,
+348154 bytes, §1–§23; the superseded 780785-byte edition is preserved as
+`CopiMine_End_Rift_Master_V7_2026-11-26 (1).md`, SHA-256
+`1c9c1ae7c9c65575bffb1bf98d1e7e09de6ddc507c0cc332500e004224a96172`, for history
+only) and `D:\Downloads\CopiMine_V7_Full_Repair_Echo_AI_Codex_2026-11-26.md`
 (SHA-256 `91018fc64f8d345848b0a6eb24cf54d956cee34f6090890989708571fc365ef8`,
 60107 bytes). Both canonical V5.1 files were re-read and re-hashed this session:
 
@@ -42,7 +46,7 @@ never a pass without real Minecraft 26.3 evidence.
 | V7-20 | Phase 5 decoys and the rare copy summon are retired; the four-phase boss has none | — (removed by V7 §5 with HUNT/RAGE) | `tests/test_end_rift_bare_typed_particle_guard.py`, gate green with the removed tests | UNIT_PASS (2026-11-30: `EchoDecoyPolicyTest`, `BossCopyCooperationPolicyTest`, `RageEchoSummonPolicyTest` deleted with the subsystem; no copy/decoy code remains in the event) |
 | V7-21 | Cooperative copy actions retired with the four-phase model | — (`BossCopyCooperationPolicy` removed) | gate green after deleting `BossCopyCooperationPolicyTest` | UNIT_PASS (2026-11-30: `tickBossCopyCooperations` and its policy are gone; nothing schedules a copy cooperation) |
 | V7-22 | Transition 5→6: corridor + exact panels, safe zone/roof/portal intact | `LastSealArenaReveal`, `ArenaMergeCinematicPolicy` | `test_end_rift_arena_merge_cinematic.py` | SRC+TEST (native BLOCKED) |
-| V7-23 | Last Seal: 6–8 defenders, shield per living, ring gap, real grab/throw | Kagune runtime | `test_tentacle_guardian_role_separation.py`, `test_end_rift_last_seal_ring_runtime.py` | SRC+TEST (native BLOCKED) |
+| V7-23 | Last Seal: 6–8 defenders with the 200→1000 per-defender HP profile, shield per living, ring gap, real grab/throw | Kagune runtime | `test_tentacle_guardian_role_separation.py`, `TentacleGuardianPolicyTest`, `test_end_rift_last_seal_ring_runtime.py` | SRC+TEST (2026-11-30: the shared 120–336 HP budget was replaced by the approved per-defender 200/333/556/778/1000 profile and the 6/7/8 shield bands; native BLOCKED) |
 | V7-24 | Victory/defeat: square restored, no stuck damage/tasks, no rewards on defeat | `EndRiftVictoryCoordinatorPolicy` | victory probes | SRC+TEST (native BLOCKED) |
 | V7-25 | Post-boss: legal hit, permanent flag, names, rewards, WorldCore End access | `CoreMemorial*`, WorldCore integration | memorial/reward probes | SRC+TEST (native BLOCKED) |
 | V7-26 | Restart/races at phase/gate/reward/WorldCore boundaries | journal + receipts | `test_end_rift_cold_restart_boundary_matrix.py` (15 boundary assertions: bootstrap rehydration, per-wave restore dispatch, gate snapshot recovery, reward idempotency, WorldCore unlock, stale-callback rejection, recovery-required fail-closed) | IMPLEMENTED_UNVERIFIED (cold-restart matrix automated 2026-11-27; native cold-restart timing BLOCKED) |

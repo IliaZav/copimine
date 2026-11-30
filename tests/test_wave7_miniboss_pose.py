@@ -315,12 +315,21 @@ def test_the_client_state_machine_really_reaches_the_rig_with_hit_and_death(tmp_
     # The trial and Guardian actor clocks are real protocol records: compile the
     # shipped types so the state machine is proven against the wire format the
     # server actually encodes, not a re-declared stand-in.
+    extra = [str(protocol / name) for name in ("BossAnimationPlayback.java",
+                                              "Wave7AnimationFrame.java",
+                                              "GuardianActorFrame.java")]
+    # The packet now references the signed-body codec, which pulls its own
+    # envelope types. Compile whatever the packet actually needs instead of
+    # hard-coding a chain that keeps growing.
+    packet_source = (package / "EndEventPacket.java").read_text(encoding="utf-8")
+    if "EndEventBridgeBodyCodec" in packet_source:
+        extra += [str(p) for p in sorted(protocol.glob("*.java"))
+                  if p.name not in ("BossAnimationPlayback.java", "Wave7AnimationFrame.java",
+                                    "GuardianActorFrame.java")]
     compiled = subprocess.run(
         ["javac", "-d", str(classes)]
         + [str(path) for path in sorted(package.glob("*.java"))]
-        + [str(protocol / name) for name in ("BossAnimationPlayback.java",
-                                            "Wave7AnimationFrame.java",
-                                            "GuardianActorFrame.java")],
+        + extra,
         capture_output=True, text=True,
     )
     assert compiled.returncode == 0, compiled.stderr

@@ -65,7 +65,7 @@ def test_permanent_guardian_also_captures_behind_real_guards(event_source: str) 
     assert "isArenaLocation(socket)" in capture
     assert "isSafeTentacleHoldLocation(socket, target)" in capture
     # A committed capture applies an accepted contact hit and can still miss.
-    assert "applyTentacleReleaseHit(display, target)" in capture
+    assert "applyTentacleReleaseHit(display, target, false)" in capture
     assert "return false" in capture
 
 

@@ -14,6 +14,7 @@ def test_test_command_lethal_damage_preserves_the_actor_for_its_death_clip(tmp_p
 import java.util.*;
 class AdminDeathProbe {
     boolean bossDefeatCinematicStarted, testCombatAiMode=true, testBoss=true;
+    Object bossSealEntry=null;
     String eventId="test"; UUID bossKillerUuid; int scenes, vanillaDeaths, phases;
     class Entity { UUID id=UUID.randomUUID(); UUID getUniqueId(){return id;} }
     class LivingEntity extends Entity {

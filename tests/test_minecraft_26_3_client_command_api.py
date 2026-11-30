@@ -179,10 +179,13 @@ def test_minecraft_26_3_client_textures_use_gui_pipeline_and_source_coordinates(
     ).read_text(encoding="utf-8")
     compact = lambda source: re.sub(r"\s+", " ", source)
 
-    assert "context.blit(RenderPipelines.GUI_TEXTURED, FRAME, x, y" in compact(boss_hud)
+    assert "context.blit(RenderPipelines.GUI_TEXTURED, FRAME, x + INNER_LEFT - 2, y + INNER_TOP - 1," in compact(boss_hud)
+    # The authoritative frame fill is drawn from source coordinates inside the
+    # authored frame, so the blit passes the recess rect and the source atlas.
     assert (
-        "0F, 0F, WIDTH, HEIGHT, "
-        "SOURCE_WIDTH, SOURCE_HEIGHT, SOURCE_WIDTH, SOURCE_HEIGHT"
+        "INNER_LEFT - 2F, INNER_TOP - 1F, INNER_RIGHT - INNER_LEFT + 4, "
+        "INNER_BOTTOM - INNER_TOP + 2, INNER_RIGHT - INNER_LEFT + 4, "
+        "INNER_BOTTOM - INNER_TOP + 2, SOURCE_WIDTH, SOURCE_HEIGHT"
     ) in compact(boss_hud)
     assert "context.blit(RenderPipelines.GUI_TEXTURED, ICONS[index]" in compact(prisoner_hud)
     assert "iconX, iconY, 0F, 0F, ICON_SIZE, ICON_SIZE," in compact(prisoner_hud)

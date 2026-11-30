@@ -22,6 +22,7 @@ public class BossReleaseProbe {
     boolean isCombatTarget(Player p){return valid;}
     boolean isSpellFlightAllowed(LivingEntity b,boolean forced){return active;}
     boolean launchSpellFlight(LivingEntity b,Location m,String log,String id,UUID target,boolean f,long g,Runnable release){flights++;return true;}
+    Object bossProjectileMuzzle(LivingEntity b,EndRiftAiPolicy.BossSpell s,Location m){return m;}
 ''' + method + '''
     static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
     public static void main(String[] args){

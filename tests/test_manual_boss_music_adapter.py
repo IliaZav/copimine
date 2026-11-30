@@ -19,15 +19,20 @@ public class ManualBossMusicProbe {
    MusicTrack ritualWaitMusic(){return new MusicTrack("wait");}
  }
  EventConfig config=new EventConfig();EventPhase phase=EventPhase.COLLECTING;
- int activeWave;boolean testWaveFrontVisualMode,manual,live;long waveTwoIntroStartedMillis;
+ int activeWave,waveSpawnGroupIndex;boolean testWaveFrontVisualMode,manual,live;long waveTwoIntroStartedMillis;
  boolean waveTwoIntroReady(){return waveTwoIntroStartedMillis>0;}
- boolean isBossHarnessMusicActive(){return manual&&live;}
+ // Production translation unit: the harness music switch reads the live AI flag.
+ boolean testCombatAiMode;
+ Object liveBoss(){return live&&manual?new Object():null;}
+ boolean isTestBoss(Object boss){return live&&manual;}
+ boolean isBossCombatRuntimeActive(Object boss){return live&&manual;}
+ boolean isBossHarnessMusicActive(){return testCombatAiMode&&live&&manual;}
  boolean isRitualMusicPhase(){return phase==EventPhase.READY_FOR_PLAYERS||phase==EventPhase.START_RITUAL;}
  EventConfig.MusicTrack currentBossMusic(){return config.phaseMusic("boss-awakening");}
 """ + methods + """
  static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
  public static void main(String[] args){
-   var p=new ManualBossMusicProbe();p.manual=true;p.live=true;
+   var p=new ManualBossMusicProbe();p.manual=true;p.live=true;p.testCombatAiMode=true;
    check(p.isEventMusicPhase(),"manual boss is silent outside official BOSS_ACTIVE");
    check(p.musicForPhase().soundId().equals("boss-awakening"),"manual boss uses unrelated durable phase music");
    check(p.phase==EventPhase.COLLECTING,"music routing changed durable phase");

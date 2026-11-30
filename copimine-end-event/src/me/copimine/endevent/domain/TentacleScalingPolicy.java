@@ -28,7 +28,10 @@ public final class TentacleScalingPolicy {
         if (safePlayers == 0 || stage == null) {
             return 0;
         }
-        int partyTarget = safePlayers <= 10 ? 6 : safePlayers <= 15 ? 7 : 8;
+        // V7 §12.2 working profile: 2-5 -> 6, 6-10 -> 7, 11-20 -> 8 rooted
+        // shields. The middle band matters: a ten-player party must field the
+        // seven-shield profile, not the duo profile.
+        int partyTarget = safePlayers <= 5 ? 6 : safePlayers <= 10 ? 7 : 8;
         // The frozen party determines the number of rooted Last Seal shields.
         return stage == BossPhase.LAST_SEAL ? Math.min(partyTarget, MAX_PERMANENT) : 0;
     }

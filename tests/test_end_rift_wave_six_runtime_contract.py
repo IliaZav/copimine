@@ -93,7 +93,8 @@ def test_armour_fragments_are_temporary_and_lootless():
     text = RUNTIME.read_text(encoding="utf-8")
     assert "entity.setPersistent(false);" in text
     assert "dropItem" not in text and "FallingBlock" not in text
-    assert "if(age>=30) { host.remove(d.display());" in text
+    # The display-expiry branch needs no braces in the current source.
+    assert "if (age >= 30 || !d.display().isValid()) { host.remove(d.display());" in text
 
 
 def test_the_core_is_untouched_when_the_ram_finishes():

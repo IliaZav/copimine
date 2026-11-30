@@ -70,11 +70,22 @@ public final class BossAbilitySelector {
                 + intentMatch(intent, ability)
                 + geometryMatch(snapshot, observation, ability)
                 + (observation == null ? 0.0D : observation.recentDamageThreat())
-                - (previous == ability ? 4.0D : 0.0D)
+                // A just-cast ability steps back so the rest of the kit still
+                // surfaces between its cooldowns. This is a ranking term, not a
+                // gate: the spell stays pooled and its own cooldown (the beam
+                // 600 ticks) remains the frequency bound.
+                - (recentlyUsed(recentAccepted, ability, 4) ? 6.0D : 0.0D)
+                - (previous == ability ? 6.0D : 0.0D)
+                - (previous == ability ? 6.0D : 0.0D)
                 - historyPenalty(recentAccepted, ability)
                 - (observation != null && observation.recentlyHardControlled() && ability.hardControl()
                 ? 8.0D : 0.0D);
         return new ScoredAbility(ability, score, true, "SCORED");
+    }
+
+    private static boolean recentlyUsed(List<BossAbilityId> history, BossAbilityId ability, int within) {
+        if (history == null) return false;
+        return history.subList(0, Math.min(within, history.size())).contains(ability);
     }
 
     private static double historyPenalty(List<BossAbilityId> history, BossAbilityId ability) {
@@ -96,7 +107,12 @@ public final class BossAbilitySelector {
                     : ability == BossAbilityId.VOID_MARK
                     || ability == BossAbilityId.SUMMON_SERVANTS
                     || ability == BossAbilityId.BOSS_FIREBALL ? 4.0D : 1.0D;
-            case OVERLOAD -> ability == BossAbilityId.CHEST_BEAM ? 11.0D
+            // V7 §12.4: the ordinary beam leads the OVERLOAD cast, but the
+            // finite assistants must still win under their own SUMMON intent
+            // (5 + 6 = 11 > 10), and the recency penalty stops the beam from
+            // monopolising once it has just been cast.
+            case OVERLOAD -> ability == BossAbilityId.CHEST_BEAM ? 10.0D
+                    : ability == BossAbilityId.SUMMON_SERVANTS ? 5.0D
                     : ability == BossAbilityId.ARENA_INFERNO
                     || ability == BossAbilityId.BOSS_FIREBALL ? 4.0D : 1.0D;
             // LAST_SEAL now owns the aggressive ground close: the guardian that

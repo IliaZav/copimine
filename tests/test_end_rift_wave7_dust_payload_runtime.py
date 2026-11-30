@@ -89,6 +89,31 @@ public enum Particle {
         public final float size;
         public DustOptions(Color color, float size) { this.color = color; this.size = size; }
     }
+
+    /**
+     * Paper's declared data type. The production adapter asks for it before it
+     * decides whether a payload may be attached, so the stub must answer with
+     * the real rule: DUST takes DustOptions, DRAGON_BREATH takes a Float (the
+     * pinned Paper 26.3 API declares {@code java.lang.Float}), and every other
+     * particle here is Void-typed.
+     */
+    @SuppressWarnings("rawtypes")
+    public Class getDataType() {
+        if (this == DUST) return DustOptions.class;
+        if (this == DRAGON_BREATH) return Float.class;
+        return Void.class;
+    }
+}
+""",
+    "org/bukkit/Bukkit.java": """
+package org.bukkit;
+
+import java.util.logging.Logger;
+
+/** The plugin's only static service: a logger for a rejected particle. */
+public final class Bukkit {
+    private Bukkit() {}
+    public static Logger getLogger() { return Logger.getLogger("Wave7DustProbe"); }
 }
 """,
     "org/bukkit/Sound.java": """
@@ -162,12 +187,30 @@ public class World {
                               double offsetX, double offsetY, double offsetZ, double extra) {
         Contract.spawn(particle, null);
     }
-    public void spawnParticle(Particle particle, Location location, int count,
+    /** Bukkit's real signature is generic: {@code <T> spawnParticle(..., T data)}. */
+    public <T> void spawnParticle(Particle particle, Location location, int count,
                               double offsetX, double offsetY, double offsetZ, double extra,
-                              Particle.DustOptions dust) {
-        Contract.spawn(particle, dust);
+                              T data) {
+        Contract.spawn(particle, data);
     }
     public void playSound(Location location, Sound sound, float volume, float pitch) {
+    }
+}
+""",
+    "org/bukkit/Player.java": """
+package org.bukkit;
+
+/**
+ * The player-audience sink used by CopiMineEndEvent.renderWave7AbilityBurst.
+ * Its spawnParticle is generic for the same reason Bukkit's is.
+ */
+public final class Player {
+    public final String name;
+    public Player(String name) { this.name = name; }
+    public <T> void spawnParticle(Particle particle, Location location, int count,
+                                  double offsetX, double offsetY, double offsetZ,
+                                  double extra, T data) {
+        Contract.spawn(particle, data);
     }
 }
 """,
@@ -179,15 +222,21 @@ public final class Contract {
     public static int spawned;
     public static int violations;
     public static int dustPayloads;
+    public static int floatPayloads;
     private Contract() {}
-    public static void spawn(Particle particle, Particle.DustOptions dust) {
+    public static void spawn(Particle particle, Object data) {
         spawned++;
-        if (dust != null && particle != Particle.DUST) {
+        if (data == null) return;
+        @SuppressWarnings("rawtypes")
+        Class declared = particle.getDataType();
+        if (!declared.isInstance(data)) {
             violations++;
             throw new IllegalArgumentException(
-                    "data (class org.bukkit.Particle$DustOptions) should be class java.lang.Void");
+                    "data (class " + data.getClass().getName() + ") should be class "
+                            + declared.getName());
         }
-        if (dust != null) dustPayloads++;
+        if (data instanceof Particle.DustOptions) dustPayloads++;
+        if (data instanceof Float) floatPayloads++;
     }
 }
 """,
@@ -198,6 +247,7 @@ import org.bukkit.Color;
 import org.bukkit.Contract;
 import org.bukkit.Location;
 import org.bukkit.Particle;
+import org.bukkit.Player;
 import org.bukkit.World;
 import org.bukkit.util.Vector;
 
@@ -279,12 +329,50 @@ public final class Wave7DustPayloadProbe {
         check(Contract.dustPayloads == 1, "explicit DUST emission was not painted");
         check(Contract.violations == 0, "explicit DUST emission violated the payload rule");
 
-        // And a DUST emission with no colour must fall back to a bare spawn
-        // instead of constructing an invalid payload.
+        // A DUST emission with no colour must still never crash: the adapter
+        // falls back to the authored default dust sprite instead of a null or an
+        // invalid payload, so the effect is painted rather than silently lost.
+        Contract.dustPayloads = 0;
         Wave7AbilityEffectRuntime.Emitter noColour = Wave7AbilityEffectRuntime.dustAwareEmitter(
-                (particle, point, count, extra, payload) ->
-                        check(payload == null, "a colourless DUST pass fabricated a payload"));
+                (particle, point, count, extra, payload) -> {
+                    check(particle == Particle.DUST, "colourless case still names DUST");
+                    check(payload != null && payload.size > 0.0F,
+                            "a colourless DUST pass lost its default sprite payload");
+                    Contract.spawn(particle, payload);
+                });
         noColour.emit(Particle.DUST, feet, 1, 0.0D, 0.0D, null);
+        check(Contract.dustPayloads == 1 && Contract.violations == 0,
+                "the colourless DUST fallback did not paint exactly one valid sprite");
+
+        // Paper 26.3 declares DRAGON_BREATH's data type as java.lang.Float. The
+        // adapter must return that Float, not a DustOptions, and the sink must
+        // accept it; the old unconditional DustOptions cast threw here.
+        Object breath = Wave7AbilityEffectRuntime.particlePayload(Particle.DRAGON_BREATH, null);
+        check(breath instanceof Float, "DRAGON_BREATH lost its Float payload: " + breath);
+        check(((Float) breath) > 0F, "DRAGON_BREATH payload must be positive");
+        Contract.spawned = 0;
+        Contract.violations = 0;
+        Contract.spawn(Particle.DRAGON_BREATH, breath);
+        check(Contract.spawned == 1 && Contract.violations == 0,
+                "the world sink rejected DRAGON_BREATH's Float payload");
+
+        // Player-audience rendering (the burst path) uses the same generic
+        // spawnParticle, so a viewer must accept every typed payload and reject
+        // a mismatch exactly like the world sink.
+        Player viewer = new Player("audience");
+        Contract.spawned = 0;
+        Contract.violations = 0;
+        Contract.dustPayloads = 0;
+        Contract.floatPayloads = 0;
+        viewer.spawnParticle(Particle.DUST, feet, 1, 0.0D, 0.0D, 0.0D, 0.0D,
+                Wave7AbilityEffectRuntime.particlePayload(Particle.DUST,
+                        new Particle.DustOptions(Color.fromRGB(80, 200, 255), 1.0F)));
+        viewer.spawnParticle(Particle.DRAGON_BREATH, feet, 1, 0.0D, 0.0D, 0.0D, 0.0D, breath);
+        viewer.spawnParticle(Particle.END_ROD, feet, 1, 0.0D, 0.0D, 0.0D, 0.0D,
+                Wave7AbilityEffectRuntime.particlePayload(Particle.END_ROD, null));
+        check(Contract.spawned == 3 && Contract.violations == 0
+                        && Contract.dustPayloads == 1 && Contract.floatPayloads == 1,
+                "the player-audience sink rejected a typed payload");
     }
 }
 """
@@ -322,3 +410,23 @@ def test_every_wave7_ability_obeys_the_particle_payload_contract(probe_root: Pat
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_world_sink_does_not_narrow_the_typed_payload() -> None:
+    """The sink must forward the adapter's payload type unchanged.
+
+    Paper types DRAGON_BREATH as ``java.lang.Float``. Casting every payload to
+    ``Particle.DustOptions`` therefore threw a ClassCastException inside the
+    caught ``RuntimeException`` branch, silently dropping the particles. The
+    runtime contract is exercised above; this guard stops the cast from being
+    reintroduced on a pass the authored policy table does not currently name.
+    """
+    source = (
+        EVENT_SRC / "me/copimine/endevent/runtime/wave7/Wave7AbilityEffectRuntime.java"
+    ).read_text(encoding="utf-8")
+    assert "(Particle.DustOptions) particlePayload" not in source, (
+        "the world sink narrows every payload to DustOptions again"
+    )
+    assert "particlePayload(particle, dust)" in source, (
+        "the world sink no longer forwards the typed payload"
+    )

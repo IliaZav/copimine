@@ -114,7 +114,10 @@ def test_admin_plugin_compiles_against_the_pinned_paper_voicechat_api():
     assert "adminCompileOnly files(voiceChatApiCandidate)" in gradle
     assert "voicechat-fabric-1.21.1-2.6.16.jar" not in gradle
     assert "voicechat-bukkit-2.6.27.jar" in build_script
-    assert build_script.index("Save-PinnedArtifact -Uri $voiceChatPlugin.url") < build_script.index("& $gradle ")
+    # Gradle is now launched through the pinned launcher JAR ("org.gradle.launcher.GradleMain")
+    # instead of the gradle.bat shim, so the ordering contract anchors on the real launch.
+    gradle_launch = build_script.index("org.gradle.launcher.GradleMain")
+    assert build_script.index("Save-PinnedArtifact -Uri $voiceChatPlugin.url") < gradle_launch
 
 
 def test_simple_voice_chat_server_and_client_are_pinned_to_the_26_3_beta_build():
@@ -147,9 +150,10 @@ def test_migration_build_scripts_guard_generated_paths_before_external_writers()
     assert "buildSha512" in coreprotect and "buildSize" in coreprotect
     assert "Save-TextFileAtomically -Path $receiptPath" in coreprotect
     assert coreprotect.index("Save-TextFileAtomically -Path $receiptPath") < coreprotect.index("Remove-Item -LiteralPath $destination -Force")
-    assert plugins.index("Assert-DirectoryTreeNoReparse -Path $pluginOutputRoot") < plugins.index("& $gradle ")
+    assert plugins.index("Assert-DirectoryTreeNoReparse -Path $pluginOutputRoot") < plugins.index("org.gradle.launcher.GradleMain")
     assert candidates.index("Assert-AtomicFileDestination -Path $legacyPack") < candidates.index("build-resourcepack.ps1")
-    assert candidates.index("Assert-DirectoryTreeNoReparse -Path $clientBuildOutput") < candidates.index("& $gradle ")
+    # The client is still built through the pinned gradle.bat shim.
+    assert candidates.index("Assert-DirectoryTreeNoReparse -Path $clientBuildOutput") < candidates.index("& $gradle --no-daemon")
 
 
 def test_coreprotect_git_checkout_disables_cache_configured_hooks(tmp_path):
@@ -387,7 +391,10 @@ if ($violations) { throw ('Unexpected external Git/process invocation: ' + ($vio
     assert len(git_calls) == 8
     assert all("-HooksPath $gitHooksPath" in line for line in git_calls)
     helper_source = (ROOT / "scripts/minecraft/InvokeMigrationGit.ps1").read_text(encoding="utf-8")
-    assert "config --includes --name-only --get-regexp '^hook\\..*\\.event$'" in helper_source
+    # The wrapper now builds the probe as an argv list and runs it through
+    # Start-Process (PowerShell 5.1 turns native stderr into terminating errors),
+    # so the contract is the real git argv, not one flattened command string.
+    assert "'config','--includes','--name-only','--get-regexp','^hook\\..*\\.event$'" in helper_source
     assert "'hook.'+$friendlyName+'.enabled=false'" in helper_source
     assert "core.fsmonitor=false" in helper_source
     assert all(name in helper_source for name in ("GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG"))
@@ -939,8 +946,8 @@ def test_migration_build_scripts_bound_gradle_caches_and_grim_patch_outputs():
     candidates = (scripts / "PrepareMigrationCandidates.ps1").read_text(encoding="utf-8")
     grim = (ROOT / "thirdparty/grim-creative-patch/minecraft-26.3/build.ps1").read_text(encoding="utf-8")
 
-    assert "--project-cache-dir $gradleProjectCache" in plugins
-    assert plugins.index("Reset-GeneratedDirectory -Path $gradleProjectCache") < plugins.index("& $gradle ")
+    assert "--project-cache-dir" in plugins and "$gradleProjectCache" in plugins
+    assert plugins.index("Reset-GeneratedDirectory -Path $gradleProjectCache") < plugins.index("org.gradle.launcher.GradleMain")
     assert "--project-cache-dir $clientGradleProjectCache" in candidates
     assert candidates.index("Reset-GeneratedDirectory -Path $clientGradleProjectCache") < candidates.index("& $gradle ")
     assert grim.index("Assert-AtomicFileDestination -Path $inputJar") < grim.index("Get-FileHash -LiteralPath $inputJar")
@@ -972,10 +979,10 @@ def test_migration_build_scripts_clear_generated_trees_before_writers():
     assert "Remove-Item -LiteralPath $artifactBackup" in coreprotect
     for path in ("$pluginOutputRoot", "$gradleProjectCache", "$localProjectCache"):
         assert f"Reset-GeneratedDirectory -Path {path}" in plugins
-    assert plugins.index("Reset-GeneratedDirectory -Path $pluginOutputRoot") < plugins.index("& $gradle ")
+    assert plugins.index("Reset-GeneratedDirectory -Path $pluginOutputRoot") < plugins.index("org.gradle.launcher.GradleMain")
     for path in ("$clientBuildOutput", "$clientGradleProjectCache", "$clientLocalProjectCache"):
         assert f"Reset-GeneratedDirectory -Path {path}" in candidates
-    assert candidates.index("Reset-GeneratedDirectory -Path $clientBuildOutput") < candidates.index("& $gradle ")
+    assert candidates.index("Reset-GeneratedDirectory -Path $clientBuildOutput") < candidates.index("& $gradle --no-daemon")
     assert grim.index("Reset-GeneratedDirectory -Path $classes") < grim.index("javac.exe")
     assert grim.index("Remove-Item -LiteralPath $outputJar") < grim.index("Copy-Item -LiteralPath $inputJar")
 

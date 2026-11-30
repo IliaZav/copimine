@@ -83,6 +83,9 @@ public class RamChargePermitProbe {
   }
   Ravager ram=new Ravager();Host host=new Host();Vector direction=new Vector(1,0,0);
   int tick=1,actionTick,nextPillarTick,recoveries,impacts;boolean banked;UUID pillarId;Location pillar;
+  // The charge segment asks whether a pillar collider is still being placed
+  // before it can be struck; this probe stages no pillar at all.
+  boolean pillarColliderPending;
   // The encounter's own liveness flag: a closed run must not consume contacts.
   boolean closed;
   Set<UUID> chargeHits=new HashSet<>();

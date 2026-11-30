@@ -47,10 +47,14 @@ public class BossAnimationWireProbe {
             check(p.endEventBridgeV4.last.equals(animation.wireId()),"legacy phase prefix leaked onto signed wire");
             check(p.cue(animation.wireId()),"bare cue rejected");
         }
-        check(p.cue("RAGE|Running2")&&p.endEventBridgeV4.last.equals("RUN"),"artist alias lost");
-        for(String bad:new String[]{"","LAST_SEAL|","BOGUS|RUN","RAGE|RUN|HURT","RAGE|UNKNOWN","RUN|RAGE"}){
+        check(p.cue("LAST_SEAL|Running2")&&p.endEventBridgeV4.last.equals("RUN"),"artist alias lost");
+        for(String bad:new String[]{"","LAST_SEAL|","BOGUS|RUN","LAST_SEAL|RUN|HURT","LAST_SEAL|UNKNOWN","RUN|LAST_SEAL"}){
             int before=p.packets;check(!p.cue(bad)&&p.packets==before,"invalid cue admitted: "+bad);
         }
+        // HUNT and RAGE were retired by the V7 phase model; a retired phase
+        // prefix must be refused rather than silently accepted.
+        {int before=p.packets;check(!p.cue("RAGE|Running2")&&p.packets==before,"retired RAGE phase admitted");}
+        {int before=p.packets;check(!p.cue("HUNT|RUN")&&p.packets==before,"retired HUNT phase admitted");}
         check(p.sendClientPacket(new Player(),"END_BOSS_BAR","boss.1",500,BOSS.toString(),
             "LAST_SEAL|NONE",25,100,.25F,"","","",""),"animation normalization corrupted the boss bar");
         check(p.endEventBridgeV4.last.equals("LAST_SEAL|NONE"),"boss bar phase must stay separate");

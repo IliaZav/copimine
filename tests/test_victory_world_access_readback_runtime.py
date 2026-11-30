@@ -58,6 +58,11 @@ public class VictoryUnlockReadbackProbe {
     void restoreCoreAndPadsForVictory(){restorations++;}
     void forcePhase(EventPhase phase,String cause){}
     void rebuildPersistedVisuals(){visuals++;}
+    // V7 §20.12/V7-45: the completion path also starts the presentation-only
+    // ceremony. That ceremony is out of scope for the world-access proof, so the
+    // probe records the call instead of running it.
+    void startVictoryCeremony(){ceremonies++;}
+    int ceremonies;
 ''' + methods + r'''
     static void require(boolean ok,String message){if(!ok)throw new AssertionError(message);}
     public static void main(String[] args){

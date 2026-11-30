@@ -23,10 +23,16 @@ public final class TentacleScalingPolicyTest {
                 "three players must have the six-guardian ring");
         check(TentacleScalingPolicy.permanentFor(5, BossPhase.LAST_SEAL) == 6,
                 "five players must have the six-guardian ring");
-        check(TentacleScalingPolicy.permanentFor(8, BossPhase.LAST_SEAL) == 6,
-                "eight players must have the six-guardian ring");
-        check(TentacleScalingPolicy.permanentFor(11, BossPhase.LAST_SEAL) == 7,
-                "eleven players must have seven permanent tentacles");
+        check(TentacleScalingPolicy.permanentFor(8, BossPhase.LAST_SEAL) == 7,
+                "the 6-10 player band must field seven permanent tentacles");
+        check(TentacleScalingPolicy.permanentFor(10, BossPhase.LAST_SEAL) == 7,
+                "ten players are the top of the seven-shield band");
+        check(TentacleScalingPolicy.permanentFor(11, BossPhase.LAST_SEAL) == 8,
+                "eleven players must have eight permanent tentacles");
+        check(TentacleScalingPolicy.permanentFor(15, BossPhase.LAST_SEAL) == 8,
+                "the 11-20 player band keeps eight permanent tentacles");
+        check(TentacleScalingPolicy.permanentFor(6, BossPhase.LAST_SEAL) == 7,
+                "six players already leave the duo band");
         check(TentacleScalingPolicy.permanentFor(16, BossPhase.LAST_SEAL) == 8,
                 "sixteen players must have eight permanent tentacles");
         check(TentacleScalingPolicy.permanentFor(20, BossPhase.LAST_SEAL) == 8,

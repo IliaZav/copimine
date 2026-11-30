@@ -64,6 +64,10 @@ public final class BossPhasePolicy {
                     EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE,
                     EndRiftAiPolicy.BossSpell.RIFT_ARROWS,
                     EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
+                    // V7 §12.4: the ordinary center-core chest beam is a
+                    // separate ability from the 20-second cocoon beam and must
+                    // stay available in the ground-fight phases.
+                    EndRiftAiPolicy.BossSpell.CHEST_BEAM,
                     EndRiftAiPolicy.BossSpell.MELEE_SWIPE,
                     EndRiftAiPolicy.BossSpell.CHEST_STRIKE);
             case OVERLOAD -> List.of(
@@ -72,13 +76,18 @@ public final class BossPhasePolicy {
                     EndRiftAiPolicy.BossSpell.SUMMON_SERVANTS,
                     EndRiftAiPolicy.BossSpell.ARENA_INFERNO,
                     EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
+                    // V7 §12.4: the ordinary chest beam must remain castable
+                    // while the phase floor is burning.
+                    EndRiftAiPolicy.BossSpell.CHEST_BEAM,
                     EndRiftAiPolicy.BossSpell.MELEE_SWIPE,
                     EndRiftAiPolicy.BossSpell.CHEST_STRIKE,
                     EndRiftAiPolicy.BossSpell.GROUND_SLAM);
             case LAST_SEAL -> List.of(
                     EndRiftAiPolicy.BossSpell.VOID_MARK,
-                    // The inferno belongs to OVERLOAD; LAST_SEAL keeps only the
-                    // four main cocoon spells plus the approved ground kit.
+                    // The inferno belongs to OVERLOAD; LAST_SEAL keeps the four
+                    // main cocoon spells plus the approved ground kit. Its
+                    // 20-second cocoon beam is a separate subsystem, not this
+                    // ordinary CHEST_BEAM.
                     EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
                     EndRiftAiPolicy.BossSpell.KAGUNE_STAB,
                     EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION,

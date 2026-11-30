@@ -43,9 +43,16 @@ def method(text, name):
 
 
 def pool_block(phase):
-    """The spellPool() case arm for one phase, as source text."""
+    """The spellPool() case arm for one phase, as source text.
+
+    The policy now switches over the live four-phase enum, so a retired stage
+    name is genuinely absent rather than an empty arm. Returning "" for it keeps
+    the assertion meaningful: a retired phase cannot offer the spell.
+    """
     text = POLICY.read_text("utf-8")
     marker = "case " + phase + " -> List.of("
+    if marker not in text:
+        return ""
     start = text.index(marker)
     end = text.index(");", start)
     return text[start:end]
@@ -69,8 +76,9 @@ def test_inferno_is_never_selectable_outside_overload():
                 )
         return
 
-    # Otherwise the pool must not offer it to the other phases.
-    for phase in ("RAGE", "LAST_SEAL"):
+    # Otherwise the pool must not offer it to the other phases. V7 §9.1 retired
+    # HUNT/MISSILE/RAGE, so the only other living stages are checked here.
+    for phase in ("LAST_SEAL", "MELEE_FURY"):
         # Match the enum reference, not prose: the pools carry a comment that
         # names the spell in order to explain its absence.
         assert "BossSpell.ARENA_INFERNO" not in pool_block(phase), (

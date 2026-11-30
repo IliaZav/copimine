@@ -83,13 +83,27 @@ public final class InfernoFrontProbe {
             this.x = x; this.y = y; this.z = z;
             this.data = new BlockData(initial);
         }
+        // The burning writer refuses an unloaded chunk before it journals.
+        World getWorld() { return new World(); }
+        static final class World {
+            boolean isChunkLoaded(int cx, int cz) { return true; }
+        }
         void setBlockData(BlockData next) { this.data = next; }
+        BlockData getBlockData() { return data; }
         void setBlockData(BlockData next, boolean physics) { this.data = next; }
         void setType(Material type, boolean physics) { this.data = new BlockData(type.id); }
         int getX() { return x; }
         int getY() { return y; }
         int getZ() { return z; }
-        boolean burning() { return data.getAsString().contains("magma"); }
+        /**
+         * Hot = the surface the production writer actually paints. Reading
+         * "burning" as "contains magma" missed the 40% of the authored hot floor
+         * that is cracked stone and made a complete sweep look incomplete.
+         */
+        boolean burning() {
+            Material hot = infernoSurface(x, z);
+            return data.getAsString().endsWith(hot.id);
+        }
         boolean cold() { return !burning(); }
     }
 
@@ -102,6 +116,7 @@ public final class InfernoFrontProbe {
     final Set<HazardPlanner.Point> safeCells = new LinkedHashSet<>();
     final List<Block> arenaInfernoBlocks = new ArrayList<>();
     final Map<HazardPlanner.Point, Object> arenaInfernoSafeBlocks = new LinkedHashMap<>();
+    final Map<HazardPlanner.Point, String> arenaInfernoOriginalBlocks = new LinkedHashMap<>();
 
     int combatLevelY() { return combatY; }
     int boundedCombatRadius(int r) { return r; }
@@ -124,11 +139,17 @@ public final class InfernoFrontProbe {
 
     // @@PRODUCTION_HELPERS@@
 
+    /**
+     * The whole allowed disc exists as terrain, but the mutated set is only the
+     * non-safe cells - exactly what {@code arenaInferno(...)} journals today.
+     * Feeding the ticker the safe cells too would measure a sweep nobody ships.
+     */
     void seedArena() {
         for (int x = -arenaRadius; x <= arenaRadius; x++) {
             for (int z = -arenaRadius; z <= arenaRadius; z++) {
                 if ((long) x * x + (long) z * z > (long) arenaRadius * arenaRadius) continue;
                 blocks.put(new HazardPlanner.Point(x, z), new Block(x, combatY - 1, z, "org.bukkit.Material.STONE"));
+                arenaInfernoOriginalBlocks.put(new HazardPlanner.Point(x, z), "org.bukkit.Material.STONE");
             }
         }
     }
@@ -142,8 +163,8 @@ public final class InfernoFrontProbe {
         }
     }
 
-    void heatPass(double progress) {
-        for (InfernoArenaLifecyclePolicy.Cell c : heatedInfernoCells(new LinkedHashSet<>(allCells()), progress)) {
+    void heatPass(Set<InfernoArenaLifecyclePolicy.Cell> mutated, double progress) {
+        for (InfernoArenaLifecyclePolicy.Cell c : heatedInfernoCells(mutated, progress)) {
             Block b = blocks.get(new HazardPlanner.Point(c.x(), c.z()));
             if (b != null && !arenaInfernoBlocks.contains(b)) {
                 applyInfernoBurningBlock(b);
@@ -182,6 +203,25 @@ public final class InfernoFrontProbe {
 
     static void check(boolean c, String m) { if (!c) throw new AssertionError(m); }
 
+    void dumpState() {
+        System.out.println(state());
+    }
+
+    String state() {
+        StringBuilder out = new StringBuilder();
+        int coldMutated = 0;
+        for (Map.Entry<HazardPlanner.Point, Block> e : blocks.entrySet()) {
+            if (safeCells.contains(e.getKey())) continue;
+            if (e.getValue().cold()) {
+                coldMutated++;
+                if (coldMutated <= 5) out.append(" cold ").append(e.getKey())
+                        .append(" data=").append(e.getValue().getBlockData())
+                        .append(" orig=").append(arenaInfernoOriginalBlocks.get(e.getKey()));
+            }
+        }
+        return "mutated=" + (blocks.size() - safeCells.size()) + " coldMutated=" + coldMutated + out;
+    }
+
     void run() {
         seedArena();
 
@@ -191,9 +231,15 @@ public final class InfernoFrontProbe {
         cold.add(new InfernoArenaLifecyclePolicy.Cell(-5, -5));
         paintSafe(cold);
 
-        int total = blocks.size();
+        // The mutated set: every existing cell the policy did not paint cold.
+        Set<InfernoArenaLifecyclePolicy.Cell> mutated = new LinkedHashSet<>();
+        for (HazardPlanner.Point p : blocks.keySet()) {
+            if (safeCells.contains(p)) continue;
+            mutated.add(new InfernoArenaLifecyclePolicy.Cell(p.x(), p.z()));
+        }
+        int total = mutated.size();
 
-        heatPass(0.0D);
+        heatPass(mutated, 0.0D);
         int afterCentre = burningCount();
         check(afterCentre > 0, "the centre must burn from the first tick");
         check(afterCentre < total,
@@ -204,14 +250,14 @@ public final class InfernoFrontProbe {
         int previous = afterCentre;
         int[] steps = {20, 40, 60, 80, 100};
         for (int step : steps) {
-            heatPass(step / 100.0D);
+            heatPass(mutated, step / 100.0D);
             int now = burningCount();
             check(now >= previous, "the front must never shrink: " + previous + " -> " + now);
             previous = now;
         }
-        check(burningCount() == total - coldCount(),
+        check(burningCount() == total,
                 "a completed sweep must burn every non-safe cell, got "
-                        + burningCount() + " of " + (total - coldCount()));
+                        + burningCount() + " of " + total + "\n" + state());
 
         for (HazardPlanner.Point p : safeCells) {
             Block b = blocks.get(p);
@@ -229,10 +275,17 @@ public final class InfernoFrontProbe {
 
 def build_probe():
     text = source()
+    for name in ("private List<InfernoArenaLifecyclePolicy.Cell> heatedInfernoCells(",
+                 "private double infernoNormalisedRadius(",
+                 "private boolean applyInfernoBurningBlock(",
+                 # The literal burning surface is production's, not a stub.
+                 "private static Material infernoSurface("):
+        assert name in text, name
     helpers = "\n\n".join([
         method("private List<InfernoArenaLifecyclePolicy.Cell> heatedInfernoCells("),
         method("private double infernoNormalisedRadius("),
-        method("private void applyInfernoBurningBlock("),
+        method("private boolean applyInfernoBurningBlock("),
+        method("private static Material infernoSurface("),
     ])
     # The helpers call Bukkit.createBlockData; the probe supplies the detached one.
     helpers = helpers.replace("Bukkit.createBlockData(", "probeBlockData(")

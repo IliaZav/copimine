@@ -103,7 +103,12 @@ public final class Wave7AbilityEffectRuntime {
         Emitter emitter = dustAwareEmitter((particle, point, count, extra, dust) -> {
             try {
                 World world = actorFeet.getWorld();
-                world.spawnParticle(particle, point, count, 0D, 0D, 0D, extra, particlePayload(particle, dust));
+                // Hand Paper the payload exactly as the adapter typed it: a
+                // DustOptions for DUST, a Float for DRAGON_BREATH, null for a
+                // Void-typed particle. Casting every payload to DustOptions
+                // turned the dragon-breath pass into a ClassCastException.
+                world.spawnParticle(particle, point, count, 0D, 0D, 0D, extra,
+                        particlePayload(particle, dust));
             } catch (RuntimeException rejected) {
                 reportRejectedParticle(particle, rejected);
             }

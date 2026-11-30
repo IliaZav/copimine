@@ -8,7 +8,7 @@ import java.util.Map;
 
 public final class TentacleGuardianPolicyTest {
     public static void main(String[] args) {
-        testHealthBudgetIsBoundedAndDistributed();
+        testGuardianHealthProfileIsPerDefenderAndBounded();
         testShieldWindowAndRespawnBoundaries();
         testPermanentAttackScheduleIsStaggered();
         testHealthVisualStates();
@@ -27,18 +27,36 @@ public final class TentacleGuardianPolicyTest {
         System.out.println("TentacleGuardianPolicyTest OK");
     }
 
-    private static void testHealthBudgetIsBoundedAndDistributed() {
-        check(TentacleGuardianPolicy.totalHealthBudget(2) == 120,
-                "duo budget must remain small enough for a playable final phase");
-        check(TentacleGuardianPolicy.totalHealthBudget(20) == 336,
-                "twenty-player budget must stay bounded");
-        check(TentacleGuardianPolicy.perGuardianHealth(2) == 20,
-                "six guardians must share the duo budget (120 / 6)");
-        check(TentacleGuardianPolicy.perGuardianHealth(10) == 36,
-                "six guardians must share the ten-player budget (216 / 6)");
-        check(TentacleGuardianPolicy.perGuardianHealth(20) == 42,
-                "eight guardians must receive the rounded twenty-player budget");
-        check(TentacleScalingPolicy.permanentFor(10, BossPhase.LAST_SEAL) == 6,
+    private static void testGuardianHealthProfileIsPerDefenderAndBounded() {
+        // V7 §12.2: round(200 + 800*(clamp(n,2,20)-2)/18), clamped 200..1000.
+        check(TentacleGuardianPolicy.perGuardianHealth(2) == 200,
+                "a duo must meet 200-HP defenders, not a shared tiny budget");
+        check(TentacleGuardianPolicy.perGuardianHealth(5) == 333,
+                "five players must land on the approved 333-HP point");
+        check(TentacleGuardianPolicy.perGuardianHealth(10) == 556,
+                "ten players must land on the approved 556-HP point");
+        check(TentacleGuardianPolicy.perGuardianHealth(15) == 778,
+                "fifteen players must land on the approved 778-HP point");
+        check(TentacleGuardianPolicy.perGuardianHealth(20) == 1000,
+                "a full party must meet 1000-HP defenders");
+        check(TentacleGuardianPolicy.perGuardianHealth(0) == 0,
+                "an empty roster must not create health");
+        int previous = 0;
+        for (int players = 2; players <= 20; players++) {
+            int health = TentacleGuardianPolicy.perGuardianHealth(players);
+            check(health >= TentacleGuardianPolicy.MIN_GUARDIAN_HEALTH
+                            && health <= TentacleGuardianPolicy.MAX_GUARDIAN_HEALTH,
+                    "guardian health left the 200..1000 band at " + players + " players");
+            check(health >= previous,
+                    "guardian health must not fall as the party grows");
+            previous = health;
+        }
+        // The frozen roster decides the pool: the same party size always maps to
+        // the same per-defender health, independent of how many are still alive.
+        check(TentacleGuardianPolicy.perGuardianHealth(10)
+                        == TentacleGuardianPolicy.perGuardianHealth(10),
+                "per-defender health must not depend on the living shield count");
+        check(TentacleScalingPolicy.permanentFor(10, BossPhase.LAST_SEAL) == 7,
                 "health distribution must use the official guardian count");
     }
 

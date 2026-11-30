@@ -31,8 +31,17 @@ public final class TentacleGuardianPolicy {
     public static final double STRIKE_DAMAGE = 10.0D;
     public static final double STRIKE_KNOCKBACK = 0.45D;
     public static final double STRIKE_LIFT = 0.25D;
-    public static final int MIN_TOTAL_HEALTH = 120;
-    public static final int MAX_TOTAL_HEALTH = 336;
+    /**
+     * V7 §12.2: each permanent defender owns a real pool of its own, not a
+     * share of a tiny aggregate. The approved engineering profile is
+     * {@code round(200 + 800 * (clamp(n,2,20) - 2) / 18)}, clamped to
+     * 200...1000, so a duo faces six 200-HP defenders and a full party faces
+     * eight 1000-HP defenders.
+     */
+    public static final int MIN_GUARDIAN_HEALTH = 200;
+    public static final int MAX_GUARDIAN_HEALTH = 1000;
+    private static final int HEALTH_SCALE_MIN_PLAYERS = 2;
+    private static final int HEALTH_SCALE_MAX_PLAYERS = 20;
     public static final String SNAPSHOT_PREFIX = "tentacle-guardian.";
     private static final int MAX_SNAPSHOT_SLOTS = TentacleScalingPolicy.MAX_PERMANENT;
 
@@ -40,25 +49,26 @@ public final class TentacleGuardianPolicy {
     }
 
     /**
-     * Keep a small two-player budget while adding bounded pressure for a full
-     * party.  The cap is independent of the number of entities in the room.
+     * The per-defender pool, fixed from the frozen initial roster. A defender's
+     * health never scales a second time and never depends on how many shields
+     * are still standing.
      */
-    public static int totalHealthBudget(int players) {
+    public static int perGuardianHealth(int players) {
         int safePlayers = Math.max(0, Math.min(20, players));
         if (safePlayers == 0) {
             return 0;
         }
-        return Math.min(MAX_TOTAL_HEALTH,
-                MIN_TOTAL_HEALTH + Math.max(0, safePlayers - 2) * 12);
-    }
-
-    public static int perGuardianHealth(int players) {
-        int count = TentacleScalingPolicy.permanentFor(players, BossPhase.LAST_SEAL);
-        if (count <= 0) {
+        if (TentacleScalingPolicy.permanentFor(safePlayers, BossPhase.LAST_SEAL) <= 0) {
             return 0;
         }
-        int total = totalHealthBudget(players);
-        return (total + count - 1) / count;
+        int clamped = Math.max(HEALTH_SCALE_MIN_PLAYERS,
+                Math.min(HEALTH_SCALE_MAX_PLAYERS, safePlayers));
+        int span = HEALTH_SCALE_MAX_PLAYERS - HEALTH_SCALE_MIN_PLAYERS;
+        long health = MIN_GUARDIAN_HEALTH + Math.round(
+                (MAX_GUARDIAN_HEALTH - MIN_GUARDIAN_HEALTH)
+                        * (double) (clamped - HEALTH_SCALE_MIN_PLAYERS) / span);
+        return (int) Math.max(MIN_GUARDIAN_HEALTH,
+                Math.min(MAX_GUARDIAN_HEALTH, health));
     }
 
     public static boolean shielded(BossPhase stage, int livingGuardians,

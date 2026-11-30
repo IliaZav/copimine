@@ -14,6 +14,23 @@ public final class TentacleScalingPolicyTest {
                 "six-segment client rig must not apply a second scale multiplier");
         check(TentacleScalingPolicy.MIN_SPAWN_SEPARATION >= 2.5D,
                 "tentacle roots must not overlap so every cast remains readable");
+        // V7 §12.1: the permanent defender doubles the authored rig to 9-10
+        // blocks and its carrier box must end with the visible body.
+        check(TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER == 2.0D,
+                "the permanent guardian model must be doubled exactly once");
+        check(TentacleScalingPolicy.PERMANENT_RENDERED_HEIGHT >= 9.0D
+                        && TentacleScalingPolicy.PERMANENT_RENDERED_HEIGHT <= 10.0D,
+                "the doubled guardian rig must land in the 9-10 block band: "
+                        + TentacleScalingPolicy.PERMANENT_RENDERED_HEIGHT);
+        check(TentacleScalingPolicy.PERMANENT_HITBOX_HEIGHT
+                        >= TentacleScalingPolicy.PERMANENT_RENDERED_HEIGHT - 0.3D,
+                "the guardian carrier must reach the top of the doubled rig");
+        check(TentacleScalingPolicy.PERMANENT_HITBOX_HEIGHT
+                        <= TentacleScalingPolicy.PERMANENT_RENDERED_HEIGHT + 0.3D,
+                "the guardian carrier must not become an invisible box above the rig");
+        check(TentacleScalingPolicy.PERMANENT_CARRIER_SCALE > 0.75D
+                        && TentacleScalingPolicy.PERMANENT_CARRIER_SCALE < 0.90D,
+                "the 3.6x12 Giant carrier must be scaled for the doubled height");
         check(TentacleScalingPolicy.TEMPORARY_CAST_INTERVAL_TICKS <= 60L,
                 "cast tentacles must refill during the active late-phase fight");
         testPermanentGuardiansOnlyExistInTheLastSeal();

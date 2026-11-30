@@ -708,7 +708,9 @@ def test_wave7_final_seal_suspends_vanilla_enderman_teleport_ai() -> None:
 def test_tentacle_hitbox_covers_the_full_visible_rig() -> None:
     source = read(PLUGIN_SRC / "CopiMineEndEvent.java")
     config = read(PLUGIN / "config.yml")
-    assert "hitbox-height: 6.25" in config
+    # V7 §12.1: the permanent guardian is doubled, so the guardian envelope is
+    # the 9-10-block height, not the old ambush 6.25 guide.
+    assert "hitbox-height: 9.76" in config
     spawn_start = source.index("private ItemDisplay spawnTentacle")
     spawn_end = source.index("private void updateTentacle", spawn_start)
     spawn = source[spawn_start:spawn_end]
@@ -716,7 +718,9 @@ def test_tentacle_hitbox_covers_the_full_visible_rig() -> None:
     assert "entity.setAI(false);" in spawn
     assert "entity.setInvisible(true);" in spawn
     assert "Attribute.GENERIC_SCALE" in spawn
-    assert "scale.setBaseValue(tentacleCarrierScale() * roleScale);" in spawn
+    assert "scale.setBaseValue(carrierScale);" in spawn
+    assert "tentaclePermanentCarrierScale()" in spawn
+    assert "TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER" in spawn
     assert "tentacleHitboxesByDisplay.put(display.getUniqueId(), hitbox.getUniqueId());" in spawn
     assert "tentacleDisplaysByHitbox.put(hitbox.getUniqueId(), display.getUniqueId());" in spawn
     size_start = source.index("private double tentacleHitboxHeight()")

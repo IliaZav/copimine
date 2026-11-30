@@ -10,6 +10,7 @@ import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.plugin.java.JavaPlugin;
 import me.copimine.endevent.domain.BossHealthPolicy;
+import me.copimine.endevent.domain.BossPhase;
 import me.copimine.endevent.domain.BossFinalStrikePolicy;
 import me.copimine.endevent.domain.AbyssAnchorPolicy;
 import me.copimine.endevent.domain.PortalCapturePolicy;
@@ -189,11 +190,10 @@ public record EventConfig(
         Map<String, MusicTrack> phaseMusic = readPhaseMusic(
                 requiredSection(music, "phase"), schemaVersion);
         ConfigurationSection phaseThresholds = requiredSection(boss, "phase-thresholds");
-        double huntFraction = phaseFraction(phaseThresholds, "hunt");
         double lastSealFraction = phaseFraction(phaseThresholds, "last-seal");
-        if (!(lastSealFraction < huntFraction && huntFraction < 1.0D)) {
+        if (Math.abs(lastSealFraction - BossPhase.LAST_SEAL.upperExclusive()) > 0.000001D) {
             throw new IllegalStateException(
-                    "boss.phase-thresholds must satisfy 0 <= last-seal < hunt < 1");
+                    "boss.phase-thresholds.last-seal must match the approved 0.30 boundary");
         }
         int[] target = secondsRange(boss, "target-rotation-seconds");
         int[] spells = secondsRange(boss, "spell-cooldown-seconds");
@@ -454,8 +454,8 @@ public record EventConfig(
                 || respawnDelayTicks < 400 || respawnDelayTicks > 3600
                 || attackIntervalTicks < 100 || attackIntervalTicks > 400
                 || attackStaggerTicks < 0 || attackStaggerTicks > 80
-                || !Double.isFinite(hitboxWidth) || hitboxWidth < 0.5D || hitboxWidth > 2.5D
-                || !Double.isFinite(hitboxHeight) || hitboxHeight < 1.5D || hitboxHeight > 7.0D) {
+                || !Double.isFinite(hitboxWidth) || hitboxWidth < 0.5D || hitboxWidth > 5.0D
+                || !Double.isFinite(hitboxHeight) || hitboxHeight < 1.5D || hitboxHeight > 11.0D) {
             throw new IllegalStateException("boss.tentacle-guardians contains unsafe bounds");
         }
         return new TentacleGuardianTuning(section.getBoolean("enabled", true),

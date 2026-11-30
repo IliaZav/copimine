@@ -83,15 +83,19 @@ public final class BossPhasePolicy {
                     EndRiftAiPolicy.BossSpell.CHEST_STRIKE,
                     EndRiftAiPolicy.BossSpell.GROUND_SLAM);
             case LAST_SEAL -> List.of(
-                    EndRiftAiPolicy.BossSpell.VOID_MARK,
-                    // The inferno belongs to OVERLOAD; LAST_SEAL keeps the four
-                    // main cocoon spells plus the approved ground kit. Its
-                    // 20-second cocoon beam is a separate subsystem, not this
-                    // ordinary CHEST_BEAM.
-                    EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
-                    EndRiftAiPolicy.BossSpell.KAGUNE_STAB,
+                    // V7 §12.3: the active cocoon set is exactly the four main
+                    // abilities. Three of them are pooled casts here: the 5x5
+                    // eruption, the three-wave ring (the SMALL_KAGUNE id is the
+                    // ring dispatch, not the retired small summon) and the
+                    // scattered group strike. The fourth, the 20-second chest
+                    // beam, is a separate heavy subsystem that schedules its own
+                    // 400/2400 timeline, so it is deliberately not in this pool.
+                    // The old VOID_MARK, BOSS_FIREBALL and FINAL_STRIKE casts are
+                    // not cocoon spells; they stay reachable only through an
+                    // explicit forced admin/live probe, never through selection.
                     EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION,
-                    EndRiftAiPolicy.BossSpell.FINAL_STRIKE);
+                    EndRiftAiPolicy.BossSpell.KAGUNE_STAB,
+                    EndRiftAiPolicy.BossSpell.SMALL_KAGUNE);
         };
     }
 

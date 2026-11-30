@@ -11,8 +11,41 @@ public final class EndRiftTentacleWorldScalePolicy {
     public static final float BASE_RENDER_SCALE = 0.40F;
     /** Renders the 7.8681-unit authored height at about 4.9 world blocks. */
     public static final float BASE_LENGTH_RENDER_SCALE = 0.62F;
+    /**
+     * V7 §12.1: the permanent defensive Kagune is rendered at roughly twice
+     * the ambush/ring size, 9-10 blocks tall instead of 4.5-5. The source
+     * model is authored once; only the role multiplier changes, so the pose,
+     * bones and sockets stay identical.
+     */
+    public static final float PERMANENT_MODEL_MULTIPLIER = 2.0F;
+    /** Rendered height of a permanent defender in world blocks. */
+    public static final float PERMANENT_RENDERED_HEIGHT_BLOCKS =
+            7.8681F * BASE_LENGTH_RENDER_SCALE * PERMANENT_MODEL_MULTIPLIER;
 
     private EndRiftTentacleWorldScalePolicy() {
+    }
+
+    /** Role tag the server attaches to a permanent Last Seal defender. */
+    public static boolean isPermanentDefender(String role) {
+        return "PERMANENT".equals(role);
+    }
+
+    /** Matrix X/Z scale for a role, including the doubled permanent body. */
+    public static float widthScaleForRole(float rigScale, String role) {
+        return rendererScaleForRig(rigScale)
+                * (isPermanentDefender(role) ? PERMANENT_MODEL_MULTIPLIER : 1.0F);
+    }
+
+    /** Matrix Y scale for a role, including the doubled permanent body. */
+    public static float lengthScaleForRole(float rigScale, String role) {
+        return rendererLengthScaleForRig(rigScale)
+                * (isPermanentDefender(role) ? PERMANENT_MODEL_MULTIPLIER : 1.0F);
+    }
+
+    /** World height for a role, used by the hitbox and reach policies. */
+    public static float worldHeightForRole(float authoredUnits, float rigScale, String role) {
+        float safeUnits = Float.isFinite(authoredUnits) ? Math.max(0.0F, authoredUnits) : 0.0F;
+        return safeUnits * lengthScaleForRole(rigScale, role);
     }
 
     /**

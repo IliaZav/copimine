@@ -12,6 +12,24 @@ public final class TentacleScalingPolicy {
     public static final double DEFAULT_CLIENT_RENDER_SCALE = 1.0D;
     /** Minimum horizontal gap between two visible tentacle roots. */
     public static final double MIN_SPAWN_SEPARATION = 2.75D;
+    /**
+     * V7 §12.1: the permanent defender is the same authored Kagune rendered at
+     * roughly twice the ambush size (9-10 blocks instead of 4.5-5). The client
+     * doubles the matrix through
+     * {@code EndRiftTentacleWorldScalePolicy.PERMANENT_MODEL_MULTIPLIER}; the
+     * server keeps the matching rendered height here so the carrier box can be
+     * matched to the visible body instead of growing into an invisible one.
+     */
+    public static final double PERMANENT_RENDERED_HEIGHT = 7.8681D * 0.62D * 2.0D;
+    /** Uniform model multiplier the client applies to the permanent rig. */
+    public static final double PERMANENT_MODEL_MULTIPLIER = 2.0D;
+    /** Default carrier width/height for the doubled guardian. */
+    public static final double PERMANENT_HITBOX_WIDTH = 2.95D;
+    public static final double PERMANENT_HITBOX_HEIGHT = PERMANENT_RENDERED_HEIGHT;
+    /** Giant (3.6 x 12 native) scale whose height matches the doubled model. */
+    public static final double PERMANENT_CARRIER_SCALE =
+            PERMANENT_HITBOX_HEIGHT / 12.0D * 1.02D;
+
     /** Cast visuals refill in two-second steps instead of appearing once per phase. */
     public static final long TEMPORARY_CAST_INTERVAL_TICKS = 40L;
 

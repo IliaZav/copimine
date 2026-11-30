@@ -12089,7 +12089,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void handleBoss(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            message(sender, "&e/cmend boss spawn [official confirm]|info|damage <n>|phase <awakening|hunt|rift|overload|rage|last_seal>|freeze|unfreeze|kill <cleanup|simulate-victory confirm>|spell <type>");
+            message(sender, "&e/cmend boss spawn [official confirm]|info|damage <n>|phase <awakening|rift|overload|last_seal>|freeze|unfreeze|kill <cleanup|simulate-victory confirm>|spell <type>");
             return;
         }
         switch (args[1].toLowerCase(Locale.ROOT)) {
@@ -12124,7 +12124,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 String requested = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "";
                 if (boss == null) {
                     message(sender, "&cBoss отсутствует.");
-                } else if (List.of("awakening", "hunt", "rift", "overload", "rage", "last_seal")
+                } else if (List.of("awakening", "rift", "overload", "last_seal")
                         .contains(requested)) {
                     BossPhase requestedPhase = BossPhase.valueOf(requested.toUpperCase(Locale.ROOT));
                     double fraction = requestedPhase == BossPhase.AWAKENING
@@ -12145,7 +12145,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     }
                     message(sender, "&aBoss phase " + requestedPhase.name() + " вызвана.");
                 } else {
-                    message(sender, "&e/cmend boss phase <awakening|hunt|rift|overload|rage|last_seal>");
+                    message(sender, "&e/cmend boss phase <awakening|rift|overload|last_seal>");
                 }
             }
             case "freeze", "unfreeze" -> {
@@ -12236,7 +12236,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     message(sender, "&e/cmend boss spell <void_blast|rift_projectile|rift_arrows|void_mark|summon_servants|arena_inferno|final_strike|boss_fireball|melee_swipe|chest_strike|chest_beam|ground_slam|ambush_grab|small_kagune|kagune_stab|kagune_eruption>");
                 }
             }
-            default -> message(sender, "&e/cmend boss spawn [official confirm]|info|damage <n>|phase <awakening|hunt|rift|overload|rage|last_seal>|freeze|unfreeze|kill <cleanup|simulate-victory confirm>|spell <type>");
+            default -> message(sender, "&e/cmend boss spawn [official confirm]|info|damage <n>|phase <awakening|rift|overload|last_seal>|freeze|unfreeze|kill <cleanup|simulate-victory confirm>|spell <type>");
         }
     }
 
@@ -60797,6 +60797,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 TENTACLE_DISPLAY_HEIGHT / 12.0D) * 1.02D;
     }
 
+    /**
+     * V7 §12.1: the doubled permanent guardian gets a carrier sized from the
+     * configured permanent envelope, not from the ambush envelope. The
+     * height term dominates, so the box ends where the visible body ends
+     * instead of growing into the forbidden invisible box.
+     */
+    private double tentaclePermanentCarrierScale() {
+        return Math.max(tentacleHitboxWidth() / 3.6D,
+                tentacleHitboxHeight() / 12.0D) * 1.02D;
+    }
+
     private boolean tentacleGuardianShielded() {
         return tentacleGuardianShieldedAt(bossPhase);
     }
@@ -61184,10 +61195,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             else location.setYaw(slot * 45F);
         }
         boolean smallKagune = tentacleKind == TentacleAnimationPolicy.Kind.SMALL;
+        boolean permanentGuardian = tentacleKind == TentacleAnimationPolicy.Kind.PERMANENT;
         float roleScale = smallKagune ? (float) smallKaguneTuning().scale() : 1.0F;
-        float displayWidth = TENTACLE_DISPLAY_WIDTH * roleScale;
-        float displayHeight = TENTACLE_DISPLAY_HEIGHT * roleScale;
-        float fallbackScale = TENTACLE_FALLBACK_SCALE * roleScale;
+        // V7 §12.1: the permanent defender is the same authored rig rendered at
+        // twice the ambush size. The item-display envelope and the carrier
+        // hitbox both follow that height so the taller model never leaves an
+        // invisible box above the visible body.
+        float modelMultiplier = permanentGuardian
+                ? (float) TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER : 1.0F;
+        float displayScale = roleScale * modelMultiplier;
+        float displayWidth = TENTACLE_DISPLAY_WIDTH * displayScale;
+        float displayHeight = (permanentGuardian
+                ? (float) TentacleScalingPolicy.PERMANENT_RENDERED_HEIGHT
+                : TENTACLE_DISPLAY_HEIGHT) * roleScale;
+        float fallbackScale = TENTACLE_FALLBACK_SCALE * displayScale;
+        float carrierScale = (float) (permanentGuardian
+                ? tentaclePermanentCarrierScale()
+                : tentacleCarrierScale()) * roleScale;
         ItemDisplay display = location.getWorld().spawn(location, ItemDisplay.class, entity -> {
             entity.setItemStack(overlayItem(MODEL_RIFT_TENTACLE, "end_event_rift_tentacle"));
             entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
@@ -61202,8 +61226,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             entity.setInvulnerable(true);
             entity.setShadowRadius(0.0F);
             entity.setTransformation(new Transformation(
-                    new Vector3f(-TENTACLE_FALLBACK_CENTER * roleScale, 0.0F,
-                            -TENTACLE_FALLBACK_CENTER * roleScale),
+                    new Vector3f(-TENTACLE_FALLBACK_CENTER * displayScale, 0.0F,
+                            -TENTACLE_FALLBACK_CENTER * displayScale),
                     new AxisAngle4f(),
                     new Vector3f(fallbackScale, fallbackScale,
                             fallbackScale), new AxisAngle4f()));
@@ -61248,7 +61272,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     Integer.MAX_VALUE, 0, false, false, false));
             AttributeInstance scale = entity.getAttribute(Attribute.GENERIC_SCALE);
             if (scale != null) {
-                scale.setBaseValue(tentacleCarrierScale() * roleScale);
+                scale.setBaseValue(carrierScale);
             }
             AttributeInstance maxHealth = entity.getAttribute(Attribute.GENERIC_MAX_HEALTH);
             if (maxHealth != null) {
@@ -61484,6 +61508,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         healthBefore - healthAfter));
     }
 
+    private double tentacleGrabSocketHeight(ItemDisplay display) {
+        TentacleController.VisualState state = display == null ? null
+                : tentacleController.state(display.getUniqueId());
+        boolean permanent = state != null
+                && state.kind() == TentacleAnimationPolicy.Kind.PERMANENT;
+        // V7 §12.1: the permanent rig is doubled, so a held player must hang
+        // from the visible hand at twice the old socket height.
+        return TENTACLE_GRAB_SOCKET_HEIGHT
+                * (permanent ? TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER : 1.0D);
+    }
+
     private boolean acceptGuardianCapture(ItemDisplay display, Player target) {
         Location origin = display.getLocation();
         if (!isActiveBossParticipant(target) || !origin.getWorld().equals(target.getWorld())
@@ -61493,7 +61528,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || tentacleController.states().values().stream().anyMatch(other -> !other.entityId().equals(display.getUniqueId())
                         && (other.state() == TentacleAnimationPolicy.State.HOLD
                         || other.state() == TentacleAnimationPolicy.State.THROW))) return false;
-        Location socket = origin.clone().add(0, TENTACLE_GRAB_SOCKET_HEIGHT, 0);
+        Location socket = origin.clone().add(0, tentacleGrabSocketHeight(display), 0);
         if (!isArenaLocation(socket) || !isSafeTentacleHoldLocation(socket, target)
                 || !hasProjectileBlockLineOfSight(target.getEyeLocation(), socket)) return false;
         if (!applyTentacleReleaseHit(display, target, false) || target.isDead() || !isActiveBossParticipant(target)) return false;
@@ -62020,7 +62055,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (heldByDisplay != null && !heldByDisplay.equals(playerId)
                 || heldByDisplay == null && tentacleHeldPlayers.containsValue(playerId)) return false;
         Location root = display.getLocation();
-        Location socket = root.clone().add(0.0D, TENTACLE_GRAB_SOCKET_HEIGHT, 0.0D);
+        Location socket = root.clone().add(0.0D, tentacleGrabSocketHeight(display), 0.0D);
         if (heldByDisplay == null) {
             var state = tentacleController.state(displayId);
             boolean reachable = state != null && (state.temporary()
@@ -62327,16 +62362,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // the server socket at a deterministic base location.
         float roleScale = state.kind() == TentacleAnimationPolicy.Kind.SMALL
                 ? (float) smallKaguneTuning().scale() : 1.0F;
-        float fallbackScale = TENTACLE_FALLBACK_SCALE * roleScale;
+        // Respawn and restore re-apply the fallback transform; the doubled
+        // permanent rig must keep its envelope or the restored guardian would
+        // snap back to the ambush size.
+        float displayScale = roleScale * (state.kind() == TentacleAnimationPolicy.Kind.PERMANENT
+                ? (float) TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER : 1.0F);
+        float fallbackScale = TENTACLE_FALLBACK_SCALE * displayScale;
         display.setTransformation(new Transformation(
-                new Vector3f(-TENTACLE_FALLBACK_CENTER * roleScale, 0.0F,
-                        -TENTACLE_FALLBACK_CENTER * roleScale),
+                new Vector3f(-TENTACLE_FALLBACK_CENTER * displayScale, 0.0F,
+                        -TENTACLE_FALLBACK_CENTER * displayScale),
                 new AxisAngle4f(),
                 new Vector3f(fallbackScale, fallbackScale, fallbackScale),
                 new AxisAngle4f()));
         if (state.state() == TentacleAnimationPolicy.State.EMERGING
                 || state.state() == TentacleAnimationPolicy.State.SPAWN_UNDER_PLAYER) {
-            renderTentacleEmergence(display, state, roleScale);
+            renderTentacleEmergence(display, state, displayScale);
         }
         if (eventTickCounter % 20L == 0L
                 && (state.state() == TentacleAnimationPolicy.State.TELEGRAPH_GRAB
@@ -71483,7 +71523,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         if (args.length == 4 && "test".equalsIgnoreCase(args[0]) && "visuals".equalsIgnoreCase(args[1])
                 && "boss".equalsIgnoreCase(args[2])) {
-            return List.of("awakening", "hunt", "rift", "overload", "rage", "last_seal");
+            return List.of("awakening", "rift", "overload", "last_seal");
         }
         if (args.length == 3 && "gate".equalsIgnoreCase(args[0]) && "restore".equalsIgnoreCase(args[1])) {
             return List.of("confirm");
@@ -71514,7 +71554,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return List.of("confirm");
         }
         if (args.length == 3 && "boss".equalsIgnoreCase(args[0]) && "phase".equalsIgnoreCase(args[1])) {
-            return List.of("awakening", "hunt", "rift", "overload", "rage", "last_seal");
+            return List.of("awakening", "rift", "overload", "last_seal");
         }
         if (args.length == 3 && "boss".equalsIgnoreCase(args[0]) && "kill".equalsIgnoreCase(args[1])) {
             return List.of("cleanup", "simulate-victory");

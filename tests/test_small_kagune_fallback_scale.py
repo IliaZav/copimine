@@ -12,6 +12,7 @@ def test_small_carrier_does_not_reset_to_full_size_on_the_next_tick(tmp_path):
     probe = tmp_path / "SmallCarrierScaleProbe.java"
     probe.write_text(r'''
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
+import me.copimine.endevent.domain.TentacleScalingPolicy;
 public class SmallCarrierScaleProbe {
     record Vector3f(float x,float y,float z) { }
     static class AxisAngle4f { }
@@ -38,8 +39,13 @@ public class SmallCarrierScaleProbe {
         var p=new SmallCarrierScaleProbe();var actor=new ItemDisplay();
         for(var kind:TentacleAnimationPolicy.Kind.values()){
             p.updateTentacleDisplay(actor,new TentacleController.VisualState(kind,TentacleAnimationPolicy.State.READY));
-            float size=kind==TentacleAnimationPolicy.Kind.SMALL?2.4f:6f;
-            float center=kind==TentacleAnimationPolicy.Kind.SMALL?-1.2f:-3f;
+            // V7 §12.1: the permanent guardian keeps the doubled fallback
+            // transform, the small role keeps its tuned 0.4 scale, and every
+            // ambush role keeps the authored envelope.
+            float size=kind==TentacleAnimationPolicy.Kind.SMALL?2.4f
+                    :kind==TentacleAnimationPolicy.Kind.PERMANENT?12f:6f;
+            float center=kind==TentacleAnimationPolicy.Kind.SMALL?-1.2f
+                    :kind==TentacleAnimationPolicy.Kind.PERMANENT?-6f:-3f;
             close(actor.transform.scale.x,size);close(actor.transform.scale.y,size);close(actor.transform.scale.z,size);
             close(actor.transform.translation.x,center);close(actor.transform.translation.z,center);
         }

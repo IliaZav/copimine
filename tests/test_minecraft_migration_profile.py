@@ -365,11 +365,15 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # now the 16-block round eruption and the client dropped its title overlay,
     # so the jar moved to 30 869 666 B. Repinned from TWO independent cold
     # `gradle test jar` runs that agreed byte for byte.
-    assert artifact['size'] == 30_869_666
+    # 30-November (V7 doubled permanent defender): the client role scale now
+    # multiplies the permanent rig by 2.0 (EndRiftTentacleWorldScalePolicy),
+    # so the merged jar moved to 30 869 983 B. Repinned from a clean
+    # `gradle test jar` on the pinned Temurin 25 toolchain.
+    assert artifact['size'] == 30_869_983
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'afed042c20940e3566061b0e0066d234437e1b16568677cf3470dc75617c2cb0314c52830785efbb16e339bddaaafaee69ca0d5726bfcbf099048f812b40abcc'
+        'b4ac0d15f41f589d1c41e5df78abee333ef7fd2338318aebb3bfbe295455afb4275a4ae93bf102f942a2bcf18af8aadbca7c8e0e3fba8ff0693b790e5105557e'
     )
 
 

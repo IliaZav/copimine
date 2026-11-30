@@ -3,9 +3,9 @@
     "generatedFor":  "CopiMine release hardening",
     "clientArchive":  {
                           "path":  "thirdparty/CopiMineMods.zip",
-                          "sha1":  "deb6f2d3fb74eb17a19f1133114cfa195b820b81",
+                          "sha1":  "5c1966a6175b2acd783685fd6995698528d6d22b",
                           "downloadPath":  "/downloads/CopiMineMods.zip",
-                          "sha256":  "cf70d8bab897c61158d1aab4bbd8fed398bcf9e7a62758fa83b84145497bf7d8"
+                          "sha256":  "3044836694380e4c65829f5d91745af89671535a61b987196b4f9ccacf2778e2"
                       },
     "requiredExternal":  [
 

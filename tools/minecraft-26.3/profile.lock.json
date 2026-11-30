@@ -19,8 +19,8 @@
   "clientArtifact": {
     "filename": "CopiMineClient-0.1.5+26.3.jar",
     "version": "0.1.5+26.3",
-    "size": 30869666,
-    "sha512": "afed042c20940e3566061b0e0066d234437e1b16568677cf3470dc75617c2cb0314c52830785efbb16e339bddaaafaee69ca0d5726bfcbf099048f812b40abcc"
+    "size": 30869983,
+    "sha512": "b4ac0d15f41f589d1c41e5df78abee333ef7fd2338318aebb3bfbe295455afb4275a4ae93bf102f942a2bcf18af8aadbca7c8e0e3fba8ff0693b790e5105557e"
   },
   "paper": {
     "build": 205,
@@ -47,9 +47,9 @@
     "clientPortComplete": true
   },
   "resourcePackMigration": {
-    "legacyPackSha256": "580cc84f3a5e1072a67053290b9a9720b82c4e1d198411a8afa87cb3e1901a83",
-    "candidateSha256": "de280c8420b4057a4229af597922cce9341177e8feab17912dd0224dbb062c6a",
-    "legacyPackSize": 27862402,
-    "candidateSize": 34299506
+    "legacyPackSha256": "39cc18130aa5e2774edb001bd9293bf58322513d9d5170922d1b7571d980309d",
+    "candidateSha256": "cb14d7867b5b6c6f2c5dd84b8e19de24f457a4c0d171d70021680fc9b49ff13e",
+    "legacyPackSize": 27862328,
+    "candidateSize": 34299432
   }
 }

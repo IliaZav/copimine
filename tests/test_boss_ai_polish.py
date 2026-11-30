@@ -89,30 +89,32 @@ def test_manual_spawn_alias_preserves_safety_arguments_without_mutating_input(tm
 
 
 def test_final_phase_does_not_starve_pooled_cocoon_spells(tmp_path):
-    """The post-cocoon kit is pooled and the live brain reaches each family.
+    """V7 §12.3: the cocoon offers exactly four abilities, three pooled.
 
-    V7 removed the standalone small-summon and ambush-grab spells. LAST_SEAL
-    keeps the approved ground kit, and the chained brain must surface the
-    meaningful families instead of locking onto a fixed top three.
-    KAGUNE_ERUPTION is the grouped-ground spell, so it is proved through the
-    real selector on the grouped scene where its 7.5-block bonus applies.
+    The fourth is the separate 400/2400 chest-beam subsystem, so the selection
+    pool holds the 5x5 eruption, the three-wave ring (the SMALL_KAGUNE id is the
+    ring dispatch, not the retired summon) and the scattered group strike. The
+    retired ambush grab and the old VOID_MARK / BOSS_FIREBALL / FINAL_STRIKE
+    casts must not return as extra cocoon spells, and the chained brain must
+    still surface every pooled family instead of locking onto one.
     """
     run_probe(tmp_path, """
       var a=new UUID(0,1);var b=new UUID(0,2);
       var choices=BossPhasePolicy.spellPool(BossPhase.LAST_SEAL).stream().map(BossAbilityId::fromSpell).toList();
-      check(!choices.contains(BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.SMALL_KAGUNE)),
-          "retired small summon returned to the cocoon pool");
       check(!choices.contains(BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB)),
           "retired ambush grab returned to the cocoon pool");
-      check(choices.size()==5,"the cocoon pool must stay the four main spells plus the ground kit: "+choices);
-      check(choices.contains(BossAbilityId.VOID_MARK)&&choices.contains(BossAbilityId.KAGUNE_STAB)
-          &&choices.contains(BossAbilityId.KAGUNE_ERUPTION)&&choices.contains(BossAbilityId.FINAL_STRIKE)
-          &&choices.contains(BossAbilityId.BOSS_FIREBALL),
-          "a main cocoon spell is missing: "+choices);
+      check(choices.size()==3,"the cocoon pool must hold exactly the three pooled casts: "+choices);
+      check(choices.contains(BossAbilityId.SMALL_KAGUNE)
+          &&choices.contains(BossAbilityId.KAGUNE_STAB)
+          &&choices.contains(BossAbilityId.KAGUNE_ERUPTION),
+          "a pooled cocoon spell is missing: "+choices);
+      check(!choices.contains(BossAbilityId.VOID_MARK)
+          &&!choices.contains(BossAbilityId.BOSS_FIREBALL)
+          &&!choices.contains(BossAbilityId.FINAL_STRIKE),
+          "an old Last Seal cast returned as an extra cocoon spell: "+choices);
       var duel=new BossPerceptionSnapshot(BossPhase.LAST_SEAL,null,List.of(
           BossPerceptionSnapshot.PlayerObservation.at(a,7,0,0,1,7,true)),
           new BossPerceptionSnapshot.Position(0,0,0),null,"",1,false);
-      // The chained brain surfaces the directed, eruption and final families.
       var brain=new BossBrain();BossAbilityId previous=null;
       var seen=new LinkedHashSet<BossAbilityId>();
       for(int cursor=0;cursor<24;cursor++){
@@ -120,17 +122,11 @@ def test_final_phase_does_not_starve_pooled_cocoon_spells(tmp_path):
         previous=decision.ability().ability();seen.add(previous);
         brain.recordAccepted(previous,1);
       }
-      check(seen.contains(BossAbilityId.VOID_MARK)
+      check(seen.contains(BossAbilityId.SMALL_KAGUNE)
           &&seen.contains(BossAbilityId.KAGUNE_STAB)
-          &&seen.contains(BossAbilityId.KAGUNE_ERUPTION)
-          &&seen.contains(BossAbilityId.FINAL_STRIKE),
+          &&seen.contains(BossAbilityId.KAGUNE_ERUPTION),
           "the live brain starves a cocoon family: "+seen);
-      // The plain fireball is the ranged filler; it must still be the pick
-      // under its own ranged-pressure intent.
-      var ranged=BossAbilitySelector.choose(duel,BossIntent.RANGED_PRESSURE,a,null,choices,null,1,0);
-      check(ranged.ability()==BossAbilityId.BOSS_FIREBALL,
-          "the cocoon fireball is unreachable under ranged pressure: "+ranged.ability());
-      // KAGUNE_ERUPTION is the grouped-ground spell: on the grouped scene its
+      // KAGUNE_ERUPTION is the 5x5 grouped-ground spell: on a stacked scene its
       // designed bonus puts it on top of the kit.
       var near=new BossPerceptionSnapshot(BossPhase.LAST_SEAL,null,List.of(
           BossPerceptionSnapshot.PlayerObservation.at(a,7,0,0,1,7,true),
@@ -151,10 +147,16 @@ def test_retired_abilities_stay_outside_the_ground_fight_pools(tmp_path):
     run_probe(tmp_path, """
       for(var phase:BossPhase.values()){
         var pool=BossPhasePolicy.spellPool(phase);
-        check(!pool.contains(EndRiftAiPolicy.BossSpell.SMALL_KAGUNE),
-            "retired small summon is offered in "+phase);
         check(!pool.contains(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB),
             "retired ambush grab is offered in "+phase);
+        boolean lastSeal=phase==BossPhase.LAST_SEAL;
+        check(pool.contains(EndRiftAiPolicy.BossSpell.SMALL_KAGUNE)==lastSeal,
+            "the SMALL_KAGUNE id is the LAST_SEAL ring dispatch only, drifted in "+phase);
+      }
+      var cocoon=BossPhasePolicy.spellPool(BossPhase.LAST_SEAL);
+      for(var old:List.of(EndRiftAiPolicy.BossSpell.VOID_MARK,
+          EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,EndRiftAiPolicy.BossSpell.FINAL_STRIKE)){
+        check(!cocoon.contains(old),"old Last Seal cast returned to the cocoon: "+old);
       }
       for(var spell:BossPhasePolicy.spellPool(BossPhase.LAST_SEAL)){
         check(BossAbilityId.fromSpell(spell)!=null,"brain drops final-phase spell: "+spell);

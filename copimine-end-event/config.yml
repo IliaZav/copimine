@@ -352,9 +352,11 @@ boss:
   teleport-cooldown-seconds: 12
   spell-cooldown-seconds: [5, 8]
   spell-telegraph-ticks: 30
+  # V7 §9.1: exactly four phases at 70/50/30% of maximum health. The ladder
+  # itself lives in BossPhase; the finale boundary is mirrored here so a stale
+  # config cannot silently disagree with the compiled enum.
   phase-thresholds:
-    hunt: 0.80
-    last-seal: 0.20
+    last-seal: 0.30
   cinematic-telegraph-ticks: 80
   max-summoned-servants: 4
   arena-inferno:
@@ -367,7 +369,8 @@ boss:
     damage: 8.0
     radius: 4.0
     wither-ticks: 60
-  # Permanent LAST_SEAL guardians use server-side Interaction hitboxes. Their
+  # Permanent LAST_SEAL guardians use a server-side living carrier whose box is
+  # matched to the doubled source rig (V7 §12.1: 9-10 blocks tall). Their
   # health is kept in a bounded slot ledger; the ItemDisplay is visual only.
   tentacle-guardians:
     enabled: true
@@ -375,10 +378,11 @@ boss:
     respawn-delay-ticks: 1800
     attack-interval-ticks: 220
     attack-stagger-ticks: 20
-    hitbox-width: 1.90
-    # Cover the full logical tentacle envelope. Interaction is anchored at its
-    # feet, so increasing height does not lift the hitbox above the visible rig.
-    hitbox-height: 6.25
+    hitbox-width: 2.95
+    # Height term dominates the 3.6x12 Giant carrier: 9.76 blocks ends where
+    # the doubled visible rig ends, so the hitbox is not an oversized invisible
+    # box above the model.
+    hitbox-height: 9.76
   # Separate finite melee-only LAST_SEAL summons. The live budget is the
   # contract-18 ceiling of thirty; lower it to keep the arena lighter.
   small-kagune:

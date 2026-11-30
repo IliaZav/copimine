@@ -85,8 +85,11 @@ public class BossAvailabilityProbe {
             for(int tick=0;tick<20;tick++)
                 if(!p.castCurrentBossSpell(new LivingEntity(),false))
                     throw new AssertionError("automatic selector stalled on unavailable spell at attempt "+tick);
-            int expected=args[0].equals("fresh")?1:0;
-            if(p.attemptedFinal!=expected)throw new AssertionError("one-shot availability was not respected");
+            int expected=0;
+            // V7 §12.3: the old FINAL_STRIKE is not one of the four cocoon
+            // abilities, so the automatic selector must never spend it. It stays
+            // reachable only through an explicit forced probe.
+            if(p.attemptedFinal!=expected)throw new AssertionError("an unpooled old cast was attempted: "+p.attemptedFinal);
             if(p.accepted!=20)throw new AssertionError("valid pressure was lost");
         }
     }

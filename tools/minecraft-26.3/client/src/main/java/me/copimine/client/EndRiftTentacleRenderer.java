@@ -180,9 +180,9 @@ public final class EndRiftTentacleRenderer {
                     yaw = facingYaw(entityUuid, animation, position, targetPosition, nowMillis);
                 }
                 matrices.rotate(Axis.YP, yaw);
-                matrices.scale(EndRiftTentacleWorldScalePolicy.rendererScaleForRig(pose.rigScale()),
-                        EndRiftTentacleWorldScalePolicy.rendererLengthScaleForRig(pose.rigScale()),
-                        EndRiftTentacleWorldScalePolicy.rendererScaleForRig(pose.rigScale()));
+                matrices.scale(EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), role),
+                        EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), role),
+                        EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), role));
                 int packedLight = net.minecraft.util.LightCoordsUtil.getLightCoords(world, entity.blockPosition());
                 RIG.render(matrices, buffer, pose, packedLight,
                         OverlayTexture.pack(0.0F, hurtFlash), tintForRole(

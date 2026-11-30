@@ -83,16 +83,27 @@ public final class BossPhaseGatingTest {
 
         // ---- LAST_SEAL: the hovering cocoon --------------------------------
         List<BossSpell> lastSeal = BossPhasePolicy.spellPool(BossPhase.LAST_SEAL);
-        require(lastSeal.contains(BossSpell.FINAL_STRIKE),
-                "Last Seal must offer the Final Strike");
-        require(!rift.contains(BossSpell.SMALL_KAGUNE),
-                "the small Kagune summon belongs to LAST_SEAL only");
+        // V7 §12.3: exactly four cocoon abilities. Three are pooled here and
+        // the 20-second chest beam is the separate CocoonBeam subsystem.
+        require(lastSeal.contains(BossSpell.KAGUNE_ERUPTION),
+                "Last Seal must offer the 5x5 Kagune eruption");
+        require(lastSeal.contains(BossSpell.KAGUNE_STAB),
+                "Last Seal must offer the scattered group strike");
+        require(lastSeal.contains(BossSpell.SMALL_KAGUNE),
+                "Last Seal must offer the ring dispatch under the SMALL_KAGUNE id");
+        require(!lastSeal.contains(BossSpell.CHEST_BEAM),
+                "the cocoon beam is a separate subsystem, not a pooled cast");
+        for (BossSpell old : new BossSpell[]{BossSpell.VOID_MARK,
+                BossSpell.BOSS_FIREBALL, BossSpell.FINAL_STRIKE}) {
+            require(!lastSeal.contains(old),
+                    "an old Last Seal cast returned as an extra cocoon spell: " + old);
+        }
+        require(lastSeal.size() == 3,
+                "the cocoon pool must hold exactly the three pooled cocoon casts");
         for (BossSpell kagune : new BossSpell[]{BossSpell.KAGUNE_STAB,
-                BossSpell.KAGUNE_ERUPTION}) {
-            require(!overload.contains(kagune),
-                    "OVERLOAD must not offer the Kagune ability " + kagune);
-            require(lastSeal.contains(kagune),
-                    "Last Seal must own the Kagune ability " + kagune);
+                BossSpell.KAGUNE_ERUPTION, BossSpell.SMALL_KAGUNE}) {
+            require(!overload.contains(kagune) && !rift.contains(kagune),
+                    "only LAST_SEAL may offer the Kagune ability " + kagune);
         }
         for (BossSpell contact : new BossSpell[]{BossSpell.MELEE_SWIPE,
                 BossSpell.CHEST_STRIKE, BossSpell.GROUND_SLAM}) {

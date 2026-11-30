@@ -137,7 +137,7 @@
 
 ```
 /cmend test visuals mobs
-/cmend test visuals boss awakening|hunt|rift|overload|rage|last_seal
+/cmend test visuals boss awakening|rift|overload|last_seal
 /cmend test music boss-awakening|boss-hunt|boss-rift|boss-overload|boss-rage|boss-last-seal|victory
 ```
 

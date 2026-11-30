@@ -281,6 +281,22 @@ class EndEventClientStateTest {
         assertEquals(10_500L, state.bossAnimationElapsedMillisForEntity("decoy", 10_500L));
     }
 
+    @Test
+    void permanentDefendersAreDoubledWhileAmbushRolesKeepTheirScale() {
+        assertEquals(0.80F, EndRiftTentacleWorldScalePolicy.widthScaleForRole(1.0F, "PERMANENT"),
+                0.0001F, "the permanent body must double on X/Z");
+        assertEquals(1.24F, EndRiftTentacleWorldScalePolicy.lengthScaleForRole(1.0F, "PERMANENT"),
+                0.0001F, "the permanent body must double on Y");
+        assertEquals(0.40F, EndRiftTentacleWorldScalePolicy.widthScaleForRole(1.0F, "TEMPORARY"),
+                0.0001F, "ambush actors keep the authored scale");
+        assertEquals(0.62F, EndRiftTentacleWorldScalePolicy.lengthScaleForRole(1.0F, "UNDER_PLAYER"),
+                0.0001F, "ambush actors keep the authored scale");
+        assertEquals(9.756F, EndRiftTentacleWorldScalePolicy.PERMANENT_RENDERED_HEIGHT_BLOCKS,
+                0.01F, "the doubled guardian must land in the 9-10 block band");
+        assertEquals(0.31F, EndRiftTentacleWorldScalePolicy.lengthScaleForRole(0.5F, "SMALL"),
+                0.0001F, "a small Kagune must not inherit the guardian multiplier");
+    }
+
     private static EndEventPacket guardianBind(String subject, String instance) {
         return new EndEventPacket("END_ENTITY_BIND", "test-event", 1L, instance,
                 0L, subject, "END_RIFT_ECHO_DECOY_V1", "", "");

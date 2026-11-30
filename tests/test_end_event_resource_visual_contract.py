@@ -435,52 +435,84 @@ def test_archived_mob_skins_are_byte_exact_client_inputs():
         assert target.read_bytes() == source.read_bytes()
 
 
-def test_configured_tentacle_hitbox_covers_the_full_authored_rig_length():
-    policy = TENTACLE_SCALING_POLICY.read_text(encoding="utf-8")
-    config = (ROOT / "copimine-end-event" / "config.yml").read_text(encoding="utf-8")
-    logical_length = re.search(
-        r"DEFAULT_LOGICAL_LENGTH\s*=\s*([0-9]+(?:\.[0-9]+)?)D", policy
-    )
-    hitbox_height = re.search(
-        r"(?m)^\s*hitbox-height:\s*([0-9]+(?:\.[0-9]+)?)\s*$", config
-    )
-    assert logical_length and hitbox_height, "tentacle dimensions must remain explicit"
-    assert float(hitbox_height.group(1)) >= float(logical_length.group(1)), (
-        "the server Interaction must cover the entire imported tentacle so every visible "
-        "segment remains hittable"
-    )
-    target = CLIENT_ENTITY_TEXTURES / "end_rift_user_skeleton.png"
-    assert SUPPLIED_SKELETON.is_file() and target.is_file()
-    assert hashlib.sha256(target.read_bytes()).hexdigest() == hashlib.sha256(SUPPLIED_SKELETON.read_bytes()).hexdigest()
-
-
-def test_rendered_tentacle_height_stays_inside_the_canonical_band():
-    """K04: the canonical Kagune is 4.5-5 blocks high, not the old 6.25 guide.
-
-    The authored rig height is read from the imported geometry instead of a
-    magic literal. The renderer must land the rig inside the agreed band, while
-    the server logical length stays a deliberately larger pose-safe envelope so
-    every posed segment remains hittable.
-    """
+def _authored_rig_height() -> float:
     geometry = json.loads(KAGUNE_IMPORT.read_text(encoding="utf-8"))
-    authored_height = max(
+    return max(
         value[1] for element in geometry["elements"]
         for value in (element["from"], element["to"])
     ) - min(
         value[1] for element in geometry["elements"]
         for value in (element["from"], element["to"])
     )
+
+
+def _client_scale(name: str, client: str) -> float:
+    match = re.search(rf"{name}\s*=\s*([0-9]+(?:\.[0-9]+)?)F", client)
+    assert match, f"the client scale {name} must stay explicit"
+    return float(match.group(1))
+
+
+def _doubled_guardian_height() -> float:
+    client = CLIENT_TENTACLE_SCALE_POLICY.read_text(encoding="utf-8")
+    return (_authored_rig_height()
+            * _client_scale("BASE_LENGTH_RENDER_SCALE", client)
+            * _client_scale("PERMANENT_MODEL_MULTIPLIER", client))
+
+
+def test_configured_tentacle_hitbox_matches_the_doubled_guardian_rig():
+    """V7 §12.1/§12.2: the permanent defender is drawn at 9-10 blocks.
+
+    The carrier box must end where the doubled visible body ends. A height
+    that stops at the old 4.5-5 block model leaves the upper body unhittable;
+    a height far above the model is the forbidden invisible box.
+    """
+    policy = TENTACLE_SCALING_POLICY.read_text(encoding="utf-8")
+    config = (ROOT / "copimine-end-event" / "config.yml").read_text(encoding="utf-8")
+    hitbox_height = re.search(
+        r"(?m)^\s*hitbox-height:\s*([0-9]+(?:\.[0-9]+)?)\s*$", config
+    )
+    assert hitbox_height, "tentacle dimensions must remain explicit"
+    doubled = _doubled_guardian_height()
+    configured = float(hitbox_height.group(1))
+    assert configured >= doubled - 0.3, (
+        f"the guardian carrier ends at {configured} blocks but the doubled rig "
+        f"is {doubled:.3f} blocks, leaving visible parts unhittable"
+    )
+    assert configured <= doubled + 0.6, (
+        f"the guardian carrier is {configured} blocks for a {doubled:.3f}-block rig: "
+        "that is the forbidden oversized invisible box"
+    )
+    policy_height = re.search(
+        r"PERMANENT_RENDERED_HEIGHT\s*=\s*([0-9.]+)D\s*\*\s*([0-9.]+)D\s*\*\s*([0-9.]+)D",
+        policy,
+    )
+    assert policy_height, "the server must keep the doubled rendered height explicit"
+    target = CLIENT_ENTITY_TEXTURES / "end_rift_user_skeleton.png"
+    assert SUPPLIED_SKELETON.is_file() and target.is_file()
+    assert hashlib.sha256(target.read_bytes()).hexdigest() == hashlib.sha256(SUPPLIED_SKELETON.read_bytes()).hexdigest()
+
+
+def test_rendered_tentacle_heights_stay_inside_their_canonical_bands():
+    """K04 + V7 §12.1: ambush/ring 4.5-5 blocks, permanent defenders 9-10.
+
+    The authored rig height is read from the imported geometry instead of a
+    magic literal. The permanent defender is the same rig with the role
+    multiplier applied, so the doubled band is derived, not hard-coded.
+    """
+    authored_height = _authored_rig_height()
     assert authored_height > 0.0, "the imported Kagune rig must have a height"
 
     client = CLIENT_TENTACLE_SCALE_POLICY.read_text(encoding="utf-8")
-    length_scale = re.search(
-        r"BASE_LENGTH_RENDER_SCALE\s*=\s*([0-9]+(?:\.[0-9]+)?)F", client
-    )
-    assert length_scale, "the client length scale must stay explicit"
-    rendered_blocks = authored_height * float(length_scale.group(1))
+    rendered_blocks = authored_height * _client_scale("BASE_LENGTH_RENDER_SCALE", client)
     assert 4.5 <= rendered_blocks <= 5.0, (
         f"the rendered tentacle is {rendered_blocks:.3f} blocks, outside the "
         "canonical 4.5-5 block band"
+    )
+
+    doubled_blocks = _doubled_guardian_height()
+    assert 9.0 <= doubled_blocks <= 10.0, (
+        f"the doubled guardian rig is {doubled_blocks:.3f} blocks, outside the "
+        "V7 §12.1 9-10 block band"
     )
 
     server = TENTACLE_SCALING_POLICY.read_text(encoding="utf-8")
@@ -489,7 +521,7 @@ def test_rendered_tentacle_height_stays_inside_the_canonical_band():
     )
     assert logical_length, "the server logical length must stay explicit"
     assert float(logical_length.group(1)) >= rendered_blocks, (
-        "the server attack envelope must contain the full rendered rig"
+        "the ambush attack envelope must contain the full rendered rig"
     )
 
 

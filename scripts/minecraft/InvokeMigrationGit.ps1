@@ -1,3 +1,16 @@
+# Start-Process takes one argument string, not an argv array. Quote each
+# argument for the Windows command-line parser: wrap in double quotes and escape
+# embedded backslashes-before-quotes and double quotes the way CommandLineToArgvW
+# expects.
+function ConvertTo-GitArgumentLine {
+ param([string[]]$ArgumentValues)
+ $parts=foreach($value in $ArgumentValues){
+  if($value -match '^[A-Za-z0-9_./:=@%+,-]+$' -and $value -ne ''){ $value; continue }
+  '"' + (($value -replace '(\\*)"','$1$1\"') -replace '(\\+)$','$1$1') + '"'
+ }
+ return ($parts -join ' ')
+}
+
 function Invoke-MigrationGit {
  [CmdletBinding()]
  param(
@@ -39,8 +52,19 @@ function Invoke-MigrationGit {
   $env:GIT_CONFIG=$null
   $env:GIT_TEMPLATE_DIR=$null
   $env:GIT_NO_REPLACE_OBJECTS='1'
-  $configuredHookKeys=@(& $gitExecutable -c ('core.hooksPath='+$hooksForGit) -C $RepositoryPath config --includes --name-only --get-regexp '^hook\..*\.event$' 2>$null)
-  $configExitCode=$LASTEXITCODE
+  $hookProbeStdout=[IO.Path]::GetTempFileName()
+  $hookProbeStderr=[IO.Path]::GetTempFileName()
+  try {
+   $hookProbeArguments=@('-c',('core.hooksPath='+$hooksForGit),'-C',$RepositoryPath,
+     'config','--includes','--name-only','--get-regexp','^hook\..*\.event$')
+   $hookProbe=Start-Process -FilePath $gitExecutable `
+     -ArgumentList (ConvertTo-GitArgumentLine $hookProbeArguments) `
+     -NoNewWindow -Wait -PassThru -RedirectStandardOutput $hookProbeStdout -RedirectStandardError $hookProbeStderr
+   $configuredHookKeys=@(Get-Content -LiteralPath $hookProbeStdout -ErrorAction SilentlyContinue)
+   $configExitCode=$hookProbe.ExitCode
+  } finally {
+   Remove-Item -LiteralPath $hookProbeStdout,$hookProbeStderr -Force -ErrorAction SilentlyContinue
+  }
   if($configExitCode -gt 1){throw 'Cannot inspect cached Git hook configuration safely'}
   $friendlyNames=@()
   foreach($key in $configuredHookKeys){
@@ -58,7 +82,24 @@ function Invoke-MigrationGit {
   foreach($friendlyName in $friendlyNames){$gitCommandArguments+=@('-c',('hook.'+$friendlyName+'.enabled=false'))}
   $gitCommandArguments+=@('-C',$RepositoryPath)
   $gitCommandArguments+=$GitArguments
-  & $gitExecutable @gitCommandArguments
+  # PowerShell 5.1 promotes ANY native-command stderr to a terminating
+  # NativeCommandError under $ErrorActionPreference='Stop', and git writes
+  # ordinary hints there ("Using 'master' as the name for the initial
+  # branch..."). Run git through Start-Process with file redirection so its
+  # stderr never reaches this process and the caller sees the real exit code.
+  $gitStdout=[IO.Path]::GetTempFileName()
+  $gitStderr=[IO.Path]::GetTempFileName()
+  try {
+   $gitProcess=Start-Process -FilePath $gitExecutable -ArgumentList (ConvertTo-GitArgumentLine $gitCommandArguments) `
+    -NoNewWindow -Wait -PassThru -RedirectStandardOutput $gitStdout -RedirectStandardError $gitStderr
+   Get-Content -LiteralPath $gitStdout -ErrorAction SilentlyContinue | Write-Output
+   if($gitProcess.ExitCode -ne 0){
+    Get-Content -LiteralPath $gitStderr -ErrorAction SilentlyContinue | ForEach-Object { Write-Output $_ }
+   }
+   $global:LASTEXITCODE=$gitProcess.ExitCode
+  } finally {
+   Remove-Item -LiteralPath $gitStdout,$gitStderr -Force -ErrorAction SilentlyContinue
+  }
  } finally {
   foreach($name in $gitEnvironmentNames){
    $environmentPath='Env:'+$name

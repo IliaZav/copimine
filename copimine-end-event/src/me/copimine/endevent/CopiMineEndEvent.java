@@ -51,6 +51,7 @@ import me.copimine.artifacts.api.EventArtifactRewardService;
 import me.copimine.artifacts.api.RewardIssueResult;
 import me.copimine.endevent.domain.ArenaInfernoPolicy;
 import me.copimine.endevent.domain.BossSignatureCastGatePolicy;
+import me.copimine.endevent.domain.InfernoDecayPolicy;
 import me.copimine.endevent.domain.CoreMemorialLayoutPolicy;
 import me.copimine.endevent.domain.InfernoArenaLifecyclePolicy;
 import me.copimine.endevent.domain.InfernoMobWindowPolicy;
@@ -73,13 +74,9 @@ import me.copimine.endevent.domain.SmallKagunePolicy;
 import me.copimine.endevent.domain.SmallKaguneSpawnPolicy;
 import me.copimine.endevent.domain.GuardianDeathLedger;
 import me.copimine.endevent.domain.KaguneCocoonGuardianPolicy;
-import me.copimine.endevent.domain.EchoDecoyPolicy;
-import me.copimine.endevent.domain.RageEchoSummonPolicy;
 import me.copimine.endevent.domain.CocoonFallPolicy;
 import me.copimine.endevent.domain.CocoonShatterPolicy;
 import me.copimine.endevent.domain.BossSummonAdmissionPolicy;
-import me.copimine.endevent.domain.EchoAttackReplicaPolicy;
-import me.copimine.endevent.domain.EchoReplicaPresentationPolicy;
 import me.copimine.endevent.domain.KaguneGuardianFightPolicy;
 import me.copimine.endevent.domain.KaguneRingGapPolicy;
 import me.copimine.endevent.domain.BossAbilitySelector;
@@ -99,7 +96,6 @@ import me.copimine.endevent.domain.BossCommandPolicy;
 import me.copimine.endevent.domain.BossAmbushPolicy;
 import me.copimine.endevent.domain.BossCastTimeline;
 import me.copimine.endevent.domain.BossContactStrikePolicy;
-import me.copimine.endevent.domain.BossCopyCooperationPolicy;
 import me.copimine.endevent.domain.BossDamagePolicy;
 import me.copimine.endevent.domain.BossDefeatCinematicPolicy;
 import me.copimine.endevent.domain.BossDefeatSequencePolicy;
@@ -557,7 +553,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * Wave 7 room lock; it reuses the common combat engine but its own kind so
      * cleanup can never confuse it with a Wave 7 duel or the Guardian's decoys.
      */
-    private static final String EVENT_KIND_RAGE_ECHO = "RAGE_ECHO";
     private static final String CLIENT_VISUAL_ENDERMAN = "END_RIFT_ENDERMAN_V1";
     private static final String CLIENT_VISUAL_MATERIALIZED_OBSERVER = "END_RIFT_MATERIALIZED_OBSERVER_V1";
     private static final int OBSERVER_DEATH_LIFT_TICKS = 60;
@@ -1033,6 +1028,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Set<Block> arenaInfernoBlocks = new LinkedHashSet<>();
     /** 14.3: the cold patches of the live cast, by floor column. */
     private final Map<HazardPlanner.Point, Block> arenaInfernoSafeBlocks = new LinkedHashMap<>();
+    /** V7 §22.3: cold patches are the decayed overlay; these stay cold all cast. */
+    private final Map<HazardPlanner.Point, Block> arenaInfernoPermanentSafeBlocks = new LinkedHashMap<>();
+    /** The authored share of the floor (traversal lanes, pads) the decay owns. */
+    private List<InfernoArenaLifecyclePolicy.Cell> arenaInfernoDecayCandidates = List.of();
+    private int arenaInfernoDecayPatches = InfernoDecayPolicy.MIN_PATCHES;
+    private int arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.FULL_HEALTH_RELOCATE_TICKS;
+    private long arenaInfernoLastRelocateTick = -1L;
     /** The authored cast stage, so the ticker asks the policy, never itself. */
     private InfernoArenaLifecyclePolicy.Stage arenaInfernoStage;
     /** Per-player last damage tick: the ledger that makes a hit single. */
@@ -1071,26 +1073,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private int infernoSceneryFrame;
     private final Set<UUID> lootIssuedEntityUuids = new HashSet<>();
     private final Set<UUID> spellServants = new HashSet<>();
-    /** Contract 15.3: living Echo decoys of the real Guardian, this generation. */
-    private final Set<UUID> echoDecoyIds = new LinkedHashSet<>();
-    private final Set<UUID> echoDecoyArrowIds = new LinkedHashSet<>();
-    private long echoDecoyLastSummonTick = Long.MIN_VALUE;
-    private int echoDecoyCursor;
-    /**
-     * E-01 / §10.4.3: the rare Phase 5 Personal Echo. A separate budget from the
-     * Guardian's own decoys; at most one alive, no boss bar, no loot, no duel
-     * teleport or Wave 7 progression. The session is driven by the common combat
-     * engine, exactly like a Wave 7 duel.
-     */
-    private final Map<UUID, me.copimine.endevent.runtime.wave7.RageEchoSession> rageEchoSessions =
-            new LinkedHashMap<>();
-    private final Map<UUID, EchoPresentationProbeState> rageEchoPresentationStates =
-            new LinkedHashMap<>();
-    private final me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy rageEchoBroadcast =
-            new me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy();
-    private long rageEchoLastSummonTick = -1L;
-    private long rageEchoNextSummonProbeTick;
-    private final Map<UUID, EchoCombatAdmissionListener> rageEchoCombatListeners = new HashMap<>();
     private record EchoUse(UUID duel, long epoch, long untilTick,
             me.copimine.endevent.domain.wave7.EchoLoadoutState.Item item) {
         boolean matches(me.copimine.endevent.runtime.RealitySplitEchoDuelState.DuelRecord current) {
@@ -1100,9 +1082,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean heals() { return item.kind() != me.copimine.endevent.domain.wave7.EchoLoadoutState.Kind.POTION; }
     }
     private final Map<UUID, EchoUse> echoPendingUses = new HashMap<>();
-    private long rageEchoGeneration = Long.MIN_VALUE;
-    private long rageEchoEpoch;
-    private int rageEchoCursor;
     private final Map<UUID, CombatTacticsPolicy.MobTactic> waveMobTactics = new HashMap<>();
     private final Map<Long, Integer> wave3GateAssignments = new LinkedHashMap<>();
     private final Map<Long, Set<UUID>> wave3GateAssignmentMembers = new HashMap<>();
@@ -1792,101 +1771,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private UUID cocoonPressureTarget;
     private long cocoonPressureGeneration = -1L;
     private long cocoonPressureSinceTick = -1L, cocoonPressureNextTick;
-    /**
-     * Contract 15.2 Type A: delayed spectral attack replicas. Each copy has its
-     * own policy timeline and its own damage ledger key, so the strike and the
-     * warned explosion each land exactly once per player.
-     */
-    private final Map<UUID, EchoAttackReplicaPolicy.Timeline> echoReplicaTimelines = new LinkedHashMap<>();
-    private final Map<UUID, TargetLock> echoReplicaLocks = new LinkedHashMap<>();
-    private final Map<UUID, Set<String>> echoReplicaDamageLedger = new LinkedHashMap<>();
-    /**
-     * The VISIBLE actor of each copy. It is a real Enderman, so it has a real
-     * hitbox for the party to fight AND a renderer the client already rebinds
-     * through END_ENTITY_BIND - which is how the Guardian family reaches it.
-     *
-     * <p>An Interaction marker would have been no picture at all (vanilla never
-     * renders it), and a timer with no actor is exactly the invisible damage
-     * contract 23.3 forbids, so the actor is a precondition of the copy.</p>
-     */
-    private final Map<UUID, EchoReplicaActor> echoReplicaActors = new LinkedHashMap<>();
-    private final Map<UUID, EchoReplicaPresentationPolicy.Beat> echoReplicaBeats = new HashMap<>();
-    /**
-     * V6 §963 / owner request: the same carrier that draws the Guardian replica
-     * also drives a TRANSLUCENT copy of the locked player's own body.
-     *
-     * <p>The carrier is bound into the shared Echo presentation scope at the
-     * reserved Phase 5 epoch band so a capable client draws the victim's real
-     * skin, pose and equipment at {@code PlayerEchoCopyPolicy.COPY_ALPHA}
-     * instead of the Guardian body. Viewers without the Echo capability keep the
-     * Guardian replica they always had.</p>
-     */
-    private final Map<UUID, EchoPresentationProbeState> echoReplicaEchoViews = new LinkedHashMap<>();
-    /** Dedupe/keepalive for the Phase 5 copy frames, keyed by viewer and actor. */
-    private final me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy echoCopyBroadcast =
-            new me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy();
-    private record EchoChestProbe(UUID display, Location origin, Vector direction, Location previous) { }
-    private final Map<UUID, EchoChestProbe> echoChestProbes = new HashMap<>();
-    private final Set<UUID> echoChestStarted = new HashSet<>();
-    private final Set<UUID> echoChestRetired = new HashSet<>();
-    private record DecoyMotion(me.copimine.protocol.GuardianActorFrame.Action action, long startTick) { }
-    private final Map<UUID, DecoyMotion> echoDecoyMotions = new HashMap<>();
-    private record EchoFocus(UUID target, long untilTick) { }
-    private final Map<UUID, Long> echoDecoyActionUntil = new HashMap<>();
-    private final Map<UUID, EchoFocus> echoDecoyFocus = new HashMap<>();
-    /** Last numerically confirmed strike per copy: a strike lands once. */
-    private final Map<UUID, Double> echoReplicaAcceptedStrikeDamage = new LinkedHashMap<>();
-    /** Last numerically confirmed explosion per copy: a blast lands once. */
-    private final Map<UUID, Double> echoReplicaAcceptedBlastDamage = new LinkedHashMap<>();
-    /** One published copy per server tick, never two advancements in a tick. */
-    private long echoReplicaLastAdvanceTick = Long.MIN_VALUE;
-    /** One echo cast per originating family at a time, so nothing double-casts. */
-    /**
-     * The tick and family of the last committed copy batch. A plain pair, not a
-     * map: it only ever describes ONE tick, and a map keyed by tick would grow
-     * for as long as RAGE lasts.
-     */
-    private long echoReplicaLastCastTick = Long.MIN_VALUE;
-    private String echoReplicaLastCastFamily = "";
-    /** Encounter generation each copy was born in: the second fence. */
-    private final Map<UUID, Long> echoReplicaGenerations = new LinkedHashMap<>();
-
-    // --- V7-21 cooperative Guardian + copy techniques --------------------
-    /**
-     * §10.4.2 / V7-21: at most ONE cooperative technique at a time. The
-     * admission, copy-loss, cooldown and concurrency rules live in the pure
-     * {@link BossCopyCooperationPolicy}; this state is only the server adapter
-     * (real actors, fixed aim, reservation and cleanup).
-     */
-    private BossCopyCooperationPolicy.Technique bossCopyCooperationTechnique;
-    private BossCopyCooperationPolicy.Timeline bossCopyCooperationTimeline;
-    private long bossCopyCooperationLastCastTick = Long.MIN_VALUE;
-    private long bossCopyCooperationGeneration = Long.MIN_VALUE;
-    private int bossCopyCooperationCursor;
-    private final Set<UUID> bossCopyCooperationHits = new HashSet<>();
-    private record CooperationBolt(UUID caster, Location head, Vector direction, double remaining, Set<UUID> hits) {}
-    private final List<CooperationBolt> cooperationBolts = new ArrayList<>();
-    private long bossCopyCooperationLastAdvanceTick = Long.MIN_VALUE;
-    private UUID bossCopyCooperationReservationId;
-    /** The copies taking part in the current technique. */
-    private final List<UUID> bossCopyCooperationCopies = new ArrayList<>();
-    /** Fixed eye origin and aim point per caster, captured at the fix tick. */
-    private final Map<UUID, Location> bossCopyCooperationOrigins = new LinkedHashMap<>();
-    private final Map<UUID, Location> bossCopyCooperationAims = new LinkedHashMap<>();
-    /** Volley index already fired for the coordinated salvo. */
-    private int bossCopyCooperationVolleyIndex;
-
-    /** Real server health of the copy's readable hitbox. */
-    private static final double ECHO_REPLICA_ACTOR_HEALTH = 40.0D;
-
-    /**
-     * The visible actor of one copy: the owned entity the client renders as the
-     * Guardian, plus where it was spawned (that point is what the copy's
-     * telegraph and its explosion radius are anchored on).
-     */
-    private record EchoReplicaActor(UUID entityId, Location spawn) {
-    }
-
     /** A replica's aim freezes at the telegraph tick; it never homes after that. */
     private record TargetLock(UUID playerId, Location point, Location aim) {
         TargetLock(UUID playerId, Location point) {
@@ -7334,11 +7218,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean splash = event != null && isPlayerAreaDamageToBoss(event, boss, source);
         boolean falling = source instanceof Player player
                 && player.getFallDistance() > 0.0F && !player.isOnGround();
-        if (source instanceof Player attacker) {
-            // V6 §963: remember the real action so a Phase 5 echo can mirror it.
-            recordPlayerRecentAction(attacker,
-                    splash ? PlayerEchoCopyPolicy.ACTION_AREA : PlayerEchoCopyPolicy.ACTION_MELEE);
-        }
         return BossHitFlavorPolicy.melee(falling, splash);
     }
 
@@ -7353,10 +7232,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // every API the plugin compiles against.
         boolean area = projectile instanceof org.bukkit.entity.ThrownPotion;
         boolean critical = projectile instanceof AbstractArrow arrow && arrow.isCritical();
-        if (projectile.getShooter() instanceof Player shooter) {
-            recordPlayerRecentAction(shooter,
-                    area ? PlayerEchoCopyPolicy.ACTION_AREA : PlayerEchoCopyPolicy.ACTION_RANGED);
-        }
         return BossHitFlavorPolicy.projectile(critical, area);
     }
 
@@ -10926,424 +10801,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     // E-01 / §10.4.3: rare Phase 5 Personal Echo
     // ---------------------------------------------------------------------
 
-    /**
-     * Drives the rare Phase 5 Personal Echoes.
-     *
-     * <p>§10.4.3: at most one full copy alive, usually one per phase and never
-     * one after every hit; no boss bar, no loot, no Wave 7 room lock and no
-     * teleport of the copied player. The copy is a real hostile actor driven by
-     * the common combat engine ({@link EchoDuelCombatRuntimeAdapter}); only its
-     * ownership adapter differs from a Wave 7 duel.</p>
-     */
-    private void tickRageEchoes(LivingEntity boss) {
-        if (bossPhase != BossPhase.RAGE || boss == null || !isBossCombatRuntimeActive(boss)) {
-            if (!rageEchoSessions.isEmpty()) clearRageEchoes("phase-ended");
-            return;
-        }
-        if (rageEchoGeneration != generation) {
-            // A new encounter generation never inherits a previous phase's copy.
-            if (!rageEchoSessions.isEmpty()) clearRageEchoes("generation-changed");
-            rageEchoGeneration = generation;
-            rageEchoLastSummonTick = -1L;
-            rageEchoNextSummonProbeTick = 0L;
-        }
-        for (UUID carrierId : new ArrayList<>(rageEchoSessions.keySet())) {
-            me.copimine.endevent.runtime.wave7.RageEchoSession session = rageEchoSessions.get(carrierId);
-            if (session == null) continue;
-            Player owner = Bukkit.getPlayer(session.ownerId());
-            Entity raw = Bukkit.getEntity(carrierId);
-            boolean alive = owner != null && raw instanceof Pillager carrier
-                    && rageEchoPairActive(session, owner, carrier);
-            if (session.expired(eventTickCounter) || !session.canTick() || !alive) {
-                retireRageEcho(carrierId, !alive ? "actor-or-owner-lost" : "expired");
-                continue;
-            }
-            tickOneRageEcho(session, owner, (Pillager) raw);
-        }
-        if (eventTickCounter >= rageEchoNextSummonProbeTick
-                && RageEchoSummonPolicy.maySummon(rageEchoLastSummonTick, eventTickCounter,
-                rageEchoSessions.size(), true, true)) {
-            rageEchoNextSummonProbeTick = eventTickCounter + 40L;
-            trySummonRageEcho(boss);
-        }
-    }
-
-    /** Picks one living participant and forms their rare Echo in front of them. */
-    private void trySummonRageEcho(LivingEntity boss) {
-        List<Player> participants = activeBossParticipants();
-        if (participants.isEmpty()) return;
-        // Deterministic rotation: the copy is rare, so the same participant must
-        // not always be the one snapped up.
-        for (int attempt = 0; attempt < participants.size(); attempt++) {
-            int index = Math.floorMod(rageEchoCursor + attempt, participants.size());
-            Player owner = participants.get(index);
-            if (rageEchoSessions.values().stream().anyMatch(session -> session.ownerId().equals(owner.getUniqueId()))
-                    || !spawnRageEcho(owner)) continue;
-            rageEchoCursor = index + 1;
-            rageEchoLastSummonTick = eventTickCounter;
-            getLogger().info("RAGE_ECHO_SUMMONED event=" + eventId + " generation=" + generation
-                    + " owner=" + owner.getName() + " tick=" + eventTickCounter
-                    + " alive=" + rageEchoSessions.size());
-            return;
-        }
-    }
-
-    /** Spawns one rare Echo body copied from {@code owner}. */
-    private boolean spawnRageEcho(Player owner) {
-        if (owner == null || !owner.isOnline() || owner.isDead() || generation <= 0L) return false;
-        if (rageEchoSessions.size() >= RageEchoSummonPolicy.MAX_SIMULTANEOUS) return false;
-        // The combat engine keys everything off the event UUID, not the tag string.
-        UUID eventUuid = parseUuidOrNull(eventId);
-        if (eventUuid == null) return false;
-        Location anchor = coreCombatAnchorLocation();
-        if (anchor == null) return false;
-        Location preferred = owner.getLocation().clone().add(
-                owner.getLocation().getDirection().setY(0.0D).multiply(4.0D));
-        Location spawn = findSafeCombatLocation(anchor, preferred, waveMovementRadius(),
-                MIN_WAVE_CORE_DISTANCE_BLOCKS, -1, owner);
-        if (spawn == null || spawn.distanceSquared(owner.getLocation()) > 400.0D) return false;
-        AttributeInstance ownerMax = owner.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-        if (ownerMax == null) return false;
-        double ownerMaxHealth = ownerMax.getValue();
-        me.copimine.endevent.domain.wave7.EchoBehaviorStrategy strategy =
-                combatProfiles.echoBehaviorStrategy(owner.getUniqueId());
-        if (strategy == null) return false;
-        UUID duelId = UUID.randomUUID();
-        me.copimine.endevent.runtime.wave7.EchoReplicaInventory replica;
-        try {
-            replica = me.copimine.endevent.runtime.wave7.EchoReplicaInventory.capture(
-                    owner.getInventory(), eventUuid, generation, duelId, owner.getUniqueId());
-            // Skip custom (plugin-managed) items rather than rejecting the entire copy.
-            // V7 §18.5 / V7-16: personal Echo uses the player's loadout profile.
-            // A single custom item should not block the entire Echo summon.
-            int customCount = 0;
-            for (int slot = 0; slot < 42; slot++) {
-                if (replica.state().item(slot).custom()) {
-                    customCount++;
-                }
-            }
-            if (customCount > 0) {
-                getLogger().info("RAGE_ECHO_CUSTOM_ITEMS owner=" + owner.getName()
-                        + " count=" + customCount + " proceeding with available items");
-            }
-        } catch (RuntimeException invalidLoadout) {
-            return false;
-        }
-        double copyHealth = Math.max(1.0D, Math.min(
-                RageEchoSummonPolicy.summonHealth(ownerMaxHealth),
-                me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_HEALTH));
-        Pillager carrier;
-        try {
-            carrier = spawn.getWorld().spawn(spawn, Pillager.class, clone -> {
-                clone.setPersistent(false);
-                clone.setCanJoinRaid(false);
-                clone.setCanPickupItems(false);
-                AttributeInstance cloneMax = clone.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-                if (cloneMax != null) cloneMax.setBaseValue(copyHealth);
-                clone.setHealth(copyHealth);
-            });
-        } catch (RuntimeException spawnFailure) {
-            getLogger().log(Level.WARNING, "Rage Echo could not spawn", spawnFailure);
-            return false;
-        }
-        if (carrier == null) return false;
-        try {
-            rageEchoEpoch = Math.max(generation, rageEchoEpoch + 1L);
-            EchoPresentationProbeState view = new EchoPresentationProbeState(eventUuid, generation,
-                    rageEchoEpoch, duelId, carrier.getUniqueId(), owner.getUniqueId(),
-                    carrier.getWorld().getKey().toString(), eventTickCounter,
-                    RageEchoSummonPolicy.lifetimeTicks());
-            me.copimine.endevent.runtime.wave7.RageEchoSession session =
-                    new me.copimine.endevent.runtime.wave7.RageEchoSession(eventUuid, generation,
-                            rageEchoEpoch, duelId, owner.getUniqueId(), carrier.getUniqueId(),
-                            carrier.getWorld().getUID(), eventTickCounter, replica.state(), strategy,
-                            ownerMaxHealth, Math.min(owner.getHealth(), ownerMaxHealth));
-            carrier.setCustomName(ChatColor.DARK_PURPLE + "Echo " + owner.getName());
-            carrier.setCustomNameVisible(false);
-            carrier.setAI(true);
-            carrier.setAware(true);
-            Bukkit.getMobGoals().removeAllGoals(carrier);
-            tag(carrier, EVENT_KIND_RAGE_ECHO, 0, isOfficialCurrentAttempt());
-            replica.equip(carrier.getEquipment(), replica.state().selectedSlot(), 40);
-            rageEchoPresentationStates.put(carrier.getUniqueId(), view);
-            UUID actorId = carrier.getUniqueId();
-            rageEchoSessions.put(actorId, session);
-            EchoCombatAdmission.Pair pair = new EchoCombatAdmission.Pair(session.eventId(), session.generation(),
-                    session.epoch(), session.duelId(), session.ownerId(), actorId, session.worldId());
-            EchoCombatAdmissionListener listener = new EchoCombatAdmissionListener(
-                    () -> new EchoCombatAdmission.Context(pair, eventTickCounter,
-                            rageEchoPairActive(session, Bukkit.getPlayer(pair.owner()), carrier)),
-                    (context, event, direct, causing) -> blockRageEchoHit(session, carrier, event, direct, causing),
-                    (context, event, direct, causing) -> reviveRageEcho(session, carrier, event), false);
-            rageEchoCombatListeners.put(actorId, listener);
-            Bukkit.getPluginManager().registerEvents(listener, this);
-            if (isNamedEchoClientReady(owner)) sendRageEchoView(session, view, carrier);
-            return true;
-        } catch (RuntimeException setupFailure) {
-            getLogger().log(Level.WARNING, "Rage Echo setup failed", setupFailure);
-            retireRageEcho(carrier.getUniqueId(), "setup-failed");
-            if (carrier.isValid()) carrier.remove();
-            return false;
-        }
-    }
-
-    private boolean rageEchoPairActive(me.copimine.endevent.runtime.wave7.RageEchoSession session,
-            Player owner, Pillager actor) {
-        return session.active() && generation == session.generation() && bossPhase == BossPhase.RAGE
-                && !bossDefeatCinematicStarted && session.eventId().equals(parseUuidOrNull(eventId))
-                && rageEchoSessions.get(session.carrierId()) == session && !session.expired(eventTickCounter)
-                && actor.isValid() && !actor.isDead() && ownedBySession(actor, eventId, generation)
-                && session.worldId().equals(actor.getWorld().getUID())
-                && owner != null && isActiveBossParticipant(owner) && actor.getWorld().equals(owner.getWorld())
-                && isArenaLocation(owner.getLocation()) && isArenaLocation(actor.getLocation());
-    }
-
-    private boolean blockRageEchoHit(me.copimine.endevent.runtime.wave7.RageEchoSession session,
-            Pillager carrier, EntityDamageByEntityEvent event, Entity direct, Entity causing) {
-        Player owner = Bukkit.getPlayer(session.ownerId());
-        if (!rageEchoPairActive(session, owner, carrier) || event.getEntity() != carrier
-                || !carrier.hasActiveItem() || carrier.getActiveItemHand() != EquipmentSlot.OFF_HAND
-                || carrier.getActiveItem().getType() != Material.SHIELD
-                || !namedEchoOwnerFacesAttack(carrier, owner, direct, causing)) return false;
-        var actor = session.duel().actor();
-        var supplies = session.actionProposal();
-        int slot = supplies.find(me.copimine.endevent.domain.wave7.EchoLoadoutState.Kind.SHIELD);
-        if (slot < 0 || !me.copimine.endevent.domain.wave7.EchoDuelCombatPolicy.tryBlockWithShield(
-                actor, supplies, slot, supplies.revision(), eventTickCounter, true, true,
-                Math.max(event.getDamage(), event.getFinalDamage()))) return false;
-        boolean intact = supplies.item(slot).usable();
-        if (!session.commitDefense(supplies, carrier.getHealth(),
-                intact ? actor.shieldActiveUntilTick() : eventTickCounter, false)) return false;
-        event.setCancelled(true);
-        carrier.clearActiveItem();
-        ItemStack shield = intact ? materializeNamedEchoItem(supplies.item(slot)) : null;
-        carrier.getEquipment().setItemInOffHand(shield);
-        if (shield != null) carrier.startUsingItem(EquipmentSlot.OFF_HAND);
-        carrier.getWorld().playSound(carrier.getLocation(), intact ? Sound.ITEM_SHIELD_BLOCK : Sound.ITEM_SHIELD_BREAK,
-                SoundCategory.HOSTILE, .8F, .95F);
-        return true;
-    }
-
-    private boolean reviveRageEcho(me.copimine.endevent.runtime.wave7.RageEchoSession session,
-            Pillager carrier, EntityDamageEvent event) {
-        if (event.getEntity() != carrier || !rageEchoPairActive(session, Bukkit.getPlayer(session.ownerId()), carrier)) {
-            return false;
-        }
-        var actor = session.duel().actor();
-        var supplies = session.actionProposal();
-        int slot = supplies.find(me.copimine.endevent.domain.wave7.EchoLoadoutState.Kind.TOTEM);
-        if (!me.copimine.endevent.domain.wave7.EchoTotemPolicy.activationAllowed(carrier.getHealth(),
-                event.getFinalDamage(), slot >= 0,
-                me.copimine.endevent.domain.wave7.EchoTotemPolicy.isEquippedSlot(slot, supplies.selectedSlot()),
-                session.totemSpent()) || !supplies.consume(slot, 1, supplies.revision())) return false;
-        double health = me.copimine.endevent.domain.wave7.EchoTotemPolicy.activationHealth(actor.maximumHealth());
-        double before = carrier.getHealth();
-        carrier.setHealth(health);
-        if (!session.commitDefense(supplies, health, actor.shieldActiveUntilTick(), true)) {
-            carrier.setHealth(before);
-            return false;
-        }
-        event.setCancelled(true);
-        if (slot == 40) carrier.getEquipment().setItemInOffHand(materializeNamedEchoItem(supplies.item(slot)));
-        else carrier.getEquipment().setItemInMainHand(materializeNamedEchoItem(supplies.item(slot)));
-        carrier.playEffect(EntityEffect.TOTEM_RESURRECT);
-        return true;
-    }
-
-    /** Drives one rare Echo for a single tick through the common combat engine. */
-    private void tickOneRageEcho(me.copimine.endevent.runtime.wave7.RageEchoSession session,
-            Player owner, Pillager carrier) {
-        EchoPresentationProbeState view = rageEchoPresentationStates.get(carrier.getUniqueId());
-        EchoCombatAdmissionListener listener = rageEchoCombatListeners.get(carrier.getUniqueId());
-        if (view == null || listener == null) return;
-        listener.tick();
-        session.synchronizeHealth(carrier.getHealth());
-        double distanceSquared = carrier.getLocation().distanceSquared(owner.getLocation());
-        if (!Double.isFinite(distanceSquared)) return;
-        EchoDuelCombatRuntimeAdapter.Scope scope;
-        try {
-            scope = new EchoDuelCombatRuntimeAdapter.Scope(session.eventId(), session.generation(),
-                    session.epoch(), me.copimine.endevent.runtime.wave7.RageEchoSession.ROOM,
-                    session.duelId(), session.ownerId(), session.carrierId(),
-                    session.worldId(), true, true, true, true);
-        } catch (RuntimeException invalidScope) {
-            return;
-        }
-        java.util.Optional<EchoDuelCombatRuntimeAdapter.Decision> decision;
-        try {
-            decision = EchoDuelCombatRuntimeAdapter.tick(session.duel(), session.actionProposal(), scope,
-                    new EchoDuelCombatRuntimeAdapter.Observation(eventTickCounter, distanceSquared,
-                            carrier.hasLineOfSight(owner), carrier.isOnGround(),
-                            isNamedEchoCriticalWindow(carrier), listener.ownerStrikeIntervalTicks(),
-                            listener.ticksSinceOwnerStrike(eventTickCounter), owner.isBlocking(), false, true,
-                            echoPendingFoodHeal(carrier, session.duel()),
-                            echoMaceLiftVelocity(carrier, owner, true) != null),
-                    this::emitNamedEchoCombatDiagnostic);
-        } catch (RuntimeException unexpectedFailure) {
-            return;
-        }
-        if (decision.isEmpty()) {
-            // The engine rejected the snapshot; leave the last durable receipt
-            // in place and retry next tick.
-            return;
-        }
-        EchoDuelCombatRuntimeAdapter.Decision accepted = decision.get();
-        if (accepted.action() != EchoDuelCombatRuntimeAdapter.Action.NONE) {
-            boolean executed;
-            try {
-                var next = accepted.nextDuel();
-                var replica = me.copimine.endevent.runtime.wave7.EchoReplicaInventory.restore(
-                        next.replicaState(), next.eventId(), next.attemptGeneration(), next.duelId(),
-                        next.ownerUuid(), next.replicaRevision());
-                executed = executeEchoCombatAction(carrier.getWorld(), owner, carrier, replica, accepted,
-                        listener, true, view);
-            } catch (RuntimeException nativeFailure) {
-                getLogger().log(Level.WARNING, "Rage Echo native action failed", nativeFailure);
-                executed = false;
-            }
-            if (!executed) {
-                // Keep supplies unchanged, and let a failed attack replan rather than stop in place.
-                driveRageEchoMovement(carrier, owner, accepted.intent());
-                return;
-            }
-        }
-        if (!session.commit(accepted)) return;
-        if (accepted.action() == EchoDuelCombatRuntimeAdapter.Action.NONE) {
-            applyEchoActionCompletion(carrier, view, accepted);
-        }
-        driveRageEchoMovement(carrier, owner, accepted.intent());
-        driveRageEchoGait(carrier, accepted, carrier.hasLineOfSight(owner));
-        sendRageEchoView(session, view, carrier);
-    }
-
-    private void driveRageEchoMovement(Pillager carrier, Player owner,
-            EchoDuelCombatRuntimeAdapter.MovementIntent intent) {
-        if (carrier == null || !carrier.isValid() || carrier.isDead() || owner == null
-                || intent == null || intent == EchoDuelCombatRuntimeAdapter.MovementIntent.HOLD) {
-            if (carrier != null && carrier.isValid() && !carrier.isDead()) {
-                carrier.getPathfinder().stopPathfinding();
-            }
-            return;
-        }
-        Vector toOwner = owner.getLocation().toVector().subtract(carrier.getLocation().toVector());
-        toOwner.setY(0.0D);
-        if (toOwner.lengthSquared() < 1.0E-4D) return;
-        toOwner.normalize();
-        Vector lateral = new Vector(-toOwner.getZ(), 0.0D, toOwner.getX());
-        Location target;
-        switch (intent) {
-            case APPROACH -> target = carrier.getLocation().clone().add(toOwner.clone().multiply(2.5D));
-            case KITE -> target = carrier.getLocation().clone().subtract(toOwner.clone().multiply(2.5D));
-            case STRAFE_LEFT -> target = carrier.getLocation().clone().subtract(lateral.clone().multiply(2.5D));
-            case STRAFE_RIGHT -> target = carrier.getLocation().clone().add(lateral.clone().multiply(2.5D));
-            default -> { return; }
-        }
-        if (eventTickCounter % 6L != 0L) return;
-        double speed = EchoDuelCombatRuntimeAdapter.sneaking(intent,
-                carrier.hasLineOfSight(owner)) ? 0.42D : 1.05D;
-        for (Location candidate : List.of(target, carrier.getLocation().add(lateral.clone().multiply(2.0D)),
-                carrier.getLocation().subtract(lateral.clone().multiply(2.0D)))) {
-            if (!cooperationDestinationClear(carrier, candidate)
-                    || candidate.clone().subtract(0.0D, 0.2D, 0.0D).getBlock().isPassable()) continue;
-            if (carrier.getPathfinder().moveTo(candidate, speed)) return;
-        }
-        carrier.getPathfinder().stopPathfinding();
-    }
-
-    private void driveRageEchoGait(Pillager carrier,
-            EchoDuelCombatRuntimeAdapter.Decision decision, boolean ownerVisible) {
-        if (carrier == null || !carrier.isValid() || carrier.isDead() || decision == null) return;
-        EchoPresentationProbeState view = rageEchoPresentationStates.get(carrier.getUniqueId());
-        if (view == null) return;
-        EchoPresentationProbeState.Action current = view.action();
-        if (current == EchoPresentationProbeState.Action.SWING
-                || current == EchoPresentationProbeState.Action.BOW
-                || current == EchoPresentationProbeState.Action.CROSSBOW
-                || current == EchoPresentationProbeState.Action.SHIELD
-                || current == EchoPresentationProbeState.Action.EAT
-                || current == EchoPresentationProbeState.Action.JUMP
-                || current == EchoPresentationProbeState.Action.HURT
-                || current == EchoPresentationProbeState.Action.DEATH) return;
-        if (decision.action() == EchoDuelCombatRuntimeAdapter.Action.MELEE
-                || decision.action() == EchoDuelCombatRuntimeAdapter.Action.CRITICAL
-                || decision.action() == EchoDuelCombatRuntimeAdapter.Action.RANGED
-                || decision.action() == EchoDuelCombatRuntimeAdapter.Action.RANGED_DRAW
-                || decision.action() == EchoDuelCombatRuntimeAdapter.Action.CONSUMABLE
-                || decision.action() == EchoDuelCombatRuntimeAdapter.Action.SHIELD
-                || decision.action() == EchoDuelCombatRuntimeAdapter.Action.JUMP) return;
-        boolean moving = decision.intent() != EchoDuelCombatRuntimeAdapter.MovementIntent.HOLD;
-        boolean chasing = decision.intent() == EchoDuelCombatRuntimeAdapter.MovementIntent.APPROACH;
-        boolean sneaking = EchoDuelCombatRuntimeAdapter.sneaking(decision.intent(), ownerVisible);
-        EchoPresentationProbeState.Action wanted = sneaking
-                ? EchoPresentationProbeState.Action.CROUCH
-                : moving
-                ? (chasing ? EchoPresentationProbeState.Action.SPRINT : EchoPresentationProbeState.Action.WALK)
-                : EchoPresentationProbeState.Action.IDLE;
-        if (wanted == current) return;
-        view.begin(wanted, eventTickCounter);
-    }
-
-    private void sendRageEchoView(me.copimine.endevent.runtime.wave7.RageEchoSession session,
-            EchoPresentationProbeState view, Pillager carrier) {
-        if (session == null || view == null || carrier == null || !carrier.isValid()) return;
-        EchoPresentationProbeState.Frame frame = view.nextFrame(eventTickCounter);
-        if (frame == null) return;
-        String signature = me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy.signatureOf(frame.fields());
-        World world = carrier.getWorld();
-        if (world == null) return;
-        for (Player viewer : world.getPlayers()) {
-            if (!echoPresentationCapablePlayers.contains(viewer.getUniqueId())) continue;
-            if (viewer.getLocation().distanceSquared(carrier.getLocation()) > 64.0D * 64.0D) continue;
-            if (!rageEchoBroadcast.shouldSend(viewer.getUniqueId(), frame.actor(), signature, eventTickCounter)) {
-                continue;
-            }
-            boolean delivered = sendClientPacket(viewer, "END_ECHO_STATE", frame.duel().toString(), 0L,
-                    frame.actor().toString(), "END_RIFT_ECHO_V1", 0, 0, 0,
-                    frame.fields(), frame.dimension());
-            if (delivered) {
-                rageEchoBroadcast.record(viewer.getUniqueId(), frame.actor(), signature, eventTickCounter);
-            }
-        }
-    }
-
-    /** Removes one rare Echo body and its presentation; safe to call twice. */
-    private void retireRageEcho(UUID carrierId, String reason) {
-        me.copimine.endevent.runtime.wave7.RageEchoSession session = rageEchoSessions.remove(carrierId);
-        rageEchoPresentationStates.remove(carrierId);
-        echoPendingUses.remove(carrierId);
-        EchoCombatAdmissionListener listener = rageEchoCombatListeners.remove(carrierId);
-        if (listener != null) {
-            org.bukkit.event.HandlerList.unregisterAll(listener);
-            listener.clear();
-        }
-        Entity carrier = ownedEntities.get(carrierId);
-        if (carrier == null) carrier = Bukkit.getEntity(carrierId);
-        if (carrier != null) {
-            try {
-                carrier.remove();
-            } catch (RuntimeException ignoredRemovalFailure) {
-                // A missing world must not abort the remaining cleanup.
-            }
-        }
-        unregisterOwnedEntity(carrierId, "rage-echo-" + reason);
-        if (session != null) session.deactivate();
-    }
-
-    /** Removes every rare Echo and its presentation; returns how many were stopped. */
-    private int clearRageEchoes(String reason) {
-        int removed = rageEchoSessions.size();
-        for (UUID carrierId : new ArrayList<>(rageEchoSessions.keySet())) {
-            retireRageEcho(carrierId, reason);
-        }
-        rageEchoPresentationStates.clear();
-        rageEchoBroadcast.clear();
-        if (removed > 0) {
-            getLogger().info("RAGE_ECHO_CLEARED event=" + eventId + " generation=" + generation
-                    + " reason=" + reason + " removed=" + removed);
-        }
-        return removed;
-    }
-
     private void handleTestEchoPresentation(CommandSender sender, String[] args) {
         if (args.length > 2 && "clone".equalsIgnoreCase(args[2])) {
             handleTestEchoClone(sender, args);
@@ -13951,9 +13408,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean attackerActive = attacker != null && isActiveBossParticipant(attacker);
         boolean damageWindowOpen = tentacleDamageWindowOpen();
         TentacleController.VisualState state = tentacleController.state(display.getUniqueId());
-        boolean phaseAllowed = state != null && (state.temporary()
-                ? bossPhase == BossPhase.RAGE || bossPhase == BossPhase.LAST_SEAL
-                : bossPhase == BossPhase.LAST_SEAL);
+        // The approved design has no Kagune before Last Seal (V7-20). Tentacle
+        // proxies may only take damage in that phase, whether the tentacle is a
+        // permanent guardian of the cocoon or a temporary ring/episode actor.
+        boolean phaseAllowed = state != null && bossPhase == BossPhase.LAST_SEAL;
         boolean animationDamageOpen = state != null
                 && TentacleAnimationPolicy.acceptsDamage(state.kind(), state.state());
         if (localDiagnostics) {
@@ -14795,7 +14253,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     public void onStaleEventArrowDamage(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Arrow arrow)
                 || !EVENT_KIND_PROJECTILE.equals(readString(arrow, keyKind))
-                || isEventArrow(arrow) || isCurrentEchoDecoyArrow(arrow)) {
+                || isEventArrow(arrow)) {
             return;
         }
         event.setCancelled(true);
@@ -23289,10 +22747,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         UUID owner = boss.getUniqueId();
         int color = switch (bossPhase) {
             case AWAKENING -> 0x9A62FF;
-            case HUNT -> 0x42C9FF;
             case RIFT -> 0xF34CDB;
             case OVERLOAD -> 0xFFC857;
-            case RAGE -> 0xFF4F61;
             case LAST_SEAL -> 0xF4F4FF;
         };
         BossPresentationEffects.play(this, boss, kind, origin, direction, radius, color, sound,
@@ -38946,7 +38402,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         namedEchoCombatListeners.clear();
         namedEchoReplicas.clear();
         clearEchoClones();
-        clearRageEchoes("stage-released");
+
         namedEchoCells.clear();
         namedEchoBridgeSessions.clear();
         namedEchoCombatDiagnosticThrottle.clear();
@@ -39563,7 +39019,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             cadence == null ? -1L : cadence.ownerStrikeIntervalTicks(),
                             cadence == null ? -1L : cadence.ticksSinceOwnerStrike(eventTickCounter),
                             owner.isBlocking(), true, true, echoPendingFoodHeal(carrier, current),
-                            echoMaceLiftVelocity(carrier, owner, false) != null),
+                            echoMaceLiftVelocity(carrier, owner) != null),
                     this::emitNamedEchoCombatDiagnostic);
         } catch (RuntimeException unexpectedAdapterFailure) {
             // E-06: the adapter already reported the structured reason. Restore
@@ -39672,7 +39128,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return !carrier.hasActiveItem() || carrier.getActiveItemHand() != EquipmentSlot.OFF_HAND;
     }
 
-    private Vector echoMaceLiftVelocity(Pillager carrier, Player owner, boolean rage) {
+    private Vector echoMaceLiftVelocity(Pillager carrier, Player owner) {
         if (!carrier.isOnGround() || carrier.isInWater() || carrier.isClimbing()
                 || carrier.getVehicle() != null || owner.isDead() || !carrier.hasLineOfSight(owner)) return null;
         Location origin = carrier.getLocation();
@@ -39684,9 +39140,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (int step = 1; step <= 8; step++) {
             Location stationary = origin.clone().add(0, step * .5D, 0);
             Location advancing = stationary.clone().add(forward.clone().multiply(step * .22D));
-            if (!cooperationDestinationClear(carrier, stationary)
-                    || !cooperationDestinationClear(carrier, advancing)
-                    || !rage && !isRealitySplitDestinationAllowed(owner.getUniqueId(), advancing,
+            if (!echoMaceLiftDestinationClear(carrier, stationary)
+                    || !echoMaceLiftDestinationClear(carrier, advancing)
+                    || !isRealitySplitDestinationAllowed(owner.getUniqueId(), advancing,
                             realitySplitChamberController.assignment())) return null;
         }
         return forward.multiply(.11D).setY(.83D);
@@ -39698,6 +39154,31 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || carrier.getVehicle() != null) return false;
         Vector velocity = carrier.getVelocity();
         return velocity != null && Double.isFinite(velocity.getY()) && velocity.getY() < -0.08D;
+    }
+
+    /**
+     * Placement clearance for the W7 Echo's mace lift: the whole carrier body
+     * has to fit at every sampled point, so a lift is never launched into a
+     * wall, an unloaded chunk or the protected Last Seal cell.
+     */
+    private boolean echoMaceLiftDestinationClear(LivingEntity actor, Location destination) {
+        if (!isFiniteLocation(destination) || !actor.getWorld().equals(destination.getWorld())
+                || !actor.getWorld().getWorldBorder().isInside(destination)) return false;
+        Location from = actor.getLocation();
+        BoundingBox box = actor.getBoundingBox().clone().shift(destination.getX() - from.getX(),
+                destination.getY() - from.getY(), destination.getZ() - from.getZ());
+        World world = destination.getWorld();
+        for (int x = (int) Math.floor(box.getMinX()); x <= Math.floor(Math.nextDown(box.getMaxX())); x++) {
+            for (int z = (int) Math.floor(box.getMinZ()); z <= Math.floor(Math.nextDown(box.getMaxZ())); z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
+                for (int y = (int) Math.floor(box.getMinY()); y <= Math.floor(Math.nextDown(box.getMaxY())); y++) {
+                    Location cell = new Location(world, x, y, z);
+                    if (!isArenaLocation(cell) || protectedLastSealCell(cell)
+                            || !cell.getBlock().isPassable() || cell.getBlock().isLiquid()) return false;
+                }
+            }
+        }
+        return true;
     }
 
     private boolean blockNamedEchoOwnerHit(EchoCombatAdmission.Context context,
@@ -40293,13 +39774,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             EchoDuelCombatRuntimeAdapter.Decision decision) {
         UUID actorId = carrier.getUniqueId();
         return executeEchoCombatAction(world, owner, carrier, replica, decision,
-                namedEchoCombatListeners.get(actorId), false, namedEchoPresentationStates.get(actorId));
+                namedEchoCombatListeners.get(actorId), namedEchoPresentationStates.get(actorId));
     }
 
     private boolean executeEchoCombatAction(World world, Player owner, Pillager carrier,
             me.copimine.endevent.runtime.wave7.EchoReplicaInventory replica,
             EchoDuelCombatRuntimeAdapter.Decision decision, EchoCombatAdmissionListener listener,
-            boolean rage, EchoPresentationProbeState view) {
+            EchoPresentationProbeState view) {
         if (listener == null || world == null || owner == null || carrier == null || replica == null || decision == null
                 || !world.equals(owner.getWorld()) || !world.equals(carrier.getWorld())
                 || !decision.scope().ownerUuid().equals(owner.getUniqueId())
@@ -40331,10 +39812,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (attack == null || !Double.isFinite(attack.getValue()) || attack.getValue() <= 0.0D
                         || attack.getValue() > 100.0D) return false;
                 var scope = decision.scope();
-                EchoCombatAdmission.Pair pair = rage
-                        ? new EchoCombatAdmission.Pair(scope.eventId(), scope.attemptGeneration(),
-                                scope.runtimeGeneration(), scope.duelId(), scope.ownerUuid(), scope.actorUuid(), scope.worldId())
-                        : namedEchoCombatPairs.get(carrier.getUniqueId());
+                EchoCombatAdmission.Pair pair = namedEchoCombatPairs.get(carrier.getUniqueId());
                 if (pair == null || listener == null
                         || !listener.beginOwnerCombatAction(pair, owner.getUniqueId())) return false;
                 boolean smash = actionItem.getType() == Material.MACE
@@ -40345,8 +39823,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         int density = decision.actionItem().enchantments().getOrDefault("minecraft:density", 0);
                         amount += echoMaceSmashBonus(carrier.getFallDistance(), density);
                     }
-                    amount = rage ? RageEchoSummonPolicy.summonDamage(amount)
-                            : me.copimine.endevent.domain.EchoScalingPolicy.copyDamage(amount);
+                    amount = me.copimine.endevent.domain.EchoScalingPolicy.copyDamage(amount);
                     if (smash) {
                         var source = org.bukkit.damage.DamageSource.builder(maceSmashDamageType())
                                 .withDirectEntity(carrier).withCausingEntity(carrier).build();
@@ -40386,8 +39863,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
                     int power = decision.actionItem().enchantments().getOrDefault("minecraft:power", 0);
                     double base = 2.0D + (power > 0 ? 0.5D * power + 0.5D : 0.0D);
-                    arrow.setDamage(Math.min(20.0D, rage ? RageEchoSummonPolicy.summonDamage(base)
-                            : me.copimine.endevent.domain.EchoScalingPolicy.copyDamage(base)));
+                    arrow.setDamage(Math.min(20.0D, me.copimine.endevent.domain.EchoScalingPolicy.copyDamage(base)));
                     if (!listener.registerServerLaunchedEchoArrow(
                             arrow, carrier.getUniqueId())) {
                         listener.discardServerLaunchedEchoArrow(arrow, carrier.getUniqueId());
@@ -40411,7 +39887,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 carrier.clearActiveItem();
             }
             case MACE_LIFT -> {
-                Vector launch = echoMaceLiftVelocity(carrier, owner, rage);
+                Vector launch = echoMaceLiftVelocity(carrier, owner);
                 if (decision.actionItem().kind()
                         != me.copimine.endevent.domain.wave7.EchoLoadoutState.Kind.WIND_CHARGE
                         || launch == null) return false;
@@ -40426,7 +39902,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 spawnEventParticle(carrier.getLocation(), Particle.CLOUD, 9, .30D, .08D, .30D, .025D);
             }
             case WIND_CHARGE -> {
-                if (rage) return false;
                 // The burst is a real native projectile so it knocks the owner
                 // back through the game's own physics instead of a scripted
                 // shove, and so the admission listener can attribute it.
@@ -51185,7 +50660,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         clearWorldVfx();
         releaseBossHazardReservation("boss-cleanup");
-        cancelBossCopyCooperation("boss-cleanup");
         if (bossHazardBudget != null) {
             bossHazardBudget.clear();
         }
@@ -51437,24 +50911,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             updateBossBar(boss);
             return;
         }
-        // Contract 15.2: the general boss loop owns the Phase 5 Echo actors. The
-        // method carries its own RAGE and encounter-generation fences, and it
-        // advances a copy exactly once per server tick.
-        tickEchoAttackReplicas(boss);
-        // V7-21 / §10.4.2: the Guardian and its copies perform at most one
-        // cooperative technique at a time; admission and copy-loss rules are pure.
-        tickBossCopyCooperations(boss);
-        tickEchoDecoyFence(boss);
-        // E-01: rare Phase 5 Personal Echo, driven by the same common combat
-        // engine as the Wave 7 duel but without its room lock, rewards or
-        // teleport. Cleanup is owned by the generation/phase fence inside.
-        tickRageEchoes(boss);
-        if (bossCopyCooperationTimeline != null) {
-            holdBossCastPosition(boss);
-            updateBossBar(boss);
-            updateBossHitbox(boss);
-            return;
-        }
         boolean finalSealPinned = pinBossToFinalSealCore(boss);
         if (cocoonBeam != null) {
             if (cocoonBeam.task != null && !cocoonBeam.task.isCancelled() && canOwnCocoonBeam(boss, finalSealPinned)) {
@@ -51626,12 +51082,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // visible, so the fall owns the boss's position from here on.
         // Contract 20: the ring rows advance on the boss's own tick, so the
         // three rows sweep outward in order instead of all emerging at once.
-        tickEchoAttackReplicas(boss);
-        // Contract 15.2: the pin used to be the ONLY owner of the replica tick,
-        // which is why a copy started at RAGE entry never advanced a single tick
-        // until the last seal. The general boss loop owns it now; the pin keeps
-        // its call for LAST_SEAL where it still adds a tick the loop cannot, and
-        // the once-per-tick fence inside the method stops a double advance.
         Location anchor = finalSealCoreAnchorLocation();
         if (anchor == null || anchor.getWorld() == null
                 || !anchor.getWorld().equals(boss.getWorld())) {
@@ -51755,10 +51205,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private BossPhasePolicy.CombatProfile currentBossCombatProfile() {
         BossPhasePolicy.CombatProfile profile = BossPhasePolicy.combatProfile(bossPhase);
         // The cocoon's ranged profile is not the grounded finale. Reuse the
-        // fastest approved pursuit speed rather than slowing down after RAGE.
+        // fastest approved pursuit speed rather than slowing down after the
+        // cocoon falls.
         if (!isCurrentBossMeleeFury()) return profile;
         return new BossPhasePolicy.CombatProfile(
-                Math.max(profile.movementSpeed(), BossPhasePolicy.movementSpeed(BossPhase.RAGE)),
+                Math.max(profile.movementSpeed(), BossPhasePolicy.movementSpeed(BossPhase.LAST_SEAL)),
                 profile.spellCooldownMultiplier(), profile.teleportCooldownMultiplier(),
                 profile.targetRotationMultiplier(), profile.meleeDamageBonus(),
                 profile.nextMeleeAttackBonus(), profile.summonCap());
@@ -51936,10 +51387,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             clearKaguneRingCast("phase-transition");
             // Contract 15.2: copies are temporary by nature and never survive a
             // phase change; one left behind would be an orphaned hazard.
-            clearEchoAttackReplicas("phase-transition");
             // E-01: the rare Phase 5 Personal Echo is temporary too; a phase
             // change retires it rather than leaving a hostile orphan behind.
-            clearRageEchoes("phase-transition");
+
         }
         // Echo replicas are committed by real contact attack releases, not by
         // phase entry: entering RAGE alone is not an attack to copy.
@@ -51947,8 +51397,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // dissolves every decoy. A surviving decoy would otherwise become a
         // permanent orphan or, worse, be mistaken for the real boss.
         if (transition.entered().contains(BossPhase.LAST_SEAL)) {
-            clearEchoDecoys("entered-last-seal");
-            clearRageEchoes("entered-last-seal");
+
             // V6 §13.2 / OV4.6: the RAGE→LAST SEAL hand-off is one directed
             // 12–16 s, five-shot arena-merge scene, not a single 5 s intro. The
             // scene draws the fracture, the falling square walls, the colliding
@@ -52275,10 +51724,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         String renderedTitle = "Страж Разлома";
         BarColor color = switch (bossPhase) {
             case AWAKENING -> BarColor.PURPLE;
-            case HUNT -> BarColor.BLUE;
             case RIFT -> BarColor.PINK;
             case OVERLOAD -> BarColor.YELLOW;
-            case RAGE -> BarColor.RED;
             case LAST_SEAL -> BarColor.WHITE;
         };
         Set<UUID> desiredAudience = Bukkit.getOnlinePlayers().stream()
@@ -52295,10 +51742,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossBar.setProgress(progress);
         bossBar.setTitle(renderedTitle);
         bossBar.setColor(color);
-        // The final two phases darken the whole screen, which is the vanilla
-        // signal for a boss that has turned lethal.  It is presentation only:
-        // no damage, immunity or check is derived from it.
-        boolean darken = bossPhase == BossPhase.RAGE || bossPhase == BossPhase.LAST_SEAL;
+        // The final phase darkens the whole screen, which is the vanilla signal
+        // for a boss that has turned lethal. It is presentation only: no
+        // damage, immunity or check is derived from it.
+        boolean darken = bossPhase == BossPhase.LAST_SEAL;
         if (darken != bossBar.hasFlag(BarFlag.DARKEN_SKY)) {
             if (darken) bossBar.addFlag(BarFlag.DARKEN_SKY);
             else bossBar.removeFlag(BarFlag.DARKEN_SKY);
@@ -53556,17 +53003,37 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                                                      BossRealHealthDamagePolicy.Result requested) {
         double before = boss.getHealth();
         double sealThreshold = BossPhasePolicy.lastSealThreshold(bossMaxHealth(boss));
-        if (bossPhase != BossPhase.LAST_SEAL && before > sealThreshold
-                && requested.remainingHealth() <= sealThreshold) {
-            boss.setHealth(sealThreshold);
-            synchronizeBossPhase(boss);
-            if (tentacleGuardianShielded()) {
-                double applied = before - sealThreshold;
-                var shielded = new BossRealHealthDamagePolicy.Result(sealThreshold,
+        double sealEntry = BossPhasePolicy.lastSealEntryThreshold(bossMaxHealth(boss));
+        if (bossPhase != BossPhase.LAST_SEAL && before > sealEntry
+                && requested.remainingHealth() <= sealEntry) {
+            // The entry shield belongs to the seal. Park the boss just inside the
+            // band so the guardians stay load-bearing; a boss left exactly on
+            // the 30% fraction boundary reads back as OVERLOAD and the next hit
+            // would slip past them.
+            if (tentacleGuardianShieldedAt(BossPhase.LAST_SEAL)) {
+                double applied = before - sealEntry;
+                boss.setHealth(sealEntry);
+                synchronizeBossPhase(boss);
+                var shielded = new BossRealHealthDamagePolicy.Result(sealEntry,
                         applied, applied > 0.0D, false);
                 return new BossHealthCommit(shielded,
                         Math.max(0.0D, requested.appliedDamage() - applied));
             }
+            if (requested.remainingHealth() <= sealThreshold) {
+                // No shield: the hit genuinely enters the seal. Claim the band
+                // first so a threshold split cannot bounce back to OVERLOAD.
+                if (requested.remainingHealth() <= 0.0D) {
+                    boss.setHealth(0.0D);
+                    bossPhase = BossPhase.LAST_SEAL;
+                    synchronizeBossPhase(boss);
+                    return new BossHealthCommit(requested, 0.0D);
+                }
+                boss.setHealth(requested.remainingHealth());
+                bossPhase = BossPhase.LAST_SEAL;
+                synchronizeBossPhase(boss);
+                return new BossHealthCommit(requested, 0.0D);
+            }
+            return new BossHealthCommit(requested, 0.0D);
         }
         boss.setHealth(requested.remainingHealth());
         if (!requested.lethal()) {
@@ -54309,10 +53776,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // every CHANNEL decision and prevents all remaining pressure.
         if (bossFinalStrikeUsed || config == null || !config.finalStrikeTuning().enabled())
             available.remove(EndRiftAiPolicy.BossSpell.FINAL_STRIKE);
-        if (bossPhase == BossPhase.RAGE
-                && (!EchoDecoyPolicy.maySummon(echoDecoyLastSummonTick, eventTickCounter)
-                || EchoDecoyPolicy.maySummonTo(echoDecoyIds.size()) == 0))
-            available.remove(EndRiftAiPolicy.BossSpell.SUMMON_SERVANTS);
         available.removeIf(spell -> !bossActionAvailable(spell));
         // N23-P1-11: while the Last Seal ring owns the major slot, only the one
         // light, telegraphed, dodgeable spell may overlap it. Every body- or
@@ -54364,12 +53827,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     && InfernoArenaLifecyclePolicy.mayRestart(eventTickCounter,
                             arenaInfernoLastCastEndTick, arenaInfernoLastCastEndTick);
             case RIFT_PROJECTILE -> activeRiftProjectiles.size() < MAX_ACTIVE_RIFT_PROJECTILES;
-            case SUMMON_SERVANTS -> bossPhase == BossPhase.RAGE
-                    ? EchoDecoyPolicy.maySummon(echoDecoyLastSummonTick, eventTickCounter)
-                        && EchoDecoyPolicy.maySummonTo(echoDecoyIds.size()) > 0
-                    : BossSummonAdmissionPolicy.allowsSkeletonSummon(bossPhase, "SPIDER")
-                        && livingBossServantCount() < Math.min(config.maxSummonedServants(),
-                                currentBossCombatProfile().summonCap());
+            case SUMMON_SERVANTS -> BossSummonAdmissionPolicy.allowsSkeletonSummon(bossPhase, "SPIDER")
+                    && livingBossServantCount() < Math.min(config.maxSummonedServants(),
+                            currentBossCombatProfile().summonCap());
             case SMALL_KAGUNE, AMBUSH_GRAB, KAGUNE_STAB, KAGUNE_ERUPTION ->
                     bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken();
             default -> true;
@@ -55400,26 +54860,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossCastTask = holder[0];
         registerEncounterTask(holder[0]);
         bossSpellTargets.recordAccepted(generation, target.getUniqueId(), config.bossRecentTargetMemory());
-        if (rageComboGeneration != generation) {
-            rageComboGeneration = generation; rageComboNextTick = 0L;
-        }
-        boolean mayOpenCombination = isCurrentBossMeleeFury()
-                || bossPhase == BossPhase.RAGE && eventTickCounter >= rageComboNextTick;
-        if (mayOpenCombination && spell == EndRiftAiPolicy.BossSpell.MELEE_SWIPE
+        // The former RAGE-only combination window is gone with that phase; the
+        // melee-fury chain below is the only legal combo opener now.
+        if (isCurrentBossMeleeFury()
+                && spell == EndRiftAiPolicy.BossSpell.MELEE_SWIPE
                 && !bossFuryCombo.active()) {
             bossFuryCombo.begin(eventId, generation, bossId, target.getUniqueId(),
                     eventTickCounter, bossSpellCursor);
-            // Rage mixes short combinations with ranged pressure; final fury stays relentless.
-            if (bossPhase == BossPhase.RAGE) rageComboNextTick = eventTickCounter
-                    + me.copimine.endevent.runtime.BossFuryComboRuntime.MAX_COMBO_TICKS;
         }
         return true;
     }
 
-    /** Rage and final fury chain real casts; no synthetic extra damage or delayed tasks. */
+    /** Final fury chains real casts; no synthetic extra damage or delayed tasks. */
     private boolean tickBossFuryCombo(LivingEntity boss) {
         if (!bossFuryCombo.active()) return false;
-        if (!(isCurrentBossMeleeFury() || bossPhase == BossPhase.RAGE) || !isBossCombatRuntimeActive(boss)
+        if (!isCurrentBossMeleeFury() || !isBossCombatRuntimeActive(boss)
                 || !bossFuryCombo.owns(eventId, generation, boss.getUniqueId(), eventTickCounter)) {
             bossFuryCombo.clear();
             return false;
@@ -55541,16 +54996,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossAbilityState = BossAbilityState.EXECUTING;
         if (spell == EndRiftAiPolicy.BossSpell.CHEST_STRIKE) {
             startChestStrike(boss, target, callbackGeneration);
-            if (bossPhase == BossPhase.RAGE && bossChestStrikeActive)
-                startEchoAttackReplicas(boss, spell.name());
             return;
         }
         if (spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM) {
             startChestBeam(boss, target, callbackGeneration);
             return;
         }
-        if (bossPhase == BossPhase.RAGE && isContactBossAbility(spell))
-            startEchoAttackReplicas(boss, spell.name());
         Location origin = boss.getLocation();
         Vector facing = contactFacing(origin);
         playBossImpactPresentation(boss,
@@ -55709,7 +55160,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             Math.abs(dx * facing.getZ() - dz * facing.getX()));
                 }).limit(2).count();
         GuardianV5MeleePolicy.Move preferred = exposed >= 2 ? GuardianV5MeleePolicy.Move.FAN
-                : bossPhase == BossPhase.RAGE || bossPhase == BossPhase.LAST_SEAL
+                : bossPhase == BossPhase.LAST_SEAL
                     ? GuardianV5MeleePolicy.Move.HEAVY : rotation.get(guardianCommittedIndex % rotation.size());
         int first = rotation.indexOf(preferred);
         int size = rotation.size();
@@ -55868,7 +55319,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void resolveGuardianBasic(LivingEntity boss, Location origin, Vector facing) {
         var spell = EndRiftAiPolicy.BossSpell.MELEE_SWIPE;
-        if (bossPhase == BossPhase.RAGE) startEchoAttackReplicas(boss, spell.name());
         double reach = BossContactStrikePolicy.MELEE_SWIPE_RANGE;
         playBossImpactPresentation(boss, BossImpactGeometryPolicy.Kind.SWIPE, origin, facing, reach, true, true);
         publishSpellContact("guardian_basic_contact", boss, boss.getUniqueId(), origin, facing,
@@ -57656,7 +57106,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         int fireY = combatLevelY();
         int players = Math.max(1, activeLivingPlayers().size());
         arenaInfernoSafeBlocks.clear();
+        arenaInfernoPermanentSafeBlocks.clear();
         Map<InfernoArenaLifecyclePolicy.Cell, Block> blocksByCell = new LinkedHashMap<>();
+        List<InfernoArenaLifecyclePolicy.Cell> decayCandidates = new ArrayList<>();
         Map<InfernoArenaLifecyclePolicy.Cell, String> originalsByCell = new LinkedHashMap<>();
         for (int x = coreX - radius; x <= coreX + radius; x++) {
             for (int z = coreZ - radius; z <= coreZ + radius; z++) {
@@ -57675,7 +57127,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 InfernoArenaLifecyclePolicy.Cell cell = new InfernoArenaLifecyclePolicy.Cell(
                         x, z, solid, liquid, reserved, false, x == coreX && z == coreZ);
                 if (reserved) {
-                    if (solid && !liquid) arenaInfernoSafeBlocks.put(new HazardPlanner.Point(x, z), floor);
+                    if (solid && !liquid) {
+                        HazardPlanner.Point coldPoint = new HazardPlanner.Point(x, z);
+                        arenaInfernoSafeBlocks.put(coldPoint, floor);
+                        arenaInfernoPermanentSafeBlocks.put(coldPoint, floor);
+                        // The traversal lanes and pads are also the authored
+                        // share the decay redistributes, so the beat 4 floor
+                        // keeps a walkable refuge instead of a single ring.
+                        decayCandidates.add(cell);
+                    }
                     continue;
                 }
                 if (!solid || liquid || !isArenaLocation(floor.getLocation())
@@ -57756,6 +57216,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 (getConfig().getInt("boss.arena-inferno.duration-ticks", 400) + 19) / 20), players);
         arenaInfernoStage = infernoStage(durationTicks);
         arenaInfernoLastDamageTick.clear();
+        // V7 §22.3: the cold patches decay with the boss's HP. The authored
+        // permanent cells stay cold; this overlay re-picks the reachable refuge
+        // set from the same eligible floor at the current health fraction.
+        arenaInfernoDecayCandidates = List.copyOf(decayCandidates);
+        relocateInfernoSafeCells(bossHealthFraction(boss), 0L);
         Location center = coreCombatAnchorLocation().add(0.0D, 0.8D, 0.0D);
         world.playSound(center, Sound.ENTITY_ENDERMAN_SCREAM, 1.0F, 0.5F);
         // Master V7 §22.3: the inferno is the OVERLOAD environment from 45% to
@@ -57858,6 +57323,61 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return true;
     }
 
+    /**
+     * V7 §22.3: re-pick the cold patches from the authored eligible floor at
+     * the current health fraction. Only the overlay is rewritten; the
+     * permanent lanes and pads that were cold at cast time stay cold, so a
+     * refuge always exists even at the lowest health.
+     */
+    private void relocateInfernoSafeCells(double hpFraction, long castTick) {
+        if (arenaInfernoDecayCandidates.isEmpty()) {
+            return;
+        }
+        double fraction = InfernoDecayPolicy.clampFraction(hpFraction);
+        int players = Math.max(1, activeLivingPlayers().size());
+        arenaInfernoDecayPatches = InfernoDecayPolicy.safePatchCount(hpFraction, players);
+        arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.relocateIntervalTicks(hpFraction);
+        arenaInfernoLastRelocateTick = castTick;
+        int radius = InfernoDecayPolicy.patchRadius(fraction);
+        List<InfernoArenaLifecyclePolicy.Cell> selected = InfernoDecayPolicy.selectCovering(
+                arenaInfernoDecayCandidates, Set.of(), arenaInfernoDecayPatches,
+                InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS,
+                eventTickCounter * 31L + castTick);
+        World world = liveBoss() != null ? liveBoss().getWorld() : null;
+        if (world == null) {
+            return;
+        }
+        int fireY = combatLevelY();
+        Map<HazardPlanner.Point, Block> refreshed = new LinkedHashMap<>(arenaInfernoPermanentSafeBlocks);
+        for (InfernoArenaLifecyclePolicy.Cell centre : selected) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    int x = centre.x() + dx;
+                    int z = centre.z() + dz;
+                    HazardPlanner.Point point = new HazardPlanner.Point(x, z);
+                    if (refreshed.containsKey(point) || !world.isChunkLoaded(x >> 4, z >> 4)) {
+                        continue;
+                    }
+                    Block floor = world.getBlockAt(x, fireY - 1, z);
+                    if (floor.getType().isSolid() && !floor.isLiquid()) {
+                        refreshed.put(point, floor);
+                    }
+                }
+            }
+        }
+        arenaInfernoSafeBlocks.clear();
+        arenaInfernoSafeBlocks.putAll(refreshed);
+        // The authored lanes, pads and the Core stay cold: the decay shrinks
+        // the refuge, it must never remove the promised permanent walkway.
+        arenaInfernoSafeBlocks.putAll(arenaInfernoPermanentSafeBlocks);
+        getLogger().info("BOSS_INFERNO_COLD_PATCHES event=" + eventId
+                + " hp=" + String.format(java.util.Locale.ROOT, "%.3f", fraction)
+                + " patches=" + selected.size() + "/" + arenaInfernoDecayPatches
+                + " radius=" + radius
+                + " relocate_ticks=" + arenaInfernoRelocateIntervalTicks
+                + " tick=" + castTick + " " + InfernoDecayPolicy.describe(fraction, players));
+    }
+
     private void startArenaInfernoTicker(int durationTicks) {
         LivingEntity owner = liveBoss();
         if (owner == null) return;
@@ -57891,6 +57411,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // Heat preparation is finite; the terrain belongs to Overload
             // itself and cools only when that phase or its owner ends.
             elapsedTicks[0] = castTick + 1;
+            // V7 §22.3: the refuge decays with health on its authored cadence.
+            if (arenaInfernoLastRelocateTick >= 0L
+                    && castTick - arenaInfernoLastRelocateTick >= arenaInfernoRelocateIntervalTicks) {
+                relocateInfernoSafeCells(bossHealthFraction(live), castTick);
+            }
             tickArenaInferno(live, castTick, currentStage);
         }, 0L, 1L);
         arenaInfernoTask = holder[0];
@@ -59239,6 +58764,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (restored) {
             arenaInfernoBlocks.clear();
             arenaInfernoSafeBlocks.clear();
+            arenaInfernoPermanentSafeBlocks.clear();
+            arenaInfernoDecayCandidates = List.of();
+            arenaInfernoLastRelocateTick = -1L;
         }
         // Damage stops, but recovery retains the originals/journal on failure.
         arenaInfernoStage = null;
@@ -60018,1354 +59546,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // stops hovering. The descent is authored, not a teleport, and it may
         // happen exactly once per generation.
         return true;
-    }
-
-    /**
-     * Contract 22.1: after the last cocoon defender dies the Guardian falls
-     * exactly once, lands, and stays in melee fury for the rest of the
-     * encounter. The policy owns the stage order, the timing and the fury
-     * profile; this method only refuses to replay it.
-     */
-    /**
-     * Contract 20: three sequential expanding rows of Kagune, each a closed
-     * ring around the boss with two-block gaps the party escapes through.
-     *
-     * <p>KaguneRingGapPolicy owns the geometry (deterministic per seed, never a
-     * gap centred on a player, never three rows lining up into one lane) and
-     * KaguneRingCastPolicy owns the once-per-cast damage claim.</p>
-     */
-    /**
-     * Contract 15.2 Type A: summon delayed spectral copies of the boss's own
-     * attack. A copy locks ONE eligible player at the telegraph tick, strikes
-     * on the matching keyframe, warns, and detonates with a real radius.
-     */
-    private boolean startEchoAttackReplicas(LivingEntity boss, String family) {
-        if (boss == null || bossPhase != BossPhase.RAGE) {
-            return false;
-        }
-        // Contract 15.2 item 8: a copy repeats the attack the boss committed.
-        // "VOID_BLAST" is not a copyable family, so timeline() returned null for
-        // every entry and the whole mechanic cancelled itself out BEFORE it could
-        // deal its invisible damage. The origin is translated into a supported
-        // family here, and an origin that cannot be copied is refused outright.
-        String copyable = EchoReplicaPresentationPolicy.familyForOrigin(family);
-        if (copyable == null) {
-            getLogger().info("ECHO_ATTACK_REPLICAS_REFUSED event=" + eventId
-                    + " phase=" + bossPhase + " origin=" + family
-                    + " reason=unsupported-family");
-            return false;
-        }
-        // One copy batch per committed cast. A second call for the same origin
-        // in the same tick would double the damage for one readable animation.
-        if (echoReplicaLastCastTick == eventTickCounter
-                && copyable.equals(echoReplicaLastCastFamily)) {
-            // Same family twice in one tick: one readable animation, twice the
-            // damage. Refused.
-            return false;
-        }
-        List<Player> roster = activeBossParticipants();
-        if (roster.isEmpty()) {
-            return false;
-        }
-        int wanted = EchoAttackReplicaPolicy.replicasForAttack(roster.size());
-        int admitted = Math.min(wanted,
-                EchoAttackReplicaPolicy.MAX_REPLICAS - echoReplicaTimelines.size());
-        if (admitted <= 0) {
-            return false;
-        }
-        Set<String> eligible = new LinkedHashSet<>();
-        for (Player player : roster) {
-            eligible.add(player.getUniqueId().toString());
-        }
-        int spawned = 0;
-        for (int index = 0; index < admitted; index++) {
-            Player target = roster.get(Math.floorMod(echoReplicaCursor++, roster.size()));
-            if (target == null) {
-                continue;
-            }
-            String playerKey = target.getUniqueId().toString();
-            // The lock is the fairness guarantee: a player outside the locked
-            // set cannot be homed onto after the telegraph.
-            if (!EchoAttackReplicaPolicy.lockTarget(playerKey, eligible)) {
-                continue;
-            }
-            // V6 §963: the copy reproduces the victim's own recent action, so the
-            // player recognises their silhouette. A deterministic roll decides
-            // whether this copy is instead the Guardian's chest beam.
-            String action = playerRecentActionFamily.get(target.getUniqueId());
-            double roll = deterministicEchoRoll(target.getUniqueId(), eventTickCounter, index);
-            String copyFamily = PlayerEchoCopyPolicy.chooseFamily(action, roster.size(), roll);
-            EchoAttackReplicaPolicy.Timeline timeline = EchoAttackReplicaPolicy.timeline(
-                    eventTickCounter, copyFamily);
-            if (timeline == null) {
-                continue;
-            }
-            // Contract 23.3: a copy that has no visible actor may not exist.
-            // The actor is spawned BEFORE the copy is recorded, so a failed spawn
-            // is a refused copy rather than a timing that would deal invisible
-            // damage from the boss loop.
-            EchoReplicaPresentationPolicy.Placement placement =
-                    EchoReplicaPresentationPolicy.placementForFamily(index, admitted,
-                            eventTickCounter * 31L + generation,
-                            target.getLocation().getYaw() * Math.PI / 180.0D, copyFamily);
-            UUID copyId = UUID.randomUUID();
-            EchoReplicaActor actor = spawnEchoReplicaActor(boss, copyId,
-                    target, placement, copyFamily);
-            if (actor == null) {
-                getLogger().info("ECHO_ATTACK_REPLICA_SPAWN_REFUSED event=" + eventId
-                        + " phase=" + bossPhase + " family=" + copyFamily
-                        + " reason=no-readable-spawn-point");
-                continue;
-            }
-            echoReplicaTimelines.put(copyId, timeline);
-            echoReplicaLocks.put(copyId, new TargetLock(target.getUniqueId(),
-                    target.getLocation().clone(), target.getLocation().clone()));
-            echoReplicaDamageLedger.put(copyId, new LinkedHashSet<>());
-            echoReplicaActors.put(copyId, actor);
-            echoReplicaGenerations.put(copyId, generation);
-            echoReplicaLastCastTick = eventTickCounter;
-            echoReplicaLastCastFamily = copyable;
-            playEchoReplicaArrival(boss, copyId, copyFamily);
-            getLogger().info("BOSS_SPELL_PLAYER_ECHO_COPY event=" + eventId
-                    + " target=" + target.getUniqueId()
-                    + " " + PlayerEchoCopyPolicy.describe(roster.size(), action, copyFamily, roll));
-            spawned++;
-        }
-        if (spawned <= 0) {
-            return false;
-        }
-        getLogger().info("ECHO_ATTACK_REPLICAS_START event=" + eventId
-                + " phase=" + bossPhase + " origin=" + family
-                + " family=" + copyable + " spawned=" + spawned
-                + " alive=" + echoReplicaTimelines.size()
-                + " max=" + EchoAttackReplicaPolicy.MAX_REPLICAS
-                + " family_beat=" + EchoReplicaPresentationPolicy.beatAt(
-                EchoAttackReplicaPolicy.timeline(eventTickCounter, copyable),
-                eventTickCounter));
-        return true;
-    }
-
-    private int echoReplicaCursor;
-
-    /**
-     * A stable 0..1 roll for one echo copy, derived only from immutable identity
-     * (target UUID, tick, copy index). No RNG state, so a restart or a replayed
-     * tick reproduces the same cosmetic choice instead of rerolling the fight.
-     */
-    private static double deterministicEchoRoll(UUID playerId, long tick, int index) {
-        long mixed = playerId.getMostSignificantBits()
-                ^ Long.rotateLeft(playerId.getLeastSignificantBits(), 17)
-                ^ (tick * 0x9E3779B97F4A7C15L)
-                ^ ((long) index * 0xBF58476D1CE4E5B9L);
-        mixed ^= (mixed >>> 31);
-        mixed *= 0x7FB5D329728EA185L;
-        mixed ^= (mixed >>> 27);
-        return Math.floorMod((int) (mixed >>> 40), 1000) / 1000.0D;
-    }
-
-    /** Records the participant's most recent real combat action for Phase 5 echoes. */
-    private void recordPlayerRecentAction(Player player, String action) {
-        if (player == null || action == null || action.isBlank()) {
-            return;
-        }
-        playerRecentActionFamily.put(player.getUniqueId(), action);
-        // Bounded: only the current admitted roster needs a silhouette.
-        if (playerRecentActionFamily.size() > 64) {
-            Iterator<UUID> iterator = playerRecentActionFamily.keySet().iterator();
-            if (iterator.hasNext()) {
-                iterator.next();
-                iterator.remove();
-            }
-        }
-    }
-
-    /** Advances every live copy along its own policy timeline. */
-    private void tickEchoAttackReplicas(LivingEntity boss) {
-        if (eventTickCounter % 20L == 0L)
-            for (UUID copy : new ArrayList<>(echoChestRetired)) retireEchoChestProbe(copy);
-        if (echoReplicaTimelines.isEmpty() || tickEchoReplicaFence(boss) != null
-                || echoReplicaLastAdvanceTick == eventTickCounter) return;
-        echoReplicaLastAdvanceTick = eventTickCounter;
-        for (UUID copyId : new ArrayList<>(echoReplicaTimelines.keySet())) {
-            EchoAttackReplicaPolicy.Timeline timeline = echoReplicaTimelines.get(copyId);
-            TargetLock lock = echoReplicaLocks.get(copyId);
-            EchoReplicaActor actor = echoReplicaActors.get(copyId);
-            Set<String> ledger = echoReplicaDamageLedger.get(copyId);
-            if (timeline == null || lock == null || actor == null || ledger == null
-                    || !echoReplicaActorIsPresent(actor) || eventTickCounter > timeline.expiryTick()) {
-                retireEchoReplica(copyId, "runtime-or-actor-lost"); continue;
-            }
-            Player locked = Bukkit.getPlayer(lock.playerId());
-            if (locked == null || !isActiveBossParticipant(locked)
-                    || !locked.getWorld().equals(lock.point().getWorld())) {
-                retireEchoReplica(copyId, "target-lost"); continue;
-            }
-            if (eventTickCounter <= timeline.telegraphLockTick()) {
-                lock = new TargetLock(lock.playerId(), locked.getLocation().clone(), locked.getEyeLocation().clone());
-                echoReplicaLocks.put(copyId, lock);
-            }
-            var beat = EchoReplicaPresentationPolicy.beatAt(timeline, eventTickCounter);
-            presentEchoReplicaActor(copyId, actor, timeline, lock, beat);
-            // V6 Phase 5: mirror the copy's beat onto the translucent body and
-            // keep its own view alive and current.
-            poseEchoReplicaCopyView(copyId, beat);
-            broadcastEchoReplicaCopyView(copyId, "END_ECHO_STATE");
-            Entity raw = ownedEntities.get(actor.entityId());
-            if (!(raw instanceof LivingEntity source)) { retireEchoReplica(copyId, "actor-lost"); continue; }
-            if (timeline.family().equals("CHEST_STRIKE")) {
-                tickEchoChestProbe(copyId, source, lock, timeline, ledger);
-            } else if (beat == EchoReplicaPresentationPolicy.Beat.CONTACT) {
-                EndRiftAiPolicy.BossSpell family = EndRiftAiPolicy.BossSpell.valueOf(timeline.family());
-                Location origin = source.getLocation();
-                Vector axis = horizontalDirection(origin, lock.aim());
-                for (Player player : activeBossParticipants()) {
-                    if (!echoReplicaContactActive(copyId, source)) break;
-                    if (!player.getWorld().equals(origin.getWorld()) || !source.hasLineOfSight(player)) continue;
-                    Vector delta = player.getLocation().toVector().subtract(origin.toVector());
-                    Vector flat = delta.clone().setY(0D);
-                    boolean connects = family == EndRiftAiPolicy.BossSpell.MELEE_SWIPE
-                            ? delta.length() <= BossContactStrikePolicy.MELEE_SWIPE_RANGE
-                                && (flat.lengthSquared() < .01D || flat.normalize().dot(axis) >= BossContactStrikePolicy.MELEE_SWIPE_FRONT_DOT)
-                            : delta.length() <= BossContactStrikePolicy.GROUND_SLAM_RANGE
-                                && Math.abs(delta.getY()) <= BossContactStrikePolicy.GROUND_SLAM_VERTICAL;
-                    String key = player.getUniqueId().toString();
-                    if (!connects || !EchoAttackReplicaPolicy.mayDamage(key, ledger, timeline.replicaKey())) continue;
-                    ledger.add(EchoAttackReplicaPolicy.scopedKey(timeline.replicaKey(), key));
-                    double accepted = applyEchoReplicaDamage(player, EchoAttackReplicaPolicy.strikeDamage(
-                            BossContactStrikePolicy.damage(family)), source);
-                    recordEchoReplicaHit(copyId, timeline.family(), "strike", player, accepted, source);
-                }
-            }
-            if (beat == EchoReplicaPresentationPolicy.Beat.EXPLOSION) {
-                Location center = source.getLocation();
-                for (Player player : activeBossParticipants()) {
-                    if (!echoReplicaContactActive(copyId, source)) break;
-                    if (!player.getWorld().equals(center.getWorld())
-                            || !EchoAttackReplicaPolicy.explosionConnects(player.getLocation().distance(center))
-                            || !hasProjectileBlockLineOfSight(center.clone().add(0D, .6D, 0D), player.getEyeLocation())) continue;
-                    String key = player.getUniqueId().toString();
-                    if (!EchoAttackReplicaPolicy.mayDamage(key, ledger, timeline.explosionKey())) continue;
-                    ledger.add(EchoAttackReplicaPolicy.scopedKey(timeline.explosionKey(), key));
-                    double accepted = applyEchoReplicaDamage(player, EchoAttackReplicaPolicy.explosionDamage(), source);
-                    recordEchoReplicaHit(copyId, timeline.family(), "explosion", player, accepted, source);
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // V7-21 / §10.4.2 cooperative Guardian + copy techniques
-    // ------------------------------------------------------------------
-
-    /**
-     * One cooperative technique at a time: admission, fixed aim, real damage
-     * geometry, copy-loss handling and cleanup.
-     *
-     * <p>The provisional repertoire is mirror substitution, coordinated salvo
-     * and reflection chain. Every decision is delegated to the pure
-     * {@link BossCopyCooperationPolicy}; this adapter owns only the real actors
-     * and the server-authoritative effects.</p>
-     */
-    private void tickBossCopyCooperations(LivingEntity boss) {
-        if (bossCopyCooperationTimeline == null) {
-            if (bossPhase == BossPhase.RAGE && !bossDefeatCinematicStarted
-                    && boss != null && boss.isValid() && !boss.isDead()) {
-                tryStartBossCopyCooperation(boss);
-            }
-            return;
-        }
-        if (bossCopyCooperationGeneration != generation || bossPhase != BossPhase.RAGE
-                || bossDefeatCinematicStarted || boss == null || !isBossCombatRuntimeActive(boss)) {
-            cancelBossCopyCooperation("fence");
-            return;
-        }
-        if (bossCopyCooperationLastAdvanceTick == eventTickCounter) {
-            return;
-        }
-        bossCopyCooperationLastAdvanceTick = eventTickCounter;
-        advanceCooperationBolts(boss);
-        BossCopyCooperationPolicy.Timeline timeline = bossCopyCooperationTimeline;
-        if (liveCooperationCopyCount() < bossCopyCooperationCopies.size()) {
-            BossCopyCooperationPolicy.CopyLoss loss =
-                    BossCopyCooperationPolicy.copyLossOutcome(
-                            bossCopyCooperationTechnique,
-                            timeline.fixedAt(eventTickCounter),
-                            liveCooperationCopyCount());
-            if (loss == BossCopyCooperationPolicy.CopyLoss.CANCEL) {
-                cancelBossCopyCooperation("copy-lost");
-                return;
-            }
-            dropDeadCooperationCopies();
-        }
-        if (eventTickCounter >= timeline.cleanupTick()) {
-            finishBossCopyCooperation();
-            return;
-        }
-        if (eventTickCounter >= timeline.fixTick() && bossCopyCooperationOrigins.isEmpty()) {
-            if (liveCooperationCopyCount() <= 0 || !cooperationRouteLegal(boss)) {
-                cancelBossCopyCooperation("fix-refused");
-                return;
-            }
-            fixCooperationAim(boss);
-            if (bossCopyCooperationOrigins.isEmpty()) {
-                cancelBossCopyCooperation("no-aim");
-                return;
-            }
-            presentCooperationFix(boss);
-            if (bossCopyCooperationTimeline == null) return;
-        }
-        if (timeline.executesAt(eventTickCounter)) {
-            bossCopyCooperationHits.clear();
-            executeCooperationBeat(boss, timeline);
-        }
-    }
-
-    private void tryStartBossCopyCooperation(LivingEntity boss) {
-        List<Player> roster = activeBossParticipants();
-        List<UUID> copies = new ArrayList<>();
-        // V7 §10.4.2 / V7-20 — cooperation uses the Phase 5 combat decoys
-        // (echoDecoyIds, 50HP Pillagers with full movement/attack AI), NOT the
-        // personal Echo replicas (echoReplicaActors) which are player-specific.
-        for (UUID decoyId : echoDecoyIds) {
-            if (isEchoDecoyPresent(decoyId)) {
-                copies.add(decoyId);
-            }
-        }
-        if (roster.isEmpty() || copies.isEmpty()) {
-            return;
-        }
-        boolean heavyFree = bossAbilityState == BossAbilityState.NONE
-                && bossHazardReservationId == null
-                && !bossAmbushOwnsMajorCast()
-                && !guardianPhysicalMoveActive
-                && !isKaguneRingCastActive();
-        boolean hardControlAvailable = true;
-        for (Player player : roster) {
-            if (isPlayerUnderTentacleControl(player)) {
-                hardControlAvailable = false;
-                break;
-            }
-        }
-        BossCopyCooperationPolicy.AdmissionState state =
-                new BossCopyCooperationPolicy.AdmissionState(
-                        roster.size(), copies.size(), isKaguneRingCastActive() ? 1 : 0,
-                        true, cooperationRouteLegal(boss), heavyFree, true,
-                        hardControlAvailable, 0);
-        BossCopyCooperationPolicy.Technique chosen = null;
-        BossCopyCooperationPolicy.AdmissionDecision decision = null;
-        var techniques = BossCopyCooperationPolicy.supportedTechniques();
-        copies.sort(Comparator.comparingDouble(id -> cooperationCopyEntity(id).getLocation()
-                .distanceSquared(boss.getLocation())));
-        for (int i = 0; i < techniques.size(); i++) {
-            int index = Math.floorMod(bossCopyCooperationCursor + i, techniques.size());
-            BossCopyCooperationPolicy.Technique technique = techniques.get(index);
-            String setting = "boss.copy-cooperation." + technique.id();
-            if (!getConfig().getBoolean(setting + ".enabled", false)) continue;
-            BossCopyCooperationPolicy.AdmissionDecision candidate =
-                    BossCopyCooperationPolicy.mayFire(technique, eventTickCounter,
-                            bossCopyCooperationLastCastTick, state,
-                            getConfig().getInt(setting + ".cooldown-ticks", -1));
-            if (candidate.accepted()) {
-                chosen = technique;
-                decision = candidate;
-                break;
-            }
-        }
-        if (chosen == null || !reserveBossCopyCooperation(chosen)) {
-            return;
-        }
-        bossCopyCooperationTechnique = chosen;
-        bossCopyCooperationTimeline = decision.timeline();
-        bossCopyCooperationGeneration = generation;
-        bossCopyCooperationCursor = techniques.indexOf(chosen) + 1;
-        bossCopyCooperationLastCastTick = eventTickCounter;
-        bossCopyCooperationCopies.clear();
-        bossCopyCooperationCopies.addAll(copies.subList(0, chosen.minCopies()));
-        for (UUID id : bossCopyCooperationCopies) {
-            if (cooperationCopyEntity(id) instanceof Mob copy) {
-                copy.setTarget(null);
-                copy.getPathfinder().stopPathfinding();
-                copy.setVelocity(new Vector());
-            }
-        }
-        bossCopyCooperationVolleyIndex = 0;
-        playBossSpellModel(boss, "mirror_carnage", boss.getLocation(), 18, false);
-        presentCooperationPrepare(boss, chosen);
-        getLogger().info(BossCopyCooperationPolicy.describe(
-                chosen, bossCopyCooperationTimeline)
-                + " event=" + eventId + " generation=" + generation
-                + " copies=" + copies.size() + " players=" + roster.size());
-    }
-
-    private boolean reserveBossCopyCooperation(
-            BossCopyCooperationPolicy.Technique technique) {
-        if (bossHazardBudget == null) {
-            return true;
-        }
-        // MIRROR_SUBSTITUTION is a reposition, not a grab: reserving a
-        // hard-control slot without a target would always be refused and the
-        // technique would be silently dead.
-        BossHazardBudget.MechanicKind kind = switch (technique) {
-            case MIRROR_SUBSTITUTION -> BossHazardBudget.MechanicKind.REPOSITION;
-            case COORDINATED_SALVO -> BossHazardBudget.MechanicKind.GROUND_SLAM;
-            case REFLECTION_CHAIN -> BossHazardBudget.MechanicKind.CHEST_STRIKE;
-        };
-        BossHazardBudget.Decision decision = bossHazardBudget.reserve(
-                null, kind, Math.max(1L, generation));
-        if (!decision.accepted()) {
-            return false;
-        }
-        bossCopyCooperationReservationId = decision.reservation().id();
-        return true;
-    }
-
-    private boolean cooperationRouteLegal(LivingEntity boss) {
-        if (boss == null || boss.getWorld() == null) {
-            return false;
-        }
-        Location at = boss.getLocation();
-        if (!isFiniteLocation(at) || !isArenaLocation(at)) {
-            return false;
-        }
-        return at.getWorld().getWorldBorder().isInside(at)
-                && at.clone().add(0.0D, 1.0D, 0.0D).getBlock().isPassable();
-    }
-
-    private int liveCooperationCopyCount() {
-        int alive = 0;
-        for (UUID copyId : bossCopyCooperationCopies) {
-            if (cooperationCopyEntity(copyId) instanceof LivingEntity living
-                    && living.isValid() && !living.isDead()) {
-                alive++;
-            }
-        }
-        return alive;
-    }
-
-    private Entity cooperationCopyEntity(UUID copyId) {
-        if (copyId == null || echoDecoyGeneration != generation || !echoDecoyIds.contains(copyId)) return null;
-        Entity copy = ownedEntities.get(copyId);
-        return copy instanceof LivingEntity && copy.isValid() && !copy.isDead()
-                && ownedBySession(copy, eventId, generation) ? copy : null;
-    }
-
-    private void dropDeadCooperationCopies() {
-        bossCopyCooperationCopies.removeIf(copyId ->
-                !(cooperationCopyEntity(copyId) instanceof LivingEntity living)
-                        || !living.isValid() || living.isDead());
-    }
-
-    private void fixCooperationAim(LivingEntity boss) {
-        bossCopyCooperationOrigins.clear();
-        bossCopyCooperationAims.clear();
-        List<Player> roster = activeBossParticipants();
-        if (roster.isEmpty()) {
-            return;
-        }
-        List<LivingEntity> casters = new ArrayList<>();
-        casters.add(boss);
-        for (UUID copyId : bossCopyCooperationCopies) {
-            if (cooperationCopyEntity(copyId) instanceof LivingEntity living
-                    && living.isValid() && !living.isDead()) {
-                casters.add(living);
-            }
-        }
-        for (int index = 0; index < casters.size(); index++) {
-            LivingEntity caster = casters.get(index);
-            Player target = roster.get(Math.floorMod(
-                    (int) eventTickCounter + index, roster.size()));
-            bossCopyCooperationOrigins.put(caster.getUniqueId(),
-                    caster.getEyeLocation().clone());
-            bossCopyCooperationAims.put(caster.getUniqueId(),
-                    target.getEyeLocation().clone());
-        }
-    }
-
-    private void presentCooperationPrepare(LivingEntity boss,
-            BossCopyCooperationPolicy.Technique technique) {
-        Location at = boss.getLocation().clone().add(0.0D, 1.2D, 0.0D);
-        Particle particle = switch (technique) {
-            case MIRROR_SUBSTITUTION -> Particle.REVERSE_PORTAL;
-            case COORDINATED_SALVO -> Particle.ELECTRIC_SPARK;
-            case REFLECTION_CHAIN -> Particle.SOUL_FIRE_FLAME;
-        };
-        for (Player viewer : eventAudience()) {
-            if (!isEventParticleViewer(viewer, at)) {
-                continue;
-            }
-            viewer.spawnParticle(particle, at, 28, 1.1D, 0.6D, 1.1D, 0.02D);
-            viewer.playSound(at, Sound.BLOCK_BEACON_ACTIVATE,
-                    SoundCategory.HOSTILE, 0.8F, 0.7F);
-        }
-        for (UUID copyId : bossCopyCooperationCopies) {
-            Entity copy = cooperationCopyEntity(copyId);
-            if (copy == null || copy.getWorld() == null) {
-                continue;
-            }
-            copy.getWorld().spawnParticle(Particle.REVERSE_PORTAL,
-                    copy.getLocation().clone().add(0.0D, 1.0D, 0.0D),
-                    18, 0.5D, 0.6D, 0.5D, 0.01D);
-        }
-    }
-
-    private void presentCooperationFix(LivingEntity boss) {
-        Location at = boss.getLocation().clone().add(0.0D, 1.0D, 0.0D);
-        for (Player viewer : eventAudience()) {
-            if (!isEventParticleViewer(viewer, at)) {
-                continue;
-            }
-            viewer.playSound(at, Sound.ENTITY_ENDERMAN_TELEPORT,
-                    SoundCategory.HOSTILE, 1.0F, 0.6F);
-        }
-        if (bossCopyCooperationTechnique
-                == BossCopyCooperationPolicy.Technique.MIRROR_SUBSTITUTION) {
-            swapBossWithCooperationCopy(boss);
-        } else {
-            for (var line : bossCopyCooperationOrigins.entrySet()) {
-                Location origin = line.getValue();
-                Location aim = bossCopyCooperationAims.get(line.getKey());
-                if (aim == null) continue;
-                Vector direction = aim.toVector().subtract(origin.toVector());
-                double length = direction.length();
-                if (length < .01D) continue;
-                Vector unit = direction.normalize();
-                double reach = clipCooperationPath(origin, unit, Math.min(48D, length + 2D));
-                for (double step = .5D; step <= reach; step += 1.5D) {
-                    spawnEventParticle(origin.clone().add(unit.clone().multiply(step)),
-                            Particle.END_ROD, 1, .05D, .05D, .05D, 0D);
-                }
-            }
-        }
-    }
-
-    private void swapBossWithCooperationCopy(LivingEntity boss) {
-        UUID copyId = bossCopyCooperationCopies.isEmpty() ? null
-                : bossCopyCooperationCopies.get(0);
-        if (!(cooperationCopyEntity(copyId) instanceof LivingEntity livingCopy)) {
-            cancelBossCopyCooperation("mirror-copy-lost");
-            return;
-        }
-        Location bossAt = boss.getLocation().clone();
-        Location copyAt = livingCopy.getLocation().clone();
-        if (!isFiniteLocation(bossAt) || !isFiniteLocation(copyAt)
-                || !isArenaLocation(bossAt) || !isArenaLocation(copyAt)
-                || !bossAt.getBlock().isPassable() || !copyAt.getBlock().isPassable()) {
-            cancelBossCopyCooperation("mirror-route-refused");
-            return;
-        }
-        boss.teleport(copyAt);
-        livingCopy.teleport(bossAt);
-        for (Player viewer : eventAudience()) {
-            viewer.spawnParticle(Particle.REVERSE_PORTAL,
-                    bossAt.clone().add(0.0D, 1.0D, 0.0D), 32,
-                    0.6D, 0.9D, 0.6D, 0.04D);
-            viewer.spawnParticle(Particle.REVERSE_PORTAL,
-                    copyAt.clone().add(0.0D, 1.0D, 0.0D), 32,
-                    0.6D, 0.9D, 0.6D, 0.04D);
-            viewer.playSound(bossAt, Sound.ENTITY_ENDERMAN_TELEPORT,
-                    SoundCategory.HOSTILE, 1.0F, 0.6F);
-        }
-    }
-
-    private boolean cooperationDestinationClear(LivingEntity actor, Location destination) {
-        if (!isFiniteLocation(destination) || !actor.getWorld().equals(destination.getWorld())
-                || !actor.getWorld().getWorldBorder().isInside(destination)) return false;
-        Location from = actor.getLocation();
-        BoundingBox box = actor.getBoundingBox().clone().shift(destination.getX() - from.getX(),
-                destination.getY() - from.getY(), destination.getZ() - from.getZ());
-        World world = destination.getWorld();
-        for (int x = (int) Math.floor(box.getMinX()); x <= Math.floor(Math.nextDown(box.getMaxX())); x++) {
-            for (int z = (int) Math.floor(box.getMinZ()); z <= Math.floor(Math.nextDown(box.getMaxZ())); z++) {
-                if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
-                for (int y = (int) Math.floor(box.getMinY()); y <= Math.floor(Math.nextDown(box.getMaxY())); y++) {
-                    Location cell = new Location(world, x, y, z);
-                    if (!isArenaLocation(cell) || protectedLastSealCell(cell)
-                            || !cell.getBlock().isPassable() || cell.getBlock().isLiquid()) return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    private void executeCooperationBeat(LivingEntity boss,
-            BossCopyCooperationPolicy.Timeline timeline) {
-        switch (bossCopyCooperationTechnique) {
-            case MIRROR_SUBSTITUTION -> executeMirrorStrike(boss);
-            case COORDINATED_SALVO -> executeCoordinatedSalvo(boss);
-            case REFLECTION_CHAIN -> executeReflectionChain(boss, timeline);
-        }
-    }
-
-    private void executeMirrorStrike(LivingEntity boss) {
-        Location center = boss.getLocation().clone();
-        for (Player player : activeBossParticipants()) {
-            if (!player.getWorld().equals(center.getWorld())) {
-                continue;
-            }
-            Location at = player.getLocation();
-            double horizontal = Math.hypot(at.getX() - center.getX(),
-                    at.getZ() - center.getZ());
-            if (horizontal > BossContactStrikePolicy.GROUND_SLAM_RANGE
-                    || Math.abs(at.getY() - center.getY())
-                            > BossContactStrikePolicy.GROUND_SLAM_VERTICAL
-                    || !boss.hasLineOfSight(player)) {
-                continue;
-            }
-            double accepted = applyEchoReplicaDamage(player, 11.0D, boss);
-            if (accepted > 0.0D) {
-                getLogger().info("BOSS_COPY_COOPERATION_HIT event=" + eventId
-                        + " generation=" + generation
-                        + " technique=mirror_substitution"
-                        + " target=" + player.getUniqueId()
-                        + " accepted=" + accepted);
-            }
-        }
-    }
-
-    private void executeCoordinatedSalvo(LivingEntity boss) {
-        int volley = bossCopyCooperationVolleyIndex++;
-        List<LivingEntity> casters = new ArrayList<>();
-        casters.add(boss);
-        for (UUID copyId : bossCopyCooperationCopies) {
-            if (cooperationCopyEntity(copyId) instanceof LivingEntity living
-                    && living.isValid() && !living.isDead()) {
-                casters.add(living);
-            }
-        }
-        for (LivingEntity caster : casters) {
-            Location origin = bossCopyCooperationOrigins.get(caster.getUniqueId());
-            Location aim = bossCopyCooperationAims.get(caster.getUniqueId());
-            if (origin == null || aim == null || origin.getWorld() == null
-                    || !origin.getWorld().equals(aim.getWorld())) {
-                continue;
-            }
-            Vector direction = aim.toVector().subtract(origin.toVector());
-            if (direction.lengthSquared() < 1.0E-4D) {
-                continue;
-            }
-            sweepCooperationDamage(caster, origin, direction, 1.35D, 9.0D,
-                    "coordinated_salvo-" + volley);
-            for (Player viewer : eventAudience()) {
-                if (isEventParticleViewer(viewer, origin)) {
-                    viewer.spawnParticle(Particle.ELECTRIC_SPARK, origin, 12,
-                            0.1D, 0.1D, 0.1D, 0.06D);
-                }
-            }
-        }
-    }
-
-    private double clipCooperationPath(Location origin, Vector direction, double reach) {
-        var block = origin.getWorld().rayTraceBlocks(origin, direction, reach, FluidCollisionMode.NEVER, true);
-        return block == null ? reach : Math.max(0.0D, block.getHitPosition().distance(origin.toVector()) - 0.05D);
-    }
-
-    private void advanceCooperationBolts(LivingEntity boss) {
-        if (cooperationBolts.isEmpty()) return;
-        List<CooperationBolt> next = new ArrayList<>(cooperationBolts.size());
-        List<Player> roster = activeBossParticipants();
-        for (CooperationBolt bolt : cooperationBolts) {
-            Entity source = boss.getUniqueId().equals(bolt.caster()) ? boss : cooperationCopyEntity(bolt.caster());
-            if (!(source instanceof LivingEntity caster)) continue;
-            double advance = Math.min(2.4D, bolt.remaining());
-            double clear = clipCooperationPath(bolt.head(), bolt.direction(), advance);
-            if (clear <= .01D) continue;
-            Location tip = bolt.head().clone().add(bolt.direction().clone().multiply(clear));
-            for (double step = 0D; step <= clear; step += .4D) {
-                spawnEventParticle(bolt.head().clone().add(bolt.direction().clone().multiply(step)),
-                        Particle.ELECTRIC_SPARK, 3, .16D, .16D, .16D, .025D);
-            }
-            for (Player player : roster) {
-                UUID id = player.getUniqueId();
-                if (!tip.getWorld().equals(player.getWorld()) || bolt.hits().contains(id)
-                        || protectedLastSealCell(player.getLocation())) continue;
-                BoundingBox body = player.getBoundingBox().clone().expand(.27D);
-                if ((body.contains(bolt.head().toVector())
-                        || body.rayTrace(bolt.head().toVector(), bolt.direction(), clear) != null)
-                        && hasProjectileBlockLineOfSight(bolt.head(), player.getEyeLocation())
-                        && applyEchoReplicaDamage(player, 9.0D, caster) > 0.0D) bolt.hits().add(id);
-            }
-            if (clear >= advance && bolt.remaining() - advance > .01D) {
-                next.add(new CooperationBolt(bolt.caster(), tip, bolt.direction(), bolt.remaining() - advance, bolt.hits()));
-            }
-        }
-        cooperationBolts.clear();
-        cooperationBolts.addAll(next);
-    }
-
-    private void executeReflectionChain(LivingEntity boss,
-            BossCopyCooperationPolicy.Timeline timeline) {
-        List<LivingEntity> casters = new ArrayList<>();
-        for (UUID copyId : bossCopyCooperationCopies) {
-            if (cooperationCopyEntity(copyId) instanceof LivingEntity living
-                    && living.isValid() && !living.isDead()) {
-                casters.add(living);
-            }
-        }
-        if (casters.isEmpty()) {
-            cancelBossCopyCooperation("chain-copy-lost");
-            return;
-        }
-        int transfer = bossCopyCooperationVolleyIndex++;
-        if (transfer < BossCopyCooperationPolicy.CHAIN_TRANSFERS) {
-            LivingEntity from = casters.get(transfer % casters.size());
-            LivingEntity to = casters.get((transfer + 1) % casters.size());
-            presentCooperationTransfer(from, to);
-            return;
-        }
-        // Final beam: the last live copy is the authoritative source. A dead
-        // source never fires; copy-loss already cancelled that case.
-        LivingEntity source = casters.get(casters.size() - 1);
-        Location origin = bossCopyCooperationOrigins.get(source.getUniqueId());
-        Location aim = bossCopyCooperationAims.get(source.getUniqueId());
-        if (origin == null || aim == null || origin.getWorld() == null) {
-            cancelBossCopyCooperation("chain-aim-lost");
-            return;
-        }
-        Vector direction = aim.toVector().subtract(origin.toVector());
-        sweepCooperationDamage(source, origin, direction, 2.0D, 14.0D,
-                "reflection_chain-beam");
-    }
-
-    private void presentCooperationTransfer(LivingEntity from, LivingEntity to) {
-        if (from == null || to == null) {
-            return;
-        }
-        Location start = from.getEyeLocation().clone();
-        Location end = to.getEyeLocation().clone();
-        if (start.getWorld() == null || !start.getWorld().equals(end.getWorld())) {
-            return;
-        }
-        Vector delta = end.toVector().subtract(start.toVector());
-        int steps = Math.max(2, (int) Math.min(24.0D, delta.length()));
-        for (Player viewer : eventAudience()) {
-            if (!isEventParticleViewer(viewer, start)) {
-                continue;
-            }
-            for (int step = 0; step <= steps; step++) {
-                Location point = start.clone().add(delta.clone().multiply(
-                        (double) step / (double) steps));
-                viewer.spawnParticle(Particle.SOUL_FIRE_FLAME, point, 1,
-                        0.0D, 0.0D, 0.0D, 0.0D);
-            }
-        }
-    }
-
-    private void sweepCooperationDamage(LivingEntity source, Location origin,
-            Vector direction, double radius, double damage, String key) {
-        Vector unit = direction.clone();
-        if (unit.lengthSquared() < 1.0E-4D) {
-            return;
-        }
-        unit.normalize();
-        World world = origin.getWorld();
-        double reach = Math.min(48.0D, direction.length() + 2.0D);
-        reach = clipCooperationPath(origin, unit, reach);
-        for (double along = 0.0D; along <= reach; along += 0.8D) {
-            spawnEventParticle(origin.clone().add(unit.clone().multiply(along)),
-                    key.startsWith("coordinated") ? Particle.ELECTRIC_SPARK : Particle.SOUL_FIRE_FLAME,
-                    4, radius * .22D, radius * .22D, radius * .22D, .015D);
-        }
-        for (Player player : activeBossParticipants()) {
-            if (!player.getWorld().equals(world) || bossCopyCooperationHits.contains(player.getUniqueId())
-                    || protectedLastSealCell(player.getLocation())) {
-                continue;
-            }
-            Vector delta = player.getLocation().clone().add(0.0D, 1.0D, 0.0D)
-                    .toVector().subtract(origin.toVector());
-            double along = delta.dot(unit);
-            if (along < 0.0D || along > reach) {
-                continue;
-            }
-            Vector perpendicular = delta.clone().subtract(
-                    unit.clone().multiply(along));
-            if (perpendicular.length() > radius || !hasProjectileBlockLineOfSight(origin, player.getEyeLocation())) {
-                continue;
-            }
-            double accepted = applyEchoReplicaDamage(player, damage, source);
-            if (accepted > 0.0D) {
-                bossCopyCooperationHits.add(player.getUniqueId());
-                getLogger().info("BOSS_COPY_COOPERATION_HIT event=" + eventId
-                        + " generation=" + generation + " technique=" + key
-                        + " target=" + player.getUniqueId()
-                        + " accepted=" + accepted);
-            }
-        }
-    }
-
-    private void cancelBossCopyCooperation(String reason) {
-        if (bossCopyCooperationTimeline == null
-                && bossCopyCooperationReservationId == null) {
-            return;
-        }
-        getLogger().info("BOSS_COPY_COOPERATION_CANCELLED event=" + eventId
-                + " generation=" + generation + " technique="
-                + (bossCopyCooperationTechnique == null
-                        ? "none" : bossCopyCooperationTechnique.id())
-                + " reason=" + reason);
-        clearBossCopyCooperation();
-    }
-
-    private void finishBossCopyCooperation() {
-        getLogger().info("BOSS_COPY_COOPERATION_COMPLETE event=" + eventId
-                + " generation=" + generation + " technique="
-                + (bossCopyCooperationTechnique == null
-                        ? "none" : bossCopyCooperationTechnique.id()));
-        clearBossCopyCooperation();
-    }
-
-    private void clearBossCopyCooperation() {
-        if (bossHazardBudget != null && bossCopyCooperationReservationId != null) {
-            bossHazardBudget.release(bossCopyCooperationReservationId);
-        }
-        bossCopyCooperationReservationId = null;
-        bossCopyCooperationTechnique = null;
-        bossCopyCooperationTimeline = null;
-        bossCopyCooperationLastAdvanceTick = Long.MIN_VALUE;
-        bossCopyCooperationGeneration = Long.MIN_VALUE;
-        bossCopyCooperationHits.clear();
-        cooperationBolts.clear();
-        bossCopyCooperationCopies.clear();
-        bossCopyCooperationOrigins.clear();
-        bossCopyCooperationAims.clear();
-        bossCopyCooperationVolleyIndex = 0;
-    }
-
-    private void recordEchoReplicaHit(UUID copy, String family, String source, Player player,
-            double accepted, LivingEntity actor) {
-        if (!echoReplicaContactActive(copy, actor)) return;
-        (source.equals("explosion") ? echoReplicaAcceptedBlastDamage : echoReplicaAcceptedStrikeDamage)
-                .merge(copy, accepted, Double::sum);
-        getLogger().info("ECHO_ATTACK_REPLICA_HIT event=" + eventId + " generation=" + generation
-                + " copy=" + copy + " family=" + family + " source=" + source
-                + " target=" + player.getUniqueId() + " tick=" + eventTickCounter + " accepted=" + accepted);
-    }
-
-    private boolean echoReplicaContactActive(UUID copy, LivingEntity actor) {
-        return bossPhase == BossPhase.RAGE && !bossDefeatCinematicStarted && actor != null
-                && actor.isValid() && !actor.isDead() && ownedBySession(actor, eventId, generation)
-                && Objects.equals(echoReplicaGenerations.get(copy), generation)
-                && echoReplicaTimelines.containsKey(copy);
-    }
-
-    /** A finite 3-D chest probe; aim freezes before launch, terrain ends travel. */
-    private void tickEchoChestProbe(UUID copy, LivingEntity actor, TargetLock lock,
-            EchoAttackReplicaPolicy.Timeline timeline, Set<String> ledger) {
-        long age = eventTickCounter - timeline.hitTick();
-        int last = BossContactStrikePolicy.chestStrikeTicks();
-        if (echoChestRetired.contains(copy)) { retireEchoChestProbe(copy); return; }
-        if (age < 0L || age > last) { if (age > last) retireEchoChestProbe(copy); return; }
-        if (echoChestStarted.add(copy)) {
-            ItemDisplay display = null;
-            try {
-                Location origin = actor.getLocation().clone().add(0D,
-                        actor.getHeight()*BossContactStrikePolicy.CHEST_HEIGHT_RATIO, 0D);
-                Vector direction = horizontalDirection(origin, lock.aim());
-                if (direction.lengthSquared() < .01D) return;
-                origin.setDirection(direction);
-                display = spawnSpellModelDisplay(origin, BossSpellGeometryPolicy.modelData(BossSpellGeometryPolicy.Shape.CHEST_IRIS));
-                tag(display, EVENT_KIND_DISPLAY, 0, false);
-                echoChestProbes.put(copy, new EchoChestProbe(display.getUniqueId(), origin, direction, origin.clone()));
-                playEncounterAbilityAudioAt(origin, "guardian_lance");
-            } catch (RuntimeException failure) {
-                if (display != null) { display.remove(); unregisterOwnedEntity(display.getUniqueId(), "echo-probe-admission-failed"); }
-            }
-        }
-        EchoChestProbe probe = echoChestProbes.get(copy);
-        Entity model = probe == null ? null : ownedEntities.get(probe.display());
-        if (probe == null || model == null || !model.isValid() || !echoReplicaContactActive(copy, actor)) {
-            retireEchoChestProbe(copy); return;
-        }
-        if (age == 0L) return;
-        double distance = BossContactStrikePolicy.chestProbeDistance((int) age);
-        Location point = probe.origin().clone().add(probe.direction().clone().multiply(distance));
-        double travel = probe.previous().distance(point);
-        var blocked = travel <= .001D ? null : point.getWorld().rayTraceBlocks(probe.previous(),
-                probe.direction(), travel, org.bukkit.FluidCollisionMode.NEVER, true);
-        if (blocked != null) point = blocked.getHitPosition().toLocation(point.getWorld());
-        point.setDirection(probe.direction());
-        if (!teleportCombatEntity(model, point)) { retireEchoChestProbe(copy); return; }
-        double reached = point.toVector().subtract(probe.origin().toVector()).dot(probe.direction());
-        for (Player player : activeBossParticipants()) {
-            if (!echoReplicaContactActive(copy, actor)) break;
-            if (!player.getWorld().equals(point.getWorld())) continue;
-            Vector offset = player.getBoundingBox().getCenter().subtract(probe.origin().toVector());
-            double along = offset.dot(probe.direction());
-            double lateral = Math.hypot(offset.getX()-probe.direction().getX()*along,
-                    offset.getZ()-probe.direction().getZ()*along);
-            String key = player.getUniqueId().toString();
-            if (!BossContactStrikePolicy.chestStrikeHits(reached, along, lateral, offset.getY())
-                    || !hasProjectileBlockLineOfSight(probe.origin(), player.getEyeLocation())
-                    || !EchoAttackReplicaPolicy.mayDamage(key, ledger, timeline.replicaKey())) continue;
-            ledger.add(EchoAttackReplicaPolicy.scopedKey(timeline.replicaKey(), key));
-            double accepted = applyEchoReplicaDamage(player, EchoAttackReplicaPolicy.strikeDamage(
-                    BossContactStrikePolicy.CHEST_STRIKE_DAMAGE), actor);
-            recordEchoReplicaHit(copy, timeline.family(), "strike", player, accepted, actor);
-        }
-        if (!echoReplicaContactActive(copy, actor) || blocked != null || age >= last) retireEchoChestProbe(copy);
-        else echoChestProbes.put(copy, new EchoChestProbe(probe.display(), probe.origin(), probe.direction(), point));
-    }
-
-    private void retireEchoChestProbe(UUID copy) {
-        echoChestRetired.add(copy);
-        EchoChestProbe probe = echoChestProbes.get(copy);
-        if (probe == null) { echoChestRetired.remove(copy); return; }
-        Entity display = ownedEntities.get(probe.display());
-        try {
-            if (display != null) display.remove();
-            if (display == null || !display.isValid()) {
-                unregisterOwnedEntity(probe.display(), "echo-probe-retired");
-                echoChestProbes.remove(copy); echoChestRetired.remove(copy);
-            }
-        } catch (RuntimeException deferred) { /* Keep UUID and retry without rearming damage. */ }
-    }
-
-    /**
-     * The two fences every copy must pass before it may advance.
-     *
-     * <p>Contract 15.2 item 6: a copy belongs to ONE phase of ONE encounter
-     * attempt. A RAGE copy left alive by a phase change, a boss death or a new
-     * generation would be an orphaned hazard, so both fences clean instead of
-     * skipping - a bare {@code return} would leave the damage ledger armed.</p>
-     *
-     * @return {@code null} when the copies may advance, otherwise the reason they
-     *         were refused (after the copies were cleaned up)
-     */
-    private String tickEchoReplicaFence(LivingEntity boss) {
-        String refusal = null;
-        for (UUID copyId : new ArrayList<>(echoReplicaTimelines.keySet())) {
-            Long ownerGeneration = echoReplicaGenerations.get(copyId);
-            if (ownerGeneration == null || ownerGeneration.longValue() != generation) {
-                clearEchoAttackReplicas("generation-fence");
-                return "generation-fence";
-            }
-        }
-        if (bossPhase != BossPhase.RAGE) {
-            clearEchoAttackReplicas("phase-fence-" + bossPhase.name());
-            refusal = "phase-fence";
-        } else if (boss == null || !boss.isValid() || boss.isDead()
-                || bossDefeatCinematicStarted) {
-            clearEchoAttackReplicas("boss-lost");
-            refusal = "boss-lost";
-        }
-        return refusal;
-    }
-
-    /**
-     * V6 §963 / owner request: bind the copy's carrier into the shared Echo
-     * presentation scope so a capable client draws the LOCKED player's own
-     * translucent body instead of the Guardian replica.
-     *
-     * <p>The copy wears the victim's real armour and hands (every drop chance is
-     * zero — the carrier owns no loot) so the client can project the silhouette.
-     * The epoch is the reserved Phase 5 band: every copy shares
-     * {@code epochFor(generation)} so the client keeps them in one scope, and the
-     * band outranks any Wave 7 duel epoch so entering RAGE clears the finished
-     * Wave 7 scope instead of being refused by it.</p>
-     */
-    private void bindEchoReplicaCopyView(LivingEntity carrier, UUID copyId, Player target, String family) {
-        if (carrier == null || target == null || carrier.getWorld() == null || copyId == null) return;
-        var targetGear = target.getEquipment();
-        var carrierGear = carrier.getEquipment();
-        if (targetGear != null && carrierGear != null) {
-            carrierGear.setArmorContents(targetGear.getArmorContents());
-            carrierGear.setItemInMainHand(targetGear.getItemInMainHand());
-            carrierGear.setItemInOffHand(targetGear.getItemInOffHand());
-            carrierGear.setHelmetDropChance(0.0F);
-            carrierGear.setChestplateDropChance(0.0F);
-            carrierGear.setLeggingsDropChance(0.0F);
-            carrierGear.setBootsDropChance(0.0F);
-            carrierGear.setItemInMainHandDropChance(0.0F);
-            carrierGear.setItemInOffHandDropChance(0.0F);
-        }
-        UUID eventUuid = parseUuidOrNull(eventId);
-        if (eventUuid == null || generation <= 0L) return;
-        EchoPresentationProbeState view = new EchoPresentationProbeState(eventUuid, generation,
-                me.copimine.endevent.domain.Phase5EchoCopyPresentationPolicy.epochFor(generation),
-                copyId, carrier.getUniqueId(), target.getUniqueId(),
-                carrier.getWorld().getKey().toString(), eventTickCounter);
-        echoReplicaEchoViews.put(copyId, view);
-        broadcastEchoReplicaCopyView(copyId, "END_ECHO_BIND");
-        getLogger().info("PHASE5_ECHO_COPY_BOUND event=" + eventId + " generation=" + generation
-                + " copy=" + copyId + " actor=" + carrier.getUniqueId()
-                + " target=" + target.getUniqueId()
-                + " " + me.copimine.endevent.domain.Phase5EchoCopyPresentationPolicy.describe(
-                        0, family, me.copimine.endevent.domain.Phase5EchoCopyPresentationPolicy.COPY_ALPHA,
-                        target.getUniqueId().toString()));
-    }
-
-    /**
-     * Mirrors one copy's own beat onto the translucent player body so the copy
-     * visibly swings on contact/explosion instead of standing idle.
-     *
-     * <p>{@link EchoPresentationProbeState#begin} is only invoked on a real
-     * action change: it bumps the equipment counter, and churning that every tick
-     * would both waste signatures and defeat
-     * {@link me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy}'s
-     * change detection.</p>
-     */
-    private void poseEchoReplicaCopyView(UUID copyId,
-                                         EchoReplicaPresentationPolicy.Beat beat) {
-        EchoPresentationProbeState view = echoReplicaEchoViews.get(copyId);
-        if (view == null || view.closed()) return;
-        EchoPresentationProbeState.Action wanted =
-                beat == EchoReplicaPresentationPolicy.Beat.CONTACT
-                        || beat == EchoReplicaPresentationPolicy.Beat.EXPLOSION
-                        ? EchoPresentationProbeState.Action.SWING
-                        : EchoPresentationProbeState.Action.IDLE;
-        if (view.action() != wanted) view.begin(wanted, eventTickCounter);
-    }
-
-    /**
-     * Sends one copy frame to every Echo-capable viewer, deduped by
-     * {@link me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy}. A
-     * {@code REMOVE} always produces its final frame so the client can retire the
-     * actor; every other frame is delivered on change or on the keepalive tick.
-     */
-    private void broadcastEchoReplicaCopyView(UUID copyId, String type) {
-        EchoPresentationProbeState view = echoReplicaEchoViews.get(copyId);
-        if (view == null) return;
-        EchoPresentationProbeState.Frame frame = view.nextFrame(eventTickCounter);
-        if (frame == null) return;
-        String signature =
-                me.copimine.endevent.domain.wave7.EchoFrameBroadcastPolicy.signatureOf(frame.fields());
-        boolean removing = "END_ECHO_REMOVE".equals(type);
-        for (Player viewer : eventAudience()) {
-            if (viewer == null || !echoPresentationCapablePlayers.contains(viewer.getUniqueId())) continue;
-            if (!removing && !echoCopyBroadcast.shouldSend(viewer.getUniqueId(), frame.actor(),
-                    signature, eventTickCounter)) continue;
-            // Echo bodies are lease-free on the wire: the codec refuses a nonzero
-            // duration for END_ECHO_* and the client owns freshness.
-            boolean delivered = sendClientPacket(viewer, type, frame.duel().toString(), 0L,
-                    frame.actor().toString(), "END_RIFT_ECHO_V1", 0, 0, 0.0F,
-                    frame.fields(), frame.dimension());
-            if (delivered && !removing) {
-                echoCopyBroadcast.record(viewer.getUniqueId(), frame.actor(), signature, eventTickCounter);
-            }
-        }
-    }
-
-    /** Retires one copy's translucent view, sends its REMOVE and forgets it. */
-    private void retireEchoReplicaCopyView(UUID copyId) {
-        EchoPresentationProbeState view = echoReplicaEchoViews.get(copyId);
-        if (view == null) return;
-        view.died(eventTickCounter);
-        broadcastEchoReplicaCopyView(copyId, "END_ECHO_REMOVE");
-        view.close();
-        echoReplicaEchoViews.remove(copyId);
-    }
-
-    /** Spawns the visible actor of one copy, or returns null and leaves nothing behind. */
-    private EchoReplicaActor spawnEchoReplicaActor(LivingEntity boss, UUID copyId,
-                                                   Player target,
-                                                   EchoReplicaPresentationPolicy.Placement placement,
-                                                   String family) {
-        if (boss == null || target == null || target.getWorld() == null || placement == null) {
-            return null;
-        }
-        Location origin = target.getLocation();
-        if (origin == null) {
-            return null;
-        }
-        World world = origin.getWorld();
-        Location requested = origin.clone().add(placement.dx(), placement.dy(), placement.dz());
-        Location location = safeSpawnLocationForWave(requested, 0, 1.5D, 0);
-        double distance = location == null ? Double.NaN
-                : Math.hypot(location.getX() - origin.getX(), location.getZ() - origin.getZ());
-        int headroom = 0;
-        if (location != null) {
-            for (int step = 1; step <= EchoReplicaPresentationPolicy.MIN_SPAWN_HEADROOM_BLOCKS;
-                 step++) {
-                if (location.clone().add(0.0D, step, 0.0D).getBlock().isPassable()) {
-                    headroom++;
-                } else {
-                    break;
-                }
-            }
-        }
-        boolean inArena = location != null && isArenaLocation(location);
-        boolean insideBorder = location != null
-                && world.getWorldBorder().isInside(location);
-        double maximumReach = "MELEE_SWIPE".equals(family) ? BossContactStrikePolicy.MELEE_SWIPE_RANGE
-                : "GROUND_SLAM".equals(family) ? BossContactStrikePolicy.GROUND_SLAM_RANGE
-                : BossContactStrikePolicy.CHEST_STRIKE_RANGE;
-        if (distance > maximumReach - .25D) return null;
-        if (!EchoReplicaPresentationPolicy.acceptsSpawnPoint(distance, headroom,
-                insideBorder, inArena)) {
-            return null;
-        }
-        // The copy is a real Enderman: it keeps a real hitbox for the party to
-        // fight, and its renderer is the one the client already rebinds through
-        // END_ENTITY_BIND - which is how the Guardian family reaches it.
-        Entity stand = spawnOwnedMobAtLocation(world, location, EntityType.ENDERMAN, 0,
-                EVENT_KIND_ECHO_REPLICA, false, 0);
-        if (stand == null) {
-            return null;
-        }
-        stand.getPersistentDataContainer().set(keyEchoReplicaFamily,
-                PersistentDataType.STRING, family == null ? "" : family);
-        stand.getPersistentDataContainer().set(keyEchoReplicaCopy,
-                PersistentDataType.STRING, copyId.toString());
-        if (stand instanceof Mob copyBody) {
-            // The copy does not walk: its position IS the telegraph. Vanilla AI
-            // would wander it off the arena and make the locked aim a lie.
-            copyBody.setAI(false);
-            copyBody.setAware(false);
-            copyBody.setSilent(true);
-            copyBody.setGravity(false);
-            AttributeInstance resistance = copyBody.getAttribute(Attribute.GENERIC_KNOCKBACK_RESISTANCE);
-            if (resistance != null) resistance.setBaseValue(1D);
-            AttributeInstance copyHealth = copyBody.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-            if (copyHealth != null) {
-                copyHealth.setBaseValue(ECHO_REPLICA_ACTOR_HEALTH);
-            }
-            copyBody.setHealth(Math.min(ECHO_REPLICA_ACTOR_HEALTH, copyBody.getMaxHealth()));
-        }
-        for (Player viewer : eventAudience()) bindEventEntityClient(viewer, stand);
-        // V6 Phase 5: the carrier additionally drives a translucent player copy.
-        if (stand instanceof LivingEntity copyCarrier) bindEchoReplicaCopyView(copyCarrier, copyId, target, family);
-        getLogger().info("ECHO_REPLICA_ACTOR_SPAWNED event=" + eventId
-                + " generation=" + generation + " copy=" + copyId
-                + " family=" + family + " actor=" + stand.getUniqueId()
-                + " visual=" + CLIENT_VISUAL_ECHO_REPLICA
-                + " location=" + location.getBlockX() + "," + location.getBlockY()
-                + "," + location.getBlockZ()
-                + " distance=" + String.format(java.util.Locale.ROOT, "%.2f", distance));
-        return new EchoReplicaActor(stand.getUniqueId(), location.clone());
-    }
-
-    /** True while all three owned entities of one copy are alive. */
-    private boolean echoReplicaActorIsPresent(EchoReplicaActor actor) {
-        if (actor == null) {
-            return false;
-        }
-        Entity entity = ownedEntities.get(actor.entityId());
-        return entity != null && entity.isValid() && !entity.isDead();
-    }
-
-    /** True if a combat decoy entity is alive and valid. */
-    private boolean isEchoDecoyPresent(UUID decoyId) {
-        return cooperationCopyEntity(decoyId) != null;
-    }
-
-    /** Publishes the copy's current beat: locked aim, warn ring and phase clock. */
-    private void presentEchoReplicaActor(UUID copyId, EchoReplicaActor actor,
-                                         EchoAttackReplicaPolicy.Timeline timeline,
-                                         TargetLock lock, EchoReplicaPresentationPolicy.Beat beat) {
-        Entity body = ownedEntities.get(actor.entityId()); if (body == null) return;
-        lookEchoReplicaAt(body, lock.aim());
-        var previous = echoReplicaBeats.put(copyId, beat);
-        boolean changed = previous != beat;
-        long start;
-        int ticks;
-        me.copimine.protocol.GuardianActorFrame.Action action;
-        if (beat == EchoReplicaPresentationPolicy.Beat.ARRIVAL) {
-            action = me.copimine.protocol.GuardianActorFrame.Action.CAST_CHARGE;
-            start = timeline.arrivalTick(); ticks = (int)(timeline.telegraphLockTick()-start);
-        } else if (beat == EchoReplicaPresentationPolicy.Beat.EXPLOSION_WARNING) {
-            action = me.copimine.protocol.GuardianActorFrame.Action.CAST_CHARGE;
-            start = timeline.explosionWarningTick(); ticks = EchoAttackReplicaPolicy.EXPLOSION_WARNING_TICKS;
-        } else if (beat == EchoReplicaPresentationPolicy.Beat.EXPLOSION) {
-            action = me.copimine.protocol.GuardianActorFrame.Action.SPELL_VOID_BLAST;
-            start = timeline.explosionTick(); ticks = 4;
-        } else {
-            action = me.copimine.protocol.GuardianActorFrame.Action.valueOf(timeline.family());
-            start = timeline.telegraphLockTick();
-            ticks = me.copimine.protocol.BossAnimationPlayback.combatTicks(timeline.family(),
-                    BossContactStrikePolicy.clipTicks(EndRiftAiPolicy.BossSpell.valueOf(timeline.family())));
-        }
-        if (changed || eventTickCounter % 4L == 0L)
-            sendGuardianActorFrame(body, action, start, ticks, (int)Math.max(0L, eventTickCounter-start));
-        if (changed && beat == EchoReplicaPresentationPolicy.Beat.EXPLOSION_WARNING && body instanceof LivingEntity caster)
-            playCasterSpellBody(caster, BossSpellGeometryPolicy.Shape.VOID_SPHERE,
-                    "ECHO_REPLICA_CHARGE", body.getLocation().clone().add(0D, .7D, 0D), 20);
-        if (beat == EchoReplicaPresentationPolicy.Beat.EXPLOSION_WARNING && eventTickCounter % 4L == 0L)
-            ringEchoReplicaWarning(body.getLocation(), false);
-        if (changed && beat == EchoReplicaPresentationPolicy.Beat.EXPLOSION) {
-            ringEchoReplicaWarning(body.getLocation(), true);
-            if (body instanceof LivingEntity caster)
-                playCasterSpellBody(caster, BossSpellGeometryPolicy.Shape.ECHO_BLOOM,
-                        "ECHO_REPLICA_EXPLOSION", body.getLocation().clone().add(0D, .2D, 0D), 8);
-        }
-        if (changed && beat == EchoReplicaPresentationPolicy.Beat.CONTACT && !timeline.family().equals("CHEST_STRIKE"))
-            playEncounterAbilityAudioAt(body.getLocation(), "guardian_void");
-    }
-
-    private void sendGuardianActorFrame(Entity actor, me.copimine.protocol.GuardianActorFrame.Action action,
-            long startTick, int durationTicks, int elapsedTicks) {
-        if (actor == null || !actor.isValid() || !ownedBySession(actor, eventId, generation)) return;
-        int duration = Math.max(1, Math.min(10_000, durationTicks*50));
-        long cast = Math.max(0L, startTick) * 16L + action.ordinal();
-        var frame = new me.copimine.protocol.GuardianActorFrame(action, cast,
-                Math.max(0, Math.min(duration, elapsedTicks*50)), duration);
-        String instance = entityBindingInstances.computeIfAbsent(actor.getUniqueId(), id -> eventId + ":" + generation + ":" + id);
-        for (Player viewer : eventAudience()) if (isEventParticleViewer(viewer, actor.getLocation()))
-            sendClientPacket(viewer, "END_ENTITY_PHASE", instance, duration, actor.getUniqueId().toString(), frame.encode());
-    }
-
-    /** Turns the copy's body toward its frozen aim point. */
-    private void lookEchoReplicaAt(Entity body, Location aim) {
-        if (body == null || aim == null || aim.getWorld() == null
-                || !aim.getWorld().equals(body.getWorld())) {
-            return;
-        }
-        Location from = body.getLocation();
-        double dx = aim.getX() - from.getX();
-        double dz = aim.getZ() - from.getZ();
-        if (!Double.isFinite(dx) || !Double.isFinite(dz)
-                || (Math.abs(dx) < 1.0E-4D && Math.abs(dz) < 1.0E-4D)) {
-            return;
-        }
-        float yaw = (float) (Math.toDegrees(Math.atan2(-dx, dz)));
-        body.setRotation(yaw, 0F);
-    }
-
-    /** The real-radius warning ring, and its detonation. */
-    private void ringEchoReplicaWarning(Location center, boolean detonate) {
-        if (center == null || center.getWorld() == null) return;
-        double radius = EchoAttackReplicaPolicy.EXPLOSION_RADIUS;
-        for (Player viewer : eventAudience()) {
-            if (!isEventParticleViewer(viewer, center)) continue;
-            if (detonate) {
-                viewer.spawnParticle(Particle.EXPLOSION_EMITTER, center, 1, 0D, 0D, 0D, 0D);
-                viewer.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, .9F, 1.4F);
-            } else for (int point = 0; point < 24; point++) {
-                double angle = Math.PI*2D*point/24D;
-                viewer.spawnParticle(Particle.ELECTRIC_SPARK,
-                        center.clone().add(Math.cos(angle)*radius, .15D, Math.sin(angle)*radius), 1, 0D, 0D, 0D, 0D);
-            }
-        }
-    }
-
-    /** The spectral arrival: a visible effect BEFORE the first damage window. */
-    private void playEchoReplicaArrival(LivingEntity boss, UUID copyId, String family) {
-        EchoReplicaActor actor = echoReplicaActors.get(copyId);
-        Entity standEntity = actor == null ? null : ownedEntities.get(actor.entityId());
-        if (standEntity == null || standEntity.getWorld() == null) {
-            return;
-        }
-        Location at = standEntity.getLocation();
-        standEntity.getWorld().spawnParticle(Particle.REVERSE_PORTAL, at, 40,
-                0.6D, 0.9D, 0.6D, 0.02D);
-        standEntity.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, at, 24,
-                0.5D, 0.6D, 0.5D, 0.01D);
-        standEntity.getWorld().playSound(at, Sound.ENTITY_ENDERMAN_TELEPORT, 1.2F, 0.6F);
-        getLogger().info("ECHO_ATTACK_REPLICA_ARRIVED event=" + eventId
-                + " generation=" + generation + " copy=" + copyId
-                + " family=" + family + " boss="
-                + (boss == null ? "none" : boss.getUniqueId().toString()));
-    }
-
-    /**
-     * The single accepted-damage entry point of a copy.
-     *
-     * @return the damage the server actually accepted (0.0 when the target was
-     *         invulnerable, shielded or the hit was cancelled)
-     */
-    private double applyEchoReplicaDamage(Player target, double amount, LivingEntity attacker) {
-        if (target == null || target.isDead() || !target.isOnline()
-                || !Double.isFinite(amount) || amount <= 0.0D) {
-            return 0.0D;
-        }
-        LivingEntity boss = liveBoss();
-        double before = target.getHealth() + target.getAbsorptionAmount();
-        if (bossPhase != BossPhase.RAGE || boss == null || attacker == null
-                || !applyBossActorAbilityDamage(boss, attacker, target, amount)) return 0D;
-        return Math.max(0D, before - target.getHealth() - target.getAbsorptionAmount());
-    }
-
-    /**
-     * Removes one copy and EVERY entity it owned. Contract 15.2 item 6: a copy
-     * that retires without removing its actor would leave a frozen Guardian
-     * statue in the arena for the rest of the phase.
-     */
-    private void retireEchoReplica(UUID copyId, String reason) {
-        retireEchoChestProbe(copyId);
-        retireEchoReplicaCopyView(copyId);
-        echoChestStarted.remove(copyId); echoReplicaBeats.remove(copyId);
-        echoReplicaGenerations.remove(copyId);
-        EchoAttackReplicaPolicy.Timeline timeline = echoReplicaTimelines.remove(copyId);
-        TargetLock lock = echoReplicaLocks.remove(copyId);
-        echoReplicaDamageLedger.remove(copyId);
-        EchoReplicaActor actor = echoReplicaActors.remove(copyId);
-        Double strike = echoReplicaAcceptedStrikeDamage.remove(copyId);
-        Double blast = echoReplicaAcceptedBlastDamage.remove(copyId);
-        if (actor != null) {
-            removeEchoReplicaEntity(actor.entityId(), reason);
-        }
-        if (timeline != null && EchoAttackReplicaPolicy.requiresCleanup(reason)) {
-            getLogger().info("ECHO_ATTACK_REPLICA_RETIRED event=" + eventId
-                    + " generation=" + generation + " copy=" + copyId
-                    + " family=" + timeline.family()
-                    + " reason=" + reason
-                    + " strike_accepted=" + (strike == null ? 0.0D : strike)
-                    + " blast_accepted=" + (blast == null ? 0.0D : blast)
-                    + " drops_loot=" + EchoAttackReplicaPolicy.dropsLoot()
-                    + " counts_progress=" + EchoAttackReplicaPolicy.countsTowardPhaseProgress()
-                    + " lock=" + (lock == null ? "none" : lock.playerId().toString())
-                    + " alive=" + echoReplicaTimelines.size());
-        }
-    }
-
-    /** Removes one owned entity of a copy without ever touching the real boss. */
-    private void removeEchoReplicaEntity(UUID entityId, String reason) {
-        if (entityId == null) {
-            return;
-        }
-        if (bossUuid != null && bossUuid.equals(entityId)) {
-            // The copy owns three entities and none of them may be the boss.
-            // Refusing here is what keeps a mis-registered actor from deleting
-            // the real Guardian.
-            getLogger().severe("ECHO_REPLICA_ACTOR_REFUSED event=" + eventId
-                    + " reason=boss-identity");
-            return;
-        }
-        Entity entity = ownedEntities.get(entityId);
-        if (entity != null) {
-            unbindEventEntityClient(entityId);
-            entity.remove();
-        }
-        unregisterOwnedEntity(entityId, "echo-replica-" + reason);
-    }
-
-    private int clearEchoAttackReplicas(String reason) {
-        // V7-21: a cooperative technique owns copies, so retiring them must
-        // never leave a remote technique running against a dead source.
-        cancelBossCopyCooperation("echo-replicas-cleared:" + reason);
-        int removed = echoReplicaTimelines.size();
-        for (UUID copyId : new ArrayList<>(echoReplicaTimelines.keySet())) {
-            retireEchoReplica(copyId, reason);
-        }
-        // Any actor whose timing already went away still has to go: an orphaned
-        // statue would outlive the copy that owned it.
-        for (UUID copyId : new ArrayList<>(echoReplicaActors.keySet())) {
-            EchoReplicaActor actor = echoReplicaActors.remove(copyId);
-            retireEchoReplicaCopyView(copyId);
-            if (actor == null) {
-                continue;
-            }
-            removeEchoReplicaEntity(actor.entityId(), reason);
-        }
-        echoReplicaTimelines.clear();
-        echoReplicaGenerations.clear(); echoReplicaBeats.clear(); echoChestStarted.clear();
-        echoReplicaLastAdvanceTick = Long.MIN_VALUE;
-        echoReplicaLocks.clear();
-        echoReplicaDamageLedger.clear();
-        echoReplicaAcceptedStrikeDamage.clear();
-        echoReplicaAcceptedBlastDamage.clear();
-        echoReplicaLastCastTick = Long.MIN_VALUE;
-        echoReplicaLastCastFamily = "";
-        // V6 Phase 5: no translucent copy may outlive the phase's replicas.
-        for (UUID copyId : new ArrayList<>(echoReplicaEchoViews.keySet())) retireEchoReplicaCopyView(copyId);
-        echoReplicaEchoViews.clear();
-        echoCopyBroadcast.clear();
-        // V6 §963: the recorded silhouettes only matter while echoes exist.
-        playerRecentActionFamily.clear();
-        if (removed > 0) {
-            getLogger().info("ECHO_ATTACK_REPLICAS_CLEARED event=" + eventId
-                    + " generation=" + generation
-                    + " reason=" + reason + " removed=" + removed);
-        }
-        return removed;
     }
 
     private static final String COCOON_BEAM = "cocoon_beam";
@@ -62589,17 +60769,22 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean tentacleGuardianShielded() {
+        return tentacleGuardianShieldedAt(bossPhase);
+    }
+
+    /** Same shield rule, evaluated against an explicit phase (entry boundary). */
+    private boolean tentacleGuardianShieldedAt(BossPhase stage) {
         if (!tentacleGuardiansEnabled()) {
             return false;
         }
         int livingGuardians = livingTentacleGuardianCount();
-        boolean damageWindowOpen = tentacleVulnerabilityOpen();
-        boolean guardiansPendingInitialization = bossPhase == BossPhase.LAST_SEAL
+        boolean damageWindowOpen = stage == BossPhase.LAST_SEAL && tentacleVulnerabilityOpen();
+        boolean guardiansPendingInitialization = stage == BossPhase.LAST_SEAL
                 && tentacleDamageWindowEndsMillis < 0L
                 && tentacleGuardianHealth.isEmpty()
                 && TentacleScalingPolicy.permanentFor(eventScalePlayers(),
                 BossPhase.LAST_SEAL) > 0;
-        return TentacleGuardianPolicy.shielded(bossPhase, livingGuardians,
+        return TentacleGuardianPolicy.shielded(stage, livingGuardians,
                 damageWindowOpen, guardiansPendingInitialization);
     }
 
@@ -68441,15 +66626,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (boss == null || config == null) {
             return;
         }
-        // Contract 15.3: in RAGE the summon is the Echo DECOY - a combat-capable
-        // replica of the Guardian itself - not a pair of spiders. The policy owns
-        // the 50 HP, the cap of five and the ~150 s summon cooldown.
-        if (bossPhase == BossPhase.RAGE) {
-            // A refused special summon stays refused: never substitute unrelated
-            // ordinary mobs when its cooldown, cap or placement blocks it.
-            summonEchoDecoys(boss);
-            return;
-        }
+        // V7-20/V7-21: the RAGE-only Echo decoy summon is gone with that phase.
         // Contract 14.6: NO skeleton towers or skeleton archer turrets in any
         // boss phase - the only approved skeleton-on-pillar mechanic is Wave 6.
         // This gate exists because the failure mode is silent: a wave summon
@@ -68487,369 +66664,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " cap=" + summonCap + " stage=" + bossPhase);
     }
 
-    /**
-     * Contract 15.3 persistent decoys. A decoy is a real combatant with exactly
-     * {@code EchoDecoyPolicy.DECOY_HEALTH} hit points, at most
-     * {@code MAX_ALIVE} alive at once and a summon cooldown of
-     * {@code SUMMON_COOLDOWN_TICKS}. It never shares the boss's authoritative
-     * health or boss bar, and its death never counts as the boss defeat.
-     */
-    private boolean summonEchoDecoys(LivingEntity boss) {
-        if (boss == null || bossPhase != BossPhase.RAGE) {
-            return false;
-        }
-        List<Player> roster = activeBossParticipants();
-        if (roster.isEmpty()
-                || !EchoDecoyPolicy.maySummon(echoDecoyLastSummonTick, eventTickCounter)) {
-            return false;
-        }
-        int alive = echoDecoyIds.size();
-        int wanted = EchoDecoyPolicy.initialDecoyCount(roster.size());
-        int admitted = EchoDecoyPolicy.resolveSummonBatch(alive, wanted);
-        if (admitted <= 0) {
-            return false;
-        }
-        double health = EchoDecoyPolicy.decoyHealth(roster.size());
-        int spawned = 0;
-        for (int index = 0; index < admitted; index++) {
-            Player anchorPlayer = roster.get(Math.floorMod(echoDecoyCursor++, roster.size()));
-            Location around = anchorPlayer == null ? boss.getLocation()
-                    : anchorPlayer.getLocation();
-            // Contract 15.3: the decoy is its OWN kind, not an elite of the
-            // numbered wave. The old EVENT_KIND_ELITE tag made a boss summon
-            // indistinguishable from a wave elite in every packing, pressure and
-            // progress rule that reads the kind.
-            Location spawn = bossDecoySpawnLocation(boss, around, index + alive, roster);
-            if (spawn == null) continue;
-            Entity decoy = spawnOwnedMobAtLocation(spawn.getWorld(), spawn,
-                    EntityType.PILLAGER, 0, EVENT_KIND_ECHO_DECOY, isTestBoss(boss), index + alive);
-            if (decoy == null) {
-                continue;
-            }
-            if (decoy instanceof LivingEntity living) {
-                AttributeInstance maximum = living.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-                if (maximum != null) {
-                    maximum.setBaseValue(health);
-                }
-                living.setHealth(health);
-                if (living instanceof Mob mob) {
-                    mob.setAI(true);
-                    mob.setAware(true);
-                    // A decoy hunts the party through the event's own tick; the
-                    // vanilla random-wander goal is what made summoned fighters
-                    // drift off the arena instead of engaging.
-                    // Give each decoy the admitted player whose safe flank it
-                    // occupies instead of copying the real boss's pursuit focus.
-                    Player hunted = anchorPlayer != null && isActiveBossParticipant(anchorPlayer)
-                            ? anchorPlayer : null;
-                    if (hunted == null) {
-                        double best = Double.MAX_VALUE;
-                        for (Player candidate : roster) {
-                            if (candidate == null || !candidate.isOnline()
-                                    || candidate.isDead()
-                                    || !candidate.getWorld().equals(mob.getWorld())) {
-                                continue;
-                            }
-                            double distance = candidate.getLocation().distanceSquared(around);
-                            if (distance < best) {
-                                best = distance;
-                                hunted = candidate;
-                            }
-                        }
-                    }
-                    if (hunted != null) {
-                        mob.setTarget(hunted);
-                    }
-                }
-                // The Guardian identity is a client binding, resolved by
-                // clientVisualId() from the ECHO_DECOY kind above - never by
-                // writing the boss kind, which would hand a decoy the boss
-                // identity, bar and victory path.
-                bindEventEntityClientForOnlinePlayers(decoy);
-            }
-            echoDecoyIds.add(decoy.getUniqueId());
-            spawned++;
-        }
-        if (spawned <= 0) {
-            return false;
-        }
-        echoDecoyLastSummonTick = eventTickCounter;
-        echoDecoyGeneration = generation;
-        getLogger().info("BOSS_ECHO_DECOYS_SUMMONED event=" + eventId
-                + " boss=" + boss.getUniqueId() + " phase=" + bossPhase
-                + " spawned=" + spawned + " alive=" + echoDecoyIds.size()
-                + " health=" + health + " cooldown_ticks="
-                + EchoDecoyPolicy.SUMMON_COOLDOWN_TICKS
-                + " " + EchoDecoyPolicy.describe(roster.size(), echoDecoyIds.size()));
-        return true;
-    }
-
-    /** Bounded, separated spawn candidates around the selected real player. */
-    private Location bossDecoySpawnLocation(LivingEntity boss, Location around, int slot, List<Player> roster) {
-        Location anchor = coreCombatAnchorLocation();
-        if (boss == null || around == null || anchor == null
-                || !boss.getWorld().equals(around.getWorld())) return null;
-        for (int attempt = 0; attempt < 12; attempt++) {
-            double angle = (Math.floorMod(slot, 5) * Math.PI * 2.0D / 5.0D)
-                    + (attempt % 4) * Math.PI / 2.0D;
-            double radius = 3.0D + attempt / 4;
-            Location preferred = around.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
-            Location safe = findSafeCombatLocation(anchor, preferred,
-                    boundedCombatRadius(config.bossRadius()) - 1.0D, MIN_BOSS_CORE_DISTANCE_BLOCKS);
-            if (safe == null || safe.distanceSquared(boss.getLocation()) < 6.25D) continue;
-            boolean occupied = false;
-            for (Player player : roster) {
-                if (player != null && player.getWorld().equals(safe.getWorld())
-                        && player.getLocation().distanceSquared(safe) < 2.25D) { occupied = true; break; }
-            }
-            if (occupied) continue;
-            for (UUID id : echoDecoyIds) {
-                Entity other = ownedEntities.get(id);
-                if (other != null && other.isValid() && !other.isDead()
-                        && other.getWorld().equals(safe.getWorld())
-                        && other.getLocation().distanceSquared(safe) < 4.0D) { occupied = true; break; }
-            }
-            if (!occupied) return safe;
-        }
-        return null;
-    }
-
-    /** Contract 15.5: decoys dissolve on phase transition and never survive one. */
-    private int clearEchoDecoys(String reason) {
-        clearEchoDecoyArrows();
-        echoDecoyMotions.clear(); echoDecoyActionUntil.clear(); echoDecoyFocus.clear();
-        int removed = 0;
-        for (UUID id : new ArrayList<>(echoDecoyIds)) {
-            if (bossUuid != null && bossUuid.equals(id)) {
-                // A decoy never carries the boss identity, so its cleanup must
-                // never be able to delete the real Guardian either.
-                getLogger().severe("BOSS_ECHO_DECOY_CLEANUP_REFUSED event=" + eventId
-                        + " reason=boss-identity");
-                continue;
-            }
-            Entity entity = ownedEntities.get(id);
-            if (entity != null) {
-                unbindEventEntityClient(id);
-                if (!entity.isDead()) {
-                    entity.remove();
-                }
-                removed++;
-            }
-            unregisterOwnedEntity(id, reason);
-        }
-        echoDecoyGeneration = Long.MIN_VALUE;
-        if (!echoDecoyIds.isEmpty()) {
-            getLogger().info("BOSS_ECHO_DECOYS_CLEARED event=" + eventId
-                    + " reason=" + reason + " removed=" + removed);
-        }
-        echoDecoyIds.clear();
-        return removed;
-    }
-
-    /**
-     * Contract 15.3: a decoy exists inside RAGE and inside one encounter
-     * generation only. The named phase exits already dissolve them; this fence
-     * is the one the boss loop owns, so a boss death, a restart, a generation
-     * bump or a despawned parent can never leave a permanent orphan.
-     */
-    private void tickEchoDecoyFence(LivingEntity boss) {
-        for (UUID id : new ArrayList<>(echoDecoyArrowIds)) {
-            Entity arrow = ownedEntities.get(id);
-            if (arrow == null || !arrow.isValid() || arrow.isDead()
-                    || arrow.getTicksLived() >= EVENT_ARROW_MAX_TICKS) {
-                if (arrow != null && arrow.isValid()) arrow.remove();
-                removeEliteArrowVisual(id);
-                unregisterOwnedEntity(id, "echo-decoy-arrow-expired");
-                echoDecoyArrowIds.remove(id);
-            } else if (arrow instanceof Arrow physical) syncEliteArrowVisual(physical);
-        }
-        if (echoDecoyIds.isEmpty()) {
-            clearEchoDecoyArrows();
-            return;
-        }
-        boolean generationChanged = echoDecoyGeneration != generation;
-        boolean phaseLeft = bossPhase != BossPhase.RAGE;
-        boolean bossLost = boss == null || !boss.isValid() || boss.isDead()
-                || bossDefeatCinematicStarted;
-        int lost = 0;
-        for (UUID id : new ArrayList<>(echoDecoyIds)) {
-            Entity decoy = ownedEntities.get(id);
-            if (decoy == null || !decoy.isValid() || decoy.isDead()) {
-                echoDecoyIds.remove(id);
-                unregisterOwnedEntity(id, "echo-decoy-lost");
-                lost++;
-            }
-        }
-        if (!generationChanged && !phaseLeft && !bossLost) {
-            tickEchoDecoyActors();
-            if (lost > 0) {
-                getLogger().info("BOSS_ECHO_DECOY_LOST event=" + eventId
-                        + " recovered=" + lost + " alive=" + echoDecoyIds.size());
-            }
-            return;
-        }
-        String reason = generationChanged ? "generation-fence"
-                : phaseLeft ? "phase-fence-" + bossPhase.name() : "boss-lost";
-        clearEchoDecoys(reason);
-    }
-
-    private void tickEchoDecoyActors() {
-        echoDecoyMotions.keySet().retainAll(echoDecoyIds);
-        echoDecoyActionUntil.keySet().retainAll(echoDecoyIds);
-        echoDecoyFocus.keySet().retainAll(echoDecoyIds);
-        if (eventTickCounter % 10L != 0L) return;
-        List<Player> players = activeBossParticipants();
-        Map<UUID, Integer> pressure = new HashMap<>();
-        for (EchoFocus focus : echoDecoyFocus.values()) {
-            if (eventTickCounter < focus.untilTick()) pressure.merge(focus.target(), 1, Integer::sum);
-        }
-        for (UUID id : new ArrayList<>(echoDecoyIds)) {
-            if (!(cooperationCopyEntity(id) instanceof Mob actor) || bossCopyCooperationCopies.contains(id)) continue;
-            EchoFocus held = echoDecoyFocus.get(id);
-            Player focus = held == null ? null : Bukkit.getPlayer(held.target());
-            if (focus == null || !isActiveBossParticipant(focus) || !focus.getWorld().equals(actor.getWorld())
-                    || eventTickCounter >= held.untilTick()) {
-                Location origin = actor.getLocation();
-                focus = players.stream().filter(player -> player.getWorld().equals(actor.getWorld()))
-                        .filter(player -> isArenaLocation(player.getLocation()) && !protectedLastSealCell(player.getLocation()))
-                        .min(Comparator.<Player>comparingInt(player -> pressure.getOrDefault(player.getUniqueId(), 0))
-                                .thenComparingDouble(player -> origin.distanceSquared(player.getLocation()))
-                                .thenComparing(Player::getUniqueId))
-                        .orElse(null);
-                if (focus != null) {
-                    echoDecoyFocus.put(id, new EchoFocus(focus.getUniqueId(), eventTickCounter + 60L));
-                    pressure.merge(focus.getUniqueId(), 1, Integer::sum);
-                } else echoDecoyFocus.remove(id);
-            }
-            actor.setTarget(focus);
-            if (focus != null && (!actor.hasLineOfSight(focus)
-                    || actor.getLocation().distanceSquared(focus.getLocation()) > 100D))
-                actor.getPathfinder().moveTo(focus.getLocation(), 1D);
-            if (eventTickCounter < echoDecoyActionUntil.getOrDefault(id, 0L)) continue;
-            var action = actor.getVelocity().clone().setY(0D).lengthSquared() > .001D
-                    ? me.copimine.protocol.GuardianActorFrame.Action.RUN
-                    : me.copimine.protocol.GuardianActorFrame.Action.IDLE_BREATH;
-            DecoyMotion old = echoDecoyMotions.get(id);
-            if (old == null || old.action() != action || eventTickCounter-old.startTick() >= 200L) {
-                old = new DecoyMotion(action, eventTickCounter); echoDecoyMotions.put(id, old);
-            }
-            sendGuardianActorFrame(actor, action, old.startTick(), 200, (int)(eventTickCounter-old.startTick()));
-        }
-    }
-
-    private void presentEchoDecoyAction(LivingEntity actor, me.copimine.protocol.GuardianActorFrame.Action action, int ticks) {
-        echoDecoyMotions.remove(actor.getUniqueId());
-        echoDecoyActionUntil.put(actor.getUniqueId(), eventTickCounter+ticks);
-        sendGuardianActorFrame(actor, action, eventTickCounter, ticks, 0);
-    }
-
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onEchoDecoyTarget(org.bukkit.event.entity.EntityTargetLivingEntityEvent event) {
-        if (!isEchoDecoy(event.getEntity()) || event.getTarget() == null) return;
-        if (bossCopyCooperationCopies.contains(event.getEntity().getUniqueId())) {
-            event.setCancelled(true);
-            return;
-        }
-        if (!(event.getTarget() instanceof Player target) || !isActiveBossParticipant(target)
-                || echoDecoyGeneration != generation || bossPhase != BossPhase.RAGE) {
-            event.setCancelled(true); return;
-        }
-        EchoFocus held = echoDecoyFocus.get(event.getEntity().getUniqueId());
-        Player retained = held == null ? null : Bukkit.getPlayer(held.target());
-        if (held != null && eventTickCounter < held.untilTick() && retained != null
-                && isActiveBossParticipant(retained) && retained.getWorld().equals(event.getEntity().getWorld())
-                && !held.target().equals(target.getUniqueId())) event.setCancelled(true);
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onEchoDecoyShotPresentation(EntityShootBowEvent event) {
-        if (isEchoDecoy(event.getEntity()) && echoDecoyGeneration == generation && bossPhase == BossPhase.RAGE
-                && event.getProjectile() instanceof Arrow arrow && echoDecoyArrowIds.contains(arrow.getUniqueId())) {
-            tagArrowSpell(arrow, "rift_arrows");
-            if (activeEliteArrowVisuals.size() < MAX_ACTIVE_EVENT_ARROWS) attachEliteArrowVisual(arrow);
-            playEncounterAbilityAudio(event.getEntity(), "guardian_arrows");
-            presentEchoDecoyAction(event.getEntity(), me.copimine.protocol.GuardianActorFrame.Action.SPELL_RIFT_ARROWS, 20);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onEchoDecoyHitPresentation(EntityDamageEvent event) {
-        if (event.getFinalDamage() > 0D && event.getEntity() instanceof LivingEntity actor
-                && isEchoDecoy(actor) && echoDecoyGeneration == generation && bossPhase == BossPhase.RAGE)
-            presentEchoDecoyAction(actor, me.copimine.protocol.GuardianActorFrame.Action.HURT, 5);
-    }
-
-    /** The encounter generation the current decoys were summoned in. */
-    private long echoDecoyGeneration = Long.MIN_VALUE;
-
-    /** A decoy is not the boss: its death is bookkeeping, never a defeat. */
-    private boolean isEchoDecoy(Entity entity) {
-        return entity != null && echoDecoyIds.contains(entity.getUniqueId());
-    }
-
-    /** Native decoy arrows own a separate ledger, never the custom boss-arrow damage controller. */
-    private boolean isCurrentEchoDecoyArrow(Arrow arrow) {
-        if (arrow == null || !arrow.isValid() || arrow.isDead() || arrow.getTicksLived() >= EVENT_ARROW_MAX_TICKS
-                || !echoDecoyArrowIds.contains(arrow.getUniqueId()) || echoDecoyGeneration != generation
-                || bossPhase != BossPhase.RAGE || !ownedBySession(arrow, eventId, generation)
-                || !(arrow.getShooter() instanceof LivingEntity source) || !isEchoDecoy(source)
-                || !source.isValid() || source.isDead() || !ownedBySession(source, eventId, generation)) return false;
-        LivingEntity boss = liveBoss();
-        return boss != null && isBossCombatRuntimeActive(boss);
-    }
-
-    private void clearEchoDecoyArrows() {
-        for (UUID id : new ArrayList<>(echoDecoyArrowIds)) {
-            Entity arrow = ownedEntities.get(id);
-            if (arrow != null && arrow.isValid()) arrow.remove();
-            removeEliteArrowVisual(id);
-            unregisterOwnedEntity(id, "echo-decoy-arrow-clear");
-            echoDecoyArrowIds.remove(id);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onEchoDecoyShoot(EntityShootBowEvent event) {
-        if (event.isCancelled() || !isEchoDecoy(event.getEntity())) return;
-        LivingEntity boss = liveBoss();
-        if (!(event.getProjectile() instanceof Arrow arrow)
-                || bossCopyCooperationCopies.contains(event.getEntity().getUniqueId())
-                || echoDecoyGeneration != generation || bossPhase != BossPhase.RAGE
-                || !ownedBySession(event.getEntity(), eventId, generation)
-                || boss == null || !isBossCombatRuntimeActive(boss)
-                || activeEventArrowAges.size() + echoDecoyArrowIds.size() >= MAX_ACTIVE_EVENT_ARROWS) {
-            event.setCancelled(true);
-            return;
-        }
-        tag(arrow, EVENT_KIND_PROJECTILE, 0, false);
-        arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-        echoDecoyArrowIds.add(arrow.getUniqueId());
-    }
-
-    /** Scale the native damage transaction; never issue a second plugin hit. */
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onEchoDecoyAttack(EntityDamageByEntityEvent event) {
-        if (event == null || event.isCancelled()) return;
-        LivingEntity source = event.getDamager() instanceof Projectile projectile
-                && projectile.getShooter() instanceof LivingEntity shooter ? shooter
-                : event.getDamager() instanceof LivingEntity living ? living : null;
-        if (source == null || !isEchoDecoy(source)
-                && !EVENT_KIND_ECHO_DECOY.equals(readString(source, keyKind))) return;
-        LivingEntity boss = liveBoss();
-        if (!isEchoDecoy(source) || echoDecoyGeneration != generation || bossPhase != BossPhase.RAGE
-                || event.getDamager() instanceof Arrow arrow && !isCurrentEchoDecoyArrow(arrow)
-                || !ownedBySession(source, eventId, generation)
-                || boss == null || !isBossCombatRuntimeActive(boss)
-                || !(event.getEntity() instanceof Player target)
-                || !isActiveBossParticipant(target)) {
-            event.setCancelled(true);
-            return;
-        }
-        AttributeInstance attack = boss.getAttribute(Attribute.GENERIC_ATTACK_DAMAGE);
-        double base = attack == null ? EchoDecoyPolicy.FALLBACK_BOSS_DAMAGE : attack.getValue();
-        event.setDamage(EchoDecoyPolicy.decoyDamage(
-                base + currentBossCombatProfile().meleeDamageBonus()));
-    }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onRitualCasterDamageAdmission(EntityDamageEvent event) {
@@ -68962,7 +66776,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 viewer.spawnParticle(Particle.END_ROD, apex, 16, .38, .42, .38, .15);
                 viewer.spawnParticle(Particle.DUST, apex, 14, .40, .34, .40, .05,
                         new Particle.DustOptions(Color.fromRGB(150, 212, 255), 1.25F));
-                viewer.spawnParticle(Particle.DRAGON_BREATH, apex, 26, .55, .48, .55, .03);
+                // DRAGON_BREATH carries a Float payload on 26.3 and Void on the
+                // legacy API, so it must go through the typed adapter rather
+                // than a bare spawnParticle.
+                spawnTypedParticle(viewer, Particle.DRAGON_BREATH, apex, 26, .55, .48, .55, .03);
             }
             launchObserverDeathDebris(apex, seed, nearby);
         }, OBSERVER_DEATH_LIFT_TICKS));
@@ -69027,12 +66844,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onOwnedEntityDeath(EntityDeathEvent event) {
         Entity entity = event.getEntity();
-        if (EVENT_KIND_RAGE_ECHO.equals(readString(entity, keyKind))) {
-            event.getDrops().clear();
-            event.setDroppedExp(0);
-            retireRageEcho(entity.getUniqueId(), "death");
-            return;
-        }
         if (!ownedEntities.containsKey(entity.getUniqueId())) {
             return;
         }
@@ -69058,20 +66869,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (riftRam != null) {
             // The encounter checks its own Ram, marksman and swarm identities.
             riftRam.died(entity.getUniqueId());
-        }
-        // Contract 15.3: an Echo decoy's death is bookkeeping ONLY. It must not
-        // reach defeat handling, rewards, progression or the boss bar - the
-        // policy states all four as hard questions and all four must stay false.
-        if (isEchoDecoy(entity)) {
-            echoDecoyIds.remove(entity.getUniqueId());
-            event.setDroppedExp(0);
-            event.getDrops().clear();
-            getLogger().info("BOSS_ECHO_DECOY_DIED event=" + eventId
-                    + " decoy=" + entity.getUniqueId()
-                    + " alive=" + echoDecoyIds.size()
-                    + " triggers_defeat=" + EchoDecoyPolicy.deathTriggersBossDefeat()
-                    + " drops_loot=" + EchoDecoyPolicy.dropsLoot());
-            return;
         }
         if (suppressEchoProbeDrops(event)) return;
         boolean namedEcho = RealitySplitTrialController.NamedTrial.PERSONAL_ECHO.name()
@@ -72451,12 +70248,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return "";
         }
         String kind = readString(entity, keyKind);
-        if (EVENT_KIND_ECHO_DECOY.equals(kind)) {
-            return EchoDecoyPolicy.usesBossModelFamily() ? CLIENT_VISUAL_ECHO_DECOY : "";
-        }
-        if (EVENT_KIND_ECHO_REPLICA.equals(kind)) {
-            return CLIENT_VISUAL_ECHO_REPLICA;
-        }
         return "";
     }
 

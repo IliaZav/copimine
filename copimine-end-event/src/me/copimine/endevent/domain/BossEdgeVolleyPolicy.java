@@ -126,9 +126,11 @@ public final class BossEdgeVolleyPolicy {
     }
 
     public static boolean allowsPhase(BossPhase phase) {
+        // The volley is a ground-phase pressure tool: RIFT, OVERLOAD and the
+        // post-cocoon LAST_SEAL ground duel. AWAKENING opens with melee only.
         return phase == BossPhase.RIFT
                 || phase == BossPhase.OVERLOAD
-                || phase == BossPhase.RAGE;
+                || phase == BossPhase.LAST_SEAL;
     }
 
     public static boolean onCooldown(long nowMillis, long nextAllowedMillis) {

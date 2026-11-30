@@ -17,16 +17,16 @@ public final class TentacleScalingPolicyTest {
         check(TentacleScalingPolicy.TEMPORARY_CAST_INTERVAL_TICKS <= 60L,
                 "cast tentacles must refill during the active late-phase fight");
         testPermanentGuardiansOnlyExistInTheLastSeal();
-        check(TentacleScalingPolicy.permanentFor(2, BossPhase.LAST_SEAL) == 2,
-                "a duo must have two permanent tentacles in the last seal");
-        check(TentacleScalingPolicy.permanentFor(3, BossPhase.LAST_SEAL) == 3,
-                "three players must have three permanent tentacles");
-        check(TentacleScalingPolicy.permanentFor(5, BossPhase.LAST_SEAL) == 4,
-                "five players must have four permanent tentacles");
-        check(TentacleScalingPolicy.permanentFor(8, BossPhase.LAST_SEAL) == 5,
-                "eight players must have five permanent tentacles");
-        check(TentacleScalingPolicy.permanentFor(11, BossPhase.LAST_SEAL) == 6,
-                "eleven players must have six permanent tentacles");
+        check(TentacleScalingPolicy.permanentFor(2, BossPhase.LAST_SEAL) == 6,
+                "a duo must still meet the authored six-guardian ring in the last seal");
+        check(TentacleScalingPolicy.permanentFor(3, BossPhase.LAST_SEAL) == 6,
+                "three players must have the six-guardian ring");
+        check(TentacleScalingPolicy.permanentFor(5, BossPhase.LAST_SEAL) == 6,
+                "five players must have the six-guardian ring");
+        check(TentacleScalingPolicy.permanentFor(8, BossPhase.LAST_SEAL) == 6,
+                "eight players must have the six-guardian ring");
+        check(TentacleScalingPolicy.permanentFor(11, BossPhase.LAST_SEAL) == 7,
+                "eleven players must have seven permanent tentacles");
         check(TentacleScalingPolicy.permanentFor(16, BossPhase.LAST_SEAL) == 8,
                 "sixteen players must have eight permanent tentacles");
         check(TentacleScalingPolicy.permanentFor(20, BossPhase.LAST_SEAL) == 8,
@@ -34,7 +34,7 @@ public final class TentacleScalingPolicyTest {
         check(TentacleScalingPolicy.permanentFor(20, BossPhase.LAST_SEAL)
                         <= TentacleScalingPolicy.MAX_PERMANENT,
                 "permanent cap must be hard");
-        check(TentacleScalingPolicy.temporaryFor(2, BossPhase.HUNT) == 0,
+        check(TentacleScalingPolicy.temporaryFor(2, BossPhase.RIFT) == 0,
                 "temporary grabs must not start before the late phases");
         check(TentacleScalingPolicy.temporaryFor(2, BossPhase.LAST_SEAL) == 2,
                 "late-phase duo must have two temporary grab slots");

@@ -40,6 +40,10 @@ public class TentacleThrowProtectionProbe {
         boolean isOnline(){return true;} boolean isInvulnerable(){return false;}
         boolean isOnGround(){return onGround;}
         double getHealth(){return hp;} void setHealth(double value){hp=value;}
+        int noDamageTicks,maxNoDamageTicks=20;
+        int getNoDamageTicks(){return noDamageTicks;}
+        int getMaximumNoDamageTicks(){return maxNoDamageTicks;}
+        void setNoDamageTicks(int ticks){noDamageTicks=ticks;}
         void damage(double amount,Entity source){
             if (!(source instanceof LivingEntity)) throw new AssertionError("throw needs a living carrier");
             events++; if(!cancelled) hp-=amount;

@@ -88,7 +88,9 @@ public final class CombatTacticsPolicy {
         return switch (safe) {
             case AWAKENING -> new BossPlan(BossTactic.RING_ORBIT, 6.5D,
                     true, true, direction);
-            case HUNT -> switch (Math.floorMod(cycle, 3)) {
+            // RIFT inherits HUNT's faster repositioning: orbit, crosscut and
+            // flank rotate instead of the guardian holding one lane.
+            case RIFT -> switch (Math.floorMod(cycle, 3)) {
                 case 1 -> new BossPlan(BossTactic.RING_ORBIT, 7.5D,
                         true, true, direction);
                 case 2 -> new BossPlan(BossTactic.CROSSCUT, 5.2D,
@@ -96,17 +98,12 @@ public final class CombatTacticsPolicy {
                 default -> new BossPlan(BossTactic.FLANK, 4.5D,
                         true, false, direction);
             };
-            case RIFT -> beat == 1
-                    ? new BossPlan(BossTactic.FLANK, 7.0D,
-                    true, true, -direction)
-                    : new BossPlan(BossTactic.CROSSCUT, 6.0D,
-                    true, true, direction);
             case OVERLOAD -> new BossPlan(BossTactic.CONTROL, 6.0D,
                     true, true, direction);
-            case RAGE -> new BossPlan(BossTactic.RANGED_PRESSURE, 4.5D,
+            // LAST_SEAL inherits RAGE's closer, more aggressive pressure: after
+            // the cocoon falls the duel is decided at swipe range.
+            case LAST_SEAL -> new BossPlan(BossTactic.RANGED_PRESSURE, 4.5D,
                     true, false, direction);
-            case LAST_SEAL -> new BossPlan(BossTactic.CONTROL, 5.0D,
-                    true, false, -direction);
         };
     }
 

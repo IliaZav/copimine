@@ -454,7 +454,7 @@ final class LastSealArenaReveal {
                     wall ? .9f : .65f, wall ? .58f : .82f);
             world.spawnParticle(Particle.ELECTRIC_SPARK, center.clone().add(0, wall ? 1.2 : .38, 0),
                     wall ? 11 : 7, .55, wall ? .85 : .18, .55, .075);
-            if (!wall) world.spawnParticle(Particle.DRAGON_BREATH, center, 5, .48, .14, .48, .026);
+            if (!wall) world.spawnParticle(Particle.DRAGON_BREATH, center, 5, .48, .14, .48, .026, 1.0F);
         }
     }
 

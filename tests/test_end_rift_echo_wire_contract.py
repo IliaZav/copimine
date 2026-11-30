@@ -26,11 +26,10 @@ END_EVENT_SRC = ROOT / "copimine-end-event/src"
 
 
 def _duration_literals(source):
-    """The duration argument each Echo producer hands to sendClientPacket."""
+    """The duration argument each surviving Echo producer hands to sendClientPacket."""
     patterns = {
         "sendEchoCloneView": r'"END_ECHO_STATE",\s*frame\.duel\(\)\.toString\(\),\s*([0-9_]+L)',
         "sendNamedEchoView": r'type,\s*pair\.duel\(\)\.toString\(\),\s*([0-9_]+L)',
-        "broadcastEchoReplicaCopyView": r'type,\s*frame\.duel\(\)\.toString\(\),\s*([0-9_]+L)',
     }
     found = {}
     for name, pattern in patterns.items():
@@ -41,13 +40,12 @@ def _duration_literals(source):
     return found
 
 
-def _probe_source(clone_duration, named_duration, copy_duration):
+def _probe_source(clone_duration, named_duration):
     return f"""
 import java.util.UUID;
 import me.copimine.protocol.EndEventBridgeBodyCodec;
 import me.copimine.endevent.domain.wave7.EchoPresentationProbeState;
 import me.copimine.endevent.domain.Phase5EchoCopyPresentationPolicy;
-
 public class EchoWireProbe {{
     static final UUID EVENT = new UUID(0x1111L, 0x2222L);
     static final UUID DUEL = new UUID(0x3333L, 0x4444L);
@@ -80,16 +78,7 @@ public class EchoWireProbe {{
         // Exactly the durations the production producers pass.
         if (!send({clone_duration}L, 3L)) throw new AssertionError("clone frame refused");
         if (!send({named_duration}L, 3L)) throw new AssertionError("named frame refused");
-        if (!send({copy_duration}L, Phase5EchoCopyPresentationPolicy.epochFor(1L)))
-            throw new AssertionError("Phase 5 copy frame refused");
-        if (accepted != 3) throw new AssertionError("expected three accepted frames, saw " + accepted);
-
-        // The copy band must survive the wire verbatim and stay distinguishable.
-        if (!Phase5EchoCopyPresentationPolicy.isCopyEpoch(
-                Phase5EchoCopyPresentationPolicy.epochFor(1L)))
-            throw new AssertionError("Phase 5 epoch is not in the copy band");
-        if (Phase5EchoCopyPresentationPolicy.isCopyEpoch(3L))
-            throw new AssertionError("a Wave 7 duel epoch became a copy");
+        if (accepted != 2) throw new AssertionError("expected two accepted frames, saw " + accepted);
 
         // The regression: a lease duration makes the codec refuse the frame, so
         // every Echo packet is dropped before it is signed.
@@ -108,8 +97,7 @@ public class EchoWireProbe {{
 def test_echo_producers_pass_a_codec_accepted_duration(tmp_path):
     durations = _duration_literals(MONOLITH.read_text(encoding="utf-8"))
     probe = tmp_path / "EchoWireProbe.java"
-    probe.write_text(_probe_source(durations["sendEchoCloneView"], durations["sendNamedEchoView"],
-                                   durations["broadcastEchoReplicaCopyView"]),
+    probe.write_text(_probe_source(durations["sendEchoCloneView"], durations["sendNamedEchoView"]),
                      encoding="utf-8")
     compile_result = subprocess.run(
         ["javac", "-sourcepath", f"{PROTOCOL}{__import__('os').pathsep}{END_EVENT_SRC}",
@@ -121,7 +109,7 @@ def test_echo_producers_pass_a_codec_accepted_duration(tmp_path):
     assert run.returncode == 0, run.stdout + run.stderr
 
 
-@pytest.mark.parametrize("producer", ["sendEchoCloneView", "sendNamedEchoView", "broadcastEchoReplicaCopyView"])
+@pytest.mark.parametrize("producer", ["sendEchoCloneView", "sendNamedEchoView"])
 def test_echo_producers_do_not_pass_a_lease(producer):
     durations = _duration_literals(MONOLITH.read_text(encoding="utf-8"))
     assert durations[producer] == 0, (

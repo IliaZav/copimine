@@ -310,7 +310,7 @@ public class GuardianRespawnRecoveryProbe {
         check(capped.boss.hp==10.0,"regeneration ignored the 25% generation cap");
         var notSeal=new GuardianRespawnRecoveryProbe();
         notSeal.bossMaxHealthValue=1_000.0; notSeal.boss.hp=100.0; notSeal.shielded=true;
-        notSeal.bossPhase=BossPhase.RAGE;
+        notSeal.bossPhase=BossPhase.OVERLOAD;
         notSeal.tickGuardianProtectedRegeneration(notSeal.boss);
         check(notSeal.boss.hp==100.0,"regeneration ran outside the LAST_SEAL phase");
     }

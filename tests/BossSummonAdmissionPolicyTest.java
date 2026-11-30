@@ -29,20 +29,20 @@ public final class BossSummonAdmissionPolicyTest {
                         && !BossSummonAdmissionPolicy.allowsPillarSkeleton(null)
                         && !BossSummonAdmissionPolicy.allowsSkeletonSummon(null, "SKELETON"));
         check("a null entity admits nothing",
-                !BossSummonAdmissionPolicy.allowsSkeletonSummon(BossPhase.RAGE, null));
+                !BossSummonAdmissionPolicy.allowsSkeletonSummon(BossPhase.OVERLOAD, null));
 
         // Ordinary pressure summons stay legal, so the gate is not a blanket ban.
         check("a spider servant is still allowed",
                 BossSummonAdmissionPolicy.allowsSummon(BossPhase.RIFT, "SPIDER"));
         check("an enderman servant is still allowed",
-                BossSummonAdmissionPolicy.allowsSummon(BossPhase.RAGE, "ENDERMAN"));
-        check("a decoy is still allowed",
-                BossSummonAdmissionPolicy.allowsSummon(BossPhase.RAGE, "BOSS_DECOY"));
+                BossSummonAdmissionPolicy.allowsSummon(BossPhase.OVERLOAD, "ENDERMAN"));
+        check("a decoy archetype is still allowed as ordinary pressure",
+                BossSummonAdmissionPolicy.allowsSummon(BossPhase.OVERLOAD, "BOSS_DECOY"));
         check("skeletons are refused by the general admission",
                 !BossSummonAdmissionPolicy.allowsSummon(BossPhase.OVERLOAD, "SKELETON"));
         check("case and padding do not bypass the refusal",
-                !BossSummonAdmissionPolicy.allowsSummon(BossPhase.RAGE, "  skeleton  ")
-                        && !BossSummonAdmissionPolicy.allowsSummon(BossPhase.RAGE, "Skeleton"));
+                !BossSummonAdmissionPolicy.allowsSummon(BossPhase.OVERLOAD, "  skeleton  ")
+                        && !BossSummonAdmissionPolicy.allowsSummon(BossPhase.OVERLOAD, "Skeleton"));
         // A forbidden ARCHETYPE id must be recognised through padding and case
         // too; otherwise " skeleton_tower " walks straight through the gate.
         check("a forbidden archetype id is normalised before the check",
@@ -58,9 +58,9 @@ public final class BossSummonAdmissionPolicyTest {
         // (a skeleton jockey, a future variant) is refused, because the hazard
         // is "a skeleton on a pillar", not one exact entity id.
         check("an unlisted skeleton variant is still refused",
-                !BossSummonAdmissionPolicy.allowsSummon(BossPhase.RAGE, "SKELETON_JOCKEY")
+                !BossSummonAdmissionPolicy.allowsSummon(BossPhase.OVERLOAD, "SKELETON_JOCKEY")
                         && !BossSummonAdmissionPolicy.allowsSkeletonSummon(
-                        BossPhase.RAGE, "PARched_SKELETON"));
+                        BossPhase.OVERLOAD, "PARched_SKELETON"));
         // Padding and mixed case are normalised on the entity side too.
         check("padding does not bypass the skeleton refusal",
                 !BossSummonAdmissionPolicy.allowsSkeletonSummon(BossPhase.OVERLOAD, "  Skeleton  ")
@@ -71,7 +71,7 @@ public final class BossSummonAdmissionPolicyTest {
                 !BossSummonAdmissionPolicy.allowsSummon(null, "SPIDER")
                         && !BossSummonAdmissionPolicy.allowsSummon(null, "SKELETON"));
         check("a blank archetype is refused",
-                !BossSummonAdmissionPolicy.allowsSummon(BossPhase.RAGE, "   "));
+                !BossSummonAdmissionPolicy.allowsSummon(BossPhase.OVERLOAD, "   "));
 
         // Wave 6 owns the only approved skeleton-on-pillar mechanic.
         check("the Wave 6 pillar mechanic is explicitly out of scope",
@@ -89,9 +89,11 @@ public final class BossSummonAdmissionPolicyTest {
                 BossSummonAdmissionPolicy.allowsInfernalMobileSummon(
                         BossPhase.OVERLOAD, "  wither_skeleton  "));
         check("it is refused in every other phase",
-                !BossSummonAdmissionPolicy.allowsInfernalMobileSummon(BossPhase.RAGE, "WITHER_SKELETON")
+                !BossSummonAdmissionPolicy.allowsInfernalMobileSummon(BossPhase.RIFT, "WITHER_SKELETON")
                         && !BossSummonAdmissionPolicy.allowsInfernalMobileSummon(
                         BossPhase.AWAKENING, "WITHER_SKELETON")
+                        && !BossSummonAdmissionPolicy.allowsInfernalMobileSummon(
+                        BossPhase.LAST_SEAL, "WITHER_SKELETON")
                         && !BossSummonAdmissionPolicy.allowsInfernalMobileSummon(null, "WITHER_SKELETON"));
         check("it cannot admit any other skeleton variant",
                 !BossSummonAdmissionPolicy.allowsInfernalMobileSummon(BossPhase.OVERLOAD, "SKELETON")

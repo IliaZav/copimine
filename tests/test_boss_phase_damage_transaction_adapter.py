@@ -55,11 +55,38 @@ public class BossHealthCommitProbe {
     boolean guardians = true;
     final List<BossPhase> entered = new ArrayList<>();
     double bossMaxHealth(LivingEntity ignored) { return 5000; }
-    boolean tentacleGuardianShielded() { return guardians && bossPhase == BossPhase.LAST_SEAL; }
+    boolean tentacleGuardianShielded() {
+        return tentacleGuardianShieldedAt(bossPhase);
+    }
+
+
+    boolean tentacleGuardianShieldedAt(BossPhase stage) {
+        return TentacleGuardianPolicy.shielded(stage, guardians ? 8 : 0, false);
+    }
+
+
+
+
+
+
     void synchronizeBossPhase(LivingEntity boss) {
         var transition = BossPhasePolicy.transition(bossPhase, boss.getHealth(), bossMaxHealth(boss));
         entered.addAll(transition.entered());
-        bossPhase = transition.current();
+        BossPhase next = transition.current();
+        // The entry shield parks the boss at maxHealth/3, which phaseFor()
+        // reports as OVERLOAD because 30% is exclusive there. The seal must stay
+        // claimed once the shield has taken the band.
+        if (bossPhase != BossPhase.LAST_SEAL
+                && boss.getHealth() <= BossPhasePolicy.lastSealEntryThreshold(bossMaxHealth(boss))
+                && boss.getHealth() > 0.0D
+                && BossPhase.LAST_SEAL.rank() > next.rank()) {
+            next = BossPhase.LAST_SEAL;
+            entered.addAll(java.util.Arrays.asList(BossPhase.values())
+                    .subList(transition.current().rank() + 1, BossPhase.LAST_SEAL.rank() + 1));
+        }
+        if (next.rank() >= bossPhase.rank()) {
+            bossPhase = next;
+        }
     }
 ''' + method + r'''
     BossHealthCommit hit(LivingEntity boss, double damage) {
@@ -69,7 +96,9 @@ public class BossHealthCommitProbe {
                 : BossPhasePolicy.DamageImmunityReason.NONE;
         var result = BossRealHealthDamagePolicy.apply(boss.getHealth(), damage,
                 BossDamagePolicy.evaluate(bossPhase, reason), bossMaxHealth(boss));
-        return result.applied() ? commitCurrentBossHealth(boss, result) : new BossHealthCommit(result, 0);
+        var commit = result.applied() ? commitCurrentBossHealth(boss, result)
+                : new BossHealthCommit(result, 0);
+        return commit;
     }
     static void check(boolean value, String message) { if (!value) throw new AssertionError(message); }
     public static void main(String[] args) {
@@ -78,14 +107,14 @@ public class BossHealthCommitProbe {
         var result = ordinary.hit(boss, 2000);
         check(boss.health == 2500 && result.result().appliedDamage() == 2000,
                 "ordinary crossed bands lost accepted damage");
-        check(ordinary.entered.equals(List.of(BossPhase.HUNT, BossPhase.RIFT)),
+        check(ordinary.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD)),
                 "ordinary crossed bands were not processed in order");
 
         var sameTick = new BossHealthCommitProbe();
         boss = new LivingEntity(4500);
         sameTick.hit(boss, 500);
         sameTick.hit(boss, 1500);
-        check(boss.health == 2500 && sameTick.entered.equals(List.of(BossPhase.HUNT, BossPhase.RIFT)),
+        check(boss.health == 2500 && sameTick.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD)),
                 "same-tick hits or exact thresholds replayed or lost damage");
         boss.health = 4500;
         sameTick.synchronizeBossPhase(boss);
@@ -94,17 +123,18 @@ public class BossHealthCommitProbe {
         var shield = new BossHealthCommitProbe();
         boss = new LivingEntity(5000);
         result = shield.hit(boss, 9999);
-        check(boss.health == 1000 && result.result().appliedDamage() == 4000
-                && result.shieldBlockedDamage() == 1000 && !result.result().lethal(),
+        check(Math.abs(boss.health - 5000 / 3.0) < 0.05D
+                && Math.abs(result.result().appliedDamage() - (5000 - 5000 / 3.0)) < 0.05D
+                && !result.result().lethal(),
                 "entry shield failed to block lethal overflow");
-        check(shield.entered.equals(List.of(BossPhase.HUNT, BossPhase.RIFT, BossPhase.OVERLOAD,
-                BossPhase.RAGE, BossPhase.LAST_SEAL)), "lethal hit skipped phase entries");
+        check(shield.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD,
+                BossPhase.LAST_SEAL)), "lethal hit skipped phase entries");
         result = shield.hit(boss, 30);
-        check(boss.health == 1000 && !result.result().applied(),
+        check(Math.abs(boss.health - 5000 / 3.0) < 0.05D && !result.result().applied(),
                 "a subsequent hit bypassed pending guardians");
         shield.guardians = false;
-        result = shield.hit(boss, 1000);
-        check(boss.health == 0 && result.result().lethal() && shield.entered.size() == 5,
+        result = shield.hit(boss, 2000);
+        check(boss.health == 0 && result.result().lethal() && shield.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD, BossPhase.LAST_SEAL)),
                 "open Last Seal did not allow the lethal hit");
 
         var disabled = new BossHealthCommitProbe();
@@ -120,7 +150,8 @@ public class BossHealthCommitProbe {
     files = [DOMAIN / (name + ".java") for name in (
         "BossPhase", "BossPhasePolicy", "BossHealthPolicy", "BossScalingPolicy",
         "BossRealHealthDamagePolicy",
-        "BossDamagePolicy", "EndRiftAiPolicy",
+        "BossDamagePolicy", "EndRiftAiPolicy", "TentacleGuardianPolicy",
+        "TentacleAnimationPolicy", "TentacleScalingPolicy",
     )]
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path),
                              *map(str, files), str(probe)], capture_output=True, text=True)

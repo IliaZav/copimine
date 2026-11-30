@@ -9,14 +9,19 @@ public final class BossEdgeVolleyPolicyTest {
                         && BossEdgeVolleyPolicy.COOLDOWN_MILLIS <= 90_000L,
                 "the edge volley cooldown must stay in the authored 60-90 s window");
         for (BossPhase phase : new BossPhase[]{
-                BossPhase.RIFT, BossPhase.OVERLOAD, BossPhase.RAGE}) {
+                BossPhase.RIFT, BossPhase.OVERLOAD, BossPhase.OVERLOAD}) {
             require(BossEdgeVolleyPolicy.allowsPhase(phase),
                     phase + " must allow the edge volley");
         }
         for (BossPhase phase : new BossPhase[]{
-                BossPhase.AWAKENING, BossPhase.HUNT, BossPhase.LAST_SEAL}) {
+                BossPhase.AWAKENING}) {
             require(!BossEdgeVolleyPolicy.allowsPhase(phase),
                     phase + " must not allow the edge volley");
+        }
+        for (BossPhase phase : new BossPhase[]{BossPhase.RIFT, BossPhase.OVERLOAD,
+                BossPhase.LAST_SEAL}) {
+            require(BossEdgeVolleyPolicy.allowsPhase(phase),
+                    phase + " must allow the edge volley from RIFT onwards");
         }
         require(BossEdgeVolleyPolicy.onCooldown(1_000L, 2_000L),
                 "an early recast must be gated by the cooldown");
@@ -44,8 +49,12 @@ public final class BossEdgeVolleyPolicyTest {
                 "the boss needs a readable aim window before the first salvo");
         require(BossEdgeVolleyPolicy.salvoAllowed(BossPhase.RIFT, true, true, true),
                 "a live RIFT boss with a legal target keeps firing its salvos");
-        require(!BossEdgeVolleyPolicy.salvoAllowed(BossPhase.LAST_SEAL, true, true, true),
-                "entering LAST_SEAL must cancel the remaining salvos");
+        require(!BossEdgeVolleyPolicy.salvoAllowed(BossPhase.AWAKENING, true, true, true),
+                "AWAKENING must not start (or keep) an edge volley");
+        require(BossEdgeVolleyPolicy.salvoAllowed(BossPhase.OVERLOAD, true, true, true),
+                "a live OVERLOAD boss with a legal target keeps firing its salvos");
+        require(BossEdgeVolleyPolicy.salvoAllowed(BossPhase.LAST_SEAL, true, true, true),
+                "the post-cocoon LAST_SEAL ground duel keeps the volley");
         require(!BossEdgeVolleyPolicy.salvoAllowed(BossPhase.RIFT, false, true, true),
                 "a finished encounter must cancel the remaining salvos");
         require(!BossEdgeVolleyPolicy.salvoAllowed(BossPhase.RIFT, true, false, true),

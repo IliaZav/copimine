@@ -5,7 +5,7 @@ public final class BossFinalStrikePolicyTest {
     public static void main(String[] args) {
         check(BossFinalStrikePolicy.canStart(BossPhase.LAST_SEAL, false, true, true),
                 "final strike must start only in Last Seal with a live target");
-        check(!BossFinalStrikePolicy.canStart(BossPhase.RAGE, false, true, true),
+        check(!BossFinalStrikePolicy.canStart(BossPhase.OVERLOAD, false, true, true),
                 "final strike must not start before Last Seal");
         check(!BossFinalStrikePolicy.canStart(BossPhase.LAST_SEAL, true, true, true),
                 "final strike must be one-shot per boss generation");

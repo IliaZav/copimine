@@ -5,13 +5,13 @@ import java.util.Objects;
 /**
  * Boss statistics as a function of the admitted party, rescaled on request.
  *
- * <p>The user's rule, verbatim: "у босса минимум 20к хп должно быть" and,
- * for growth, "если игроков от 10 то хп босса растёт пропорционально игрокам
- * ... и урон соответственно тоже но не сильно". The old numbers were
- * self-defeating: the floor and the cap were BOTH five thousand, so the pool
- * was a constant in disguise and no party size ever changed it. The floor is
- * now twenty thousand, the pool grows proportionally above ten players and
- * stops at forty thousand, and every party keeps at least the floor.</p>
+ * <p>Approved health ladder (master spec chapter 9.1, restated by V7-62 and
+ * V7-70): 2 players (solo diagnostic) — 6000 HP, 5 — 7500, 10 — 10000,
+ * 15 — 15000, 20 — 20000 (cap), linearly interpolated between the anchors and
+ * frozen for the attempt. The previous twenty-thousand floor with a forty
+ * thousand cap, and the ten-thousand cap before it, are superseded: they made
+ * small groups fight the same pool as large ones and nothing about the party
+ * was readable.</p>
  *
  * <p>Damage follows health but far more gently. Scaling damage one-to-one with
  * health would turn a twenty-player raid into a one-shot arena; the damage
@@ -19,29 +19,25 @@ import java.util.Objects;
  * asks for.</p>
  */
 public final class BossScalingPolicy {
-    /** The pool stops growing here. */
-    public static final double HP_CAP = 40_000.0D;
+    /** The pool stops growing here: twenty players. */
+    public static final double HP_CAP = 20_000.0D;
 
-    /**
-     * The floor every party gets, independent of size: the user's explicit
-     * minimum. A smaller party must never meet a weaker boss.
-     */
-    public static final double HP_FLOOR = 20_000.0D;
-
-    /** Proportional growth starts here: below ten players nothing is added. */
-    public static final int GROWTH_START_PLAYERS = 10;
+    /** The smallest legal party (solo diagnostic) and its pool. */
+    public static final double HP_FLOOR = 6_000.0D;
 
     public static final int MIN_PLAYERS = 2;
     public static final int MAX_PLAYERS = 20;
 
     /**
-     * Extra health per player above {@link #GROWTH_START_PLAYERS}.
+     * Approved anchor points, ascending by party size.
      *
-     * <p>The cap is what carries the ceiling, so this only has to be large
-     * enough that the pool reaches it at the top of the roster; it is expressed
-     * per head so the curve is readable.</p>
+     * <p>Interpolation is linear between neighbouring anchors; above the last
+     * anchor the pool is clamped to {@link #HP_CAP}. Keeping the anchors in a
+     * table makes the approved curve auditable against the specification
+     * instead of living in arithmetic nobody can check.</p>
      */
-    public static final double HP_PER_EXTRA_PLAYER = 2_000.0D;
+    private static final int[] ANCHOR_PLAYERS = {2, 5, 10, 15, 20};
+    private static final double[] ANCHOR_HEALTH = {6_000.0D, 7_500.0D, 10_000.0D, 15_000.0D, 20_000.0D};
 
     /**
      * Damage never exceeds this multiple of a solo-party boss.
@@ -65,17 +61,27 @@ public final class BossScalingPolicy {
     /**
      * Boss maximum health for a party size.
      *
-     * <p>Exactly {@link #HP_FLOOR} at ten players and below, then proportional
-     * growth of {@link #HP_PER_EXTRA_PLAYER} per head, never above
-     * {@link #HP_CAP}. Ten players meet twenty thousand health, twenty meet
-     * forty thousand, and neither the floor nor the cap can drift into each
-     * other the way the old five-thousand pair did.</p>
+     * <p>Linear interpolation over the approved anchors: two players meet six
+     * thousand health, five meet seven and a half thousand, ten meet ten
+     * thousand, fifteen meet fifteen thousand and twenty meet the twenty
+     * thousand cap. The result is frozen by the caller before the boss exists,
+     * so a reconnect can never move the pool.</p>
      */
     public static double maxHealthForPlayers(int players) {
         int safe = clampPlayers(players);
-        double extra = Math.max(0, safe - GROWTH_START_PLAYERS) * HP_PER_EXTRA_PLAYER;
-        double scaled = HP_FLOOR + extra;
-        return Math.min(HP_CAP, Math.max(HP_FLOOR, scaled));
+        for (int index = 0; index < ANCHOR_PLAYERS.length; index++) {
+            if (safe == ANCHOR_PLAYERS[index]) {
+                return ANCHOR_HEALTH[index];
+            }
+            if (safe < ANCHOR_PLAYERS[index]) {
+                int previousPlayers = ANCHOR_PLAYERS[index - 1];
+                double previousHealth = ANCHOR_HEALTH[index - 1];
+                double span = ANCHOR_PLAYERS[index] - previousPlayers;
+                double progress = (safe - previousPlayers) / span;
+                return previousHealth + (ANCHOR_HEALTH[index] - previousHealth) * progress;
+            }
+        }
+        return HP_CAP;
     }
 
     /**
@@ -88,8 +94,9 @@ public final class BossScalingPolicy {
      */
     public static double damageMultiplierForPlayers(int players) {
         int safe = clampPlayers(players);
-        int extra = Math.max(0, safe - GROWTH_START_PLAYERS);
-        int span = MAX_PLAYERS - GROWTH_START_PLAYERS;
+        int growthStart = ANCHOR_PLAYERS[2];
+        int extra = Math.max(0, safe - growthStart);
+        int span = MAX_PLAYERS - growthStart;
         if (extra == 0 || span <= 0) return 1.0D;
         double ramp = Math.pow((double) extra / span, DAMAGE_GROWTH_EXPONENT);
         double scaled = 1.0D + (DAMAGE_CAP_MULTIPLIER - 1.0D) * ramp;
@@ -98,7 +105,7 @@ public final class BossScalingPolicy {
 
     /** True when the party is large enough for the user's scaling rule to apply. */
     public static boolean scalesAboveFloor(int players) {
-        return clampPlayers(players) > GROWTH_START_PLAYERS;
+        return clampPlayers(players) > ANCHOR_PLAYERS[2];
     }
 
     /** Clamp a live health value into a pool, used by every damage path. */

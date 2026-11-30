@@ -44,17 +44,18 @@ public final class BossRealHealthDamagePolicyTest {
                 "an accepted hit can land exactly on a later ordinary threshold");
         var crossed = BossPhasePolicy.transition(BossPhase.AWAKENING,
                 acrossOrdinaryBands.remainingHealth(), 5_000.0D);
-        check(crossed.current() == BossPhase.RIFT
-                        && crossed.entered().equals(List.of(BossPhase.HUNT, BossPhase.RIFT)),
+        check(crossed.current() == BossPhase.OVERLOAD
+                        && crossed.entered().equals(List.of(BossPhase.RIFT,
+                        BossPhase.OVERLOAD)),
                 "crossed phases must be returned once in order");
         var lastSeal = BossRealHealthDamagePolicy.apply(900.0D, 1_000.0D, 1.0D, 5_000.0D);
         check(lastSeal.lethal() && lastSeal.remainingHealth() == 0.0D,
                 "LAST_SEAL must let the authored finisher reach zero");
-        var exactFirstThreshold = BossRealHealthDamagePolicy.apply(4_500.0D, 500.0D, 1.0D, 5_000.0D);
-        check(exactFirstThreshold.remainingHealth() == 4_000.0D
+        var exactFirstThreshold = BossRealHealthDamagePolicy.apply(3_400.0D, 900.0D, 1.0D, 5_000.0D);
+        check(exactFirstThreshold.remainingHealth() == 2_500.0D
                         && BossPhasePolicy.phaseFor(exactFirstThreshold.remainingHealth(), 5_000.0D)
-                        == BossPhase.HUNT,
-                "a hit landing exactly on a threshold must enter the next band once");
+                        == BossPhase.OVERLOAD,
+                "a hit landing exactly on the 50% threshold enters OVERLOAD once");
         var shieldAtThreshold = BossRealHealthDamagePolicy.apply(4_000.0D, 2_000.0D,
                 BossDamagePolicy.evaluate(BossPhase.LAST_SEAL,
                         BossPhasePolicy.DamageImmunityReason.LAST_SEAL_GUARDIANS), 5_000.0D);
@@ -65,15 +66,15 @@ public final class BossRealHealthDamagePolicyTest {
         var healed = BossPhasePolicy.transition(BossPhase.RIFT, 4_500.0D, 5_000.0D);
         check(healed.current() == BossPhase.RIFT && healed.entered().isEmpty(),
                 "healing across a crossed threshold must not replay a phase callback");
-        var replay = BossPhasePolicy.transition(BossPhase.RIFT, 2_500.0D, 5_000.0D);
-        check(replay.current() == BossPhase.RIFT && replay.entered().isEmpty(),
+        var replay = BossPhasePolicy.transition(BossPhase.OVERLOAD, 2_500.0D, 5_000.0D);
+        check(replay.current() == BossPhase.OVERLOAD && replay.entered().isEmpty(),
                 "a restart with the phase already persisted must not replay callbacks");
         var deepHit = BossRealHealthDamagePolicy.apply(5_000.0D, 3_000.0D, 1.0D, 5_000.0D);
         var deepCross = BossPhasePolicy.transition(BossPhase.AWAKENING,
                 deepHit.remainingHealth(), 5_000.0D);
         check(deepHit.appliedDamage() == 3_000.0D
                         && deepCross.current() == BossPhase.OVERLOAD
-                        && deepCross.entered().equals(List.of(BossPhase.HUNT, BossPhase.RIFT,
+                        && deepCross.entered().equals(List.of(BossPhase.RIFT,
                         BossPhase.OVERLOAD)),
                 "one large accepted hit must keep full damage and report every crossed band");
         var lethalAcrossAll = BossRealHealthDamagePolicy.apply(5_000.0D, 9_999.0D, 1.0D, 5_000.0D);

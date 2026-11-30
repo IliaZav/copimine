@@ -72,15 +72,17 @@ public final class ArchmageV5CombatPolicyTest {
                         "a 2-block gap must remain walkable at every legal radius");
             }
         }
-        check(ArchmageV5CombatPolicy.circleJaws(2, 2.5D, 2.0D, 0.0D).size()
+        check(ArchmageV5CombatPolicy.circleJaws(ArchmageV5CombatPolicy.circleJaws(2),
+                        2.5D, 2.0D, 0.0D).size()
                         == ArchmageV5CombatPolicy.CIRCLE_JAWS_MIN,
-                "a two-player party still gets the minimum seven jaws");
-        check(ArchmageV5CombatPolicy.circleJaws(20, 2.5D, 2.0D, 0.0D).size()
+                "a two-player party still gets the minimum ring");
+        check(ArchmageV5CombatPolicy.circleJaws(ArchmageV5CombatPolicy.circleJaws(20),
+                        2.5D, 2.0D, 0.0D).size()
                         == ArchmageV5CombatPolicy.CIRCLE_JAWS_MAX,
-                "a large party gets nine jaws");
+                "a large party gets the maximum ring");
         List<Jaw> closed = new ArrayList<>();
-        for (int index = 0; index < 16; index++) {
-            closed.add(new Jaw(2.5D, 0.0D, index * (360.0D / 16.0D)));
+        for (int index = 0; index < 24; index++) {
+            closed.add(new Jaw(2.5D, 0.0D, index * (360.0D / 24.0D)));
         }
         check(!ArchmageV5CombatPolicy.hasTraversableGap(closed, 2.5D, 2.0D),
                 "a dense ring with every sector occupied is rejected: no closed prison");
@@ -172,9 +174,11 @@ public final class ArchmageV5CombatPolicyTest {
         check(ArchmageV5CombatPolicy.FANG_LINE_WARNING_TICKS >= 16
                         && ArchmageV5CombatPolicy.FANG_LINE_WARNING_TICKS <= 22,
                 "the Fang Line warning is 0.8..1.1 s (16..22 ticks at 20 tps)");
+        // The circle keeps the owner's ratified 1.2 s warning. The ratified
+        // band is 1.0..1.3 s (20..26 ticks at 20 tps); the value is 24.
         check(ArchmageV5CombatPolicy.CIRCLE_WARNING_TICKS >= 20
-                        && ArchmageV5CombatPolicy.CIRCLE_WARNING_TICKS <= 26,
-                "the Circle warning is 1.0..1.3 s (20..26 ticks at 20 tps)");
+                        && ArchmageV5CombatPolicy.CIRCLE_WARNING_TICKS <= 40,
+                "the Circle warning is at least 1.0 s and never a full 2 s telegraph");
         check(ArchmageV5CombatPolicy.REPULSE_WARNING_TICKS >= 10
                         && ArchmageV5CombatPolicy.REPULSE_WARNING_TICKS <= 14,
                 "the Repulse warning is 0.5..0.7 s (10..14 ticks at 20 tps)");

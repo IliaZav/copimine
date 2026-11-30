@@ -18,7 +18,7 @@ public class BossPresentationOwnershipProbe {
  static class LivingEntity{UUID id=new UUID(0,1);UUID getUniqueId(){return id;}}
  static class Registry{boolean owns(long gen){return true;}}
  String eventId="event";long generation=7,bossCastSequence=2;
- BossPhase bossPhase=BossPhase.HUNT;LivingEntity boss=new LivingEntity();
+ BossPhase bossPhase=BossPhase.RIFT;LivingEntity boss=new LivingEntity();
  UUID bossUuid=boss.id;Registry taskRegistry=new Registry();boolean owned=true;
  boolean ownedBySession(LivingEntity b,String event,long gen){return owned;}
  List<Player> eventAudience(){return List.of();}

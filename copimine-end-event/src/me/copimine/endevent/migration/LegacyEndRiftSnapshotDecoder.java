@@ -84,14 +84,24 @@ public final class LegacyEndRiftSnapshotDecoder {
         };
     }
 
+    /**
+     * Map a persisted (possibly legacy) phase name onto the four approved
+     * bands.
+     *
+     * <p>Old saves and old packets may still say HUNT or RAGE. Those phases no
+     * longer exist, so the nearest surviving band is chosen by the old ladder's
+     * position: HUNT sat between AWAKENING and RIFT and folds into RIFT, while
+     * RAGE sat above OVERLOAD and below the finale and folds into LAST_SEAL.
+     * Decoding never invents a phase that the enum cannot name.</p>
+     */
     private static String mapBossPhase(String raw) {
         if (raw == null || raw.isBlank()) return BossPhase.AWAKENING.name();
         return switch (raw.trim().toUpperCase(java.util.Locale.ROOT)) {
             case "AWAKENING" -> BossPhase.AWAKENING.name();
-            case "HUNT", "NORMAL" -> BossPhase.HUNT.name();
+            case "HUNT", "NORMAL" -> BossPhase.RIFT.name();
             case "DISTORTION", "RIFT" -> BossPhase.RIFT.name();
             case "ABSORPTION", "OVERLOAD" -> BossPhase.OVERLOAD.name();
-            case "CATASTROPHE", "RAGE" -> BossPhase.RAGE.name();
+            case "CATASTROPHE", "RAGE" -> BossPhase.LAST_SEAL.name();
             case "FINAL_STRIKE", "LAST_SEAL", "FINAL" -> BossPhase.LAST_SEAL.name();
             default -> BossPhase.AWAKENING.name();
         };

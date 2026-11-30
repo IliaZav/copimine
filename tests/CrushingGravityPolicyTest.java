@@ -37,14 +37,10 @@ public final class CrushingGravityPolicyTest {
     private static void eligibilityIsRareAndNeverDuringTheCocoon() {
         check(!CrushingGravityPolicy.phaseEligible(BossPhase.AWAKENING, false),
                 "Gravity is never a beginner-phase spell");
-        check(!CrushingGravityPolicy.phaseEligible(BossPhase.HUNT, false),
-                "Hunt stays physical");
         check(CrushingGravityPolicy.phaseEligible(BossPhase.RIFT, false),
-                "Rift is eligible");
+                "Rift is the first eligible band");
         check(CrushingGravityPolicy.phaseEligible(BossPhase.OVERLOAD, false),
                 "Overload is eligible");
-        check(CrushingGravityPolicy.phaseEligible(BossPhase.RAGE, false),
-                "Rage is eligible");
         check(CrushingGravityPolicy.phaseEligible(BossPhase.LAST_SEAL, false),
                 "a grounded final stand is eligible");
         for (BossPhase phase : BossPhase.values()) {
@@ -53,9 +49,9 @@ public final class CrushingGravityPolicyTest {
         }
         check(CrushingGravityPolicy.cocoonBlocks(true),
                 "the cocoon veto is explicit");
-        check(!CrushingGravityPolicy.mayCast(BossPhase.RAGE, true, 1_000_000L, 0L, List.of()),
+        check(!CrushingGravityPolicy.mayCast(BossPhase.OVERLOAD, true, 1_000_000L, 0L, List.of()),
                 "mayCast refuses during the cocoon even when everything else is ready");
-        check(!CrushingGravityPolicy.mayCast(BossPhase.RAGE, false, 500L, 1_000L, List.of()),
+        check(!CrushingGravityPolicy.mayCast(BossPhase.OVERLOAD, false, 500L, 1_000L, List.of()),
                 "mayCast respects the cooldown deadline");
     }
 
@@ -65,7 +61,7 @@ public final class CrushingGravityPolicyTest {
         check(!CrushingGravityPolicy.mayCast(BossPhase.OVERLOAD, false, 10_000L, 0L,
                         List.of(CrushingGravityPolicy.Hazard.CHEST_BEAM)),
                 "the Core beam lane vetoes Gravity");
-        check(!CrushingGravityPolicy.mayCast(BossPhase.RAGE, false, 10_000L, 0L,
+        check(!CrushingGravityPolicy.mayCast(BossPhase.OVERLOAD, false, 10_000L, 0L,
                         List.of(CrushingGravityPolicy.Hazard.ARENA_INFERNO)),
                 "a wall-to-wall inferno front vetoes Gravity");
         check(!CrushingGravityPolicy.mayCast(BossPhase.RIFT, false, 10_000L, 0L,

@@ -110,7 +110,7 @@ public class BossPathBudgetProbe {
     long lastBossPathRequestMillis,nextBossTacticMillis;int bossTacticCycle,planned,fallback;
     static final long BOSS_TACTIC_REFRESH_MILLIS=1000;
     static final double MIN_BOSS_CORE_DISTANCE_BLOCKS=3;
-    final Config config=new Config();BossPhase bossPhase=BossPhase.HUNT;Object keyCombatTactic;boolean noFloor;
+    final Config config=new Config();BossPhase bossPhase=BossPhase.RIFT;Object keyCombatTactic;boolean noFloor;
     boolean isCurrentBossMeleeFury(){return false;}
     boolean isBossPursuitCandidate(Player p){return true;}
     boolean isCombatTarget(Player p){return true;}Location coreCombatAnchorLocation(){return new Location();}

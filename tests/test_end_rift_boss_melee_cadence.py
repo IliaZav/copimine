@@ -79,9 +79,9 @@ public class BossMeleeCadenceProbe {
                 "an unknown phase must fall back to a legal cadence");
 
         // Later phases are allowed to be faster, never slower.
-        check(BossCloseCombatPolicy.cadenceMillis(BossPhase.RAGE)
+        check(BossCloseCombatPolicy.cadenceMillis(BossPhase.LAST_SEAL)
                         <= BossCloseCombatPolicy.cadenceMillis(BossPhase.AWAKENING),
-                "fury must not slow the claws down");
+                "the endgame must not slow the claws down");
 
         // ---- Melee is never unconditionally disabled in the final phase --
         for (BossPhase phase : BossPhase.values()) {
@@ -126,8 +126,8 @@ public class BossMeleeCadenceProbe {
                 "a refused swing must schedule a bounded retry, not a full cadence");
         check(BossCloseCombatPolicy.retryMillis() < FASTEST,
                 "a refused swing must retry sooner than the full cadence");
-        long next = BossCloseCombatPolicy.nextStrikeMillis(BossPhase.HUNT, now);
-        check(next - now == BossCloseCombatPolicy.cadenceMillis(BossPhase.HUNT),
+        long next = BossCloseCombatPolicy.nextStrikeMillis(BossPhase.RIFT, now);
+        check(next - now == BossCloseCombatPolicy.cadenceMillis(BossPhase.RIFT),
                 "the committed next strike must use the phase cadence");
 
         System.out.println("BossMeleeCadenceProbe OK");

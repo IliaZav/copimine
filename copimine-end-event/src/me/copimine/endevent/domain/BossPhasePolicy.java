@@ -37,6 +37,19 @@ public final class BossPhasePolicy {
         return phase != null && (reason == null || reason == DamageImmunityReason.NONE);
     }
 
+    /**
+     * Spells offered for a phase, per master spec chapter 9.5 / 10.
+     *
+     * <p>AWAKENING is a heavy slow ground fighter with limited ranged mixes,
+     * RIFT is ground combat with frequent high geysers and a band plus a large
+     * super, OVERLOAD sets the permitted floor burning with the ring and the
+     * forge and a finite assistant budget, and LAST_SEAL is the cocoon with
+     * exactly four main spells. The spells the previous six-phase ladder gave
+     * HUNT and RAGE are redistributed here: HUNT's arrows, void mark and chest
+     * strike belong to the ground-fight pool, while RAGE's role — a faster,
+     * more aggressive ground fighter casting ground slam — folds into
+     * OVERLOAD, which keeps its inferno and servants.</p>
+     */
     public static List<EndRiftAiPolicy.BossSpell> spellPool(BossPhase phase) {
         if (phase == null) {
             return List.of();
@@ -46,23 +59,13 @@ public final class BossPhasePolicy {
                     EndRiftAiPolicy.BossSpell.VOID_BLAST,
                     EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE,
                     EndRiftAiPolicy.BossSpell.MELEE_SWIPE);
-            case HUNT -> List.of(
-                    EndRiftAiPolicy.BossSpell.VOID_BLAST,
-                    EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE,
-                    EndRiftAiPolicy.BossSpell.RIFT_ARROWS,
-                    EndRiftAiPolicy.BossSpell.VOID_MARK,
-                    EndRiftAiPolicy.BossSpell.MELEE_SWIPE,
-                    EndRiftAiPolicy.BossSpell.CHEST_STRIKE);
             case RIFT -> List.of(
                     EndRiftAiPolicy.BossSpell.VOID_MARK,
                     EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE,
                     EndRiftAiPolicy.BossSpell.RIFT_ARROWS,
-                    EndRiftAiPolicy.BossSpell.SUMMON_SERVANTS,
                     EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
                     EndRiftAiPolicy.BossSpell.MELEE_SWIPE,
-                    EndRiftAiPolicy.BossSpell.CHEST_STRIKE,
-                    EndRiftAiPolicy.BossSpell.CHEST_BEAM,
-                    EndRiftAiPolicy.BossSpell.GROUND_SLAM);
+                    EndRiftAiPolicy.BossSpell.CHEST_STRIKE);
             case OVERLOAD -> List.of(
                     EndRiftAiPolicy.BossSpell.VOID_BLAST,
                     EndRiftAiPolicy.BossSpell.RIFT_ARROWS,
@@ -71,32 +74,12 @@ public final class BossPhasePolicy {
                     EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
                     EndRiftAiPolicy.BossSpell.MELEE_SWIPE,
                     EndRiftAiPolicy.BossSpell.CHEST_STRIKE,
-                    EndRiftAiPolicy.BossSpell.CHEST_BEAM,
-                    EndRiftAiPolicy.BossSpell.GROUND_SLAM);
-            case RAGE -> List.of(
-                    EndRiftAiPolicy.BossSpell.VOID_BLAST,
-                    EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE,
-                    EndRiftAiPolicy.BossSpell.RIFT_ARROWS,
-                    // Contract 15.3: summonEchoDecoys hangs off summonServants,
-                    // which only SUMMON_SERVANTS dispatches. Rage offered eight
-                    // spells and this was not one of them, so the decoys were
-                    // unreachable for the whole phase that owns them.
-                    EndRiftAiPolicy.BossSpell.SUMMON_SERVANTS,
-                    // ARENA_INFERNO is Phase 4's spell. The inferno ticker clears
-                    // the cast on its first tick for any other phase, so offering
-                    // it here burned a cooldown, journaled the floor and flared for
-                    // a single tick. Phase 4 keeps it; Rage does not need it.
-                    EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
-                    EndRiftAiPolicy.BossSpell.MELEE_SWIPE,
-                    EndRiftAiPolicy.BossSpell.CHEST_STRIKE,
-                    EndRiftAiPolicy.BossSpell.CHEST_BEAM,
                     EndRiftAiPolicy.BossSpell.GROUND_SLAM);
             case LAST_SEAL -> List.of(
                     EndRiftAiPolicy.BossSpell.VOID_MARK,
-                    // Same reason as Rage: the inferno belongs to OVERLOAD.
+                    // The inferno belongs to OVERLOAD; LAST_SEAL keeps only the
+                    // four main cocoon spells plus the approved ground kit.
                     EndRiftAiPolicy.BossSpell.BOSS_FIREBALL,
-                    EndRiftAiPolicy.BossSpell.AMBUSH_GRAB,
-                    EndRiftAiPolicy.BossSpell.SMALL_KAGUNE,
                     EndRiftAiPolicy.BossSpell.KAGUNE_STAB,
                     EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION,
                     EndRiftAiPolicy.BossSpell.FINAL_STRIKE);
@@ -107,19 +90,35 @@ public final class BossPhasePolicy {
         return combatProfile(phase).movementSpeed();
     }
 
+    /**
+     * Combat tuning per phase.
+     *
+     * <p>A single verifiable profile, as chapter 9.5 requires. The values are
+     * the previous ladder's neighbours merged onto four bands: AWAKENING keeps
+     * its slow heavy walk (chapter 9.6 asks for about 70% of the original
+     * profile, which is why its movement stays the lowest), RIFT takes HUNT's
+     * faster repositioning, OVERLOAD keeps its own heat profile, and LAST_SEAL
+     * takes RAGE's aggressive closer numbers because after the cocoon falls it
+     * is the endgame ground duel.</p>
+     */
     public static CombatProfile combatProfile(BossPhase phase) {
         BossPhase safe = phase == null ? BossPhase.AWAKENING : phase;
         return switch (safe) {
-            case AWAKENING -> new CombatProfile(0.95D, 1.00D, 1.00D, 1.00D, 0.0D, 0.0D, 4);
-            case HUNT -> new CombatProfile(1.05D, 0.90D, 0.80D, 0.80D, 0.5D, 0.0D, 4);
-            case RIFT -> new CombatProfile(1.18D, 0.82D, 0.88D, 0.90D, 1.0D, 0.0D, 4);
-            case OVERLOAD -> new CombatProfile(1.12D, 0.78D, 0.82D, 0.84D, 1.5D, 0.0D, 4);
-            case RAGE -> new CombatProfile(1.22D, 0.70D, 0.68D, 0.75D, 2.0D, 0.0D, 3);
-            case LAST_SEAL -> new CombatProfile(1.16D, 0.82D, 0.76D, 0.72D, 2.5D, 0.0D, 3);
+            case AWAKENING -> new CombatProfile(0.70D, 1.00D, 1.00D, 1.00D, 0.0D, 0.0D, 4);
+            case RIFT -> new CombatProfile(1.05D, 0.90D, 0.80D, 0.80D, 0.5D, 0.0D, 4);
+            case OVERLOAD -> new CombatProfile(1.18D, 0.78D, 0.88D, 0.84D, 1.5D, 0.0D, 4);
+            case LAST_SEAL -> new CombatProfile(1.22D, 0.76D, 0.72D, 0.74D, 2.0D, 0.0D, 3);
         };
     }
 
-    /** Upper boundary in the real entity-health domain. */
+    /**
+     * Upper boundary in the real entity-health domain.
+     *
+     * <p>Approved thresholds are 70/50/30% (chapter 9.1, V7-62/V7-70). The
+     * boundary of a phase is the health fraction below which it begins, so
+     * AWAKENING owns 100–70%, RIFT 70–50%, OVERLOAD 50–30% and LAST_SEAL
+     * 30–0%.</p>
+     */
     public static double upperThreshold(BossPhase phase, double maxHealth) {
         double safeMax = positive(maxHealth, BossHealthPolicy.MIN_HEALTH);
         if (phase == null) {
@@ -127,16 +126,30 @@ public final class BossPhasePolicy {
         }
         return switch (phase) {
             case AWAKENING -> safeMax;
-            case HUNT -> safeMax * 0.80D;
-            case RIFT -> safeMax * 0.60D;
-            case OVERLOAD -> safeMax * 0.45D;
-            case RAGE -> safeMax * 0.30D;
-            case LAST_SEAL -> safeMax * 0.20D;
+            case RIFT -> safeMax * 0.70D;
+            case OVERLOAD -> safeMax * 0.50D;
+            case LAST_SEAL -> safeMax * 0.30D;
         };
     }
 
     public static double lastSealThreshold(double maxHealth) {
-        return positive(maxHealth, BossHealthPolicy.MIN_HEALTH) * 0.20D;
+        return positive(maxHealth, BossHealthPolicy.MIN_HEALTH) * 0.30D;
+    }
+
+    /**
+     * Health the boss is parked on when the seal's entry shield absorbs the hit
+     * that would have crossed into LAST_SEAL.
+     *
+     * <p>The shield is cut slightly <em>above</em> the 30% fraction boundary on
+     * purpose: a boss left exactly on the boundary is still reported as
+     * OVERLOAD by {@link BossPhase#forHealth(double, double)} (30% is exclusive
+     * there), which would let the next hit pass the guardians. Anchoring the
+     * remainder inside the band keeps the shield load-bearing until the cocoon
+     * task has actually taken ownership of the phase.</p>
+     */
+    public static double lastSealEntryThreshold(double maxHealth) {
+        double safeMax = positive(maxHealth, BossHealthPolicy.MIN_HEALTH);
+        return Math.max(lastSealThreshold(safeMax), safeMax / 3.0D);
     }
 
     /**

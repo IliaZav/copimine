@@ -1,13 +1,26 @@
 package me.copimine.endevent.domain;
 
-/** The only health-phase vocabulary used by the current End Rift boss. */
+/**
+ * The only health-phase vocabulary used by the current End Rift boss.
+ *
+ * <p>Exactly four phases, per master spec chapter 9.1: the thresholds are
+ * 70/50/30% of maximum health. HUNT and RAGE were removed by the approved
+ * design; the old six-phase ladder is gone and must not be restored.</p>
+ *
+ * <table>
+ *   <caption>Approved phases</caption>
+ *   <tr><th>Range</th><th>Phase</th></tr>
+ *   <tr><td>100–70%</td><td>{@link #AWAKENING}</td></tr>
+ *   <tr><td>70–50%</td><td>{@link #RIFT}</td></tr>
+ *   <tr><td>50–30%</td><td>{@link #OVERLOAD}</td></tr>
+ *   <tr><td>30–0%</td><td>{@link #LAST_SEAL}</td></tr>
+ * </table>
+ */
 public enum BossPhase {
-    AWAKENING(1.00D, 0.80D, "Хранитель Разлома — Пробуждение", "PURPLE"),
-    HUNT(0.80D, 0.60D, "Хранитель Разлома — Охота", "BLUE"),
-    RIFT(0.60D, 0.45D, "Хранитель Разлома — Разлом", "PINK"),
-    OVERLOAD(0.45D, 0.30D, "Хранитель Разлома — Перегрузка", "YELLOW"),
-    RAGE(0.30D, 0.20D, "Хранитель Разлома — Ярость", "RED"),
-    LAST_SEAL(0.20D, 0.00D, "Хранитель Разлома — Последняя Печать", "WHITE");
+    AWAKENING(1.00D, 0.70D, "Хранитель Разлома — Пробуждение", "PURPLE"),
+    RIFT(0.70D, 0.50D, "Хранитель Разлома — Разлом", "PINK"),
+    OVERLOAD(0.50D, 0.30D, "Хранитель Разлома — Перегрузка", "YELLOW"),
+    LAST_SEAL(0.30D, 0.00D, "Хранитель Разлома — Последняя Печать", "WHITE");
 
     private final double upperExclusive;
     private final double lowerInclusive;

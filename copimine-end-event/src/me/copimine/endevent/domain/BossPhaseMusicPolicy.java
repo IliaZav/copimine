@@ -25,10 +25,8 @@ public final class BossPhaseMusicPolicy {
         }
         return switch (phase) {
             case AWAKENING -> "boss-awakening";
-            case HUNT -> "boss-hunt";
             case RIFT -> "boss-rift";
             case OVERLOAD -> "boss-overload";
-            case RAGE -> "boss-rage";
             case LAST_SEAL -> "boss-last-seal";
         };
     }

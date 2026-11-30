@@ -113,7 +113,7 @@ public final class BossPhaseTransitionCinematicPolicy {
     private static Map<BossPhase, Cinematic> build() {
         EnumMap<BossPhase, Cinematic> table = new EnumMap<>(BossPhase.class);
         // Awakening: the seal cracks open and the arena answers. The slowest
-        // tell of the six because it is the first thing anyone ever sees.
+        // tell because it is the first thing anyone ever sees.
         table.put(BossPhase.AWAKENING, new Cinematic(
                 "phase_awakening",
                 "СТРАЖ РАЗЛОМА — ПРОБУЖДЕНИЕ",
@@ -123,19 +123,9 @@ public final class BossPhaseTransitionCinematicPolicy {
                 "phase_shift:release",
                 SIGNATURE_ASCENSION,
                 0x9A62FF));
-        // Hunt: the guardian stops performing and starts chasing. Short and
-        // sharp; the body already knows how to run.
-        table.put(BossPhase.HUNT, new Cinematic(
-                "phase_hunt",
-                "СТРАЖ РАЗЛОМА — ОХОТА",
-                "Он почуял добычу и ускоряется",
-                1_600L,
-                BossAnimationId.CAST_RELEASE.wireId(),
-                "rift_projectile:release",
-                SIGNATURE_STALKER,
-                0x42C9FF));
-        // Rift: the floor splits. Tied to the real fracture snapshot the phase
-        // already drives; the cinematic only frames it.
+        // Rift: the guardian stops performing and the floor splits. Tied to the
+        // real fracture snapshot the phase already drives; the cinematic only
+        // frames it.
         table.put(BossPhase.RIFT, new Cinematic(
                 "phase_rift",
                 "СТРАЖ РАЗЛОМА — РАЗЛОМ",
@@ -156,17 +146,6 @@ public final class BossPhaseTransitionCinematicPolicy {
                 "arena_inferno:release",
                 SIGNATURE_EMBER,
                 0xFFC857));
-        // Rage: the chest opens for a roar and the knock-back answers. Short,
-        // because rage is pressure, not a pause.
-        table.put(BossPhase.RAGE, new Cinematic(
-                "phase_rage",
-                "СТРАЖ РАЗЛОМА — ЯРОСТЬ",
-                "Страх больше не сдерживает его",
-                1_800L,
-                BossAnimationId.MELEE_SWIPE.wireId(),
-                "void_blast:release",
-                SIGNATURE_ROAR,
-                0xFF4F61));
         // Last seal: the dedicated last-stand clip owns this one; the policy
         // names it so the generic block no longer has to special-case it.
         table.put(BossPhase.LAST_SEAL, new Cinematic(

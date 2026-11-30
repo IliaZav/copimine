@@ -32,8 +32,8 @@ public final class BossAmbushPolicyTest {
     }
 
     private static void refusesOutsideTheLastSeal() {
-        for (BossPhase phase : new BossPhase[]{BossPhase.AWAKENING, BossPhase.HUNT,
-                BossPhase.RIFT, BossPhase.OVERLOAD, BossPhase.RAGE}) {
+        for (BossPhase phase : new BossPhase[]{BossPhase.AWAKENING, BossPhase.RIFT,
+                BossPhase.RIFT, BossPhase.OVERLOAD, BossPhase.OVERLOAD}) {
             check(BossAmbushPolicy.decide(phase, true, false, true, 1_000L, 0L)
                             == BossAmbushPolicy.Decision.NOT_LAST_SEAL,
                     "the ambush belongs to LAST_SEAL only: " + phase);

@@ -16,11 +16,11 @@ public final class CombatTacticsPolicyTest {
 
     private static void testBossTacticsChangeByPhaseAndCycle() {
         CombatTacticsPolicy.BossPlan hunt = CombatTacticsPolicy.bossPlan(
-                BossPhase.HUNT, 0, 10.0D, false);
+                BossPhase.RIFT, 0, 10.0D, false);
         CombatTacticsPolicy.BossPlan rift = CombatTacticsPolicy.bossPlan(
                 BossPhase.RIFT, 1, 10.0D, false);
         CombatTacticsPolicy.BossPlan rage = CombatTacticsPolicy.bossPlan(
-                BossPhase.RAGE, 2, 10.0D, false);
+                BossPhase.OVERLOAD, 2, 10.0D, false);
         check(hunt.shouldReposition() && rift.shouldReposition() && rage.shouldReposition(),
                 "every combat phase must retain bounded repositioning");
         check(hunt.tactic() != rift.tactic() || rift.tactic() != rage.tactic(),
@@ -38,7 +38,7 @@ public final class CombatTacticsPolicyTest {
     }
 
     private static void testOrdinaryPursuitPlansDoNotRequestAFeintTeleport() {
-        for (BossPhase phase : new BossPhase[]{BossPhase.HUNT, BossPhase.RIFT}) {
+        for (BossPhase phase : new BossPhase[]{BossPhase.RIFT, BossPhase.RIFT}) {
             for (int cycle = 0; cycle < 6; cycle++) {
                 CombatTacticsPolicy.BossPlan plan = CombatTacticsPolicy.bossPlan(
                         phase, cycle, 8.0D, false);

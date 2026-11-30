@@ -46,7 +46,7 @@ public final class BossAiSimulationTest {
                 "spread party must trigger spread intent");
 
         BossPerceptionSnapshot noLos = new BossPerceptionSnapshot(
-                BossPhase.HUNT, null, List.of(
+                BossPhase.RIFT, null, List.of(
                 new BossPerceptionSnapshot.PlayerObservation(A, true, 1.0, 8, false,
                         false, 0, false, false, false, 0, 0, 0, 0, 0, 0, "")),
                 new BossPerceptionSnapshot.Position(0, 0, 0),
@@ -97,7 +97,7 @@ public final class BossAiSimulationTest {
                 new BossPerceptionSnapshot.PlayerObservation(B, true, 0.2, 6, true,
                         false, 3, true, true, false, 1, 0, 0, 0, 0, 0, "");
         BossBrain.Decision survivorDecision = brain.decide(
-                new BossPerceptionSnapshot(BossPhase.RAGE, null, List.of(survivor),
+                new BossPerceptionSnapshot(BossPhase.OVERLOAD, null, List.of(survivor),
                         new BossPerceptionSnapshot.Position(0, 0, 0),
                         BossPerceptionSnapshot.HazardSnapshot.EMPTY, "", 1L, false),
                 List.of(BossAbilityId.RIFT_PROJECTILE), null, B, budget, 1L, 0);

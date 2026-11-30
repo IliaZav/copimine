@@ -81,7 +81,7 @@ public class PhaseMusicProbe {
         require(BossPhaseMusicPolicy.musicKey(BossPhase.LAST_SEAL).equals("boss-last-seal"),
                 "Phase 6 (LAST_SEAL) owns boss-last-seal, not boss-last_seal");
         require(BossPhaseMusicPolicy.musicKey(BossPhase.RIFT).equals("boss-rift"), "RIFT key");
-        require(BossPhaseMusicPolicy.musicKey(BossPhase.RAGE).equals("boss-rage"), "RAGE key");
+        require(BossPhaseMusicPolicy.musicKey(BossPhase.AWAKENING).equals("boss-awakening"), "AWAKENING key");
 
         // Packet spellings that must still resolve (no stranded finale).
         require(BossPhaseMusicPolicy.musicKey("LAST_SEAL").equals("boss-last-seal"),
@@ -93,7 +93,7 @@ public class PhaseMusicProbe {
         require(BossPhaseMusicPolicy.musicKey((String) null).equals("boss-awakening"),
                 "null falls back safely");
         require(BossPhaseMusicPolicy.isPhaseFour(BossPhase.OVERLOAD), "OVERLOAD is Phase 4");
-        require(!BossPhaseMusicPolicy.isPhaseFour(BossPhase.RAGE), "RAGE is not Phase 4");
+        require(!BossPhaseMusicPolicy.isPhaseFour(BossPhase.LAST_SEAL), "LAST_SEAL is not Phase 4");
 
         System.out.println("PASS phase music kept " + checks + " checks");
     }

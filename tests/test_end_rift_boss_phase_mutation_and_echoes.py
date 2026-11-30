@@ -10,9 +10,6 @@ can be pure was moved into a policy class and is proven here by executing the re
   "one damage per eruption per player" ledger,
 * the inferno's heating wave, its ~20 s duration, its visible cold patches and the ban on
   unavoidable per-tick global damage,
-* Echo Type A's timeline, its single-hit guarantee and its dodgeability,
-* Echo Type B's 50 HP / five-alive / 150 s cooldown contract plus the invariants that keep the
-  encounter winnable (no shared boss HP, no defeat trigger, no loot, no orphans),
 * the 14.6 admission gate that keeps skeleton towers out of every boss phase.
 
 What this file cannot prove is listed in the milestone report: real BlockData strings, collision
@@ -36,14 +33,6 @@ SCOPE = DOMAIN / "BossPhase.java"
 PROBES = (
     ("RiftFractureEruptionPolicyTest", ("RiftFractureEruptionPolicy.java", "RiftGeyserWave.java")),
     ("InfernoArenaLifecyclePolicyTest", ("InfernoArenaLifecyclePolicy.java",)),
-    # The replica policy now retimes the family keyframe through the shared
-    # authored-to-combat mapping and reads its contact geometry from
-    # BossContactStrikePolicy, so the probe needs that dependency closure. The
-    # protocol path is resolved against ROOT because it lives outside DOMAIN.
-    ("EchoAttackReplicaPolicyTest",
-     ("EchoAttackReplicaPolicy.java", "BossContactStrikePolicy.java", "EndRiftAiPolicy.java",
-      "tools/minecraft-26.3/protocol/src/main/java/me/copimine/protocol/BossAnimationPlayback.java")),
-    ("EchoDecoyPolicyTest", ("EchoDecoyPolicy.java",)),
     ("BossSummonAdmissionPolicyTest",
      ("BossSummonAdmissionPolicy.java", "BossPhase.java")),
 )

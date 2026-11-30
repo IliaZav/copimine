@@ -123,10 +123,12 @@ public final class ChestBeamPolicyTest {
     }
 
     private static void castIsRefusedWithoutAFairStage() {
+        // The chest beam is dodgeable along the permanent traversal lanes, so a
+        // concurrent firefront does not by itself refuse it (ArenaInfernoPolicy).
         check(ChestBeamPolicy.mayCast(true, false), "a legal center with no firefront may cast");
+        check(ChestBeamPolicy.mayCast(true, true), "a dodgeable firefront still lets the beam fire");
         check(!ChestBeamPolicy.mayCast(false, false), "no legal center stand point refuses the cast");
-        check(!ChestBeamPolicy.mayCast(true, true), "a lethal full-arena firefront refuses the cast");
-        check(!ChestBeamPolicy.mayCast(false, true), "both blockers together refuse the cast");
+        check(!ChestBeamPolicy.mayCast(false, true), "no legal stand point refuses even with a firefront");
     }
 
     private static void theCooldownIsHonest() {

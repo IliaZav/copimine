@@ -50,7 +50,10 @@ public final class InfernoMobWindowPolicyTest {
         }
         check(InfernoMobWindowPolicy.capFor(20) == InfernoMobWindowPolicy.ROSTER_CAP,
                 "the 20-player budget reaches exactly the documented cap");
-        check(InfernoMobWindowPolicy.ROSTER_CAP <= 9, "the roster stays small next to the Guardian");
+        check(InfernoMobWindowPolicy.ROSTER_CAP <= 16, "the roster stays bounded next to the Guardian");
+        check(InfernoMobWindowPolicy.capFor(2) == 3, "the duo meets a small trio");
+        check(InfernoMobWindowPolicy.capFor(10) == 8, "ten players meet eight");
+        check(InfernoMobWindowPolicy.capFor(11) == 9, "eleven players meet nine");
     }
 
     private static void rosterAtPartyThresholdsIsBoundedAndMixed() {
@@ -62,8 +65,8 @@ public final class InfernoMobWindowPolicyTest {
             check(roster.contains(Role.MAGMA_CUBE), "a ground Magma Cube is always present");
             check(roster.contains(Role.BLAZE), "a ranged Blaze is always present");
         }
-        check(!InfernoMobWindowPolicy.rosterFor(2).contains(Role.WITHER_SKELETON),
-                "a stalker appears only from five players on");
+        check(InfernoMobWindowPolicy.rosterFor(2).contains(Role.WITHER_SKELETON),
+                "the authored duo squad already carries its mobile stalker");
         check(InfernoMobWindowPolicy.rosterFor(5).contains(Role.WITHER_SKELETON),
                 "a five-player party gets its stalker");
         check(InfernoMobWindowPolicy.rosterFor(20).stream().distinct().count() == 3,
@@ -96,14 +99,22 @@ public final class InfernoMobWindowPolicyTest {
                 "a negative alive count is refused");
         check(!InfernoMobWindowPolicy.maySpawn(BossPhase.OVERLOAD, null, players, 0, false, true),
                 "a null role is refused");
-        check(!InfernoMobWindowPolicy.maySpawn(BossPhase.RAGE, Role.BLAZE, players, 0, false, true),
+        check(InfernoMobWindowPolicy.rosterFor(2).contains(Role.WITHER_SKELETON)
+                        && InfernoMobWindowPolicy.maySpawn(
+                        BossPhase.OVERLOAD, Role.WITHER_SKELETON, 2, 0, false, true),
+                "the authored duo squad carries its mobile Wither Skeleton");
+        check(InfernoMobWindowPolicy.rosterFor(10).size() == cap
+                        && InfernoMobWindowPolicy.roleBudget(10, Role.MAGMA_CUBE) == 3,
+                "the squad budget is the authored per-size mix");
+        check(!InfernoMobWindowPolicy.maySpawn(BossPhase.RIFT, Role.BLAZE, players, 0, false, true),
                 "a non-Overload phase is refused");
         check(!InfernoMobWindowPolicy.maySpawn(BossPhase.OVERLOAD, Role.BLAZE, players, 0, true, true),
                 "a protected landing cell is refused");
         check(!InfernoMobWindowPolicy.maySpawn(BossPhase.OVERLOAD, Role.BLAZE, players, 0, false, false),
                 "an unopened breach is refused");
-        check(!InfernoMobWindowPolicy.maySpawn(BossPhase.OVERLOAD, Role.WITHER_SKELETON, 2, 0, false, true),
-                "a role outside this party's squad is refused");
+        check(!InfernoMobWindowPolicy.maySpawn(BossPhase.OVERLOAD, Role.BLAZE, 20,
+                        InfernoMobWindowPolicy.capFor(20), false, true),
+                "the roster cap caps the squad");
     }
 
     private static void attackNeedsWindowProtectionAndSight() {
@@ -113,7 +124,7 @@ public final class InfernoMobWindowPolicyTest {
                 "a safe-zone-protected player is never attacked");
         check(!InfernoMobWindowPolicy.attackAllowed(BossPhase.OVERLOAD, false, false),
                 "no line-of-sight means no attack");
-        check(!InfernoMobWindowPolicy.attackAllowed(BossPhase.HUNT, false, true),
+        check(!InfernoMobWindowPolicy.attackAllowed(BossPhase.RIFT, false, true),
                 "no attack is ever taken outside the window");
     }
 
@@ -128,14 +139,14 @@ public final class InfernoMobWindowPolicyTest {
                 "a Blaze never divides");
         check(!InfernoMobWindowPolicy.daughterAllowed(BossPhase.OVERLOAD, Role.WITHER_SKELETON, players, 0),
                 "a Wither Skeleton never divides");
-        check(!InfernoMobWindowPolicy.daughterAllowed(BossPhase.RAGE, Role.MAGMA_CUBE, players, 0),
+        check(!InfernoMobWindowPolicy.daughterAllowed(BossPhase.RIFT, Role.MAGMA_CUBE, players, 0),
                 "no split is admitted outside the window");
     }
 
     private static void everyBodyIsRetiredOutsideTheWindow() {
         check(!InfernoMobWindowPolicy.shouldRetire(BossPhase.OVERLOAD, true, true, false),
                 "a healthy in-window body is kept");
-        check(InfernoMobWindowPolicy.shouldRetire(BossPhase.RAGE, true, true, false),
+        check(InfernoMobWindowPolicy.shouldRetire(BossPhase.RIFT, true, true, false),
                 "a body is retired when the window closes");
         check(InfernoMobWindowPolicy.shouldRetire(BossPhase.OVERLOAD, false, true, false),
                 "a body is retired when its owner is gone");

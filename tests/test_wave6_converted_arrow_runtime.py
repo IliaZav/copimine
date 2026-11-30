@@ -31,10 +31,10 @@ def converted_arrow_probe(tmp_path_factory):
         "private boolean isWaveAiCombatEntity(", "private boolean isWaveAiCombatPhase(",
         "private boolean isEventArrow(", "private boolean trackEventArrow(",
         "private void tickEventArrowProjectiles(", "private void cleanupEventArrow(",
-        # The provenance gate now also asks the named-trial and Echo-decoy arrow
-        # predicates, so the probe compiles those real bodies instead of guessing.
-        "private boolean isNamedTrialProjectile(", "private boolean isCurrentEchoDecoyArrow(",
-        "private boolean isEchoDecoy(",
+        # The provenance gate also asks the named-trial arrow predicate, so the
+        # probe compiles that real body instead of guessing. The Echo-decoy
+        # predicates were removed with the cancelled decoy subsystem (V7-21).
+        "private boolean isNamedTrialProjectile(",
     ]
     for signature in ("private boolean isRitualConvertedArrow(",
                       "private boolean ritualConvertedArrowTargetAllowed("):
@@ -163,7 +163,7 @@ public class ConvertedArrowProbe {
     final Map<UUID,UUID> activeEliteArrowVisuals=new HashMap<>();
     final Set<UUID> echoDecoyIds=new HashSet<>(),echoDecoyArrowIds=new HashSet<>();
     long echoDecoyGeneration=Long.MIN_VALUE;
-    me.copimine.endevent.domain.BossPhase bossPhase=me.copimine.endevent.domain.BossPhase.RAGE;
+    me.copimine.endevent.domain.BossPhase bossPhase=me.copimine.endevent.domain.BossPhase.OVERLOAD;
     LivingEntity liveBoss(){return null;}
     boolean isBossCombatRuntimeActive(LivingEntity boss){return boss!=null&&boss.valid&&!boss.dead;}
     NamespacedKey namedTrialProjectileMarkerKey(){return new NamespacedKey(this,"end_event_named_trial_projectile");}

@@ -60,15 +60,14 @@ public final class CrushingGravityPolicy {
         VOID_MARK_CHAIN
     }
 
-    /** Controlled phases: Rift, Overload, Rage, and a grounded final stand. */
+    /** Controlled phases: Rift, Overload, and a grounded final stand. */
     public static boolean phaseEligible(BossPhase phase, boolean cocoonIntact) {
         if (phase == null || cocoonIntact) {
             return false;
         }
         return switch (phase) {
-            case AWAKENING, HUNT -> false;
-            case RIFT, OVERLOAD, RAGE -> true;
-            case LAST_SEAL -> true;
+            case AWAKENING -> false;
+            case RIFT, OVERLOAD, LAST_SEAL -> true;
         };
     }
 

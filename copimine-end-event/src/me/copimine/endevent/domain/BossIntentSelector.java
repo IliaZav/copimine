@@ -20,11 +20,9 @@ public final class BossIntentSelector {
         }
         return switch (snapshot.phase()) {
             case AWAKENING -> BossIntent.PRESSURE;
-            case HUNT -> BossIntent.FLANK;
             case RIFT -> BossIntent.CONTROL;
             case OVERLOAD -> snapshot.hazards().arenaLocked()
                     ? BossIntent.RECOVER : BossIntent.RANGED_PRESSURE;
-            case RAGE -> BossIntent.RANGED_PRESSURE;
             case LAST_SEAL -> BossIntent.CHANNEL;
         };
     }

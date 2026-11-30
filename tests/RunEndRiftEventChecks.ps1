@@ -128,6 +128,42 @@ function Invoke-GateStep {
   }
 }
 
+# Runs a nested PowerShell script through Start-Process with file redirection.
+# PowerShell 5.1 promotes ANY native-command stderr to a terminating
+# NativeCommandError under ErrorActionPreference = 'Stop', and build scripts
+# write javac deprecation notices there even when they succeed. File
+# redirection keeps that text out of this process entirely, so the step is
+# judged by its real exit code instead of by a warning.
+function Invoke-NestedPowershell {
+  param(
+    [Parameter(Mandatory)][string[]]$ArgumentList,
+    [string]$WorkingDirectory = $null
+  )
+  $stdoutPath = [IO.Path]::GetTempFileName()
+  $stderrPath = [IO.Path]::GetTempFileName()
+  try {
+    $startArgs = @{
+      FilePath = 'powershell'
+      ArgumentList = $ArgumentList
+      NoNewWindow = $true
+      Wait = $true
+      PassThru = $true
+      RedirectStandardOutput = $stdoutPath
+      RedirectStandardError = $stderrPath
+    }
+    if ($WorkingDirectory) { $startArgs.WorkingDirectory = $WorkingDirectory }
+    $process = Start-Process @startArgs
+    Get-Content -LiteralPath $stdoutPath -ErrorAction SilentlyContinue | Write-Host
+    if ($process.ExitCode -ne 0) {
+      Get-Content -LiteralPath $stderrPath -ErrorAction SilentlyContinue |
+        Select-Object -Last 40 | Write-Host
+    }
+    $global:LASTEXITCODE = $process.ExitCode
+  } finally {
+    Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Invoke-JavaTest {
   param([Parameter(Mandatory)][string]$Classpath, [Parameter(Mandatory)][string]$MainClass)
   $javaTestJvmArgs = @('-Xms128m', '-Xmx1g', '-XX:ActiveProcessorCount=4')
@@ -213,7 +249,7 @@ if (-not $SkipBuilds) {
       $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
         (Join-Path $buildPath 'build-plugin.ps1'))
       if ($build.SyncServerConfig) { $buildArgs += '-SyncServerConfig' }
-      & powershell @buildArgs
+      Invoke-NestedPowershell -ArgumentList $buildArgs
     }
   }
   Invoke-GateStep 'CopiMineClient build' {
@@ -227,7 +263,9 @@ if (-not $SkipBuilds) {
         $env:JAVA_HOME = $legacyClientJavaHomePath
         $env:PATH = "$legacyClientJavaBin;$previousClientBuildPath"
       }
-      & powershell -NoProfile -ExecutionPolicy Bypass -File '.\build-client.ps1'
+      # Same native-stderr rule as the plugin builds above.
+      Invoke-NestedPowershell -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.\build-client.ps1')
     } finally {
       if ($hadClientBuildJavaHome) {
         $env:JAVA_HOME = $previousClientBuildJavaHome
@@ -239,13 +277,19 @@ if (-not $SkipBuilds) {
     }
   }
   Invoke-GateStep 'Resource pack build' {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'resourcepacks\build-resourcepack.ps1') -SkipServerProperties
+    Invoke-NestedPowershell -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      (Join-Path $root 'resourcepacks\build-resourcepack.ps1'), '-SkipServerProperties')
   }
   Invoke-GateStep 'Authored boss pose generator parity' {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'copimine-end-event\tools\GenerateBossAnimationPoses.ps1') -Check
+    Invoke-NestedPowershell -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      (Join-Path $root 'copimine-end-event\tools\GenerateBossAnimationPoses.ps1'), '-Check')
   }
   Invoke-GateStep 'Modpack stages source-built client' {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\thirdparty\build_modpack.ps1') -SyncBuiltClient
+    Invoke-NestedPowershell -ArgumentList @(
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      (Join-Path $root 'scripts\thirdparty\build_modpack.ps1'), '-SyncBuiltClient')
   }
 } else {
   Invoke-GateStep 'Prebuilt artifact presence' {
@@ -262,7 +306,9 @@ if (-not $SkipBuilds) {
 }
 
 Invoke-GateStep 'Local probe AuthMe mode behavior' {
-  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'EndRiftLocalAuthModeTest.ps1')
+  Invoke-NestedPowershell -ArgumentList @(
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+    (Join-Path $PSScriptRoot 'EndRiftLocalAuthModeTest.ps1'))
 }
 
 Invoke-GateStep 'Wave 7 Echo presentation and no-loot probe' {
@@ -366,7 +412,7 @@ Invoke-GateStep 'Current Python contract' {
   if ($LASTEXITCODE -ne 0) { throw "Wave presentation regression tests failed with exit code $LASTEXITCODE" }
   & python -m pytest -q '.\tests\test_wave6_visual_cleanup_contract.py' '.\tests\test_end_event_wave6_progression_contract.py' '.\tests\test_end_event_wave6_no_legacy_contract.py' '.\tests\test_wave6_ritual_amplifier_contract.py' '.\tests\test_official_live_runner_wave6_contract.py' '.\tests\test_end_rift_wave1_interaction_harness_contract.py' '.\tests\test_end_rift_prisoner_hud_assets.py' '.\tests\test_end_rift_guard_tactics_runtime.py' '.\tests\test_end_rift_supplied_asset_checkout.py' '.\tests\test_end_rift_wave_daylight_runtime.py' '.\tests\test_wave_skeleton_protection_runtime.py' '.\tests\test_end_event_wave6_guard_test_command_contract.py' '.\tests\test_wave6_anvil_single_target_columns.py'
   if ($LASTEXITCODE -ne 0) { throw "Additional wave gameplay regression tests failed with exit code $LASTEXITCODE" }
-  & python -m pytest -q '.\tests\test_end_rift_wave_ai_roles.py' '.\tests\test_end_rift_miniboss_counterplay.py' '.\tests\test_end_rift_waves2_4_mechanics.py' '.\tests\test_end_rift_wave2_cleanup_epoch_contract.py' '.\tests\test_wave2_unlaunchable_start_contract.py' '.\tests\test_wave2_recovery_ai_fence.py' '.\tests\test_end_rift_obelisk_pulse_roster.py' '.\tests\test_end_rift_wave_structure_assets.py' '.\tests\test_end_rift_wave5_safe_tile_assets.py' '.\tests\test_end_rift_wave_glyph_assets.py' '.\tests\test_end_rift_disabled_packet_cleanup.py' '.\tests\test_end_rift_local_pack_sync.py' '.\tests\test_end_rift_main_tick_dispatch.py' '.\tests\test_end_rift_wave4_objective_dispatch_once.py' '.\tests\test_end_rift_wave4_pressure_retries.py' '.\tests\test_end_rift_copy_cooperation_wiring.py'
+  & python -m pytest -q '.\tests\test_end_rift_wave_ai_roles.py' '.\tests\test_end_rift_miniboss_counterplay.py' '.\tests\test_end_rift_waves2_4_mechanics.py' '.\tests\test_end_rift_wave2_cleanup_epoch_contract.py' '.\tests\test_wave2_unlaunchable_start_contract.py' '.\tests\test_wave2_recovery_ai_fence.py' '.\tests\test_end_rift_obelisk_pulse_roster.py' '.\tests\test_end_rift_wave_structure_assets.py' '.\tests\test_end_rift_wave5_safe_tile_assets.py' '.\tests\test_end_rift_wave_glyph_assets.py' '.\tests\test_end_rift_disabled_packet_cleanup.py' '.\tests\test_end_rift_local_pack_sync.py' '.\tests\test_end_rift_main_tick_dispatch.py' '.\tests\test_end_rift_wave4_objective_dispatch_once.py' '.\tests\test_end_rift_wave4_pressure_retries.py'
   if ($LASTEXITCODE -ne 0) { throw "Waves 1-5 gameplay and authored assets failed with exit code $LASTEXITCODE" }
   } finally {
     Pop-Location
@@ -624,9 +670,6 @@ $pureTests = @(
   # E-06: bounded per-actor throttling for the named Echo decision failure
   # channel, so a permanently broken body cannot write a diagnostic every tick.
   'EchoCombatDiagnosticThrottleTest',
-  # E-01: rare Phase 5 Personal Echo admission, lifetime, health/damage scaling
-  # and common-engine integration, proven without a live server.
-  'RageEchoSummonPolicyTest',
   'RealitySplitEchoDuelSnapshotTest',
   'RealitySplitTrialControllerTest',
   'Wave7WardenCombatPolicyTest',
@@ -807,17 +850,13 @@ $pureTests = @(
   'WaveTwoRosterPolicyTest',
   'WaveSixStageStateTest',
   # M6 Rift Guardian phases 3-5 (master contract 13-15). The fracture/geyser
-  # mutation ladder, the overload inferno, both Echo systems and the
-  # no-skeleton-tower admission gate are pure policies so their guarantees can
-  # fail the build without a live server.
+  # mutation ladder, the overload inferno and the no-skeleton-tower admission
+  # gate are pure policies so their guarantees can fail the build without a
+  # live server. The RAGE-echo replica/decoy/copy policies were cancelled by
+  # V7-20/V7-21 and their tests went with them.
   'RiftFractureEruptionPolicyTest',
   'InfernoArenaLifecyclePolicyTest',
-  'EchoAttackReplicaPolicyTest',
-  'EchoDecoyPolicyTest',
-  'BossSummonAdmissionPolicyTest',
-  # V7-21 cooperative Guardian + copy techniques (admission, preparation,
-  # copy loss, miss, cancellation, no common unavoidable combination).
-  'BossCopyCooperationPolicyTest'
+  'BossSummonAdmissionPolicyTest'
 )
 # Test sources are looked up by simple name across tests\ and the packaged
 # harness tree. EchoWoundedRetreatTest lives under tests\harness because it

@@ -146,7 +146,7 @@ public class BossLethalDefeatProbe {
     Log getLogger() { return log; }
     long eventId = 42L;
     long generation = 7L;
-    BossPhase bossPhase = BossPhase.RAGE;
+    BossPhase bossPhase = BossPhase.OVERLOAD;
     UUID bossKillerUuid;
     final Set<UUID> combatHelpers = new HashSet<>();
     Player owner;

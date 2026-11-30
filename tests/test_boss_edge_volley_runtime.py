@@ -116,7 +116,7 @@ public class BossEdgeVolleyRuntimeProbe {
         for(int i=0;i<tasks.size();i++){
             if(i==1){
                 if(s.equals("cancel"))p.cancelBossCastTask();
-                if(s.equals("phase"))p.bossPhase=BossPhase.LAST_SEAL;
+                if(s.equals("phase"))p.bossPhase=BossPhase.AWAKENING;
                 if(s.equals("target"))p.target.legal=false;
                 if(s.equals("generation")){p.generation++;p.taskRegistry.generation++;}
                 if(s.equals("event"))p.eventId="new";

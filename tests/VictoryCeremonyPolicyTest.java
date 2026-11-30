@@ -27,8 +27,13 @@ public final class VictoryCeremonyPolicyTest {
         List<Entry> withCloak = VictoryCeremonyPolicy.entries(2, true, false);
         require(withCloak.stream().anyMatch(entry -> entry.artifact() == Artifact.NIGHT_CLOAK),
                 "a won night-cloak roll must be displayed");
-        require(VictoryCeremonyPolicy.entries(0, true, false).size() == 1,
-                "a rare roll must still show without shard winners");
+        // The rare cloak is only shown to its actual winners, so it needs at
+        // least one shard slot to attach to; zero winners can never see it.
+        require(VictoryCeremonyPolicy.entries(0, 1, false).isEmpty(),
+                "a rare roll with no winner of record must not be displayed");
+        require(VictoryCeremonyPolicy.entries(1, 1, false).stream()
+                        .anyMatch(entry -> entry.artifact() == Artifact.NIGHT_CLOAK),
+                "the rare roll is displayed with its winner");
         require(VictoryCeremonyPolicy.entries(0, false, false).stream()
                         .noneMatch(entry -> entry.artifact() == Artifact.RETURN_STONE),
                 "an unaccepted return stone must not be displayed");

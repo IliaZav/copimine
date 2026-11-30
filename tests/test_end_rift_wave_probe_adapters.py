@@ -162,7 +162,8 @@ public final class WaveProbeAdapterHarness {
     Map<String, String> captureWave4ObeliskCheckpoint() { return Map.of(); }
     boolean wave3PortalEliteSpawned;
     int portalShockwaveReceiptMask, wave1ClearReinforcementMask;
-    long waveTwoIntroStartedMillis;
+    long waveTwoIntroStartedMillis, waveTwoCombatStartedMillis;
+    long waveTwoIntroAgeMillis() { return waveSpawnGroupIndex > 0 ? 24_000L : 0L; }
     RiftCarrierPolicy.State currentCarrierState;
     UUID currentCarrierInventoryToken;
     boolean wave1CarrierCheckpointRestored;

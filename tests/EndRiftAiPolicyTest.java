@@ -16,14 +16,15 @@ public final class EndRiftAiPolicyTest {
     }
 
     private static void testCanonicalBossPhaseBoundaries() {
+        // Master spec 9.1: exactly four phases at 70/50/30 percent.
         check(BossPhase.forHealth(2500.0D, 2500.0D) == BossPhase.AWAKENING,
                 "full-health boss must start in awakening");
-        check(BossPhase.forHealth(2000.0D, 2500.0D) == BossPhase.HUNT,
-                "boss must enter hunt below 80 percent");
-        check(BossPhase.forHealth(1500.0D, 2500.0D) == BossPhase.RIFT,
-                "boss must enter rift below 60 percent");
-        check(BossPhase.forHealth(500.0D, 2500.0D) == BossPhase.LAST_SEAL,
-                "boss must enter last seal at 20 percent");
+        check(BossPhase.forHealth(1750.0D, 2500.0D) == BossPhase.RIFT,
+                "boss must enter rift at or below 70 percent");
+        check(BossPhase.forHealth(1250.0D, 2500.0D) == BossPhase.OVERLOAD,
+                "boss must enter overload at or below 50 percent");
+        check(BossPhase.forHealth(750.0D, 2500.0D) == BossPhase.LAST_SEAL,
+                "boss must enter the last seal at or below 30 percent");
     }
 
     private static void testFairTargetRotationAvoidsRecentTargets() {

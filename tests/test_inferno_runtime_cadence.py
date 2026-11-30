@@ -32,12 +32,31 @@ public class InfernoRuntimeCadenceProbe {
         int lavaWarnings;
         void spawnParticle(Object... args) { if(args[0]==Particle.DRIPPING_LAVA)lavaWarnings++; }
         void playSound(Object... args) { }
+        boolean isChunkLoaded(int x,int z){return true;}
+    }
+    enum Material { MAGMA_BLOCK, CRACKED_NETHER_BRICKS, CRACKED_POLISHED_BLACKSTONE_BRICKS;
+        BlockData createBlockData(){return new BlockData();} }
+    static class BlockData {
+        @Override public boolean equals(Object other) { return other instanceof BlockData; }
+        @Override public int hashCode() { return 0; }
+    }    static Material infernoSurface(int x,int z){
+        int tile = Math.floorMod(17 * x + 31 * z, 16);
+        return tile < 9 ? Material.MAGMA_BLOCK : tile < 12
+                ? Material.CRACKED_NETHER_BRICKS : Material.CRACKED_POLISHED_BLACKSTONE_BRICKS;
     }
     static class Location {
-        Location add(double x,double y,double z) { return this; }
-        double distanceSquared(Location other) { return 0; }
+        Location add(double x,double y,double z) { this.x+=x; this.y+=y; this.z+=z; return this; }
+        double x,y,z;
+        double distanceSquared(Location other) { double dx=x-other.x, dy=y-other.y, dz=z-other.z; return dx*dx+dy*dy+dz*dz; }
     }
-    static class Block { Location getLocation(){return new Location();} }
+    static class Block {
+        boolean burning;
+        Location getLocation(){return new Location();}
+        World getWorld(){return WORLD;}
+        int getX(){return 0;}
+        int getZ(){return 0;}
+        BlockData getBlockData(){return new BlockData();}
+    }
     static class Vector { Vector setY(double y){return this;} }
     static class LivingEntity { final UUID id=UUID.randomUUID(); UUID getUniqueId(){return id;} boolean isValid(){return true;}boolean isDead(){return false;} World getWorld(){return WORLD;} }
     static class Player extends LivingEntity {
@@ -90,6 +109,7 @@ public class InfernoRuntimeCadenceProbe {
     InfernoArenaLifecyclePolicy.Stage arenaInfernoStage=new InfernoArenaLifecyclePolicy.Stage(400,20,60,200);
     java.util.Map<me.copimine.endevent.domain.HazardPlanner.Point,String> arenaInfernoOriginalBlocks=new java.util.LinkedHashMap<>();
     java.util.Map<me.copimine.endevent.domain.HazardPlanner.Point,Block> arenaInfernoSafeBlocks=new java.util.LinkedHashMap<>();
+    java.util.Map<me.copimine.endevent.domain.HazardPlanner.Point,Block> arenaInfernoPermanentSafeBlocks=new java.util.LinkedHashMap<>();
     java.util.Set<me.copimine.endevent.domain.HazardPlanner.Point> arenaInfernoHeatCells=new java.util.LinkedHashSet<>();
     static final int INFERNO_HEAT_STEP_TICKS=5;
     static final int INFERNO_PREPARE_TICKS=20;
@@ -102,7 +122,7 @@ public class InfernoRuntimeCadenceProbe {
                         -InfernoArenaLifecyclePolicy.DEFAULT_HEATING_TICKS
                         -InfernoArenaLifecyclePolicy.COOLING_TICKS));
     }
-    void applyInfernoBurningBlock(Block block){ }
+    private boolean applyInfernoBurningBlock(Block block) { return block != null; }
     Block infernoBlockFor(InfernoArenaLifecyclePolicy.Cell cell){return new Block();}
     java.util.List<InfernoArenaLifecyclePolicy.Cell> blocksByCellSnapshot(){return new java.util.ArrayList<>(arenaInfernoHeatCells.stream().map(p->new InfernoArenaLifecyclePolicy.Cell(p.x(),p.z())).toList());}
     int coreX=0,coreZ=0;
@@ -120,13 +140,18 @@ public class InfernoRuntimeCadenceProbe {
     // here; InfernoDecayPolicyTest owns the relocation behaviour.
     long arenaInfernoRelocateIntervalTicks=me.copimine.endevent.domain.InfernoDecayPolicy.FULL_HEALTH_RELOCATE_TICKS;
     int arenaInfernoLastRelocateTick=-1_000_000;
-    void relocateInfernoSafeCells(LivingEntity boss,int castTick){ }
+    double bossHealthFraction(LivingEntity boss){return 0.5D;}
+    void relocateInfernoSafeCells(double hpFraction,long castTick){
+        arenaInfernoLastRelocateTick=(int)castTick;
+    }
 ''' + ticker + "\n" + steam + r'''
     static void check(boolean v,String m){if(!v)throw new AssertionError(m);}
     public static void main(String[] args){
-        var p=new InfernoRuntimeCadenceProbe();p.startArenaInfernoTicker(120);
+        var p=new InfernoRuntimeCadenceProbe();
+        p.startArenaInfernoTicker(120);
         check(Bukkit.scheduler.period==1,"vent ERUPT at tick16 is unreachable from the 20-tick scheduler");
         for(int tick=0;tick<16;tick++)Bukkit.scheduler.callback.run();
+        check(p.arenaInfernoVentRoots.size()==1,"the warned vent root was not published");
         check(p.target.hits==0,"a cast inherited a global-clock eruption without its full warning");
         check(ArenaInfernoGeyserEffects.bursts==0,"a geyser erupted during the warning");
         Bukkit.scheduler.callback.run();

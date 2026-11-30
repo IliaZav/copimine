@@ -47,6 +47,7 @@ def mechanics_harness(tmp_path_factory):
     initializer = _declaration(source, "private WaveObjectiveStartResult startCanonicalObjective(")
     branch = _declaration(initializer, "case RIFT_HUNT ->")
     methods = ["void startHunt(long started) { waveObjectiveStartedMillis = started; "
+               "waveTwoCombatStartedMillis = started; "
                + branch[branch.index("{") + 1:-1] + "}"]
     # One process runs every scenario, so the counters the real objective reset
     # (durable stage, spawn booking, battle roster) have to start from zero here
@@ -164,6 +165,9 @@ def mechanics_harness(tmp_path_factory):
     fields += "\n    private WaveTwoPhantomMaterializationPolicy.State waveTwoPhantomActivationState;"
     fields += "\n    private Location waveTwoPhantomActivationLocation;"
     fields += "\n    private BukkitTask waveTwoPhantomWarningTask;"
+    # Wave 2 combat clock and the layout transport the wave-2 prefix helper uses.
+    fields += "\n    private long waveTwoCombatStartedMillis;"
+    fields += "\n    private boolean sendWaveTwoLayout(Object player, String mode, String intro, String positions) { return true; }"
     cleanup = _declaration(source, "private boolean clearWaveObjectiveState(")
     cleanup_start = cleanup.index("        clearCurrentHuntMark(") if "        clearCurrentHuntMark(" in cleanup else cleanup.index("        currentHuntCycles = 0;")
     methods.append("void finishHunt() { " + cleanup[cleanup_start:cleanup.index("        currentCarrierCharges = 0;", cleanup_start)] + "}")
@@ -301,6 +305,9 @@ public final class Waves24MechanicsHarness {
     boolean tryBeginWaveTwoPhantomActivation(World world, Location core,
             WaveMechanicsPolicy.WaveCounts group, int groupNumber) {
         if (phantomWarningOutstanding) return false;
+        // Production warns before booking each group. This harness books the
+        // opening subwave directly, so only later groups own a warning task.
+        if (groupNumber <= 1) return true;
         phantomWarningOutstanding = true;
         phantomWarningGroup = groupNumber;
         waveTwoPhantomWarningTask = new BukkitTask();
@@ -574,16 +581,15 @@ case "immediate-initial-mark" -> {
                 h.waveSpawnSchedule = WaveTwoStagePolicy.split(
                         new WaveMechanicsPolicy.WaveCounts(9, 0, 0, 0, 0));
                 h.waveSpawnWave = 2;
-                // The opening call only starts the phantom warning: the
-                // production path refuses to book a subwave whose observers
-                // have not appeared yet.
+                // The observer warning is owned by the probe, never by production:
+                // no warning may be outstanding when the first booking is asked for.
+                h.phantomWarningOutstanding = false;
+                h.waveTwoPhantomWarningTask = null;
+                // The opening subwave is booked by the intro gate once the
+                // observer warning has resolved (the harness answers
+                // waveTwoIntroReady() true here).
                 h.spawnNextWaveGroup(new World(), new Location());
-                check(h.waveSpawnGroupIndex == 0,
-                        "a subwave stays unbooked while its warning is outstanding");
-                h.waveTwoPhantomActivationPendingGroup = 1;
-                h.finishPhantomWarning();
-                h.spawnNextWaveGroup(new World(), new Location());
-                check(h.waveSpawnGroupIndex == 1,
+                check(h.waveSpawnGroupIndex == 1 && h.spawnedWaveGroups.size() == 1,
                         "the first subwave books once its warning resolves");
                 check(h.waveTwoPhantomActivationPendingGroup == 0,
                         "a successful spawn clears its earlier retry before the hunt tick can replay it");
@@ -771,8 +777,10 @@ case "immediate-initial-mark" -> {
                 h.waveSpawnSchedule = WaveTwoStagePolicy.split(
                         new WaveMechanicsPolicy.WaveCounts(9, 0, 0, 0, 0));
                 h.waveSpawnWave = 2;
-                h.spawnNextWaveGroup(new World(), new Location());
-                h.finishPhantomWarning();
+                // The probe owns the observer warning: the opening booking
+                // happens with no warning outstanding.
+                h.phantomWarningOutstanding = false;
+                h.waveTwoPhantomWarningTask = null;
                 h.spawnNextWaveGroup(new World(), new Location());
                 UUID outstandingId = UUID.randomUUID();
                 h.waveTwoOutstandingEntityUuids.add(outstandingId);
@@ -1461,6 +1469,12 @@ public final class Wave2SpawnHarness {
     static final class World {}
     static final class Location { public Location clone() { return new Location(); } }
     static final class Bukkit { static long now; }
+    // Music is presentation only; the spawn contract harness must not render it.
+    static final class Config { Object phaseMusic(String key) { return null; } }
+    Config config = new Config();
+    long waveTwoCombatStartedMillis;
+    boolean waveTwoIntroReady() { return true; }
+    void playEventMusic(Object track) {}
     List<WaveMechanicsPolicy.WaveCounts> waveSpawnSchedule = List.of();
     List<WaveMechanicsPolicy.WaveCounts> spawned = new ArrayList<>();
     RealitySplitTrialController realitySplitTrialController = new RealitySplitTrialController();
@@ -1576,6 +1590,9 @@ public final class Wave2SpawnHarness {
     boolean tryBeginWaveTwoPhantomActivation(World world, Location core,
             WaveMechanicsPolicy.WaveCounts group, int groupNumber) {
         if (phantomWarningOutstanding) return false;
+        // Production warns before booking each group. This harness books the
+        // opening subwave directly, so only later groups own a warning task.
+        if (groupNumber <= 1) return true;
         phantomWarningOutstanding = true;
         phantomWarningGroup = groupNumber;
         waveTwoPhantomWarningTask = new BukkitTask();

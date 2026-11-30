@@ -35,10 +35,8 @@ public final class BossCloseCombatPolicy {
         }
         return switch (phase) {
             case AWAKENING -> CADENCE_SLOWEST_MILLIS;
-            case HUNT -> 2_200L;
-            case RIFT -> 2_100L;
+            case RIFT -> 2_200L;
             case OVERLOAD -> 2_000L;
-            case RAGE -> 1_900L;
             case LAST_SEAL -> CADENCE_FASTEST_MILLIS;
         };
     }

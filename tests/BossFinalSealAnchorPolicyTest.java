@@ -5,7 +5,7 @@ public final class BossFinalSealAnchorPolicyTest {
     public static void main(String[] args) {
         require(BossFinalSealAnchorPolicy.shouldPin(BossPhase.LAST_SEAL),
                 "LAST_SEAL must pin the boss to the Core");
-        require(!BossFinalSealAnchorPolicy.shouldPin(BossPhase.RAGE),
+        require(!BossFinalSealAnchorPolicy.shouldPin(BossPhase.OVERLOAD),
                 "RAGE must retain normal combat movement");
         require(BossFinalSealAnchorPolicy.isAtCore(
                         10.5D, 64.0D, -3.5D,

@@ -90,7 +90,8 @@ public final class BossAbilitySelector {
         if (phase == null) return 0.0D;
         return switch (phase) {
             case AWAKENING -> ability == BossAbilityId.VOID_BLAST ? 3.0D : 1.0D;
-            case HUNT -> ability == BossAbilityId.RIFT_ARROWS || ability == BossAbilityId.VOID_MARK ? 4.0D : 1.0D;
+            // RIFT is the geyser phase: the vent family and the void mark carry
+            // the pressure, so they outrank the plain kit.
             case RIFT -> ability == BossAbilityId.CHEST_BEAM ? 11.0D
                     : ability == BossAbilityId.VOID_MARK
                     || ability == BossAbilityId.SUMMON_SERVANTS
@@ -98,19 +99,9 @@ public final class BossAbilitySelector {
             case OVERLOAD -> ability == BossAbilityId.CHEST_BEAM ? 11.0D
                     : ability == BossAbilityId.ARENA_INFERNO
                     || ability == BossAbilityId.BOSS_FIREBALL ? 4.0D : 1.0D;
-            case RAGE -> ability == BossAbilityId.CHEST_BEAM ? 11.0D
-                    // The Echo decoys are Phase 5's owner-approved identity, but
-                    // they hang off SUMMON_SERVANTS and, at the bare default
-                    // weight, every ranged pressure cast outscored them. The
-                    // ability was in the pool yet the brain essentially never
-                    // selected it, so the decoy mechanic the contract requires
-                    // was unreachable in real play. It still cannot spam: the
-                    // admission gate enforces the ~150 s EchoDecoyPolicy
-                    // cooldown and the five-decoy cap before the cast is offered.
-                    : ability == BossAbilityId.SUMMON_SERVANTS ? 8.0D
-                    : ability == BossAbilityId.RIFT_ARROWS
-                    || ability == BossAbilityId.ARENA_INFERNO
-                    || ability == BossAbilityId.BOSS_FIREBALL ? 4.0D : 1.0D;
+            // LAST_SEAL now owns the aggressive ground close: the guardian that
+            // used to be RAGE is the post-cocoon duel, so arrows and fireballs
+            // keep a raised weight there.
             case LAST_SEAL -> switch (ability) {
                 case AMBUSH_GRAB -> 7.0D;
                 case SMALL_KAGUNE, KAGUNE_ERUPTION, KAGUNE_STAB -> 6.0D;

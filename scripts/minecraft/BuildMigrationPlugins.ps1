@@ -88,8 +88,34 @@ Reset-GeneratedDirectory -Path $localProjectCache -Description 'Gradle plugin lo
 $previousJava = $env:JAVA_HOME
 try {
     $env:JAVA_HOME = (Resolve-Path -LiteralPath $JavaHome).Path
-    & $gradle --no-daemon --project-cache-dir $gradleProjectCache -p $profileDirectory migrationPlugins --continue
-    if ($LASTEXITCODE -ne 0) { throw '26.3 plugin compilation failed; existing server plugins have not been replaced' }
+    # Gradle is launched through the JDK's java.exe and the launcher JAR rather
+    # than gradle.bat. javac writes ordinary notes/warnings ("uses or overrides
+    # a deprecated API") to stderr; under $ErrorActionPreference = 'Stop' a
+    # direct '&' invocation of the .bat shim turns the first of those into a
+    # terminating NativeCommandError, so a successful build was reported as a
+    # compile failure. Redirected streams keep that diagnostic text out of the
+    # pipeline and the result is judged by the child's real exit code.
+    $gradleOutputPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'copimine-migration-build-' + [guid]::NewGuid().ToString('N') + '.stdout')
+    $gradleErrorPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'copimine-migration-build-' + [guid]::NewGuid().ToString('N') + '.stderr')
+    $gradleLauncherJar = Join-Path $toolchain "gradle-$($profile.gradle.version)/lib/gradle-launcher-$($profile.gradle.version).jar"
+    if (-not (Test-Path -LiteralPath $gradleLauncherJar -PathType Leaf)) { throw 'Pinned Gradle launcher JAR is missing from the migration toolchain' }
+    $gradleExitCode = 1
+    try {
+        $gradleProcess = Start-Process -FilePath (Join-Path $env:JAVA_HOME 'bin/java.exe') `
+            -ArgumentList @('-classpath', ('"' + $gradleLauncherJar + '"'), 'org.gradle.launcher.GradleMain',
+                '--no-daemon', '--project-cache-dir', ('"' + $gradleProjectCache + '"'),
+                '-p', ('"' + $profileDirectory + '"'), 'migrationPlugins', '--continue') `
+            -NoNewWindow -Wait -PassThru -RedirectStandardOutput $gradleOutputPath -RedirectStandardError $gradleErrorPath
+        $gradleExitCode = $gradleProcess.ExitCode
+    } finally {
+        foreach ($buildLogPath in @($gradleOutputPath, $gradleErrorPath)) {
+            if (Test-Path -LiteralPath $buildLogPath -PathType Leaf) {
+                Get-Content -LiteralPath $buildLogPath | ForEach-Object { Write-Host $_ }
+                Remove-Item -LiteralPath $buildLogPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    if ($gradleExitCode -ne 0) { throw '26.3 plugin compilation failed; existing server plugins have not been replaced' }
     Assert-DirectoryTreeNoReparse -Path $pluginOutputRoot -Description 'first-party plugin build output' -StopAt $root
     Assert-DirectoryTreeNoReparse -Path $gradleProjectCache -Description 'Gradle plugin project cache' -StopAt $root
     Assert-DirectoryTreeNoReparse -Path $localProjectCache -Description 'Gradle plugin local cache' -StopAt $root

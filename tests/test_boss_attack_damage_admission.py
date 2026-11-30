@@ -158,7 +158,7 @@ public class BossAttackAdmissionProbe {
     int bossCastStaleReconcileTicks;
     void cancelBossCastTask(){}
     void cancelBossFinalStrike(){}
-    BossPhase bossPhase=BossPhase.HUNT;
+    BossPhase bossPhase=BossPhase.RIFT;
     static final double BOSS_BLAST_DAMAGE=6;
     static final int BOSS_BLAST_DEBUFF_TICKS=40;
     static final double BOSS_PROJECTILE_DAMAGE=6,VOID_MARK_DAMAGE=6,VOID_MARK_RADIUS_BLOCKS=3;

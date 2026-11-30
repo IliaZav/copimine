@@ -11,10 +11,8 @@ import java.util.List;
 /** Short meshes that start on the server's committed swing, landing or collision tick. */
 enum SpellContactMesh {
     AWAKENING("phase_awakening_contact", 0x4d2794, 0xffbbf4),
-    HUNT("phase_hunt_contact", 0x236d81, 0xd1feff),
     RIFT("phase_rift_contact", 0xd84823, 0xffbc79),
     OVERLOAD("phase_overload_contact", 0xa62515, 0xffeb82),
-    RAGE("phase_rage_contact", 0x90234d, 0xff8bab),
     LAST_SEAL("phase_last_seal_contact", 0x5130b2, 0xefd9ff),
     GUARDIAN_BASIC("guardian_basic_contact", 0x398d82, 0xb0fff2),
     GUARDIAN_LANCE("guardian_lance_contact", 0x3750f4, 0xcffbff),

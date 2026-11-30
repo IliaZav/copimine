@@ -16,6 +16,8 @@ import java.util.*;import java.util.logging.Logger;
 import me.copimine.endevent.domain.*;
 public class WaveTwoClearCheckpointProbe {
     enum EventPhase {WAVE_2,RECOVERY_REQUIRED}
+    // The intro gate belongs to production; this probe starts past it.
+    static final int WAVE_TWO_PHANTOM_WARNING_TICKS=120;
     static class World {}
     static class Location {World getWorld(){return new World();}}
     int waveSpawnGroupIndex=1,currentHuntCycles,waveTwoGroupsSpawned=1,newMarks,spawns,saves;
@@ -39,6 +41,9 @@ public class WaveTwoClearCheckpointProbe {
     }
     void tickWaveTwoIntroPresentation(){}
     boolean waveTwoIntroReady(){return true;}
+    long waveTwoIntroAgeMillis(){return WaveTwoCinematicPolicy.INTRO_MILLIS;}
+    Object waveTwoPhantomWarningTask;
+    boolean tryBeginWaveTwoPhantomActivation(World w,Location l,WaveMechanicsPolicy.WaveCounts g,int n){return false;}
     boolean spawnNextWaveGroup(World w,Location l){spawns++;waveSpawnGroupIndex++;return true;}
     void updateMarkedTargetObjective(long now){newMarks++;}
     // The hunt tick also drains an owed phantom activation; this probe only

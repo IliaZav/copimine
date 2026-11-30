@@ -32,13 +32,13 @@ public final class TentacleGuardianPolicyTest {
                 "duo budget must remain small enough for a playable final phase");
         check(TentacleGuardianPolicy.totalHealthBudget(20) == 336,
                 "twenty-player budget must stay bounded");
-        check(TentacleGuardianPolicy.perGuardianHealth(2) == 60,
-                "two guardians must receive an even duo budget");
-        check(TentacleGuardianPolicy.perGuardianHealth(10) == 44,
-                "five guardians must receive the rounded ten-player budget");
+        check(TentacleGuardianPolicy.perGuardianHealth(2) == 20,
+                "six guardians must share the duo budget (120 / 6)");
+        check(TentacleGuardianPolicy.perGuardianHealth(10) == 36,
+                "six guardians must share the ten-player budget (216 / 6)");
         check(TentacleGuardianPolicy.perGuardianHealth(20) == 42,
                 "eight guardians must receive the rounded twenty-player budget");
-        check(TentacleScalingPolicy.permanentFor(10, BossPhase.LAST_SEAL) == 5,
+        check(TentacleScalingPolicy.permanentFor(10, BossPhase.LAST_SEAL) == 6,
                 "health distribution must use the official guardian count");
     }
 
@@ -47,7 +47,7 @@ public final class TentacleGuardianPolicyTest {
                 "one living guardian must shield the boss");
         check(!TentacleGuardianPolicy.shielded(BossPhase.LAST_SEAL, 0, true),
                 "the all-dead window must release the boss");
-        check(!TentacleGuardianPolicy.shielded(BossPhase.RAGE, 1, false),
+        check(!TentacleGuardianPolicy.shielded(BossPhase.OVERLOAD, 1, false),
                 "guardians must not shield before Last Seal");
         check(!TentacleGuardianPolicy.shielded(BossPhase.LAST_SEAL, 0, false, true),
                 "pending or failed initialization must not create an invisible shield");

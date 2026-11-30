@@ -95,7 +95,7 @@ public final class IntentProbe {
             ring.add(p(Math.cos(a) * 3.0, Math.sin(a) * 3.0));
         }
         check(BossIntentSelector.choose(snapAt(new BossPerceptionSnapshot.Position(0.0, 68.0, 0.0),
-                BossPhase.HUNT, false, false,
+                BossPhase.RIFT, false, false,
                 ring.toArray(new BossPerceptionSnapshot.PlayerObservation[0])))
                 == BossIntent.CREATE_SPACE, "a surround creates space");
 
@@ -119,8 +119,6 @@ public final class IntentProbe {
         // Per-phase identity when the geometry is unremarkable.
         check(BossIntentSelector.choose(snap(BossPhase.AWAKENING, false, false, n1, n2))
                 == BossIntent.PRESSURE, "AWAKENING pressures");
-        check(BossIntentSelector.choose(snap(BossPhase.HUNT, false, false, n1, n2))
-                == BossIntent.FLANK, "HUNT flanks");
         check(BossIntentSelector.choose(snap(BossPhase.RIFT, false, false, n1, n2))
                 == BossIntent.CONTROL, "RIFT controls");
 
@@ -131,8 +129,6 @@ public final class IntentProbe {
         check(BossIntentSelector.choose(snap(BossPhase.OVERLOAD, false, true, n1, n2))
                 == BossIntent.RECOVER, "OVERLOAD recovers while the arena is locked");
 
-        check(BossIntentSelector.choose(snap(BossPhase.RAGE, false, false, n1, n2))
-                == BossIntent.RANGED_PRESSURE, "RAGE pressures at range");
         check(BossIntentSelector.choose(snap(BossPhase.LAST_SEAL, false, false, n1, n2))
                 == BossIntent.CHANNEL, "LAST_SEAL channels");
 
@@ -142,8 +138,8 @@ public final class IntentProbe {
                         UUID.randomUUID(), 10.0, 68.0, 10.0, 0.0, 2.0, true);
         // alive=false cannot be built through at(), so verify the filter instead:
         // a single living player still yields a per-phase intent, not RECOVER.
-        check(BossIntentSelector.choose(snap(BossPhase.HUNT, false, false, p(0,0)))
-                == BossIntent.FLANK, "one living player is still a target");
+        check(BossIntentSelector.choose(snap(BossPhase.RIFT, false, false, p(0,0)))
+                == BossIntent.CONTROL, "one living player is still a target");
     }
 }
 """,

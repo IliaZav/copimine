@@ -18,8 +18,20 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Get-LockedJavaVersion([string]$javaHome) {
     $java = Join-Path $javaHome 'bin/java.exe'
     if (-not (Test-Path -LiteralPath $java -PathType Leaf)) { throw ('Java home is missing java.exe: ' + $javaHome) }
-    $version = (& $java --version | Out-String)
-    if ($LASTEXITCODE -ne 0 -or $version -notmatch '(?m)^(?:openjdk|java)(?: version)?[ "]+(?<version>\d+(?:\.\d+){1,3})') {
+    # `java --version` writes to stderr on some builds; route it through files so
+    # PowerShell's native-stderr rule cannot turn a successful probe into an error.
+    $probeStdout = [IO.Path]::GetTempFileName()
+    $probeStderr = [IO.Path]::GetTempFileName()
+    try {
+        $probe = Start-Process -FilePath $java -ArgumentList '--version' -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $probeStdout -RedirectStandardError $probeStderr
+        $version = ((Get-Content -LiteralPath $probeStdout -ErrorAction SilentlyContinue) +
+            (Get-Content -LiteralPath $probeStderr -ErrorAction SilentlyContinue) | Out-String)
+        $probeExit = $probe.ExitCode
+    } finally {
+        Remove-Item -LiteralPath $probeStdout, $probeStderr -Force -ErrorAction SilentlyContinue
+    }
+    if ($probeExit -ne 0 -or $version -notmatch '(?m)^(?:openjdk|java)(?: version)?[ "]+(?<version>\d+(?:\.\d+){1,3})') {
         throw ('Cannot read Java version from: ' + $javaHome)
     }
     return $Matches.version
@@ -171,7 +183,28 @@ foreach ($clientMod in $clientModsLock.modules) {
 }
 
 & (Join-Path $PSScriptRoot 'BuildMigrationPlugins.ps1') -JavaHome $BuildJavaHome
-if ($LASTEXITCODE -ne 0) { throw 'First-party Paper 26.3 plugin build failed' }
+# The nested script launches Gradle and javac, both of which write progress and
+# deprecation notices to stderr. Invoked through the call operator that text
+# reaches this process, and under $ErrorActionPreference='Stop' PowerShell turns
+# it into a terminating NativeCommandError even when the build succeeded. Run it
+# through Start-Process with file redirection and judge it by the real exit code.
+$migrationBuildStdout = [IO.Path]::GetTempFileName()
+$migrationBuildStderr = [IO.Path]::GetTempFileName()
+try {
+    $migrationBuild = Start-Process -FilePath 'powershell' -ArgumentList @(
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+        (Join-Path $PSScriptRoot 'BuildMigrationPlugins.ps1'),
+        '-JavaHome', $BuildJavaHome) `
+        -NoNewWindow -Wait -PassThru `
+        -RedirectStandardOutput $migrationBuildStdout -RedirectStandardError $migrationBuildStderr
+    if ($migrationBuild.ExitCode -ne 0) {
+        Get-Content -LiteralPath $migrationBuildStdout -ErrorAction SilentlyContinue | Select-Object -Last 40 | Write-Host
+        Get-Content -LiteralPath $migrationBuildStderr -ErrorAction SilentlyContinue | Select-Object -Last 40 | Write-Host
+        throw 'First-party Paper 26.3 plugin build failed'
+    }
+} finally {
+    Remove-Item -LiteralPath $migrationBuildStdout, $migrationBuildStderr -Force -ErrorAction SilentlyContinue
+}
 
 $gradle = Join-Path $toolchain (('gradle-' + $profile.gradle.version) + '/bin/gradle.bat')
 $clientBuildOutput = Join-Path $root 'build/minecraft-26.3/client'

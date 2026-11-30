@@ -20,7 +20,8 @@ def visual_probe(tmp_path_factory):
     gate = gate[:gate.index("        tickPillarSkeleton(players);")] + "\n    }"
     methods = "\n".join(extract(source, signature) for signature in (
         "void createArmor()", "void addArmor(", "boolean buildPillar()",
-        "void rebuildPillarDisplays()", "void clearPillarDisplays()", "void refreshMissingDisplays()",
+        "boolean rebuildPillarDisplays()", "void clearPillarDisplays()", "void refreshMissingDisplays()",
+        "boolean pillarDisplaysIntact()", "boolean repairPillarDisplays()",
         "List<PillarLayer> pillarShape()", "static PillarLayer pillarTier(", "static Location layerOrigin(",
     )) + gate
     probe = folder / "RamVisualAdmissionProbe.java"
@@ -63,7 +64,7 @@ public class RamVisualAdmissionProbe {
         boolean placePillarCollider(Location centre,int halfWidth,int height){colliderPlacements++;return true;}
         void remove(BlockDisplay display){display.valid=false;}}
     final Host host=new Host();final World world=new World();
-    Ravager ram=new Ravager(world);int tick,impacts,pillarImpacts,nextPillarTick,skeletonSpawns;
+    Ravager ram=new Ravager(world);int tick,impacts,pillarImpacts,nextPillarTick,skeletonSpawns,pillarDisplayFailures;
     UUID pillarId=UUID.randomUUID();Location pillar=new Location(world);
     final List<Piece> armor=new ArrayList<>();final List<BlockDisplay> pillarDisplays=new ArrayList<>();
     // Resting placements of the live shells, recorded by buildPillar() so the
@@ -77,6 +78,7 @@ public class RamVisualAdmissionProbe {
     String failure;
     boolean skeletonAlive(){return pillarSkeletonSpawned;}
     void fail(String reason){failure=reason;}
+    void suspendForRecovery(String reason){closed=true;failure=reason;}
     boolean refuseDisplays;
     BlockDisplay block(Location l,Material m,Vector3f size){
         if (refuseDisplays) throw new IllegalStateException("display-refused");
@@ -108,20 +110,36 @@ public class RamVisualAdmissionProbe {
         }
         if(mode.equals("missing") && !p.pillarDisplays.isEmpty())p.pillarDisplays.removeLast();
         if(mode.equals("invalid") && !p.pillarDisplays.isEmpty())p.pillarDisplays.getFirst().valid=false;
+        if (mode.equals("initial-refused")) {
+            var blocked=new RamVisualAdmissionProbe();
+            blocked.impacts=hit;
+            blocked.refuseDisplays=true;
+            check(!blocked.buildPillar() && blocked.host.colliderPlacements==0,
+                    "initial refusal placed an invisible collider");
+            return;
+        }
         if (!mode.equals("ok")) p.armor.getFirst().display().valid=false;
         UUID originalPillar=p.pillarId;
-        p.refuseDisplays=mode.equals("refused");
-        if (p.refuseDisplays) p.pillarDisplays.getFirst().valid=false;
+        p.refuseDisplays=mode.equals("refused") || mode.equals("absent");
+        if (mode.equals("absent")) p.pillarDisplays.forEach(display->display.valid=false);
+        else if (p.refuseDisplays) p.pillarDisplays.getFirst().valid=false;
         p.tick=19;
         p.advance();
+        if (mode.equals("absent")) {
+            check(p.closed && "pillar-presentation-unavailable".equals(p.failure),
+                    "fully invisible pillar must suspend when its rebuild fails");
+            return;
+        }
         check(p.failure==null,"visual loss invalidated physical encounter: "+p.failure);
         if (p.refuseDisplays) {
-            check(p.pillarDisplays.isEmpty(),"refused build left partial displays");
+            check(p.pillarDisplays.stream().anyMatch(BlockDisplay::isValid),
+                    "refused replacement removed the surviving displays");
             p.refuseDisplays=false;
             p.tick=39;
             p.advance();
         }
         check(p.armor.size()==RiftRamPolicy.remainingPlates(hit),"lost armor section was not rebuilt");
+        check(p.armor.stream().allMatch(piece->piece.display().isValid()),"invalid armor display survived");
         if (originalPillar!=null) {
             check(p.pillarDisplays.size()==(hit<4?8:13),"lost visuals were not rebuilt");
             check(p.pillarDisplays.stream().allMatch(BlockDisplay::isValid),"invalid display survived");
@@ -146,7 +164,7 @@ def test_actual_builders_survive_every_armour_and_pillar_stage(visual_probe, imp
 
 
 @pytest.mark.parametrize("impacts", [0, 4, 5, 6])
-@pytest.mark.parametrize("mode", ["missing", "invalid", "refused"])
+@pytest.mark.parametrize("mode", ["missing", "invalid", "refused", "absent", "initial-refused"])
 def test_missing_geometry_is_recovered_without_touching_the_physical_pillar(visual_probe, impacts, mode):
     result = subprocess.run(["java", "-cp", str(visual_probe), "RamVisualAdmissionProbe", str(impacts), mode],
                             capture_output=True, text=True)

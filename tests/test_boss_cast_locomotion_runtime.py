@@ -86,7 +86,7 @@ public class BossPathBudgetProbe {
     }
     static class Data {void set(Object key,Object type,String value){}}
     static class PersistentDataType {static final Object STRING=new Object();}
-    enum BossPhase { HUNT }enum Tactic { PURSUE }
+    enum BossPhase { RIFT }enum Tactic { PURSUE }
     // The melee-opening branch now also requires an idle ability state, so the
     // probe models the same enum surface production reads.
     enum BossAbilityState { NONE, TELEGRAPHING, EXECUTING, RECOVERY }

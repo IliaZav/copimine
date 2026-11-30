@@ -86,7 +86,7 @@ public class RamRuntimeProbe {
   }
   final Host host=new Host(); final World world=new World();
   Ravager ram=new Ravager(world); Action action=Action.CHARGE;
-  int tick,actionTick,impacts,pillarImpacts,lastCharge,lastStomp,nextPillarTick;
+  int tick,actionTick,impacts,pillarImpacts,lastCharge,lastStomp,nextPillarTick,pillarDisplayFailures;
   void crackPillar(){}
   Skeleton pillarSkeleton; UUID pillarSkeletonId;
   boolean skeletonFallen,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;

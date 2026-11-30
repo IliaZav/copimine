@@ -158,6 +158,7 @@ public final class RiftRamEncounter {
     private boolean pillarSettlePending;
     /** The cracked pillar's barrier was cleared but not replaced; retry it. */
     private boolean pillarColliderPending;
+    private int pillarDisplayFailures;
 
     public RiftRamEncounter(Host host) { this.host = host; }
     public UUID id() { return ram == null ? persistentId : ram.getUniqueId(); }
@@ -368,6 +369,7 @@ public final class RiftRamEncounter {
         Location site = pillar;
         try {
             boolean finale = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts));
+            if (!rebuildPillarDisplays()) throw new IllegalStateException("pillar-display-refused");
             // A real solid volume, so the pillar is not just a picture. The host
             // journals it, so it is removed with the pillar and restored on a
             // crash; a refusal fails the wave rather than leaving a ghost tower.
@@ -375,7 +377,6 @@ public final class RiftRamEncounter {
                     RiftRamPolicy.pillarColliderHalfWidth(impacts),
                     RiftRamPolicy.pillarColliderHeight(impacts)))
                 throw new IllegalStateException("pillar-collider-refused");
-            rebuildPillarDisplays();
             nextPillarTick = tick;
             site.getWorld().playSound(site,Sound.BLOCK_DEEPSLATE_PLACE, finale?2.4f:1.6f, finale?.35f:.5f);
             if (finale && !pillarSkeletonSpawned) {
@@ -386,19 +387,38 @@ public final class RiftRamEncounter {
         } catch(RuntimeException failure) { clearPillar(); return false; }
     }
 
-    private void rebuildPillarDisplays() {
-        clearPillarDisplays();
+    private boolean rebuildPillarDisplays() {
+        List<BlockDisplay> replacements = new ArrayList<>();
         try {
             for (PillarLayer layer : pillarShape()) {
-                Location rest = layerOrigin(pillar, layer);
-                BlockDisplay display = block(rest, layer.material(), layer.scale());
-                pillarDisplays.add(display);
-                pillarRestPositions.put(display.getUniqueId(), rest);
+                BlockDisplay display = block(layerOrigin(pillar, layer), layer.material(), layer.scale());
+                replacements.add(display);
                 if (layer.luminous()) display.setBrightness(new Display.Brightness(15, 10));
             }
         } catch (RuntimeException refusedDisplay) {
-            clearPillarDisplays();
+            replacements.forEach(host::remove);
+            return false;
         }
+        clearPillarDisplays();
+        pillarDisplays.addAll(replacements);
+        for (BlockDisplay display : replacements) {
+            pillarRestPositions.put(display.getUniqueId(), display.getLocation().clone());
+        }
+        pillarDisplayFailures = 0;
+        return true;
+    }
+
+    private boolean pillarDisplaysIntact() {
+        int expected = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts)) ? 13 : 8;
+        return pillarDisplays.size() == expected && pillarDisplays.stream().allMatch(BlockDisplay::isValid);
+    }
+
+    private boolean repairPillarDisplays() {
+        if (pillarDisplaysIntact() || rebuildPillarDisplays()) return true;
+        if (pillarDisplays.stream().noneMatch(BlockDisplay::isValid) || ++pillarDisplayFailures >= 3) {
+            suspendForRecovery("pillar-presentation-unavailable");
+        }
+        return false;
     }
 
     private void clearPillarDisplays() {
@@ -478,13 +498,14 @@ public final class RiftRamEncounter {
         if (ram==null || !ram.isValid() || ram.isDead()) { fail("ravager-lost-without-death-receipt"); return; }
         if (!host.inArena(ram.getLocation())) { fail("ravager-outside-arena"); return; }
         if (tick % 20 == 0) refreshMissingDisplays();
+        if (closed) return;
         tickPillarSkeleton(players);
         enforceHealthFloor();
         updateDisplays();
         // A crack already cleared the live barrier before its replacement was
         // refused; reconcile that before other pillar gameplay resumes so the
         // standing pillar is never left without physical cover.
-        if (pillarColliderPending && pillar != null) {
+        if (pillarColliderPending && pillar != null && pillarDisplaysIntact()) {
             if (host.placePillarCollider(pillar,
                     RiftRamPolicy.pillarColliderHalfWidth(impacts),
                     RiftRamPolicy.pillarColliderHeight(impacts))) {
@@ -703,7 +724,7 @@ public final class RiftRamEncounter {
         // solid volume. Its swept collision must therefore be decided BEFORE the
         // destination's passability: a Ram whose nose has reached the pillar has
         // to register the impact, not be refused as "moving into a wall".
-        if(pillarId!=null && !banked && tick-nextPillarTick>=20 && RiftRamPolicy.segmentHitsPillar(
+        if(pillarId!=null && !pillarColliderPending && !banked && tick-nextPillarTick>=20 && RiftRamPolicy.segmentHitsPillar(
                 from.getX(),from.getY(),from.getZ(),to.getX(),to.getY(),to.getZ(),
                 pillar.getX(),pillar.getY(),pillar.getZ(), impacts)) {
             impact(); return;
@@ -773,6 +794,7 @@ public final class RiftRamEncounter {
             // A surviving pillar must show that the collision landed on IT,
             // not that the party hit a wall for nothing.
             crackPillar();
+            if (closed) return;
             dust(struck.clone().add(0,1.5,0),40,.7,.6);
             struck.getWorld().playSound(struck,Sound.BLOCK_DEEPSLATE_HIT,2,.55f);
             struck.getWorld().playSound(ram.getLocation(),Sound.ENTITY_IRON_GOLEM_HURT,1.8f,.7f);
@@ -980,11 +1002,7 @@ public final class RiftRamEncounter {
             return true;
         });
         if (armor.size() < RiftRamPolicy.remainingPlates(impacts)) createArmor();
-        if (pillar != null && (pillarDisplays.isEmpty()
-                || pillarDisplays.size() != pillarRestPositions.size()
-                || pillarDisplays.stream().anyMatch(display -> !display.isValid()))) {
-            rebuildPillarDisplays();
-        }
+        if (pillar != null) repairPillarDisplays();
     }
 
     private void updateDisplays() {
@@ -1068,7 +1086,7 @@ public final class RiftRamEncounter {
                 } else {
                     int missing = swarmMissingSince.computeIfAbsent(id, ignored -> tick);
                     if (tick - missing >= SWARM_RECOVERY_GRACE) {
-                        suspendForSwarmRecovery("missing-swarm-body:" + id);
+                        suspendForRecovery("missing-swarm-body:" + id);
                         return;
                     }
                     continue;
@@ -1122,12 +1140,12 @@ public final class RiftRamEncounter {
                 changed = true;
             }
             if (release.admitted < release.count && tick - release.lastProgress >= SWARM_RECOVERY_GRACE) {
-                suspendForSwarmRecovery("no-safe-swarm-site:" + entry.getKey() + ":" + release.admitted);
+                suspendForRecovery("no-safe-swarm-site:" + entry.getKey() + ":" + release.admitted);
                 return;
             }
         }
         if (changed && !host.checkpoint()) {
-            suspendForSwarmRecovery("swarm-release-checkpoint-failed");
+            suspendForRecovery("swarm-release-checkpoint-failed");
         }
     }
 
@@ -1151,7 +1169,7 @@ public final class RiftRamEncounter {
         return null;
     }
 
-    private void suspendForSwarmRecovery(String reason) {
+    private void suspendForRecovery(String reason) {
         // Leave the booked UUIDs and persistent bodies available to the normal
         // restore path. Losing sight of a mob is never a death receipt.
         host.checkpoint();
@@ -1202,9 +1220,9 @@ public final class RiftRamEncounter {
     private void crackPillar() {
         if (pillar == null) return;
         List<PillarLayer> layers = pillarShape();
-        if (pillarDisplays.size() != layers.size()
-                || pillarDisplays.stream().anyMatch(display -> !display.isValid())) {
-            rebuildPillarDisplays();
+        if (!repairPillarDisplays()) {
+            if (!closed) pillarColliderPending = true;
+            return;
         }
         for (int index = 0; index < pillarDisplays.size(); index++) {
             BlockDisplay display = pillarDisplays.get(index);
@@ -1608,6 +1626,7 @@ public final class RiftRamEncounter {
         boolean restored = host.clearPillarCollider();
         clearPillarDisplays(); pillar=null; pillarId=null;
         pillarSettlePending = false; pillarColliderPending = false;
+        pillarDisplayFailures = 0;
         return restored;
     }
     private void cleanupDisplays() { cleanupDisplays(false); }

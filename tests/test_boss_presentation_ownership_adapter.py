@@ -38,7 +38,7 @@ public class BossPresentationOwnershipProbe {
  static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
  public static void main(String[] args){
   var p=new BossPresentationOwnershipProbe();
-  p.begin(BossImpactGeometryPolicy.Kind.PHASE,false);p.bossPhase=BossPhase.RIFT;
+  p.begin(BossImpactGeometryPolicy.Kind.PHASE,false);p.bossPhase=BossPhase.OVERLOAD;
   check(!gate.getAsBoolean(),"old phase effects survived new phase");
   p.begin(BossImpactGeometryPolicy.Kind.SWIPE,true);p.bossCastSequence++;
   check(!gate.getAsBoolean(),"old impact survived a replacement cast");

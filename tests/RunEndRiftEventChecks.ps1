@@ -11,6 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '../scripts/minecraft/InvokeMigrationGit.ps1')
 
 # Give every pytest invocation in this gate a private temp root. Windows can
 # deny cleanup of the shared pytest-of-user\pytest-current junction when
@@ -144,7 +145,7 @@ function Invoke-NestedPowershell {
   try {
     $startArgs = @{
       FilePath = 'powershell'
-      ArgumentList = $ArgumentList
+      ArgumentList = ConvertTo-GitArgumentLine $ArgumentList
       NoNewWindow = $true
       Wait = $true
       PassThru = $true

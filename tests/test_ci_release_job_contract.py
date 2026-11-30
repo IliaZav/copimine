@@ -227,14 +227,18 @@ def test_candidate_preparation_builds_the_end_event_pin_before_staging() -> None
     source = (scripts / "PrepareMigrationCandidates.ps1").read_text(encoding="utf-8")
     builder = (scripts / "BuildMigrationPlugins.ps1").read_text(encoding="utf-8")
     project = (ROOT / "tools/minecraft-26.3/build.gradle").read_text(encoding="utf-8")
-    build_index = source.index("& (Join-Path $PSScriptRoot 'BuildMigrationPlugins.ps1') -JavaHome $BuildJavaHome")
+    build_index = source.index("$migrationBuild = Start-Process -FilePath 'powershell' -ArgumentList $buildArguments")
+    assert source.count("(Join-Path $PSScriptRoot 'BuildMigrationPlugins.ps1')") == 1
+    assert source.index("$buildArguments = ConvertTo-GitArgumentLine") < build_index
+    assert source.index("if ($migrationBuild.ExitCode -ne 0)") > build_index
     candidate_index = source.index("build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar")
     stage_index = source.index("install_migration_server_plugins.py")
 
     assert build_index < candidate_index < stage_index
     assert "copimine-end-event/build-plugin.ps1" not in source
     assert "$env:JAVA_HOME = (Resolve-Path -LiteralPath $JavaHome).Path" in builder
-    assert "-p $profileDirectory migrationPlugins" in builder
+    assert "'migrationPlugins', '--continue'" in builder
+    assert "'org.gradle.launcher.GradleMain'" in builder
     assert "endEvent: ['copimine-end-event', 'CopiMineEndEvent']" in project
     assert 'dependsOn(modules.keySet().collect { "${it}Jar" })' in project
     assert "dependsOn('verifyPaperApi', 'verifyMigrationPluginResources')" in project

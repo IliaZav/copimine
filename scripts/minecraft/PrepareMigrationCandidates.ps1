@@ -12,6 +12,7 @@ $profile = Get-Content -LiteralPath (Join-Path $root 'tools/minecraft-26.3/profi
 $pluginLock = Get-Content -LiteralPath (Join-Path $root 'tools/minecraft-26.3/server-plugins.lock.json') -Raw | ConvertFrom-Json
 $clientModsLock = Get-Content -LiteralPath (Join-Path $root 'tools/minecraft-26.3/client-mods.lock.json') -Raw | ConvertFrom-Json
 . (Join-Path $PSScriptRoot 'DownloadPinnedArtifact.ps1')
+. (Join-Path $PSScriptRoot 'InvokeMigrationGit.ps1')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -182,7 +183,6 @@ foreach ($clientMod in $clientModsLock.modules) {
     } finally { $modArchive.Dispose() }
 }
 
-& (Join-Path $PSScriptRoot 'BuildMigrationPlugins.ps1') -JavaHome $BuildJavaHome
 # The nested script launches Gradle and javac, both of which write progress and
 # deprecation notices to stderr. Invoked through the call operator that text
 # reaches this process, and under $ErrorActionPreference='Stop' PowerShell turns
@@ -191,10 +191,11 @@ foreach ($clientMod in $clientModsLock.modules) {
 $migrationBuildStdout = [IO.Path]::GetTempFileName()
 $migrationBuildStderr = [IO.Path]::GetTempFileName()
 try {
-    $migrationBuild = Start-Process -FilePath 'powershell' -ArgumentList @(
+    $buildArguments = ConvertTo-GitArgumentLine @(
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
         (Join-Path $PSScriptRoot 'BuildMigrationPlugins.ps1'),
-        '-JavaHome', $BuildJavaHome) `
+        '-JavaHome', $BuildJavaHome)
+    $migrationBuild = Start-Process -FilePath 'powershell' -ArgumentList $buildArguments `
         -NoNewWindow -Wait -PassThru `
         -RedirectStandardOutput $migrationBuildStdout -RedirectStandardError $migrationBuildStderr
     if ($migrationBuild.ExitCode -ne 0) {

@@ -124,7 +124,9 @@ public class TentacleHitAdapterProbe {
             new me.copimine.endevent.domain.GuardianDeathLedger(17L);
     final Set<Integer> tentacleGuardianWarnedSlots = new HashSet<>();
     final Map<UUID, Long> tentacleNextAttackTick = new HashMap<>();
+    final Map<String, Long> tentacleRegionHitTick = new HashMap<>();
     final Object keyTentacleHealth = new Object(), keyTentacleHealthState = new Object();
+    final Object keyTentacleRegion = new Object();
     final double TENTACLE_TEMPORARY_MAX_HEALTH = 20;
     final String eventId = "hit-window-probe";
     final long generation = 17, tentacleActiveMillis = 0;
@@ -146,6 +148,7 @@ public class TentacleHitAdapterProbe {
         guardianDeaths.markAlive(0);
     }
     ItemDisplay tentacleDisplayForHitbox(ItemDisplay hitbox) { return hitbox; }
+    int readInt(ItemDisplay item, Object key, int fallback) { return fallback; }
     boolean isActiveBossParticipant(Player attacker) { return attacker == player; }
     Player playerDamageOwner(Object source) {
         return source instanceof Player p ? p : source instanceof Projectile p ? p.shooter : null;

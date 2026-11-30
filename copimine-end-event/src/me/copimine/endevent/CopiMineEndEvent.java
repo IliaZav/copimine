@@ -206,6 +206,7 @@ import me.copimine.endevent.domain.LastSealArenaRitualPolicy;
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
 import me.copimine.endevent.domain.TentacleGuardianPolicy;
 import me.copimine.endevent.domain.TentacleGuardianLayoutPolicy;
+import me.copimine.endevent.domain.TentacleHitRegionPolicy;
 import me.copimine.endevent.domain.TentacleScalingPolicy;
 import me.copimine.endevent.domain.TentacleThrowPolicy;
 import me.copimine.endevent.domain.ShieldOrbitPolicy;
@@ -1800,6 +1801,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** Permanent guardian hitboxes are separate from the client visual carrier. */
     private final Map<UUID, UUID> tentacleHitboxesByDisplay = new HashMap<>();
     private final Map<UUID, UUID> tentacleDisplaysByHitbox = new HashMap<>();
+    /**
+     * V7 §14.3: pose-aligned sections of the large permanent body (base,
+     * middle, upper, tip). Every carrier maps back to the same display and
+     * guardian health ledger; one swing that touches neighbours is
+     * deduplicated by {@link #tentacleRegionHitTick}.
+     */
+    private final Map<UUID, List<UUID>> tentacleHitRegionsByDisplay = new HashMap<>();
+    private final Map<String, Long> tentacleRegionHitTick = new HashMap<>();
     private final Map<Integer, Double> tentacleGuardianHealth = new HashMap<>();
     private final Map<Integer, Long> tentacleGuardianRespawnDeadlineMillis = new HashMap<>();
     /**
@@ -2460,6 +2469,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private NamespacedKey keyTentacleTemporary;
     private NamespacedKey keyTentacleSlot;
     private NamespacedKey keyTentacleDisplay;
+    private NamespacedKey keyTentacleRegion;
     private NamespacedKey keyTentacleHealth;
     private NamespacedKey keyTentacleMaxHealth;
     private NamespacedKey keyTentacleHealthState;
@@ -2634,6 +2644,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             keyTentacleTemporary = new NamespacedKey(this, "end_event_tentacle_temporary");
             keyTentacleSlot = new NamespacedKey(this, "end_event_tentacle_slot");
             keyTentacleDisplay = new NamespacedKey(this, "end_event_tentacle_display");
+            keyTentacleRegion = new NamespacedKey(this, "end_event_tentacle_region");
             keyTentacleHealth = new NamespacedKey(this, "end_event_tentacle_health");
             keyTentacleMaxHealth = new NamespacedKey(this, "end_event_tentacle_max_health");
             keyTentacleHealthState = new NamespacedKey(this, "end_event_tentacle_health_state");
@@ -7897,6 +7908,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             record.put("serverLogicalRadius", tentacleHitboxWidth() / 2.0D);
             record.put("hitboxWidth", tentacleHitboxWidth());
             record.put("hitboxHeight", tentacleHitboxHeight());
+            List<UUID> regions = tentacleHitRegionsByDisplay.getOrDefault(state.entityId(), List.of());
+            record.put("serverHitRegionEntities", regions.size());
+            record.put("hitRegionCount", regions.size());
+            record.put("serverHitRegions",
+                    regions.stream().map(UUID::toString).toList());
             record.put("clientRenderScale", TentacleScalingPolicy.DEFAULT_CLIENT_RENDER_SCALE);
             record.put("animationId", state.state().name());
             record.put("temporary", state.temporary());
@@ -13474,7 +13490,28 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             return;
         }
+        // V7 §14.3: the body is several overlapping sections. A single swing
+        // or sweep that touches two neighbours resolves once, not once per
+        // piece; a second real swing arrives on a later server tick.
+        String dedupKey = attacker.getUniqueId() + "|" + display.getUniqueId();
+        Long previousTick = tentacleRegionHitTick.put(dedupKey, eventTickCounter);
+        if (previousTick != null && previousTick == eventTickCounter) {
+            if (localDiagnostics) {
+                getLogger().info("RIFT_TENTACLE_DAMAGE_DEDUP entity=" + display.getUniqueId()
+                        + " hitbox=" + event.getEntity().getUniqueId()
+                        + " attacker=" + attacker.getUniqueId() + " tick=" + eventTickCounter);
+            }
+            return;
+        }
         applyTentacleGuardianDamage(display, Math.max(0.0D, event.getFinalDamage()), attacker);
+        if (localDiagnostics) {
+            getLogger().info("RIFT_TENTACLE_DAMAGE_ROUTE entity=" + display.getUniqueId()
+                    + " hitbox=" + event.getEntity().getUniqueId()
+                    + " region=" + readInt(event.getEntity(), keyTentacleRegion, -1)
+                    + " attacker=" + attacker.getUniqueId()
+                    + " final_damage=" + String.format(Locale.ROOT, "%.3f",
+                    Math.max(0.0D, event.getFinalDamage())));
+        }
     }
 
     /** Collision is not accepted damage; the living carrier's damage event owns HP. */
@@ -60808,6 +60845,140 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 tentacleHitboxHeight() / 12.0D) * 1.02D;
     }
 
+    /**
+     * V7 §14.3: split the single tall carrier into overlapping aimable
+     * sections. The mother carrier stays in place as the full-envelope native
+     * health carrier, so Jade, projectiles and any legacy lookup keep working;
+     * the sections only add precise, pose-aligned contact points.
+     */
+    private void spawnTentacleHitRegions(ItemDisplay display, boolean official,
+                                         int slot, double guardianHealth) {
+        if (display == null || display.getWorld() == null || keyTentacleRegion == null) {
+            return;
+        }
+        List<TentacleHitRegionPolicy.Region> regions =
+                TentacleHitRegionPolicy.permanentRegions(tentacleHitboxHeight(),
+                        tentacleHitboxWidth(), tentacleAnimationState(display));
+        if (regions.isEmpty()) {
+            return;
+        }
+        List<UUID> carriers = new ArrayList<>(regions.size());
+        for (TentacleHitRegionPolicy.Region region : regions) {
+            Location at = tentacleRegionLocation(display, region);
+            if (at == null) {
+                continue;
+            }
+            double scale = TentacleHitRegionPolicy.carrierScale(region);
+            LivingEntity carrier = at.getWorld().spawn(at, Giant.class, entity -> {
+                entity.setAI(false);
+                entity.setInvisible(true);
+                entity.setPersistent(false);
+                entity.setGravity(false);
+                entity.setCollidable(false);
+                entity.setInvulnerable(false);
+                entity.setSilent(true);
+                entity.setCustomNameVisible(false);
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY,
+                        Integer.MAX_VALUE, 0, false, false, false));
+                AttributeInstance regionScale = entity.getAttribute(Attribute.GENERIC_SCALE);
+                if (regionScale != null) {
+                    regionScale.setBaseValue(scale);
+                }
+                AttributeInstance maxHealth = entity.getAttribute(Attribute.GENERIC_MAX_HEALTH);
+                if (maxHealth != null) {
+                    maxHealth.setBaseValue(guardianHealth);
+                }
+                entity.setHealth(guardianHealth);
+            });
+            tag(carrier, EVENT_KIND_TENTACLE, 0, official);
+            var data = carrier.getPersistentDataContainer();
+            data.set(keyTentacleDisplay, PersistentDataType.STRING,
+                    display.getUniqueId().toString());
+            data.set(keyTentacleRegion, PersistentDataType.INTEGER, region.index());
+            data.set(keyTentacleSlot, PersistentDataType.INTEGER, slot);
+            data.set(keyTentacleTemporary, PersistentDataType.BYTE, (byte) 0);
+            data.set(keyTentacleHealth, PersistentDataType.DOUBLE, guardianHealth);
+            data.set(keyTentacleMaxHealth, PersistentDataType.DOUBLE, guardianHealth);
+            data.set(keyTentacleHealthState, PersistentDataType.STRING,
+                    TentacleGuardianPolicy.healthVisualState(guardianHealth, guardianHealth));
+            carriers.add(carrier.getUniqueId());
+        }
+        if (!carriers.isEmpty()) {
+            tentacleHitRegionsByDisplay.put(display.getUniqueId(), List.copyOf(carriers));
+            getLogger().info("RIFT_TENTACLE_REGIONS event=" + eventId
+                    + " display=" + display.getUniqueId() + " slot=" + slot
+                    + " sections=" + carriers.size());
+        }
+    }
+
+    private Location tentacleRegionLocation(ItemDisplay display,
+                                            TentacleHitRegionPolicy.Region region) {
+        if (display == null || region == null || display.getWorld() == null) {
+            return null;
+        }
+        Location base = display.getLocation();
+        Vector facing = base.getDirection();
+        facing.setY(0.0D);
+        if (facing.lengthSquared() < 1.0E-6D) {
+            facing = new Vector(0.0D, 0.0D, 1.0D);
+        } else {
+            facing.normalize();
+        }
+        return base.clone()
+                .add(facing.getX() * region.forwardOffset(), region.centerY(),
+                        facing.getZ() * region.forwardOffset());
+    }
+
+    /** Keep the sections on the same side of the base as the authored pose. */
+    private void positionTentacleHitRegions(ItemDisplay display,
+                                            TentacleAnimationPolicy.State state) {
+        if (display == null) {
+            return;
+        }
+        List<UUID> carriers = tentacleHitRegionsByDisplay.get(display.getUniqueId());
+        if (carriers == null || carriers.isEmpty()) {
+            return;
+        }
+        List<TentacleHitRegionPolicy.Region> regions =
+                TentacleHitRegionPolicy.permanentRegions(tentacleHitboxHeight(),
+                        tentacleHitboxWidth(), state);
+        for (int index = 0; index < Math.min(carriers.size(), regions.size()); index++) {
+            Entity carrier = ownedEntities.get(carriers.get(index));
+            if (carrier == null) {
+                carrier = Bukkit.getEntity(carriers.get(index));
+            }
+            if (carrier == null || !carrier.isValid() || carrier.isDead()) {
+                continue;
+            }
+            Location at = tentacleRegionLocation(display, regions.get(index));
+            if (at != null) {
+                carrier.teleport(at);
+            }
+        }
+    }
+
+    private void removeTentacleHitRegions(UUID displayId, String reason) {
+        List<UUID> carriers = tentacleHitRegionsByDisplay.remove(displayId);
+        if (carriers == null) {
+            return;
+        }
+        String displaySuffix = "|" + displayId;
+        tentacleRegionHitTick.keySet().removeIf(key -> key.endsWith(displaySuffix));
+        for (UUID carrierId : carriers) {
+            Entity carrier = unregisterOwnedEntity(carrierId, reason + "-region");
+            if (carrier == null) {
+                carrier = Bukkit.getEntity(carrierId);
+            }
+            unbindEventEntityClient(carrierId);
+            if (carrier != null && carrier.isValid() && !carrier.isDead()) {
+                carrier.remove();
+            }
+        }
+        getLogger().info("RIFT_TENTACLE_REGION_CLEANUP event=" + eventId
+                + " display=" + displayId + " sections=" + carriers.size()
+                + " reason=" + reason);
+    }
+
     private boolean tentacleGuardianShielded() {
         return tentacleGuardianShieldedAt(bossPhase);
     }
@@ -61329,6 +61500,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 tentacleController.state(display.getUniqueId()).state());
         renderTentacleTransition(display,
                 tentacleController.state(display.getUniqueId()).state());
+        if (permanentGuardian) {
+            spawnTentacleHitRegions(display, official, Math.max(0, slot), guardianMaxHealth);
+        }
         getLogger().info("RIFT_TENTACLE_SPAWN event=" + eventId
                 + " entity=" + display.getUniqueId() + " generation=" + generation
                 + " temporary=" + temporary + " slot=" + slot
@@ -62343,6 +62517,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     PersistentDataType.STRING, target == null ? "" : target.toString());
         }
         sendTentacleAnimationVisualUpdate(display, canonical);
+        positionTentacleHitRegions(display, canonical);
         renderTentacleTransition(display, canonical);
         getLogger().info("RIFT_TENTACLE_STATE event=" + eventId
                 + " entity=" + display.getUniqueId() + " state="
@@ -62480,6 +62655,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (displayId == null) {
             return;
         }
+        removeTentacleHitRegions(displayId, reason);
         UUID hitboxId = tentacleHitboxesByDisplay.remove(displayId);
         if (hitboxId == null) {
             return;

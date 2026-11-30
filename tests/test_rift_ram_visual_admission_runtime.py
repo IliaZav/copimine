@@ -70,6 +70,7 @@ public class RamVisualAdmissionProbe {
     // Resting placements of the live shells, recorded by buildPillar() so the
     // crack animation can restore the authored pose.
     final Map<UUID,Location> pillarRestPositions=new HashMap<>();
+    int nextStoneBarrageTick;
     boolean closed,completed,pillarSkeletonSpawned, pillarSkeletonDefeated, ramDefeated;
     void tickSwarms(List<Player> players){}
     void tickPillarSkeleton(List<Player> players){}

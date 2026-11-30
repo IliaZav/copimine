@@ -8671,6 +8671,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private long sealCocoonRefreshTick;
     private int sealCocoonMask = -1;
     private UUID sealCocoonActor;
+    private LastSealArenaReveal.CocoonPlacement sealCocoonPlacement;
     private final Set<me.copimine.endevent.runtime.SpellCastRuntime.CastKey> lastSealSceneCasts =
             new java.util.HashSet<>();
 
@@ -8722,11 +8723,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (mask == 0 && (sealCocoonMask <= 0 || !guardianDeaths.cocoonBroken())) return;
         if (mask == sealCocoonMask && eventTickCounter < sealCocoonRefreshTick
                 && boss.getUniqueId().equals(sealCocoonActor)) return;
-        Location anchor = finalSealCoreAnchorLocation();
-        if (anchor == null || !isArenaLocation(anchor)
-                || !anchor.getWorld().equals(boss.getWorld())) return;
-        anchor.add(0, boss.getHeight() * .60, 0);
-        float radius = (float) Math.clamp(boss.getHeight() * .77D, 3.3D, 5D);
+        if (sealCocoonPlacement == null) return;
+        Location anchor = sealCocoonPlacement.centre();
+        float radius = sealCocoonPlacement.radius();
         var placement = new me.copimine.endevent.domain.SpellCastPacket.Lane(
                 (float) anchor.getX(), (float) anchor.getY(), (float) anchor.getZ(),
                 0, 0, 0, radius, roster);
@@ -8758,6 +8757,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         lastSealSceneFirstTick = Long.MIN_VALUE;
         sealCocoonMask = -1;
         sealCocoonActor = null;
+        sealCocoonPlacement = null;
         sealCocoonRefreshTick = 0;
     }
 
@@ -8772,7 +8772,22 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 for (Player viewer : eventAudience()) refreshClientBindingsForPlayer(viewer);
             }
             publishLastSealEnvironment(false, justOpened);
-            if (lastSealArena.opened(generation) != null) publishSealCocoon(boss);
+            if (lastSealArena.sceneReady(generation)) {
+                if (sealCocoonPlacement == null) {
+                    Location anchor = finalSealCoreAnchorLocation();
+                    if (anchor == null || !isArenaLocation(anchor) || !anchor.getWorld().equals(boss.getWorld())) {
+                        throw new java.io.IOException("Last Seal cocoon has no approved centre");
+                    }
+                    sealCocoonPlacement = lastSealArena.fitCocoon(
+                            anchor.clone().add(0, boss.getHeight() * .60D, 0), lastSealProtectedCells());
+                    if (sealCocoonPlacement == null) {
+                        throw new java.io.IOException("Last Seal cocoon does not fit the approved arena");
+                    }
+                    getLogger().info("LAST_SEAL_COCOON_ADMITTED generation=" + generation
+                            + " radius=" + sealCocoonPlacement.radius());
+                }
+                publishSealCocoon(boss);
+            }
             if (lastSealArena.playing(generation, eventTickCounter)) {
                 freezeLastSealActor(boss);
                 if (lastSealArena.takeAscension(generation, eventTickCounter)) {
@@ -24321,9 +24336,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         Location current = entity.getLocation();
-        boolean standingOnCore = isCoreBlockPosition(current);
+        boolean groundedSeal = entity instanceof LivingEntity boss
+                && EVENT_KIND_BOSS.equals(readString(boss, keyKind)) && isCurrentBossMeleeFury()
+                && lastSealArena != null && lastSealArena.opened(generation) != null;
+        boolean standingOnCore = isCoreBlockPosition(current)
+                && !(groundedSeal && cocoonFallBodyClear((LivingEntity) entity, current));
         boolean outsideHorizontalRadius = horizontalDistanceSquared(current, anchor) > radius * radius;
-        boolean outsideVerticalRadius = outsideCombatVertical(current, anchor);
+        boolean outsideVerticalRadius = groundedSeal ? !isArenaLocation(current) : outsideCombatVertical(current, anchor);
         int chamber = realitySplitChamberId(entity);
         boolean closedChamber = chamber >= 0
                 && !realitySplitChamberController.allChambersComplete(generation);
@@ -24391,7 +24410,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     current.getX() - anchor.getX(), current.getZ() - anchor.getZ(), radius);
             preferred = anchor.clone().add(offset.x(), 0.0D, offset.z());
         }
-        if (entity instanceof Mob mob && mob.getTarget() instanceof Player target) {
+        if (groundedSeal) {
+            CombatMovementPolicy.Step offset = CombatMovementPolicy.leashReturnOffset(
+                    current.getX() - anchor.getX(), current.getZ() - anchor.getZ(), Math.max(0D, radius - 1.5D));
+            preferred = anchor.clone().add(offset.x(), 0D, offset.z());
+        } else if (entity instanceof Mob mob && mob.getTarget() instanceof Player target) {
             preferred = realitySplitCombatPreferred(anchor, preferred, target, mob);
         }
         Location safe = findSafeCombatLocation(anchor, preferred, radius - 0.75D, minCoreDistance,
@@ -27546,6 +27569,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && endEventBridgeV4 != null && endEventBridgeV4.isReady(owner.getUniqueId());
     }
 
+    private boolean refuseNamedEchoAdmission(me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell cell,
+                                             String reason) {
+        getLogger().warning("WAVE7_ECHO_ADMISSION_REFUSED event=" + eventId + " generation=" + generation
+                + " chamber=" + cell.chamber() + " slot=" + cell.ordinal() + " reason=" + reason);
+        return false;
+    }
+
     private boolean ensureNamedEchoDuelActor(World world, Location core,
                                               RealitySplitTrialController.NamedTrialState trial,
                                               me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell cell,
@@ -27576,15 +27606,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (found == null && !mayCreate) return false;
 
         Player owner = Bukkit.getPlayer(cell.owner());
-        if (planned && (owner == null || !owner.isOnline() || owner.isDead()
-                || owner.getWorld() != world || !isNamedEchoClientReady(owner)
-                || combatProfiles.echoBehaviorStrategy(cell.owner()) == null)) return false;
+        if (planned) {
+            if (owner == null || !owner.isOnline() || owner.isDead() || owner.getWorld() != world) {
+                return refuseNamedEchoAdmission(cell, "owner-unavailable");
+            }
+            if (!isNamedEchoClientReady(owner)) return refuseNamedEchoAdmission(cell, "client-binding-not-ready");
+            if (combatProfiles.echoBehaviorStrategy(cell.owner()) == null) {
+                return refuseNamedEchoAdmission(cell, "missing-combat-profile");
+            }
+        }
         // ECHO-002: the realm is frozen once, at admission. A duel that cannot be
         // placed in its own realm never falls back into the other group's room.
         me.copimine.endevent.domain.wave7.EchoRealmAssignmentPolicy.Realm echoRealm =
                 namedEchoRealmOf(trial.owners(), cell.owner());
-        if (echoRealm == null) return false;
-        if (planned && !placeEchoOwnerInRealm(owner, echoRealm, trial.chamber())) return false;
+        if (echoRealm == null) return refuseNamedEchoAdmission(cell, "realm-not-assigned");
 
         me.copimine.endevent.runtime.wave7.EchoReplicaInventory replica;
         me.copimine.endevent.domain.wave7.EchoBehaviorStrategy strategy;
@@ -27599,9 +27634,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             try {
                 replica = me.copimine.endevent.runtime.wave7.EchoReplicaInventory.capture(
                         owner.getInventory(), duel.eventId(), generation, duel.duelId(), cell.owner());
-                for (int slot = 0; slot < 42; slot++) if (replica.state().item(slot).custom()) return false;
+                // The replica already projects a blocked custom descriptor as an empty slot.
+                // Admission can continue without exporting the owner's custom data or behavior.
             } catch (RuntimeException invalidLoadout) {
-                return false;
+                return refuseNamedEchoAdmission(cell, "capture-invalid-loadout");
             }
         } else {
             ownerHealth = duel.ownerStartingHealth();
@@ -27612,8 +27648,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         duel.replicaState(), duel.eventId(), duel.attemptGeneration(), duel.duelId(),
                         duel.ownerUuid(), duel.replicaRevision());
             } catch (RuntimeException invalidLoadout) {
-                return false;
+                return refuseNamedEchoAdmission(cell, "restore-invalid-loadout");
             }
+        }
+        if (planned && !placeEchoOwnerInRealm(owner, echoRealm, trial.chamber())) {
+            return refuseNamedEchoAdmission(cell, "owner-realm-placement-refused");
         }
 
         // Both points are measured from the realm the OWNER stands in, not from
@@ -27624,8 +27663,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (realmCore == null) return false;
         Location ownerPoint = echoDuelCellPoint(realmCore, cell, ChamberIsolationPolicy.INNER_RADIUS + 2.0D);
         Location actorPoint = echoDuelCellPoint(realmCore, cell, ChamberIsolationPolicy.INNER_RADIUS + 5.0D);
-        if (ownerPoint == null || actorPoint == null) return false;
-        if (planned && !moveNamedEchoOwnerToCell(owner, ownerPoint, cell, realmCore)) return false;
+        if (ownerPoint == null || actorPoint == null) return refuseNamedEchoAdmission(cell, "cell-layout-refused");
+        if (planned && !moveNamedEchoOwnerToCell(owner, ownerPoint, cell, realmCore)) {
+            return refuseNamedEchoAdmission(cell, "owner-cell-placement-refused");
+        }
 
         Pillager carrier;
         if (found == null) {
@@ -50996,7 +51037,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         observeCocoonPressure(boss);
         if (guardianPhysicalMoveActive && tickGuardianCommittedMove(boss, now)) return;
         if (tickBossCastLocomotion(boss, now, finalSealPinned)) return;
-        if (tryCocoonPressureResponse(boss) || tryStartCocoonBeam(boss, finalSealPinned)) return;
+        if (tryStartCocoonBeam(boss, finalSealPinned) || tryCocoonPressureResponse(boss)) return;
         maintainBossTargetSelection(boss, now);
         if (!finalSealPinned) {
             if (boss instanceof Mob mob) restoreBossPursuitTarget(mob, now);
@@ -51390,7 +51431,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " cinematic=" + cinematic.id() + " pose=" + cinematic.poseAnimation()
                 + " signature=" + cinematic.signature()
                 + " durationMs=" + cinematic.durationMillis());
-        announceEventTitle("§5" + cinematic.title(), "§f" + cinematic.subtitle(), true);
         playBossPhaseTransitionCue(boss, cinematic);
         sendCurrentBossPhaseVisualUpdate(boss, bossPhase, cinematic.poseAnimation());
         playEventMusic(musicForPhase());
@@ -58258,8 +58298,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void tickOverloadSignatureCasts(LivingEntity boss) {
         if (boss == null || bossPhase != BossPhase.OVERLOAD || bossDefeatCinematicStarted
                 || bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
-                || bossAmbushOwnsMajorCast() || isKaguneRingCastActive()
-                || !arenaInfernoBlocks.isEmpty()) {
+                || bossAmbushOwnsMajorCast() || isKaguneRingCastActive()) {
             return;
         }
         if (phase != EventPhase.BOSS_ACTIVE && !isTestBoss(boss)) {
@@ -58457,7 +58496,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         long totalTicks = InfernalForgePolicy.totalTicks();
         bossAbilityState = BossAbilityState.EXECUTING;
         bossCastDeadlineMillis = System.currentTimeMillis() + 50L * totalTicks;
-        announceEventTitle("§6АДСКАЯ КУЗНЯ", "§cКузня втягивает огонь арены — уклоняйся!", true);
         world.playSound(boss.getLocation(), Sound.ENTITY_BLAZE_AMBIENT, SoundCategory.HOSTILE, 1.4F, 0.5F);
         getLogger().info("BOSS_SPELL_INFERNAL_FORGE event=" + eventId + " " + InfernalForgePolicy.describe());
         final int[] elapsed = {0};
@@ -59642,7 +59680,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!canOwnCocoonBeam(boss, pinned) || taskRegistry == null || !taskRegistry.owns(generation)) return false;
         if (cocoonBeamCooldownGeneration != generation) {
             cocoonBeamCooldownGeneration = generation;
-            nextCocoonBeamTick = eventTickCounter + 140L;
+            nextCocoonBeamTick = eventTickCounter + 260L;
         }
         if (eventTickCounter < nextCocoonBeamTick || bossAbilityState != BossAbilityState.NONE
                 || bossHazardReservationId != null || isKaguneRingCastActive()
@@ -59733,7 +59771,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             chest.getWorld().playSound(chest, sound, SoundCategory.HOSTILE, stage == 1 ? 2.4F : 1.35F, .61F);
             if (stage == 0) {
                 sendBossAnimationVisualUpdate(boss, bossTelegraphAnimation(EndRiftAiPolicy.BossSpell.CHEST_BEAM));
-                target.sendActionBar(Component.text("Кокон наводит луч", NamedTextColor.LIGHT_PURPLE));
             } else if (stage == 1) {
                 sendBossAnimationVisualUpdate(boss, BossVisualCuePolicy.releaseAnimation("chest_beam"));
             } else {
@@ -59877,11 +59914,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             public double liftSpeed(Player player) {
                 Location start = player.getLocation();
-                for (int step = 1; step <= 12; step++) {
-                    Location point = start.clone().add(0, step * .5D, 0);
-                    if (!isArenaLocation(point) || !isSafeTentacleHoldLocation(point, player)) return 0D;
+                double clearRise = 0D;
+                for (int step = 1; step <= 21; step++) {
+                    double rise = step * .25D;
+                    Location point = start.clone().add(0, rise, 0);
+                    if (!isArenaLocation(point) || !isSafeTentacleHoldLocation(point, player)) break;
+                    clearRise = rise;
                 }
-                return .98D;
+                return TentacleThrowPolicy.liftSpeedForClearance(Math.max(0D, clearRise - .125D), 5D);
             }
             public void present(Location origin, me.copimine.protocol.KaguneRingFrame frame, boolean entered) {
                 if (entered) {

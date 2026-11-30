@@ -19,7 +19,7 @@ public final class WardenV5CombatPolicy {
     public enum Action {
         /** 8 blocks across by 6 blocks forward committed crushing sweep. */
         FRONTAL_SWEEP,
-        /** Self-centred, wall-piercing radius-6 sonic detonation. */
+        /** Self-centred, wall-piercing radius-8 sonic detonation. */
         ECHO_SPACE_EXPLOSION,
         /** Historic movement-trace trap. */
         SCULK_RESONANCE,
@@ -50,23 +50,16 @@ public final class WardenV5CombatPolicy {
     }
 
     // ------------------------------------------------------------------
-    // 8 x 6 Frontal Crushing Sweep
+    // 10 x 8 Frontal Crushing Sweep
     // ------------------------------------------------------------------
 
     /**
-     * Eight blocks across: four either side of the committed heading.
-     *
-     * <p>The 2026-11-29 owner directive enlarged the heavy frontal strike from
-     * the original 5x4 toward 8x6: the old volume let a party simply strafe one
-     * step out of a swing that is supposed to be the Warden's committed
-     * heavy attack. The wind-up, damage and crowd control are unchanged; only
-     * the committed footprint grew, and it is still a fixed box the party can
-     * read and step out of.</p>
+     * Ten blocks across, measured along the fixed heading shared by the warning and contact.
      */
-    public static final double SWEEP_WIDTH_BLOCKS = 8.0D;
+    public static final double SWEEP_WIDTH_BLOCKS = 10.0D;
     public static final double SWEEP_HALF_WIDTH_BLOCKS = SWEEP_WIDTH_BLOCKS / 2.0D;
-    /** Six blocks forward. */
-    public static final double SWEEP_FORWARD_BLOCKS = 6.0D;
+    /** Eight blocks forward. */
+    public static final double SWEEP_FORWARD_BLOCKS = 8.0D;
     /** 0.7..1.0 s of full-body preparation. */
     public static final int SWEEP_PREP_TICKS = 18;
     /** Player hitbox vertical tolerance; a legal player hitbox must intersect. */
@@ -123,7 +116,7 @@ public final class WardenV5CombatPolicy {
     // ------------------------------------------------------------------
 
     /** Self-centred sphere radius. */
-    public static final double ECHO_RADIUS_BLOCKS = 6.0D;
+    public static final double ECHO_RADIUS_BLOCKS = 8.0D;
     /** 1.5..2.0 s warning; 1.7 s is audible on both sides of a wall. */
     public static final int ECHO_WARNING_TICKS = 34;
     public static final double ECHO_DAMAGE = 10.0D;

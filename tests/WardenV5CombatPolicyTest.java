@@ -13,7 +13,7 @@ import java.util.List;
 public final class WardenV5CombatPolicyTest {
     public static void main(String[] args) {
         legacyIdsMapOntoFinalActions();
-        sweepIsExactlyEightBySix();
+        sweepIsExactlyTenByEight();
         sweepEffectsAreBounded();
         echoIsASelfCentredWallPiercingSphere();
         sculkResonanceIsACounterableTrace();
@@ -34,19 +34,19 @@ public final class WardenV5CombatPolicyTest {
                 "the existing lunge is not duplicated as a custom major");
     }
 
-    private static void sweepIsExactlyEightBySix() {
-        check(WardenV5CombatPolicy.SWEEP_WIDTH_BLOCKS == 8.0D,
-                "the sweep is exactly eight blocks across");
-        check(WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS == 6.0D,
-                "the sweep reaches exactly six blocks forward");
+    private static void sweepIsExactlyTenByEight() {
+        check(WardenV5CombatPolicy.SWEEP_WIDTH_BLOCKS == 10.0D,
+                "the sweep is exactly ten blocks across");
+        check(WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS == 8.0D,
+                "the sweep reaches exactly eight blocks forward");
         check(WardenV5CombatPolicy.sweepHits(0.5D, 0.0D, 0.0D),
                 "a player at the Warden's feet in front is hit");
-        check(WardenV5CombatPolicy.sweepHits(6.0D, 4.0D, 1.4D),
+        check(WardenV5CombatPolicy.sweepHits(8.0D, 5.0D, 1.4D),
                 "the true forward and lateral edges still hit");
-        check(!WardenV5CombatPolicy.sweepHits(6.05D, 0.0D, 0.0D),
-                "one step beyond six blocks forward is a miss");
-        check(!WardenV5CombatPolicy.sweepHits(2.0D, 4.05D, 0.0D),
-                "one step outside the eight-block width is a miss");
+        check(!WardenV5CombatPolicy.sweepHits(8.05D, 0.0D, 0.0D),
+                "one step beyond eight blocks forward is a miss");
+        check(!WardenV5CombatPolicy.sweepHits(2.0D, 5.05D, 0.0D),
+                "one step outside the ten-block width is a miss");
         check(!WardenV5CombatPolicy.sweepHits(-0.5D, 0.0D, 0.0D),
                 "a player behind the Warden is a miss");
         check(!WardenV5CombatPolicy.sweepHits(2.0D, 0.0D, 2.6D),
@@ -71,23 +71,23 @@ public final class WardenV5CombatPolicyTest {
                 "the one-hit window is short enough to deduplicate a tick");
         check(WardenV5CombatPolicy.SWEEP_COOLDOWN_TICKS > WardenV5CombatPolicy.SWEEP_PREP_TICKS,
                 "the sweep owns a real cooldown");
-        check(WardenV5CombatPolicy.sweepVolume().startsWith("8x6"),
+        check(WardenV5CombatPolicy.sweepVolume().startsWith("10x8"),
                 "the diagnostic volume states the exact footprint");
     }
 
     private static void echoIsASelfCentredWallPiercingSphere() {
-        check(WardenV5CombatPolicy.ECHO_RADIUS_BLOCKS == 6.0D,
-                "the detonation radius is exactly six blocks");
+        check(WardenV5CombatPolicy.ECHO_RADIUS_BLOCKS == 8.0D,
+                "the detonation radius is exactly eight blocks");
         check(WardenV5CombatPolicy.echoHits(0.0D, 0.0D, 0.0D),
                 "the caster's own cell is inside");
-        check(WardenV5CombatPolicy.echoHits(5.9D, 0.0D, 0.0D),
-                "a target within six blocks is inside");
-        check(!WardenV5CombatPolicy.echoHits(6.1D, 0.0D, 0.0D),
-                "a target beyond six blocks is outside");
+        check(WardenV5CombatPolicy.echoHits(7.9D, 0.0D, 0.0D),
+                "a target within eight blocks is inside");
+        check(!WardenV5CombatPolicy.echoHits(8.1D, 0.0D, 0.0D),
+                "a target beyond eight blocks is outside");
         // 3.4*sqrt(3) ~ 5.89 blocks, so this is a genuine three-dimensional test.
         check(WardenV5CombatPolicy.echoHits(3.4D, 3.4D, 3.4D),
                 "the volume is a real sphere, not a flat cylinder");
-        check(!WardenV5CombatPolicy.echoHits(0.0D, 0.0D, 6.5D),
+        check(!WardenV5CombatPolicy.echoHits(0.0D, 0.0D, 8.5D),
                 "the sphere is bounded vertically too");
         // Wall piercing is a property of the resolution, not of the geometry:
         // there is deliberately no cover check anywhere in this policy.

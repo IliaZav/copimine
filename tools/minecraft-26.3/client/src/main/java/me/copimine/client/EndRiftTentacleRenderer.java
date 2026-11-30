@@ -304,19 +304,19 @@ public final class EndRiftTentacleRenderer {
             EndRiftRenderSubmission.submit(context, camera, SpellVisualRenderer.layer(), (matrices, buffer) -> {
                 var section = SpellVisualRenderer.profile(SpellVisualGeometry.Quality.REDUCED, false);
                 int count = frame.instances();
-                int stride = Math.max(2, (count + 31) / 32);
+                // Keep the particle accents on the stable base stems as new model stems emerge.
+                int stride = 2;
                 double radius = frame.previousRadius() + (frame.radius() - frame.previousRadius()) * partialTick;
                 double rise = frame.renderRise(partialTick);
-                for (int i = 0; i < count; i += stride) {
-                    if (!frame.drawsInstance(i)) continue;
+                for (int i = 0; i < Math.min(count, 48); i += stride) {
+                    if (!frame.drawsInstance(i, radius)) continue;
+                    double accentRise = rise * frame.stemRise(i, radius);
+                    if (accentRise <= .02D) continue;
                     double angle = frame.direction(i);
-                    boolean nearGap = frame.gaps().stream().anyMatch(gap ->
-                            Math.abs(KaguneRingFrame.wrap(angle - gap)) * radius <= KaguneRingFrame.GAP_WIDTH / 2 + .36D);
-                    if (nearGap) continue;
                     double x = Math.cos(angle), z = Math.sin(angle);
                     Vec3 root = origin.add(x * radius, .07D, z * radius);
-                    double height = .12D + .96D * rise;
-                    int alpha = (int) (frame.stage() == KaguneRingFrame.RETRACT ? 189 * rise : 189);
+                    double height = .12D + .96D * accentRise;
+                    int alpha = (int) (189 * accentRise);
                     Vec3[] centers = {root.add(-x * .34D, 0, -z * .34D),
                             root, root.add(x * .15D, height * .52D, z * .15D),
                             root.add(-x * .21D, height, -z * .21D)};
@@ -353,20 +353,20 @@ public final class EndRiftTentacleRenderer {
         int light = 0x00F000F0;
         int count = frame.instances();
         for (int i = 0; i < count; i++) {
-            if (!frame.drawsInstance(i)) continue;
-            // Neighbours rise and fall out of phase, so the row reads as a wave
-            // travelling around the circle instead of one rigid wall sliding
-            // outward. The authoritative contact band is unchanged.
-            double instanceRise = EndRiftTentacleAnimator.ringInstanceRise(
-                    i, count, frame.stage(), renderRise, frame.strike());
+            if (!frame.drawsInstance(i, radius)) continue;
+            int angleIndex = frame.angularPhaseIndex(i);
+            double phaseRise = frame.stage() == KaguneRingFrame.TRAVEL ? 1D
+                    : EndRiftTentacleAnimator.ringInstanceRise(
+                            angleIndex, KaguneRingFrame.MAX_INSTANCES, frame.stage(), renderRise, frame.strike());
+            double instanceRise = frame.stemRise(i, radius) * phaseRise;
             if (instanceRise <= 0.02D) continue;
-            var pose = EndRiftTentacleAnimator.ringPose(frame, i, count);
+            var pose = EndRiftTentacleAnimator.ringPose(frame, angleIndex, KaguneRingFrame.MAX_INSTANCES);
             double angle = frame.direction(i);
             matrices.pushPose();
             matrices.translate(origin.x + Math.cos(angle) * radius,
                     origin.y-KaguneRingFrame.HEIGHT*(1D-instanceRise), origin.z + Math.sin(angle) * radius);
             matrices.rotate(Axis.YP, (float) (-angle + Math.PI / 2D));
-            matrices.scale(width, height * (float) Math.max(0.55D, instanceRise), width);
+            matrices.scale(width, height, width);
             RIG.render(matrices, vertices, pose, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
             matrices.popPose();
         }

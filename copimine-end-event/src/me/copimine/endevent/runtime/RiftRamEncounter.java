@@ -80,6 +80,21 @@ public final class RiftRamEncounter {
     private record PillarLayer(Material material, double x, double y, double z,
                                Vector3f scale, boolean luminous) {}
     private record Debris(BlockDisplay display, Location start, Vector velocity, int born) {}
+    private record StoneArc(Location origin, Location landing) {
+        Location at(double progress) {
+            Vector displacement = landing.toVector().subtract(origin.toVector());
+            return origin.clone().add(displacement.multiply(progress))
+                    .add(0, 10D * progress * (1D - progress), 0);
+        }
+    }
+    private record FlyingStone(StoneArc arc, BlockDisplay body) {}
+    private static final int STONE_WARNING_TICKS = 24;
+    private static final int STONE_FLIGHT_TICKS = 30;
+    private int nextStoneBarrageTick;
+    private int stoneBarrageStarted;
+    private final List<StoneArc> stoneWarnings = new ArrayList<>(3);
+    private final List<FlyingStone> flyingStones = new ArrayList<>(3);
+    private final Set<UUID> stoneBarrageVictims = new HashSet<>();
     private record SpireCast(WaveSixPillarSkeletonPolicy.Ability ability, UUID target,
                              Location locked, int releaseTick) { }
     private final Host host;
@@ -378,6 +393,7 @@ public final class RiftRamEncounter {
                     RiftRamPolicy.pillarColliderHeight(impacts)))
                 throw new IllegalStateException("pillar-collider-refused");
             nextPillarTick = tick;
+            nextStoneBarrageTick = tick + 80;
             site.getWorld().playSound(site,Sound.BLOCK_DEEPSLATE_PLACE, finale?2.4f:1.6f, finale?.35f:.5f);
             if (finale && !pillarSkeletonSpawned) {
                 spawnPillarSkeleton();
@@ -539,6 +555,11 @@ public final class RiftRamEncounter {
                     chaseFocus=focus==null?null:focus.getUniqueId(); chaseFocusUntil=tick+60;
                 }
                 ram.setTarget(focus);
+                if (!stoneWarnings.isEmpty() || !flyingStones.isEmpty()) {
+                    tickStoneBarrage(players);
+                    avoidPillar();
+                    return;
+                }
                 if(focus==null) return;
                 // A stomp is refused during a charge, a stun, the spawn frame and
                 // the completion transition: firing it there would either cancel a
@@ -552,7 +573,10 @@ public final class RiftRamEncounter {
                     target=focus.getUniqueId(); chargeAim=focus.getLocation().clone();
                     face(chargeAim); begin(Action.CHARGE_WARNING); hold();
                     ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_ROAR,1.7f,.8f);
-                } else avoidPillar();
+                } else {
+                    tryStartStoneBarrage(focus);
+                    avoidPillar();
+                }
             }
             case CHARGE_WARNING -> {
                 hold();
@@ -715,6 +739,132 @@ public final class RiftRamEncounter {
             viewer.spawnParticle(Particle.BLOCK, hooves, hoofCount, 0.7D, 0.02D, 0.7D, 0.0D,
                     Material.DEEPSLATE.createBlockData());
         }
+    }
+
+    private void tryStartStoneBarrage(Player target) {
+        if (pillar == null || pillarColliderPending || tick < nextStoneBarrageTick
+                || RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts))) return;
+        nextStoneBarrageTick = tick + 25;
+        Location origin = pillar.clone().add(0, RiftRamPolicy.pillarSilhouetteHeight(impacts) + .7D, 0);
+        Location centre = target.getLocation();
+        centre.setY(host.floorY() + 1.08D);
+        Vector aim = centre.toVector().subtract(origin.toVector()).setY(0D);
+        if (aim.lengthSquared() < 25D || aim.lengthSquared() > 1024D) return;
+        Vector lateral = aim.normalize().crossProduct(new Vector(0, 1, 0));
+        for (int lane = -1; lane <= 1; lane++) {
+            Location landing = centre.clone().add(lateral.clone().multiply(lane * 3.4D));
+            if (!stoneAirClear(landing) || !landing.clone().subtract(0, .25D, 0).getBlock().getType().isSolid()) continue;
+            StoneArc arc = new StoneArc(origin, landing);
+            boolean clear = true;
+            for (int i = 0; i < STONE_FLIGHT_TICKS; i++) {
+                if (!stoneSegmentClear(arc.at((double) i / STONE_FLIGHT_TICKS),
+                        arc.at((i + 1D) / STONE_FLIGHT_TICKS))) {
+                    clear = false;
+                    break;
+                }
+            }
+            if (clear) stoneWarnings.add(arc);
+        }
+        if (stoneWarnings.isEmpty()) return;
+        stoneBarrageStarted = tick;
+        nextStoneBarrageTick = tick + 115;
+        stoneBarrageVictims.clear();
+        origin.getWorld().playSound(origin, Sound.BLOCK_PISTON_EXTEND, 1.5F, .52F);
+    }
+
+    private boolean stoneAirClear(Location at) {
+        return host.inArena(at) && at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)
+                && at.getBlock().isPassable() && !at.getBlock().isLiquid();
+    }
+
+    private boolean stoneSegmentClear(Location from, Location to) {
+        if (!stoneAirClear(from) || !stoneAirClear(to)) return false;
+        Vector step = to.toVector().subtract(from.toVector());
+        double length = step.length();
+        return length < 1.0E-5D || from.getWorld().rayTraceBlocks(from,
+                step.multiply(1D / length), length, FluidCollisionMode.ALWAYS, true) == null;
+    }
+
+    private void tickStoneBarrage(List<Player> players) {
+        int age = tick - stoneBarrageStarted;
+        if (age <= STONE_WARNING_TICKS) {
+            for (StoneArc arc : stoneWarnings) {
+                if (age % 4 == 0) {
+                    renderStoneWarning(arc.landing(), false);
+                    arc.origin().getWorld().spawnParticle(Particle.CAMPFIRE_COSY_SMOKE, arc.origin(), 6, .38D, .2D, .38D, .01D);
+                }
+                if (age < STONE_WARNING_TICKS) continue;
+                try {
+                    BlockDisplay body = block(arc.origin(), Material.DEEPSLATE,
+                            new Vector3f(1.45F, 1.25F, 1.35F));
+                    flyingStones.add(new FlyingStone(arc, body));
+                } catch (RuntimeException unavailable) {
+                    // Without a visible projectile there is no contact damage.
+                }
+            }
+            if (age == STONE_WARNING_TICKS) {
+                stoneWarnings.clear();
+                if (!flyingStones.isEmpty()) pillar.getWorld().playSound(pillar, Sound.ENTITY_GENERIC_EXPLODE, 1.4F, .53F);
+            }
+            return;
+        }
+        int flight = age - STONE_WARNING_TICKS;
+        for (Iterator<FlyingStone> iterator = flyingStones.iterator(); iterator.hasNext();) {
+            FlyingStone stone = iterator.next();
+            Location from = stone.arc().at((flight - 1D) / STONE_FLIGHT_TICKS);
+            Location to = stone.arc().at((double) flight / STONE_FLIGHT_TICKS);
+            if (stone.body().isValid() && stoneSegmentClear(from, to) && host.move(stone.body(), to)) {
+                stone.body().setTransformation(new Transformation(new Vector3f(-.72F, -.6F, -.67F),
+                        new Quaternionf().rotateXYZ(flight * .17F, flight * .23F, flight * .13F),
+                        new Vector3f(1.45F, 1.25F, 1.35F), new Quaternionf()));
+                if (flight < STONE_FLIGHT_TICKS) {
+                    if (flight % 6 == 0) renderStoneWarning(stone.arc().landing(), true);
+                    continue;
+                }
+                impactStone(to, players);
+            }
+            host.remove(stone.body());
+            iterator.remove();
+        }
+    }
+
+    private void renderStoneWarning(Location landing, boolean released) {
+        Color color = released ? Color.fromRGB(255, 79, 37) : Color.fromRGB(255, 133, 56);
+        var warning = new Particle.DustOptions(color, 1.3F);
+        for (int point = 0; point < 12; point++) {
+            double angle = Math.PI * 2D * point / 12D;
+            Location rim = landing.clone().add(Math.cos(angle) * 3D, .08D, Math.sin(angle) * 3D);
+            if (host.inArena(rim)) rim.getWorld().spawnParticle(Particle.DUST, rim, 1, 0, 0, 0, 0, warning);
+        }
+    }
+
+    private void impactStone(Location at, List<Player> players) {
+        at.getWorld().playSound(at, Sound.ENTITY_GENERIC_EXPLODE, 1.9F, .65F);
+        dust(at, 44, 1.3D, .45D);
+        for (int shard = 0; shard < 4 && debris.size() < 24; shard++) {
+            double angle = Math.PI * .5D * shard + tick * .07D;
+            try {
+                BlockDisplay fragment = block(at, Material.TUFF, new Vector3f(.32F, .24F, .28F));
+                debris.add(new Debris(fragment, at, new Vector(Math.cos(angle) * .14D, .25D,
+                        Math.sin(angle) * .14D), tick));
+            } catch (RuntimeException unavailable) {
+                break;
+            }
+        }
+        for (Player player : players) {
+            if (player.isDead() || !player.getWorld().equals(at.getWorld())
+                    || player.getLocation().distanceSquared(at) > 9D
+                    || stoneBarrageVictims.contains(player.getUniqueId())
+                    || !stoneSegmentClear(at, player.getLocation().add(0, .8D, 0))) continue;
+            if (host.damage(ram, player, 9D)) stoneBarrageVictims.add(player.getUniqueId());
+        }
+    }
+
+    private void clearStoneBarrage() {
+        for (FlyingStone stone : flyingStones) host.remove(stone.body());
+        flyingStones.clear();
+        stoneWarnings.clear();
+        stoneBarrageVictims.clear();
     }
 
     private void charge(List<Player> players) {
@@ -1623,6 +1773,7 @@ public final class RiftRamEncounter {
     }
 
     private boolean clearPillar() {
+        clearStoneBarrage();
         boolean restored = host.clearPillarCollider();
         clearPillarDisplays(); pillar=null; pillarId=null;
         pillarSettlePending = false; pillarColliderPending = false;

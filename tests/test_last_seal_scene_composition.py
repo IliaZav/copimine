@@ -38,7 +38,7 @@ def test_the_last_seal_sources_contain_no_portal_constructs():
             )
     monolith = MONOLITH.read_text("utf-8")
     visuals = _method(monolith, "private void startCurrentLastSealVisuals(")
-    ribbons = _method(monolith, "private void renderLastSealFissureRibbons(")
+    ribbons = _method(monolith, "private void publishLastSealEnvironment(")
     for token in FORBIDDEN_PORTAL_TOKENS:
         assert token not in visuals, f"Last Seal visuals must not use {token}"
         assert token not in ribbons, f"Last Seal fissures must not use {token}"
@@ -50,35 +50,28 @@ def test_the_scene_is_a_bounded_display_fallback():
     assert "setPersistent(false)" in source, (
         "a scene display must never survive a restart as an orphan"
     )
-    assert "POSE_INTERVAL_TICKS" in source and "setInterpolationDuration" in source, (
-        "poses must be throttled and client-interpolated, not one packet per tick"
-    )
+    assert "nextFallbackTick = now + 40" in source
+    assert "if (entry.getValue() != null && entry.getValue().isValid()) continue;" in source
+    assert "index += 3" in _method(source, "private void addBatches(")
     # Presentation only: no damage, collision, teleport or status.
     for forbidden in ("damage(", "setHealth", "createExplosion", "teleport(",
                       "addPotionEffect", "setCollidable", "setInvulnerable"):
         assert forbidden not in source, f"the composer must not call {forbidden}"
-    assert "LastSealSceneCompositionPolicy.compose(" in source, (
-        "the masses must come from the seeded policy, not ad-hoc randoms"
-    )
+    assert "LastSealSceneCompositionPolicy.Scene scene" in source
+    assert "LastSealSceneCompositionPolicy.compose(" in REVEAL.read_text("utf-8")
     assert "public static final int MAX_DISPLAYS" in POLICY.read_text("utf-8")
 
 
 def test_every_exit_path_cleans_the_scene_up():
     monolith = MONOLITH.read_text("utf-8")
-    assert "lastSealScene.stop();" in monolith, "the scene must be cleaned up"
-    # The ticker itself retires the scene when the phase/owner ends...
-    visuals = _method(monolith, "private void startCurrentLastSealVisuals(")
-    guard = visuals.index("lastSealScene.stop();")
-    body = visuals[guard:]
-    assert "bossPhase != BossPhase.LAST_SEAL" in visuals[:guard], (
-        "the stop must sit behind the phase/owner validity guard"
-    )
-    assert "holder[0].cancel();" in body, "the stale ticker must also cancel"
-    # ...and the shared visual teardown also stops it for external cancels.
-    teardown = monolith.count("lastSealScene.stop();")
-    assert teardown >= 4, (
-        "every external cancel path must stop the scene, found " + str(teardown)
-    )
+    reveal = REVEAL.read_text("utf-8")
+    teardown = _method(monolith, "private void retireLastSealEnvironment(")
+    assert "spellCasts.cancel(" in teardown and "lastSealArena.stopEnvironment();" in teardown
+    assert "environment.stop();" in _method(reveal, "public void stopEnvironment(")
+    restoration = _method(monolith, "private boolean restoreLastSealArena(")
+    assert restoration.index("retireLastSealEnvironment();") < restoration.index("lastSealArena.restore();")
+    assert "restoreLastSealArena();" in _method(monolith, "public void onDisable(")
+    assert "restoreLastSealArena();" in _method(monolith, "private boolean tickLastSealArenaReveal(")
 
 
 def test_the_reveal_draws_branching_fissures_from_the_policy():
@@ -87,7 +80,11 @@ def test_the_reveal_draws_branching_fissures_from_the_policy():
     assert "LastSealSceneCompositionPolicy" in reveal, (
         "the reveal must reuse the authored fissure composition"
     )
-    assert "fissureScene()" in method, "the reveal must draw the seeded fissures"
+    assert "environment.start(floor, fissureScene()," in reveal
+    composer = COMPOSER.read_text("utf-8")
+    assert "scene.fissures()" in composer and "seal_fracture_" in composer
+    assert "fractures >= 3" in composer
+    assert "!environmentStarted" in _method(reveal, "boolean takeAscension(")
     assert "ELECTRIC_SPARK" in method and "DUST" in method, (
         "fissures must read as broken glowing openings"
     )

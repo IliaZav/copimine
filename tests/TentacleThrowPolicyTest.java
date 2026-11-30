@@ -11,7 +11,20 @@ public final class TentacleThrowPolicyTest {
         testSafeLandingKeepsTheStrongestReadableThrow();
         testNoSafeLandingRejectsRatherThanApplyingAWeakThrow();
         testAirborneThrowChecksTheWholeArc();
+        testRingLiftFitsAvailableHeadroom();
         System.out.println("TentacleThrowPolicyTest OK");
+    }
+
+    private static void testRingLiftFitsAvailableHeadroom() {
+        double open = TentacleThrowPolicy.liftSpeedForClearance(8D, 5D);
+        double roof = TentacleThrowPolicy.liftSpeedForClearance(2D, 5D);
+        double openApex = TentacleThrowPolicy.verticalApex(open);
+        double roofApex = TentacleThrowPolicy.verticalApex(roof);
+        check(openApex > 4.99D && openApex <= 5D, "open headroom gives the full five-block rise");
+        check(roofApex > 1.99D && roofApex <= 2D, "a low roof reduces the rise without cancelling it");
+        check(TentacleThrowPolicy.liftSpeedForClearance(0D, 5D) == 0D, "blocked launch gives no impulse");
+        check(TentacleThrowPolicy.liftSpeedForClearance(Double.NaN, 5D) == 0D,
+                "invalid headroom cannot generate upward motion");
     }
 
     private static void testAirborneThrowChecksTheWholeArc() {

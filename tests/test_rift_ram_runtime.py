@@ -132,6 +132,7 @@ public class RamRuntimeProbe {
   boolean safeVolume(Location at){return true;}
   boolean pillarSiteSafe(Location at,int impacts){return true;}
   boolean buildPillar(){pillarDisplays.add(new BlockDisplay());return true;}
+  void clearStoneBarrage(){}
   void createArmor(){armor.clear();for(int i=impacts+1;i<=RiftRamPolicy.ARMOUR_PLATES;i++)armor.add(new Piece(new BlockDisplay(),i));}
   int impactsPresented, finalImpactsPresented;
   void presentPillarImpact(Location at,boolean collapsed,boolean finalCollapse){

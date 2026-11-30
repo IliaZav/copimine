@@ -11,10 +11,13 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
     public static final int EMERGE = 0, TRAVEL = 1, RETRACT = 2;
     public static final int EMERGE_TICKS = 20, TRAVEL_TICKS = 40, RETRACT_TICKS = 18, GAP_TICKS = 8;
     public static final double GAP_WIDTH = 2.0D;
-    public static final double RIG_SCALE = 1.0D;
+    public static final double RIG_SCALE = 1.4D;
     public static final double HEIGHT = 7.8681D * .62D * RIG_SCALE;
     public static final double CONTACT_RADIUS = .62D;
+    private static final int BASE_INSTANCES = 24;
     public static final int MAX_INSTANCES = 192;
+    private static final double SUBDIVIDE_SPACING = 2.0D;
+    private static final double EMERGE_DISTANCE = 2.5D;
     public static final double MAX_RADIUS = 96D;
 
     public KaguneRingFrame {
@@ -38,10 +41,33 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
     }
 
     public int instances() {
-        return Math.min(MAX_INSTANCES, Math.max(24, (int) Math.ceil(Math.PI * 2D * Math.max(radius, 12.5D + row * 3.5D) / .70D)));
+        int count = BASE_INSTANCES;
+        while (count < MAX_INSTANCES && radius > subdivisionRadius(count)) count *= 2;
+        return count;
     }
 
-    public double direction(int index) { return wrap(Math.PI * 2D * index / instances()); }
+    /** Subdivision inserts new stems between fixed neighbours. The index survives the full row. */
+    public double direction(int index) {
+        int tier = Integer.highestOneBit(index / BASE_INSTANCES) * BASE_INSTANCES;
+        double turn = tier == 0 ? (double) index / BASE_INSTANCES
+                : (index - tier + .5D) / tier;
+        return wrap(turn * Math.PI * 2D);
+    }
+
+    public int angularPhaseIndex(int index) {
+        return Math.floorMod((int) Math.round(direction(index) * MAX_INSTANCES / (2D * Math.PI)), MAX_INSTANCES);
+    }
+
+    public double stemRise(int index, double sampledRadius) {
+        int tier = Integer.highestOneBit(index / BASE_INSTANCES) * BASE_INSTANCES;
+        if (tier == 0) return 1D;
+        double progress = Math.clamp((sampledRadius - subdivisionRadius(tier)) / EMERGE_DISTANCE, 0D, 1D);
+        return progress * progress * (3D - 2D * progress);
+    }
+
+    private static double subdivisionRadius(int count) {
+        return count * SUBDIVIDE_SPACING / (2D * Math.PI);
+    }
 
     public boolean insideGap(double direction) {
         for (double gap : gaps) if (Math.abs(wrap(direction - gap)) * radius <= GAP_WIDTH / 2D) return true;
@@ -50,9 +76,13 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
 
     /** Keep the authored mesh's width out of the actual escape opening. */
     public boolean drawsInstance(int index) {
+        return drawsInstance(index, radius);
+    }
+
+    public boolean drawsInstance(int index, double sampledRadius) {
         double direction = direction(index);
         for (double gap : gaps)
-            if (Math.abs(wrap(direction - gap)) * radius <= GAP_WIDTH / 2D + .25D) return false;
+            if (Math.abs(wrap(direction - gap)) * sampledRadius <= GAP_WIDTH / 2D + CONTACT_RADIUS) return false;
         return true;
     }
 

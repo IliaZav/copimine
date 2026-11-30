@@ -59,6 +59,32 @@ public final class TentacleThrowPolicy {
                 dz / length * HORIZONTAL_SPEED);
     }
 
+    /** Largest upward impulse whose discrete apex stays below the available headroom. */
+    public static double liftSpeedForClearance(double clearRise, double maximumRise) {
+        if (!Double.isFinite(clearRise) || !Double.isFinite(maximumRise)) return 0D;
+        double height = Math.min(clearRise, maximumRise);
+        if (height < .25D) return 0D;
+        double low = 0D;
+        double high = 1.25D;
+        for (int step = 0; step < 16; step++) {
+            double speed = (low + high) * .5D;
+            if (verticalApex(speed) <= height) low = speed;
+            else high = speed;
+        }
+        return low;
+    }
+
+    public static double verticalApex(double impulse) {
+        if (!Double.isFinite(impulse) || impulse <= 0D) return 0D;
+        double height = 0D;
+        double speed = Math.min(1.25D, impulse);
+        while (speed > 0D) {
+            height += speed;
+            speed = (speed - GRAVITY_PER_TICK) * VERTICAL_AIR_DRAG;
+        }
+        return height;
+    }
+
     /** Approximate the player landing distance using vanilla air drag and gravity. */
     public static double estimatedHorizontalTravel(Launch launch) {
         if (launch == null || !launch.isFinite()) {

@@ -122,7 +122,7 @@ final class LastSealWorldMesh {
                           double seconds, Vec3 camera, int budget) {
         var lane = cast.lanes().getFirst();
         int roster = (int) lane.length();
-        if (roster < 6 || roster > 8 || lane.radius() < 2 || lane.radius() > 6
+        if (roster < 6 || roster > 8 || lane.radius() < 2 || lane.radius() > 10.25F
                 || camera.distanceToSqr(lane.x(), lane.y(), lane.z()) > 96 * 96) return 0;
         int mask = cast.stage();
         boolean rupture = mask == 0;

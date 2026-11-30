@@ -23,6 +23,7 @@ import java.util.logging.Logger;
 final class LastSealSceneComposer {
     record Cue(String token, int index, int guardianSlot, List<Lane> lanes) {}
     private record Fallback(Location at, Material material, float scale, double yaw) {}
+    private record Placement(Location at, float scale) {}
 
     private final List<Cue> cues = new ArrayList<>();
     private final Map<Fallback, BlockDisplay> fallback = new LinkedHashMap<>();
@@ -41,12 +42,12 @@ final class LastSealSceneComposer {
         int seals = 0;
         int fractures = 0;
         for (var plate : scene.plates()) {
-            float scale = (float) Math.clamp(plate.width() + 4D, 6D, 9D);
-            Location at = relocate(plate.angle(), plate.distance(), 13 + plate.height(),
-                    scale * .85, elevatedPlacement);
-            if (at == null) continue;
-            islands.add(lane(at, plate.yaw(), scale, 0));
-            fallback.put(new Fallback(at, Material.END_STONE_BRICKS, scale * .42F, plate.yaw()), null);
+            float scale = (float) Math.clamp(plate.width() + 6D, 8D, 14D);
+            Placement place = fit(plate.angle(), plate.distance(), 13 + plate.height(),
+                    scale, .85D, elevatedPlacement);
+            if (place == null) continue;
+            islands.add(lane(place.at(), plate.yaw(), place.scale(), 0));
+            fallback.put(new Fallback(place.at(), Material.END_STONE_BRICKS, place.scale() * .75F, plate.yaw()), null);
         }
         for (var shard : scene.debris()) {
             float scale = (float) (shard.scale() * 2.25);
@@ -55,16 +56,17 @@ final class LastSealSceneComposer {
             if (at != null) debris.add(lane(at, shard.phase(), scale, 0));
         }
         for (var fragment : scene.fragments()) {
-            float scale = (float) (4.3 + fragment.scale() * 1.7);
-            Location at = relocate(fragment.angle(), scene.radius() * .35, 9 + fragment.height(),
-                    scale * .66 + 1.2, elevatedPlacement);
-            if (at == null) continue;
+            float scale = (float) Math.clamp(6.3 + fragment.scale() * 2.1, 8D, 13D);
+            double sealRadius = Math.clamp(scene.radius() * .48D, 15D, 20D);
+            Placement place = fit(fragment.angle(), sealRadius, 9 + fragment.height(),
+                    scale, .82D, elevatedPlacement);
+            if (place == null) continue;
             double tangent = fragment.angle() + Math.PI / 2;
             cues.add(new Cue("seal_rib", fragment.index(), fragment.index(),
-                    List.of(lane(at, tangent, scale, 0))));
+                    List.of(lane(place.at(), tangent, place.scale(), 0))));
             seals++;
             if (fragment.index() % 2 == 0) {
-                fallback.put(new Fallback(at, Material.CRYING_OBSIDIAN, scale * .38F, tangent), null);
+                fallback.put(new Fallback(place.at(), Material.CRYING_OBSIDIAN, place.scale() * .65F, tangent), null);
             }
         }
         for (var fissure : scene.fissures()) {
@@ -96,8 +98,13 @@ final class LastSealSceneComposer {
                 + " planned=" + planned + " accepted=" + accepted + " rejected=" + (planned - accepted)
                 + " islands=" + islands.size() + " debris=" + debris.size()
                 + " ribs=" + seals + " fractures=" + fractures + " cavity_cells=" + cavities.size() + " signed_batches=" + cues.size());
-        if (accepted == 0) stop();
-        return accepted != 0;
+        boolean readable = islands.size() >= 3 && seals >= 4 && fractures >= 3 && debris.size() >= 6;
+        if (!readable) {
+            logger.warning("LAST_SEAL_SCENE_INCOMPLETE islands=" + islands.size() + "/3 ribs=" + seals
+                    + "/4 fractures=" + fractures + "/3 debris=" + debris.size() + "/6");
+            stop();
+        }
+        return readable;
     }
 
     private void addBatches(String token, List<Lane> lanes) {
@@ -111,6 +118,16 @@ final class LastSealSceneComposer {
     long seed() { return seed; }
     Location origin() { return origin; }
 
+    private Placement fit(double angle, double distance, double height, float scale, double envelopeFactor,
+                          BiPredicate<Location, Double> placement) {
+        for (float factor : new float[]{1F, .85F, .7F, .55F}) {
+            float candidateScale = scale * factor;
+            Location at = relocate(angle, distance, height, candidateScale * envelopeFactor, placement);
+            if (at != null) return new Placement(at, candidateScale);
+        }
+        return null;
+    }
+
     private Location relocate(double angle, double distance, double height, double envelope,
                               BiPredicate<Location, Double> placement) {
         for (int offset = 0; offset < 12; offset++) {
@@ -120,7 +137,12 @@ final class LastSealSceneComposer {
                 case 3 -> .19;
                 default -> 0;
             };
-            Location at = point(angle + rotation, distance - offset / 4 * 1.8, height + offset / 4 * 3.0);
+            double adjustedHeight = height + switch (offset / 4) {
+                case 1 -> -3.0D;
+                case 2 -> 3.0D;
+                default -> 0D;
+            };
+            Location at = point(angle + rotation, Math.max(0D, distance - offset / 4 * 1.8), adjustedHeight);
             if (placement.test(at, envelope)) return at;
         }
         return null;

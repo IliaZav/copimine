@@ -79,6 +79,8 @@ final class LastSealArenaReveal {
     private record Change(String kind, Cell cell, String original) {
         boolean wall() { return !kind.equals("fissure"); }
     }
+    record CocoonPlacement(Location centre, float radius) {}
+
     record Plan(UUID worldId, int x, int z, int radius, int floor, int rescueY, Cell landing,
                 String digest, List<Change> changes, Square protectedSafeZone) {
         boolean horizontal(double px, double pz) {
@@ -256,6 +258,7 @@ final class LastSealArenaReveal {
                 || tick - ascentStartTick <= ASCENT_TICKS || tick - startTick < DURATION_TICKS);
     }
     Plan opened(long generation) { return active(generation) && open ? plan : null; }
+    boolean sceneReady(long generation) { return active(generation) && environmentStarted; }
     boolean ascensionStarted(long generation) {
         return active(generation) && ascentStartTick != Long.MIN_VALUE;
     }
@@ -265,7 +268,8 @@ final class LastSealArenaReveal {
     }
 
     boolean takeAscension(long generation, long tick) {
-        if (!active(generation) || !open || ascensionStarted(generation) || tick - startTick < 104) return false;
+        if (!active(generation) || !open || !environmentStarted
+                || ascensionStarted(generation) || tick - startTick < 104) return false;
         ascentStartTick = tick;
         return true;
     }
@@ -334,6 +338,9 @@ final class LastSealArenaReveal {
                 Bukkit.getLogger().log(java.util.logging.Level.WARNING, "LAST_SEAL_SCENE_ADMISSION_FAILED", failure);
             }
         }
+        if (open && !environmentStarted && environmentAttempts >= 5 && now >= nextEnvironmentAttempt) {
+            throw new IOException("Last Seal scene did not admit the required islands, ribs, fissures and debris");
+        }
         if (open) {
             environment.tick(now, Bukkit.getLogger());
             if (age % 12 == 0) renderOpenFissures(world, age, protectedCell);
@@ -352,6 +359,28 @@ final class LastSealArenaReveal {
                 }
             }
         }
+    }
+
+    CocoonPlacement fitCocoon(Location anchor, Predicate<Location> protectedCell) {
+        if (plan == null || !open) return null;
+        for (float radius = 10.25F; radius >= 3.25F; radius -= .5F) {
+            double shellHeight = radius * 1.045D + .55D;
+            double low = plan.floor() + 1.25D + shellHeight;
+            double high = square.maxY() - shellHeight;
+            if (high < low) continue;
+            Location centre = anchor.clone();
+            double preferred = Math.clamp(anchor.getY(), low, high);
+            for (int offset = 0; offset <= 4; offset++) {
+                double y = preferred + offset;
+                if (y > high || Math.abs(y - anchor.getY()) > shellHeight * .66D) break;
+                centre.setY(y);
+                if (visualVolumeClear(centre, radius * 1.12D,
+                        (int) Math.floor(y - shellHeight), (int) Math.floor(y + shellHeight), protectedCell)) {
+                    return new CocoonPlacement(centre, radius);
+                }
+            }
+        }
+        return null;
     }
 
     private boolean visualEnvelopeClear(Location at, double envelope, Predicate<Location> protectedCell) {

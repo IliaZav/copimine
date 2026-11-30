@@ -16,6 +16,25 @@ class EndRiftRingWaveTest {
     private static final int COUNT = 112;
 
     @Test
+    void radialExpansionAddsStemsWithoutRotatingTheExistingRow() {
+        var gaps = java.util.List.of(0D, Math.PI);
+        var inner = new KaguneRingFrame(0, KaguneRingFrame.TRAVEL, 7D, 6D, 1D, .1D, gaps);
+        var growing = new KaguneRingFrame(0, KaguneRingFrame.TRAVEL, 8D, 7D, 1D, .2D, gaps);
+        var outer = new KaguneRingFrame(0, KaguneRingFrame.TRAVEL, 35D, 34D, 1D, .8D, gaps);
+        assertTrue(inner.instances() < growing.instances());
+        assertTrue(growing.instances() < outer.instances());
+        for (int i = 0; i < growing.instances(); i++) {
+            assertEquals(growing.direction(i), outer.direction(i));
+            assertEquals(growing.angularPhaseIndex(i), outer.angularPhaseIndex(i));
+        }
+        int nextStem = inner.instances();
+        assertEquals(0D, growing.stemRise(nextStem, 7D));
+        assertTrue(growing.stemRise(nextStem, 8D) > 0D && growing.stemRise(nextStem, 8D) < 1D);
+        assertEquals(1D, outer.stemRise(nextStem, 35D));
+        assertTrue(KaguneRingFrame.HEIGHT >= 6D && KaguneRingFrame.HEIGHT <= 8D);
+    }
+
+    @Test
     void wideArenaHasContinuousContactExceptForItsAuthoredPassages() {
         var frame = new KaguneRingFrame(0, KaguneRingFrame.TRAVEL, 60D, 59D, 1D, .5D,
                 java.util.List.of(0D, Math.PI));

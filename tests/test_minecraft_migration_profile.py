@@ -358,10 +358,13 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # larger rupture with rings and shards, so the merged client changed again
     # (30 869 690 B). A repin here must come from a clean cold `jar` build and
     # the README hash is updated in the same commit.
-    assert artifact['size'] == 30_869_690
+    # 30-November (V7 four-phase rework): the HUNT/RAGE contact meshes were
+    # removed from SpellContactMesh with the retired phases, so the client jar
+    # moved to 30 869 477 B. Repinned from a clean `gradle test jar`.
+    assert artifact['size'] == 30_869_477
     assert artifact['sha512'] == (
-        '96c97e5d5ca2fdb8f8571b4dcf01d2ccc0190bf204aee5e9b7a680edd7ac014'
-        '33a695b8686ae1637e13aff730676a09750bc8e479ece201edcc2ae40a90f2f2d'
+        '4c47b624e26c537d7bf6432837bac1cc5d2f18d8da2d8e04334dab582f53cfc324'
+        '2c66b892f20ba3b835f16df6c62b7a9ec84a8fef35f4815f099c9ecb096f07'
     )
 
 

@@ -66,7 +66,7 @@ enum SpellContactMesh {
         Vec3 origin = new Vec3(lane.x(), lane.y(), lane.z());
         double[] progress = {Math.min(1, time * 3.1), Math.pow(1 - time, 1.35)};
         return switch (this) {
-            case AWAKENING, HUNT, RIFT, OVERLOAD, RAGE, LAST_SEAL ->
+            case AWAKENING, RIFT, OVERLOAD, LAST_SEAL ->
                     drawPhase(pose, buffer, origin, lane.radius(), time, quality, reducedMotion, budget);
             case INFERNO_FRONT, INFERNO_VENT -> 0;
             case INFERNO_VORTEX -> drawVortex(pose, buffer, origin, lane.radius(), lane.length(),
@@ -169,24 +169,18 @@ enum SpellContactMesh {
                 double arch = Math.sin(Math.PI * t);
                 double travel = switch (this) {
                     case AWAKENING -> (1 - t) * 0.88;
-                    case HUNT -> 0.12 + t * .72;
                     case RIFT -> t * (0.72 + (i & 1) * 0.18);
                     case OVERLOAD -> 0.7 - arch * .30;
-                    case RAGE -> 0.23 + arch * .60;
                     default -> 0.87 + arch * .09 - t * .17;
                 };
                 double bend = switch (this) {
-                    case HUNT -> -.8 * t;
                     case RIFT -> .22 * Math.sin(t * 3 * Math.PI);
                     case OVERLOAD -> 1.05 * t;
-                    case RAGE -> -.75 * arch;
                     default -> .53 * arch;
                 };
                 double lift = switch (this) {
-                    case HUNT -> .24 + arch * .4;
                     case RIFT -> .20 + arch * (i % 3 + 1) * .83;
                     case OVERLOAD -> arch * 3.7;
-                    case RAGE -> arch * 1.9;
                     case LAST_SEAL -> arch * 6.5 + t * .6;
                     default -> arch * 2.9;
                 };

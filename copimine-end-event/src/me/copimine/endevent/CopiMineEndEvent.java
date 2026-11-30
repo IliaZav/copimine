@@ -118,6 +118,7 @@ import me.copimine.endevent.domain.BossPhaseTransitionCinematicPolicy;
 import me.copimine.endevent.domain.BossPerceptionSnapshot;
 import me.copimine.endevent.domain.BossRepelPolicy;
 import me.copimine.endevent.domain.BossStatsPolicy;
+import me.copimine.endevent.domain.BossSweepDamagePolicy;
 import me.copimine.endevent.domain.BossTargetPolicy;
 import me.copimine.endevent.domain.BossTargetSelector;
 import me.copimine.endevent.domain.BossTeleportPermitPolicy;
@@ -52693,6 +52694,27 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double healthBefore = boss.getHealth();
         double rawDamage = Math.max(0.0D, event.getDamage());
         double finalDamage = Math.max(0.0D, event.getFinalDamage());
+        // V7 9.6: vanilla assigns a flat 1.0 to every swept target. On a
+        // 6000..20000 HP Guardian that is the owner-reported "1 HP per hit";
+        // resolve it through the attacker's real weapon profile instead of an
+        // arbitrary multiplier. Plain melee is untouched.
+        if (event.getCause() == EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK
+                && source instanceof Player sweepOwner) {
+            AttributeInstance attack = sweepOwner.getAttribute(Attribute.GENERIC_ATTACK_DAMAGE);
+            double sweepDamage = BossSweepDamagePolicy.sweepDamage(
+                    attack == null ? 0.0D : attack.getValue(),
+                    sweepOwner.getCooledAttackStrength(0.5F), finalDamage);
+            if (sweepDamage > finalDamage) {
+                getLogger().info("BOSS_SWEEP_DAMAGE_RESOLVED event=" + eventId
+                        + " boss=" + boss.getUniqueId()
+                        + " player=" + sweepOwner.getUniqueId()
+                        + " " + BossSweepDamagePolicy.describe(
+                        attack == null ? 0.0D : attack.getValue(),
+                        sweepOwner.getCooledAttackStrength(0.5F), finalDamage, sweepDamage));
+                finalDamage = sweepDamage;
+                rawDamage = Math.max(rawDamage, sweepDamage);
+            }
+        }
         // Contract 10.6: one classification decides both the real HP write and
         // the presentation, so the red flash can never outlive the damage.
         BossHitClassificationPolicy.Hit hit = BossHitClassificationPolicy.classify(

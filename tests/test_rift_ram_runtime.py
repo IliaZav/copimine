@@ -12,7 +12,7 @@ def test_pillar_receipts_bounded_adds_and_real_death(tmp_path):
     methods = '\n'.join(extract(source, signature) for signature in [
         'void impact()', 'void died(UUID entity)', 'boolean clearPillar()', 'boolean skeletonAlive()', 'void suspend()',
         'void cleanupDisplays()', 'void cleanupDisplays(boolean preserveActors)', 'void close()', 'void fail(String reason)',
-        'void begin(Action next)',
+        'void begin(Action next)', 'void clearPillarDisplays()',
         'Map<String,String> snapshot()', 'void restore(Map<String,String> data)',
     ])
     probe = r'''
@@ -212,11 +212,13 @@ public class RamRuntimeProbe {
     // V7: the final tower owes its own bounded swarm too; it is not silently
     // dropped just because the encounter is about to end.
     RamRuntimeProbe finalPillar=new RamRuntimeProbe();
-    finalPillar.impacts=plates-1;finalPillar.raiseTestPillar();finalPillar.impact();
+    finalPillar.impacts=plates-1;finalPillar.raiseTestPillar();
+    for(int i=0;i<RiftRamPolicy.SWARM_CAP;i++)finalPillar.activeSwarm.add(UUID.randomUUID());
+    finalPillar.impact();
     check(finalPillar.impacts==plates&&finalPillar.swarmReleases.containsKey(RiftRamPolicy.PILLAR_COUNT),
         "the final tower still owes its own bounded swarm");
     check(finalPillar.swarmReleases.get(RiftRamPolicy.PILLAR_COUNT).count>=RiftRamPolicy.SWARM_MIN,
-        "the final tower swarm is a real release, not a token");
+        "a full living cap must not shrink the final tower's durable swarm reservation");
     check(!p.completed,"the final impact alone cannot complete");
     // Victory waits for every owed release and every live pack actor, so drain
     // the ledger before asserting the death contract.

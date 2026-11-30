@@ -1,8 +1,4 @@
-"""Execute actual Ram armour/pillar builders and the tick's visual admission.
-
-Paper's display creation is detached; geometry and section selection are the
-production methods, including their actual 3-vs-4 pillar count.
-"""
+"""Execute Ram presentation builders and recovery with a detached display host."""
 from pathlib import Path
 import subprocess
 import pytest
@@ -24,13 +20,19 @@ def visual_probe(tmp_path_factory):
     gate = gate[:gate.index("        tickPillarSkeleton(players);")] + "\n    }"
     methods = "\n".join(extract(source, signature) for signature in (
         "void createArmor()", "void addArmor(", "boolean buildPillar()",
+        "void rebuildPillarDisplays()", "void clearPillarDisplays()", "void refreshMissingDisplays()",
+        "List<PillarLayer> pillarShape()", "static PillarLayer pillarTier(", "static Location layerOrigin(",
     )) + gate
     probe = folder / "RamVisualAdmissionProbe.java"
     probe.write_text(r'''
 import java.util.*;
 import me.copimine.endevent.domain.RiftRamPolicy;
 public class RamVisualAdmissionProbe {
-    enum Material {NETHERITE_BLOCK,OBSIDIAN,CRYING_OBSIDIAN,MAGMA_BLOCK}
+    enum Material {NETHERITE_BLOCK, OBSIDIAN, CRYING_OBSIDIAN, MAGMA_BLOCK, DEEPSLATE_TILES,
+        POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE, GILDED_BLACKSTONE,
+        AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT}
+    static class Display {record Brightness(int blockLight, int skyLight) {}}
+    record PillarLayer(Material material,double x,double y,double z,Vector3f scale,boolean luminous){}
     enum Sound {BLOCK_DEEPSLATE_PLACE}
     record Vector(double x,double y,double z){}
     record Vector3f(float x,float y,float z){}
@@ -48,6 +50,7 @@ public class RamVisualAdmissionProbe {
         BlockDisplay(Location at,Vector3f size){this.at=at;this.size=size;}
         UUID getUniqueId(){return id;}Location getLocation(){return at.clone();}
         boolean isValid(){return valid;}
+        void setBrightness(Display.Brightness brightness){}
     }
     static class Ravager {Location at;Ravager(World w){at=new Location(w);}
         boolean isValid(){return true;}boolean isDead(){return false;}
@@ -56,8 +59,9 @@ public class RamVisualAdmissionProbe {
     static class Host {boolean inArena(Location l){return true;}List<Player> players(){return List.of();}
         // The pillar collider is host-owned and journaled; the probe only has to
         // answer the callback. The runtime still refuses when it returns false.
-        boolean placePillarCollider(Location centre,int halfWidth,int height){return true;}
-        boolean clearPillarCollider(){return true;}}
+        int colliderPlacements;
+        boolean placePillarCollider(Location centre,int halfWidth,int height){colliderPlacements++;return true;}
+        void remove(BlockDisplay display){display.valid=false;}}
     final Host host=new Host();final World world=new World();
     Ravager ram=new Ravager(world);int tick,impacts,pillarImpacts,nextPillarTick,skeletonSpawns;
     UUID pillarId=UUID.randomUUID();Location pillar=new Location(world);
@@ -73,7 +77,11 @@ public class RamVisualAdmissionProbe {
     String failure;
     boolean skeletonAlive(){return pillarSkeletonSpawned;}
     void fail(String reason){failure=reason;}
-    BlockDisplay block(Location l,Material m,Vector3f size){return new BlockDisplay(l,size);}
+    boolean refuseDisplays;
+    BlockDisplay block(Location l,Material m,Vector3f size){
+        if (refuseDisplays) throw new IllegalStateException("display-refused");
+        return new BlockDisplay(l,size);
+    }
     void clearPillar(){pillarDisplays.clear();pillar=null;pillarId=null;}
     void spawnPillarSkeleton(){skeletonSpawns++;pillarSkeletonSpawned=true;}
 ''' + methods + r'''
@@ -88,21 +96,39 @@ public class RamVisualAdmissionProbe {
         if(hit==7){p.pillarId=null;p.pillar=null;}
         else {
             check(p.buildPillar(),"pillar builder failed");
-            check(p.pillarDisplays.size()==(hit<4?3:4),"actual pillar geometry differs from its type");
+            check(p.pillarDisplays.size()==(hit<4?8:13),"actual pillar geometry differs from its type");
             double highest=0;
             for(var display:p.pillarDisplays){
                 check(display.at.y>=p.pillar.y,"pillar body was buried below the floor anchor");
                 highest=Math.max(highest,display.at.y+display.size.y());
             }
-            double expected=hit<4?3.7:hit==4?7.4:hit==5?6.512:5.032;
+            double expected=RiftRamPolicy.pillarSilhouetteHeight(hit);
             check(Math.abs(highest-expected)<.001,"restored pillar has the wrong damage-stage height");
             check(p.skeletonSpawns==(hit<4?0:1),"marksman appears on wrong pillar");
         }
         if(mode.equals("missing") && !p.pillarDisplays.isEmpty())p.pillarDisplays.removeLast();
         if(mode.equals("invalid") && !p.pillarDisplays.isEmpty())p.pillarDisplays.getFirst().valid=false;
+        if (!mode.equals("ok")) p.armor.getFirst().display().valid=false;
+        UUID originalPillar=p.pillarId;
+        p.refuseDisplays=mode.equals("refused");
+        if (p.refuseDisplays) p.pillarDisplays.getFirst().valid=false;
+        p.tick=19;
         p.advance();
-        if(mode.equals("ok"))check(p.failure==null,"valid pillar rejected after impact "+hit+": "+p.failure);
-        else check("active-pillar-visual-missing".equals(p.failure),"broken pillar was admitted");
+        check(p.failure==null,"visual loss invalidated physical encounter: "+p.failure);
+        if (p.refuseDisplays) {
+            check(p.pillarDisplays.isEmpty(),"refused build left partial displays");
+            p.refuseDisplays=false;
+            p.tick=39;
+            p.advance();
+        }
+        check(p.armor.size()==RiftRamPolicy.remainingPlates(hit),"lost armor section was not rebuilt");
+        if (originalPillar!=null) {
+            check(p.pillarDisplays.size()==(hit<4?8:13),"lost visuals were not rebuilt");
+            check(p.pillarDisplays.stream().allMatch(BlockDisplay::isValid),"invalid display survived");
+            check(originalPillar.equals(p.pillarId) && p.host.colliderPlacements==1,
+                    "presentation rebuild changed the physical pillar");
+            check(p.skeletonSpawns==(hit<4?0:1),"rebuild spawned a second marksman");
+        }
     }
 }
 ''', encoding="utf-8")
@@ -120,8 +146,8 @@ def test_actual_builders_survive_every_armour_and_pillar_stage(visual_probe, imp
 
 
 @pytest.mark.parametrize("impacts", [0, 4, 5, 6])
-@pytest.mark.parametrize("mode", ["missing", "invalid"])
-def test_incomplete_actual_geometry_still_fails_closed(visual_probe, impacts, mode):
+@pytest.mark.parametrize("mode", ["missing", "invalid", "refused"])
+def test_missing_geometry_is_recovered_without_touching_the_physical_pillar(visual_probe, impacts, mode):
     result = subprocess.run(["java", "-cp", str(visual_probe), "RamVisualAdmissionProbe", str(impacts), mode],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

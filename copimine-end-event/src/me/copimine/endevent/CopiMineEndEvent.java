@@ -30201,6 +30201,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public boolean volumeFree(Location centre, int halfWidth, int height) {
                 return riftRamPillarVolumeFree(centre, halfWidth, height);
             }
+            public boolean swarmVolumeFree(Location site, double width, double height) {
+                return riftRamSwarmVolumeFree(site, width, height);
+            }
             public int particleBudget() {
                 return Math.max(96, Math.min(512, getConfig().getInt("wave6.rift-ram.stomp-particles-per-viewer", 256)));
             }
@@ -30265,6 +30268,34 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         return true;
+    }
+
+    private boolean riftRamSwarmVolumeFree(Location site, double width, double height) {
+        World world = site.getWorld();
+        double halfWidth = width / 2D;
+        BoundingBox body = new BoundingBox(site.getX() - halfWidth, site.getY(), site.getZ() - halfWidth,
+                site.getX() + halfWidth, site.getY() + height, site.getZ() + halfWidth);
+        int floorY = site.getBlockY() - 1;
+        if (floorY < world.getMinHeight() || body.getMaxY() > world.getMaxHeight()) return false;
+
+        var protectedCell = lastSealProtectedCells();
+        for (int x = (int) Math.floor(body.getMinX()); x < body.getMaxX(); x++) {
+            for (int z = (int) Math.floor(body.getMinZ()); z < body.getMaxZ(); z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
+                Block floor = world.getBlockAt(x, floorY, z);
+                if (!floor.getBlockData().isFaceSturdy(BlockFace.UP, org.bukkit.block.BlockSupport.FULL)
+                        || floor.isLiquid() || isTemporaryMovementHazard(floor)) return false;
+                for (int y = site.getBlockY(); y < body.getMaxY(); y++) {
+                    Location cell = new Location(world, x + 0.5D, y, z + 0.5D);
+                    if (!isArenaLocation(cell) || protectedCell.test(cell)) return false;
+                    Block block = world.getBlockAt(x, y, z);
+                    if (!block.isPassable() || block.isLiquid() || isFireBlock(block)
+                            || isWebBlock(block) || isTemporaryMovementHazard(block)) return false;
+                }
+            }
+        }
+        return world.getNearbyEntities(body).stream().noneMatch(entity -> entity instanceof LivingEntity
+                && entity.isValid() && !entity.isDead() && entity.getBoundingBox().overlaps(body));
     }
 
     /**

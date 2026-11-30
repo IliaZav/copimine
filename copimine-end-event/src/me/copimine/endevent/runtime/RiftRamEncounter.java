@@ -66,6 +66,7 @@ public final class RiftRamEncounter {
          * lookups, so admission delegates the AABB test to it.</p>
          */
         default boolean volumeFree(Location centre, int halfWidth, int height) { return true; }
+        boolean swarmVolumeFree(Location site, double width, double height);
         int particleBudget();
         void remove(Entity entity);
         /** Moves an owned entity through the internal permit path; reports refusal. */
@@ -328,17 +329,27 @@ public final class RiftRamEncounter {
             entity.setTeleportDuration(1);
             entity.setTransformation(new Transformation(new Vector3f(),new Quaternionf(),size,new Quaternionf()));
         });
-        if(display==null) throw new IllegalStateException("display-spawn-refused");
-        host.own(display, false);
-        return display;
+        if (display == null || !display.isValid()) throw new IllegalStateException("display-spawn-refused");
+        try {
+            host.own(display, false);
+            return display;
+        } catch (RuntimeException failedRegistration) {
+            host.remove(display);
+            throw failedRegistration;
+        }
     }
 
     private void addArmor(double x,double y,double z,float sx,float sy,float sz,int section) {
         if (section <= impacts) return;
         Vector offset = new Vector(x,y,z);
         Vector3f size = new Vector3f(sx,sy,sz);
-        BlockDisplay display = block(ram.getLocation(),Material.NETHERITE_BLOCK,size);
-        armor.add(new Piece(display,offset,size,section));
+        if (armor.stream().anyMatch(piece -> piece.section() == section)) return;
+        try {
+            BlockDisplay display = block(ram.getLocation(), Material.NETHERITE_BLOCK, size);
+            armor.add(new Piece(display, offset, size, section));
+        } catch (RuntimeException refusedDisplay) {
+            // The armour stage is owned by impacts. The next visual refresh retries this section.
+        }
     }
 
     private boolean raisePillar() {
@@ -357,12 +368,6 @@ public final class RiftRamEncounter {
         Location site = pillar;
         try {
             boolean finale = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts));
-            for (PillarLayer layer : pillarShape()) {
-                BlockDisplay display = block(layerOrigin(site, layer), layer.material(), layer.scale());
-                if (layer.luminous()) display.setBrightness(new Display.Brightness(15, 10));
-                pillarDisplays.add(display);
-                pillarRestPositions.put(display.getUniqueId(), display.getLocation().clone());
-            }
             // A real solid volume, so the pillar is not just a picture. The host
             // journals it, so it is removed with the pillar and restored on a
             // crash; a refusal fails the wave rather than leaving a ghost tower.
@@ -370,6 +375,7 @@ public final class RiftRamEncounter {
                     RiftRamPolicy.pillarColliderHalfWidth(impacts),
                     RiftRamPolicy.pillarColliderHeight(impacts)))
                 throw new IllegalStateException("pillar-collider-refused");
+            rebuildPillarDisplays();
             nextPillarTick = tick;
             site.getWorld().playSound(site,Sound.BLOCK_DEEPSLATE_PLACE, finale?2.4f:1.6f, finale?.35f:.5f);
             if (finale && !pillarSkeletonSpawned) {
@@ -378,6 +384,27 @@ public final class RiftRamEncounter {
             }
             return true;
         } catch(RuntimeException failure) { clearPillar(); return false; }
+    }
+
+    private void rebuildPillarDisplays() {
+        clearPillarDisplays();
+        try {
+            for (PillarLayer layer : pillarShape()) {
+                Location rest = layerOrigin(pillar, layer);
+                BlockDisplay display = block(rest, layer.material(), layer.scale());
+                pillarDisplays.add(display);
+                pillarRestPositions.put(display.getUniqueId(), rest);
+                if (layer.luminous()) display.setBrightness(new Display.Brightness(15, 10));
+            }
+        } catch (RuntimeException refusedDisplay) {
+            clearPillarDisplays();
+        }
+    }
+
+    private void clearPillarDisplays() {
+        for (BlockDisplay display : pillarDisplays) host.remove(display);
+        pillarDisplays.clear();
+        pillarRestPositions.clear();
     }
 
     private List<PillarLayer> pillarShape() {
@@ -450,16 +477,7 @@ public final class RiftRamEncounter {
         }
         if (ram==null || !ram.isValid() || ram.isDead()) { fail("ravager-lost-without-death-receipt"); return; }
         if (!host.inArena(ram.getLocation())) { fail("ravager-outside-arena"); return; }
-        if(armor.size()!=RiftRamPolicy.REQUIRED_IMPACTS-impacts
-                || armor.stream().anyMatch(piece->!piece.display().isValid())) {
-            fail("armor-visual-missing"); return;
-        }
-        int expectedPillarDisplays = RiftRamPolicy.isFinalPillar(
-                RiftRamPolicy.pillarOrdinal(impacts)) ? 13 : 8;
-        if(pillarId!=null && (pillarDisplays.size()!=expectedPillarDisplays
-                || pillarDisplays.stream().anyMatch(display->!display.isValid()))) {
-            fail("active-pillar-visual-missing"); return;
-        }
+        if (tick % 20 == 0) refreshMissingDisplays();
         tickPillarSkeleton(players);
         enforceHealthFloor();
         updateDisplays();
@@ -736,8 +754,8 @@ public final class RiftRamEncounter {
             pillarId=null; pillar=null; nextPillarTick=tick+35;
             int requested = RiftRamSwarmPolicy.requestedFor(pillarOrdinal,
                     RiftRamPolicy.releasePressureBonus(scalePlayers));
-            swarmReleases.putIfAbsent(pillarOrdinal, new SwarmRelease(struck,
-                    RiftRamPolicy.swarmToRelease(activeSwarm.size(), requested), 0));
+            // Book the whole release before spawning. The living cap limits admission, not debt.
+            swarmReleases.putIfAbsent(pillarOrdinal, new SwarmRelease(struck, requested, 0));
         }
         begin(Action.STUN);
         if(!host.checkpoint()) { fail("impact-checkpoint-failed"); return; }
@@ -766,8 +784,12 @@ public final class RiftRamEncounter {
         for(int i=0;i<shards;i++) {
             double angle=i*2*Math.PI/shards;
             Location start=ram.getLocation().clone().add(0,2,0);
-            BlockDisplay shard=block(start,Material.NETHERITE_BLOCK,new Vector3f(.25f,.15f,.4f));
-            debris.add(new Debris(shard,start,new Vector(Math.cos(angle)*.15,.22,Math.sin(angle)*.15),tick));
+            try {
+                BlockDisplay shard = block(start, Material.NETHERITE_BLOCK, new Vector3f(.25f, .15f, .4f));
+                debris.add(new Debris(shard, start, new Vector(Math.cos(angle)*.15, .22, Math.sin(angle)*.15), tick));
+            } catch (RuntimeException refusedShard) {
+                // The impact and its release are already committed.
+            }
         }
         // impact() already entered STUN before the durable checkpoint. Re-entering
         // here replayed its sound and presentation for the same accepted collision.
@@ -951,6 +973,20 @@ public final class RiftRamEncounter {
         if (ram.getHealth() < floor) ram.setHealth(floor);
     }
 
+    private void refreshMissingDisplays() {
+        armor.removeIf(piece -> {
+            if (piece.display().isValid()) return false;
+            host.remove(piece.display());
+            return true;
+        });
+        if (armor.size() < RiftRamPolicy.remainingPlates(impacts)) createArmor();
+        if (pillar != null && (pillarDisplays.isEmpty()
+                || pillarDisplays.size() != pillarRestPositions.size()
+                || pillarDisplays.stream().anyMatch(display -> !display.isValid()))) {
+            rebuildPillarDisplays();
+        }
+    }
+
     private void updateDisplays() {
         double yaw=Math.toRadians(ram.getLocation().getYaw());
         for(Piece piece:armor) {
@@ -986,7 +1022,7 @@ public final class RiftRamEncounter {
         }
         for(Iterator<Debris> it=debris.iterator();it.hasNext();) {
             Debris d=it.next(); int age=tick-d.born();
-            if(age>=30) { host.remove(d.display()); it.remove(); continue; }
+            if (age >= 30 || !d.display().isValid()) { host.remove(d.display()); it.remove(); continue; }
             Location at=d.start().clone().add(d.velocity().clone().multiply(age)).add(0,-.012*age*age,0);
             host.move(d.display(), at);
             Transformation t=d.display().getTransformation();
@@ -1090,33 +1126,26 @@ public final class RiftRamEncounter {
                 return;
             }
         }
-        if (changed) commitActorProgress("swarm-release-checkpoint-failed");
+        if (changed && !host.checkpoint()) {
+            suspendForSwarmRecovery("swarm-release-checkpoint-failed");
+        }
     }
 
     private Location swarmSpawnSite(Location origin, RiftRamSwarmPolicy.Archetype archetype, int seed) {
-        int height = archetype == RiftRamSwarmPolicy.Archetype.ENDERMAN ? 3 : 2;
+        double width = archetype == RiftRamSwarmPolicy.Archetype.SPIDER ? 1.4D : 0.6D;
+        double height = switch (archetype) {
+            case ZOMBIE -> 1.95D;
+            case SKELETON -> 1.99D;
+            case SPIDER -> 0.9D;
+            case ENDERMAN -> 2.9D;
+        };
         for (int distance = 0; distance <= 4; distance++) {
             int alternatives = distance == 0 ? 1 : 8;
             for (int step = 0; step < alternatives; step++) {
                 double angle = (seed + step) * Math.PI / 4D;
                 Location site = origin.clone().add(Math.round(Math.cos(angle) * distance), 0D,
                         Math.round(Math.sin(angle) * distance));
-                World world = site.getWorld();
-                if (!world.isChunkLoaded(site.getBlockX() >> 4, site.getBlockZ() >> 4)
-                        || !host.inArena(site) || !host.inArena(site.clone().add(0, height - 1D, 0))
-                        || !host.volumeFree(site, 0, height)) continue;
-                Block floor = site.clone().subtract(0, 1, 0).getBlock();
-                if (!floor.getType().isSolid() || floor.isLiquid() || floor.getType() == Material.MAGMA_BLOCK) continue;
-                boolean clear = true;
-                for (int y = 0; y < height; y++) {
-                    Block block = site.clone().add(0, y, 0).getBlock();
-                    if (!block.isPassable() || block.isLiquid() || block.getType() == Material.FIRE
-                            || block.getType() == Material.SOUL_FIRE || block.getType() == Material.POWDER_SNOW) {
-                        clear = false;
-                        break;
-                    }
-                }
-                if (clear) return site;
+                if (host.swarmVolumeFree(site, width, height)) return site;
             }
         }
         return null;
@@ -1171,9 +1200,13 @@ public final class RiftRamEncounter {
      * with a counter behind it.</p>
      */
     private void crackPillar() {
-        if (pillar==null || pillarDisplays.isEmpty()) return;
+        if (pillar == null) return;
         List<PillarLayer> layers = pillarShape();
-        for (int index = 0; index < layers.size(); index++) {
+        if (pillarDisplays.size() != layers.size()
+                || pillarDisplays.stream().anyMatch(display -> !display.isValid())) {
+            rebuildPillarDisplays();
+        }
+        for (int index = 0; index < pillarDisplays.size(); index++) {
             BlockDisplay display = pillarDisplays.get(index);
             PillarLayer layer = layers.get(index);
             Location destination = layerOrigin(pillar, layer);
@@ -1573,8 +1606,7 @@ public final class RiftRamEncounter {
 
     private boolean clearPillar() {
         boolean restored = host.clearPillarCollider();
-        for(BlockDisplay d:pillarDisplays) host.remove(d);
-        pillarDisplays.clear(); pillarRestPositions.clear(); pillar=null; pillarId=null;
+        clearPillarDisplays(); pillar=null; pillarId=null;
         pillarSettlePending = false; pillarColliderPending = false;
         return restored;
     }
@@ -1780,7 +1812,8 @@ public final class RiftRamEncounter {
             int count = Integer.parseInt(fields[3]), admitted = Integer.parseInt(fields[4]);
             Location site = new Location(world, x, y, z);
             if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z) || !host.inArena(site)
-                    || count < RiftRamPolicy.SWARM_MIN || count > RiftRamPolicy.SWARM_MAX
+                    // Older checkpoints capped the reservation itself and can contain 0 or 1.
+                    || count < 0 || count > RiftRamPolicy.SWARM_MAX
                     || admitted < 0 || admitted > count) throw new IllegalArgumentException("invalid-swarm-receipt");
             swarmReleases.put(ordinal, new SwarmRelease(site, count, admitted));
         }

@@ -155,3 +155,62 @@ def test_pillar_site_admission_uses_the_real_full_volume(tmp_path):
         capture_output=True, text=True,
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
+
+def test_swarm_spawn_search_uses_each_mobs_body_instead_of_the_pillar_collider(tmp_path):
+    method = extract(RUNTIME.read_text("utf-8"), "Location swarmSpawnSite(")
+    probe = tmp_path / "SwarmSpawnSiteProbe.java"
+    probe.write_text(r'''
+import me.copimine.endevent.domain.RiftRamSwarmPolicy;
+
+public final class SwarmSpawnSiteProbe {
+    record Location(double x, double y, double z) {
+        public Location clone() { return this; }
+        Location add(double dx, double dy, double dz) { return new Location(x + dx, y + dy, z + dz); }
+    }
+    static final class Host {
+        int calls;
+        int admitAfter = 3;
+        double width, height;
+        boolean swarmVolumeFree(Location site, double width, double height) {
+            if (site.y() != 68) throw new AssertionError("site left the combat floor");
+            this.width = width;
+            this.height = height;
+            return ++calls >= admitAfter;
+        }
+    }
+    final Host host = new Host();
+{METHOD}
+
+    public static void main(String[] args) {
+        var probe = new SwarmSpawnSiteProbe();
+        var origin = new Location(0.5, 68, 0.5);
+        var roles = RiftRamSwarmPolicy.Archetype.values();
+        double[][] sizes = {{0.6, 1.95}, {0.6, 1.99}, {1.4, 0.9}, {0.6, 2.9}};
+        for (int i = 0; i < roles.length; i++) {
+            probe.host.calls = 0;
+            var site = probe.swarmSpawnSite(origin, roles[i], 0);
+            if (site == null || origin.equals(site) || probe.host.calls != 3
+                    || probe.host.width != sizes[i][0] || probe.host.height != sizes[i][1]) {
+                throw new AssertionError("wrong spawn admission for " + roles[i]);
+            }
+        }
+        probe.host.calls = 0;
+        probe.host.admitAfter = Integer.MAX_VALUE;
+        if (probe.swarmSpawnSite(origin, roles[0], 0) != null || probe.host.calls != 33) {
+            throw new AssertionError("spawn search must end after exhausting its fixed candidates");
+        }
+    }
+}
+'''.replace("{METHOD}", method), encoding="utf-8")
+    domain = ROOT / "copimine-end-event/src/me/copimine/endevent/domain"
+    built = subprocess.run(
+        ["javac", "-encoding", "UTF-8", "-d", str(tmp_path),
+         str(domain / "RiftRamPolicy.java"), str(domain / "RiftRamSwarmPolicy.java"), str(probe)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    run = subprocess.run(
+        ["java", "-cp", str(tmp_path), "SwarmSpawnSiteProbe"],
+        capture_output=True, text=True, timeout=15,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr

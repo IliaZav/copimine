@@ -230,7 +230,16 @@ def test_wave_objective_and_spell_names_are_not_sent_as_routine_system_titles():
         "private void tickCurrentIntermission",
     ):
         assert "announceEventTitle" not in method_body(event, declaration), declaration
-    assert 'announceEventTitle(Integer.toString(countdown), "", false)' in event
+    # V7 §9.2: the countdown is HUD-only; no title/subtitle is ever raised.
+    assert "sendTitle(" not in event
+    # The notice helper may only log; it must never reach a player's screen.
+    for helper in ("private void announceEventTitle(", "private void announceVictory("):
+        body = method_body(event, helper)
+        assert ".sendMessage(" not in body or helper == "private void announceVictory("
+        assert ".sendTitle(" not in body
+        assert ".sendActionBar(" not in body
+    helper = method_body(event, "private void announceEventTitle(")
+    assert "getLogger()" in helper
 
 
 def test_wave6_unlock_and_prison_release_use_hud_and_world_state_without_titles():

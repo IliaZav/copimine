@@ -40,8 +40,8 @@ public class BossHitScaleProbe {
         check(ladder >= 6000.0D && ladder <= BossScalingPolicy.HP_CAP,
                 "party ladder pool left the approved 6000..20000 band");
 
-        // Last Seal melee fury is the only authored damage multiplier.
-        check(CocoonFallPolicy.acceptedDamageMultiplier(CocoonFallPolicy.Stage.MELEE_FURY) == 3.0D,
+        // Last Seal melee fury is the only authored damage multiplier: x1,5.
+        check(CocoonFallPolicy.acceptedDamageMultiplier(CocoonFallPolicy.Stage.MELEE_FURY) == 1.5D,
                 "melee fury multiplier changed");
         check(CocoonFallPolicy.acceptedDamageMultiplier(CocoonFallPolicy.Stage.COCOONED) == 1.0D,
                 "cocoon stage gained an unintended multiplier");

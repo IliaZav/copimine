@@ -65,7 +65,7 @@ public class BossIncomingRosterProbe {
         boolean cancelled;boolean isCancelled(){return cancelled;}void setCancelled(boolean c){cancelled=c;}
     }
     static class Bukkit {static int getCurrentTick(){return 1;}}
-    record BossHealthCommit(BossRealHealthDamagePolicy.Result result,double shieldBlockedDamage){}
+    record BossHealthCommit(BossRealHealthDamagePolicy.Result result,double deferredDamage){}
     final LivingEntity currentBoss=new LivingEntity();
     EventPhase phase=EventPhase.BOSS_ACTIVE;
     long generation=4, cocoonFallGeneration=Long.MIN_VALUE;
@@ -105,9 +105,14 @@ public class BossIncomingRosterProbe {
     Object bodyImpactContact(Object... args){return null;}
     Object guardianShieldImpactContact(Object... args){return null;}
     Logger getLogger(){return Logger.getAnonymousLogger();}
-    void handleOfficialLethalHit(LivingEntity boss,Entity source,double before,double raw,double damage,boolean projectile){
+    BossRealHealthDamagePolicy.SealEntry bossSealEntry;
+    boolean tentacleGuardiansEnabled(){return false;}
+    boolean saveStateSync(){return true;}
+    void blockOfficialLastSeal(LivingEntity boss, String reason){throw new AssertionError(reason);}
+    void commitDisposableBossDefeat(LivingEntity boss){bossDefeatCinematicStarted=true; lethalCalls++;}
+    void commitOfficialBossDefeat(LivingEntity boss,Entity source){
         check(isActiveBossParticipant(playerDamageOwner(source)),"legitimate indirect lethal hit lost player attribution");
-        lethalCalls++;
+        lethalCalls++; bossDefeatCinematicStarted = true;
     }
     // Impact-flavour classification is not part of the admission contract under
     // test here, and the real classifiers pull in Bukkit cause/EntityType enums
@@ -159,7 +164,7 @@ public class BossIncomingRosterProbe {
         else if(route.equals("proxy"))p.handleCurrentBossProjectileDamage(impact,boss,arrow);
         else p.applyCurrentBossProjectileDamage(boss,arrow);
         if(scenario.startsWith("fury-")) {
-            check(boss.hp==4500-(scenario.equals("fury-active")?18:6),
+            check(boss.hp==4500-(scenario.equals("fury-active")?9:6),
                     "fury multiplier missing/repeated/leaked via "+route+": "+boss.hp);
             return;
         }
@@ -216,5 +221,5 @@ def _run(out, route, scenario):
 
 @pytest.mark.parametrize("route", ["event", "proxy", "sweep"])
 @pytest.mark.parametrize("scenario", ["fury-active", "fury-stale", "fury-falling", "fury-landing"])
-def test_fury_triples_real_hp_damage_only_after_landing(incoming_boss_damage_probe, route, scenario):
+def test_fury_amplifies_real_hp_damage_only_after_landing(incoming_boss_damage_probe, route, scenario):
     _run(incoming_boss_damage_probe, route, scenario)

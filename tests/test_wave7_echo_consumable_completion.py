@@ -69,8 +69,6 @@ def test_the_completion_handler_persists_and_projects_the_heal():
     assert "restored > carrier.getMaxHealth()" in completion
     assert "carrier.setHealth(restored)" in completion
     assert 'getLogger().fine("Echo completion heal refused: "' in completion
-    rage = _method(source, "private void tickOneRageEcho(")
-    assert rage.index("session.commit(accepted)") < rage.index("applyEchoActionCompletion(")
 
 
 def test_the_eat_start_does_not_demand_a_health_increase():

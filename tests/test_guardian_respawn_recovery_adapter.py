@@ -160,6 +160,12 @@ public class GuardianRespawnRecoveryProbe {
     boolean ownedBySession(Entity actor,UUID event,long gen){return true;}
     boolean isCurrentBossCarrier(LivingEntity entity){return entity==boss;}
     boolean isOfficialBoss(LivingEntity entity){return entity==boss;}
+    // V7 §9.1: the four-phase Guardian has no seal entry; the key stays optional.
+    static class BossRealHealthDamagePolicy { static class SealEntry { static final String KEY="boss-seal"; String encode(){return "";} } }
+    BossRealHealthDamagePolicy.SealEntry bossSealEntry=null;
+    // The shield-regeneration guard reads the admitted Last Seal guardians.
+    boolean lastSealGuardiansAdmitted(){return false;}
+    boolean settleLastSealEntry(LivingEntity entity){return true;}
     boolean isBossCombatRuntimeActive(LivingEntity entity){return entity==boss && entity.valid && !entity.dead
             && (phase==EventPhase.BOSS_ACTIVE || testCombatAiMode);}
     boolean isOfficialEntity(Entity entity){return entity==boss;}

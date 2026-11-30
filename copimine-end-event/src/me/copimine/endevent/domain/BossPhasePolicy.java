@@ -137,22 +137,6 @@ public final class BossPhasePolicy {
     }
 
     /**
-     * Health the boss is parked on when the seal's entry shield absorbs the hit
-     * that would have crossed into LAST_SEAL.
-     *
-     * <p>The shield is cut slightly <em>above</em> the 30% fraction boundary on
-     * purpose: a boss left exactly on the boundary is still reported as
-     * OVERLOAD by {@link BossPhase#forHealth(double, double)} (30% is exclusive
-     * there), which would let the next hit pass the guardians. Anchoring the
-     * remainder inside the band keeps the shield load-bearing until the cocoon
-     * task has actually taken ownership of the phase.</p>
-     */
-    public static double lastSealEntryThreshold(double maxHealth) {
-        double safeMax = positive(maxHealth, BossHealthPolicy.MIN_HEALTH);
-        return Math.max(lastSealThreshold(safeMax), safeMax / 3.0D);
-    }
-
-    /**
      * Next phase boundary strictly below {@code health}, or zero in LAST_SEAL.
      *
      * <p>Reporting helper only: accepted damage is never clamped to it. The

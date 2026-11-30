@@ -47,6 +47,7 @@ public class WaveLeashProbe {
     UUID getUniqueId(){return id;} boolean isOnGround(){return ground;} boolean isValid(){return valid;}
     boolean isDead(){return !valid;}
   }
+  static class LivingEntity extends Entity { LivingEntity getHandle(){return this;} }
   class Mob extends Entity {
     Player target; Player getTarget(){return target;} void setTarget(Player p){target=p;}
     void setAI(boolean active){} void setAware(boolean active){}
@@ -72,6 +73,12 @@ public class WaveLeashProbe {
   boolean isLiveOwnedEntity(UUID id){return true;}
   boolean isCoreBlockPosition(Location loc){return core;}
   boolean isArenaLocation(Location loc){return Math.abs(loc.x)<=34 && Math.abs(loc.z)<=34;}
+  // V7 §9.1: the Last Seal body check is retired with the four-phase model;
+  // the probe keeps the guard's contract without inventing a seal.
+  boolean isCurrentBossMeleeFury(){return false;}
+  boolean cocoonFallBodyClear(LivingEntity entity, Location loc){return true;}
+  static class LastSealArenaStub { Object opened(long generation){return null;} }
+  LastSealArenaStub lastSealArena = null;
   boolean outsideCombatVertical(Location loc,Location anchor){return Math.abs(loc.y-anchor.y)>3;}
   double configuredCombatVerticalRadius(){return 3;}
   double horizontalDistanceSquared(Location a,Location b){return Math.pow(a.x-b.x,2)+Math.pow(a.z-b.z,2);}

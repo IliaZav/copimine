@@ -51,7 +51,7 @@ import me.copimine.artifacts.api.EventArtifactRewardService;
 import me.copimine.artifacts.api.RewardIssueResult;
 import me.copimine.endevent.domain.ArenaInfernoPolicy;
 import me.copimine.endevent.domain.BossSignatureCastGatePolicy;
-import me.copimine.endevent.domain.InfernoDecayPolicy;
+import me.copimine.endevent.domain.InfernoSurfacePolicy;
 import me.copimine.endevent.domain.CoreMemorialLayoutPolicy;
 import me.copimine.endevent.domain.InfernoArenaLifecyclePolicy;
 import me.copimine.endevent.domain.InfernoMobWindowPolicy;
@@ -118,7 +118,6 @@ import me.copimine.endevent.domain.BossPhaseTransitionCinematicPolicy;
 import me.copimine.endevent.domain.BossPerceptionSnapshot;
 import me.copimine.endevent.domain.BossRepelPolicy;
 import me.copimine.endevent.domain.BossStatsPolicy;
-import me.copimine.endevent.domain.BossSweepDamagePolicy;
 import me.copimine.endevent.domain.BossTargetPolicy;
 import me.copimine.endevent.domain.BossTargetSelector;
 import me.copimine.endevent.domain.BossTeleportPermitPolicy;
@@ -1029,13 +1028,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Set<Block> arenaInfernoBlocks = new LinkedHashSet<>();
     /** 14.3: the cold patches of the live cast, by floor column. */
     private final Map<HazardPlanner.Point, Block> arenaInfernoSafeBlocks = new LinkedHashMap<>();
-    /** V7 §22.3: cold patches are the decayed overlay; these stay cold all cast. */
+    /** V7 §10.3: the static safe-route network; it never changes during the phase. */
     private final Map<HazardPlanner.Point, Block> arenaInfernoPermanentSafeBlocks = new LinkedHashMap<>();
-    /** The authored share of the floor (traversal lanes, pads) the decay owns. */
+    /** Every allowed floor cell of the disc, handed to {@code InfernoSurfacePolicy}. */
     private List<InfernoArenaLifecyclePolicy.Cell> arenaInfernoDecayCandidates = List.of();
-    private int arenaInfernoDecayPatches = InfernoDecayPolicy.MIN_PATCHES;
-    private int arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.FULL_HEALTH_RELOCATE_TICKS;
-    private long arenaInfernoLastRelocateTick = -1L;
+    /** The static 80/20 classification of the current Overload floor. */
+    private InfernoSurfacePolicy.Surface arenaInfernoSurface;
     /** The authored cast stage, so the ticker asks the policy, never itself. */
     private InfernoArenaLifecyclePolicy.Stage arenaInfernoStage;
     /** Per-player last damage tick: the ledger that makes a hit single. */
@@ -5045,6 +5043,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         restoreCombatProfiles(snapshot.objectiveProgress());
         restoreTentacleGuardianState(snapshot.objectiveProgress());
+        try {
+            bossSealEntry = BossRealHealthDamagePolicy.SealEntry.decode(
+                    snapshot.objectiveProgress().get(BossRealHealthDamagePolicy.SealEntry.KEY));
+        } catch (IllegalArgumentException invalid) {
+            bossSealEntry = null;
+            phase = EventPhase.RECOVERY_REQUIRED;
+            recoveryReason = "LAST_SEAL_INVALID_DAMAGE_RECEIPT";
+            getLogger().log(Level.SEVERE, recoveryReason, invalid);
+        }
         restoreSmallKaguneState(snapshot.objectiveProgress());
         // A restart must not replay the one global 50% repel.
         bossHalfRepelCommitted = "DONE".equals(
@@ -5688,6 +5695,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (preBossHandoffCommitted) encoded.put("pre-boss-handoff", "STARTED");
         }
         if (bossHalfRepelCommitted) encoded.put("boss-half-repel", "DONE");
+        if (bossSealEntry != null) encoded.put(BossRealHealthDamagePolicy.SealEntry.KEY, bossSealEntry.encode());
         if (nextBossEdgeVolleyMillis > 0L) {
             encoded.put("boss-edge-volley-next", Long.toString(nextBossEdgeVolleyMillis));
         }
@@ -8790,12 +8798,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             if (lastSealArena.playing(generation, eventTickCounter)) {
                 freezeLastSealActor(boss);
-                if (lastSealArena.takeAscension(generation, eventTickCounter)) {
+                boolean ascend = lastSealArena.takeAscension(generation, eventTickCounter);
+                if (ascend && !guardianDeaths.cocoonBroken()) {
                     lastSealAscentOrigin = boss.getLocation().clone();
                     spawnLastSealAscensionBurst(boss);
                     playEventMusic(musicForPhase());
                 }
-                if (lastSealArena.ascensionStarted(generation)) {
+                if (lastSealArena.ascensionStarted(generation) && !guardianDeaths.cocoonBroken()) {
                     double progress = lastSealArena.ascentProgress(generation, eventTickCounter);
                     Location destination = finalSealCoreAnchorLocation();
                     if (destination == null || lastSealAscentOrigin == null
@@ -22911,7 +22920,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void onArenaMergeBeat(LivingEntity boss, ArenaMergeCinematicPolicy.Beat beat) {
         if (boss == null || beat == null) return;
-        announceEventTitle("§5" + beat.title(), "§f" + beat.subtitle(), true);
         playArenaMergeCue(boss, beat);
         sendBossAnimationVisualUpdate(boss, beat.pose());
         // The approved physical square→round reveal commits exactly once, at the
@@ -26840,6 +26848,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 enterNamedRealitySplitRecovery("WAVE7_NAMED_ACTOR_UNAVAILABLE:" + trial.trial());
                 return false;
             }
+            // Honest reason text: the sequential pass enters recovery repeatedly,
+            // so the log must name what actually blocked, not the actor that
+            // happened to be last on the route.
+            if (phase == EventPhase.RECOVERY_REQUIRED) return false;
         }
         namedWave7InitialActorCreation = false;
         namedWave7RuntimeRestorePending = false;
@@ -26885,7 +26897,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void enterNamedRealitySplitRecovery(String reason) {
         wave7RecoveryCheckpoint = Map.copyOf(waveObjectiveProgressSnapshot());
         recoveryReason = reason;
-        namedWave7InitialActorCreation = false;
+        // V7 §12 wave 7: a refused actor is a recoverable runtime condition, not a
+        // permanent loss. Clearing the creation permission here (and nowhere
+        // restoring it) made the retry pass unable to rebuild the very actor it
+        // was retried for, so the event could only ever be cleared by an admin.
+        // The recovery-retry pass in startNamedRealitySplitTrials is authorised
+        // to create the world state the checkpoint already owns.
+        namedWave7InitialActorCreation = true;
         waveObjectiveComplete = false;
         forcePhase(EventPhase.RECOVERY_REQUIRED, reason);
         saveStateSync();
@@ -38429,6 +38447,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 Location core = coreCombatAnchorLocation();
                 if (core == null || core.getWorld() == null
                         || !startNamedRealitySplitTrials(core.getWorld(), core)) {
+                    if (phase == EventPhase.RECOVERY_REQUIRED) return;
                     enterNamedRealitySplitRecovery("WAVE7_SEQUENTIAL_NEXT_ACTOR_START_FAILED:" + trial.trial());
                     return;
                 }
@@ -48580,14 +48599,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
+    /**
+     * V7 §9.2/§11: combat screens carry no system title, subtitle or actionbar
+     * text. Everything the player must read lives in the authored HUD bars.
+     *
+     * <p>This helper used to raise a title/subtitle and optionally a chat line.
+     * A missing site or a refused cast used to be a loud overlay; it is now a
+     * single quiet chat line for the operational notices only, and the wave,
+     * phase and cinematic beats log instead. W-DEBUG / admin use the logger.</p>
+     */
     private void announceEventTitle(String title, String subtitle, boolean chat) {
-        for (Player player : eventAudience()) {
-            player.sendTitle(title, subtitle, 5, 45, 10);
-            if (chat) {
-                player.sendMessage(ChatColor.LIGHT_PURPLE + title.replace("§", "")
-                        + ChatColor.GRAY + " — " + ChatColor.WHITE + subtitle.replace("§", ""));
-            }
-        }
+        getLogger().info("EVENT_NOTICE event=" + eventId
+                + " title=" + title.replace("§", "")
+                + " subtitle=" + subtitle.replace("§", "")
+                + " chat=" + chat);
     }
 
     private List<Player> eventAudience() {
@@ -50721,6 +50746,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void clearBossOnly() {
+        bossSealEntry = null;
         restoreLastSealArena();
         clearBossSpellModels();
         bossPhasePresentationUntilMillis = 0L;
@@ -50952,8 +50978,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         ensureEventCombatAi(boss);
         long now = System.currentTimeMillis();
+        if (!resumeLastSealEntry(boss)) return;
         synchronizeBossPhase(boss);
+        if (!isBossCombatRuntimeActive(boss)) return;
+        if (bossPhase == BossPhase.LAST_SEAL && !isTestBoss(boss) && !arenaMergeRevealPending
+                && (lastSealArena == null || !lastSealArena.active(generation))) {
+            startArenaMergeScene(boss);
+            if (!isBossCombatRuntimeActive(boss)) return;
+        }
         if (tickLastSealArenaReveal(boss)) return;
+        if (arenaMergeRevealPending && bossPhase == BossPhase.LAST_SEAL) {
+            freezeLastSealActor(boss);
+            updateBossBar(boss);
+            return;
+        }
         // Spec 3.2: sample the formation every tick so the 2-3 s dwell is real,
         // not a sampling artefact of the spell cooldown.
         if (isBossCombatRuntimeActive(boss) && BossEdgeVolleyPolicy.allowsPhase(bossPhase)) {
@@ -51569,8 +51607,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * are the only phase gate besides the defeat cinematic.
      */
     private BossPhasePolicy.DamageImmunityReason bossDamageImmunityReason() {
-        if (bossDefeatCinematicStarted || bossPhase == BossPhase.LAST_SEAL
-                && lastSealArena != null && lastSealArena.playing(generation, eventTickCounter)) {
+        if (bossDefeatCinematicStarted || bossSealEntry != null
+                || bossPhase == BossPhase.LAST_SEAL && (arenaMergeRevealPending
+                || lastSealArena != null && lastSealArena.playing(generation, eventTickCounter)
+                || !testCombatAiMode && (lastSealArena == null || lastSealArena.opened(generation) == null)
+                || tentacleVulnerabilityOpen() && !isCurrentBossMeleeFury()
+                || tentacleGuardiansEnabled() && !tentacleVulnerabilityOpen() && !lastSealGuardiansAdmitted())) {
             return BossPhasePolicy.DamageImmunityReason.BOSS_CINEMATIC;
         }
         if (tentacleGuardianShielded()) {
@@ -52579,7 +52621,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             event.setCancelled(true);
             getLogger().info("BOSS_CARRIER_DAMAGE_BLOCKED event=" + eventId
                     + " boss=" + boss.getUniqueId()
-                    + " reason=outside-composite-hitbox source="
+                    + " reason=outside-composite-hitbox cause=" + event.getCause()
+                    + " source="
                     + (source == null ? "environment" : source.getUniqueId())
                     + " generation=" + generation);
             return;
@@ -52765,27 +52808,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double healthBefore = boss.getHealth();
         double rawDamage = Math.max(0.0D, event.getDamage());
         double finalDamage = Math.max(0.0D, event.getFinalDamage());
-        // V7 9.6: vanilla assigns a flat 1.0 to every swept target. On a
-        // 6000..20000 HP Guardian that is the owner-reported "1 HP per hit";
-        // resolve it through the attacker's real weapon profile instead of an
-        // arbitrary multiplier. Plain melee is untouched.
-        if (event.getCause() == EntityDamageEvent.DamageCause.ENTITY_SWEEP_ATTACK
-                && source instanceof Player sweepOwner) {
-            AttributeInstance attack = sweepOwner.getAttribute(Attribute.GENERIC_ATTACK_DAMAGE);
-            double sweepDamage = BossSweepDamagePolicy.sweepDamage(
-                    attack == null ? 0.0D : attack.getValue(),
-                    sweepOwner.getCooledAttackStrength(0.5F), finalDamage);
-            if (sweepDamage > finalDamage) {
-                getLogger().info("BOSS_SWEEP_DAMAGE_RESOLVED event=" + eventId
-                        + " boss=" + boss.getUniqueId()
-                        + " player=" + sweepOwner.getUniqueId()
-                        + " " + BossSweepDamagePolicy.describe(
-                        attack == null ? 0.0D : attack.getValue(),
-                        sweepOwner.getCooledAttackStrength(0.5F), finalDamage, sweepDamage));
-                finalDamage = sweepDamage;
-                rawDamage = Math.max(rawDamage, sweepDamage);
-            }
-        }
+        // Paper's finalized amount owns incidental sweeps as well as primary attacks.
         // Contract 10.6: one classification decides both the real HP write and
         // the presentation, so the red flash can never outlive the damage.
         BossHitClassificationPolicy.Hit hit = BossHitClassificationPolicy.classify(
@@ -52803,26 +52826,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + " raw=" + rawDamage + " final=" + finalDamage);
             return;
         }
-        bossKillerUuid = damageOwner.getUniqueId();
-        combatHelpers.add(damageOwner.getUniqueId());
-        if (result.lethal() && isOfficialBoss(boss)) {
-            event.setCancelled(true);
-            authoritativeCombatTraceEvents.put(event, Boolean.TRUE);
-            // Keep normal melee/projectile attribution; indirect damage may
-            // instead carry its responsible player in Paper's DamageSource.
-            Entity attributedSource = playerDamageOwner(source) == null ? damageOwner : source;
-            handleOfficialLethalHit(boss, attributedSource, healthBefore, rawDamage, finalDamage,
-                    source instanceof Projectile);
-            return;
-        }
-        // Commit the approved final amount exactly once. Cancelling first is
-        // intentional: Paper must not run its native damage application after
-        // this real-health write, otherwise the same hit would be double
-        // counted. Unlike noDamageTicks manipulation, this leaves no native
-        // hurt window behind for the next independent player hit.
         event.setCancelled(true);
-        BossHealthCommit healthCommit = commitCurrentBossHealth(boss, result);
+        Entity attributedSource = playerDamageOwner(source) == null ? damageOwner : source;
+        BossHealthCommit healthCommit = commitCurrentBossHealth(boss, result, damageOwner, attributedSource);
         result = healthCommit.result();
+        if (!result.applied()) return;
+        authoritativeCombatTraceEvents.put(event, Boolean.TRUE);
         // The HP commit really happened above, so this is an accepted hit and
         // it is the only thing allowed to raise the red flash.
         BossHitFlavorPolicy.Flavor hitFlavor = meleeHitFlavor(event, boss, source);
@@ -52838,7 +52847,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + (source == null ? "environment" : source.getType() + ":" + source.getUniqueId())
                 + " raw=" + rawDamage + " final=" + finalDamage
                 + " applied=" + result.appliedDamage()
-                + " shield_blocked=" + healthCommit.shieldBlockedDamage()
+                + " pending_last_seal=" + healthCommit.deferredDamage()
                 + " health_before=" + healthBefore + " health_after=" + result.remainingHealth()
                 + " max=" + bossMaxHealth(boss) + " stage=" + bossPhase
                 + " tick=" + Bukkit.getCurrentTick()
@@ -52944,18 +52953,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + " raw=" + rawDamage + " final=" + finalDamage);
             return;
         }
-        if (projectile.getShooter() instanceof Player player) {
-            bossKillerUuid = player.getUniqueId();
-            combatHelpers.add(player.getUniqueId());
-        }
-        if (result.lethal() && isOfficialBoss(boss)) {
-            event.setCancelled(true);
-            handleOfficialLethalHit(boss, projectile, healthBefore, rawDamage, finalDamage, true);
-            return;
-        }
         event.setCancelled(true);
-        BossHealthCommit healthCommit = commitCurrentBossHealth(boss, result);
+        BossHealthCommit healthCommit = commitCurrentBossHealth(boss, result, playerDamageOwner(projectile), projectile);
         result = healthCommit.result();
+        if (!result.applied()) return;
         BossHitFlavorPolicy.Flavor projectileFlavor = projectileHitFlavor(projectile);
         applyBossHitFeedbackAt(boss, projectile, bodyImpactContact(boss, projectile),
                 BossHitFeedbackPolicy.forAcceptedHit(true,
@@ -52968,7 +52969,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + projectile.getType() + ":" + projectile.getUniqueId()
                 + " raw=" + rawDamage + " final=" + finalDamage
                 + " applied=" + result.appliedDamage()
-                + " shield_blocked=" + healthCommit.shieldBlockedDamage()
+                + " pending_last_seal=" + healthCommit.deferredDamage()
                 + " health_before=" + healthBefore + " health_after=" + result.remainingHealth()
                 + " max=" + bossMaxHealth(boss) + " stage=" + bossPhase
                 + " tick=" + Bukkit.getCurrentTick()
@@ -53057,16 +53058,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + " raw=" + rawDamage + " final=" + finalDamage);
             return false;
         }
-        if (projectile.getShooter() instanceof Player player) {
-            bossKillerUuid = player.getUniqueId();
-            combatHelpers.add(player.getUniqueId());
-        }
-        if (result.lethal() && isOfficialBoss(boss)) {
-            handleOfficialLethalHit(boss, projectile, healthBefore, rawDamage, finalDamage, true);
-            return true;
-        }
-        BossHealthCommit healthCommit = commitCurrentBossHealth(boss, result);
+        BossHealthCommit healthCommit = commitCurrentBossHealth(boss, result, playerDamageOwner(projectile), projectile);
         result = healthCommit.result();
+        if (!result.applied()) return false;
         BossHitFlavorPolicy.Flavor sweptFlavor = projectileHitFlavor(projectile);
         applyBossHitFeedbackAt(boss, projectile, bodyImpactContact(boss, projectile),
                 BossHitFeedbackPolicy.forAcceptedHit(true,
@@ -53079,7 +53073,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + projectile.getType() + ":" + projectile.getUniqueId()
                 + " raw=" + rawDamage + " final=" + finalDamage
                 + " applied=" + result.appliedDamage()
-                + " shield_blocked=" + healthCommit.shieldBlockedDamage()
+                + " pending_last_seal=" + healthCommit.deferredDamage()
                 + " health_before=" + healthBefore + " health_after=" + result.remainingHealth()
                 + " max=" + bossMaxHealth(boss) + " stage=" + bossPhase
                 + " tick=" + Bukkit.getCurrentTick()
@@ -53088,51 +53082,81 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return true;
     }
 
-    private record BossHealthCommit(BossRealHealthDamagePolicy.Result result,
-                                    double shieldBlockedDamage) { }
+    private record BossHealthCommit(BossRealHealthDamagePolicy.Result result, double deferredDamage) { }
 
-    /** Commit every crossed phase before checking the newly entered Last Seal shield. */
+    private BossRealHealthDamagePolicy.SealEntry bossSealEntry;
+
+    /** One commit boundary for native melee, proxy projectiles and swept projectiles. */
     private BossHealthCommit commitCurrentBossHealth(LivingEntity boss,
-                                                     BossRealHealthDamagePolicy.Result requested) {
+                                                     BossRealHealthDamagePolicy.Result requested,
+                                                     Player owner, Entity source) {
         double before = boss.getHealth();
-        double sealThreshold = BossPhasePolicy.lastSealThreshold(bossMaxHealth(boss));
-        double sealEntry = BossPhasePolicy.lastSealEntryThreshold(bossMaxHealth(boss));
-        if (bossPhase != BossPhase.LAST_SEAL && before > sealEntry
-                && requested.remainingHealth() <= sealEntry) {
-            // The entry shield belongs to the seal. Park the boss just inside the
-            // band so the guardians stay load-bearing; a boss left exactly on
-            // the 30% fraction boundary reads back as OVERLOAD and the next hit
-            // would slip past them.
-            if (tentacleGuardianShieldedAt(BossPhase.LAST_SEAL)) {
-                double applied = before - sealEntry;
-                boss.setHealth(sealEntry);
-                synchronizeBossPhase(boss);
-                var shielded = new BossRealHealthDamagePolicy.Result(sealEntry,
-                        applied, applied > 0.0D, false);
-                return new BossHealthCommit(shielded,
-                        Math.max(0.0D, requested.appliedDamage() - applied));
+        var rejected = new BossHealthCommit(new BossRealHealthDamagePolicy.Result(before, 0D, false, false), 0D);
+        if (!requested.applied() || owner == null || !isActiveBossParticipant(owner)
+                || !isBossCombatRuntimeActive(boss)
+                || bossDamageImmunityReason() != BossPhasePolicy.DamageImmunityReason.NONE) return rejected;
+
+        var entry = tentacleGuardiansEnabled() ? BossRealHealthDamagePolicy.SealEntry.reserve(
+                boss.getUniqueId(), bossPhase, before, bossMaxHealth(boss), requested) : null;
+        if (entry != null) {
+            // Persist the unadjudicated remainder before touching the actor, so
+            // a restart between the save and the health write can replay the prefix.
+            bossSealEntry = entry;
+            if (!saveStateSync()) {
+                blockOfficialLastSeal(boss, "entry-damage-checkpoint-failed");
+                return rejected;
             }
-            if (requested.remainingHealth() <= sealThreshold) {
-                // No shield: the hit genuinely enters the seal. Claim the band
-                // first so a threshold split cannot bounce back to OVERLOAD.
-                if (requested.remainingHealth() <= 0.0D) {
-                    boss.setHealth(0.0D);
-                    bossPhase = BossPhase.LAST_SEAL;
-                    synchronizeBossPhase(boss);
-                    return new BossHealthCommit(requested, 0.0D);
-                }
-                boss.setHealth(requested.remainingHealth());
-                bossPhase = BossPhase.LAST_SEAL;
-                synchronizeBossPhase(boss);
-                return new BossHealthCommit(requested, 0.0D);
-            }
-            return new BossHealthCommit(requested, 0.0D);
+            boss.setHealth(entry.boundary());
+            synchronizeBossPhase(boss);
+            return new BossHealthCommit(entry.prefix(), entry.pendingDamage());
         }
-        boss.setHealth(requested.remainingHealth());
-        if (!requested.lethal()) {
+
+        bossKillerUuid = owner.getUniqueId();
+        combatHelpers.add(owner.getUniqueId());
+        if (requested.lethal()) {
+            if (isTestBoss(boss)) commitDisposableBossDefeat(boss);
+            else commitOfficialBossDefeat(boss, source);
+            if (!bossDefeatCinematicStarted && !boss.isDead() && boss.getHealth() > 0D) return rejected;
+        } else {
+            boss.setHealth(requested.remainingHealth());
             synchronizeBossPhase(boss);
         }
-        return new BossHealthCommit(requested, 0.0D);
+        return new BossHealthCommit(requested, 0D);
+    }
+
+    private boolean resumeLastSealEntry(LivingEntity boss) {
+        if (bossSealEntry == null) return true;
+        if (!bossSealEntry.matches(boss.getUniqueId(), bossMaxHealth(boss), boss.getHealth())) {
+            blockOfficialLastSeal(boss, "entry-damage-receipt-mismatch");
+            return false;
+        }
+        if (boss.getHealth() != bossSealEntry.boundary()) boss.setHealth(bossSealEntry.boundary());
+        return isBossCombatRuntimeActive(boss);
+    }
+
+    private boolean lastSealGuardiansAdmitted() {
+        int expected = permanentTentacleTarget(false);
+        if (expected <= 0) return false;
+        Set<Integer> living = new HashSet<>(livingTentacleGuardianSlots());
+        for (int slot = 0; slot < expected; slot++) {
+            if (!living.contains(slot) && !guardianDeaths.isDestroyed(slot)) return false;
+        }
+        return true;
+    }
+
+    private boolean settleLastSealEntry(LivingEntity boss) {
+        if (bossSealEntry == null) return true;
+        if (!lastSealGuardiansAdmitted()) return false;
+        var entry = bossSealEntry;
+        bossSealEntry = null;
+        if (!saveStateSync()) {
+            bossSealEntry = entry;
+            blockOfficialLastSeal(boss, "entry-shield-checkpoint-failed");
+            return false;
+        }
+        getLogger().info("BOSS_LAST_SEAL_OVERFLOW_BLOCKED event=" + eventId + " generation=" + generation
+                + " boss=" + boss.getUniqueId() + " shield_blocked=" + entry.pendingDamage());
+        return true;
     }
 
     private void applyBossDamage(LivingEntity boss, double damage, Entity source) {
@@ -53164,7 +53188,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * deterministic health band without reintroducing a virtual projection.
      */
     private void applyCurrentAdministrativeDamage(LivingEntity boss, double damage, Entity source) {
-        if (boss == null || !boss.isValid() || boss.isDead() || bossDefeatCinematicStarted) {
+        if (boss == null || !boss.isValid() || boss.isDead() || bossDefeatCinematicStarted
+                || bossSealEntry != null) {
             return;
         }
         double before = Math.max(0.0D, boss.getHealth());
@@ -53293,75 +53318,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * zero health here. Administrative, cleanup, environment or non-roster
      * damage is rejected and cannot kill the encounter.</p>
      */
-    private void handleOfficialLethalHit(LivingEntity boss, Entity source,
-                                         double healthBefore, double rawDamage,
-                                         double finalDamage, boolean projectile) {
-        Player owner = playerDamageOwner(source);
-        if (owner == null || !isActiveBossParticipant(owner)) {
-            emitBossDamageDiagnostic("DAMAGE_REJECT", "INFO", boss, source,
-                    rawDamage, finalDamage, 0.0D, healthBefore, healthBefore,
-                    "lethal-hit-not-player-owned");
-            getLogger().info("BOSS_LETHAL_HIT_REJECTED event=" + eventId
-                    + " boss=" + boss.getUniqueId()
-                    + " source=" + (source == null ? "environment"
-                            : source.getType() + ":" + source.getUniqueId())
-                    + " reason=lethal-hit-not-player-owned");
-            return;
-        }
-        double sealThreshold = BossPhasePolicy.lastSealThreshold(bossMaxHealth(boss));
-        if (bossPhase != BossPhase.LAST_SEAL && healthBefore > sealThreshold) {
-            // Enter every crossed phase and create real defenders before
-            // evaluating their shields. A requested or failed spawn is not
-            // itself an immunity and cannot discard accepted lethal damage.
-            boss.setHealth(sealThreshold);
-            synchronizeBossPhase(boss);
-            int requiredGuardians = permanentTentacleTarget(isTestBoss(boss));
-            if (isBossCombatRuntimeActive(boss) && requiredGuardians > 0) {
-                ensurePermanentTentacles(boss, requiredGuardians);
-            }
-            if (!isBossCombatRuntimeActive(boss)) {
-                emitBossDamageDiagnostic("DAMAGE_REJECT", "WARN", boss, source,
-                        rawDamage, finalDamage, 0.0D, healthBefore, sealThreshold,
-                        "last-seal-entry-recovery-required");
-                return;
-            }
-            if (tentacleGuardianShielded()) {
-                applyBossHitFeedbackAt(boss, source, bodyImpactContact(boss, source),
-                        BossHitFeedbackPolicy.forAcceptedHit(projectile));
-                emitBossDamageDiagnostic("DAMAGE_ACCEPT", "INFO", boss, source,
-                        rawDamage, finalDamage, Math.max(0.0D, healthBefore - sealThreshold),
-                        healthBefore, sealThreshold, "last-seal-entry-shield-pending");
-                getLogger().info("BOSS_LETHAL_HIT_BLOCKED_BY_LAST_SEAL_ENTRY event=" + eventId
-                        + " boss=" + boss.getUniqueId()
-                        + " living_guardians=" + livingTentacleGuardianCount()
-                        + " intended_guardians=" + requiredGuardians
-                        + " shield_active=" + tentacleGuardianShielded());
-                return;
-            }
-        }
-        if (tentacleGuardianShielded()) {
-            emitBossDamageDiagnostic("DAMAGE_REJECT", "INFO", boss, source,
-                    rawDamage, finalDamage, 0.0D, healthBefore, healthBefore,
-                    "last-seal-guardians-still-shielded");
-            return;
-        }
-        if (isTestBoss(boss)) {
-            commitDisposableBossDefeat(boss);
-            return;
-        }
-        bossKillerUuid = owner.getUniqueId();
-        combatHelpers.add(owner.getUniqueId());
-        applyBossHitFeedbackAt(boss, source, bodyImpactContact(boss, source),
-                BossHitFeedbackPolicy.forAcceptedHit(projectile));
-        emitBossDamageDiagnostic("DAMAGE_ACCEPT", "INFO", boss, source,
-                rawDamage, finalDamage, 0.0D, healthBefore, healthBefore,
-                "official-lethal-defeat");
-        commitOfficialBossDefeat(boss, source);
-        getLogger().info("BOSS_LETHAL_HIT_COMMITTED event=" + eventId
-                + " boss=" + boss.getUniqueId() + " owner=" + owner.getUniqueId()
-                + " generation=" + generation + " health_before=" + healthBefore);
-    }
-
     /** A manual encounter can be beaten without touching official rewards or End access. */
     private void commitDisposableBossDefeat(LivingEntity boss) {
         if (!testCombatAiMode || !isTestBoss(boss) || !isBossCombatRuntimeActive(boss)) return;
@@ -57213,27 +57169,25 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 Block floor = world.getBlockAt(x, fireY - 1, z);
                 boolean solid = floor.getType().isSolid();
                 boolean liquid = floor.isLiquid();
-                boolean reserved = isProtectedInfernoCell(x, z)
+                // V7 §10.3/§10.4: EVERY allowed floor cell takes part in the
+                // 80/20 split. Protected pads are classified too; the surface
+                // policy forces them safe instead of excluding them from the
+                // allowed area, so the ratio is measured over the real arena.
+                boolean protectedPad = isProtectedInfernoCell(x, z)
                         || isGateLocation(floor.getLocation())
-                        || isCoreBlockPosition(floor.getLocation())
-                        || InfernoArenaLifecyclePolicy.traversalLane(x - coreX, z - coreZ, radius);
+                        || isCoreBlockPosition(floor.getLocation());
                 InfernoArenaLifecyclePolicy.Cell cell = new InfernoArenaLifecyclePolicy.Cell(
-                        x, z, solid, liquid, reserved, false, x == coreX && z == coreZ);
-                if (reserved) {
-                    if (solid && !liquid) {
-                        HazardPlanner.Point coldPoint = new HazardPlanner.Point(x, z);
-                        arenaInfernoSafeBlocks.put(coldPoint, floor);
-                        arenaInfernoPermanentSafeBlocks.put(coldPoint, floor);
-                        // The traversal lanes and pads are also the authored
-                        // share the decay redistributes, so the beat 4 floor
-                        // keeps a walkable refuge instead of a single ring.
-                        decayCandidates.add(cell);
-                    }
-                    continue;
-                }
+                        x, z, solid, liquid, protectedPad, false, x == coreX && z == coreZ);
                 if (!solid || liquid || !isArenaLocation(floor.getLocation())
                         || floor.getState(false) instanceof org.bukkit.block.TileState
                         || floor.getType() == Material.MAGMA_BLOCK) {
+                    continue;
+                }
+                decayCandidates.add(cell);
+                // A protected pad is never journaled for mutation; it is part
+                // of the allowed surface only for the ratio.
+                if (protectedPad || InfernoArenaLifecyclePolicy.traversalLane(
+                        x - coreX, z - coreZ, radius)) {
                     continue;
                 }
                 blocksByCell.put(cell, floor);
@@ -57309,17 +57263,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 (getConfig().getInt("boss.arena-inferno.duration-ticks", 400) + 19) / 20), players);
         arenaInfernoStage = infernoStage(durationTicks);
         arenaInfernoLastDamageTick.clear();
-        // V7 §22.3: the cold patches decay with the boss's HP. The authored
-        // permanent cells stay cold; this overlay re-picks the reachable refuge
-        // set from the same eligible floor at the current health fraction.
+        // V7 §10.3/§10.4: the safe-route network is authored once for the whole
+        // phase as the static 20% of the allowed floor. It never moves and never
+        // shrinks with health; the former decaying cold islands are retired.
         arenaInfernoDecayCandidates = List.copyOf(decayCandidates);
-        relocateInfernoSafeCells(bossHealthFraction(boss), 0L);
+        paintInfernoSafeNetwork(radius);
         Location center = coreCombatAnchorLocation().add(0.0D, 0.8D, 0.0D);
         world.playSound(center, Sound.ENTITY_ENDERMAN_SCREAM, 1.0F, 0.5F);
-        // Master V7 §22.3: the inferno is the OVERLOAD environment from 45% to
-        // 30% HP, not a single 400-tick cast.
-        announceEventTitle("§4ПЛАМЯ РАЗЛОМА",
-                "§cПол горит до конца фазы — держитесь каменных троп", true);
+        // Master V7 §22.3: the inferno is the OVERLOAD environment, not a single
+        // 400-tick cast. V7 §9.2 forbids combat title/subtitle/actionbar text,
+        // so the floor change is announced by sound and fire only.
         getLogger().info("BOSS_SPELL_ARENA_INFERNO event=" + eventId
                 + " " + InfernoArenaLifecyclePolicy.describe(players)
                 + " logical_hazards=" + arenaInfernoBlocks.size()
@@ -57417,58 +57370,42 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /**
-     * V7 §22.3: re-pick the cold patches from the authored eligible floor at
-     * the current health fraction. Only the overlay is rewritten; the
-     * permanent lanes and pads that were cold at cast time stay cold, so a
-     * refuge always exists even at the lowest health.
+     * V7 §10.3/§10.4 — the static 80/20 split of the allowed Overload floor.
+     *
+     * <p>The whole allowed arena takes part: about 80% of it is hot and 20% is
+     * the continuous safe-route network, and that network belongs to the phase
+     * for its whole life. Nothing moves and nothing shrinks with health: the
+     * retired "decaying cold islands" contradicted the approved layout. The
+     * arithmetic lives in {@link InfernoSurfacePolicy}; this method only marks
+     * each cell as safe or heatable and logs the measured ratio.</p>
      */
-    private void relocateInfernoSafeCells(double hpFraction, long castTick) {
-        if (arenaInfernoDecayCandidates.isEmpty()) {
-            return;
-        }
-        double fraction = InfernoDecayPolicy.clampFraction(hpFraction);
-        int players = Math.max(1, activeLivingPlayers().size());
-        arenaInfernoDecayPatches = InfernoDecayPolicy.safePatchCount(hpFraction, players);
-        arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.relocateIntervalTicks(hpFraction);
-        arenaInfernoLastRelocateTick = castTick;
-        int radius = InfernoDecayPolicy.patchRadius(fraction);
-        List<InfernoArenaLifecyclePolicy.Cell> selected = InfernoDecayPolicy.selectCovering(
-                arenaInfernoDecayCandidates, Set.of(), arenaInfernoDecayPatches,
-                InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS,
-                eventTickCounter * 31L + castTick);
+    private void paintInfernoSafeNetwork(int radius) {
+        arenaInfernoSafeBlocks.clear();
         World world = liveBoss() != null ? liveBoss().getWorld() : null;
-        if (world == null) {
+        if (world == null || arenaInfernoDecayCandidates.isEmpty()) {
             return;
         }
         int fireY = combatLevelY();
-        Map<HazardPlanner.Point, Block> refreshed = new LinkedHashMap<>(arenaInfernoPermanentSafeBlocks);
-        for (InfernoArenaLifecyclePolicy.Cell centre : selected) {
-            for (int dx = -radius; dx <= radius; dx++) {
-                for (int dz = -radius; dz <= radius; dz++) {
-                    int x = centre.x() + dx;
-                    int z = centre.z() + dz;
-                    HazardPlanner.Point point = new HazardPlanner.Point(x, z);
-                    if (refreshed.containsKey(point) || !world.isChunkLoaded(x >> 4, z >> 4)) {
-                        continue;
-                    }
-                    Block floor = world.getBlockAt(x, fireY - 1, z);
-                    if (floor.getType().isSolid() && !floor.isLiquid()) {
-                        refreshed.put(point, floor);
-                    }
-                }
+        InfernoSurfacePolicy.Surface surface = InfernoSurfacePolicy.paint(
+                arenaInfernoDecayCandidates, coreX, coreZ, radius);
+        arenaInfernoSurface = surface;
+        int safeCells = 0;
+        for (InfernoArenaLifecyclePolicy.Cell cell : arenaInfernoDecayCandidates) {
+            if (InfernoSurfacePolicy.isHot(cell, coreX, coreZ, radius, surface)) {
+                continue;
             }
+            Block floor = world.getBlockAt(cell.x(), fireY - 1, cell.z());
+            if (!floor.getType().isSolid() || floor.isLiquid()) {
+                continue;
+            }
+            HazardPlanner.Point point = new HazardPlanner.Point(cell.x(), cell.z());
+            arenaInfernoSafeBlocks.put(point, floor);
+            arenaInfernoPermanentSafeBlocks.put(point, floor);
+            safeCells++;
         }
-        arenaInfernoSafeBlocks.clear();
-        arenaInfernoSafeBlocks.putAll(refreshed);
-        // The authored lanes, pads and the Core stay cold: the decay shrinks
-        // the refuge, it must never remove the promised permanent walkway.
-        arenaInfernoSafeBlocks.putAll(arenaInfernoPermanentSafeBlocks);
-        getLogger().info("BOSS_INFERNO_COLD_PATCHES event=" + eventId
-                + " hp=" + String.format(java.util.Locale.ROOT, "%.3f", fraction)
-                + " patches=" + selected.size() + "/" + arenaInfernoDecayPatches
-                + " radius=" + radius
-                + " relocate_ticks=" + arenaInfernoRelocateIntervalTicks
-                + " tick=" + castTick + " " + InfernoDecayPolicy.describe(fraction, players));
+        getLogger().info("BOSS_INFERNO_SURFACE event=" + eventId
+                + " " + InfernoSurfacePolicy.describe(surface)
+                + " route_cells=" + safeCells + " radius=" + radius);
     }
 
     private void startArenaInfernoTicker(int durationTicks) {
@@ -57504,11 +57441,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // Heat preparation is finite; the terrain belongs to Overload
             // itself and cools only when that phase or its owner ends.
             elapsedTicks[0] = castTick + 1;
-            // V7 §22.3: the refuge decays with health on its authored cadence.
-            if (arenaInfernoLastRelocateTick >= 0L
-                    && castTick - arenaInfernoLastRelocateTick >= arenaInfernoRelocateIntervalTicks) {
-                relocateInfernoSafeCells(bossHealthFraction(live), castTick);
-            }
+            // V7 §10.3/§10.4: the safe network is static for the whole phase.
+            // No health-driven relocation and no shrinking patches: the floor
+            // keeps the approved 80/20 split until Overload really ends.
             tickArenaInferno(live, castTick, currentStage);
         }, 0L, 1L);
         arenaInfernoTask = holder[0];
@@ -58857,7 +58792,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             arenaInfernoSafeBlocks.clear();
             arenaInfernoPermanentSafeBlocks.clear();
             arenaInfernoDecayCandidates = List.of();
-            arenaInfernoLastRelocateTick = -1L;
+            arenaInfernoSurface = null;
         }
         // Damage stops, but recovery retains the originals/journal on failure.
         arenaInfernoStage = null;
@@ -59429,8 +59364,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         reconcileGuardianShieldOrbit(boss, !damageWindowOpen && tentacleGuardianShielded());
-        // Spec 6.4: the approved small regeneration only exists behind living shields.
-        tickGuardianProtectedRegeneration(boss);
+        if (!settleLastSealEntry(boss)) return;
+        // Regeneration is possible only after the roster has been physically admitted.
+        if (lastSealGuardiansAdmitted()) tickGuardianProtectedRegeneration(boss);
         if (permanentTarget <= 0) {
             tickTentaclesWithoutGuardians(participants);
             return;
@@ -60761,7 +60697,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBossGuardianRegeneration(EntityRegainHealthEvent event) {
         if (event.getEntity() instanceof LivingEntity boss && isCurrentBossCarrier(boss)
-                && isOfficialBoss(boss) && tentacleGuardianRegenerationDisabled()) {
+                && isOfficialBoss(boss) && (tentacleGuardianRegenerationDisabled() || bossSealEntry != null)) {
             event.setCancelled(true);
         }
     }
@@ -60872,13 +60808,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         int livingGuardians = livingTentacleGuardianCount();
         boolean damageWindowOpen = stage == BossPhase.LAST_SEAL && tentacleVulnerabilityOpen();
-        boolean guardiansPendingInitialization = stage == BossPhase.LAST_SEAL
-                && tentacleDamageWindowEndsMillis < 0L
-                && tentacleGuardianHealth.isEmpty()
-                && TentacleScalingPolicy.permanentFor(eventScalePlayers(),
-                BossPhase.LAST_SEAL) > 0;
-        return TentacleGuardianPolicy.shielded(stage, livingGuardians,
-                damageWindowOpen, guardiansPendingInitialization);
+        return TentacleGuardianPolicy.shielded(stage, livingGuardians, damageWindowOpen);
     }
 
     /** One authoritative answer for "the seal is open and the boss can be hurt". */
@@ -62787,14 +62717,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         World world = center.getWorld();
         boolean large = shape == RiftFractureEruptionPolicy.Footprint.SUPER;
         double radius = shape.radius(seed);
-        int minX = large ? center.getBlockX() - 5 : (int) Math.floor(center.getX() - radius + .5D);
-        int minZ = large ? center.getBlockZ() - 5 : (int) Math.floor(center.getZ() - radius + .5D);
-        int maxX = large ? center.getBlockX() + 4 : (int) Math.floor(center.getX() + radius - .5D);
-        int maxZ = large ? center.getBlockZ() + 4 : (int) Math.floor(center.getZ() + radius - .5D);
+        // V7 §10.4: the super footprint is a big ROUND eruption (radius 8), so
+        // it is captured through the same circular containment test as the
+        // ordinary round one. The retired 10x10 square carve-out is gone.
+        int minX = (int) Math.floor(center.getX() - radius + .5D);
+        int minZ = (int) Math.floor(center.getZ() - radius + .5D);
+        int maxX = (int) Math.floor(center.getX() + radius - .5D);
+        int maxZ = (int) Math.floor(center.getZ() + radius - .5D);
         Map<BlockCellKey, String> footprint = new LinkedHashMap<>();
         for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
             boolean centralBase = Math.abs(x - center.getBlockX()) <= 1 && Math.abs(z - center.getBlockZ()) <= 1;
-            if (!large && !centralBase
+            if (!centralBase
                     && !shape.contains(x + .5D - center.getX(), z + .5D - center.getZ(), radius)) continue;
             var key = new BlockCellKey(world.getUID(), x, floorY, z);
             Location feet = new Location(world, x + .5D, floorY + 1D, z + .5D);
@@ -67986,7 +67919,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 .reduce((left, right) -> left + ", " + right).orElse("никто");
         boolean victoryMusicAllowed = phase == EventPhase.VICTORY_PROCESSING;
         for (Player player : Bukkit.getOnlinePlayers()) {
-            player.sendTitle("§5ЭНД ОТКРЫТ", "§dХранитель Разлома пал", 10, 80, 20);
+            // V7 §9.2: the victory is read from the HUD and the chat line, not
+            // from a full-screen title.
             player.sendMessage("§5Энд открыт. Все участники: §f" + names
                     + " §7| §5Наградный roster: §f" + rewardNames);
             player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, 1.0F, 1.0F);

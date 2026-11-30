@@ -93,8 +93,10 @@ def test_journal_is_prepared_before_any_block_changes() -> None:
         "save-before-mutate: the journal must be durable before the surface changes"
     )
     assert "journalEntries.add(new HazardMutationJournal.Entry(" in body
-    assert "new BlockCellKey(world.getUID(), cell.x(),\n                    combatFloorY(), cell.z())" in body or \
-           "combatFloorY(), cell.z())" in body
+    assert "selectedOriginals.forEach((key, original) -> journalEntries.add(" in body, (
+        "journal entries must be the captured world block positions"
+    )
+    assert "key.x(), key.y(), key.z(), original" in body
 
 
 def test_a_failed_prepare_never_touches_the_floor() -> None:

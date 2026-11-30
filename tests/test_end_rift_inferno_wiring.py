@@ -37,17 +37,13 @@ def body(name, text=None):
 
 
 def test_phase_four_drives_the_contract_policy():
-    ingest = body("private void arenaInferno(")
-    assert "InfernoArenaLifecyclePolicy.mayRestart(" in ingest, (
-        "the inferno must honour the contract restart cooldown"
+    # V7 §10.3/§10.4: the whole allowed floor is split 80/20 by
+    # InfernoSurfacePolicy at cast time and never decays with health.
+    ingest = source()
+    assert "InfernoSurfacePolicy.paint(" in ingest, (
+        "the arena surface must come from the static 80/20 policy"
     )
-    # V7-19: safe/live cells may be selected by InfernoArenaLifecyclePolicy or
-    # by InfernoDecayPolicy (which owns the HP-dependent decay schedule).
-    has_surface_policy = ("InfernoArenaLifecyclePolicy.safeCells(" in ingest
-                         or "InfernoDecayPolicy.selectCovering(" in ingest)
-    assert has_surface_policy, (
-        "cooling surfaces must come from a policy, not be invented per cast"
-    )
+    assert "paintInfernoSafeNetwork(radius);" in ingest
     assert "InfernoArenaLifecyclePolicy.durationTicks(" in ingest
 
 
@@ -73,7 +69,9 @@ def test_restore_puts_the_original_block_data_back():
     assert "restoreBlock(" in restore or "Bukkit.createBlockData(original)" in restore, (
         "restoration must write the captured BlockData, not just the material"
     )
-    assert "isArenaInfernoSurface(" in restore, (
+    # The restore writes only the captured originals; the safe network is
+    # computed, not painted over the floor by this cast.
+    assert "arenaInfernoOriginalBlocks" in restore, (
         "only blocks this cast wrote may be restored"
     )
 

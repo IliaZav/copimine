@@ -93,9 +93,15 @@ public final class CocoonFallPolicy {
         return stage == Stage.MELEE_FURY;
     }
 
-    /** Contract 22.2: the 3x multiplier only exists in this exact state. */
+    /**
+     * Post-cocoon incoming damage multiplier.
+     *
+     * <p>V7 §9.6 and V7-23/V7-69 fix the grounded final duel at ×1,5 of a legal
+     * hit, applied once: "После кокона входящий законный урон ×1,5 один раз и
+     * никакой регенерации." The former ×3 belonged to the retired RAGE phase.</p>
+     */
     public static double acceptedDamageMultiplier(Stage stage) {
-        return stage == Stage.MELEE_FURY ? 3.0D : 1.0D;
+        return stage == Stage.MELEE_FURY ? 1.5D : 1.0D;
     }
 
     public static boolean allowsMelee(Stage stage) {

@@ -361,10 +361,14 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # 30-November (V7 four-phase rework): the HUNT/RAGE contact meshes were
     # removed from SpellContactMesh with the retired phases, so the client jar
     # moved to 30 869 477 B. Repinned from a clean `gradle test jar`.
-    assert artifact['size'] == 30_869_477
+    # 30-November (V7 round super geyser, no combat titles): Footprint.SUPER is
+    # now the 16-block round eruption and the client dropped its title overlay,
+    # so the jar moved to 30 869 666 B. Repinned from TWO independent cold
+    # `gradle test jar` runs that agreed byte for byte.
+    assert artifact['size'] == 30_869_666
     assert artifact['sha512'] == (
-        '4c47b624e26c537d7bf6432837bac1cc5d2f18d8da2d8e04334dab582f53cfc324'
-        '2c66b892f20ba3b835f16df6c62b7a9ec84a8fef35f4815f099c9ecb096f07'
+        'afed042c20940e3566061b0e0066d234437e1b16568677cf3470dc75617c2cb031'
+        '4c52830785efbb16e339bddaaafaee69ca0d5726bfcbf099048f812b40abcc'
     )
 
 

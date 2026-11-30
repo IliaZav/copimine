@@ -374,7 +374,7 @@ public class SmallKaguneProbe {
 
 
 def test_cocoon_fall_plays_once_then_permanent_melee_fury(tmp_path):
-    """22: one animated fall, permanent melee fury, triple accepted damage."""
+    """22: one animated fall, permanent melee fury, 1.5 times accepted damage."""
     run_probe(
         tmp_path,
         "FallProbe",
@@ -417,9 +417,9 @@ public class FallProbe {
         check(CocoonFallPolicy.fallProgress(CocoonFallPolicy.FALL_TICKS * 10) == 1.0,
                 "late progress is clamped");
 
-        // Three times the accepted damage, and only after the landing.
-        check(CocoonFallPolicy.acceptedDamageMultiplier(CocoonFallPolicy.Stage.MELEE_FURY) == 3.0,
-                "melee fury triples accepted damage");
+        // V7 §9.6: x1,5 of a legal hit, once, and only after the landing.
+        check(CocoonFallPolicy.acceptedDamageMultiplier(CocoonFallPolicy.Stage.MELEE_FURY) == 1.5,
+                "melee fury applies the approved x1.5 accepted damage");
         check(CocoonFallPolicy.acceptedDamageMultiplier(CocoonFallPolicy.Stage.COCOONED) == 1.0,
                 "the cocoon does not amplify damage");
         check(CocoonFallPolicy.acceptedDamageMultiplier(CocoonFallPolicy.Stage.FALLING) == 1.0,

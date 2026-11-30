@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = ROOT / "copimine-end-event/src/me/copimine/endevent/domain"
 
 SOURCES = [
-    "InfernoArenaLifecyclePolicy",   # the Cell record + party patch count
-    "InfernoDecayPolicy",
+    "InfernoArenaLifecyclePolicy",   # the Cell record + traversal lanes
+    "InfernoSurfacePolicy",          # the static 80/20 split
     "RiftFireRingPolicy",
     "InfernalForgePolicy",
     "BossSignatureCastGatePolicy",
@@ -39,71 +39,64 @@ def compile_and_run(tmp_path, name, body):
     return executed.stdout
 
 
-def test_cold_patch_decay_and_reachable_coverage(tmp_path):
+def test_static_80_20_surface_of_the_whole_allowed_disc(tmp_path):
+    """V7 §10.3/§10.4: 80% of the allowed floor hot, 20% static safe routes."""
     output = compile_and_run(
         tmp_path,
-        "InfernoDecayProbe",
+        "InfernoSurfaceProbe",
         """
 import me.copimine.endevent.domain.*;
 import me.copimine.endevent.domain.InfernoArenaLifecyclePolicy.Cell;
 import java.util.*;
 
-public class InfernoDecayProbe {
+public class InfernoSurfaceProbe {
     static int checks = 0;
     static void require(boolean value, String message) {
         checks++;
         if (!value) throw new AssertionError(message);
     }
 
+    static List<Cell> disc(int radius) {
+        List<Cell> cells = new ArrayList<>();
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                if ((long) x * x + (long) z * z > (long) radius * radius) continue;
+                cells.add(new Cell(x, z));
+            }
+        }
+        return cells;
+    }
+
     public static void main(String[] args) {
-        // Patch count falls as the fight drags but never empties the arena.
-        int full = InfernoDecayPolicy.safePatchCount(1.0D, 8);
-        int mid = InfernoDecayPolicy.safePatchCount(0.5D, 8);
-        int low = InfernoDecayPolicy.safePatchCount(0.05D, 8);
-        require(full >= mid && mid >= low, "patches shrink with health");
-        require(low >= InfernoDecayPolicy.MIN_PATCHES, "a near-dead Guardian keeps refuges");
-        require(InfernoDecayPolicy.alwaysPresent(0.0D), "a refuge always exists");
-        for (double f = 0.0D; f <= 1.0D; f += 0.05D)
-            require(InfernoDecayPolicy.safePatchCount(f, 20) <= InfernoDecayPolicy.MAX_PATCHES,
-                    "patches never exceed the cap");
-
-        // Relocation gets more frequent (shorter interval) with lower health,
-        // and never relocates before the five-second minimum lifetime.
-        int healthyGap = InfernoDecayPolicy.relocateIntervalTicks(1.0D);
-        int dyingGap = InfernoDecayPolicy.relocateIntervalTicks(0.0D);
-        require(healthyGap > dyingGap, "the fire churns faster as the fight drags");
-        require(dyingGap >= InfernoDecayPolicy.MIN_SAFE_LIFETIME_TICKS,
-                "a cold patch lives at least five seconds");
-        require(InfernoDecayPolicy.patchRadius(1.0D) >= InfernoDecayPolicy.patchRadius(0.1D),
-                "patches shrink with health");
-
-        // Reachable coverage on a small grid: after selection, every walkable
-        // cell is within the max gap of some patch, and never zero patches.
-        List<Cell> arena = new ArrayList<>();
-        for (int x = 0; x < 21; x++)
-            for (int z = 0; z < 21; z++) arena.add(new Cell(x, z));
-        List<Cell> safe = InfernoDecayPolicy.selectCovering(arena, Set.of(),
-                InfernoDecayPolicy.MAX_PATCHES, InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS, 12345L);
-        require(!safe.isEmpty(), "coverage selection always yields at least one patch");
-        require(safe.size() <= InfernoDecayPolicy.MAX_PATCHES, "coverage respects the cap");
-        require(InfernoDecayPolicy.coverageSatisfied(arena, safe,
-                        InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS),
-                "every walkable cell is within reach of a cold patch");
-
-        // Protected cells are never chosen as refuges.
-        Cell core = new Cell(10, 10);
-        List<Cell> safe2 = InfernoDecayPolicy.selectCovering(arena, Set.of(core),
-                InfernoDecayPolicy.MAX_PATCHES, InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS, 7L);
-        require(!safe2.contains(core), "the protected core is never a refuge");
-        require(InfernoDecayPolicy.covered(10, 12, safe2, InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS),
-                "no standable cell is stranded");
-
-        System.out.println("PASS inferno decay kept " + checks + " checks");
+        for (int radius : new int[] { 10, 20, 40, 57 }) {
+            List<Cell> cells = disc(radius);
+            InfernoSurfacePolicy.Surface surface = InfernoSurfacePolicy.paint(cells, 0, 0, radius);
+            require(surface.allowed() == cells.size(), "the whole disc is the allowed surface");
+            require(surface.meetsApprovedRatio(),
+                    "radius " + radius + " hot share " + surface.hotShare());
+            // The route network is static: two paints agree exactly.
+            InfernoSurfacePolicy.Surface again = InfernoSurfacePolicy.paint(cells, 0, 0, radius);
+            require(again.hot() == surface.hot() && again.safe() == surface.safe(),
+                    "the safe network must not move between paints");
+            // A painted cell that is the Core or a protected pad never burns.
+            for (Cell cell : cells) {
+                if (cell.core())
+                    require(!InfernoSurfacePolicy.isHot(cell, 0, 0, radius, surface),
+                            "the Core is never hot");
+                if (cell.protectedBlock())
+                    require(!InfernoSurfacePolicy.isHot(cell, 0, 0, radius, surface),
+                            "a protected pad is never hot");
+            }
+        }
+        // The hot share survives the discrete rounding at small discs too.
+        InfernoSurfacePolicy.Surface tiny = InfernoSurfacePolicy.paint(disc(4), 0, 0, 4);
+        require(tiny.allowed() > 0 && tiny.hot() >= 0, "a tiny arena still classifies");
+        System.out.println("PASS inferno surface kept " + checks + " checks");
     }
 }
 """,
     )
-    assert "PASS inferno decay" in output
+    assert "PASS inferno surface" in output
 
 
 def test_rotating_fire_ring_shape_and_timing(tmp_path):

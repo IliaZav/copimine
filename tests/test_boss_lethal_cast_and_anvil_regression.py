@@ -20,15 +20,15 @@ def _method(source: str, signature: str) -> str:
     raise AssertionError(f"Method not terminated: {signature}")
 
 
-def test_official_lethal_hit_activates_last_seal_guardians_before_any_victory():
-    method = _method(SERVER.read_text(encoding="utf-8"), "private void handleOfficialLethalHit(")
-    assert "ensurePermanentTentacles(boss," in method, (
-        "An overpowered hit must create/validate final defenders before deciding on defeat"
-    )
-    assert method.index("synchronizeBossPhase(boss);") < method.index("ensurePermanentTentacles(boss,")
-    assert method.index("ensurePermanentTentacles(boss,") < method.index("commitOfficialBossDefeat(boss, source);")
-    assert "tentacleGuardianShielded()" in method
-    assert "last-seal-entry" in method
+def test_seal_reveal_finishes_before_admitting_the_roster_and_settling_overflow():
+    source = SERVER.read_text(encoding="utf-8")
+    combat = _method(source, "private void tickCurrentBoss(")
+    assert combat.index("if (tickLastSealArenaReveal(boss)) return;") < combat.index("tickCurrentTentacles(boss);", combat.index("if (tickLastSealArenaReveal(boss)) return;"))
+    tentacles = _method(source, "private void tickCurrentTentacles(")
+    assert tentacles.rindex("ensurePermanentTentacles(boss, permanentTarget);") < tentacles.index("settleLastSealEntry(boss)")
+    settle = _method(source, "private boolean settleLastSealEntry(")
+    assert settle.index("lastSealGuardiansAdmitted()") < settle.index("bossSealEntry = null;")
+    assert "commitOfficialBossDefeat" not in settle
 
 
 def test_chest_projectile_callbacks_are_fenced_to_their_own_cast():

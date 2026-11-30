@@ -36,6 +36,9 @@ public final class RiftFractureEruptionPolicy {
     /** 13.2 stage 3: the fiery column is 8-12 blocks tall. */
     public static final double MIN_GEYSER_HEIGHT = 8.0D;
     public static final double MAX_GEYSER_HEIGHT = 12.0D;
+    /** V7 §10.4: the super column is a 16-20 block pillar, not the 12-block cap. */
+    public static final double MIN_SUPER_GEYSER_HEIGHT = 16.0D;
+    public static final double MAX_SUPER_GEYSER_HEIGHT = 20.0D;
     /** Stage durations used by {@link Stage} when a caller does not override them. */
     public static final int PREPARE_TICKS = 20;
     public static final int ERUPT_TICKS = 60;
@@ -55,18 +58,22 @@ public final class RiftFractureEruptionPolicy {
     public enum Footprint {
         ROUND, SQUARE, SUPER;
 
+        /** V7 §10.4: the super geyser is a big round eruption, radius 8 (16 across). */
+        public static final double SUPER_RADIUS = 8.0D;
+
         public double radius(long seed) {
-            // Owner directive 2026-11-29: the super geyser is a 10x10 block
-            // footprint, i.e. a square with a 5-block half-extent. The earlier
-            // 3.6-block circle covered only 7.2 blocks across.
-            if (this == SUPER) return 5.0D;
+            // V7 §10.4: "Супергейзер круглый и существенно больше. Рабочий
+            // стартовый профиль: диаметр 16 блоков, радиус 8". The earlier
+            // 10x10 square is retired; only the ordinary eruption may be
+            // square, and the super is always the round footprint.
+            if (this == SUPER) return SUPER_RADIUS;
             double minimum = this == SQUARE ? 1.5D : 2.15D;
             return minimum + Math.floorMod(seed >>> 7, 4) * .16D;
         }
 
-        /** True for the square footprints (ordinary square and the 10x10 super). */
+        /** True only for the ordinary square eruption. The super is round. */
         public boolean isSquare() {
-            return this == SQUARE || this == SUPER;
+            return this == SQUARE;
         }
 
         public boolean contains(double dx, double dz, double radius) {
@@ -183,15 +190,25 @@ public final class RiftFractureEruptionPolicy {
      * so an out-of-order window can never erupt before its warning.</p>
      */
     public record Stage(long preparedAt, long warningStart, long eruptionTick,
-                        long collapseStart, long restoreStart, boolean rapid) {
+                        long collapseStart, long restoreStart, boolean rapid,
+                        Footprint footprint) {
         public static final int COLLAPSE_TICKS = 10;
 
         public Stage(long preparedAt, long warningStart, long eruptionTick,
                 long collapseStart, long restoreStart) {
-            this(preparedAt, warningStart, eruptionTick, collapseStart, restoreStart, false);
+            this(preparedAt, warningStart, eruptionTick, collapseStart, restoreStart, false,
+                    Footprint.ROUND);
+        }
+
+        /** Compatibility constructor for callers that keep the rapid flag only. */
+        public Stage(long preparedAt, long warningStart, long eruptionTick,
+                long collapseStart, long restoreStart, boolean rapid) {
+            this(preparedAt, warningStart, eruptionTick, collapseStart, restoreStart, rapid,
+                    Footprint.ROUND);
         }
 
         public Stage {
+            footprint = footprint == null ? Footprint.ROUND : footprint;
             long prepare = Math.max(0L, preparedAt);
             long warning = Math.max(prepare, warningStart);
             long band = Math.max(rapid ? MIN_RAPID_WARNING_TICKS : MIN_WARNING_TICKS,
@@ -226,7 +243,7 @@ public final class RiftFractureEruptionPolicy {
             int warning = footprint == Footprint.SUPER ? 22 : MIN_RAPID_WARNING_TICKS + Math.floorMod(seed, 5);
             int eruption = footprint == Footprint.SUPER ? 36 : 26;
             return new Stage(start, start, start + warning, start + warning + eruption,
-                    start + warning + eruption + COLLAPSE_TICKS, true);
+                    start + warning + eruption + COLLAPSE_TICKS, true, footprint);
         }
 
         private static int warningTicksStatic(long seed) {
@@ -276,19 +293,26 @@ public final class RiftFractureEruptionPolicy {
             if (phase == Phase.PREPARE || phase == Phase.WARNING) {
                 return 0.0D;
             }
+            // V7 §10.4: "высота 16-20 блоков" for the super eruption, while the
+            // ordinary column stays 8-12. The super keeps its own authored
+            // ceiling instead of reusing the ordinary one.
+            double peak = footprint == Footprint.SUPER
+                    ? MAX_SUPER_GEYSER_HEIGHT : MAX_GEYSER_HEIGHT;
+            double floor = footprint == Footprint.SUPER
+                    ? MIN_SUPER_GEYSER_HEIGHT : MIN_GEYSER_HEIGHT;
             if (phase == Phase.ERUPTION) {
                 // The column reaches its authored maximum on the very first
                 // eruption tick (that tick is also the single damage tick, so the
                 // hit volume and the visible geyser agree at the hit instant)
-                // and then slowly settles, never dropping below the 8-block floor.
+                // and then slowly settles, never dropping below the floor.
                 double span = Math.max(1.0D, (double) (collapseStart - eruptionTick));
                 double settle = Math.min(1.0D, (nowTick - eruptionTick) / span);
-                return MAX_GEYSER_HEIGHT - 1.2D * settle;
+                return peak - (peak - floor) * 0.15D * settle;
             }
             // Collapse: contracts from the contract floor down to nothing.
             double span = Math.max(1.0D, (double) (restoreStart - collapseStart));
             double left = 1.0D - Math.min(1.0D, (nowTick - collapseStart) / span);
-            return MIN_GEYSER_HEIGHT * left;
+            return floor * left;
         }
 
         /**

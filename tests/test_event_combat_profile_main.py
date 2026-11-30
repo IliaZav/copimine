@@ -73,6 +73,15 @@ public class CombatProfileMainProbe {
     static class Assignment {Map<UUID,Integer> chamberByPlayer(){return Map.of();}}
     Chambers realitySplitChamberController=new Chambers();
     boolean isOfficialWave7ReturnContext(){return false;} long wave7ReturnGraceMillis(){return 120_000L;}
+    // V7 §9.1: the four-phase Guardian keeps no seal entry; the checkpoint key
+    // stays optional so the probe exercises the real encode path.
+    static class BossRealHealthDamagePolicy {
+        static class SealEntry {
+            static final String KEY = "boss-seal";
+            String encode() { return ""; }
+        }
+    }
+    BossRealHealthDamagePolicy.SealEntry bossSealEntry = null;
     boolean isOfficialCurrentAttempt(){return isOfficialAttemptActive()&&!testWaveFrontVisualMode&&!testCombatAiMode;}
     boolean isCombatTarget(Player player){return player!=null&&player.isOnline()&&!player.isDead();}
     UUID ritualPrisonerId(){return prisoner;}

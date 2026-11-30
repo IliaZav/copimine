@@ -61,15 +61,11 @@ public enum BossPhase {
 
     public static BossPhase forHealth(double health, double maxHealth) {
         double safeMax = finite(maxHealth) && maxHealth > 0.0D ? maxHealth : 1.0D;
-        double fraction = Math.max(0.0D, Math.min(1.0D,
-                (finite(health) ? health : 0.0D) / safeMax));
-        for (BossPhase stage : values()) {
-            if (fraction > stage.lowerInclusive && fraction <= stage.upperExclusive
-                    || stage == LAST_SEAL && fraction <= stage.upperExclusive) {
-                return stage;
-            }
-        }
-        return AWAKENING;
+        double current = finite(health) ? Math.clamp(health, 0.0D, safeMax) : 0.0D;
+        if (current > safeMax * AWAKENING.lowerInclusive) return AWAKENING;
+        if (current > safeMax * RIFT.lowerInclusive) return RIFT;
+        if (current > safeMax * OVERLOAD.lowerInclusive) return OVERLOAD;
+        return LAST_SEAL;
     }
 
     private static boolean finite(double value) {

@@ -39,7 +39,16 @@ public class FractureCentersProbe {
  public static void main(String[] args){var p=new FractureCentersProbe();var w=new World();
   var cells=List.of(new RiftFractureEruptionPolicy.Cell(-8,3),new RiftFractureEruptionPolicy.Cell(8,-3));
   var originals=Map.of(new BlockCellKey(w.id,-8,64,3),"stone",new BlockCellKey(w.id,8,64,-3),"stone");
-  var state=new RiftFractureRuntimeState(UUID.randomUUID(),new Location(w,0,65,0),cells,originals,0L,7L,false,null);
+  var geysers=new ArrayList<RiftGeyser>();
+  var owners=new HashMap<BlockCellKey,RiftGeyser>();
+  for(var cell:cells){
+   var center=new Location(w,cell.x()+.5,65,cell.z()+.5);
+   var g=new RiftGeyser(center,RiftFractureEruptionPolicy.Stage.rapid(0L,cell.x()*31L+cell.z(),geysers.size(),RiftFractureEruptionPolicy.Footprint.ROUND),
+     RiftFractureEruptionPolicy.Footprint.ROUND,RiftFractureEruptionPolicy.Footprint.ROUND.radius(0L));
+   geysers.add(g);
+   owners.put(new BlockCellKey(w.id,cell.x(),64,cell.z()),g);
+  }
+  var state=new RiftFractureRuntimeState(UUID.randomUUID(),geysers,owners,originals,0L,null);
   p.eventTickCounter=state.geysers.stream().mapToLong(g->g.stage.eruptionTick()).max().orElse(0L);
   var left=new Player(new Location(w,-7.5,65,3.5));var right=new Player(new Location(w,8.5,65,-2.5));
   var unrelated=new Player(new Location(w,0,65,0));var high=new Player(new Location(w,8.5,100,-2.5));

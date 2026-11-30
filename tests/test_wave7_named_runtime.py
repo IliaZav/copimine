@@ -199,6 +199,34 @@ public class NamedWave7LayoutRouteProbe {
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_recovery_retry_keeps_permission_to_rebuild_the_actor_it_retries():
+    """V7 §12: a refused actor is recoverable, not a permanent loss.
+
+    Live evidence: generations 31..33 entered RECOVERY_REQUIRED with
+    WAVE7_NAMED_ACTOR_UNAVAILABLE:PERSONAL_ECHO and could never leave it. The
+    recovery path cleared ``namedWave7InitialActorCreation`` and nothing ever
+    restored it, so the retry pass refused to create the actor it was retried
+    for. Only an admin ``/cmend`` could clear the event.
+    """
+    source = (SOURCE / "CopiMineEndEvent.java").read_text(encoding="utf-8")
+    recovery = extract(source, "void enterNamedRealitySplitRecovery(String reason)")
+    start = extract(source, "boolean startNamedRealitySplitTrials(World world, Location core)")
+    finish = extract(source, "void finishNamedRealitySplitTrial(int chamber, String source)")
+    assert "namedWave7InitialActorCreation = true" in recovery, (
+        "recovery must authorise the retry pass to rebuild the missing actor"
+    )
+    assert "namedWave7InitialActorCreation = false" not in recovery, (
+        "clearing the creation permission here is the defect that froze Wave 7"
+    )
+    # The pass consumes the permission exactly once and proves it saw a trial.
+    assert "presentableNamedRealitySplitTrials()" in start
+    assert "if (phase == EventPhase.RECOVERY_REQUIRED) return false" in start, (
+        "a nested recovery must not be reported twice"
+    )
+    # The sequential advance must not raise a second, misleading reason.
+    assert "if (phase == EventPhase.RECOVERY_REQUIRED) return;\n                    enterNamedRealitySplitRecovery(\"WAVE7_SEQUENTIAL_NEXT_ACTOR_START_FAILED:" in finish
+
+
 def test_named_role_actor_runtime_is_checkpointed_scoped_and_death_authoritative():
     source = (SOURCE / "CopiMineEndEvent.java").read_text(encoding="utf-8")
     implemented = extract(source, "boolean namedRealitySplitTrialImplemented(RealitySplitTrialController.NamedTrial trial)")

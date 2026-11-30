@@ -35,26 +35,27 @@ public final class RiftFractureEruptionPolicyTest {
     }
 
     /**
-     * Owner directive 2026-11-29: the super geyser is a 10x10 block footprint.
-     * It was a 3.6-block circle (7.2 blocks across), so a group standing 4-5
-     * blocks apart was never punished by the "rare, group-targeting" eruption.
-     * The footprint is square: the body test uses max(|dx|,|dz|) and the half
-     * extent is 5.0, so the covered area is exactly ten blocks on each axis.
+     * V7 §10.4: "Супергейзер круглый и существенно больше. Рабочий стартовый
+     * профиль: диаметр 16 блоков, радиус 8". The owner has since withdrawn the
+     * 10x10 square directive: the super eruption is the big ROUND footprint,
+     * and only the ordinary variants may be square.
      */
     private static void superGeyserFootprint() {
         var superGeyser = RiftFractureEruptionPolicy.Footprint.SUPER;
-        check("the super geyser radius is a 5-block half-extent",
-                superGeyser.radius(0L) == 5.0D);
-        check("the super geyser covers a full 10x10 block square",
-                superGeyser.contains(4.99D, 4.99D, superGeyser.radius(0L))
-                        && superGeyser.contains(-4.99D, 4.99D, superGeyser.radius(0L)));
-        check("the square corner is covered, not clipped to a circle",
-                superGeyser.contains(4.9D, 4.9D, 5.0D));
-        check("a body just outside the 10x10 edge is safe",
-                !superGeyser.contains(5.01D, 0.0D, 5.0D)
-                        && !superGeyser.contains(0.0D, -5.01D, 5.0D));
-        check("the super footprint is explicitly square",
-                superGeyser.isSquare()
+        check("the super geyser radius is 8 blocks (16 across)",
+                superGeyser.radius(0L) == 8.0D);
+        check("the round radius is stable across seeds",
+                superGeyser.radius(0L) == superGeyser.radius(9973L));
+        check("the super geyser reaches its full round radius",
+                superGeyser.contains(0.0D, 7.99D, superGeyser.radius(0L))
+                        && superGeyser.contains(-7.99D, 0.0D, superGeyser.radius(0L)));
+        check("the square corner is NOT covered: the super geyser is round",
+                !superGeyser.contains(7.0D, 7.0D, superGeyser.radius(0L)));
+        check("a body just outside the round edge is safe",
+                !superGeyser.contains(8.01D, 0.0D, superGeyser.radius(0L))
+                        && !superGeyser.contains(0.0D, -8.01D, superGeyser.radius(0L)));
+        check("the super footprint is not square",
+                !superGeyser.isSquare()
                         && RiftFractureEruptionPolicy.Footprint.SQUARE.isSquare()
                         && !RiftFractureEruptionPolicy.Footprint.ROUND.isSquare());
         check("the existing client token is still published",

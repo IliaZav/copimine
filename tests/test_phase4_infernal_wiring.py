@@ -1,9 +1,10 @@
 """Phase 4 infernal expansion - the live wiring in the real end-event monolith.
 
 The pure policies are proven in ``test_phase4_infernal_expansion.py``. This file
-proves the *server* really consults them: the cold patches decay with health,
-the two signature spells are gated once per HP threshold, and the Infernal
-Forge's vulnerable window really feeds the boss damage multiplier.
+proves the *server* really consults them: the Overload floor is the static
+80/20 split of the whole allowed arena, the two signature spells are gated once
+per HP threshold, and the Infernal Forge's vulnerable window really feeds the
+boss damage multiplier.
 """
 
 from pathlib import Path
@@ -17,18 +18,18 @@ def _source() -> str:
     return MONOLITH.read_text(encoding="utf-8")
 
 
-def test_inferno_cold_patches_decay_with_health():
+def test_inferno_floor_is_the_static_80_20_split():
     source = _source()
-    assert "import me.copimine.endevent.domain.InfernoDecayPolicy;" in source
-    # The cast chooses reachable, decaying patches instead of the fixed set.
-    assert "InfernoDecayPolicy.selectCovering(" in source
-    assert "InfernoDecayPolicy.safePatchCount(hpFraction, players)" in source
-    assert "InfernoDecayPolicy.MAX_SAFE_SPACING_BLOCKS" in source
-    assert "arenaInfernoRelocateIntervalTicks = InfernoDecayPolicy.relocateIntervalTicks(hpFraction)" in source
-    # The live ticker relocates on the decay cadence.
-    assert "castTick - arenaInfernoLastRelocateTick >= arenaInfernoRelocateIntervalTicks" in source
-    assert "private void relocateInfernoSafeCells(" in source
-    assert "private double bossHealthFraction(" in source
+    assert "import me.copimine.endevent.domain.InfernoSurfacePolicy;" in source
+    # The cast paints one static network over the whole allowed disc.
+    assert "InfernoSurfacePolicy.paint(" in source
+    assert "InfernoSurfacePolicy.isHot(" in source
+    assert "private void paintInfernoSafeNetwork(int radius)" in source
+    assert "paintInfernoSafeNetwork(radius);" in source
+    # The retired decaying cold islands must not come back.
+    assert "InfernoDecayPolicy" not in source
+    assert "arenaInfernoLastRelocateTick" not in source
+    assert "relocateInfernoSafeCells" not in source
 
 
 def test_phase4_signature_spells_gated_once_per_threshold():
@@ -101,13 +102,13 @@ def test_signature_thresholds_are_inside_the_overload_band():
     assert not set(ring) & set(forge), "ring and forge thresholds must be distinct"
 
 
-def test_signature_cast_cannot_start_mid_inferno():
-    """V7-19: magma/vents plus a ring or forge would be an unavoidable combo.
+def test_the_burning_floor_never_blocks_the_ring_or_forge_forever():
+    """V7 §10.3.3/§10.4: the Inferno is background, not a heavy-attack slot.
 
-    ``ArenaInfernoPolicy`` forbids a new relocation volley or hard restraint
-    while the burning floor is live. The signature ticker must apply the same
-    rule and must bail *before* it spends a threshold, so the set-piece is
-    deferred to a real gap rather than deleted by the Inferno.
+    ``ArenaInfernoPolicy`` may forbid a *new* inferno or a hard restraint while
+    the floor burns, but the presence of ``arenaInfernoBlocks`` must never
+    deactivate the ring/forge ticker: a phase-long burning floor would then
+    silently delete both set-pieces.
     """
 
     source = _source()
@@ -115,7 +116,8 @@ def test_signature_cast_cannot_start_mid_inferno():
     gate_start = source.index("bossAbilityState != BossAbilityState.NONE", start)
     spend_ring = source.index("overloadFireRingSpentThresholds.add(", start)
     guard = source[gate_start:spend_ring]
-    assert "!arenaInfernoBlocks.isEmpty()" in guard, (
-        "signature ticker must refuse while the Inferno floor is live"
+    assert "!arenaInfernoBlocks.isEmpty()" not in guard, (
+        "the inferno floor must not gate the OVERLOAD set-pieces"
     )
-    assert guard.index("!arenaInfernoBlocks.isEmpty()") < len(guard)
+    # The real compatibility rule still exists, just not as a blanket gate.
+    assert "ArenaInfernoPolicy.allowsConcurrent(" in source

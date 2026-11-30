@@ -1,6 +1,7 @@
 package me.copimine.endevent.domain;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Exactly-once transaction for the boss's real entity health.
@@ -69,6 +70,48 @@ public final class BossRealHealthDamagePolicy {
         }
         double scaled = baseDamage * (targetFinalDamage / finalizedDamage);
         return Double.isFinite(scaled) && scaled > 0.0D ? scaled : 0.0D;
+    }
+
+    /** Durable remainder of a lethal crossing. Only a confirmed shield may consume it. */
+    public record SealEntry(UUID boss, double before, double boundary) {
+        public static final String KEY = "boss-last-seal-entry";
+
+        public SealEntry {
+            if (boss == null || !Double.isFinite(before) || !Double.isFinite(boundary)
+                    || boundary <= 0D || before <= boundary || before > BossHealthPolicy.MAX_HEALTH) {
+                throw new IllegalArgumentException("Invalid Last Seal damage receipt");
+            }
+        }
+
+        public static SealEntry reserve(UUID boss, BossPhase previous, double before,
+                                        double maximum, Result hit) {
+            double boundary = BossPhasePolicy.lastSealThreshold(maximum);
+            return hit.lethal() && previous != BossPhase.LAST_SEAL && before > boundary
+                    ? new SealEntry(boss, before, boundary) : null;
+        }
+
+        public Result prefix() {
+            return new Result(boundary, before - boundary, true, false);
+        }
+
+        public double pendingDamage() { return boundary; }
+
+        public boolean matches(UUID actor, double maximum, double health) {
+            return boss.equals(actor) && boundary == BossPhasePolicy.lastSealThreshold(maximum)
+                    && (health == before || health == boundary);
+        }
+
+        public String encode() {
+            return boss + "," + before + "," + boundary;
+        }
+
+        public static SealEntry decode(String encoded) {
+            if (encoded == null) return null;
+            String[] fields = encoded.split(",", -1);
+            if (fields.length != 3) throw new IllegalArgumentException("Invalid Last Seal receipt layout");
+            return new SealEntry(UUID.fromString(fields[0]), Double.parseDouble(fields[1]),
+                    Double.parseDouble(fields[2]));
+        }
     }
 
     public record Result(double remainingHealth, double appliedDamage,

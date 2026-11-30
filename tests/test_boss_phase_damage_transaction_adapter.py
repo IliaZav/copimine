@@ -1,9 +1,6 @@
-"""Exercise the boss health commit across real phase policy boundaries."""
-
+"""Run the production hit commit against the phase policy and explicit lifecycle seams."""
 from pathlib import Path
 import subprocess
-
-import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +19,7 @@ def _method(source, signature):
     raise AssertionError(f"unterminated method: {signature}")
 
 
+
 def test_all_damage_routes_share_the_phase_aware_commit():
     source = SOURCE.read_text(encoding="utf-8")
     for signature in (
@@ -29,133 +27,169 @@ def test_all_damage_routes_share_the_phase_aware_commit():
         "private void handleCurrentBossProjectileDamage(ProjectileHitEvent event,",
         "private boolean applyCurrentBossProjectileDamage(LivingEntity boss, Projectile projectile)",
     ):
-        method = _method(source, signature)
-        assert method.index("synchronizeBossPhase(boss)") < method.index("bossDamageImmunityReason()")
-        assert "commitCurrentBossHealth(boss, result)" in method
-        assert "boss.setHealth(result.remainingHealth())" not in method
+        adapter = _method(source, signature)
+        assert "commitCurrentBossHealth(boss, result," in adapter
+        assert "boss.setHealth(result.remainingHealth())" not in adapter
+    sync = _method(source, "private void synchronizeBossPhase(LivingEntity boss)")
+    assert "BossPhasePolicy.transition(" in sync and "bossPhase = transition.current();" in sync
+    assert "lastSealEntryThreshold" not in source
+    assert "handleOfficialLethalHit(" not in source
 
 
-def test_phase_aware_health_commit_and_guardian_shield(tmp_path):
+def test_commit_phase_order_receipt_restart_and_shield_admission(tmp_path):
     source = SOURCE.read_text(encoding="utf-8")
-    method = _method(source, "private BossHealthCommit commitCurrentBossHealth(")
-    probe = tmp_path / "BossHealthCommitProbe.java"
-    probe.write_text(r'''
+    methods = "\n".join(_method(source, signature) for signature in (
+        "private BossHealthCommit commitCurrentBossHealth(",
+        "private boolean resumeLastSealEntry(",
+        "private boolean lastSealGuardiansAdmitted(",
+        "private boolean settleLastSealEntry(",
+    ))
+    probe = tmp_path / "GuardianDamageProbe.java"
+    probe.write_text(r"""
 import java.util.*;
+import java.util.logging.Logger;
 import me.copimine.endevent.domain.*;
 
-public class BossHealthCommitProbe {
-    static final class LivingEntity {
+public final class GuardianDamageProbe {
+    record BossHealthCommit(BossRealHealthDamagePolicy.Result result, double deferredDamage) {}
+    static class Entity { final UUID id = UUID.randomUUID(); UUID getUniqueId(){ return id; } }
+    static class Player extends Entity { boolean member = true; }
+    static class LivingEntity extends Entity {
+        final UUID identity;
         double health;
-        LivingEntity(double value) { health = value; }
-        double getHealth() { return health; }
-        void setHealth(double value) { health = value; }
+        LivingEntity(double hp){ this(hp, UUID.randomUUID()); }
+        LivingEntity(double hp, UUID identity){ health = hp; this.identity = identity; }
+        UUID getUniqueId(){ return identity; }
+        double getHealth(){ return health; }
+        void setHealth(double hp){ health = hp; }
+        boolean isDead(){ return health <= 0D; }
     }
-    record BossHealthCommit(BossRealHealthDamagePolicy.Result result, double shieldBlockedDamage) { }
-    BossPhase bossPhase = BossPhase.AWAKENING;
-    boolean guardians = true;
+    static class DeathLedger {
+        final Set<Integer> slots = new HashSet<>();
+        boolean isDestroyed(int slot){ return slots.contains(slot); }
+    }
+    final DeathLedger guardianDeaths = new DeathLedger();
+    final Set<UUID> combatHelpers = new HashSet<>();
+    final List<Integer> live = new ArrayList<>();
     final List<BossPhase> entered = new ArrayList<>();
-    double bossMaxHealth(LivingEntity ignored) { return 5000; }
-    boolean tentacleGuardianShielded() {
-        return tentacleGuardianShieldedAt(bossPhase);
+    final Player owner = new Player();
+    final String eventId = "attempt";
+    final long generation = 3L;
+    UUID bossKillerUuid;
+    BossPhase bossPhase = BossPhase.AWAKENING;
+    BossRealHealthDamagePolicy.SealEntry bossSealEntry;
+    boolean bossDefeatCinematicStarted, recovered, failSave, guarded = true, shield;
+    int saves, commits;
+    String persisted;
+    boolean isActiveBossParticipant(Player player){ return player.member; }
+    boolean isBossCombatRuntimeActive(LivingEntity boss){ return !recovered && !bossDefeatCinematicStarted; }
+    BossPhasePolicy.DamageImmunityReason bossDamageImmunityReason(){
+        if (shield) return BossPhasePolicy.DamageImmunityReason.LAST_SEAL_GUARDIANS;
+        return bossSealEntry == null ? BossPhasePolicy.DamageImmunityReason.NONE
+                : BossPhasePolicy.DamageImmunityReason.BOSS_CINEMATIC;
     }
-
-
-    boolean tentacleGuardianShieldedAt(BossPhase stage) {
-        return TentacleGuardianPolicy.shielded(stage, guardians ? 8 : 0, false);
+    boolean tentacleGuardiansEnabled(){ return guarded; }
+    boolean isTestBoss(LivingEntity boss){ return false; }
+    double bossMaxHealth(LivingEntity boss){ return 10000D; }
+    boolean saveStateSync(){
+        saves++;
+        if (failSave) return false;
+        persisted = bossSealEntry == null ? null : bossSealEntry.encode();
+        return true;
     }
-
-
-
-
-
-
-    void synchronizeBossPhase(LivingEntity boss) {
-        var transition = BossPhasePolicy.transition(bossPhase, boss.getHealth(), bossMaxHealth(boss));
-        entered.addAll(transition.entered());
-        BossPhase next = transition.current();
-        // The entry shield parks the boss at maxHealth/3, which phaseFor()
-        // reports as OVERLOAD because 30% is exclusive there. The seal must stay
-        // claimed once the shield has taken the band.
-        if (bossPhase != BossPhase.LAST_SEAL
-                && boss.getHealth() <= BossPhasePolicy.lastSealEntryThreshold(bossMaxHealth(boss))
-                && boss.getHealth() > 0.0D
-                && BossPhase.LAST_SEAL.rank() > next.rank()) {
-            next = BossPhase.LAST_SEAL;
-            entered.addAll(java.util.Arrays.asList(BossPhase.values())
-                    .subList(transition.current().rank() + 1, BossPhase.LAST_SEAL.rank() + 1));
-        }
-        if (next.rank() >= bossPhase.rank()) {
-            bossPhase = next;
-        }
+    void blockOfficialLastSeal(LivingEntity boss, String reason){ recovered = true; }
+    void synchronizeBossPhase(LivingEntity boss){
+        var next = BossPhasePolicy.transition(bossPhase, boss.health, bossMaxHealth(boss));
+        entered.addAll(next.entered());
+        bossPhase = next.current();
     }
-''' + method + r'''
-    BossHealthCommit hit(LivingEntity boss, double damage) {
-        synchronizeBossPhase(boss);
-        var reason = tentacleGuardianShielded()
-                ? BossPhasePolicy.DamageImmunityReason.LAST_SEAL_GUARDIANS
-                : BossPhasePolicy.DamageImmunityReason.NONE;
-        var result = BossRealHealthDamagePolicy.apply(boss.getHealth(), damage,
-                BossDamagePolicy.evaluate(bossPhase, reason), bossMaxHealth(boss));
-        var commit = result.applied() ? commitCurrentBossHealth(boss, result)
-                : new BossHealthCommit(result, 0);
-        return commit;
+    int permanentTentacleTarget(boolean disposable){ return 6; }
+    List<Integer> livingTentacleGuardianSlots(){ return live; }
+    Logger getLogger(){ return Logger.getAnonymousLogger(); }
+    void commitDisposableBossDefeat(LivingEntity boss){ throw new AssertionError("official actor"); }
+    void commitOfficialBossDefeat(LivingEntity boss, Entity source){
+        check(source == owner, "finisher attribution");
+        commits++;
+        bossDefeatCinematicStarted = true;
     }
-    static void check(boolean value, String message) { if (!value) throw new AssertionError(message); }
-    public static void main(String[] args) {
-        var ordinary = new BossHealthCommitProbe();
-        var boss = new LivingEntity(4500);
-        var result = ordinary.hit(boss, 2000);
-        check(boss.health == 2500 && result.result().appliedDamage() == 2000,
-                "ordinary crossed bands lost accepted damage");
-        check(ordinary.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD)),
-                "ordinary crossed bands were not processed in order");
+    BossHealthCommit hit(LivingEntity boss, double damage, Player attacker){
+        return commitCurrentBossHealth(boss,
+                BossRealHealthDamagePolicy.apply(boss.health, damage, 1D, bossMaxHealth(boss)),
+                attacker, attacker);
+    }
+    BossHealthCommit hit(LivingEntity boss, double damage){ return hit(boss, damage, owner); }
+""" + methods + r"""
+    static void check(boolean pass, String problem){ if (!pass) throw new AssertionError(problem); }
+    public static void main(String[] args){
+        var ordinary = new GuardianDamageProbe();
+        var boss = new LivingEntity(10000);
+        check(ordinary.hit(boss, 3000).result().applied(), "primary hit");
+        check(ordinary.bossPhase == BossPhase.RIFT, "exact 70%");
+        ordinary.hit(boss, 2000);
+        check(ordinary.bossPhase == BossPhase.OVERLOAD, "exact 50%");
+        ordinary.hit(boss, 2000);
+        check(ordinary.bossPhase == BossPhase.LAST_SEAL, "exact 30%");
+        check(boss.health == 3000 && ordinary.entered.equals(List.of(BossPhase.RIFT,
+                BossPhase.OVERLOAD, BossPhase.LAST_SEAL)), "same-tick damage writes once and enters bands in order");
+        check(BossPhase.forHealth(Math.nextUp(3000D), 10000) == BossPhase.OVERLOAD, "just above boundary");
+        check(BossPhase.forHealth(Math.nextDown(3000D), 10000) == BossPhase.LAST_SEAL, "just below boundary");
+        var crossed = new GuardianDamageProbe();
+        boss = new LivingEntity(10000);
+        crossed.hit(boss, 7300);
+        check(boss.health == 2700 && crossed.entered.size() == 3
+                && crossed.bossSealEntry == null, "nonlethal overflow was truncated");
+        crossed.shield = true;
+        check(!crossed.hit(boss, 9999).result().applied() && boss.health == 2700, "a real shield admitted a hit");
 
-        var sameTick = new BossHealthCommitProbe();
-        boss = new LivingEntity(4500);
-        sameTick.hit(boss, 500);
-        sameTick.hit(boss, 1500);
-        check(boss.health == 2500 && sameTick.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD)),
-                "same-tick hits or exact thresholds replayed or lost damage");
-        boss.health = 4500;
-        sameTick.synchronizeBossPhase(boss);
-        check(sameTick.entered.size() == 2, "healing replayed crossed phases");
+        var lethal = new GuardianDamageProbe();
+        boss = new LivingEntity(10000);
+        var crossing = lethal.hit(boss, 15000);
+        check(crossing.deferredDamage == 3000 && crossing.result.appliedDamage() == 7000
+                && boss.health == 3000 && lethal.commits == 0 && lethal.persisted != null, "unsettled lethal crossing");
+        check(!lethal.hit(boss, 9999).result().applied() && lethal.saves == 1, "same-tick duplicate crossing");
+        check(!lethal.settleLastSealEntry(boss) && lethal.bossSealEntry != null, "mere spawn request spent overflow");
+        lethal.live.addAll(List.of(0, 0, 1, 2, 3, 4));
+        check(!lethal.settleLastSealEntry(boss), "duplicate actor slot hid missing defender");
+        lethal.guardianDeaths.slots.add(5);
+        check(lethal.settleLastSealEntry(boss) && lethal.persisted == null, "actual roster plus lawful death confirms shield");
+        check(lethal.settleLastSealEntry(boss) && lethal.saves == 2, "settlement replayed");
+        check(!lethal.hit(boss, 3333, null).result().applied(), "ownerless victory");
+        lethal.owner.member = false;
+        check(!lethal.hit(boss, 3333).result().applied(), "foreign victory");
+        lethal.owner.member = true;
+        check(lethal.hit(boss, 3333).result().lethal() && lethal.commits == 1, "lawful terminal commit");
+        check(!lethal.hit(boss, 3333).result().applied() && lethal.commits == 1, "duplicate terminal commit");
 
-        var shield = new BossHealthCommitProbe();
-        boss = new LivingEntity(5000);
-        result = shield.hit(boss, 9999);
-        check(Math.abs(boss.health - 5000 / 3.0) < 0.05D
-                && Math.abs(result.result().appliedDamage() - (5000 - 5000 / 3.0)) < 0.05D
-                && !result.result().lethal(),
-                "entry shield failed to block lethal overflow");
-        check(shield.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD,
-                BossPhase.LAST_SEAL)), "lethal hit skipped phase entries");
-        result = shield.hit(boss, 30);
-        check(Math.abs(boss.health - 5000 / 3.0) < 0.05D && !result.result().applied(),
-                "a subsequent hit bypassed pending guardians");
-        shield.guardians = false;
-        result = shield.hit(boss, 2000);
-        check(boss.health == 0 && result.result().lethal() && shield.entered.equals(List.of(BossPhase.RIFT, BossPhase.OVERLOAD, BossPhase.LAST_SEAL)),
-                "open Last Seal did not allow the lethal hit");
+        var failed = new GuardianDamageProbe();
+        boss = new LivingEntity(10000);
+        failed.failSave = true;
+        check(!failed.hit(boss, 10000).result().applied() && boss.health == 10000
+                && failed.recovered && failed.commits == 0, "failed receipt write changed HP or won");
+        var restored = new GuardianDamageProbe();
+        restored.bossSealEntry = BossRealHealthDamagePolicy.SealEntry.decode(failed.bossSealEntry.encode());
+        boss = new LivingEntity(10000, boss.getUniqueId());
+        check(restored.resumeLastSealEntry(boss) && boss.health == 3000, "restart before prefix health write");
+        check(restored.resumeLastSealEntry(boss) && boss.health == 3000, "restart replayed an already written prefix");
+        check(!restored.resumeLastSealEntry(new LivingEntity(3000)) && restored.recovered, "receipt landed on another actor");
 
-        var disabled = new BossHealthCommitProbe();
-        disabled.guardians = false;
-        boss = new LivingEntity(5000);
-        result = disabled.hit(boss, 9999);
-        check(boss.health == 0 && result.result().lethal() && result.shieldBlockedDamage() == 0
-                && disabled.bossPhase == BossPhase.LAST_SEAL,
-                "unshielded lethal hit skipped phase entry or invented a shield");
+        var failedSettlement = new GuardianDamageProbe();
+        boss = new LivingEntity(10000);
+        failedSettlement.hit(boss, 10000);
+        failedSettlement.live.addAll(List.of(0, 1, 2, 3, 4, 5));
+        failedSettlement.failSave = true;
+        check(!failedSettlement.settleLastSealEntry(boss) && failedSettlement.bossSealEntry != null
+                && failedSettlement.recovered && failedSettlement.commits == 0, "failed settlement destroyed receipt");
     }
 }
-''', encoding="utf-8")
-    files = [DOMAIN / (name + ".java") for name in (
-        "BossPhase", "BossPhasePolicy", "BossHealthPolicy", "BossScalingPolicy",
-        "BossRealHealthDamagePolicy",
-        "BossDamagePolicy", "EndRiftAiPolicy", "TentacleGuardianPolicy",
-        "TentacleAnimationPolicy", "TentacleScalingPolicy",
-    )]
-    result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path),
-                             *map(str, files), str(probe)], capture_output=True, text=True)
+""", encoding="utf-8")
+    result = subprocess.run(
+        ["javac", "-encoding", "UTF-8", "-sourcepath", str(ROOT / "copimine-end-event/src"),
+         "-d", str(tmp_path), str(probe)],
+        capture_output=True, text=True, timeout=45,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
-    result = subprocess.run(["java", "-cp", str(tmp_path), "BossHealthCommitProbe"],
-                            capture_output=True, text=True)
+    result = subprocess.run(
+        ["java", "-cp", str(tmp_path), "GuardianDamageProbe"],
+        capture_output=True, text=True, timeout=20,
+    )
     assert result.returncode == 0, result.stdout + result.stderr

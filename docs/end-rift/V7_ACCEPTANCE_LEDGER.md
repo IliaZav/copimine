@@ -999,3 +999,63 @@ different model, and on death rise for three seconds and then burst.
   release (code-first scope). On-screen lift, colour separation, rupture and
   audience visibility remain `NATIVE_BLOCKED` until the owner playtest through
   `D:\Desktop\connect_server.bat`.
+
+## Release 2026-12-01 — commit `a9f485a5` (doubled permanent Kagune)
+
+Branch `deepseek/end-rift-v7-full-rework`, commit
+`a9f485a5807400ec4d089b742811f6d6c5843c98` ("Double the permanent Kagune and
+keep four cocoon phases", 36 files, +758/−445).
+
+### Automated and CI
+
+| Check | Result |
+|---|---|
+| `build/tools/run_gate.ps1` before the commit | `GATE_EXIT=0` (includes `tests/RunEndRiftEventChecks.ps1`) |
+| Focused pytest before the commit | `test_minecraft_migration_server_plugins.py` 138 passed, 3 skipped; `test_tentacle_hold_admission.py` 1 passed after the `tentacleGrabSocketHeight` stub |
+| Full local pytest | 3918 passed, 13 skipped, exit 1 only on the stale `tentacle_hold_admission` stub that was then fixed |
+| CI run `46505359408` for `a9f485a5` | `static-and-contract` success, `migration-postgres-contract` success |
+
+### Deployed artifacts (2026-12-01, live server)
+
+| Target | Path | Hash / state |
+|---|---|---|
+| EndEvent jar | `/opt/copimine-game/minecraft/server/plugins/CopiMineEndEvent.jar` | SHA-256 `17da922bc2dfdf2c119175688fd8b45d389f59956bcacd65274d80c56c83c7b0`, 3 075 614 B |
+| Resource pack | `/opt/copimine-site/frontend/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip` | SHA-1 `db32bbd7ab835b3cf90f6a12251d5ca27bdbb234` |
+| `server.properties` | `…/server/server.properties` | `resource-pack=https\://copimine.ru/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip`, `resource-pack-sha1=db32bbd7…` |
+| Live plugin config | `…/plugins/CopiMineEndEvent/config.yml` | `hitbox-width: 2.95`, `hitbox-height: 9.76`, `boss.phase-thresholds.last-seal: 0.30`, no `hunt` threshold |
+| Service | `copimine-game.service` | `active`, log reaches `READY_FOR_PLAYERS` |
+
+Backups were taken before the swap (`CopiMineEndEvent.jar` 2 762 614 B,
+`server.properties`); the previous jar hash `4ae5e456…ec41` is recorded in the
+deploy log.
+
+### Native visual evidence (real Minecraft 26.3 client)
+
+Evidence files and hashes: `docs/end-rift/evidence/2026-12-01/README.md`.
+
+| Requirement | Observation | Status |
+|---|---|---|
+| §12.1 doubled permanent Kagune (9–10 blocks) | Six defenders spawned in the LAST_SEAL showroom; at the same depth the tentacle top meets a 10-block `diamond_block` ruler within the READY-pose lean (~8.3–9.7 blocks vs the 4.88-block single baseline). Screenshot `doubled-kagune-vs-10-block-ruler.png`. | VISUAL_PASS (doubling); exact 9.76 top varies with lean |
+| §12.2 per-defender hitbox 2.95 × 9.76 | `cmend debug tentacles --json`: `hitboxWidth=2.95`, `hitboxHeight=9.76`, `segmentCount=6`, `permanentCount=6` | SRC+TEST and runtime JSON |
+| §12.2 individual HP 200–1000 | Same JSON: `health=200.0/200.0` for all six at 2 participants (approved 2-player profile) | SRC+TEST and runtime JSON |
+| §12.3 active cocoon set | `kagune_eruption` and `kagune_stab` cast through `/cmend boss spell`; `SMALL_KAGUNE` dashed ring visible in `cocoon-ring-and-tentacles.png`; `BOSS_CHEST_BEAM_CORE_STAGED`/`AIM_LOCK` logged for `chest_beam` | 3 of 4 observed; `CocoonBeam` timed ability not triggered |
+| Active defender animation | Log shows `RIFT_TENTACLE_STATE` `SMALL_WINDUP` → `SMALL_STRIKE` → `SMALL_RECOVERY` and `SHIELD_CHANNEL`, `RIFT_TENTACLE_ATTACK_START` for slots 0–5; 18 s recording `cocoon-spells.webm.mkv` | NATIVE_PASS for looping states/telegraphs; strike damage rejected at showroom range |
+
+### Still open (not claimed as pass)
+
+- **Multipart hitboxes along the real pose** (§12.2/§13.1): the defender still
+  uses one `Giant` carrier (scale `0.8358333`, single 2.95 × 9.76 box). Per-bone
+  boxes are `NOT_IMPLEMENTED`.
+- **Red hurt flash, grab and long throw**: the showroom carrier is invulnerable
+  and the damage window is closed outside an official fight; no native hit was
+  observed. `BLOCKED`.
+- **`CocoonBeam`** (400/2400t) is encounter-timed, not a `/spell` target; not
+  triggered natively. `IMPLEMENTED_UNVERIFIED`.
+- **Full official fight** (ritual → Waves 1–7 → Last Seal → victory/rewards) and
+  HUD/audio/particle acceptance were not run; the live event was already
+  `RECOVERY_REQUIRED` before this session. `BLOCKED`.
+
+Cleanup: the showroom Guardian and all six defenders were removed
+(`/cmend boss kill cleanup`); `cmend debug tentacles --json` then reported
+`tentacleCount=0`, `bossPhase=AWAKENING`, `phase=READY_FOR_PLAYERS`. Both
+temporary ruler columns were removed and verified as `minecraft:air`.

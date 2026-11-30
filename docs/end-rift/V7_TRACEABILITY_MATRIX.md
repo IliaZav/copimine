@@ -285,3 +285,24 @@ frame-time or gameplay claim in this table is a measurement.
 | V7-76 | Ring: three waves to the rim, changing two-block gaps, stable ids and angles, smooth without flicker, visual equals contact, ~5-block launch with headroom, one hit per cast, ceiling/rim/fall checks | ring runtime + `RingStabilityPolicy` | `test_end_rift_last_seal_ring_runtime.py`, `CocoonBeamPolicyTest` | PARTIAL — angular stability and gap geometry unit-tested; launch apex BLOCKED |
 | V7-77 | Last shield → collapse → central landing of the same UUID → correct final texture/HP/HUD → vulnerable fight without Kagune/helpers/copies/regen → staged destruction by HP → victory, death, rewards, square restored, no leaked state | `BossFinalSealAnchorPolicy`, victory/restoration runtime, `RestorationSealPolicy` | `test_victory_world_access_readback_runtime.py`, `EndRiftVictoryCoordinatorPolicyTest`, `VictoryCeremonyPolicyTest`, `RestorationSealPolicyTest` | PARTIAL — readback and one-shot victory unit-tested; final duel/rewards visual BLOCKED |
 | V7-78 | Actual four-phase survival completion without force-phase or admin gear at 2/5/10/11/20 (solo diagnostic separate), ~6–9 min at five players, DPS/frame-time/MSPT/packet/entity measurements, stop/all-dead/restart per substage, all independent W1–W7 and victory contracts preserved | whole event runtime | `build/tools/run_full_pytest.ps1` (CI contract suite) plus the gate; no synthetic substitute is accepted for the timing/duration rows | BLOCKED — needs the owner's survival playtest through `D:\Desktop\connect_server.bat` |
+
+## I. Native run 2026-12-01 (commit `a9f485a5`)
+
+This section records what a real Minecraft 26.3 client actually showed after the
+2026-12-01 deploy; it narrows but does not replace the rows above. Full evidence:
+`docs/end-rift/evidence/2026-12-01/README.md`.
+
+| Item | Native observation | Status |
+|---|---|---|
+| V7-67 / V7-73 doubled defender model | Six defenders spawned by `/cmend test showroom`; beside a 10-block `diamond_block` ruler at the same depth the tentacle top reaches the ruler top within the READY-pose lean (~8.3–9.7 blocks vs the 4.88-block single baseline). | VISUAL_PASS for the doubling; exact 9.76 varies with lean |
+| V7-67 / V7-73 per-defender HP | `cmend debug tentacles --json` reports `health=200.0/200.0` for all six at 2 participants. | runtime JSON confirmed |
+| V7-67 / V7-73 hitbox envelope | Same JSON: `hitboxWidth=2.95`, `hitboxHeight=9.76`, one carrier per defender. | confirmed; **multipart per-bone hitboxes still NOT implemented** |
+| V7-67 defender animation | Log: `RIFT_TENTACLE_STATE` cycles `SMALL_WINDUP` → `SMALL_STRIKE` → `SMALL_RECOVERY` and `SHIELD_CHANNEL` for slots 0–5; 18 s recording. | NATIVE_PASS for loops/telegraphs; strike landed damage rejected in the showroom |
+| V7-75 three pooled cocoon casts | `kagune_eruption` and `kagune_stab` accepted by `/cmend boss spell`; `SMALL_KAGUNE` dashed ring rendered; `chest_beam` staged and aim-locked (`BOSS_CHEST_BEAM_*`). | 3 of 4 observed; `CocoonBeam` (400/2400 t) not triggered |
+| V7-67 red hurt flash / V7-74 grab + long throw | Not observed: the showroom carrier is invulnerable and the damage window is closed outside an official fight. | BLOCKED |
+| V7-62/63/64 four phases in a real fight | Not re-run natively this session; the live event was already `RECOVERY_REQUIRED`. | BLOCKED |
+
+Deployment and CI evidence for this run is in the ledger's
+"Release 2026-12-01 — commit `a9f485a5`" section: CI `46505359408` green,
+EndEvent jar `17da922b…`, pack SHA-1 `db32bbd7…`, live config `2.95/9.76/0.30`,
+`copimine-game.service` active.

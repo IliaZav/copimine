@@ -538,6 +538,10 @@ $pureTests = @(
   # regression in the roster could not fail the End Rift gate.
   'RiftRamPillarRosterPolicyTest',
   'WaveSixPillarSkeletonPolicyTest',
+  # V7 §6.4–§6.7: the main tower's four levels, the alternating planner, the
+  # six-structure cap and the forge surface. A regression in the stage ladder
+  # or the structure budget fails here without a server.
+  'WaveSixTowerPolicyTest',
   # N23-P1-10: the owner-approved moving arena-wide earthquake (Trample). The
   # beat count, per-beat timeline, owned front, jump counterplay and gait yaw are
   # pure, so a regression in the multibeat quake fails here without a server.

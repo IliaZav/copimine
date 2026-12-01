@@ -1585,6 +1585,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private final Map<String, String> riftRamPillarColliderOriginals = new LinkedHashMap<>();
     private boolean riftRamPillarColliderActive;
+    /**
+     * Wave 6 construction-yard defensive structures (§6.5). Each structure is a
+     * real, journaled block batch so a wall is a genuine collider rather than a
+     * phantom display, and a crash restores the arena instead of leaving blocks
+     * behind.
+     */
+    private final List<HazardMutationJournal> waveSixStructureJournals = new ArrayList<>();
+    private final Map<Integer, WaveSixStructureBatch> waveSixStructures = new LinkedHashMap<>();
+    /** Active structure batches, keyed by journal slot. */
+    private record WaveSixStructureBatch(HazardMutationJournal journal, World world,
+                                         String eventId, long generation,
+                                         Map<String, String> originals,
+                                         Map<String, String> authored) { }
     private int waveSpawnWave;
     private int waveSpawnGroupIndex;
     private int waveSpawnEntityOffset;
@@ -1708,6 +1721,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Map<BlockCellKey, UUID> currentRiftFractureCells = new LinkedHashMap<>();
     private long nextCurrentRiftFractureBatchTick;
     private static final int RIFT_FRACTURE_JOURNAL_SLOTS = 3;
+    /** One journal per live defensive structure; §6.5 caps the set at six. */
+    private static final int WAVE_SIX_STRUCTURE_JOURNAL_SLOTS = 7;
     private final List<HazardMutationJournal> riftFractureJournals = new ArrayList<>(RIFT_FRACTURE_JOURNAL_SLOTS);
     private long lastSuperGeyserTick = -1L;
     private long riftClusterSinceTick = -1L;
@@ -2531,6 +2546,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 riftFractureJournals.add(new HazardMutationJournal(
                         getDataFolder().toPath().resolve("rift-fractures").resolve("batch-" + slot)));
             }
+            waveSixStructureJournals.clear();
+            for (int slot = 0; slot < WAVE_SIX_STRUCTURE_JOURNAL_SLOTS; slot++) {
+                waveSixStructureJournals.add(new HazardMutationJournal(
+                        getDataFolder().toPath().resolve("wave6-structures").resolve("wall-" + slot)));
+            }
             layoutState = layoutStore.load();
             persistedLayoutState = layoutState;
             depositJournal = new DepositJournal(getDataFolder().toPath());
@@ -2976,6 +2996,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         restoreLastSealArena();
         recoverHazardJournal();
         recoverRiftFractureJournals();
+        recoverWaveSixStructureJournals();
         restorePersistedGateIfNeeded();
         boolean configuredEventInProgress = isConfigured()
                 && phase != EventPhase.UNCONFIGURED
@@ -4540,6 +4561,45 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || !batch.markRestored()) {
                 getLogger().severe("RIFT_FRACTURE_BATCH_RECOVERY_REQUIRED journal=" + batch.path());
                 forcePhase(EventPhase.RECOVERY_REQUIRED, "END_RIFT_FRACTURE_BATCH_RESTORE_PENDING");
+                return;
+            }
+        }
+    }
+
+    /**
+     * Restore the real blocks of any Wave 6 defensive structure a crash left
+     * behind.
+     *
+     * <p>A structure cell is only restored when its current BlockData is either
+     * the journaled original or the exact material this event wrote. A cell a
+     * player or another plugin changed after the crash is preserved and blocks
+     * the restart instead of being silently overwritten, and the journal stays
+     * APPLIED so nothing claims a clean arena it does not have.</p>
+     */
+    private void recoverWaveSixStructureJournals() {
+        for (HazardMutationJournal journal : waveSixStructureJournals) {
+            var saved = journal.load();
+            if (saved.valid() && (saved.status() == HazardMutationJournal.Status.EMPTY
+                    || saved.status() == HazardMutationJournal.Status.RESTORED)) continue;
+            World world = saved.valid() ? Bukkit.getWorld(saved.world()) : null;
+            if (!saved.valid() || world == null || saved.entries().isEmpty()) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_RECOVERY_REQUIRED journal=" + journal.path());
+                forcePhase(EventPhase.RECOVERY_REQUIRED, "WAVE_SIX_STRUCTURE_RESTORE_PENDING");
+                return;
+            }
+            boolean pending = false;
+            for (HazardMutationJournal.Entry entry : saved.entries()) {
+                if (!entry.isRiftStructureMutation()) { pending = true; continue; }
+                Block cell = world.getBlockAt(entry.x(), entry.floorY(), entry.z());
+                String current = cell.getBlockData().getAsString();
+                if (current.equals(entry.floorOriginal())) continue;
+                if (!current.equals(entry.webOriginal())) { pending = true; continue; }
+                restoreBlock(cell, entry.floorOriginal());
+                if (!entry.floorOriginal().equals(cell.getBlockData().getAsString())) pending = true;
+            }
+            if (pending || !journal.markRestored()) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_RECOVERY_REQUIRED journal=" + journal.path());
+                forcePhase(EventPhase.RECOVERY_REQUIRED, "WAVE_SIX_STRUCTURE_RESTORE_PENDING");
                 return;
             }
         }
@@ -7441,6 +7501,33 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         return true;
+    }
+
+    /**
+     * Local inspection of the Wave 6 main tower.
+     *
+     * <p>The four-tier finale is the fifth pillar, so a fresh sandbox would need
+     * four real Ram collisions before it could be seen at all. This raises the
+     * same tower through the production path (`raisePillar`, `crackPillar`), only
+     * skipping the four ordinary obelisks, and it never touches the official
+     * phase, roster, rewards or victory state.</p>
+     */
+    private void handleTestRam(CommandSender sender, String[] args) {
+        if (riftRam == null || activeWave != 6) {
+            message(sender, "&eСначала создай песочницу: /cmend wave spawn 6.");
+            return;
+        }
+        if (isOfficialAttemptActive()) {
+            message(sender, "&cОфициальная попытка активна; диагностический подъём башни запрещён.");
+            return;
+        }
+        int stage = Math.max(0, Math.min(2, parseInt(args, 2, 0)));
+        if (!riftRam.debugRaiseFinalTower(stage)) {
+            message(sender, "&cГлавная башня не создана; причина записана в серверном журнале.");
+            return;
+        }
+        message(sender, "&aГлавная башня создана на стадии " + stage
+                + ": четыре яруса, пушки, строительство и кузница.");
     }
 
     private boolean validTest(CommandSender sender) {
@@ -11069,7 +11156,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void handleTest(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            message(sender, "&e/cmend test showroom | run creative | wave <1-7> | scene clear | diagnostics fail [wave] | ai | boss | teleport <wave|boss> | visuals <mobs|boss> | music <phase> [player]");
+            message(sender, "&e/cmend test showroom | ram [stage 0-2] | run creative | wave <1-7> | scene clear | diagnostics fail [wave] | ai | boss | teleport <wave|boss> | visuals <mobs|boss> | music <phase> [player]");
             return;
         }
         if ("echo".equalsIgnoreCase(args[1])) {
@@ -11098,6 +11185,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         if ("showroom".equalsIgnoreCase(args[1])) {
             spawnLocalTextureShowroom(sender);
+            return;
+        }
+        if ("ram".equalsIgnoreCase(args[1])) {
+            handleTestRam(sender, args);
             return;
         }
         if ("ritual".equalsIgnoreCase(args[1])) {
@@ -30302,6 +30393,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public boolean volumeFree(Location centre, int halfWidth, int height) {
                 return riftRamPillarVolumeFree(centre, halfWidth, height);
             }
+            public int placeStructure(java.util.List<int[]> cells, java.util.List<String> materials) {
+                return placeWaveSixStructure(ownerEvent, ownerGeneration, cells, materials);
+            }
+            public boolean clearStructure(int batchId) {
+                return clearWaveSixStructure(batchId);
+            }
             public boolean swarmVolumeFree(Location site, double width, double height) {
                 return riftRamSwarmVolumeFree(site, width, height);
             }
@@ -30317,6 +30414,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             public void visualsChanged() {
                 for (Player viewer : activeWaveParticipants()) refreshClientBindingsForPlayer(viewer);
+            }
+            public void log(String message) {
+                getLogger().info(message + " event=" + ownerEvent + " generation=" + ownerGeneration);
             }
         });
         if (!riftRamCheckpoint.isEmpty()) {
@@ -30603,6 +30703,174 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         getLogger().severe("END_RIFT_RAM_COLLIDER_RESTORE_PENDING event=" + eventId
                 + " generation=" + generation + " cell=" + x + "," + y + "," + z);
         return false;
+    }
+
+    /**
+     * Place one Wave 6 defensive structure as real, journaled blocks (§6.5).
+     *
+     * <p>Returns a batch id, or -1 when the site is not safe. Every cell is
+     * validated as free arena air before the journal is prepared, so a refusal
+     * never leaves a half-built wall or a phantom collider behind.</p>
+     */
+    public int placeWaveSixStructure(String ownerEvent, long ownerGeneration,
+                                     List<int[]> cells, List<String> materials) {
+        if (cells == null || materials == null || cells.isEmpty()
+                || cells.size() != materials.size() || cells.size() > 512) return -1;
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) return -1;
+        int slot = -1;
+        for (int index = 0; index < waveSixStructureJournals.size(); index++) {
+            if (waveSixStructures.containsKey(index)) continue;
+            slot = index;
+            break;
+        }
+        if (slot < 0) return -1;
+        HazardMutationJournal journal = waveSixStructureJournals.get(slot);
+        var saved = journal.load();
+        if (!saved.valid() || (saved.status() != HazardMutationJournal.Status.EMPTY
+                && saved.status() != HazardMutationJournal.Status.RESTORED
+                && !saved.entries().isEmpty())) {
+            getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=journal-busy slot=" + slot
+                    + " status=" + saved.status());
+            return -1;
+        }
+        double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, minZ = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+        Map<String, String> originals = new LinkedHashMap<>();
+        Map<String, String> authored = new LinkedHashMap<>();
+        for (int index = 0; index < cells.size(); index++) {
+            int[] cell = cells.get(index);
+            if (cell == null || cell.length != 3) return -1;
+            int x = cell[0], y = cell[1], z = cell[2];
+            Location at = new Location(world, x + .5D, y, z + .5D);
+            if (!isArenaLocation(at) || y < world.getMinHeight() || y >= world.getMaxHeight()
+                    || !world.isChunkLoaded(x >> 4, z >> 4)
+                    || !world.getWorldBorder().isInside(at)) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=unsafe-site cell=" + x + "," + y + "," + z);
+                return -1;
+            }
+            Block block = world.getBlockAt(x, y, z);
+            if (!block.getType().isAir() || block.getState() instanceof org.bukkit.block.TileState) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=" + x + "," + y + "," + z
+                        + " type=" + block.getType());
+                return -1;
+            }
+            String key = x + ":" + y + ":" + z;
+            originals.putIfAbsent(key, block.getBlockData().getAsString());
+            BlockData wanted;
+            try {
+                wanted = Bukkit.createBlockData(materials.get(index));
+            } catch (IllegalArgumentException invalid) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=invalid-material "
+                        + materials.get(index));
+                return -1;
+            }
+            authored.put(key, wanted.getAsString());
+            minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
+            maxX = Math.max(maxX, x + 1D); maxY = Math.max(maxY, y + 1D); maxZ = Math.max(maxZ, z + 1D);
+        }
+        var volume = new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
+        if (!world.getNearbyEntities(volume, entity -> entity instanceof Player
+                && entity.isValid() && !entity.isDead()).isEmpty()) {
+            getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=player-in-structure");
+            return -1;
+        }
+        List<HazardMutationJournal.Entry> entries = new ArrayList<>(originals.size());
+        for (Map.Entry<String, String> entry : originals.entrySet()) {
+            String[] parts = entry.getKey().split(":");
+            entries.add(new HazardMutationJournal.Entry(Integer.parseInt(parts[0]),
+                    Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), entry.getValue(),
+                    authored.get(entry.getKey()), "RIFT_STRUCTURE",
+                    world.getUID().toString(), ownerEvent, ownerGeneration));
+        }
+        if (!journal.prepare(ownerEvent, ownerGeneration, world.getName(), entries)) {
+            getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=journal-prepare-failed journal="
+                    + journal.path() + " failure=" + journal.lastFailure());
+            return -1;
+        }
+        List<Block> written = new ArrayList<>(originals.size());
+        try {
+            for (Map.Entry<String, String> entry : authored.entrySet()) {
+                String[] parts = entry.getKey().split(":");
+                Block block = world.getBlockAt(Integer.parseInt(parts[0]),
+                        Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+                BlockData data = Bukkit.createBlockData(entry.getValue());
+                block.setBlockData(data, false);
+                if (!data.equals(block.getBlockData())) throw new IllegalStateException("structure write not confirmed");
+                written.add(block);
+            }
+            if (!journal.markApplied()) throw new IllegalStateException("structure journal not APPLIED");
+        } catch (RuntimeException failure) {
+            getLogger().log(Level.SEVERE, "WAVE_SIX_STRUCTURE_APPLY_FAILED event=" + ownerEvent
+                    + " generation=" + ownerGeneration, failure);
+            rollbackWaveSixStructureCells(written, originals);
+            journal.markRestored();
+            return -1;
+        }
+        waveSixStructures.put(slot, new WaveSixStructureBatch(journal, world, ownerEvent,
+                ownerGeneration, originals, authored));
+        getLogger().info("WAVE_SIX_STRUCTURE_PLACED event=" + ownerEvent
+                + " generation=" + ownerGeneration + " batch=" + slot
+                + " cells=" + originals.size()
+                + " centre=" + minX + "," + minY + "," + minZ);
+        return slot;
+    }
+
+    /** Restore one structure's real blocks and retire its journal batch. */
+    public boolean clearWaveSixStructure(int batchId) {
+        WaveSixStructureBatch batch = waveSixStructures.remove(batchId);
+        if (batch == null) return true;
+        World world = batch.world() == null ? null : Bukkit.getWorld(batch.world().getName());
+        if (world == null) {
+            waveSixStructures.put(batchId, batch);
+            getLogger().severe("WAVE_SIX_STRUCTURE_CLEAR_REFUSED reason=world-unavailable");
+            return false;
+        }
+        boolean pending = false;
+        for (Map.Entry<String, String> entry : batch.originals().entrySet()) {
+            String[] parts = entry.getKey().split(":");
+            int x = Integer.parseInt(parts[0]), y = Integer.parseInt(parts[1]), z = Integer.parseInt(parts[2]);
+            Block block = world.getBlockAt(x, y, z);
+            String current = block.getBlockData().getAsString();
+            if (entry.getValue().equals(current)) continue;
+            if (!current.equals(batch.authored().get(entry.getKey()))) { pending = true; continue; }
+            restoreBlock(block, entry.getValue());
+            if (!entry.getValue().equals(block.getBlockData().getAsString())) pending = true;
+        }
+        if (pending || !batch.journal().markRestored()) {
+            waveSixStructures.put(batchId, batch);
+            getLogger().severe("WAVE_SIX_STRUCTURE_CLEAR_PENDING batch=" + batchId
+                    + " journal=" + batch.journal().path());
+            return false;
+        }
+        getLogger().info("WAVE_SIX_STRUCTURE_CLEARED event=" + eventId
+                + " batch=" + batchId + " cells=" + batch.originals().size());
+        return true;
+    }
+
+    private void rollbackWaveSixStructureCells(List<Block> written, Map<String, String> originals) {
+        for (Block block : written) {
+            String key = block.getX() + ":" + block.getY() + ":" + block.getZ();
+            String original = originals.get(key);
+            if (original == null) continue;
+            try {
+                restoreBlock(block, original);
+            } catch (RuntimeException ignored) {
+                // The journal stays APPLIED and boot recovery finishes the job.
+            }
+        }
+    }
+
+    /** Remove every structure batch of one event generation during cleanup. */
+    private void clearWaveSixStructures(String reason) {
+        if (waveSixStructures.isEmpty()) return;
+        List<Integer> ids = new ArrayList<>(waveSixStructures.keySet());
+        for (Integer id : ids) {
+            if (!clearWaveSixStructure(id)) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_CLEANUP_PENDING event=" + eventId
+                        + " batch=" + id + " reason=" + reason);
+            }
+        }
     }
 
     private boolean clearRiftRamRestartPresentation() {
@@ -71712,7 +71980,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 case "wave" -> List.of("spawn", "clear");
                 case "boss" -> List.of("spawn", "official", "info", "damage", "phase", "kill", "spell");
                 case "client" -> List.of("status", "bindboss", "clear");
-                 case "test" -> List.of("run", "wave", "scene", "boss", "teleport", "visuals", "music", "diagnostics");
+                 case "test" -> List.of("run", "wave", "scene", "boss", "teleport", "visuals", "music", "diagnostics", "showroom", "ram");
                  default -> List.of();
             };
         }

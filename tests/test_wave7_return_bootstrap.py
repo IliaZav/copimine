@@ -104,6 +104,7 @@ public class Wave7ReturnBootstrapProbe {
     void restoreLastSealArena(){}
     void recoverHazardJournal(){}void restorePersistedGateIfNeeded(){}
     void recoverRiftFractureJournals(){}
+    void recoverWaveSixStructureJournals(){}
     void recoverTransientSession(){recoveries++;generation++;phase=EventPhase.READY_FOR_PLAYERS;attemptLifecycle.clear();}
     void forcePhase(EventPhase value,String reason){phase=value;}
     boolean saveStateSync(){return true;}

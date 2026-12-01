@@ -132,6 +132,11 @@ public class RamRuntimeProbe {
   boolean safeVolume(Location at){return true;}
   boolean pillarSiteSafe(Location at,int impacts){return true;}
   boolean buildPillar(){pillarDisplays.add(new BlockDisplay());return true;}
+  // W6 §6.4–§6.7: a cracked finale clears its cannon volley, the construction
+  // yard and the forge surface. This probe only exercises the pillar receipts.
+  void clearCannonVolley(boolean tell){}
+  void collapseStructures(boolean all){}
+  void clearForgeSurface(){}
   void clearStoneBarrage(){}
   void createArmor(){armor.clear();for(int i=impacts+1;i<=RiftRamPolicy.ARMOUR_PLATES;i++)armor.add(new Piece(new BlockDisplay(),i));}
   int impactsPresented, finalImpactsPresented;

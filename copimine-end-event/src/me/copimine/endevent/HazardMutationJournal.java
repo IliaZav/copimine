@@ -249,7 +249,8 @@ public final class HazardMutationJournal {
                     && !mutation.equals("EMERALD_BARRIER") && !mutation.equals("BARRIER")
                     && !mutation.equals("ICE") && !mutation.equals("OBELISK")
                     && !mutation.equals("REALITY_SPLIT_BARRIER")
-                    && !mutation.equals("RIFT_PILLAR")) {
+                    && !mutation.equals("RIFT_PILLAR")
+                    && !mutation.equals("RIFT_STRUCTURE")) {
                 throw new IllegalArgumentException("unsupported hazard mutation: " + mutation);
             }
             worldId = worldId == null ? "" : worldId;
@@ -296,6 +297,16 @@ public final class HazardMutationJournal {
         /** A Wave 7 radial collision wall above an untouched floor. */
         public boolean isRealitySplitBarrierMutation() {
             return mutation.equals("REALITY_SPLIT_BARRIER");
+        }
+
+        /**
+         * A Wave 6 defensive structure cell (construction-yard wall or auxiliary
+         * turret). It is a real block, journaled with the material this event
+         * wrote, so a crash can never leave a phantom wall in the arena and a
+         * foreign edit is preserved instead of overwritten.
+         */
+        public boolean isRiftStructureMutation() {
+            return mutation.equals("RIFT_STRUCTURE");
         }
     }
 

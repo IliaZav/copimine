@@ -714,11 +714,25 @@ def test_tentacle_hitbox_covers_the_full_visible_rig() -> None:
     spawn_start = source.index("private ItemDisplay spawnTentacle")
     spawn_end = source.index("private void updateTentacle", spawn_start)
     spawn = source[spawn_start:spawn_end]
-    assert "location.getWorld().spawn(location.clone(), Giant.class" in spawn
+    # V7 §12.2: the permanent guardian body carrier is the centre column of
+    # section 1, not the pelvis. It must sit on the same axis as the section
+    # carriers or the named body would intercept swings aimed at the visible
+    # upper sections. Temporary ambush carriers still spawn at the presented
+    # location.
+    assert "Location carrierAnchor = bodyRegion == null ? location.clone()" in spawn
+    assert "tentacleRegionLocation(display, bodyRegion, 0.0D)" in spawn
+    assert "carrierAnchor.getWorld().spawn(carrierAnchor, Giant.class" in spawn
     assert "entity.setAI(false);" in spawn
     assert "entity.setInvisible(true);" in spawn
     assert "Attribute.GENERIC_SCALE" in spawn
-    assert "scale.setBaseValue(carrierScale);" in spawn
+    # V7 §12.2 regression: the body carrier is anchored at the centre of
+    # section 1, so it must use the section scale. Using the whole-rig
+    # carrierScale made a ten-block box whose feet sat on the section anchor
+    # and whose top reached the tip, so a real client swing at the upper
+    # sections hit this box first and always routed to region 1.
+    assert "scale.setBaseValue(bodyCarrierScale);" in spawn
+    assert "scale.setBaseValue(carrierScale);" not in spawn
+    assert "(float) TentacleHitRegionPolicy.carrierScale(bodyRegion)" in spawn
     assert "tentaclePermanentCarrierScale()" in spawn
     assert "TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER" in spawn
     assert "tentacleHitboxesByDisplay.put(display.getUniqueId(), hitbox.getUniqueId());" in spawn

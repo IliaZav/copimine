@@ -267,9 +267,9 @@ public final class RiftRamEncounter {
      * Admits the exact volume the host will journal, not a 3x3x4 guess.
      *
      * <p>The old probe checked the ordinary pillar footprint for every site,
-     * while the monument is four blocks wide and about seven tall. That let a
-     * "safe" site place a real barrier inside a player, over an obstacle or
-     * across a chunk border. The dimensions come from {@link RiftRamPolicy},
+     * while the final monument is seven blocks wide and seventeen tall. That
+     * let a "safe" site place a real barrier inside a player, over an obstacle
+     * or across a chunk border. The dimensions come from {@link RiftRamPolicy},
      * so admission, the journal and the visible model can never disagree.</p>
      */
     private boolean pillarSiteSafe(Location at, int acceptedImpacts) {

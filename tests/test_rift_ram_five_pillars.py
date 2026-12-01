@@ -20,6 +20,14 @@ public class RamRulesProbe {
     // only assert the count is derived and then exercise the general ladder.
     check(RiftRamPolicy.REQUIRED_IMPACTS == RiftRamPolicy.MINOR_PILLARS
             + RiftRamPolicy.FINAL_PILLAR_IMPACTS);
+    // §6.3/§6.4 geometry: ordinary towers are 5×5 by 10–12 high with a cap up
+    // to 7×7; the final tower is about 7×7 by 16–18 high with a cap to 9×9.
+    check(RiftRamPolicy.PILLAR_FOOTPRINT == 5.0F);
+    check(RiftRamPolicy.PILLAR_HEIGHT >= 10.0F && RiftRamPolicy.PILLAR_HEIGHT <= 12.0F);
+    check(RiftRamPolicy.PILLAR_CAP_WIDTH >= 5.0F && RiftRamPolicy.PILLAR_CAP_WIDTH <= 7.0F);
+    check(RiftRamPolicy.FINAL_PILLAR_FOOTPRINT == 7.0F);
+    check(RiftRamPolicy.FINAL_PILLAR_HEIGHT >= 16.0F && RiftRamPolicy.FINAL_PILLAR_HEIGHT <= 18.0F);
+    check(RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH >= 7.0F && RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH <= 9.0F);
     int plates = RiftRamPolicy.REQUIRED_IMPACTS;
     for (int i=0;i<=plates;i++) {
       double expected = (i + 1.0D) / (plates + 1.0D);
@@ -38,12 +46,12 @@ public class RamRulesProbe {
     check(!RiftRamPolicy.segmentHitsPillar(-10,64,0, 10,100,0, 0,64,0));
     check(!RiftRamPolicy.segmentHitsPillar(0,64,0, 0,64,0, 0,64,0));
     check(!RiftRamPolicy.segmentHitsPillar(Double.NaN,64,0, 5,64,0, 0,64,0));
-    // A legal charge touches the front of the 4x4 tower before the old
+    // A legal charge touches the front of the 7x7 final tower before the old
     // 2.4 block centre-radius test could ever see contact.
     check(RiftRamPolicy.segmentHitsPillar(6.4,64,10, 7.1,64,10, 10.4,64,10.4,4));
-    check(!RiftRamPolicy.segmentHitsPillar(6.4,64,10, 7.1,64,10, 10.4,64,10.4,0));
-    check(!RiftRamPolicy.segmentHitsPillar(6.4,64,13, 7.1,64,13, 10.4,64,10.4,4));
-    check(!RiftRamPolicy.segmentHitsPillar(6.4,72,10, 7.1,72,10, 10.4,64,10.4,4));
+    check(!RiftRamPolicy.segmentHitsPillar(4.8,64,10, 5.5,64,10, 10.4,64,10.4,0));
+    check(!RiftRamPolicy.segmentHitsPillar(6.4,64,16, 7.1,64,16, 10.4,64,10.4,4));
+    check(!RiftRamPolicy.segmentHitsPillar(6.4,90,10, 7.1,90,10, 10.4,64,10.4,4));
     check(RiftRamPolicy.stompHits(4, 0, true, 3,5, false));
     check(!RiftRamPolicy.stompHits(4, 1.2, false,3,5,false));
     check(!RiftRamPolicy.stompHits(4, 0,true,3,5,true));

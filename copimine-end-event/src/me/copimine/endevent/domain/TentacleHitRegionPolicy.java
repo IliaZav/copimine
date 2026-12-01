@@ -23,6 +23,8 @@ public final class TentacleHitRegionPolicy {
     public static final double REGION_OVERLAP_BLOCKS = 0.6D;
     /** The mother carrier keeps its full envelope; regions add aim precision. */
     public static final double MIN_REGION_WIDTH_BLOCKS = 1.1D;
+    /** Bounded lateral tiling so the native hitbox count stays small. */
+    public static final int MAX_SECTION_COLUMNS = 3;
     /** Giant native dimensions used to translate a region into a carrier scale. */
     public static final double GIANT_WIDTH_BLOCKS = 3.6D;
     public static final double GIANT_HEIGHT_BLOCKS = 12.0D;
@@ -86,13 +88,48 @@ public final class TentacleHitRegionPolicy {
         };
     }
 
-    /** Uniform Giant scale that gives one region the requested box size. */
+    /**
+     * Uniform Giant scale that makes one carrier box match the section
+     * <em>height</em>. The width term deliberately does not participate: a
+     * Giant is 3.6×12, so matching the 2.95-block width would also give a
+     * 10-block-tall box and every section would overlap the whole body. The
+     * section width is covered by {@link #lateralOffsets(Region)} columns
+     * instead, which keeps each box a real, aimable slice.
+     */
     public static double carrierScale(Region region) {
         if (region == null) {
             return 1.0D;
         }
-        return Math.max(Math.max(0.05D, region.width()) / GIANT_WIDTH_BLOCKS,
-                Math.max(0.05D, region.height()) / GIANT_HEIGHT_BLOCKS) * 1.02D;
+        return Math.max(0.05D, region.height()) / GIANT_HEIGHT_BLOCKS * 1.02D;
+    }
+
+    /** Native width of one scaled Giant carrier, in blocks. */
+    public static double carrierWidth(Region region) {
+        return GIANT_WIDTH_BLOCKS * carrierScale(region);
+    }
+
+    /**
+     * Lateral offsets (along the body's right axis) of the carrier columns
+     * that cover the section width. Three columns are enough for the doubled
+     * permanent body and keep the entity count bounded; the outer boxes are
+     * spread so the covered span equals the requested section width.
+     */
+    public static List<Double> lateralOffsets(Region region) {
+        if (region == null) {
+            return List.of(0.0D);
+        }
+        double carrier = Math.max(0.05D, carrierWidth(region));
+        int columns = (int) Math.ceil(region.width() / carrier);
+        columns = Math.max(1, Math.min(MAX_SECTION_COLUMNS, columns));
+        if (columns == 1) {
+            return List.of(0.0D);
+        }
+        double span = region.width() - carrier;
+        List<Double> offsets = new ArrayList<>(columns);
+        for (int column = 0; column < columns; column++) {
+            offsets.add(-span / 2.0D + span * column / (columns - 1));
+        }
+        return List.copyOf(offsets);
     }
 
     public record Region(int index, double centerY, double forwardOffset,

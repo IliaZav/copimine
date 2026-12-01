@@ -47,7 +47,8 @@ def test_permanent_spawn_creates_pose_aligned_regions():
         "                                      TentacleAnimationPolicy.Kind kind, int slot, Player target)",
     )
     assert "if (permanentGuardian) {" in spawn
-    assert "spawnTentacleHitRegions(display, official, Math.max(0, slot), guardianMaxHealth);" in spawn
+    assert "spawnTentacleHitRegions(display, official, Math.max(0, slot), guardianMaxHealth," in spawn
+    assert "hitbox.getUniqueId());" in spawn
 
     regions = _method(
         source,
@@ -61,6 +62,33 @@ def test_permanent_spawn_creates_pose_aligned_regions():
     assert "keyTentacleMaxHealth" in regions
     assert "setAI(false)" in regions
     assert "setInvulnerable(false)" in regions
+    # Unnamed non-persistent mobs are despawned/swept within a minute, which
+    # silently emptied the sections while the named body survived.
+    assert "setPersistent(true)" in regions
+    assert "setRemoveWhenFarAway(false)" in regions
+    assert 'addScoreboardTag("clearlag_exclude")' in regions
+    # The legacy body carrier is the middle centre column, so it cannot
+    # swallow a swing aimed at another section.
+    assert "region.index() == 1 && lateral == 0.0D && bodyCarrier != null" in regions
+    # A Giant is 3.6x12, so a single box cannot be 2.95 wide and 2.5 tall at
+    # once. The section is covered by narrow, laterally tiled columns.
+    assert "TentacleHitRegionPolicy.lateralOffsets(region)" in regions
+    assert "tentacleRegionLocation(display, region, lateral)" in regions
+
+
+def test_section_boxes_are_centered_on_the_authored_section():
+    source = SOURCE.read_text(encoding="utf-8")
+    locate = _method(
+        source,
+        "private Location tentacleRegionLocation(ItemDisplay display,\n"
+        "                                            TentacleHitRegionPolicy.Region region,\n"
+        "                                            double lateral)",
+    )
+    # spawn() anchors an entity at its feet; the section centre is the middle
+    # of the box, so the anchor must be dropped by half the carrier height.
+    assert "region.centerY() - halfHeight" in locate
+    assert "TentacleHitRegionPolicy.GIANT_HEIGHT_BLOCKS" in locate
+    assert "TentacleHitRegionPolicy.carrierScale(region) / 2.0D" in locate
 
 
 def test_regions_follow_state_and_are_removed_with_the_display():
@@ -84,7 +112,8 @@ def test_diagnostics_expose_the_server_sections():
         source,
         "private void handleStructuredTentacleDiagnosticsJson(CommandSender sender)",
     )
-    assert 'record.put("hitRegionCount", regions.size());' in diagnostics
+    assert 'record.put("hitRegionCount", (int) carriers.stream()' in diagnostics
+    assert 'record.put("hitCarrierCount", carriers.size());' in diagnostics
     assert 'record.put("serverHitRegions",' in diagnostics
 
 

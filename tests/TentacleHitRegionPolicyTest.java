@@ -19,6 +19,18 @@ public final class TentacleHitRegionPolicyTest {
                 "the tip follows the lean farther than the anchored base");
         require(TentacleHitRegionPolicy.carrierScale(tip) > 0.0D,
                 "each region has a positive carrier scale");
+        // The box height follows the section, not the 2.95-block body width;
+        // otherwise every section would cover the whole 9.76-block body.
+        require(TentacleHitRegionPolicy.carrierScale(tip) * TentacleHitRegionPolicy.GIANT_HEIGHT_BLOCKS
+                        < 9.76D,
+                "a section carrier is shorter than the whole body");
+        var offsets = TentacleHitRegionPolicy.lateralOffsets(tip);
+        require(offsets.size() == TentacleHitRegionPolicy.MAX_SECTION_COLUMNS,
+                "the width is covered by bounded lateral columns");
+        double span = offsets.get(offsets.size() - 1) - offsets.get(0)
+                + TentacleHitRegionPolicy.carrierWidth(tip);
+        require(Math.abs(span - tip.width()) < 0.05D,
+                "the outer columns cover the requested section width");
 
         var windup = TentacleHitRegionPolicy.permanentRegions(
                 9.76D, 2.95D, TentacleAnimationPolicy.State.SMALL_WINDUP);

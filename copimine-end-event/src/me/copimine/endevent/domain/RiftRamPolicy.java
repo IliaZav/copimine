@@ -39,18 +39,18 @@ public final class RiftRamPolicy {
     public static final int ARMOUR_PLATES = REQUIRED_IMPACTS;
     /** The pillar that carries the elite marksman skeleton. */
     public static final int ELITE_SKELETON_PILLAR = PILLAR_COUNT;
-    /** Footprint of an ordinary pillar, in blocks. */
-    public static final float PILLAR_FOOTPRINT = 1.8F;
-    /** Full silhouette height of an ordinary pillar, in blocks. */
-    public static final float PILLAR_HEIGHT = 3.7F;
-    /** Crown width of an ordinary pillar, in blocks. */
-    public static final float PILLAR_CAP_WIDTH = 2.2F;
-    /** Footprint of the oversized final pillar before it cracks, in blocks. */
-    public static final float FINAL_PILLAR_FOOTPRINT = 3.6F;
-    /** Full silhouette height of the final pillar before it cracks, in blocks. */
-    public static final float FINAL_PILLAR_HEIGHT = 7.4F;
-    /** Crown width of the final pillar before it cracks, in blocks. */
-    public static final float FINAL_PILLAR_CAP_WIDTH = 4.4F;
+    /** Footprint of an ordinary tower base, in blocks (§6.3: 5×5). */
+    public static final float PILLAR_FOOTPRINT = 5.0F;
+    /** Full silhouette height of an ordinary tower, in blocks (§6.3: 10–12). */
+    public static final float PILLAR_HEIGHT = 11.0F;
+    /** Crown width of an ordinary tower, in blocks (§6.3: up to 7×7). */
+    public static final float PILLAR_CAP_WIDTH = 7.0F;
+    /** Footprint of the oversized final tower before it cracks (§6.4: ~7×7). */
+    public static final float FINAL_PILLAR_FOOTPRINT = 7.0F;
+    /** Full silhouette height of the final tower before it cracks (§6.4: 16–18). */
+    public static final float FINAL_PILLAR_HEIGHT = 17.0F;
+    /** Crown width of the final tower before it cracks (§6.4: up to 9×9). */
+    public static final float FINAL_PILLAR_CAP_WIDTH = 9.0F;
     public static final int STOMP_SLOW_TICKS = 60;
     public static final int STOMP_SLOW_AMPLIFIER = 1;
     /**
@@ -146,7 +146,11 @@ public final class RiftRamPolicy {
      */
     public static int pillarColliderHalfWidth(int acceptedImpacts) {
         int ordinal = pillarOrdinal(Math.max(0, acceptedImpacts));
-        return isFinalPillar(ordinal) ? 2 : 1;
+        if (!isFinalPillar(ordinal)) return 2;
+        // The final tower's footprint is 7 wide; once the heavy crack stage
+        // strips its outer shell the visible body is under six blocks wide, so
+        // the collider narrows with it instead of leaving a phantom wall.
+        return finalPillarStage(Math.max(0, acceptedImpacts)) >= 2 ? 2 : 3;
     }
 
     /** Horizontal scale of the standing pillar at the current crack stage. */
@@ -190,7 +194,7 @@ public final class RiftRamPolicy {
      */
     public static int pillarColliderHeight(int acceptedImpacts) {
         int ordinal = pillarOrdinal(Math.max(0, acceptedImpacts));
-        if (!isFinalPillar(ordinal)) return 4;
+        if (!isFinalPillar(ordinal)) return (int) Math.ceil(PILLAR_HEIGHT);
         return Math.max(2, (int) Math.floor(pillarSilhouetteHeight(acceptedImpacts)));
     }
 

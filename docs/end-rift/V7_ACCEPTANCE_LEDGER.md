@@ -1038,14 +1038,21 @@ Evidence files and hashes: `docs/end-rift/evidence/2026-12-01/README.md`.
 | §12.1 doubled permanent Kagune (9–10 blocks) | Six defenders spawned in the LAST_SEAL showroom; at the same depth the tentacle top meets a 10-block `diamond_block` ruler within the READY-pose lean (~8.3–9.7 blocks vs the 4.88-block single baseline). Screenshot `doubled-kagune-vs-10-block-ruler.png`. | VISUAL_PASS (doubling); exact 9.76 top varies with lean |
 | §12.2 per-defender hitbox 2.95 × 9.76 | `cmend debug tentacles --json`: `hitboxWidth=2.95`, `hitboxHeight=9.76`, `segmentCount=6`, `permanentCount=6` | SRC+TEST and runtime JSON |
 | §12.2 individual HP 200–1000 | Same JSON: `health=200.0/200.0` for all six at 2 participants (approved 2-player profile) | SRC+TEST and runtime JSON |
+| §12.2 four pose-aligned sections, twelve carriers | `RIFT_TENTACLE_REGIONS … sections=4 carriers=12`; `data get entity … Pos` found all twelve, feet `71.6696 / 74.1096 / 76.5496 / 78.9896` (3.1-block sections) and carrier scale `0.2584` | NATIVE_PASS |
+| §12.2 a real swing reaches each section | Four real client left-clicks at eye heights 73.62 / 75.62 / 77.62 / 80.62 against slot 2: `RIFT_TENTACLE_DAMAGE_ROUTE … region=0`, then `region=1`, `region=2`, `region=3`; HP 200→196; `attacker_active=true window_open=true` | NATIVE_PASS (see `2026-12-01/README.md`) |
 | §12.3 active cocoon set | `kagune_eruption` and `kagune_stab` cast through `/cmend boss spell`; `SMALL_KAGUNE` dashed ring visible in `cocoon-ring-and-tentacles.png`; `BOSS_CHEST_BEAM_CORE_STAGED`/`AIM_LOCK` logged for `chest_beam` | 3 of 4 observed; `CocoonBeam` timed ability not triggered |
 | Active defender animation | Log shows `RIFT_TENTACLE_STATE` `SMALL_WINDUP` → `SMALL_STRIKE` → `SMALL_RECOVERY` and `SHIELD_CHANNEL`, `RIFT_TENTACLE_ATTACK_START` for slots 0–5; 18 s recording `cocoon-spells.webm.mkv` | NATIVE_PASS for looping states/telegraphs; strike damage rejected at showroom range |
 
 ### Still open (not claimed as pass)
 
-- **Multipart hitboxes along the real pose** (§12.2/§13.1): the defender still
-  uses one `Giant` carrier (scale `0.8358333`, single 2.95 × 9.76 box). Per-bone
-  boxes are `NOT_IMPLEMENTED`.
+- **§12.2 body carrier swallowed the upper sections (fixed 2026-12-01)**: the
+  permanent mother carrier was anchored at section 1 but kept the whole-rig
+  scale — `attribute … minecraft:scale get` returned `0.8358333`, i.e. a
+  ~10-block box whose feet sat on the section anchor. Native swings at eye
+  75.62 and 77.62 both routed to `region=1`. The carrier now uses
+  `bodyCarrierScale` (`0.2584`), and the four native swings above route to
+  `region=0/1/2/3`. Deployed jar `44230444a5fcb8b608d02e01fbe15a5619577e48eca54be480b99e975c136d9e`
+  (2 739 418 B), hash matched on the server.
 - **Red hurt flash, grab and long throw**: the showroom carrier is invulnerable
   and the damage window is closed outside an official fight; no native hit was
   observed. `BLOCKED`.

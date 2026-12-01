@@ -21,6 +21,8 @@ public final class WaveSixPillarSkeletonPolicyTest {
         noTargetNoShot();
         cooldownsGateEachVolleyIndependently();
         everyDirectionIsReal();
+        theSkyHailIsRealDensityWithABudget();
+        theRuptureBoltIsItsOwnHeavyAttack();
         degenerateAimNeverFiresIntoSelf();
         itMovesInsteadOfStandingStill();
         theDropHappensOnceForSurvivors();
@@ -54,22 +56,77 @@ public final class WaveSixPillarSkeletonPolicyTest {
     }
 
     private static void cooldownsGateEachVolleyIndependently() {
-        check("a fresh marksman opens with the heavy volley",
-                WaveSixPillarSkeletonPolicy.nextAbility(0, -1, -1, true) == Ability.BONE_RAIN);
-        check("nothing fires while both are recharging",
-                WaveSixPillarSkeletonPolicy.nextAbility(
-                        WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_COOLDOWN_TICKS - 1,
-                        0, 0, true) == Ability.NONE);
+        check("a fresh marksman in reach opens with the rupture bolt",
+                WaveSixPillarSkeletonPolicy.nextAbility(0, -1, -1, -1, -1, true, 12.0D)
+                        == Ability.RUPTURE_ARROW);
+        check("a fresh marksman out of bolt range opens with the sky hail",
+                WaveSixPillarSkeletonPolicy.nextAbility(0, -1, -1, -1, -1, true, 5.0D)
+                        == Ability.SKY_HAIL);
+        check("nothing fires beyond the agreed arena range",
+                WaveSixPillarSkeletonPolicy.nextAbility(0, -1, -1, -1, -1, true, 30.0D)
+                        == Ability.NONE);
+        check("nothing fires while every mode is recharging",
+                WaveSixPillarSkeletonPolicy.nextAbility(1,
+                        0, 0, 0, 0, true, 12.0D) == Ability.NONE);
         check("the triple shot takes over once its own cooldown lapses",
                 WaveSixPillarSkeletonPolicy.nextAbility(
                         WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_COOLDOWN_TICKS,
-                        0, 0, true) == Ability.TRIPLE_SHOT);
-        // The heavy volley must not monopolise the fight: when both are ready it
-        // wins, which is what makes the pair alternate rather than repeat.
-        check("both ready prefers the heavy volley, so the fight alternates",
-                WaveSixPillarSkeletonPolicy.nextAbility(10_000, 0, 0, true) == Ability.BONE_RAIN);
+                        0, 0, 0, 0, true, 5.0D) == Ability.TRIPLE_SHOT);
         check("a future timestamp is treated as never used",
-                WaveSixPillarSkeletonPolicy.nextAbility(10, 9_999, 9_999, true) == Ability.BONE_RAIN);
+                WaveSixPillarSkeletonPolicy.nextAbility(10, 9_999, 9_999, 9_999, 9_999, true, 12.0D)
+                        == Ability.RUPTURE_ARROW);
+    }
+
+    /** §6.7 sky hail: 18–30 arrows in three separated volleys inside 10x10. */
+    private static void theSkyHailIsRealDensityWithABudget() {
+        check("the hail is three separated volleys",
+                WaveSixPillarSkeletonPolicy.SKY_HAIL_VOLLEYS == 3);
+        check("the volleys are separated in time",
+                WaveSixPillarSkeletonPolicy.SKY_HAIL_VOLLEY_GAP_TICKS > 0);
+        check("the two charge stages are separate",
+                WaveSixPillarSkeletonPolicy.SKY_HAIL_AIM_TICKS > 0
+                        && WaveSixPillarSkeletonPolicy.SKY_HAIL_HOLD_TICKS > 0);
+        for (int players = 1; players <= 12; players++) {
+            int arrows = WaveSixPillarSkeletonPolicy.skyHailArrows(players);
+            check("the hail stays inside the 18-30 budget",
+                    arrows >= WaveSixPillarSkeletonPolicy.SKY_HAIL_MIN_ARROWS
+                            && arrows <= WaveSixPillarSkeletonPolicy.SKY_HAIL_MAX_ARROWS);
+            check("the budget divides into real volleys",
+                    arrows % WaveSixPillarSkeletonPolicy.SKY_HAIL_VOLLEYS == 0);
+            double[][] offsets = WaveSixPillarSkeletonPolicy.skyHailOffsets(arrows);
+            check("every arrow gets a landing slot", offsets.length == arrows);
+            for (double[] offset : offsets) {
+                check("the landing stays inside the fixed 10x10 area",
+                        Math.abs(offset[0]) <= WaveSixPillarSkeletonPolicy.SKY_HAIL_AREA_HALF + 1.0E-9D
+                                && Math.abs(offset[1]) <= WaveSixPillarSkeletonPolicy.SKY_HAIL_AREA_HALF + 1.0E-9D);
+            }
+        }
+        check("density can never multiply the damage of one body",
+                WaveSixPillarSkeletonPolicy.SKY_HAIL_MAX_HITS_PER_PLAYER == 1);
+        check("the falling arrows are launched from above",
+                WaveSixPillarSkeletonPolicy.SKY_HAIL_HEIGHT > 3.0D);
+        check("a real ceiling clips the launch height",
+                WaveSixPillarSkeletonPolicy.SKY_HAIL_CEILING_MARGIN > 0.0D);
+        check("the hail lands and resolves on its own timer",
+                WaveSixPillarSkeletonPolicy.SKY_HAIL_FALL_TICKS > 0);
+    }
+
+    /** §6.7 rupture bolt: one heavy charge, one counted AoE hit. */
+    private static void theRuptureBoltIsItsOwnHeavyAttack() {
+        check("the bolt has a real blast radius",
+                WaveSixPillarSkeletonPolicy.RUPTURE_RADIUS >= 4.0D);
+        check("the bolt has its own charge, not the triple shot's",
+                WaveSixPillarSkeletonPolicy.RUPTURE_CHARGE_TICKS
+                        > WaveSixPillarSkeletonPolicy.warningTicks(Ability.TRIPLE_SHOT));
+        check("the heavy bolt hits harder than one fan arrow",
+                WaveSixPillarSkeletonPolicy.RUPTURE_DAMAGE
+                        > WaveSixPillarSkeletonPolicy.ARROW_DAMAGE);
+        check("a bolt in flight is bounded by a lifetime",
+                WaveSixPillarSkeletonPolicy.RUPTURE_FLIGHT_TICKS > 0);
+        check("the sky hail warning is two stages long",
+                WaveSixPillarSkeletonPolicy.warningTicks(Ability.SKY_HAIL)
+                        == WaveSixPillarSkeletonPolicy.SKY_HAIL_AIM_TICKS
+                        + WaveSixPillarSkeletonPolicy.SKY_HAIL_HOLD_TICKS);
     }
 
     private static void everyDirectionIsReal() {

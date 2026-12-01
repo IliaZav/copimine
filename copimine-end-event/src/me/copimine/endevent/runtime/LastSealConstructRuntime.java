@@ -1,6 +1,7 @@
 package me.copimine.endevent.runtime;
 
 import java.util.*;
+import me.copimine.endevent.domain.TentacleThrowPolicy;
 import me.copimine.protocol.KaguneSpellFrame;
 import org.bukkit.Location;
 import org.bukkit.entity.ItemDisplay;
@@ -23,6 +24,13 @@ public final class LastSealConstructRuntime {
         default void started(Location origin, int kind, List<KaguneSpellFrame.Point> points) { }
         void warning(Location origin, List<KaguneSpellFrame.Point> points, int kind);
         void impact(Location origin, int kind);
+        /**
+         * Free space above a victim's feet, in blocks.
+         *
+         * <p>The eruption lift is clipped by this so a body is never pushed into
+         * a low ceiling; the default keeps old probes compiling.</p>
+         */
+        default double headroom(Location feet) { return 3.0D; }
         boolean hit(LivingEntity boss, Player player, double damage);
         void remove(ItemDisplay carrier);
         void finished(Scope scope, String reason);
@@ -179,7 +187,17 @@ public final class LastSealConstructRuntime {
                 hits.add(playerId);
                 if (kind == KaguneSpellFrame.ERUPTION) {
                     falls.put(player.getUniqueId(), new FallLease(player.getWorld().getUID(), scope.generation(), System.nanoTime()+6_000_000_000L));
-                    player.setFallDistance(0F); player.setVelocity(new Vector(0D, .98D, 0D));
+                    // §12.3: the lift is derived from the real headroom and the
+                    // victim's distance from the erupting centre, never a fixed
+                    // 0.98 that can push a body through a low ceiling.
+                    double footprint = points.stream()
+                            .mapToDouble(point -> Math.hypot(point.x(), point.z()))
+                            .max().orElse(2.0D);
+                    double offset = Math.hypot(at.getX() - origin.getX(), at.getZ() - origin.getZ());
+                    double impulse = TentacleThrowPolicy.eruptionImpulse(
+                            host.headroom(at), offset, Math.max(1.0D, footprint));
+                    player.setFallDistance(0F);
+                    if (impulse > 0D) player.setVelocity(new Vector(0D, impulse, 0D));
                 } else {
                     player.setVelocity(new Vector(Math.cos(heading)*.32D, .2D, Math.sin(heading)*.32D));
                 }

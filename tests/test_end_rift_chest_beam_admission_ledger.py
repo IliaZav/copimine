@@ -123,3 +123,32 @@ def test_policy_pins_the_damageable_sample_to_the_torso():
     assert "Decision.ATTEMPT" in text and "SKIP_ATTEMPTED" in text, (
         "the policy must distinguish an attempt from a retry skip"
     )
+
+
+def test_the_fired_beam_can_no_longer_be_re_aimed():
+    """§10.1: aim locks before the dangerous window and never tracks after it."""
+    source = EVENT.read_text(encoding="utf-8")
+    start = source.index("private void startChestBeam(")
+    body = source[start:source.index("private void renderChestBeamStage(", start)]
+    track = body[body.index("ChestBeamPolicy.chargingAt(tick)"):]
+    track = track[:track.index("Location eye = hunted.getEyeLocation();")]
+    assert "damagesAt(tick)" not in track, (
+        "re-aiming inside the damage window makes the announced lane a lie"
+    )
+    assert "ChestBeamPolicy.chargingAt(tick)" in track
+
+
+def test_the_beam_refuses_a_lethal_full_arena_firefront():
+    """§10.1: the beam must not overlap an already-lethal inferno window."""
+    source = EVENT.read_text(encoding="utf-8")
+    start = source.index("private boolean stageBossForChestBeam(")
+    body = source[start:source.index("private boolean lockChestBeamAims(", start)]
+    assert "arenaInfernoTask != null && !arenaInfernoTask.isCancelled()" in body, (
+        "the admission must read the real live inferno, not a constant false"
+    )
+    assert "ChestBeamPolicy.mayCast(stand != null, lethalFirefront)" in body, (
+        "the refusal must go through the pure admission rule"
+    )
+    policy = (ROOT / "copimine-end-event/src/me/copimine/endevent/domain/ChestBeamPolicy.java")
+    text = policy.read_text(encoding="utf-8")
+    assert "return hasLegalCenterStand && !lethalFirefrontActive;" in text

@@ -67,6 +67,8 @@ public class RamSkeletonRestoreProbe {
     int nextCannonTick,nextBuildTick,structureSerial;
     void seedTowerDefences(){}
     void refreshForgeSurface(){}
+    void refreshForgeTerrain(){}
+    void cancelSkeletonProjectiles(){}
     int impacts,tick,actionTick,lastCharge,lastStomp,nextPillarTick,pillarImpacts,newSkeletons,armourBuilds;
     int skeletonLastTriple=-1,skeletonLastBone=-1,skeletonLastMove=-1,skeletonStep;
     boolean completed,closed,skeletonFallen,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;

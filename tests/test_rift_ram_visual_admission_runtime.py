@@ -93,6 +93,7 @@ public class RamVisualAdmissionProbe {
     int nextCannonTick,nextBuildTick,structureSerial;
     void seedTowerDefences(){}
     void refreshForgeSurface(){}
+    void refreshForgeTerrain(){}
     void spawnPillarSkeleton(){skeletonSpawns++;pillarSkeletonSpawned=true;}
 ''' + methods + r'''
     static void check(boolean value,String reason){if(!value)throw new AssertionError(reason);}
@@ -168,7 +169,8 @@ public class RamVisualAdmissionProbe {
 }
 ''', encoding="utf-8")
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(folder),
-        str(DOMAIN / "RiftRamPolicy.java"), str(DOMAIN / "WaveSixTowerPolicy.java"), str(probe)],
+        str(DOMAIN / "RiftRamPolicy.java"), str(DOMAIN / "WaveSixTowerPolicy.java"),
+        str(DOMAIN / "WaveSixForgePolicy.java"), str(probe)],
         capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     return folder

@@ -65,6 +65,7 @@ public class RamLandingProbe {
     String failure;
     boolean skeletonAlive(){return !pillarSkeleton.dead;}
     void fail(String reason){failure=reason;closed=true;}
+    void cancelSkeletonProjectiles(){}
     void dust(Location at,int count,double spread,double height){cues++;}
 ''' + "\n" + "{METHODS}" + r'''
     static void check(boolean b,String m){if(!b)throw new AssertionError(m);}

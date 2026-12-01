@@ -5,6 +5,7 @@ public final class TentacleAnimationPolicyTest {
     public static void main(String[] args) {
         testAllArtistBriefStatesHaveBoundedDurations();
         testAttackCuesStayInsideTheAuthoredAndArtistTiming();
+        testTheGrabHoldsForTwoToThreeSeconds();
         testGrabMarkersUseTheSpecifiedTimeline();
         testPlayerHitsDoNotInterruptAttacksOrRestartHitRecovery();
         testAcceptedDamageWindowsMatchTheAuthoredContract();
@@ -61,8 +62,7 @@ public final class TentacleAnimationPolicyTest {
                 "death must fit the 0.8-1.2 second artist brief");
     }
 
-    private static void testPlayerHitsDoNotInterruptAttacksOrRestartHitRecovery() {
-        check(!TentacleAnimationPolicy.shouldEnterHitRecovery(
+    private static void testPlayerHitsDoNotInterruptAttacksOrRestartHitRecovery() {        check(!TentacleAnimationPolicy.shouldEnterHitRecovery(
                         TentacleAnimationPolicy.State.TELEGRAPH_GRAB),
                 "a hit must not cancel the telegraphed grab");
         check(!TentacleAnimationPolicy.shouldEnterHitRecovery(
@@ -169,6 +169,32 @@ public final class TentacleAnimationPolicyTest {
         check(!TentacleAnimationPolicy.acceptsDamage(
                         TentacleAnimationPolicy.Kind.PERMANENT, null),
                 "a missing state must refuse damage");
+    }
+
+    /**
+     * §12.2: contact-to-release must last 2–3 seconds, and the hold itself at
+     * least 2 seconds, so the grab reads as a capture and stays interruptible
+     * only by death, encounter end or the authored throw.
+     */
+    private static void testTheGrabHoldsForTwoToThreeSeconds() {
+        int contact = TentacleAnimationPolicy.markerTick(
+                TentacleAnimationPolicy.State.GRAB_SUCCESS,
+                TentacleAnimationPolicy.Marker.CONTACT);
+        int grab = TentacleAnimationPolicy.durationTicks(TentacleAnimationPolicy.State.GRAB_SUCCESS);
+        int hold = TentacleAnimationPolicy.durationTicks(TentacleAnimationPolicy.State.HOLD);
+        int window = (grab - contact) + hold;
+        check(window >= 40 && window <= 60,
+                "contact-to-release must be 2.0-3.0 s, was " + window + " ticks");
+        check(hold >= 40 && hold <= 60,
+                "the HOLD clip itself must last 2.0-3.0 s, was " + hold + " ticks");
+        check(TentacleAnimationPolicy.loops(TentacleAnimationPolicy.State.HOLD),
+                "the hold must loop so the victim stays captured for the full window");
+        check(!TentacleAnimationPolicy.shouldEnterHitRecovery(
+                        TentacleAnimationPolicy.State.HOLD),
+                "ordinary hits must not shorten the hold");
+        check(!TentacleAnimationPolicy.shouldEnterHitRecovery(
+                        TentacleAnimationPolicy.State.GRAB_SUCCESS),
+                "ordinary hits must not cancel the committed grab");
     }
 
     private static void testGrabMarkersUseTheSpecifiedTimeline() {

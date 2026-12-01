@@ -542,6 +542,9 @@ $pureTests = @(
   # six-structure cap and the forge surface. A regression in the stage ladder
   # or the structure budget fails here without a server.
   'WaveSixTowerPolicyTest',
+  # V7 §6.6: the forge lava network is a large, irregular, deterministic mask
+  # with dry bridges and a real depth budget, not a few decorative pools.
+  'WaveSixForgePolicyTest',
   # N23-P1-10: the owner-approved moving arena-wide earthquake (Trample). The
   # beat count, per-beat timeline, owned front, jump counterplay and gait yaw are
   # pure, so a regression in the multibeat quake fails here without a server.

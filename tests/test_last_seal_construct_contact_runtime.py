@@ -12,6 +12,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / "copimine-end-event/src/me/copimine/endevent/runtime/LastSealConstructRuntime.java"
 FRAME = ROOT / "tools/minecraft-26.3/protocol/src/main/java/me/copimine/protocol/KaguneSpellFrame.java"
+# The runtime derives its ceiling-clipped eruption lift from this pure policy.
+THROW_POLICY = ROOT / "copimine-end-event/src/me/copimine/endevent/domain/TentacleThrowPolicy.java"
 
 STUBS = {
     "org/bukkit/World.java": """
@@ -198,7 +200,8 @@ def test_refused_hit_does_not_consume_the_single_contact(tmp_path):
     runtime.mkdir()
     probe = tmp_path / "LastSealContactProbe.java"
     probe.write_text(PROBE, encoding="utf-8")
-    sources = [str(p) for p in stubs.rglob("*.java")] + [str(FRAME), str(RUNTIME), str(probe)]
+    sources = ([str(p) for p in stubs.rglob("*.java")]
+               + [str(FRAME), str(THROW_POLICY), str(RUNTIME), str(probe)])
     built = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(runtime)] + sources,
                            capture_output=True, text=True)
     assert built.returncode == 0, built.stdout + built.stderr

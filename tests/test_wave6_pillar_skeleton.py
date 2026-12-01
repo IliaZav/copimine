@@ -28,28 +28,33 @@ public class PillarSkeletonProbe {
             "the two abilities must not share one timer");
 
     // --- no target means no cast, whatever the cooldowns say --------------
-    check(WaveSixPillarSkeletonPolicy.nextAbility(500, 0, 0, false) == Ability.NONE,
+    check(WaveSixPillarSkeletonPolicy.nextAbility(500, 0, 0, 0, 0, false, 12.0D) == Ability.NONE,
             "an untargeted skeleton never fires");
-    check(WaveSixPillarSkeletonPolicy.nextAbility(-1, 0, 0, true) == Ability.NONE,
+    check(WaveSixPillarSkeletonPolicy.nextAbility(-1, 0, 0, 0, 0, true, 12.0D) == Ability.NONE,
             "a negative tick never fires");
 
-    // --- cooldowns gate each ability independently ------------------------
-    check(WaveSixPillarSkeletonPolicy.nextAbility(0, -1, -1, true) == Ability.BONE_RAIN,
-            "a fresh skeleton opens with the heavier volley");
-    // At tick 1 both abilities were just used at tick 0, so neither may fire.
-    // The short cooldown is the one that expires first, so pick a tick inside it.
+    // --- the three §6.7 modes are gated independently ----------------------
+    check(WaveSixPillarSkeletonPolicy.nextAbility(0, -1, -1, -1, -1, true, 12.0D) == Ability.RUPTURE_ARROW,
+            "a fresh skeleton in reach opens with the heavy rupture bolt");
+    check(WaveSixPillarSkeletonPolicy.nextAbility(0, -1, -1, -1, -1, true, 5.0D) == Ability.SKY_HAIL,
+            "out of bolt range it opens with the sky hail");
     check(WaveSixPillarSkeletonPolicy.nextAbility(
-            WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_COOLDOWN_TICKS - 1, 0, 0, true) == Ability.NONE,
-            "nothing fires inside both cooldowns");
-    // Once the short cooldown lapses the triple shot takes over, even though
-    // the heavy volley is still recharging.
+            WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_COOLDOWN_TICKS - 1, 0, 0, 0, 0, true, 5.0D) == Ability.NONE,
+            "nothing fires inside every cooldown");
     check(WaveSixPillarSkeletonPolicy.nextAbility(
-            WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_COOLDOWN_TICKS, 0, 0, true) == Ability.TRIPLE_SHOT,
-            "the triple shot takes over when the heavy volley is spent");
-    // The heavier volley must not monopolise: after both are ready it wins, so
-    // the pair genuinely alternates rather than repeating one animation.
-    check(WaveSixPillarSkeletonPolicy.nextAbility(10_000, 0, 0, true) == Ability.BONE_RAIN,
-            "both ready prefers the heavy volley, so the fight alternates");
+            WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_COOLDOWN_TICKS, 0, 0, 0, 0, true, 5.0D) == Ability.TRIPLE_SHOT,
+            "the triple shot takes over when the heavier modes are spent");
+    // §6.7: the hail is 18-30 arrows in three separated volleys inside 10x10.
+    for (int roster = 1; roster <= 12; roster++) {
+      int arrows = WaveSixPillarSkeletonPolicy.skyHailArrows(roster);
+      check(arrows >= 18 && arrows <= 30, "the hail keeps an 18-30 arrow budget");
+      check(arrows % 3 == 0, "the budget divides into three volleys");
+      check(WaveSixPillarSkeletonPolicy.skyHailOffsets(arrows).length == arrows,
+              "every hail arrow has a landing slot");
+    }
+    check(WaveSixPillarSkeletonPolicy.RUPTURE_RADIUS >= 4.0D, "the bolt has a real AoE radius");
+    check(WaveSixPillarSkeletonPolicy.SKY_HAIL_MAX_HITS_PER_PLAYER == 1,
+            "density can never multiply the damage of one body");
 
     // --- every fired direction is a real unit vector ----------------------
     double[][] triple = WaveSixPillarSkeletonPolicy.tripleShotDirections(0.0D, 1.0D);

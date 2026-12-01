@@ -65,7 +65,7 @@ public final class TentacleAnimationPolicy {
             case EMERGING -> 18;             // 0.9 seconds
             case TELEGRAPH_GRAB -> 24;      // 1.20 seconds, matches the artist brief
             case GRAB_SUCCESS -> 16;        // 0.80 seconds, near the authored 0.833-second clip
-            case HOLD -> 24;                // 1.20 seconds, near the authored 1.208-second clip
+            case HOLD -> 44;                // 2.20 seconds: the spec holds 2-3 s
             case THROW -> 14;               // 0.70 seconds, matches the artist brief
             case MISS_RECOVERY -> 16;       // 0.80 seconds, matches the artist brief
             case HIT_RECOVERY -> 5;         // 0.25 seconds, matches the authored clip

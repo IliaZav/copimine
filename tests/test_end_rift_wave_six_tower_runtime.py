@@ -124,17 +124,58 @@ def test_a_ram_into_a_wall_costs_no_progress_and_restores_the_wall():
     assert 'if (pillarT >= 0D && pillarT <= 1D && entry > pillarT) continue;' in shatter
 
 
-def test_the_forge_is_a_managed_surface_with_real_damage_and_overtime():
+def test_the_forge_is_a_real_journaled_lava_network():
     runtime = RUNTIME.read_text(encoding='utf-8')
-    assert 'private void refreshForgeSurface()' in runtime
-    assert 'WaveSixTowerPolicy.FORGE_CHANNELS' in runtime
-    assert 'WaveSixTowerPolicy.FORGE_BRANCHES' in runtime
-    assert 'WaveSixTowerPolicy.onForgeSurface(' in runtime
+    policy = (ROOT / 'copimine-end-event/src/me/copimine/endevent/domain/WaveSixForgePolicy.java')
+    forge = policy.read_text(encoding='utf-8')
+    # §6.6 asks for a network with a real depth budget, long channels, branches
+    # and dry bridges, not a painted ring of magma displays.
+    assert 'public record Cell(int dx, int dz, int depth, Kind kind)' in forge
+    assert 'CHANNEL_START' in forge and 'MAX_DEPTH = 2' in forge
+    assert 'BRIDGE_HALF_ALONG' in forge and 'bridgeRects()' in forge
+    assert 'ForgeCell' not in runtime
+    assert 'WaveSixForgePolicy.cells(phase)' in runtime
+    # The host writes real lava blocks through the same durable journal the
+    # walls use, and a player standing on a cell is skipped, not buried.
+    assert 'host.placeForgeTerrain(cells, materials)' in runtime
+    assert 'host.clearForgeTerrain(forgeBatchId)' in runtime
+    assert 'Material.LAVA.createBlockData().getAsString()' in runtime
+    # §6.6: the rim is excavated (air) and the lava sits on the trench bottom;
+    # old builds placed lava flush with the walking surface, which read as a
+    # painted puddle instead of a real trench.
+    assert 'String air = Material.AIR.createBlockData().getAsString()' in runtime
+    assert 'materials.add(air)' in runtime
+    assert 'materials.add(lava)' in runtime
+    assert 'int bottom = floor - cell.depth()' in runtime
+    # A real two-block trench traps a ground walker. The Ram is invulnerable, so
+    # this is a progression stall, not damage: it is nudged back to the dry disc
+    # inside CHANNEL_START instead of standing in its own lava.
+    assert 'private void rescueRamFromForge()' in runtime
+    assert 'WaveSixForgePolicy.depthAt(towerPhase(), dx, dz) <= 0' in runtime
+    assert 'rescueRamFromForge();' in runtime
+    assert 'WaveSixForgePolicy.burns(' in runtime
+    assert 'WaveSixForgePolicy.CARVE_WARNING_TICKS' in runtime
+    assert 'announceForgeCarve(phase)' in runtime
+    assert 'private boolean forgeLive()' in runtime
+    assert 'pending' in runtime and 'forgeLive()' in runtime
     assert 'WaveSixTowerPolicy.forgeDamage(phase)' in runtime
     assert 'player.setFireTicks(' in runtime
-    # The stage change re-seats the surface; the collapse removes it.
-    assert 'refreshForgeSurface();' in runtime
-    assert 'clearForgeSurface();' in runtime
+    # The stage change re-seats the relief; the collapse removes it and the burn
+    # pulse only runs while the journaled lava is actually present.
+    assert 'refreshForgeTerrain();' in runtime
+    assert 'clearForgeTerrain();' in runtime
+    assert 'if (!forgeLive() || !WaveSixTowerPolicy.forgeActive(phase)' in runtime
+    server = SERVER.read_text(encoding='utf-8')
+    assert 'public int placeWaveSixForge(' in server
+    assert '"RIFT_FORGE"' in server
+    assert 'placeWaveSixBlocks(ownerEvent, ownerGeneration, cells, materials, true)' in server
+    assert 'boolean terrain' in server
+    # A body's guard box reaches one block down so the support under a standing
+    # player is never carved away.
+    assert 'box.getMinY() - 1.2D' in server
+    journal = JOURNAL.read_text(encoding='utf-8')
+    assert 'isRiftForgeMutation()' in journal
+    assert 'RIFT_FORGE' in journal
 
 
 def test_the_stage_ladder_is_driven_by_the_accepted_final_pillar_hits():

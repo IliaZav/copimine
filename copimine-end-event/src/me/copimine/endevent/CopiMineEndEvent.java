@@ -4589,7 +4589,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             boolean pending = false;
             for (HazardMutationJournal.Entry entry : saved.entries()) {
-                if (!entry.isRiftStructureMutation()) { pending = true; continue; }
+                if (!entry.isRiftStructureMutation() && !entry.isRiftForgeMutation()) { pending = true; continue; }
                 Block cell = world.getBlockAt(entry.x(), entry.floorY(), entry.z());
                 String current = cell.getBlockData().getAsString();
                 if (current.equals(entry.floorOriginal())) continue;
@@ -30364,16 +30364,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 arrow.addScoreboardTag("clearlag_exclude");
                 return arrow;
             }
-            public boolean prepareBoneArrow(Arrow arrow, boolean rain) {
-                String model = rain ? "end_rift_arrow_rain"
-                        : arrow.getDamage() >= WaveSixPillarSkeletonPolicy.SPIRE_LANCE_DAMAGE
-                                ? "end_rift_rift_bolt" : "end_rift_triple_arrow";
+            public boolean prepareBoneArrow(Arrow arrow,
+                                            WaveSixPillarSkeletonPolicy.ArrowKind kind) {
+                // §6.7: the arrow type is explicit, never guessed from damage.
+                String model = switch (kind) {
+                    case RAIN -> "end_rift_arrow_rain";
+                    case RUPTURE -> "end_rift_rift_bolt";
+                    default -> "end_rift_triple_arrow";
+                };
                 tagEliteArrowModel(arrow, model);
                 arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-                // The rain volley is a real drop: gravity on, pushed straight
-                // down. The triple shot keeps its authored straight flight.
-                arrow.setGravity(rain);
-                if (rain) arrow.setVelocity(new Vector(0, -WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED, 0));
+                // The falling hail volley is a real drop: gravity on, pushed
+                // straight down. The rupture bolt keeps its aimed ballistic arc
+                // and the triple-shot fan keeps its authored straight flight.
+                boolean falls = kind != WaveSixPillarSkeletonPolicy.ArrowKind.TRIPLE;
+                arrow.setGravity(falls);
+                if (kind == WaveSixPillarSkeletonPolicy.ArrowKind.RAIN)
+                    arrow.setVelocity(new Vector(0, -WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED, 0));
                 return trackEventArrow(arrow);
             }
             public boolean canLaunchBoneArrow(Location origin) {
@@ -30397,6 +30404,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return placeWaveSixStructure(ownerEvent, ownerGeneration, cells, materials);
             }
             public boolean clearStructure(int batchId) {
+                return clearWaveSixStructure(batchId);
+            }
+            public int placeForgeTerrain(java.util.List<int[]> cells, java.util.List<String> materials) {
+                return placeWaveSixForge(ownerEvent, ownerGeneration, cells, materials);
+            }
+            public boolean clearForgeTerrain(int batchId) {
                 return clearWaveSixStructure(batchId);
             }
             public boolean swarmVolumeFree(Location site, double width, double height) {
@@ -30705,17 +30718,34 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return false;
     }
 
-    /**
-     * Place one Wave 6 defensive structure as real, journaled blocks (§6.5).
-     *
-     * <p>Returns a batch id, or -1 when the site is not safe. Every cell is
-     * validated as free arena air before the journal is prepared, so a refusal
-     * never leaves a half-built wall or a phantom collider behind.</p>
-     */
+    /** Place one Wave 6 defensive structure as real, journaled blocks (§6.5). */
     public int placeWaveSixStructure(String ownerEvent, long ownerGeneration,
                                      List<int[]> cells, List<String> materials) {
+        return placeWaveSixBlocks(ownerEvent, ownerGeneration, cells, materials, false);
+    }
+
+    /**
+     * Place the §6.6 forge lava network as real, journaled terrain.
+     *
+     * <p>Unlike a wall, a trench has to replace the floor the party is standing
+     * on. Every cell is therefore admitted against a different rule: a solid or
+     * air arena block is allowed, a liquid, plant or tile entity is skipped, and
+     * a cell a player or an event-owned body currently occupies is skipped
+     * rather than entombing them. The exact original BlockData is journaled
+     * before the first write, so the same durable owner that restores walls also
+     * restores the relief bit for bit.</p>
+     */
+    public int placeWaveSixForge(String ownerEvent, long ownerGeneration,
+                                 List<int[]> cells, List<String> materials) {
+        return placeWaveSixBlocks(ownerEvent, ownerGeneration, cells, materials, true);
+    }
+
+    private int placeWaveSixBlocks(String ownerEvent, long ownerGeneration,
+                                   List<int[]> cells, List<String> materials, boolean terrain) {
+        String mutation = terrain ? "RIFT_FORGE" : "RIFT_STRUCTURE";
+        int cellLimit = terrain ? 4096 : 512;
         if (cells == null || materials == null || cells.isEmpty()
-                || cells.size() != materials.size() || cells.size() > 512) return -1;
+                || cells.size() != materials.size() || cells.size() > cellLimit) return -1;
         World world = Bukkit.getWorld(worldName);
         if (world == null) return -1;
         int slot = -1;
@@ -30738,49 +30768,114 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
         Map<String, String> originals = new LinkedHashMap<>();
         Map<String, String> authored = new LinkedHashMap<>();
+        // Pass 1: prove the whole requested volume before touching anything.
+        // A terrain cell that cannot be proven safe is skipped (the plan shrinks
+        // locally and the build reports the deviation); a wall cell refuses the
+        // whole structure instead of standing half-raised.
+        List<Block> admitted = new ArrayList<>(cells.size());
+        List<String> admittedMaterials = new ArrayList<>(cells.size());
         for (int index = 0; index < cells.size(); index++) {
             int[] cell = cells.get(index);
-            if (cell == null || cell.length != 3) return -1;
+            if (cell == null || cell.length != 3) {
+                if (terrain) continue;
+                return -1;
+            }
             int x = cell[0], y = cell[1], z = cell[2];
             Location at = new Location(world, x + .5D, y, z + .5D);
             if (!isArenaLocation(at) || y < world.getMinHeight() || y >= world.getMaxHeight()
                     || !world.isChunkLoaded(x >> 4, z >> 4)
                     || !world.getWorldBorder().isInside(at)) {
+                if (terrain) continue;
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=unsafe-site cell=" + x + "," + y + "," + z);
                 return -1;
             }
             Block block = world.getBlockAt(x, y, z);
-            if (!block.getType().isAir() || block.getState() instanceof org.bukkit.block.TileState) {
+            if (block.getState() instanceof org.bukkit.block.TileState) {
+                if (terrain) continue;
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=tile-state cell=" + x + "," + y + "," + z);
+                return -1;
+            }
+            if (terrain) {
+                if (!block.getType().isSolid() && !block.getType().isAir()) continue;
+            } else if (!block.getType().isAir()) {
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=" + x + "," + y + "," + z
                         + " type=" + block.getType());
                 return -1;
             }
-            String key = x + ":" + y + ":" + z;
-            originals.putIfAbsent(key, block.getBlockData().getAsString());
-            BlockData wanted;
+            String wanted;
             try {
-                wanted = Bukkit.createBlockData(materials.get(index));
+                wanted = Bukkit.createBlockData(materials.get(index)).getAsString();
             } catch (IllegalArgumentException invalid) {
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=invalid-material "
                         + materials.get(index));
                 return -1;
             }
-            authored.put(key, wanted.getAsString());
+            admitted.add(block);
+            admittedMaterials.add(wanted);
             minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
             maxX = Math.max(maxX, x + 1D); maxY = Math.max(maxY, y + 1D); maxZ = Math.max(maxZ, z + 1D);
         }
+        if (admitted.isEmpty()) {
+            getLogger().severe("WAVE_SIX_" + (terrain ? "FORGE" : "STRUCTURE")
+                    + "_REFUSED reason=no-admissible-cell");
+            return -1;
+        }
         var volume = new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
-        if (!world.getNearbyEntities(volume, entity -> entity instanceof Player
+        if (terrain) {
+            // Never dig a cell out from under a standing body. The Ram moves
+            // through the host's permit path, but a player would simply fall.
+            // Each body box is extended one block downward because removing the
+            // support block under a standing player is exactly the trap the
+            // contract forbids.
+            List<BoundingBox> bodies = new ArrayList<>();
+            for (Player player : world.getPlayers()) {
+                if (player != null && player.isValid() && !player.isDead()) {
+                    BoundingBox box = player.getBoundingBox();
+                    bodies.add(new BoundingBox(box.getMinX(), box.getMinY() - 1.2D, box.getMinZ(),
+                            box.getMaxX(), box.getMaxY(), box.getMaxZ()));
+                }
+            }
+            for (Entity entity : world.getNearbyEntities(volume)) {
+                if (entity instanceof Ravager && entity.isValid() && !entity.isDead()) {
+                    BoundingBox box = entity.getBoundingBox();
+                    bodies.add(new BoundingBox(box.getMinX(), box.getMinY() - 1.2D, box.getMinZ(),
+                            box.getMaxX(), box.getMaxY(), box.getMaxZ()));
+                }
+            }
+            for (int index = 0; index < admitted.size(); index++) {
+                Block block = admitted.get(index);
+                double x = block.getX(), y = block.getY(), z = block.getZ();
+                boolean occupied = bodies.stream().anyMatch(body ->
+                        body.getMinX() < x + 1D && body.getMaxX() > x
+                                && body.getMinY() < y + 1D && body.getMaxY() > y
+                                && body.getMinZ() < z + 1D && body.getMaxZ() > z);
+                if (occupied) {
+                    admitted.remove(index);
+                    admittedMaterials.remove(index);
+                    index--;
+                }
+            }
+            if (admitted.isEmpty()) {
+                getLogger().severe("WAVE_SIX_FORGE_REFUSED reason=bodies-on-mask");
+                return -1;
+            }
+        } else if (!world.getNearbyEntities(volume, entity -> entity instanceof Player
                 && entity.isValid() && !entity.isDead()).isEmpty()) {
             getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=player-in-structure");
             return -1;
+        }
+        for (int index = 0; index < admitted.size(); index++) {
+            Block block = admitted.get(index);
+            String key = block.getX() + ":" + block.getY() + ":" + block.getZ();
+            originals.putIfAbsent(key, block.getBlockData().getAsString());
+            authored.put(key, admittedMaterials.get(index));
         }
         List<HazardMutationJournal.Entry> entries = new ArrayList<>(originals.size());
         for (Map.Entry<String, String> entry : originals.entrySet()) {
             String[] parts = entry.getKey().split(":");
             entries.add(new HazardMutationJournal.Entry(Integer.parseInt(parts[0]),
                     Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), entry.getValue(),
-                    authored.get(entry.getKey()), "RIFT_STRUCTURE",
+                    authored.get(entry.getKey()), mutation,
                     world.getUID().toString(), ownerEvent, ownerGeneration));
         }
         if (!journal.prepare(ownerEvent, ownerGeneration, world.getName(), entries)) {
@@ -30809,7 +30904,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         waveSixStructures.put(slot, new WaveSixStructureBatch(journal, world, ownerEvent,
                 ownerGeneration, originals, authored));
-        getLogger().info("WAVE_SIX_STRUCTURE_PLACED event=" + ownerEvent
+        getLogger().info("WAVE_SIX_" + (terrain ? "FORGE" : "STRUCTURE") + "_PLACED event=" + ownerEvent
                 + " generation=" + ownerGeneration + " batch=" + slot
                 + " cells=" + originals.size()
                 + " centre=" + minX + "," + minY + "," + minZ);
@@ -56648,9 +56743,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // exercise: the shot must own a legal center stand and must not be staged
         // into an already-lethal full-arena firefront, which would overlap the aim
         // window into unavoidable damage (sections 7.1.1 and 9E.02).
-        if (!ChestBeamPolicy.mayCast(stand != null, false)) {
+        boolean lethalFirefront = arenaInfernoTask != null && !arenaInfernoTask.isCancelled();
+        if (!ChestBeamPolicy.mayCast(stand != null, lethalFirefront)) {
             getLogger().info("BOSS_CHEST_BEAM_CORE_STAGE_REFUSED event=" + eventId
-                    + " boss=" + boss.getUniqueId() + " reason=no-legal-center");
+                    + " boss=" + boss.getUniqueId() + " reason="
+                    + (lethalFirefront ? "lethal-firefront" : "no-legal-center"));
             return false;
         }
         if (alreadyCentered) {
@@ -56833,15 +56930,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 aims.set(index, new ChestBeamPolicy.Aim(chest.getX(), chest.getY(), chest.getZ(),
                         lane.dx(), lane.dy(), lane.dz()));
             }
-            // Owner's latest decision: the live beam slowly hunts its assigned
-            // body instead of staying a completely frozen ray. The per-tick turn
-            // is capped far below a normal strafe (ChestBeamPolicy), so a player
-            // can still step out of the lane, while a parked body is held. The
-            // target identity itself is never re-selected: each lane only tracks
-            // the exact player chosen at aim-lock, and a dead/logged-out target
-            // leaves the lane frozen at its last direction.
-            if (!aims.isEmpty()
-                    && (ChestBeamPolicy.chargingAt(tick) || ChestBeamPolicy.damagesAt(tick))) {
+            // §10.1: the aim is locked before the beam becomes dangerous and is
+            // never re-aimed once it fires, so a player who watched the charge
+            // can always step out of the announced lane. Tracking only exists in
+            // the charge window, at a fraction of walk speed.
+            if (!aims.isEmpty() && ChestBeamPolicy.chargingAt(tick)) {
                 for (int lane = 0; lane < aims.size() && lane < trackedTargets.size(); lane++) {
                     Player hunted = Bukkit.getPlayer(trackedTargets.get(lane));
                     if (hunted == null || !hunted.isOnline() || hunted.isDead()
@@ -60409,12 +60502,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     }
                 }
             }
-            public void impact(Location origin, int kind) {
-                boolean stab = kind == me.copimine.protocol.KaguneSpellFrame.STAB;
+            public void impact(Location origin, int kind) {                boolean stab = kind == me.copimine.protocol.KaguneSpellFrame.STAB;
                 playEncounterAbilityAudioAt(origin, stab ? "kagune_stab" : "kagune_eruption");
                 origin.getWorld().playSound(origin, stab ? Sound.ITEM_TRIDENT_THROW : Sound.BLOCK_SCULK_CATALYST_BLOOM,
                         SoundCategory.HOSTILE, 1.15F, stab ? .63F : .52F);
                 spawnEventParticle(origin.clone().add(0D, .15D, 0D), Particle.POOF, 14, 1D, .15D, 1D, .025D);
+            }
+            public double headroom(Location feet) {
+                // §12.3: measure the real free space above the victim so the
+                // eruption lift can never push a body into a low ceiling.
+                if (feet == null || feet.getWorld() == null) return 0D;
+                for (int dy = 1; dy <= 10; dy++) {
+                    if (!feet.clone().add(0D, dy, 0D).getBlock().isPassable()) return dy;
+                }
+                return 10D;
             }
             public boolean hit(LivingEntity boss, Player player, double damage) {
                 return applyBossAbilityDamage(boss, player, damage);

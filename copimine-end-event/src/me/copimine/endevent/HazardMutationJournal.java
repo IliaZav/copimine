@@ -308,6 +308,16 @@ public final class HazardMutationJournal {
         public boolean isRiftStructureMutation() {
             return mutation.equals("RIFT_STRUCTURE");
         }
+
+        /**
+         * A §6.6 forge lava cell carved out of the arena floor. It uses the same
+         * durable owner and restoration rules as a structure, but it replaces a
+         * solid floor block instead of filling air, so it is a distinct kind: a
+         * recovery pass may never confuse a trench with a wall.
+         */
+        public boolean isRiftForgeMutation() {
+            return mutation.equals("RIFT_FORGE");
+        }
     }
 
     private static String stringOrDefault(Object value, String fallback) {

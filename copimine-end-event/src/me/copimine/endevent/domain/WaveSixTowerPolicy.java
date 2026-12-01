@@ -192,37 +192,14 @@ public final class WaveSixTowerPolicy {
     }
 
     /**
-     * Whether a standing point is on the managed forge surface.
+     * Whether a standing point is on the forge lava network.
      *
-     * <p>The channels are radial, so a single polar test covers both the five
-     * main channels and the branches without storing every block coordinate.
-     * The test is only used for the server-authoritative burn; the visual cells
-     * are separate displays built by the runtime from the same radius/channel
-     * distribution.</p>
+     * <p>Compatibility shim: the authoritative mask is {@link WaveSixForgePolicy},
+     * so this delegates instead of keeping a second polar approximation that
+     * could disagree with the blocks the party actually sees.</p>
      */
     public static boolean onForgeSurface(Phase phase, double dx, double dz, double feetAboveFloor) {
-        if (!forgeActive(phase)) return false;
-        if (!Double.isFinite(dx) || !Double.isFinite(dz) || !Double.isFinite(feetAboveFloor)) {
-            return false;
-        }
-        if (feetAboveFloor < -0.3D || feetAboveFloor > 0.4D) return false;
-        double radius = Math.hypot(dx, dz);
-        if (radius < 2.4D || radius > forgeRadius(phase)) return false;
-        // Five radial channels, each about three blocks wide. The branches sit
-        // between them and are narrower; the polar test keeps both readable.
-        for (int channel = 0; channel < FORGE_CHANNELS; channel++) {
-            double angle = Math.PI * 2.0D * channel / FORGE_CHANNELS;
-            double along = dx * Math.cos(angle) + dz * Math.sin(angle);
-            double across = Math.abs(-dx * Math.sin(angle) + dz * Math.cos(angle));
-            if (along > 0 && across <= 1.6D) return true;
-        }
-        for (int branch = 0; branch < FORGE_BRANCHES; branch++) {
-            double angle = Math.PI * 2.0D * branch / FORGE_BRANCHES + Math.PI / FORGE_BRANCHES;
-            double along = dx * Math.cos(angle) + dz * Math.sin(angle);
-            double across = Math.abs(-dx * Math.sin(angle) + dz * Math.cos(angle));
-            if (along > 0 && across <= 0.9D) return true;
-        }
-        return false;
+        return WaveSixForgePolicy.burns(phase, dx, dz, feetAboveFloor);
     }
 
     /**

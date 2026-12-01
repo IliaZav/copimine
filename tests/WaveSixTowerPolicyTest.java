@@ -1,4 +1,5 @@
 import me.copimine.endevent.domain.RiftRamPolicy;
+import me.copimine.endevent.domain.WaveSixForgePolicy;
 import me.copimine.endevent.domain.WaveSixTowerPolicy;
 import me.copimine.endevent.domain.WaveSixTowerPolicy.Phase;
 import me.copimine.endevent.domain.WaveSixTowerPolicy.Tier;
@@ -159,17 +160,24 @@ public final class WaveSixTowerPolicyTest {
 
     private static void theForgeSurfaceIsOnlyUnderFeetNearTheFloor() {
         Phase intact = Phase.INTACT;
-        // A radial channel at angle zero runs along +x from the tower foot.
-        check("a channel point burns while standing on the floor",
-                WaveSixTowerPolicy.onForgeSurface(intact, 4.5D, 0.0D, 0.0D));
-        check("a point between channels is cold",
-                !WaveSixTowerPolicy.onForgeSurface(intact, 3.2D, 3.2D, 0.0D));
+        // Channel 0 runs along +x from the tower foot, so (12, 0) is its middle:
+        // two blocks deep, which is exactly where a party member falls.
+        check("a channel point burns while standing in it",
+                WaveSixTowerPolicy.onForgeSurface(intact, 21.0D, 0.0D, -1.0D));
+        check("the dry bank beside a channel is cold",
+                WaveSixTowerPolicy.onForgeSurface(intact, 21.0D, 3.1D, 0.0D) == false);
+        check("a point between two channels is cold",
+                !WaveSixTowerPolicy.onForgeSurface(intact, 10.6D, 5.6D, 0.0D));
         check("under the tower is cold",
                 !WaveSixTowerPolicy.onForgeSurface(intact, 1.0D, 0.0D, 0.0D));
-        check("outside the radius is cold",
+        check("outside the network is cold",
                 !WaveSixTowerPolicy.onForgeSurface(intact, 40.0D, 0.0D, 0.0D));
-        check("a player on a wall is not burned",
-                !WaveSixTowerPolicy.onForgeSurface(intact, 4.5D, 0.0D, 3.0D));
+        check("a player standing on a wall is not burned",
+                !WaveSixTowerPolicy.onForgeSurface(intact, 21.0D, 0.0D, 3.0D));
+        check("a bridge stays dry",
+                !WaveSixTowerPolicy.onForgeSurface(intact,
+                        WaveSixForgePolicy.bridgeRects()[0][0],
+                        WaveSixForgePolicy.bridgeRects()[0][1], -1.0D));
         check("an invalid sample is cold",
                 !WaveSixTowerPolicy.onForgeSurface(intact, Double.NaN, 0.0D, 0.0D));
     }

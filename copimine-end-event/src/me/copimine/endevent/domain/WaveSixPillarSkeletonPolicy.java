@@ -59,6 +59,43 @@ public final class WaveSixPillarSkeletonPolicy {
     public static final int SPIRE_LANCE_COOLDOWN_TICKS = 175;
     /** It repositions this often so it is never a stationary turret. */
     public static final int REPOSITION_TICKS = 50;
+
+    // --- §6.7 sky hail: a real three-volley bombardment --------------------
+    /** Three separated volleys, never one long WAVE_WINDUP. */
+    public static final int SKY_HAIL_VOLLEYS = 3;
+    /** The whole attack releases 18–30 arrows depending on the roster. */
+    public static final int SKY_HAIL_MIN_ARROWS = 18;
+    public static final int SKY_HAIL_MAX_ARROWS = 30;
+    /** Fixed 10×10 area around the locked centre. */
+    public static final double SKY_HAIL_AREA_HALF = 5.0D;
+    /** First charge stage: the marksman raises the bow and aims upward. */
+    public static final int SKY_HAIL_AIM_TICKS = 26;
+    /** Second, distinct stage: the held aim flares before the first volley. */
+    public static final int SKY_HAIL_HOLD_TICKS = 22;
+    /** Gap between the three volleys, so they read as three attacks. */
+    public static final int SKY_HAIL_VOLLEY_GAP_TICKS = 16;
+    /** Arrows spawn this high above the target, clipped by a real ceiling. */
+    public static final double SKY_HAIL_HEIGHT = 12.0D;
+    /** Never spawn within this distance of a solid ceiling. */
+    public static final double SKY_HAIL_CEILING_MARGIN = 1.5D;
+    /** A falling volley resolves this many ticks after release. */
+    public static final int SKY_HAIL_FALL_TICKS = 22;
+    /** Blast radius of one falling arrow's landing. */
+    public static final double SKY_HAIL_IMPACT_RADIUS = 1.35D;
+    /** One counted hit per player per volley, no matter how dense the pattern. */
+    public static final int SKY_HAIL_MAX_HITS_PER_PLAYER = 1;
+    public static final double SKY_HAIL_DAMAGE = 5.0D;
+    public static final int SKY_HAIL_COOLDOWN_TICKS = 230;
+
+    // --- §6.7 rupture bolt: a separate heavy charge with a real AoE ---------
+    public static final int RUPTURE_CHARGE_TICKS = 34;
+    public static final double RUPTURE_RADIUS = 4.0D;
+    public static final double RUPTURE_DAMAGE = 8.0D;
+    public static final double RUPTURE_SPEED = 1.25D;
+    /** Longest a rupture bolt may fly before it detonates on its own path. */
+    public static final int RUPTURE_FLIGHT_TICKS = 70;
+    public static final int RUPTURE_COOLDOWN_TICKS = 190;
+
     /** Arrow lifetime ceiling, so a stray shot can never live forever. */
     public static final int PROJECTILE_LIFETIME_TICKS = 120;
 
@@ -71,22 +108,84 @@ public final class WaveSixPillarSkeletonPolicy {
     }
 
     /** Which elite ability the skeleton should use, if any. */
-    public enum Ability { NONE, TRIPLE_SHOT, BONE_RAIN, SPIRE_LANCE }
+    public enum Ability {
+        NONE, TRIPLE_SHOT, BONE_RAIN, SKY_HAIL, RUPTURE_ARROW,
+        /** Retired technical id kept so an older checkpoint cannot crash. */
+        SPIRE_LANCE
+    }
+
+    /**
+     * The three §6.7 arrow types.
+     *
+     * <p>They are explicit, so the host never has to guess a projectile's
+     * behaviour from its damage value: the triple fan flies straight, the sky
+     * hail falls, and the rupture bolt detonates with its own AoE.</p>
+     */
+    public enum ArrowKind { TRIPLE, RAIN, RUPTURE }
 
     public static int warningTicks(Ability ability) {
         return switch (ability) {
+            case SKY_HAIL -> SKY_HAIL_AIM_TICKS + SKY_HAIL_HOLD_TICKS;
+            case RUPTURE_ARROW, SPIRE_LANCE -> RUPTURE_CHARGE_TICKS;
             case BONE_RAIN -> 32;
-            case SPIRE_LANCE -> 22;
             case TRIPLE_SHOT -> 14;
             default -> 0;
         };
     }
 
-    public static Ability nextAbility(int now, int lastTriple, int lastRain, int lastLance,
-                                      boolean hasTarget, double range) {
+    /**
+     * The §6.7 rotation: the heavy rupture bolt when it is in range, then the
+     * three-volley sky hail, then the basic triple shot. The retired bone rain
+     * is no longer selected because the hail supersedes it, but its constants
+     * stay so an older checkpoint still deserialises.
+     */
+    public static Ability nextAbility(int now, int lastTriple, int lastRain, int lastHail,
+                                      int lastRupture, boolean hasTarget, double range) {
         if (!hasTarget || now < 0 || !Double.isFinite(range) || range > 29D) return Ability.NONE;
-        if (range >= 9D && elapsed(now, lastLance) >= SPIRE_LANCE_COOLDOWN_TICKS) return Ability.SPIRE_LANCE;
-        return nextAbility(now, lastTriple, lastRain, hasTarget);
+        if (range >= 8D && elapsed(now, lastRupture) >= RUPTURE_COOLDOWN_TICKS) {
+            return Ability.RUPTURE_ARROW;
+        }
+        if (elapsed(now, lastHail) >= SKY_HAIL_COOLDOWN_TICKS) return Ability.SKY_HAIL;
+        if (elapsed(now, lastTriple) >= TRIPLE_SHOT_COOLDOWN_TICKS) return Ability.TRIPLE_SHOT;
+        return Ability.NONE;
+    }
+
+    /**
+     * How many arrows one sky-hail attack releases for a given roster.
+     *
+     * <p>The specification asks for 18–30 arrows across three volleys; the total
+     * grows with the number of participants so a full party still faces real
+     * density, and it is always divisible by three so every volley is a real
+     * volley instead of one heavy release and two empty ones.</p>
+     */
+    public static int skyHailArrows(int players) {
+        int arrows = Math.max(SKY_HAIL_MIN_ARROWS,
+                Math.min(SKY_HAIL_MAX_ARROWS, Math.max(1, players) * 4));
+        return Math.max(SKY_HAIL_VOLLEYS,
+                (arrows / SKY_HAIL_VOLLEYS) * SKY_HAIL_VOLLEYS);
+    }
+
+    /**
+     * Deterministic landing offsets for one sky-hail attack.
+     *
+     * <p>Every point sits inside the fixed 10×10 area and the points are spread
+     * on a golden-angle spiral, so the three volleys read as overlapping
+     * bombardments instead of three identical rings. Volley {@code v} uses only
+     * offsets {@code [v*n, (v+1)*n)}; the runtime releases them separately.</p>
+     */
+    public static double[][] skyHailOffsets(int arrows) {
+        int perVolley = Math.max(1, arrows / SKY_HAIL_VOLLEYS);
+        double[][] out = new double[perVolley * SKY_HAIL_VOLLEYS][];
+        int index = 0;
+        for (int volley = 0; volley < SKY_HAIL_VOLLEYS; volley++) {
+            for (int slot = 0; slot < perVolley; slot++) {
+                double radius = SKY_HAIL_AREA_HALF
+                        * Math.sqrt((slot + 0.5D) / perVolley) * 0.97D;
+                double angle = slot * 2.399963D + volley * 0.9D;
+                out[index++] = new double[]{Math.cos(angle) * radius, Math.sin(angle) * radius};
+            }
+        }
+        return out;
     }
 
     /**
@@ -103,12 +202,13 @@ public final class WaveSixPillarSkeletonPolicy {
      * @param hasTarget     whether an eligible player is visible and reachable
      */
     public static Ability nextAbility(int nowTick, int lastTriple, int lastBoneRain, boolean hasTarget) {
+        // Prefer the heavier attack so the three modes alternate instead of the
+        // triple shot monopolising the fight: bone rain, then triple, then rain.
         if (!hasTarget || nowTick < 0) return Ability.NONE;
         if (elapsed(nowTick, lastBoneRain) >= BONE_RAIN_COOLDOWN_TICKS) return Ability.BONE_RAIN;
         if (elapsed(nowTick, lastTriple) >= TRIPLE_SHOT_COOLDOWN_TICKS) return Ability.TRIPLE_SHOT;
         return Ability.NONE;
     }
-
     private static int elapsed(int now, int last) {
         // A negative or future sentinel means "never used", which is always ready.
         if (last < 0 || last > now) return Integer.MAX_VALUE;

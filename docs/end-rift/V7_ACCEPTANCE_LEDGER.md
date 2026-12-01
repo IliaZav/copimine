@@ -1066,3 +1066,83 @@ Cleanup: the showroom Guardian and all six defenders were removed
 (`/cmend boss kill cleanup`); `cmend debug tentacles --json` then reported
 `tentacleCount=0`, `bossPhase=AWAKENING`, `phase=READY_FOR_PLAYERS`. Both
 temporary ruler columns were removed and verified as `minecraft:air`.
+
+## Release 2026-12-02 — commit `43c670c5` (real forge trenches, §9.4/§10.1/§10.3/§12.2)
+
+Branch `deepseek/end-rift-v7-full-rework`, commit
+`43c670c5730edc21e5dfcda1181b52ba56f0d644` ("Carve the Wave 6 forge trenches and
+close the last boss contracts"), 34 files, +2 178 / −564.
+
+### What changed
+
+- **§6.6 real forge relief.** `WaveSixForgePolicy` stays the single
+  authoritative mask, but the runtime no longer lays `LAVA` flush with the
+  walking floor. `RiftRamEncounter.applyForgeTerrain` excavates the top
+  `depth` blocks to `AIR` and beds the lava on the trench bottom, so the rim is
+  a readable one- or two-block drop instead of a painted puddle. The host's
+  body guard now extends 1.2 blocks below every player and the Ram, so a whole
+  column under a standing body is skipped and the support under a player is
+  never carved. `rescueRamFromForge` nudges the invulnerable Ram back toward the
+  dry disc inside `CHANNEL_START` when it stands below the dry floor, because a
+  two-block trench is a progression stall for a one-block-step ground walker.
+  The carved `depth + 1` budget is pinned by
+  `WaveSixForgePolicyTest.theCarvedBudgetFitsOneDurableBatch` (59 checks) to fit
+  the single 4 096-cell `RIFT_FORGE` journal batch; boot recovery stays
+  fail-closed.
+- **§10.1 chest-beam tell integrity.** `ChestBeamPolicy.mayCast` refuses a live
+  80/20 lethal firefront and the aim only tracks during the charge window; once
+  `damagesAt(tick)` opens the lane is frozen, so a fired beam can never be
+  re-aimed (`ChestBeamPolicyTest`, 575 checks;
+  `test_end_rift_chest_beam_admission_ledger.py`, 8 tests).
+- **§10.3 static connected 80/20 inferno.** `InfernoArenaLifecyclePolicy` proves
+  the cold ground is a 4-neighbour connected network that reaches the rim
+  (`theFreeGroundIsAConnectedTwentyPercentNetwork`, hot share 0.188 at radius
+  20) and never moves between paints.
+- **§9.4 phase cinematics.** 3.2 / 3.8 / 4.4 / 5.0 s clips inside the approved
+  3 000–6 000 ms window (`BossPhaseTransitionCinematicPolicyTest`).
+- **§12.2/§12.3 grab and eruption.** `TentacleAnimationPolicy.HOLD = 44 t`
+  (2.20 s contact-to-release), and `TentacleThrowPolicy.eruptionImpulse` derives
+  the 5×5 launch from real headroom and cell distance with
+  `MAX_ERUPTION_RISE = 4.0` instead of the old unbounded 0.98
+  (`TentacleAnimationPolicyTest`, `TentacleThrowPolicyTest`, and the real
+  `LastSealConstructRuntime` probe).
+- **Stale probes repaired, never weakened.** `test_end_rift_c5_effects_contract`
+  now pins the §6.7 `SKY_HAIL`/`RUPTURE_ARROW` contract instead of the retired
+  `BONE_RAIN`; the ambush probe derives the hold lease from
+  `TentacleAnimationPolicy.durationTicks(HOLD)` instead of the old 24-t
+  literal; the Ram landing, restore and visual-admission probes declare the
+  §6.7/§6.6 seams they now compile against.
+
+### Verification (this workstation, JDK 25.0.4.1)
+
+| Check | Result |
+|---|---|
+| `build/tools/run_gate.ps1` | `GATE_EXIT=0` (EndEvent + Dungeon + AuthEffects jars, 26.3 client, resource pack, pure Java policies, contract suites, diff hygiene with `cr-at-eol`) |
+| Full `python -m pytest -q` | 3 938 passed, 13 skipped, 154 warnings, 2 subtests passed, exit 0 (945 s) |
+| Focused Java | `WaveSixForgePolicyTest` 59, `WaveSixTowerPolicyTest` 52, `WaveSixPillarSkeletonPolicyTest` 516, `ChestBeamPolicyTest` 575, `RiftRamPillarRosterPolicyTest` 94, `Tentacle*`/`InfernoArena*`/`BossPhaseTransition*` OK |
+| Repaired probes | skeleton landing 7, skeleton restore 44, visual admission 28, ambush 1, C5 effects 4, wave-six tower runtime 10 — all passed |
+| `repin_20261130.py` + `check_pins.py` | EndEvent jar SHA-256 `0b679d1847643aba2f48bb4d8c20136e2e6b28f16bd7319b5c24098136047d8b`, 3 127 344 B; 300 history asserts and 1 inventory row re-pinned; `check_pins.py` exit 0 |
+| CI run `46755438874` for `43c670c5` | `migration-postgres-contract` success, `static-and-contract` success |
+
+### Deployed artifacts (2026-12-02 05:04 MSK / 22:04 UTC)
+
+| Target | Path | Hash / state |
+|---|---|---|
+| EndEvent jar | `/opt/copimine-game/minecraft/server/plugins/CopiMineEndEvent.jar` | SHA-256 `0b679d18…7d8b`, 3 127 344 B, hash matched after install |
+| Resource pack | `/opt/copimine-site/frontend/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip` | SHA-1 `db32bbd7ab835b3cf90f6a12251d5ca27bdbb234` (unchanged) |
+| `server.properties` | `…/server/server.properties` | `resource-pack=https\://copimine.ru/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip`, `resource-pack-sha1=db32bbd7…` |
+| Live plugin config | `…/plugins/CopiMineEndEvent/config.yml` | `hitbox-width: 2.95`, `hitbox-height: 9.76`, `last-seal: 0.30`, no `hunt` threshold |
+| Service | `copimine-game.service` | `active`; log reaches `Done (44.683s)!`; `SEVERE` count 0 |
+| Boot recovery | `latest.log` | `END_EVENT_GATE_MODEL_READY`, `END_EVENT_COMBAT_REINDEX … restored=4`, `END_EVENT_STALE_COMBAT_CLEANUP … removed_owned_living=1 reason=phase-does-not-own-combat` |
+
+Backup before the swap: `/opt/copimine-game/backups/end-rift-20261201T220437Z`
+(previous jar, `server.properties`, plugin config). No player was online during
+the restart (last join/leave 01:53 local, restart 05:05 local).
+
+### Native status
+
+No native client run was performed in this session: the owner plays the
+acceptance run. Every on-screen row (forge trench depth/route, 20 s chest beam,
+80/20 coverage, hold/throw, full W6 siege and the Last Seal scene) therefore
+stays `BLOCKED`/`NATIVE_BLOCKED` exactly as listed above; nothing in this
+release is reported as a visual pass.

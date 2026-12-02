@@ -248,13 +248,17 @@ def method(signature):
         end += 1
     return source[start:end]
 
-def test_capture_command_places_tester_on_seal_and_calls_shared_capture():
-    assert 'prepareSandboxRitualCapture(' in method('private void handleTest(')
-    prepare = method('private boolean prepareSandboxRitualCapture(')
-    assert 'attemptRitualPrisonerCapture(' in prepare
-    assert '.teleport(' in prepare
-    assert 'RitualSphereEncounterPolicy.capture(' not in prepare
-    assert 'ritualPrisonerId()' in prepare
+def test_wave6_capture_command_is_refused_instead_of_placing_a_tester():
+    """Wave 6 is the Rift Ram siege after the rework: the ritual sphere is never
+    spawned, so the old capture path is gone and the command must refuse before
+    creating anything instead of teleporting a tester into a sphere that does not
+    exist."""
+    handler = method('private void handleTest(')
+    assert 'prepareSandboxRitualCapture(' not in handler
+    assert 'if (wave == 6 && "capture".equals(requestedMode))' in handler
+    assert 'cmend test wave 6 combat' in handler
+    assert handler.index('"capture".equals(requestedMode)') < handler.index('spawnTestWave(')
+    assert 'ritualSphereVisualUuid' not in handler
     assert 'isPhysicallyEligibleWaveParticipant(player, wave == 6 && !combatMode)' in method('private boolean spawnTestWave(')
     assert 'captureTestRoster' in method('private boolean isPhysicallyEligibleWaveParticipant(Player player, boolean captureTestRoster)')
 

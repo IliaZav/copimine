@@ -861,6 +861,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final int CARRIER_REPLACEMENT_CAP = 12;
     private static final long WAVE_REWARD_OWNER_WINDOW_MILLIS = 30_000L;
     private static final int MAX_EVENT_WAVE = EndRiftObjective.MAX_WAVE;
+    /**
+     * RCON rejects replies larger than one packet: the showroom prints 80+
+     * mob lines, so only the first few go to the sender and the full detail is
+     * written to the server log. The summary keeps the total and the distinct
+     * visual/role counts, which is what the diagnostic is for.
+     */
+    private static final int MOB_VISUAL_SENDER_LINES = 12;
     private static final int MAX_ACTIVE_VOID_MARKS = 2;
     private static final int MAX_ACTIVE_RIFT_PROJECTILES = 8;
     /**
@@ -1617,7 +1624,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Map<String, String> activeWorldVfxInstances = new LinkedHashMap<>();
     private final Map<UUID, UUID> ritualShieldDisplayByGuard = new LinkedHashMap<>();
     private final Map<UUID, Integer> ritualShieldRepairAttempts = new LinkedHashMap<>();
-    private UUID ritualSandboxCaptureCandidateUuid;
     private final Map<UUID, EndRiftAiPolicy.MiniBossSpell> miniBossSpells = new HashMap<>();
     private final Map<UUID, Long> nextMiniBossSpellMillis = new HashMap<>();
     private record RiftGiantStrikeCharge(UUID target, long generation, long deadlineMillis) { }
@@ -11229,26 +11235,27 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 message(sender, "&cТестовая волна не создана: сначала настрой Core в загруженном event world.");
                 return;
             }
-            String testMode = args.length > 3 ? args[3].toLowerCase(Locale.ROOT) : "capture";
-            if (!Set.of("capture", "combat").contains(testMode)
-                    || (args.length > 3 && wave != 6)) {
+            String requestedMode = args.length > 3 ? args[3].toLowerCase(Locale.ROOT) : "";
+            if (!requestedMode.isEmpty() && !Set.of("capture", "combat").contains(requestedMode)) {
                 message(sender, "&e/cmend test wave <1-7> [capture|combat] (режимы только для волны 6)");
                 return;
             }
-            if (!spawnTestWave(wave, "combat".equals(testMode))) {
-                message(sender, "&cТестовая волна не запущена; причина записана в серверном журнале.");
+            if (!requestedMode.isEmpty() && wave != 6) {
+                message(sender, "&e/cmend test wave <1-7> [capture|combat] (режимы только для волны 6)");
                 return;
             }
-            if (wave == 6 && !"combat".equals(testMode)
-                    && !prepareSandboxRitualCapture(sender instanceof Player player ? player : null)) {
-                if (!clearWaveEntities()) {
-                    message(sender, "&cТест захвата остановлен: список бойцов Wave 2 не сохранён.");
-                    return;
-                }
-                clearWaveObjectiveState();
-                activeWave = 0;
-                saveStateAsync();
-                message(sender, "&cТест захвата отменён: не удалось поместить живого участника в печать.");
+            if (wave == 6 && "capture".equals(requestedMode)) {
+                // Wave 6 stopped being the ritual-prison encounter in the Rift
+                // Ram rework: objective(6) is RIFT_RAM, so the ritual sphere is
+                // never spawned and the old capture path could only fail after
+                // rolling the freshly spawned siege back. Refuse before anything
+                // is created and point at the mode that actually works.
+                message(sender, "&eВолна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет; используйте /cmend test wave 6 combat.");
+                return;
+            }
+            String testMode = requestedMode.isEmpty() ? (wave == 6 ? "combat" : "capture") : requestedMode;
+            if (!spawnTestWave(wave, "combat".equals(testMode))) {
+                message(sender, "&cТестовая волна не запущена; причина записана в серверном журнале.");
                 return;
             }
             if (wave == 3 || wave == 5 || wave == 6) {
@@ -11256,9 +11263,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             message(sender, "&aТестовая волна создана; official phase/roster/victory не изменены.");
             if (wave == 6) {
-                message(sender, "combat".equals(testMode)
-                        ? "&eБоевой тест: захват отключён, заклинания работают; пять магов завершают волну."
-                        : "&eТы захвачен в парящую сферу; для Q/W/E нужен второй живой участник.");
+                message(sender, "&eБоевой тест осады: захвата нет, заклинания работают; пять магов завершают волну.");
             }
             return;
         }
@@ -11271,25 +11276,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         message(sender, "&e/cmend test showroom | run creative | wave <1-7> | scene <clear> | diagnostics fail [wave] | ai | boss | teleport <wave|boss> | visuals <mobs|boss> | music <phase> [player]");
-    }
-
-    private boolean prepareSandboxRitualCapture(Player requester) {
-        if (!testWaveFrontVisualMode || activeWave != 6 || isRitualCombatSandbox()) return false;
-        if (requester != null && !isActiveArenaParticipant(requester)) return false;
-        Player tester = requester != null ? requester : activeWaveParticipants().stream().findFirst().orElse(null);
-        Location core = coreCombatAnchorLocation();
-        if (tester == null || core == null) return false;
-        Location seal = core.clone().add(0.0D, 1.05D, 0.0D);
-        seal.setYaw(tester.getLocation().getYaw());
-        seal.setPitch(tester.getLocation().getPitch());
-        if (!tester.teleport(seal)) return false;
-        ritualSandboxCaptureCandidateUuid = tester.getUniqueId();
-        try {
-            attemptRitualPrisonerCapture(System.currentTimeMillis());
-            return tester.getUniqueId().equals(ritualPrisonerId());
-        } finally {
-            ritualSandboxCaptureCandidateUuid = null;
-        }
     }
 
     /**
@@ -11725,7 +11711,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         String requested = args[2].toLowerCase(Locale.ROOT);
         if ("mobs".equals(requested)) {
-            int reported = 0;
+            List<String> details = new ArrayList<>();
+            Set<String> distinctVisuals = new LinkedHashSet<>();
+            Map<String, Integer> roles = new LinkedHashMap<>();
             for (Entity entity : new ArrayList<>(ownedEntities.values())) {
                 if (!(entity instanceof Mob) || !isWaveCombatKind(readString(entity, keyKind))) {
                     continue;
@@ -11735,14 +11723,32 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     continue;
                 }
                 String resource = clientVisualResourcePath(visual);
-                message(sender, "&7MOB_VISUAL uuid=" + entity.getUniqueId()
-                        + " role=" + readString(entity, keyKind)
+                String role = readString(entity, keyKind);
+                distinctVisuals.add(visual);
+                roles.merge(role, 1, Integer::sum);
+                details.add("MOB_VISUAL uuid=" + entity.getUniqueId()
+                        + " role=" + role
                         + " clientVisual=" + visual
                         + " boundViewers=" + eventAudience().size()
                         + " resource=" + (resource.isBlank() ? "UNMAPPED" : resource));
-                reported++;
+            }
+            for (String detail : details) {
+                getLogger().info(detail);
+            }
+            int reported = details.size();
+            int senderLines = 0;
+            for (String detail : details) {
+                if (senderLines >= MOB_VISUAL_SENDER_LINES) {
+                    break;
+                }
+                message(sender, "&7" + detail);
+                senderLines++;
             }
             String total = "MOB_VISUAL_TOTAL=" + reported
+                    + " distinctVisuals=" + distinctVisuals.size()
+                    + " roles=" + roles
+                    + " senderLines=" + senderLines
+                    + " fullDetail=server-log"
                     + " official_phase_unchanged=true roster_unchanged=true victory_unchanged=true";
             getLogger().info(total);
             message(sender, "&7" + total);
@@ -34516,10 +34522,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 .toList();
         if (participants.isEmpty()) {
             return;
-        }
-        if (ritualSandboxCaptureCandidateUuid != null) {
-            participants = participants.stream().sorted(Comparator.comparingInt(player ->
-                    ritualSandboxCaptureCandidateUuid.equals(player.getUniqueId()) ? 0 : 1)).toList();
         }
         List<RitualSealCapturePolicy.Candidate> candidates = participants.stream()
                 .map(player -> {

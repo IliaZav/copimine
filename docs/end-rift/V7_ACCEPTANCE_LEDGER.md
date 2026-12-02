@@ -1251,3 +1251,42 @@ Not exercised at all in this run (kept `BLOCKED`, listed in the evidence README)
 a full wave played to completion, the Wave 6 ram breach, death and disconnect
 mid-wave (one client, AuthMe already restored), duplicate-callback bursts, and
 native load profiling.
+
+## Release 2026-12-02b — test-hook fixes N-03 / N-05
+
+The native run exposed two acceptance-tooling defects. Both are fixed in code,
+not documented away and not excused in the tests.
+
+| Item | Value |
+|---|---|
+| Source | docs `80b95596` / `be2d37d5` plus the fixes below |
+| EndEvent jar | `d1be213bb5ab702e79588b82a14c669af08936404515182c07764c13d9dd9e27`, 3 127 804 B |
+| Grade | `powershell -File build/tools/gradle_end_event.ps1` → `GRADLE_EXIT=0` |
+| Pins | `repin_20261130.py`: lock `2a576fa9…` → `d1be213b…`; 302 history asserts; inventory row updated; `check_pins.py` exit 0 |
+| Gate | `powershell -File build/tools/run_gate.ps1` → `GATE_EXIT=0` |
+| Focused pytest | 194 passed (`wave_adapter_contract`, `wave_probe_adapters`, `event_current_contract`), 37 passed (`wave6_visual_mechanics`) |
+
+**N-03 — `cmend test wave 6 capture`.** Wave 6 is `RIFT_RAM`; the ritual sphere
+is never spawned, so the old branch had to fail after rolling the fresh siege
+back. Now an explicit `capture` for wave 6 is refused *before* `spawnTestWave`
+with `Волна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет;
+используйте /cmend test wave 6 combat.`; a bare `cmend test wave 6` selects
+`combat`, so existing live harnesses keep working. The dead
+`prepareSandboxRitualCapture` method, its candidate field and the candidate
+prioritisation in `attemptRitualPrisonerCapture` are removed.
+
+**N-05 — `cmend test visuals mobs`.** A showroom reply overflowed one RCON packet
+(`invalid packet size (4128)`). The handler now builds every `MOB_VISUAL` line,
+writes all of them to the server log, sends at most `MOB_VISUAL_SENDER_LINES`
+(12) to the sender and ends with
+`MOB_VISUAL_TOTAL=<n> distinctVisuals=<m> roles={…} senderLines=12 fullDetail=server-log …`.
+
+Tests were moved with the contract, not weakened:
+
+- `test_end_rift_wave_adapter_contract.py` now proves the refusal precedes
+  `spawnTestWave(`, that it mutates no state (`saveStateAsync` absent) and that
+  `prepareSandboxRitualCapture` is gone, instead of asserting the old rollback.
+- `test_end_rift_wave6_visual_mechanics.py` now proves `handleTest` never
+  touches `ritualSphereVisualUuid` and still passes the siege roster predicate.
+- `test_end_event_current_contract.py` additionally pins the sender cap, the
+  full log line and `fullDetail=server-log`.

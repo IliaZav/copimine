@@ -190,10 +190,10 @@ public final class WaveSixForgePolicy {
         if (!WaveSixTowerPolicy.forgeActive(phase)) return 0.0D;
         double max = 0.0D;
         for (int channel = 0; channel < MAIN_CHANNELS; channel++) {
-            max = Math.max(max, CHANNEL_START + CHANNEL_LENGTH[channel]);
+            max = Math.max(max, CHANNEL_START + channelLength(channel));
         }
         if (phase == WaveSixTowerPolicy.Phase.WORKS_DOWN) {
-            max = Math.max(max, CHANNEL_START + CHANNEL_LENGTH[1] + POOL_RADIUS);
+            max = Math.max(max, CHANNEL_START + channelLength(1) + POOL_RADIUS);
         }
         return Math.min(MAX_RADIUS, max);
     }
@@ -249,7 +249,7 @@ public final class WaveSixForgePolicy {
         double cos = Math.cos(angle), sin = Math.sin(angle);
         double along = dx * cos + dz * sin;
         if (along < CHANNEL_START) return null;
-        double length = CHANNEL_LENGTH[channel];
+        double length = channelLength(channel);
         if (along > CHANNEL_START + length + 0.4D) return null;
         double t = Math.min(1.0D, (along - CHANNEL_START) / length);
         double bend = channelBend(channel, t);
@@ -272,8 +272,28 @@ public final class WaveSixForgePolicy {
 
     private static double[] channelEnd(int channel) {
         double angle = CHANNEL_ANGLE[channel];
-        double length = CHANNEL_START + CHANNEL_LENGTH[channel];
+        double length = CHANNEL_START + channelLength(channel);
         return new double[]{Math.cos(angle) * length, Math.sin(angle) * length};
+    }
+
+    /**
+     * Drawn length of a channel.
+     *
+     * <p>A pool channel is shortened so its centre — the lake centre — sits at
+     * {@code MAX_RADIUS - POOL_RADIUS}. The lake then grows as a real bulb past
+     * the channel end, and the whole bulb stays inside the safety bound. Without
+     * this the three lake centres were 3–6 blocks outside {@link #MAX_RADIUS},
+     * so cellAt() clipped every lake cell and the final stage silently lost all
+     * three lakes.</p>
+     */
+    private static double channelLength(int channel) {
+        double length = CHANNEL_LENGTH[channel];
+        for (int pool : POOL_CHANNELS) {
+            if (pool == channel) {
+                return Math.min(length, MAX_RADIUS - POOL_RADIUS - CHANNEL_START);
+            }
+        }
+        return length;
     }
 
     /**

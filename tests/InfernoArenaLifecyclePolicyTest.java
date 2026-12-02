@@ -310,15 +310,14 @@ public final class InfernoArenaLifecyclePolicyTest {
         check("the fire-free ground is one connected network, saw " + seen.size()
                 + " of " + cold.size(), seen.size() == cold.size());
         // The arms must reach the rim, otherwise the only route is the centre.
-        int reach = 0;
+        // Test both endpoints independently: Math.abs(z) would let a lane that
+        // reaches +r but stops short of -r satisfy the assertion.
+        boolean north = false, south = false;
         for (int x : new int[]{0, 1, -1}) {
-            for (int z = -radius; z <= radius; z++) {
-                if (InfernoArenaLifecyclePolicy.traversalLane(x, z, radius)) {
-                    reach = Math.max(reach, Math.abs(z));
-                }
-            }
+            if (InfernoArenaLifecyclePolicy.traversalLane(x, -radius, radius)) north = true;
+            if (InfernoArenaLifecyclePolicy.traversalLane(x, radius, radius)) south = true;
         }
-        check("a fire-free route crosses the whole arena", reach == radius);
+        check("a fire-free route reaches both arena rims", north && south);
     }
 
     private static void check(String name, boolean condition) {

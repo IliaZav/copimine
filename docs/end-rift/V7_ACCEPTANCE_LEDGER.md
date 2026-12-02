@@ -1096,8 +1096,8 @@ close the last boss contracts"), 34 files, +2 178 / −564.
   `test_end_rift_chest_beam_admission_ledger.py`, 8 tests).
 - **§10.3 static connected 80/20 inferno.** `InfernoArenaLifecyclePolicy` proves
   the cold ground is a 4-neighbour connected network that reaches the rim
-  (`theFreeGroundIsAConnectedTwentyPercentNetwork`, hot share 0.188 at radius
-  20) and never moves between paints.
+  (`theFreeGroundIsAConnectedTwentyPercentNetwork`: cold share 0.188, hot
+  share 0.812 at radius 20) and never moves between paints.
 - **§9.4 phase cinematics.** 3.2 / 3.8 / 4.4 / 5.0 s clips inside the approved
   3 000–6 000 ms window (`BossPhaseTransitionCinematicPolicyTest`).
 - **§12.2/§12.3 grab and eruption.** `TentacleAnimationPolicy.HOLD = 44 t`
@@ -1124,7 +1124,7 @@ close the last boss contracts"), 34 files, +2 178 / −564.
 | `repin_20261130.py` + `check_pins.py` | EndEvent jar SHA-256 `0b679d1847643aba2f48bb4d8c20136e2e6b28f16bd7319b5c24098136047d8b`, 3 127 344 B; 300 history asserts and 1 inventory row re-pinned; `check_pins.py` exit 0 |
 | CI run `46755438874` for `43c670c5` | `migration-postgres-contract` success, `static-and-contract` success |
 
-### Deployed artifacts (2026-12-02 05:04 MSK / 22:04 UTC)
+### Deployed artifacts (2026-12-01 22:04 UTC; 2026-12-02 01:04 MSK; server local 05:04, UTC+7)
 
 | Target | Path | Hash / state |
 |---|---|---|
@@ -1138,6 +1138,45 @@ close the last boss contracts"), 34 files, +2 178 / −564.
 Backup before the swap: `/opt/copimine-game/backups/end-rift-20261201T220437Z`
 (previous jar, `server.properties`, plugin config). No player was online during
 the restart (last join/leave 01:53 local, restart 05:05 local).
+
+### CodeRabbit follow-up on `43c670c5` (base `e3bfafb8`)
+
+Log: `build/tools/coderabbit_43c670c5.log` (`CR_EXIT=0`, 10 findings). Every
+confirmed finding was fixed in code or in the probe that hid it; none was
+waived, and none weakened a security or artifact assertion.
+
+| # | Finding | Fix and proof |
+|---|---|---|
+| 1 | `HazardMutationJournal.Entry` rejected `RIFT_FORGE`, so `placeWaveSixForge` threw on `journal.prepare` and the whole §6.6 forge failed | `RIFT_FORGE` added to the accepted mutation allow-list; `HazardMutationJournalTest` now constructs a `RIFT_FORGE` entry and asserts `isRiftForgeMutation()` instead of accepting the refusal |
+| 2 | `forgeLive()`/`tickForge`/`forgeSurge` burned the announced `forgePhase` before the blocks existed | new `forgeInstalledPhase` is set only after `placeForgeTerrain` confirms the batch; burn pulses and surges read the installed phase |
+| 3 | a failed `clearForgeTerrain()` forgot the batch, leaking lava until restart | `forgeRestorePending` + `forgeRestoreRetryAt` keep the batch owned, `retryPendingForgeRestore()` runs every tower tick and once immediately from `clearPillar()` |
+| 4 | pulse/surge damage trusted the planned `burns` mask | `burnsInstalledRelief()` re-reads the real block at the player's cell and only burns when the top support was actually removed |
+| 5 | `RIFT_SKELETON_SKY_HAIL` logged `perVolley × scheduled` arrows | the log now sums `valid.size()` per retained volley |
+| 6 | lake centres of channels 1/2/4 sat outside `MAX_RADIUS`, so `cellAt()` clipped all three lakes | `channelLength()` clamps a pool channel so the lake centre is `MAX_RADIUS - POOL_RADIUS`; all 33 lake cells now stay ≤ 29.83 blocks (`WaveSixForgePolicyTest`: 62 checks, three separate lake clusters) |
+| 7 | the 80/20 lane test could pass with an arm that reached only one rim | the test now asserts `+radius` and `-radius` independently |
+| 8 | the hold window ignored `THROW_RELEASE` | the test adds `markerTick(THROW, THROW_RELEASE)` to the contact-to-release window |
+| 9 | ledger called `0.188` the hot share | corrected to cold share 0.188 / hot 0.812 |
+| 10 | ledger labelled the deploy `MSK` | corrected to `2026-12-01 22:04 UTC` = `2026-12-02 05:04` server local (UTC+7) |
+
+Probe updates belong to the same follow-up: `test_end_rift_wave_six_tower_runtime`
+now pins `forgeInstalledPhase`, `burnsInstalledRelief()` and
+`retryPendingForgeRestore()`, and `test_rift_ram_runtime`'s probe declares the
+new restore seam. Focused result after the follow-up: 95 pytest cases passed
+(`test_rift_ram_runtime`, `test_end_rift_wave_six_tower_runtime`,
+`test_rift_ram_visual_admission_runtime`, `test_rift_ram_skeleton_restore_runtime`,
+`test_rift_ram_skeleton_landing_runtime`, `test_end_rift_c5_effects_contract`).
+
+### Release 2026-12-02 — CodeRabbit follow-up build
+
+| Item | Value |
+|---|---|
+| Source | `43c670c5` + the follow-up fixes listed above (forge journal allow-list, installed-phase burns, restore retry, real carved-cell burn test, sky-hail log, lake clamp + `maxRadius` agreement, two probes) |
+| EndEvent jar | `2a576fa95d878c26f1f9e6cf543de16fb88161dadbbbc5c7d1ba5005f804108c`, 3 128 077 B (SHA-512 `67e863a2…2045`) |
+| Grade | `powershell -File build/tools/gradle_end_event.ps1` → `GRADLE_EXIT=0` |
+| Pins | `repin_20261130.py`: lock `0b679d18…` → `2a576fa9…`; 301 history asserts rewritten; `check_pins.py` exit 0 |
+| Gate | `powershell -File build/tools/run_gate.ps1` → `GATE_EXIT=0` (full gate: plugin jars, 26.3 client, resource pack, pure policies, contract suites, diff hygiene) |
+| Focused Java | `WaveSixForgePolicyTest` 63 checks PASS, `WaveSixTowerPolicyTest` 52 PASS, `InfernoArenaLifecyclePolicyTest` OK, `TentacleAnimationPolicyTest` OK |
+| Focused pytest | 95 passed (`test_rift_ram_runtime`, `test_end_rift_wave_six_tower_runtime`, visual admission, skeleton restore/landing, C5 effects) |
 
 ### Native status
 

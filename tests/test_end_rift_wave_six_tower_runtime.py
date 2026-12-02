@@ -158,13 +158,22 @@ def test_the_forge_is_a_real_journaled_lava_network():
     assert 'announceForgeCarve(phase)' in runtime
     assert 'private boolean forgeLive()' in runtime
     assert 'pending' in runtime and 'forgeLive()' in runtime
-    assert 'WaveSixTowerPolicy.forgeDamage(phase)' in runtime
+    # The announced phase is not the installed one: burns only run on the phase
+    # whose blocks the host confirmed, and only over cells that are really
+    # carved (a refused or body-occupied cell stays dry).
+    assert 'forgeInstalledPhase' in runtime
+    assert 'burnsInstalledRelief(' in runtime
+    assert 'WaveSixTowerPolicy.forgeDamage(live)' in runtime
+    # A failed restore keeps the batch owned and retries instead of leaking
+    # lava until the next server restart.
+    assert 'retryPendingForgeRestore()' in runtime
+    assert 'forgeRestorePending' in runtime
     assert 'player.setFireTicks(' in runtime
     # The stage change re-seats the relief; the collapse removes it and the burn
     # pulse only runs while the journaled lava is actually present.
     assert 'refreshForgeTerrain();' in runtime
     assert 'clearForgeTerrain();' in runtime
-    assert 'if (!forgeLive() || !WaveSixTowerPolicy.forgeActive(phase)' in runtime
+    assert 'if (!forgeLive() || live == null || !WaveSixTowerPolicy.forgeActive(live)' in runtime
     server = SERVER.read_text(encoding='utf-8')
     assert 'public int placeWaveSixForge(' in server
     assert '"RIFT_FORGE"' in server

@@ -140,6 +140,8 @@ public class RamRuntimeProbe {
   void clearForgeTerrain(){}
   void cancelSkeletonProjectiles(){}
   Object forgePhase; int forgeBatchId, forgeApplyAt, forgeAttempts, forgeTelegraphBeat;
+  boolean forgeRestorePending; int forgeRestoreRetryAt;
+  void retryPendingForgeRestore() { forgeRestorePending = false; }
   void clearStoneBarrage(){}
   void createArmor(){armor.clear();for(int i=impacts+1;i<=RiftRamPolicy.ARMOUR_PLATES;i++)armor.add(new Piece(new BlockDisplay(),i));}
   int impactsPresented, finalImpactsPresented;

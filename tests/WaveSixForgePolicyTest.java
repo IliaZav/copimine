@@ -192,6 +192,50 @@ public final class WaveSixForgePolicyTest {
                 count(WaveSixForgePolicy.cells(Phase.CANNONS_DOWN), Kind.POOL) == 0);
         int lakes = count(WaveSixForgePolicy.cells(Phase.WORKS_DOWN), Kind.POOL);
         check("the second hit opens real lava lakes", lakes > 0);
+        // §6.6 asks for three lakes, one at the far end of three channels. A
+        // single lake would also satisfy lakes > 0, so count the contiguous pool
+        // clusters and require three. Before the centres were clamped, all three
+        // lake circles sat 3-6 blocks outside MAX_RADIUS, cellAt() clipped them,
+        // and the cluster count was zero.
+        java.util.List<Cell> poolCells = new java.util.ArrayList<>();
+        double poolMax = 0.0D;
+        for (Cell cell : WaveSixForgePolicy.cells(Phase.WORKS_DOWN)) {
+            if (cell.kind() != Kind.POOL) continue;
+            poolCells.add(cell);
+            poolMax = Math.max(poolMax, Math.hypot(cell.dx(), cell.dz()));
+        }
+        boolean[] seen = new boolean[poolCells.size()];
+        int clusters = 0;
+        for (int start = 0; start < poolCells.size(); start++) {
+            if (seen[start]) continue;
+            clusters++;
+            java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+            seen[start] = true;
+            queue.add(start);
+            while (!queue.isEmpty()) {
+                Cell current = poolCells.get(queue.poll());
+                for (int other = 0; other < poolCells.size(); other++) {
+                    if (seen[other]) continue;
+                    Cell candidate = poolCells.get(other);
+                    if (Math.hypot(current.dx() - candidate.dx(),
+                            current.dz() - candidate.dz()) <= 2.5D) {
+                        seen[other] = true;
+                        queue.add(other);
+                    }
+                }
+            }
+        }
+        check("three separate lakes are carved, saw " + clusters, clusters == 3);
+        check("every lake cell stays inside the safety radius",
+                poolMax <= WaveSixForgePolicy.MAX_RADIUS);
+        // The advertised final-stage radius must agree with the clamped lakes:
+        // an unclamped CHANNEL_LENGTH[1] used to report 36 blocks, so the surge
+        // ring and the telegraph drew six blocks past the real trench network.
+        check("the final-stage radius matches the clamped lakes",
+                WaveSixForgePolicy.maxRadius(Phase.WORKS_DOWN) >= 24.0D
+                        && WaveSixForgePolicy.maxRadius(Phase.WORKS_DOWN)
+                        <= WaveSixForgePolicy.MAX_RADIUS);
+        check("the lakes are a real dug area, not a token puddle", lakes >= 20);
         boolean deepest = true;
         for (Cell cell : WaveSixForgePolicy.cells(Phase.WORKS_DOWN)) {
             if (cell.kind() == Kind.POOL && cell.depth() != WaveSixForgePolicy.MAX_DEPTH) {

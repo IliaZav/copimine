@@ -182,7 +182,12 @@ public final class TentacleAnimationPolicyTest {
                 TentacleAnimationPolicy.Marker.CONTACT);
         int grab = TentacleAnimationPolicy.durationTicks(TentacleAnimationPolicy.State.GRAB_SUCCESS);
         int hold = TentacleAnimationPolicy.durationTicks(TentacleAnimationPolicy.State.HOLD);
-        int window = (grab - contact) + hold;
+        // The throw clip releases the victim at its own marker, so the real
+        // contact-to-release window includes it; the hold alone is not the end.
+        int release = TentacleAnimationPolicy.markerTick(
+                TentacleAnimationPolicy.State.THROW,
+                TentacleAnimationPolicy.Marker.THROW_RELEASE);
+        int window = (grab - contact) + hold + Math.max(0, release);
         check(window >= 40 && window <= 60,
                 "contact-to-release must be 2.0-3.0 s, was " + window + " ticks");
         check(hold >= 40 && hold <= 60,

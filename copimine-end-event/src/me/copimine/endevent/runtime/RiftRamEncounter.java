@@ -165,10 +165,21 @@ public final class RiftRamEncounter {
     private int nextTowerActionTick, towerActionSlot;
     /** Main-tower forge relief: the phase whose real trench network is live. */
     private WaveSixTowerPolicy.Phase forgePhase;
+    /**
+     * The phase whose blocks are actually installed in the world.
+     *
+     * <p>{@link #forgePhase} is announced one carve-warning earlier, so it must
+     * never drive burn effects: for those two seconds the old relief (or none)
+     * is still in the floor, and a new mask would burn a dry surface.</p>
+     */
+    private WaveSixTowerPolicy.Phase forgeInstalledPhase;
     /** Host batch owning the real lava blocks; negative while nothing is carved. */
     private int forgeBatchId = -1;
     /** Tick at which the announced floor gives way, or -1 while idle. */
     private int forgeApplyAt = -1;
+    /** A failed restore keeps the batch owned; retry it on later ticks. */
+    private boolean forgeRestorePending;
+    private int forgeRestoreRetryAt = -1;
     private int forgeAttempts;
     private int forgeTelegraphBeat;
     private record SpireCast(WaveSixPillarSkeletonPolicy.Ability ability, UUID target,
@@ -1097,10 +1108,11 @@ public final class RiftRamEncounter {
 
     /** A deliberate, readable forge surge rather than a silent passive burn. */
     private void forgeSurge(List<Player> players, WaveSixTowerPolicy.Phase phase) {
-        if (!forgeLive() || !WaveSixTowerPolicy.forgeActive(phase) || pillar == null) return;
+        WaveSixTowerPolicy.Phase live = forgeInstalledPhase;
+        if (!forgeLive() || live == null || !WaveSixTowerPolicy.forgeActive(live) || pillar == null) return;
         pillar.getWorld().playSound(pillar, Sound.BLOCK_LAVA_AMBIENT, 2.0F, .45F);
         pillar.getWorld().playSound(pillar, Sound.BLOCK_FURNACE_FIRE_CRACKLE, 1.8F, .5F);
-        double radius = WaveSixForgePolicy.maxRadius(phase) * .75D;
+        double radius = WaveSixForgePolicy.maxRadius(live) * .75D;
         for (int point = 0; point < 32; point++) {
             double angle = Math.PI * 2D * point / 32D;
             Location at = pillar.clone().add(Math.cos(angle) * radius, .2D,
@@ -1109,10 +1121,8 @@ public final class RiftRamEncounter {
         }
         for (Player player : players) {
             if (player == null || player.isDead() || !player.getWorld().equals(pillar.getWorld())) continue;
-            Location at = player.getLocation();
-            if (!WaveSixForgePolicy.burns(phase, at.getX() - pillar.getX(),
-                    at.getZ() - pillar.getZ(), at.getY() - (host.floorY() + 1.0D))) continue;
-            if (host.damage(ram, player, WaveSixTowerPolicy.forgeDamage(phase))) {
+            if (!burnsInstalledRelief(player, live)) continue;
+            if (host.damage(ram, player, WaveSixTowerPolicy.forgeDamage(live))) {
                 player.setFireTicks(Math.max(player.getFireTicks(), 60));
             }
         }
@@ -1619,6 +1629,7 @@ public final class RiftRamEncounter {
     /** Drive the announced carve; called every tick while the tower stands. */
     private void tickForgeTerrain() {
         rescueRamFromForge();
+        retryPendingForgeRestore();
         if (forgeApplyAt < 0) return;
         if (tick < forgeApplyAt) {
             renderForgeTelegraph();
@@ -1713,6 +1724,9 @@ public final class RiftRamEncounter {
         int batch = host.placeForgeTerrain(cells, materials);
         if (batch >= 0) {
             forgeBatchId = batch;
+            forgeInstalledPhase = phase;
+            forgeRestorePending = false;
+            forgeRestoreRetryAt = -1;
             forgeAttempts = 0;
             host.log("RIFT_FORGE_BUILT wave6 stage=" + phase + " cells=" + cells.size()
                     + " planned=" + WaveSixForgePolicy.plannedCells(phase) + " batch=" + batch);
@@ -1729,19 +1743,80 @@ public final class RiftRamEncounter {
     /** Stop the lava and restore every journaled cell, in the host's order. */
     private void clearForgeTerrain() {
         forgeApplyAt = -1;
-        if (forgeBatchId < 0) return;
+        if (forgeBatchId < 0) {
+            forgeInstalledPhase = null;
+            forgeRestorePending = false;
+            forgeRestoreRetryAt = -1;
+            return;
+        }
         if (host.clearForgeTerrain(forgeBatchId)) {
             forgeBatchId = -1;
+            forgeInstalledPhase = null;
+            forgeRestorePending = false;
+            forgeRestoreRetryAt = -1;
             host.log("RIFT_FORGE_CLEARED wave6");
             return;
         }
+        // The batch is still owned by us. Keep trying on later ticks instead of
+        // forgetting the lava the moment the tower collapses.
+        forgeRestorePending = true;
+        if (forgeRestoreRetryAt < 0) forgeRestoreRetryAt = tick + 40;
+        host.log("RIFT_FORGE_RESTORE_PENDING wave6 batch=" + forgeBatchId);
+    }
+
+    /**
+     * Retry a restore the host refused earlier.
+     *
+     * <p>A failed clear leaves real lava blocks journaled under an event owner.
+     * The batch is deliberately retained until the host confirms the restore,
+     * because dropping the id would strand the relief until a server restart.
+     * </p>
+     */
+    private void retryPendingForgeRestore() {
+        if (!forgeRestorePending || forgeBatchId < 0) return;
+        if (forgeRestoreRetryAt >= 0 && tick < forgeRestoreRetryAt) return;
+        if (host.clearForgeTerrain(forgeBatchId)) {
+            forgeBatchId = -1;
+            forgeInstalledPhase = null;
+            forgeRestorePending = false;
+            forgeRestoreRetryAt = -1;
+            host.log("RIFT_FORGE_CLEARED wave6 retry");
+            return;
+        }
+        forgeRestoreRetryAt = tick + 40;
         host.log("RIFT_FORGE_RESTORE_PENDING wave6 batch=" + forgeBatchId);
     }
 
     /** Whether the real relief is currently in the world. */
     private boolean forgeLive() {
-        return forgeBatchId >= 0 && forgePhase != null
-                && WaveSixTowerPolicy.forgeActive(forgePhase);
+        return forgeBatchId >= 0 && forgeInstalledPhase != null
+                && WaveSixTowerPolicy.forgeActive(forgeInstalledPhase);
+    }
+
+    /**
+     * A burn sample applies only when the planned cell is really carved.
+     *
+     * <p>The plan is a request: a cell can be skipped because a body stood on it,
+     * a chunk was unavailable, or the host refused it. Reading the real block
+     * keeps the pulse honest and never burns a player through an untouched
+     * floor.</p>
+     */
+    private boolean burnsInstalledRelief(Player player, WaveSixTowerPolicy.Phase phase) {
+        if (player == null || pillar == null || phase == null) return false;
+        Location at = player.getLocation();
+        double dx = at.getX() - pillar.getX();
+        double dz = at.getZ() - pillar.getZ();
+        if (!WaveSixForgePolicy.burns(phase, dx, dz, at.getY() - (host.floorY() + 1.0D))) {
+            return false;
+        }
+        int x = pillar.getBlockX() + (int) Math.round(dx);
+        int z = pillar.getBlockZ() + (int) Math.round(dz);
+        World world = pillar.getWorld();
+        if (world == null || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        int y = host.floorY();
+        if (y < world.getMinHeight() || y >= world.getMaxHeight()) return false;
+        // Carved cells removed the top support; an untouched cell is still solid.
+        return !world.getBlockAt(x, y, z).getType().isSolid();
     }
 
     /**
@@ -1754,21 +1829,19 @@ public final class RiftRamEncounter {
      * through a dry floor.</p>
      */
     private void tickForge(List<Player> players, WaveSixTowerPolicy.Phase phase) {
-        if (!forgeLive() || !WaveSixTowerPolicy.forgeActive(phase) || pillar == null
+        WaveSixTowerPolicy.Phase live = forgeInstalledPhase;
+        if (!forgeLive() || live == null || !WaveSixTowerPolicy.forgeActive(live) || pillar == null
                 || tick % WaveSixTowerPolicy.FORGE_PULSE_TICKS != 0) {
             return;
         }
-        double floor = host.floorY();
         for (Player player : players) {
             if (player == null || player.isDead() || !player.getWorld().equals(pillar.getWorld())) {
                 continue;
             }
-            Location at = player.getLocation();
-            if (!WaveSixForgePolicy.burns(phase, at.getX() - pillar.getX(),
-                    at.getZ() - pillar.getZ(), at.getY() - (floor + 1.0D))) continue;
-            if (host.damage(ram, player, WaveSixTowerPolicy.forgeDamage(phase))) {
+            if (!burnsInstalledRelief(player, live)) continue;
+            if (host.damage(ram, player, WaveSixTowerPolicy.forgeDamage(live))) {
                 player.setFireTicks(Math.max(player.getFireTicks(), 40));
-                player.getWorld().spawnParticle(Particle.FLAME, at.clone().add(0, .2D, 0),
+                player.getWorld().spawnParticle(Particle.FLAME, player.getLocation().clone().add(0, .2D, 0),
                         8, .35D, .1D, .35D, .01D);
             }
         }
@@ -2706,6 +2779,7 @@ public final class RiftRamEncounter {
         if (perVolley <= 0) return false;
         hailVolleys.clear();
         int scheduled = 0;
+        int retained = 0;
         for (int volley = 0; volley < WaveSixPillarSkeletonPolicy.SKY_HAIL_VOLLEYS; volley++) {
             List<double[]> valid = new ArrayList<>(perVolley);
             for (int slot = 0; slot < perVolley; slot++) {
@@ -2716,11 +2790,14 @@ public final class RiftRamEncounter {
             if (valid.isEmpty()) continue;
             hailVolleys.add(new HailVolley(centre.clone(), valid.toArray(new double[0][]),
                     tick + volley * WaveSixPillarSkeletonPolicy.SKY_HAIL_VOLLEY_GAP_TICKS, volley));
+            retained += valid.size();
             scheduled++;
         }
         if (scheduled == 0) return false;
         centre.getWorld().playSound(centre, Sound.ENTITY_ENDER_DRAGON_SHOOT, 1.0F, 1.4F);
-        host.log("RIFT_SKELETON_SKY_HAIL wave6 arrows=" + (perVolley * scheduled)
+        // Report what was actually kept after slot validation, not the nominal
+        // perVolley*scheduled request; each volley logs its real releases later.
+        host.log("RIFT_SKELETON_SKY_HAIL wave6 arrows=" + retained
                 + " volleys=" + scheduled + " area=10x10");
         return true;
     }
@@ -3000,6 +3077,13 @@ public final class RiftRamEncounter {
         clearPillarDisplays(); pillar=null; pillarId=null;
         pillarSettlePending = false; pillarColliderPending = false;
         pillarDisplayFailures = 0;
+        // The tower no longer stands in its own channels, so a restore the host
+        // refused earlier gets one immediate retry; the batch stays owned and
+        // tickForgeTerrain keeps retrying while the encounter is still live.
+        if (forgeRestorePending) {
+            forgeRestoreRetryAt = -1;
+            retryPendingForgeRestore();
+        }
         return restored;
     }
     private void cleanupDisplays() { cleanupDisplays(false); }

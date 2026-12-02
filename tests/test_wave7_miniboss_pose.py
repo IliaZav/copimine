@@ -222,6 +222,7 @@ STATE_STUBS = {
         package me.copimine.client;
         public final class EndRiftTentacleAnimator {
             public static long durationTicks(String animationId) { return 0L; }
+            public static long stableSeed(String uuid) { return uuid == null ? 0L : uuid.hashCode(); }
             public static boolean sameClip(String a, String b) { return a != null && a.equals(b); }
             // Attacks that flow into each other are one continuous clip, so the
             // state machine must not restart the pose at the boundary.

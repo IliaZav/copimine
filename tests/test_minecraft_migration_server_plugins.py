@@ -1078,9 +1078,9 @@ def test_migration_lock_loader_includes_each_built_first_party_plugin():
     assert '983fd1954eb85d8be8a5e18e0095200278933e930422854b4b19c19995fad116' in narcotics['replaceSha256']
     narcotics_candidate=next(item['candidate'] for item in lock['unchangedBaseline']
                              if item['pluginName']=='CopiMineNarcotics')
-    assert narcotics_candidate['size'] == 379706
-    assert narcotics_candidate['sha256'] == '1544b28113201467c6d96748b1b5ddbe54ce0c7a26fb665e830f429b2d98371e'
-    assert narcotics_candidate['sha512'] == '83a9051e4e85232b16759efe37db1b8402fd14c3eacbded9d06a964ac28917833ed6eb12759650953048c6186fb35c64a8b65ce0178858cef3ffb07a5b31ed42'
+    assert narcotics_candidate['size'] == 379962
+    assert narcotics_candidate['sha256'] == '84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43'
+    assert narcotics_candidate['sha512'] == '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd'
     assert '835b8043781cc2bf580900c09653da7aa3436c8485266f7838b478ac5a047e70' in narcotics_candidate['replaceSha256']
 
 def test_production_or_symlink_target_is_refused(tmp_path):
@@ -3603,8 +3603,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
         'CopiMineEndEvent':('57c2340c53c167cc8d638610c019c36b8fbf8165b4a591b913916ad37a8a5f70',
                             '4176bf18815c6a42f0b7e0e0425e2e921e18197ceaef0fb6853c9952d91860de956d7a98dbae5bfe5ecce26f96dfdae31685ab2d11cae341caf634c3c52ea20e',3170796),
-        'CopiMineNarcotics':('1544b28113201467c6d96748b1b5ddbe54ce0c7a26fb665e830f429b2d98371e',
-                             '83a9051e4e85232b16759efe37db1b8402fd14c3eacbded9d06a964ac28917833ed6eb12759650953048c6186fb35c64a8b65ce0178858cef3ffb07a5b31ed42',379706),
+        'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
+                             '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }
     for plugin_name,(sha256,sha512,size) in expected_candidates.items():
         candidate=baseline[plugin_name]['candidate']

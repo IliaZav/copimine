@@ -246,9 +246,19 @@ def _number(token: str, symbols: dict[str, float]) -> float:
     try:
         return float(token)
     except ValueError:
-        if token in symbols:
-            return float(symbols[token])
-        raise KeyError(f"unresolved model symbol {token!r}") from None
+        pass
+    # Loop-generated limbs (``for (int end : new int[]{-1, 1})``) put the only
+    # conditional in the POSITION slots, e.g. ``end < 0 ? -2.15F : 0``. The atlas
+    # footprint is taken from slots 0/1/5/6/7, and both iterations share the same
+    # UV and box size, so the first branch is a faithful representative.
+    if "?" in token:
+        head, _, rest = token.partition("?")
+        left, _, _right = rest.partition(":")
+        if head.strip() and left.strip():
+            return _number(left, symbols)
+    if token in symbols:
+        return float(symbols[token])
+    raise KeyError(f"unresolved model symbol {token!r}") from None
 
 
 def _atlas_dimension_token(token: str) -> bool:

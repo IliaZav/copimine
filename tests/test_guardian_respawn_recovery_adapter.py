@@ -117,6 +117,17 @@ public class GuardianRespawnRecoveryProbe {
     final Map<UUID,Entity> ownedEntities=new HashMap<>();
     final Map<UUID,UUID> tentacleHitboxesByDisplay=new HashMap<>();
     final Map<UUID,UUID> tentacleDisplaysByHitbox=new HashMap<>();
+    // The Last Seal checkpoint now stores the two-stage ground collapse and its
+    // cooldown; restore/encode read both, so the probe owns the same fields.
+    int lastSealGroundCollapse;
+    long nextLastSealGroundCollapseTick;
+    static final String LAST_SEAL_GROUND_COLLAPSE="boss-last-seal-ground-collapse";
+    // A permanent display is reconciled against every modelled Kagune section;
+    // this fixture stages plain displays, so "live" means the owned body exists.
+    boolean permanentKaguneCarriersLive(UUID displayId){
+        Entity entity=ownedEntities.get(displayId);
+        return entity!=null&&entity.isValid()&&!entity.isDead();
+    }
     long generation=7, tentacleGuardianRegenerationDisabledGeneration=Long.MIN_VALUE;
     // The escalation denominator is frozen once at phase entry; the probe models
     // the field so the real spawn reconciler and cadence can both read it.
@@ -178,6 +189,8 @@ public class GuardianRespawnRecoveryProbe {
     void renderGuardianShieldBreak(LivingEntity b,boolean broken){if(broken)breaks++;}
     void clearGuardianShieldOrbit(String reason){}
     void tickTentacle(ItemDisplay display,TentacleController.VisualState state,List<Player> participants){temporaryTicks++;}
+    // Client-side gaze tracking is not part of the respawn ledger contract.
+    void trackPermanentKaguneTarget(ItemDisplay display,List<Player> participants){}
     ItemDisplay spawnTentacle(LivingEntity b,Location p,boolean temporary,int slot,Object target){
         spawnAttempts++; if(failSpawn)return null;
         var display=new ItemDisplay(); var hitbox=new LivingEntity();

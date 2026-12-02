@@ -354,6 +354,10 @@ needs an owner decision), N-03 stale wave-6 `capture` test mode, N-04 correct
 occupied-cell refusal for `ram 2`, N-05 `cmend test visuals mobs` exceeds the
 RCON reply limit. Details in the evidence README.
 
+Not exercised and therefore still not a pass: a full wave played to completion,
+the Wave 6 ram breach, death/disconnect mid-wave, duplicate-callback bursts and
+native load profiling.
+
 Deployment: jar `2a576fa9…` (3 128 077 B) active on `copimine-game.service`,
 0 SEVERE/ERROR after the final boot, resource-pack push restored, AuthMe and
 Emotecraft restored, CI run `46777495518` for `0d289004` green.

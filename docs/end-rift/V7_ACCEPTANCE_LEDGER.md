@@ -1246,3 +1246,8 @@ The production deployment is the accepted jar `2a576fa9…`; CI run `46777495518
 for `0d289004` is green. No row above is reported as a full visual pass: waves
 and the Guardian were observed while spawned, not played end-to-end, and the
 missing assets and the signed receipt stay blocked.
+
+Not exercised at all in this run (kept `BLOCKED`, listed in the evidence README):
+a full wave played to completion, the Wave 6 ram breach, death and disconnect
+mid-wave (one client, AuthMe already restored), duplicate-callback bursts, and
+native load profiling.

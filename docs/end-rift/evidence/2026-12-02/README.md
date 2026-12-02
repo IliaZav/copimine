@@ -263,6 +263,23 @@ one client on the host, duo-only HUD and ability paths are `NATIVE_BLOCKED`
 - `cmend test visuals mobs` and the wave-6 `capture` test mode remain blocked by
   N-03/N-05 until fixed.
 
+## Not exercised in this run
+
+- Full end-to-end play of any wave: each wave was spawned and inspected, not
+  fought from the first mob to the wave-clear condition. Wave 1 charges were
+  never delivered three times, and the Wave 7 trials/Echo duel were not played.
+- The Wave 6 ram breach: the siege structures, trenches, plates and HUD were
+  observed, the armored body was never framed close-up and the wall was not
+  breached.
+- Death and disconnect mid-wave: the run had one client and the AuthMe
+  relaxation was already rolled back, so no player death or disconnect was
+  induced while a wave was live. `restart` and `cleanup` were exercised instead
+  (server-authoritative section above).
+- Duplicate callbacks (double credit for one plate, one portal, one charge) are
+  covered by the contract suites, not by a burst of real duplicate events.
+- Load profiling at 2/5/10/11/20 players and 32+ in the dungeon stays
+  `BLOCKED`; only the synthetic packet model exists.
+
 Anything not observed in a real client stays `BLOCKED`/`NATIVE_BLOCKED` in
 `V7_TRACEABILITY_MATRIX.md`; this file never upgrades a row without a still or a
 recorded client observation.

@@ -1,5 +1,15 @@
 # End Rift V7 traceability matrix
 
+## Кандидат `aeca9338` от 2026-12-02
+
+| Проверка | Реализация на сервере и клиенте | Фактическое подтверждение |
+|---|---|---|
+| V7-10, V7-11 — облик Тарана и лучника, осадные позы | `RiftRamEncounter`, `RiftRamArmorGeometry`, `RiftEventSkeletonModel`, `EndEventBridgeBodyCodec` | Fabric 26.3 показал Таран с бронёй, опору и лавовые траншеи. Прорыв, поведение лучника и полный цикл стадий ещё требуют нативного прогона. |
+| V7-22 — раскрытие и обрушение арены | `LastSealArenaReveal`, `LastSealWorldMesh`, `SignedSpellVisuals` | Сервер и клиент собраны. Раскрытие по утверждённому плану и материал трещин требуют визуальной приёмки. |
+| V7-23 — четыре атаки, части тела и броски | `LastSealMajorCastSchedule`, `LastSealConstructRuntime`, `LastSealRingRuntime`, `PermanentKaguneRig` | Прошли целевые тесты арбитража, контакта, кольца и геометрии. Нативное прохождение фазы ещё не подтверждено. |
+| V7-24 — повреждённый Страж и наземный финал | `CopiMineEndEvent`, `ChameleonGuardianGeometry`, две текстуры финальной формы | Серверная и клиентская сборка подтверждены. Наземный бой, победа и восстановление арены ещё требуют прогона на кандидате. |
+| V7-28 — поставка | `aeca9338`, отдельный запуск Paper 26.3-205 с PostgreSQL | End Rift загрузился с `invariants=0`. Статус прода и результат CI этого SHA не подтверждены. |
+
 Date: 2026-12-02 (docs `0d289004`, deployed EndEvent jar `2a576fa9…`). The
 2026-11-29 header below is kept for history; the current release line and the
 first native run are in §K.

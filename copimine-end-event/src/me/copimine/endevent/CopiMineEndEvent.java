@@ -11309,7 +11309,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             message(sender, "&aТестовая волна создана; official phase/roster/victory не изменены.");
             if (wave == 6) {
-                message(sender, "&eБоевой тест осады: захвата нет, заклинания работают; пять магов завершают волну.");
+                message(sender, "&eБоевой тест осады: направляйте Таран на опоры, снимите семь пластин и добейте Таран и лучника.");
             }
             return;
         }

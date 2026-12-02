@@ -1,5 +1,15 @@
 # End Rift V7 traceability matrix
 
+## Кандидат `aeca9338` от 2026-12-02
+
+| Проверка | Реализация на сервере и клиенте | Фактическое подтверждение |
+|---|---|---|
+| V7-10, V7-11 — облик Тарана и лучника, осадные позы | `RiftRamEncounter`, `RiftRamArmorGeometry`, `RiftEventSkeletonModel`, `EndEventBridgeBodyCodec` | Fabric 26.3 показал Таран с бронёй, опору и лавовые траншеи. Прорыв, поведение лучника и полный цикл стадий ещё требуют нативного прогона. |
+| V7-22 — раскрытие и обрушение арены | `LastSealArenaReveal`, `LastSealWorldMesh`, `SignedSpellVisuals` | Сервер и клиент собраны. Раскрытие по утверждённому плану и материал трещин требуют визуальной приёмки. |
+| V7-23 — четыре атаки, части тела и броски | `LastSealMajorCastSchedule`, `LastSealConstructRuntime`, `LastSealRingRuntime`, `PermanentKaguneRig` | Прошли целевые тесты арбитража, контакта, кольца и геометрии. Нативное прохождение фазы ещё не подтверждено. |
+| V7-24 — повреждённый Страж и наземный финал | `CopiMineEndEvent`, `ChameleonGuardianGeometry`, две текстуры финальной формы | Серверная и клиентская сборка подтверждены. Наземный бой, победа и восстановление арены ещё требуют прогона на кандидате. |
+| V7-28 — поставка | `aeca9338`, отдельный запуск Paper 26.3-205 с PostgreSQL | End Rift загрузился с `invariants=0`. Статус прода и результат CI этого SHA не подтверждены. |
+
 Date: 2026-12-02 (docs `0d289004`, deployed EndEvent jar `2a576fa9…`). The
 2026-11-29 header below is kept for history; the current release line and the
 first native run are in §K.
@@ -339,7 +349,7 @@ observed end-to-end.
 | V7-08 Wave 3→4 | `event-mobs=13` with the portal frame (`22`), `event-mobs=7` with obelisk-style enemies (`31`). | spawn + visuals OBSERVED; portal capture and Giant not played |
 | V7-09 Wave 5 | `event-mobs=17`, rift projectiles, black fog wall (`34`). | spawn + visuals OBSERVED |
 | V7-10 Wave 6 | HUD `плит осталось: 4, опора 1/5` (`41`); forge `INTACT`→`CANNONS_DOWN` (458→1098→1354 cells); main tower stages 0 and 1 built (`47`); stage 2 refused on an occupied site (`48`, `WAVE_SIX_STRUCTURE_REFUSED reason=occupied`). | PARTIAL — siege geometry and tower stages observed; ram breach not played |
-| V7-10 test hook | `cmend test wave 6 capture` cannot place the player in the sphere: wave 6 objective is `RIFT_RAM`, so no ritual sphere exists. | FIXED in `d1be213b` — explicit `capture` is refused before spawning; `combat` is the only siege mode; LIVE RCON on the deployed jar 2026-12-02 returns the refusal with `wave=0` after |
+| V7-10 test hook | `cmend test wave 6 capture` cannot place the player in the sphere: wave 6 objective is `RIFT_RAM`, so no ritual sphere exists. | FIXED in `d1be213b` — explicit `capture` is refused before spawning; `combat` is the only siege mode; LIVE RCON on the deployed jar 2026-12-02 returns the refusal with `wave=0` afterwards |
 | V7-12 / V7-13 / V7-66 Wave 7 Warden | `event-mobs=75`, `Хранитель Бездны` bar, large Warden body and multipart Kagune (`66`). | PARTIAL — presentation observed; trials and Echo duel not played |
 | V7-18/19/20/62/63/64 four Guardian phases | `6 000 / 6 000` → RIFT `4 140` → OVERLOAD → LAST_SEAL `1 740` (`49/52/53/54`). | phases OBSERVED; full fight not played |
 | V7-62 chest beam | white core + cyan/pink beams (`55/56`); `Boss spell test started: chest_beam`. | VISUAL_PASS for the charge/beam frames |

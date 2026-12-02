@@ -369,11 +369,17 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # multiplies the permanent rig by 2.0 (EndRiftTentacleWorldScalePolicy),
     # so the merged jar moved to 30 869 983 B. Repinned from a clean
     # `gradle test jar` on the pinned Temurin 25 toolchain.
-    assert artifact['size'] == 30_869_983
+    # 2-December (Rift Ram siege + Last Seal combat): seven separate ram plates
+    # with joint binding, runner/miss/hit poses, tower marksman aim/draw/release
+    # and fall poses, the single major-cast cycle and the imported Kagune parts
+    # changed the merged client again. Repinned to 30 909 672 B after
+    # `build/tools/rebuild_client_once.ps1` from reset caches on the pinned
+    # Temurin 25 toolchain reproduced this digest exactly.
+    assert artifact['size'] == 30_909_672
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'b4ac0d15f41f589d1c41e5df78abee333ef7fd2338318aebb3bfbe295455afb4275a4ae93bf102f942a2bcf18af8aadbca7c8e0e3fba8ff0693b790e5105557e'
+        '9092c1f69f11a226fb99c2375dfa9f7d0a94ea94a5ce5b35e585fb44a6bcc8dc9f2e53f1d8383a55d96667c1872fa5a82ef6cd746291103d602abf85028f2ac5'
     )
 
 

@@ -232,11 +232,15 @@ The RCON client rejects the reply: `Warning: invalid packet size (4128)`. The
 showroom and the per-wave tests were used instead. The command needs a shorter
 reply payload before it can be part of the RCON acceptance script.
 
-**N-06 — Authored W6 Ram model/texture/armor is still absent (`BLOCKED-ASSET`).**
-The siege is fully physical (tower stages, trenches, plates, HUD), but the
-Ram's authored armor texture cannot be judged: the assets are not in the
-repository and the Wave 7 V4 zip is not extractable. This row stays
-`BLOCKED-ASSET`, not a pass.
+**N-06 — The armored Ram body was not captured close-up (visual gap, not a missing asset).**
+The siege tower, trenches, plates and HUD were observed, but the run did not play
+the ram breach and never framed the armored Ravager body. The ram textures do
+exist in the client source
+(`CopiMineClient/src/main/resources/assets/copimineclient/textures/entity/end_rift_ram.png`
+and `end_rift_ram_armor0..3.png`), so this is an unobserved visual row
+(`NATIVE_BLOCKED` for the armor reading), not `BLOCKED-ASSET`. The only
+`BLOCKED-ASSET` item remains the Wave 7 V4 zip content already listed in the
+ledger.
 
 **N-07 — Two-player abilities could not be observed.**
 The sphere capture message asks for a second living participant for Q/W/E. With
@@ -252,8 +256,10 @@ one client on the host, duo-only HUD and ability paths are `NATIVE_BLOCKED`
   `shaderRuntime` client checks that this run did not assert. The lock candidate
   therefore stays `nativeVerified: false`; the stills above are evidence, not a
   signed acceptance record.
-- Authored models/textures/armor for the W6 Ram and the missing Wave 7 V4 zip
-  contents remain `BLOCKED-ASSET`.
+- The armored W6 Ram body and the Wave 7 V4 zip contents were not read visually:
+  the Ram textures exist in the client source, but no close-up acceptance frame
+  was captured, and the V4 zip is not extractable. The Ram row is
+  `NATIVE_BLOCKED` (visual gap); the V4 zip stays `BLOCKED-ASSET`.
 - `cmend test visuals mobs` and the wave-6 `capture` test mode remain blocked by
   N-03/N-05 until fixed.
 

@@ -345,7 +345,7 @@ observed end-to-end.
 | V7-62 chest beam | white core + cyan/pink beams (`55/56`); `Boss spell test started: chest_beam`. | VISUAL_PASS for the charge/beam frames |
 | V7-67/73 Wave 7 / cocoon VFX | `kagune_eruption` star and ground rings (`58`), `small_kagune` ring (`59`), showroom with 87 bodies (`62/64`). | VISUAL_PASS for those casts; hit/HP routing not re-tested |
 | V7-26 cold restart / cleanup | Restart with leftover Wave 6 sandbox: `Done (43.900s)`, 0 SEVERE/ERROR, same generation, no recovery-required; after `cleanup`/`wave clear`/`reset`: `wave=0 event-mobs=0 occupied=0`, `journal=RESTORED entries=1020`, probed test cells restored. | OBSERVED (server-authoritative half only; full mid-fight client restart still BLOCKED) |
-| V7-15 authored W6 Ram / Wave 7 assets | authored armor/texture absent; Wave 7 V4 zip not extractable. | BLOCKED-ASSET |
+| V7-15 authored W6 Ram / Wave 7 assets | Ram textures exist in the client source, but no close-up frame of the armored body was captured; the Wave 7 V4 zip is not extractable. | NATIVE_BLOCKED (visual gap) + BLOCKED-ASSET (V4 zip) |
 | Duo abilities | Q/W/E need a second living participant; one client on the host. | NATIVE_BLOCKED |
 | Signed native receipt | no `MIGRATION_ACCEPTANCE_PUBLIC_KEY`, no `acceptance.json`/`acceptance.sig`; lock candidate stays `nativeVerified: false`. | BLOCKED-OWNER |
 

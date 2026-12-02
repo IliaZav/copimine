@@ -48,6 +48,41 @@ portable proof of each frame.
    `server.properties.bak-acceptance-20261202` (push pack back on), the
    Emotecraft Paper jar moved back into `plugins/`, client `options.txt`
    restored from `options.txt.bak-acceptance-20261202`.
+7. The event host was cold-restarted with leftover test state, then reset with
+   `cmend cleanup confirm`, `cmend wave clear` and `cmend reset confirm`, and the
+   world was re-read to confirm the hazard journal restored the terrain.
+
+## Restart and cleanup (server-authoritative, no client needed)
+
+Cold restart while the event held leftover Wave 6 sandbox state (generation 43,
+`COLLECTING`, 0 online players):
+
+```
+before: state=COLLECTING generation=43 wave=0 event-mobs=0
+systemctl restart copimine-game
+after:  [09:45:49] Done (43.900s)!
+        state=COLLECTING generation=43
+        grep -c "SEVERE|ERROR" logs/latest.log -> 0
+```
+
+No duplicate structures, no recovery-required flag, no error lines. Then the
+sandbox was torn down:
+
+```
+cmend cleanup confirm -> Удалены только event-owned entities текущей сессии.
+cmend wave clear      -> Удалены только event-owned wave entities.
+cmend reset confirm   -> Сброшен только event progress; world и player data не затронуты.
+cmend status          -> wave=0 event-mobs=0 participants=0 occupied=0
+                         bossPhase=AWAKENING victory=NONE
+cmend debug           -> HAZARD_DIAGNOSTICS journal=RESTORED entries=1020
+                         PERF_DIAGNOSTICS tps=20.00/20.00/20.00 avgTickMs=0.64 online=0
+execute if block 2064 72 2040 minecraft:light            -> no match
+execute if block 2058 72 2050 minecraft:deepslate_bricks -> no match
+```
+
+The journal restored all 1 020 hazard entries (forge trenches, lava, tower
+cells) and both probed test cells are back to their original blocks, so the
+sandbox left no permanent terrain change.
 
 ## Server-side observations (verbatim RCON output)
 

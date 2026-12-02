@@ -344,6 +344,7 @@ observed end-to-end.
 | V7-18/19/20/62/63/64 four Guardian phases | `6 000 / 6 000` → RIFT `4 140` → OVERLOAD → LAST_SEAL `1 740` (`49/52/53/54`). | phases OBSERVED; full fight not played |
 | V7-62 chest beam | white core + cyan/pink beams (`55/56`); `Boss spell test started: chest_beam`. | VISUAL_PASS for the charge/beam frames |
 | V7-67/73 Wave 7 / cocoon VFX | `kagune_eruption` star and ground rings (`58`), `small_kagune` ring (`59`), showroom with 87 bodies (`62/64`). | VISUAL_PASS for those casts; hit/HP routing not re-tested |
+| V7-26 cold restart / cleanup | Restart with leftover Wave 6 sandbox: `Done (43.900s)`, 0 SEVERE/ERROR, same generation, no recovery-required; after `cleanup`/`wave clear`/`reset`: `wave=0 event-mobs=0 occupied=0`, `journal=RESTORED entries=1020`, probed test cells restored. | OBSERVED (server-authoritative half only; full mid-fight client restart still BLOCKED) |
 | V7-15 authored W6 Ram / Wave 7 assets | authored armor/texture absent; Wave 7 V4 zip not extractable. | BLOCKED-ASSET |
 | Duo abilities | Q/W/E need a second living participant; one client on the host. | NATIVE_BLOCKED |
 | Signed native receipt | no `MIGRATION_ACCEPTANCE_PUBLIC_KEY`, no `acceptance.json`/`acceptance.sig`; lock candidate stays `nativeVerified: false`. | BLOCKED-OWNER |

@@ -1205,6 +1205,7 @@ individual SHA-256 hashes are recorded in that README).
 | Wave 7 | `event-mobs=75`, `Хранитель Бездны` boss bar, large authored Warden body and multipart Kagune visible. | PARTIAL (presentation observed; trials/echo duel not played) |
 | Guardian | `6 000 / 6 000` bar; phases AWAKENING → RIFT (`4 140`) → OVERLOAD → LAST_SEAL (`1 740`); chest-beam charge with white core and cyan/pink beams; Kagune eruption star and rings. | PARTIAL (phases + key VFX observed; full fight not played) |
 | Showroom | static boss + tentacles + all wave-mob variants, `event-mobs=87`. | OBSERVED |
+| Restart / cleanup | Cold restart with leftover Wave 6 sandbox: `Done (43.900s)`, 0 SEVERE/ERROR, same generation, no `RECOVERY_REQUIRED`; then `cleanup`/`wave clear`/`reset` left `wave=0 event-mobs=0 participants=0 occupied=0`, hazard journal `RESTORED entries=1020`, and the two probed test cells are back to their original blocks. | OBSERVED (server-authoritative; narrows V7-26) |
 | Authored W6 Ram / W7 assets | authored armor/texture still absent from the repository; the Wave 7 V4 zip is not extractable. | BLOCKED-ASSET |
 | Two-player abilities | Q/W/E need a second living participant; only one client is on the host. | NATIVE_BLOCKED |
 | Signed native receipt | No acceptance key (`MIGRATION_ACCEPTANCE_PUBLIC_KEY`) and no signed `acceptance.json`/`acceptance.sig` were produced; the lock candidate remains `nativeVerified: false`. | BLOCKED-OWNER |

@@ -3,8 +3,8 @@
 Дата: **2026-12-02**
 Ветка: `deepseek/end-rift-v7-full-rework`
 Плагин на сервере: `CopiMineEndEvent.jar` SHA-256
-**`2A576FA95D878C26F1F9E6CF543DE16FB88161DADBBBC5C7D1BA5005F804108C`**
-(3 128 077 B), CI `46777495518` зелёный
+**`D1BE213BB5AB702E79588B82A14C669AF08936404515182C07764C13D9DD9E27`**
+(3 127 804 B), commit `b18e974d`, CI `46806650626` зелёный
 Клиент 26.3: `CopiMineClient-0.1.5+26.3.jar` SHA-512
 **`b4ac0d15…105557e`** (30 869 983 B)
 
@@ -158,6 +158,6 @@ CopiMine_the_end 123.5 71.0 -45.5 yaw=90 pitch=0
 30 869 983 байта, SHA-512 `b4ac0d15…105557e`.
 
 Плагин: `sha256sum plugins/CopiMineEndEvent.jar` должен дать
-`2a576fa9…804108c`. Каталоги `/opt/copimine-game/code-uploads/` содержат
+`d1be213b…d9dd9e27`. Каталоги `/opt/copimine-game/code-uploads/` содержат
 исторические выгрузки от 2026-11-29; текущий релиз подтверждается хешем
-установленного jar и зелёным CI `46777495518`, а не старым bundle.
+установленного jar и зелёным CI `46806650626`, а не старым bundle.

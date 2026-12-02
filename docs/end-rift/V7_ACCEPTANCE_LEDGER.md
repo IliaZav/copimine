@@ -1,23 +1,5 @@
 # CopiMine End Rift — V7 acceptance ledger
 
-## Кандидат от 2026-12-02 — `aeca9338`
-
-Серверная осада из `b18e974d` сохранена. В активный клиент 26.3 добавлены семь отдельных пластин Тарана с привязкой к суставам, позы разбега, промаха и удара, а также лук и отдельные позы наведения, натяжения, выпуска и падения лучника башни. «Последняя печать» использует один цикл выбора основных атак. Постоянные Kagune используют части импортированной анимированной модели для попаданий и отдельный захват. Наземная форма получает два уровня видимых повреждений. Подписанные сцены передают обрушение руин, а глубокие трещины рисуются материалом портала End.
-
-JDK 25 собрал серверный и клиентский JAR. Прошли 465 клиентских и 23 целевых интеграционных проверки. Точный серверный JAR запустился на изолированном Paper 26.3-205 с отдельной PostgreSQL 16.15. После загрузки End Rift ответил `invariants=0`. Эти данные подтверждают сборку и запуск; полный бой и визуальная приёмка этого кандидата ещё открыты.
-
-| Артефакт кандидата | SHA-256 |
-|---|---|
-| CopiMineEndEvent-26.3.jar | `23542fcf489d1149a0f442a4b5349c0367f633aa9a55ccb055e556b092e10a88` |
-| CopiMineClient-0.1.5+26.3.jar | `0c958fcd416219e33954cbb900af553593e28016f90c8ea908adcb1d3e8a433b` |
-| CopiMineResourcePack-26.3.zip | `cb14d7867b5b6c6f2c5dd84b8e19de24f457a4c0d171d70021680fc9b49ff13e` |
-
-В настоящем Fabric 26.3 на отдельной площадке зафиксированы Таран с бронёй, опора и лавовые траншеи. Игрок вошёл, сервер принял мост `0.1.5+26.3`, волна запустилась с `objective=RIFT_RAM`, инварианты после запуска равны нулю. Скриншот сделан штатной клавишей F2. Все семь столкновений с опорами ещё не пройдены.
-
-CI `46951858587` собрал клиент с тем же SHA-512, что и локально, и остановился на прежнем пине. Пины клиента и обоих серверных JAR обновлены вместе, поскольку Narcotics владеет подписанным транспортом. В новой серверной сборке также исправлен текст о цели тренировочной осады. Хеши обновлённого комплекта лежат в lock-файлах, `nativeVerified=false` сохраняется для полного сценария.
-
-CodeRabbit оборвал WebSocket во время ревью. SSH на трёх маршрутах штатного скрипта исчерпал ожидание до начала аутентификации. Продакшен для кандидата не проверен и не изменён. Перед установкой сверить состояние и установленный комплект, сохранить проверяемую копию серверных JAR, клиентского дистрибутива, конфигурации и базы. При ошибке загрузки или подписанного обмена вернуть весь прежний комплект и проверить повторный запуск и вход клиента.
-
 Source of truth: `D:\Downloads\CopiMine_End_Rift_Master_V7_2026-11-26.md`
 (atomic replacement measured 2026-11-30: SHA-256
 `3ef172bda0e310752aed3b1e8cbf8dbf8673747bfb1a5d3efe8b6e5c645d3657`,
@@ -1238,13 +1220,16 @@ Findings raised by the run (details in the evidence README):
   and needs an owner decision (disable the dialog or ship dialog support).
 - **N-03** `cmend test wave 6 capture` is stale after the Rift Ram rework and
   can never place a player in the sphere; `cmend test wave 6 combat` is the
-  working path.
+  working path. FIXED in `d1be213b`: the explicit `capture` request is refused
+  before anything spawns and points at `combat` (see the release note below).
 - **N-04** `cmend test ram 2` is refused with
   `WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=2064,72,2040 type=LIGHT` on a
   site where stage 1 still stands — the intended occupied-cell protection, not a
   miss.
 - **N-05** `cmend test visuals mobs` exceeds the RCON reply packet limit
-  (`invalid packet size (4128)`) and remains unusable over RCON.
+  (`invalid packet size (4128)`) and remains unusable over RCON. FIXED in
+  `d1be213b`: full detail goes to the server log, the sender gets at most 12
+  lines plus a `MOB_VISUAL_TOTAL=` summary (see the release note below).
 
 ### Restoration proof after the run
 
@@ -1308,3 +1293,49 @@ Tests were moved with the contract, not weakened:
   touches `ritualSphereVisualUuid` and still passes the siege roster predicate.
 - `test_end_event_current_contract.py` additionally pins the sender cap, the
   full log line and `fullDetail=server-log`.
+
+### Deployment and live verification (2026-12-02b)
+
+| Step | Evidence |
+|---|---|
+| CI at the final SHA | run `46806650626` for `b18e974d`: `static-and-contract` success, `migration-postgres-contract` success, `java-plugins` success |
+| CodeRabbit CLI | `findings: 0`, 9 files reviewed, exit 0 |
+| Backup before swap | `/opt/copimine-game/backups/end-rift-jar-20261202T195608Z` (jar `2a576fa9…` + `CopiMineEndEvent/config`) |
+| Installed jar | `d1be213bb5ab702e79588b82a14c669af08936404515182c07764c13d9dd9e27`, 3 127 804 B |
+| Restart | `Done (46.289s)`, `severe_or_error_count=0`, service `active` |
+
+The same RCON commands were captured on the old jar and on the new one, with no
+player online, so the difference cannot come from a live client:
+
+```
+# old jar 2a576fa9
+cmend test wave 6 capture
+  -> Тестовая волна не запущена; причина записана в серверном журнале.
+     (and latest.log has no line for the attempt)
+# new jar d1be213b
+cmend test wave 6 capture
+  -> Волна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет;
+     используйте /cmend test wave 6 combat.
+cmend status -> wave=0 event-mobs=0 boss=none   (nothing spawned)
+```
+
+```
+# new jar, after cmend test showroom (event-mobs=86)
+cmend test visuals mobs
+  -> 12 MOB_VISUAL detail lines sent (13 reported)
+  -> MOB_VISUAL_TOTAL=13 distinctVisuals=13
+     roles={RITUAL_GUARD=3, WAVE_GUARDIAN=3, WAVE_MOB=3, ELITE=3, RITUAL_CASTER=1}
+     senderLines=12 fullDetail=server-log official_phase_unchanged=true
+     roster_unchanged=true victory_unchanged=true
+  -> reply is 14 lines total, mcrcon accepts it
+server log: 13 "MOB_VISUAL uuid=" lines + the same summary
+cmend cleanup confirm -> wave=0 event-mobs=0 boss=none, occupied=0, gate=RESTORED
+```
+
+One cosmetic residue is recorded, not hidden: the showroom sets
+`bossPhase=LAST_SEAL`, and `clearBossOnly` leaves that value visible in
+`cmend status` while no boss is live. It cannot leak into a real fight:
+`configureBoss()` sets `bossPhase = BossPhase.AWAKENING` for every spawn
+(`CopiMineEndEvent.java`, the assignment right after
+`bossPhasePresentationUntilMillis = 0L`), and `endUnlocked=false`,
+`victory=NONE`.

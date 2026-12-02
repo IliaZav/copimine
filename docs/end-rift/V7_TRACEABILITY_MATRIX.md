@@ -1,6 +1,8 @@
 # End Rift V7 traceability matrix
 
-Date: 2026-11-29 (docs `b72b499b`, runtime `34ae43fe`, deployed EndEvent jar `689d3385…`)
+Date: 2026-12-02 (docs `0d289004`, deployed EndEvent jar `2a576fa9…`). The
+2026-11-29 header below is kept for history; the current release line and the
+first native run are in §K.
 
 Purpose: map every requirement group of the master V7 directive and of both
 canonical specifications to the real owner code, the behavioural test that
@@ -322,3 +324,35 @@ that remains `NATIVE_BLOCKED` until the owner's playtest.
 | §10.1 chest beam tell integrity | `ChestBeamPolicy.mayCast` refuses a live lethal 80/20 firefront; the aim tracks only while `chargingAt(tick)` and freezes once `damagesAt(tick)` opens; `stageBossForChestBeam` reads the real `arenaInfernoTask` | `ChestBeamPolicyTest` (575 checks), `test_end_rift_chest_beam_admission_ledger.py` (8 tests) | UNIT_PASS — a fired lane can never be re-aimed, and the 20 s beam cannot overlap an unavoidable inferno window |
 | §10.3 static connected 80/20 inferno | `InfernoSurfacePolicy` (`HOT_SHARE=0.80`, delta inside the 17–23 % band at the shipped radius 20), `paintInfernoSafeNetwork`, `InfernoArenaLifecyclePolicy.traversalLane` | `InfernoArenaLifecyclePolicyTest.theFreeGroundIsAConnectedTwentyPercentNetwork` (share 0.188, 4-neighbour connected, no cold cell under the Core, arms reach the rim), `InfernoSurfacePolicy` tests | UNIT_PASS — the retired decaying cold islands are not the shipped layout; in-world coverage BLOCKED |
 | §12.2 grab hold and §12.3 eruption lift | `TentacleAnimationPolicy` (`HOLD=44` t, contact-to-release 40–60 t), `TentacleThrowPolicy.eruptionImpulse(headroom, distance, radius)` / `MAX_ERUPTION_RISE=4.0`, `LastSealConstructRuntime` host `headroom(Location)` | `TentacleAnimationPolicyTest.testTheGrabHoldsForTwoToThreeSeconds`, `TentacleThrowPolicyTest.testEruptionLiftUsesRealHeadroomAndCellDistance` | UNIT_PASS — the hold lasts 2.2 s and the 5×5 lift tapers from the centre and is refused under a low ceiling instead of the old unbounded 0.98; live grab/throw BLOCKED |
+
+## K. Native run 2026-12-02 (commit `0d289004`, jar `2a576fa9`)
+
+First native run driven by the agent on the live server with the real Minecraft
+26.3 client. Full evidence: `docs/end-rift/evidence/2026-12-02/README.md` and 69
+F2 stills. It narrows the rows above; it does not upgrade any row that was not
+observed end-to-end.
+
+| Item | Native observation | Status |
+|---|---|---|
+| V7-06 Wave 1 | `wave=1 event-mobs=26`; three charge carriers and the rune pad visible in `10/12/15-wave1*.png`. | spawn + visuals OBSERVED; three real deliveries not played |
+| V7-07 Wave 2 | `event-mobs=11`, observer cluster with purple eyes (`19/20-wave2-*`). | spawn + visuals OBSERVED |
+| V7-08 Wave 3→4 | `event-mobs=13` with the portal frame (`22`), `event-mobs=7` with obelisk-style enemies (`31`). | spawn + visuals OBSERVED; portal capture and Giant not played |
+| V7-09 Wave 5 | `event-mobs=17`, rift projectiles, black fog wall (`34`). | spawn + visuals OBSERVED |
+| V7-10 Wave 6 | HUD `плит осталось: 4, опора 1/5` (`41`); forge `INTACT`→`CANNONS_DOWN` (458→1098→1354 cells); main tower stages 0 and 1 built (`47`); stage 2 refused on an occupied site (`48`, `WAVE_SIX_STRUCTURE_REFUSED reason=occupied`). | PARTIAL — siege geometry and tower stages observed; ram breach not played |
+| V7-10 test hook | `cmend test wave 6 capture` cannot place the player in the sphere: wave 6 objective is `RIFT_RAM`, so no ritual sphere exists. | DEFECT (test-only; `combat` works) |
+| V7-12 / V7-13 / V7-66 Wave 7 Warden | `event-mobs=75`, `Хранитель Бездны` bar, large Warden body and multipart Kagune (`66`). | PARTIAL — presentation observed; trials and Echo duel not played |
+| V7-18/19/20/62/63/64 four Guardian phases | `6 000 / 6 000` → RIFT `4 140` → OVERLOAD → LAST_SEAL `1 740` (`49/52/53/54`). | phases OBSERVED; full fight not played |
+| V7-62 chest beam | white core + cyan/pink beams (`55/56`); `Boss spell test started: chest_beam`. | VISUAL_PASS for the charge/beam frames |
+| V7-67/73 Wave 7 / cocoon VFX | `kagune_eruption` star and ground rings (`58`), `small_kagune` ring (`59`), showroom with 87 bodies (`62/64`). | VISUAL_PASS for those casts; hit/HP routing not re-tested |
+| V7-15 authored W6 Ram / Wave 7 assets | authored armor/texture absent; Wave 7 V4 zip not extractable. | BLOCKED-ASSET |
+| Duo abilities | Q/W/E need a second living participant; one client on the host. | NATIVE_BLOCKED |
+| Signed native receipt | no `MIGRATION_ACCEPTANCE_PUBLIC_KEY`, no `acceptance.json`/`acceptance.sig`; lock candidate stays `nativeVerified: false`. | BLOCKED-OWNER |
+
+Findings: N-01 AuthMe pre-join dialog blocks this client (production join risk,
+needs an owner decision), N-03 stale wave-6 `capture` test mode, N-04 correct
+occupied-cell refusal for `ram 2`, N-05 `cmend test visuals mobs` exceeds the
+RCON reply limit. Details in the evidence README.
+
+Deployment: jar `2a576fa9…` (3 128 077 B) active on `copimine-game.service`,
+0 SEVERE/ERROR after the final boot, resource-pack push restored, AuthMe and
+Emotecraft restored, CI run `46777495518` for `0d289004` green.

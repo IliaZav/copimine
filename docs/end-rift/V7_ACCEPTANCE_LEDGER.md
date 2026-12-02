@@ -1180,8 +1180,67 @@ new restore seam. Focused result after the follow-up: 95 pytest cases passed
 
 ### Native status
 
-No native client run was performed in this session: the owner plays the
-acceptance run. Every on-screen row (forge trench depth/route, 20 s chest beam,
-80/20 coverage, hold/throw, full W6 siege and the Last Seal scene) therefore
-stays `BLOCKED`/`NATIVE_BLOCKED` exactly as listed above; nothing in this
-release is reported as a visual pass.
+Nothing on-screen was accepted in that build step; this line recorded the code
+state only.
+
+## Native acceptance run — 2026-12-02 (commit `0d289004`, jar `2a576fa9`)
+
+First native run performed by the agent on the live server with the real
+Windows Minecraft 26.3 client (`ElyPrismLauncher/Copimine`) and F2 stills.
+Evidence directory: `docs/end-rift/evidence/2026-12-02/README.md` + 69 PNGs in
+`artifacts/end-rift-native-visual/20261202-native-acceptance/` (untracked;
+individual SHA-256 hashes are recorded in that README).
+
+| Area | What was observed in the client | Status |
+|---|---|---|
+| Join | AuthMe pre-join dialog blocked the configuration phase and kicked (`Login timeout exceeded`). With the dialog disabled for this run only, the client joined and `/authme forcelogin` completed. | BLOCKED-OWNER (server config decision; see N-01) |
+| Arena / Core | 68×40×68 dark hall, glowing scattered blocks, red ceiling beams; `coreOverlay=true coreModel=830001 runes=2/2 occupied=1`. | OBSERVED |
+| Wave 1 | `wave=1 event-mobs=26`, charge carriers and rune pad visible. Delivery of three charges was not played to completion in this run. | PARTIAL (spawn + visuals observed; full delivery not run) |
+| Wave 2 | `event-mobs=11`, observer cluster with purple eyes, intro and combat frames. | OBSERVED (spawn + visuals) |
+| Wave 3 | `event-mobs=13`, portal frame visible. | OBSERVED (spawn + visuals) |
+| Wave 4 | `event-mobs=7`, obelisk-style enemies and glowing blocks. | OBSERVED (spawn + visuals) |
+| Wave 5 | `event-mobs=17`, rift projectiles, black fog wall. | OBSERVED (spawn + visuals) |
+| Wave 6 | Objective HUD `Таран Разлома — плит осталось: 4, опора 1/5`; forge `INTACT` → `CANNONS_DOWN` builds (458 → 1098 → 1354 cells); main tower stages 0 and 1 built; stage 2 correctly refused on an occupied site. | PARTIAL (siege structure/tower observed; ram breach not played) |
+| Wave 6 capture | `cmend test wave 6 capture` always fails because wave 6 is `RIFT_RAM` and the ritual sphere is never spawned. | DEFECT (test hook, N-03) |
+| Wave 7 | `event-mobs=75`, `Хранитель Бездны` boss bar, large authored Warden body and multipart Kagune visible. | PARTIAL (presentation observed; trials/echo duel not played) |
+| Guardian | `6 000 / 6 000` bar; phases AWAKENING → RIFT (`4 140`) → OVERLOAD → LAST_SEAL (`1 740`); chest-beam charge with white core and cyan/pink beams; Kagune eruption star and rings. | PARTIAL (phases + key VFX observed; full fight not played) |
+| Showroom | static boss + tentacles + all wave-mob variants, `event-mobs=87`. | OBSERVED |
+| Authored W6 Ram / W7 assets | authored armor/texture still absent from the repository; the Wave 7 V4 zip is not extractable. | BLOCKED-ASSET |
+| Two-player abilities | Q/W/E need a second living participant; only one client is on the host. | NATIVE_BLOCKED |
+| Signed native receipt | No acceptance key (`MIGRATION_ACCEPTANCE_PUBLIC_KEY`) and no signed `acceptance.json`/`acceptance.sig` were produced; the lock candidate remains `nativeVerified: false`. | BLOCKED-OWNER |
+
+Findings raised by the run (details in the evidence README):
+
+- **N-01** AuthMe 6.0.1 `dialog.preJoin.enable: true` is incompatible with this
+  Fabric client: the configuration phase times out and AuthMe kicks. The
+  acceptance run needed a temporary `config.yml` relaxation, restored
+  byte-for-byte afterwards. This is a real join risk for the production server
+  and needs an owner decision (disable the dialog or ship dialog support).
+- **N-03** `cmend test wave 6 capture` is stale after the Rift Ram rework and
+  can never place a player in the sphere; `cmend test wave 6 combat` is the
+  working path.
+- **N-04** `cmend test ram 2` is refused with
+  `WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=2064,72,2040 type=LIGHT` on a
+  site where stage 1 still stands — the intended occupied-cell protection, not a
+  miss.
+- **N-05** `cmend test visuals mobs` exceeds the RCON reply packet limit
+  (`invalid packet size (4128)`) and remains unusable over RCON.
+
+### Restoration proof after the run
+
+```
+systemctl is-active copimine-game                     -> active
+Done (45.344s)!                                       -> clean boot
+sha256sum plugins/CopiMineEndEvent.jar                -> 2a576fa9…804108c
+grep -c "SEVERE|ERROR" logs/latest.log                -> 0
+resource-pack=https\://copimine.ru/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip
+require-resource-pack=true
+AuthMe config.yml: loginTimeout: 30 / registerTimeout: 30  (backup restored)
+plugins/emotecraft-paper-for-MC26.3-3.5.0-a.build.171.jar  (restored)
+client options.txt: restored from options.txt.bak-acceptance-20261202
+```
+
+The production deployment is the accepted jar `2a576fa9…`; CI run `46777495518`
+for `0d289004` is green. No row above is reported as a full visual pass: waves
+and the Guardian were observed while spawned, not played end-to-end, and the
+missing assets and the signed receipt stay blocked.

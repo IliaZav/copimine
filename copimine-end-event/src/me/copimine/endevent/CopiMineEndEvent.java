@@ -862,6 +862,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final int CARRIER_REPLACEMENT_CAP = 12;
     private static final long WAVE_REWARD_OWNER_WINDOW_MILLIS = 30_000L;
     private static final int MAX_EVENT_WAVE = EndRiftObjective.MAX_WAVE;
+    /**
+     * RCON rejects replies larger than one packet: the showroom prints 80+
+     * mob lines, so only the first few go to the sender and the full detail is
+     * written to the server log. The summary keeps the total and the distinct
+     * visual/role counts, which is what the diagnostic is for.
+     */
+    private static final int MOB_VISUAL_SENDER_LINES = 12;
     private static final int MAX_ACTIVE_VOID_MARKS = 2;
     private static final int MAX_ACTIVE_RIFT_PROJECTILES = 8;
     /**
@@ -1576,7 +1583,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** Prevents objective bootstrap from replacing a valid post-restart ritual snapshot. */
     private boolean ritualSphereStateRehydrated;
     private me.copimine.endevent.runtime.RiftRamEncounter riftRam;
-    private me.copimine.endevent.runtime.RiftRamTerrain riftRamTerrain;
     /** Last armour stage that produced a roar, so one plate tears once. */
     private int riftRamLastRoarImpact = -1;
     private Map<String,String> riftRamCheckpoint = Map.of();
@@ -1587,6 +1593,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private final Map<String, String> riftRamPillarColliderOriginals = new LinkedHashMap<>();
     private boolean riftRamPillarColliderActive;
+    /**
+     * Wave 6 construction-yard defensive structures (§6.5). Each structure is a
+     * real, journaled block batch so a wall is a genuine collider rather than a
+     * phantom display, and a crash restores the arena instead of leaving blocks
+     * behind.
+     */
+    private final List<HazardMutationJournal> waveSixStructureJournals = new ArrayList<>();
+    private final Map<Integer, WaveSixStructureBatch> waveSixStructures = new LinkedHashMap<>();
+    /** Active structure batches, keyed by journal slot. */
+    private record WaveSixStructureBatch(HazardMutationJournal journal, World world,
+                                         String eventId, long generation,
+                                         Map<String, String> originals,
+                                         Map<String, String> authored) { }
     private int waveSpawnWave;
     private int waveSpawnGroupIndex;
     private int waveSpawnEntityOffset;
@@ -1606,7 +1625,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Map<String, String> activeWorldVfxInstances = new LinkedHashMap<>();
     private final Map<UUID, UUID> ritualShieldDisplayByGuard = new LinkedHashMap<>();
     private final Map<UUID, Integer> ritualShieldRepairAttempts = new LinkedHashMap<>();
-    private UUID ritualSandboxCaptureCandidateUuid;
     private final Map<UUID, EndRiftAiPolicy.MiniBossSpell> miniBossSpells = new HashMap<>();
     private final Map<UUID, Long> nextMiniBossSpellMillis = new HashMap<>();
     private record RiftGiantStrikeCharge(UUID target, long generation, long deadlineMillis) { }
@@ -1710,6 +1728,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Map<BlockCellKey, UUID> currentRiftFractureCells = new LinkedHashMap<>();
     private long nextCurrentRiftFractureBatchTick;
     private static final int RIFT_FRACTURE_JOURNAL_SLOTS = 3;
+    /** One journal per live defensive structure; §6.5 caps the set at six. */
+    private static final int WAVE_SIX_STRUCTURE_JOURNAL_SLOTS = 7;
     private final List<HazardMutationJournal> riftFractureJournals = new ArrayList<>(RIFT_FRACTURE_JOURNAL_SLOTS);
     private long lastSuperGeyserTick = -1L;
     private long riftClusterSinceTick = -1L;
@@ -2529,6 +2549,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 riftFractureJournals.add(new HazardMutationJournal(
                         getDataFolder().toPath().resolve("rift-fractures").resolve("batch-" + slot)));
             }
+            waveSixStructureJournals.clear();
+            for (int slot = 0; slot < WAVE_SIX_STRUCTURE_JOURNAL_SLOTS; slot++) {
+                waveSixStructureJournals.add(new HazardMutationJournal(
+                        getDataFolder().toPath().resolve("wave6-structures").resolve("wall-" + slot)));
+            }
             layoutState = layoutStore.load();
             persistedLayoutState = layoutState;
             depositJournal = new DepositJournal(getDataFolder().toPath());
@@ -2973,8 +2998,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         lastSealArena = new LastSealArenaReveal(getDataFolder().toPath());
         restoreLastSealArena();
         recoverHazardJournal();
-        recoverRiftRamTerrain();
         recoverRiftFractureJournals();
+        recoverWaveSixStructureJournals();
         restorePersistedGateIfNeeded();
         boolean configuredEventInProgress = isConfigured()
                 && phase != EventPhase.UNCONFIGURED
@@ -4539,6 +4564,45 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || !batch.markRestored()) {
                 getLogger().severe("RIFT_FRACTURE_BATCH_RECOVERY_REQUIRED journal=" + batch.path());
                 forcePhase(EventPhase.RECOVERY_REQUIRED, "END_RIFT_FRACTURE_BATCH_RESTORE_PENDING");
+                return;
+            }
+        }
+    }
+
+    /**
+     * Restore the real blocks of any Wave 6 defensive structure a crash left
+     * behind.
+     *
+     * <p>A structure cell is only restored when its current BlockData is either
+     * the journaled original or the exact material this event wrote. A cell a
+     * player or another plugin changed after the crash is preserved and blocks
+     * the restart instead of being silently overwritten, and the journal stays
+     * APPLIED so nothing claims a clean arena it does not have.</p>
+     */
+    private void recoverWaveSixStructureJournals() {
+        for (HazardMutationJournal journal : waveSixStructureJournals) {
+            var saved = journal.load();
+            if (saved.valid() && (saved.status() == HazardMutationJournal.Status.EMPTY
+                    || saved.status() == HazardMutationJournal.Status.RESTORED)) continue;
+            World world = saved.valid() ? Bukkit.getWorld(saved.world()) : null;
+            if (!saved.valid() || world == null || saved.entries().isEmpty()) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_RECOVERY_REQUIRED journal=" + journal.path());
+                forcePhase(EventPhase.RECOVERY_REQUIRED, "WAVE_SIX_STRUCTURE_RESTORE_PENDING");
+                return;
+            }
+            boolean pending = false;
+            for (HazardMutationJournal.Entry entry : saved.entries()) {
+                if (!entry.isRiftStructureMutation() && !entry.isRiftForgeMutation()) { pending = true; continue; }
+                Block cell = world.getBlockAt(entry.x(), entry.floorY(), entry.z());
+                String current = cell.getBlockData().getAsString();
+                if (current.equals(entry.floorOriginal())) continue;
+                if (!current.equals(entry.webOriginal())) { pending = true; continue; }
+                restoreBlock(cell, entry.floorOriginal());
+                if (!entry.floorOriginal().equals(cell.getBlockData().getAsString())) pending = true;
+            }
+            if (pending || !journal.markRestored()) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_RECOVERY_REQUIRED journal=" + journal.path());
+                forcePhase(EventPhase.RECOVERY_REQUIRED, "WAVE_SIX_STRUCTURE_RESTORE_PENDING");
                 return;
             }
         }
@@ -7450,6 +7514,33 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         return true;
+    }
+
+    /**
+     * Local inspection of the Wave 6 main tower.
+     *
+     * <p>The four-tier finale is the fifth pillar, so a fresh sandbox would need
+     * four real Ram collisions before it could be seen at all. This raises the
+     * same tower through the production path (`raisePillar`, `crackPillar`), only
+     * skipping the four ordinary obelisks, and it never touches the official
+     * phase, roster, rewards or victory state.</p>
+     */
+    private void handleTestRam(CommandSender sender, String[] args) {
+        if (riftRam == null || activeWave != 6) {
+            message(sender, "&eСначала создай песочницу: /cmend wave spawn 6.");
+            return;
+        }
+        if (isOfficialAttemptActive()) {
+            message(sender, "&cОфициальная попытка активна; диагностический подъём башни запрещён.");
+            return;
+        }
+        int stage = Math.max(0, Math.min(2, parseInt(args, 2, 0)));
+        if (!riftRam.debugRaiseFinalTower(stage)) {
+            message(sender, "&cГлавная башня не создана; причина записана в серверном журнале.");
+            return;
+        }
+        message(sender, "&aГлавная башня создана на стадии " + stage
+                + ": четыре яруса, пушки, строительство и кузница.");
     }
 
     private boolean validTest(CommandSender sender) {
@@ -11117,7 +11208,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void handleTest(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            message(sender, "&e/cmend test showroom | run creative | wave <1-7> | scene clear | diagnostics fail [wave] | ai | boss | teleport <wave|boss> | visuals <mobs|boss> | music <phase> [player]");
+            message(sender, "&e/cmend test showroom | ram [stage 0-2] | run creative | wave <1-7> | scene clear | diagnostics fail [wave] | ai | boss | teleport <wave|boss> | visuals <mobs|boss> | music <phase> [player]");
             return;
         }
         if ("echo".equalsIgnoreCase(args[1])) {
@@ -11146,6 +11237,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         if ("showroom".equalsIgnoreCase(args[1])) {
             spawnLocalTextureShowroom(sender);
+            return;
+        }
+        if ("ram".equalsIgnoreCase(args[1])) {
+            handleTestRam(sender, args);
             return;
         }
         if ("ritual".equalsIgnoreCase(args[1])) {
@@ -11186,26 +11281,27 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 message(sender, "&cТестовая волна не создана: сначала настрой Core в загруженном event world.");
                 return;
             }
-            String testMode = args.length > 3 ? args[3].toLowerCase(Locale.ROOT) : "capture";
-            if (!Set.of("capture", "combat").contains(testMode)
-                    || (args.length > 3 && wave != 6)) {
+            String requestedMode = args.length > 3 ? args[3].toLowerCase(Locale.ROOT) : "";
+            if (!requestedMode.isEmpty() && !Set.of("capture", "combat").contains(requestedMode)) {
                 message(sender, "&e/cmend test wave <1-7> [capture|combat] (режимы только для волны 6)");
                 return;
             }
-            if (!spawnTestWave(wave, "combat".equals(testMode))) {
-                message(sender, "&cТестовая волна не запущена; причина записана в серверном журнале.");
+            if (!requestedMode.isEmpty() && wave != 6) {
+                message(sender, "&e/cmend test wave <1-7> [capture|combat] (режимы только для волны 6)");
                 return;
             }
-            if (wave == 6 && !"combat".equals(testMode)
-                    && !prepareSandboxRitualCapture(sender instanceof Player player ? player : null)) {
-                if (!clearWaveEntities()) {
-                    message(sender, "&cТест захвата остановлен: список бойцов Wave 2 не сохранён.");
-                    return;
-                }
-                clearWaveObjectiveState();
-                activeWave = 0;
-                saveStateAsync();
-                message(sender, "&cТест захвата отменён: не удалось поместить живого участника в печать.");
+            if (wave == 6 && "capture".equals(requestedMode)) {
+                // Wave 6 stopped being the ritual-prison encounter in the Rift
+                // Ram rework: objective(6) is RIFT_RAM, so the ritual sphere is
+                // never spawned and the old capture path could only fail after
+                // rolling the freshly spawned siege back. Refuse before anything
+                // is created and point at the mode that actually works.
+                message(sender, "&eВолна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет; используйте /cmend test wave 6 combat.");
+                return;
+            }
+            String testMode = requestedMode.isEmpty() ? (wave == 6 ? "combat" : "capture") : requestedMode;
+            if (!spawnTestWave(wave, "combat".equals(testMode))) {
+                message(sender, "&cТестовая волна не запущена; причина записана в серверном журнале.");
                 return;
             }
             if (wave == 3 || wave == 5 || wave == 6) {
@@ -11213,9 +11309,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             message(sender, "&aТестовая волна создана; official phase/roster/victory не изменены.");
             if (wave == 6) {
-                message(sender, "combat".equals(testMode)
-                        ? "&eБоевой тест: захват отключён, заклинания работают; пять магов завершают волну."
-                        : "&eТы захвачен в парящую сферу; для Q/W/E нужен второй живой участник.");
+                message(sender, "&eБоевой тест осады: захвата нет, заклинания работают; пять магов завершают волну.");
             }
             return;
         }
@@ -11228,25 +11322,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         message(sender, "&e/cmend test showroom | run creative | wave <1-7> | scene <clear> | diagnostics fail [wave] | ai | boss | teleport <wave|boss> | visuals <mobs|boss> | music <phase> [player]");
-    }
-
-    private boolean prepareSandboxRitualCapture(Player requester) {
-        if (!testWaveFrontVisualMode || activeWave != 6 || isRitualCombatSandbox()) return false;
-        if (requester != null && !isActiveArenaParticipant(requester)) return false;
-        Player tester = requester != null ? requester : activeWaveParticipants().stream().findFirst().orElse(null);
-        Location core = coreCombatAnchorLocation();
-        if (tester == null || core == null) return false;
-        Location seal = core.clone().add(0.0D, 1.05D, 0.0D);
-        seal.setYaw(tester.getLocation().getYaw());
-        seal.setPitch(tester.getLocation().getPitch());
-        if (!tester.teleport(seal)) return false;
-        ritualSandboxCaptureCandidateUuid = tester.getUniqueId();
-        try {
-            attemptRitualPrisonerCapture(System.currentTimeMillis());
-            return tester.getUniqueId().equals(ritualPrisonerId());
-        } finally {
-            ritualSandboxCaptureCandidateUuid = null;
-        }
     }
 
     /**
@@ -11682,7 +11757,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         String requested = args[2].toLowerCase(Locale.ROOT);
         if ("mobs".equals(requested)) {
-            int reported = 0;
+            List<String> details = new ArrayList<>();
+            Set<String> distinctVisuals = new LinkedHashSet<>();
+            Map<String, Integer> roles = new LinkedHashMap<>();
             for (Entity entity : new ArrayList<>(ownedEntities.values())) {
                 if (!(entity instanceof Mob) || !isWaveCombatKind(readString(entity, keyKind))) {
                     continue;
@@ -11692,14 +11769,32 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     continue;
                 }
                 String resource = clientVisualResourcePath(visual);
-                message(sender, "&7MOB_VISUAL uuid=" + entity.getUniqueId()
-                        + " role=" + readString(entity, keyKind)
+                String role = readString(entity, keyKind);
+                distinctVisuals.add(visual);
+                roles.merge(role, 1, Integer::sum);
+                details.add("MOB_VISUAL uuid=" + entity.getUniqueId()
+                        + " role=" + role
                         + " clientVisual=" + visual
                         + " boundViewers=" + eventAudience().size()
                         + " resource=" + (resource.isBlank() ? "UNMAPPED" : resource));
-                reported++;
+            }
+            for (String detail : details) {
+                getLogger().info(detail);
+            }
+            int reported = details.size();
+            int senderLines = 0;
+            for (String detail : details) {
+                if (senderLines >= MOB_VISUAL_SENDER_LINES) {
+                    break;
+                }
+                message(sender, "&7" + detail);
+                senderLines++;
             }
             String total = "MOB_VISUAL_TOTAL=" + reported
+                    + " distinctVisuals=" + distinctVisuals.size()
+                    + " roles=" + roles
+                    + " senderLines=" + senderLines
+                    + " fullDetail=server-log"
                     + " official_phase_unchanged=true roster_unchanged=true victory_unchanged=true";
             getLogger().info(total);
             message(sender, "&7" + total);
@@ -13164,9 +13259,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onArenaFluidFlow(BlockFromToEvent event) {
-        if (riftRamTerrain != null && (riftRamTerrain.owns(event.getBlock())
-                || riftRamTerrain.owns(event.getToBlock()))
-                || isProtectedEventLocation(event.getBlock().getLocation())
+        if (isProtectedEventLocation(event.getBlock().getLocation())
                 || isProtectedEventLocation(event.getToBlock().getLocation())) {
             event.setCancelled(true);
         }
@@ -13181,8 +13274,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onArenaIgnite(BlockIgniteEvent event) {
-        if (riftRamTerrain != null && riftRamTerrain.owns(event.getIgnitingBlock())
-                || isProtectedEventLocation(event.getBlock().getLocation())) {
+        if (isProtectedEventLocation(event.getBlock().getLocation())) {
             event.setCancelled(true);
         }
     }
@@ -13679,9 +13771,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         Entity entity = displayId == null ? null : ownedEntities.get(displayId);
         return entity instanceof ItemDisplay display
-                && EVENT_KIND_TENTACLE.equals(readString(display, keyKind))
-                && ownedBySession(display, eventId, generation)
-                && ownedBySession(hitbox, eventId, generation) ? display : null;
+                && EVENT_KIND_TENTACLE.equals(readString(display, keyKind)) ? display : null;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -22131,11 +22221,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 volleyId = shooter == null ? arrow.getUniqueId() : shooter.getUniqueId();
             }
             int affected = 0;
-            boolean spireLance = riftRam != null && activeWave == 6 && shooter != null
-                    && riftRam.isSpireHarbinger(shooter.getUniqueId());
-            double radius = spireLance ? 4D : SkeletonArrowPolicy.EXPLOSIVE_DAMAGE_RADIUS_BLOCKS;
-            double damage = spireLance ? WaveSixPillarSkeletonPolicy.SPIRE_LANCE_DAMAGE
-                    : SkeletonArrowPolicy.EXPLOSIVE_DAMAGE;
+            double radius = SkeletonArrowPolicy.EXPLOSIVE_DAMAGE_RADIUS_BLOCKS;
             for (Player player : ritualFreeTargetsForProjectile(arrow)) {
                 boolean sameWorld = player.getWorld().equals(world);
                 double distanceSquared = sameWorld
@@ -22158,9 +22244,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     continue;
                 }
                 if (shooter != null && shooter.isValid() && !shooter.isDead()) {
-                    player.damage(damage, shooter);
+                    player.damage(SkeletonArrowPolicy.EXPLOSIVE_DAMAGE, shooter);
                 } else {
-                    player.damage(damage);
+                    player.damage(SkeletonArrowPolicy.EXPLOSIVE_DAMAGE);
                 }
                 affected++;
             }
@@ -22170,7 +22256,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             spawnEventParticle(point, Particle.EXPLOSION, 1, 0.0D, 0.0D, 0.0D, 0.0D);
             world.playSound(point, Sound.ENTITY_GENERIC_EXPLODE, 0.65F, 1.35F);
             getLogger().info("SKELETON_EXPLOSIVE_ARROW_DETONATED arrow=" + arrow.getUniqueId()
-                    + " damage=" + damage
+                    + " damage=" + SkeletonArrowPolicy.EXPLOSIVE_DAMAGE
                     + " radius=" + radius + " affected_players=" + affected
                     + " breakBlocks=false fire=false");
         }
@@ -30278,11 +30364,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     // =====================================================================
 
     /** Generation-scoped runtime; all callbacks retain the originating attempt identity. */
-    private void recoverRiftRamTerrain() {
-        riftRamTerrain = new me.copimine.endevent.runtime.RiftRamTerrain(getDataFolder().toPath(), getLogger());
-        if (!riftRamTerrain.recover()) markWave6RecoveryRequired("RIFT_RAM_SIEGE_TERRAIN_RESTORE_PENDING");
-    }
-
     private void startRiftRam(World world, Location core) {
         if (riftRam != null) return;
         final String ownerEvent = eventId;
@@ -30293,10 +30374,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             markWave6RecoveryRequired("RIFT_RAM_CHECKPOINT_SCOPE_MISMATCH");
             return;
         }
-        if (riftRamTerrain == null) recoverRiftRamTerrain();
-        if (phase == EventPhase.RECOVERY_REQUIRED) return;
         riftRamLastRoarImpact = -1;
-        var protectedCells = lastSealProtectedCells();
         riftRam = new me.copimine.endevent.runtime.RiftRamEncounter(
                 new me.copimine.endevent.runtime.RiftRamEncounter.Host() {
             public void pose(Ravager actor, String pose, int durationTicks) {
@@ -30375,20 +30453,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 // as the Ram, so both obey one eligibility and accounting rule.
                 return applyWaveAbilityDamage(source, player, amount);
             }
-            public boolean protectedCell(Location cell) {
-                return protectedCells.test(cell) || isGateLocation(cell) || isObeliskReserved(cell);
-            }
-            public boolean beginSiegeTerrain(int slot, World terrainWorld,
-                    Map<me.copimine.endevent.runtime.RiftRamTerrain.Cell, Material> edits) {
-                return active() && world.equals(terrainWorld)
-                        && riftRamTerrain.start(slot, ownerEvent, ownerGeneration, terrainWorld, edits);
-            }
-            public me.copimine.endevent.runtime.RiftRamTerrain.Progress advanceSiegeTerrain(int slot) {
-                return riftRamTerrain.advance(slot, ownerEvent, ownerGeneration);
-            }
-            public boolean clearSiegeTerrain(int slot) {
-                return riftRamTerrain.restore(slot, ownerEvent, ownerGeneration);
-            }
             public Arrow spawnBoneArrow(Location origin, Vector direction, double speed, double damage) {
                 // A real, visible, event-owned arrow. Bukkit spawns arrows hidden,
                 // so the visibility flag is part of the contract, not a nicety.
@@ -30402,26 +30466,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 arrow.addScoreboardTag("clearlag_exclude");
                 return arrow;
             }
-            public boolean reserveMarksmanVolley(UUID group, int count) {
-                return activeEventArrowAges.size() + count <= MAX_ACTIVE_EVENT_ARROWS
-                        && reserveWaveProjectileGroup(group, count);
-            }
-            public void releaseMarksmanReservations(UUID group) {
-                waveProjectileAdmission.releaseUnspawnedReservations(group);
-            }
-            public boolean prepareBoneArrow(Arrow arrow, WaveSixPillarSkeletonPolicy.Ability ability, UUID group) {
-                String model = switch (ability) {
-                    case BONE_RAIN -> "end_rift_arrow_rain";
-                    case SPIRE_LANCE -> "end_rift_rift_bolt";
+            public boolean prepareBoneArrow(Arrow arrow,
+                                            WaveSixPillarSkeletonPolicy.ArrowKind kind) {
+                // §6.7: the arrow type is explicit, never guessed from damage.
+                String model = switch (kind) {
+                    case RAIN -> "end_rift_arrow_rain";
+                    case RUPTURE -> "end_rift_rift_bolt";
                     default -> "end_rift_triple_arrow";
                 };
-                tag(arrow, EVENT_KIND_PROJECTILE, 6, isOfficialCurrentAttempt());
-                tagArrowSpell(arrow, ability == WaveSixPillarSkeletonPolicy.Ability.SPIRE_LANCE
-                        ? ARROW_SPELL_EXPLOSIVE : ARROW_SPELL_SKELETON);
-                tagEventArrowVolley(arrow, group);
                 tagEliteArrowModel(arrow, model);
                 arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-                arrow.setGravity(ability == WaveSixPillarSkeletonPolicy.Ability.BONE_RAIN);
+                // The falling hail volley is a real drop: gravity on, pushed
+                // straight down. The rupture bolt keeps its aimed ballistic arc
+                // and the triple-shot fan keeps its authored straight flight.
+                boolean falls = kind != WaveSixPillarSkeletonPolicy.ArrowKind.TRIPLE;
+                arrow.setGravity(falls);
+                if (kind == WaveSixPillarSkeletonPolicy.ArrowKind.RAIN)
+                    arrow.setVelocity(new Vector(0, -WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED, 0));
                 return trackEventArrow(arrow);
             }
             public boolean canLaunchBoneArrow(Location origin) {
@@ -30432,15 +30493,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 floorProjection.setY(combatFloorY() + 1D);
                 return isArenaLocation(floorProjection) && origin.getBlock().isPassable();
             }
-            public boolean placePillarCollider(Location centre, int halfWidth, int height,
-                                               java.util.function.Predicate<Location> occupied) {
-                return placeRiftRamPillarCollider(ownerEvent, ownerGeneration, centre, halfWidth, height, occupied);
+            public boolean placePillarCollider(Location centre, int halfWidth, int height) {
+                return placeRiftRamPillarCollider(ownerEvent, ownerGeneration, centre, halfWidth, height);
             }
             public boolean clearPillarCollider() {
                 return clearRiftRamPillarCollider("pillar-retired");
             }
             public boolean volumeFree(Location centre, int halfWidth, int height) {
                 return riftRamPillarVolumeFree(centre, halfWidth, height);
+            }
+            public int placeStructure(java.util.List<int[]> cells, java.util.List<String> materials) {
+                return placeWaveSixStructure(ownerEvent, ownerGeneration, cells, materials);
+            }
+            public boolean clearStructure(int batchId) {
+                return clearWaveSixStructure(batchId);
+            }
+            public int placeForgeTerrain(java.util.List<int[]> cells, java.util.List<String> materials) {
+                return placeWaveSixForge(ownerEvent, ownerGeneration, cells, materials);
+            }
+            public boolean clearForgeTerrain(int batchId) {
+                return clearWaveSixStructure(batchId);
             }
             public boolean swarmVolumeFree(Location site, double width, double height) {
                 return riftRamSwarmVolumeFree(site, width, height);
@@ -30458,37 +30530,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public void visualsChanged() {
                 for (Player viewer : activeWaveParticipants()) refreshClientBindingsForPlayer(viewer);
             }
+            public void log(String message) {
+                getLogger().info(message + " event=" + ownerEvent + " generation=" + ownerGeneration);
+            }
         });
         if (!riftRamCheckpoint.isEmpty()) {
             if (!clearRiftRamRestartPresentation()) return;
             riftRam.restore(riftRamCheckpoint);
         } else riftRam.start(currentWaveScalePlayers);
-    }
-
-    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
-    public void onRiftRamMarksmanNativeShot(EntityShootBowEvent event) {
-        if (riftRam != null && activeWave == 6 && riftRam.isSpireHarbinger(event.getEntity().getUniqueId())) {
-            event.setCancelled(true);
-            event.getProjectile().remove();
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onRiftRamMarksmanFall(EntityDamageEvent event) {
-        if (riftRam != null && activeWave == 6 && event.getCause() == EntityDamageEvent.DamageCause.FALL
-                && riftRam.marksmanIsFalling(event.getEntity())) event.setCancelled(true);
-    }
-
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void onRiftRamMarksmanVolley(EntityDamageByEntityEvent event) {
-        if (riftRam == null || activeWave != 6 || !(event.getDamager() instanceof Arrow arrow)
-                || !(event.getEntity() instanceof Player player) || !isEventArrow(arrow)
-                || !(arrow.getShooter() instanceof Skeleton shooter)
-                || !riftRam.isSpireHarbinger(shooter.getUniqueId())) return;
-        if (!riftRam.admitMarksmanArrow(eventArrowVolleyId(arrow), player)) {
-            event.setCancelled(true);
-            cleanupEventArrow(arrow.getUniqueId());
-        }
     }
 
     /**
@@ -30576,8 +30625,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * leave an invisible wall standing in the arena.</p>
      */
     private boolean placeRiftRamPillarCollider(String ownerEvent, long ownerGeneration,
-                                               Location centre, int halfWidth, int height,
-                                               java.util.function.Predicate<Location> occupied) {
+                                               Location centre, int halfWidth, int height) {
         if (centre == null || centre.getWorld() == null || halfWidth < 1 || height < 1) {
             return false;
         }
@@ -30613,20 +30661,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (!world.isChunkLoaded(cx, cz)) return false;
             }
         }
+        // Only PLAYERS block a collider placement. The Ram itself is parked
+        // against the pillar after every impact, so including it here refused
+        // the rebuild on the impact tick: the old collider had already been
+        // cleared above, the fresh placement returned false, and crackPillar
+        // then threw IllegalStateException, killing the whole Wave 6 encounter.
         var volume = new BoundingBox(minX, baseY, minZ, maxX + 1D, baseY + height, maxZ + 1D);
-        var bodies = world.getNearbyEntities(volume,
-                entity -> entity instanceof LivingEntity && entity.isValid() && !entity.isDead());
-        if (bodies.stream().anyMatch(entity -> {
-            BoundingBox box = entity.getBoundingBox();
-            for (int x = (int) Math.floor(box.getMinX()); x < box.getMaxX(); x++) {
-                for (int y = (int) Math.floor(box.getMinY()); y < box.getMaxY(); y++) {
-                    for (int z = (int) Math.floor(box.getMinZ()); z < box.getMaxZ(); z++) {
-                        if (occupied.test(new Location(world, x, y, z))) return true;
-                    }
-                }
-            }
-            return false;
-        })) {
+        if (!world.getNearbyEntities(volume, entity -> entity instanceof Player
+                && entity.isValid() && !entity.isDead()).isEmpty()) {
             getLogger().severe("END_RIFT_RAM_PILLAR_COLLIDER_REFUSED event=" + ownerEvent
                     + " generation=" + ownerGeneration + " reason=player-in-collider"
                     + " centre=" + minX + "," + baseY + "," + minZ);
@@ -30642,7 +30684,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int y = baseY; y < baseY + height; y++) {
-                    if (!occupied.test(new Location(world, x, y, z))) continue;
                     Block cell = world.getBlockAt(x, y, z);
                     // Never encase a player or overwrite real terrain: the site
                     // was already vetted as open, so anything solid here means
@@ -30777,6 +30818,256 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         getLogger().severe("END_RIFT_RAM_COLLIDER_RESTORE_PENDING event=" + eventId
                 + " generation=" + generation + " cell=" + x + "," + y + "," + z);
         return false;
+    }
+
+    /** Place one Wave 6 defensive structure as real, journaled blocks (§6.5). */
+    public int placeWaveSixStructure(String ownerEvent, long ownerGeneration,
+                                     List<int[]> cells, List<String> materials) {
+        return placeWaveSixBlocks(ownerEvent, ownerGeneration, cells, materials, false);
+    }
+
+    /**
+     * Place the §6.6 forge lava network as real, journaled terrain.
+     *
+     * <p>Unlike a wall, a trench has to replace the floor the party is standing
+     * on. Every cell is therefore admitted against a different rule: a solid or
+     * air arena block is allowed, a liquid, plant or tile entity is skipped, and
+     * a cell a player or an event-owned body currently occupies is skipped
+     * rather than entombing them. The exact original BlockData is journaled
+     * before the first write, so the same durable owner that restores walls also
+     * restores the relief bit for bit.</p>
+     */
+    public int placeWaveSixForge(String ownerEvent, long ownerGeneration,
+                                 List<int[]> cells, List<String> materials) {
+        return placeWaveSixBlocks(ownerEvent, ownerGeneration, cells, materials, true);
+    }
+
+    private int placeWaveSixBlocks(String ownerEvent, long ownerGeneration,
+                                   List<int[]> cells, List<String> materials, boolean terrain) {
+        String mutation = terrain ? "RIFT_FORGE" : "RIFT_STRUCTURE";
+        int cellLimit = terrain ? 4096 : 512;
+        if (cells == null || materials == null || cells.isEmpty()
+                || cells.size() != materials.size() || cells.size() > cellLimit) return -1;
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) return -1;
+        int slot = -1;
+        for (int index = 0; index < waveSixStructureJournals.size(); index++) {
+            if (waveSixStructures.containsKey(index)) continue;
+            slot = index;
+            break;
+        }
+        if (slot < 0) return -1;
+        HazardMutationJournal journal = waveSixStructureJournals.get(slot);
+        var saved = journal.load();
+        if (!saved.valid() || (saved.status() != HazardMutationJournal.Status.EMPTY
+                && saved.status() != HazardMutationJournal.Status.RESTORED
+                && !saved.entries().isEmpty())) {
+            getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=journal-busy slot=" + slot
+                    + " status=" + saved.status());
+            return -1;
+        }
+        double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, minZ = Double.MAX_VALUE;
+        double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+        Map<String, String> originals = new LinkedHashMap<>();
+        Map<String, String> authored = new LinkedHashMap<>();
+        // Pass 1: prove the whole requested volume before touching anything.
+        // A terrain cell that cannot be proven safe is skipped (the plan shrinks
+        // locally and the build reports the deviation); a wall cell refuses the
+        // whole structure instead of standing half-raised.
+        List<Block> admitted = new ArrayList<>(cells.size());
+        List<String> admittedMaterials = new ArrayList<>(cells.size());
+        for (int index = 0; index < cells.size(); index++) {
+            int[] cell = cells.get(index);
+            if (cell == null || cell.length != 3) {
+                if (terrain) continue;
+                return -1;
+            }
+            int x = cell[0], y = cell[1], z = cell[2];
+            Location at = new Location(world, x + .5D, y, z + .5D);
+            if (!isArenaLocation(at) || y < world.getMinHeight() || y >= world.getMaxHeight()
+                    || !world.isChunkLoaded(x >> 4, z >> 4)
+                    || !world.getWorldBorder().isInside(at)) {
+                if (terrain) continue;
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=unsafe-site cell=" + x + "," + y + "," + z);
+                return -1;
+            }
+            Block block = world.getBlockAt(x, y, z);
+            if (block.getState() instanceof org.bukkit.block.TileState) {
+                if (terrain) continue;
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=tile-state cell=" + x + "," + y + "," + z);
+                return -1;
+            }
+            if (terrain) {
+                if (!block.getType().isSolid() && !block.getType().isAir()) continue;
+            } else if (!block.getType().isAir()) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=" + x + "," + y + "," + z
+                        + " type=" + block.getType());
+                return -1;
+            }
+            String wanted;
+            try {
+                wanted = Bukkit.createBlockData(materials.get(index)).getAsString();
+            } catch (IllegalArgumentException invalid) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=invalid-material "
+                        + materials.get(index));
+                return -1;
+            }
+            admitted.add(block);
+            admittedMaterials.add(wanted);
+            minX = Math.min(minX, x); minY = Math.min(minY, y); minZ = Math.min(minZ, z);
+            maxX = Math.max(maxX, x + 1D); maxY = Math.max(maxY, y + 1D); maxZ = Math.max(maxZ, z + 1D);
+        }
+        if (admitted.isEmpty()) {
+            getLogger().severe("WAVE_SIX_" + (terrain ? "FORGE" : "STRUCTURE")
+                    + "_REFUSED reason=no-admissible-cell");
+            return -1;
+        }
+        var volume = new BoundingBox(minX, minY, minZ, maxX, maxY, maxZ);
+        if (terrain) {
+            // Never dig a cell out from under a standing body. The Ram moves
+            // through the host's permit path, but a player would simply fall.
+            // Each body box is extended one block downward because removing the
+            // support block under a standing player is exactly the trap the
+            // contract forbids.
+            List<BoundingBox> bodies = new ArrayList<>();
+            for (Player player : world.getPlayers()) {
+                if (player != null && player.isValid() && !player.isDead()) {
+                    BoundingBox box = player.getBoundingBox();
+                    bodies.add(new BoundingBox(box.getMinX(), box.getMinY() - 1.2D, box.getMinZ(),
+                            box.getMaxX(), box.getMaxY(), box.getMaxZ()));
+                }
+            }
+            for (Entity entity : world.getNearbyEntities(volume)) {
+                if (entity instanceof Ravager && entity.isValid() && !entity.isDead()) {
+                    BoundingBox box = entity.getBoundingBox();
+                    bodies.add(new BoundingBox(box.getMinX(), box.getMinY() - 1.2D, box.getMinZ(),
+                            box.getMaxX(), box.getMaxY(), box.getMaxZ()));
+                }
+            }
+            for (int index = 0; index < admitted.size(); index++) {
+                Block block = admitted.get(index);
+                double x = block.getX(), y = block.getY(), z = block.getZ();
+                boolean occupied = bodies.stream().anyMatch(body ->
+                        body.getMinX() < x + 1D && body.getMaxX() > x
+                                && body.getMinY() < y + 1D && body.getMaxY() > y
+                                && body.getMinZ() < z + 1D && body.getMaxZ() > z);
+                if (occupied) {
+                    admitted.remove(index);
+                    admittedMaterials.remove(index);
+                    index--;
+                }
+            }
+            if (admitted.isEmpty()) {
+                getLogger().severe("WAVE_SIX_FORGE_REFUSED reason=bodies-on-mask");
+                return -1;
+            }
+        } else if (!world.getNearbyEntities(volume, entity -> entity instanceof Player
+                && entity.isValid() && !entity.isDead()).isEmpty()) {
+            getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=player-in-structure");
+            return -1;
+        }
+        for (int index = 0; index < admitted.size(); index++) {
+            Block block = admitted.get(index);
+            String key = block.getX() + ":" + block.getY() + ":" + block.getZ();
+            originals.putIfAbsent(key, block.getBlockData().getAsString());
+            authored.put(key, admittedMaterials.get(index));
+        }
+        List<HazardMutationJournal.Entry> entries = new ArrayList<>(originals.size());
+        for (Map.Entry<String, String> entry : originals.entrySet()) {
+            String[] parts = entry.getKey().split(":");
+            entries.add(new HazardMutationJournal.Entry(Integer.parseInt(parts[0]),
+                    Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), entry.getValue(),
+                    authored.get(entry.getKey()), mutation,
+                    world.getUID().toString(), ownerEvent, ownerGeneration));
+        }
+        if (!journal.prepare(ownerEvent, ownerGeneration, world.getName(), entries)) {
+            getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=journal-prepare-failed journal="
+                    + journal.path() + " failure=" + journal.lastFailure());
+            return -1;
+        }
+        List<Block> written = new ArrayList<>(originals.size());
+        try {
+            for (Map.Entry<String, String> entry : authored.entrySet()) {
+                String[] parts = entry.getKey().split(":");
+                Block block = world.getBlockAt(Integer.parseInt(parts[0]),
+                        Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+                BlockData data = Bukkit.createBlockData(entry.getValue());
+                block.setBlockData(data, false);
+                if (!data.equals(block.getBlockData())) throw new IllegalStateException("structure write not confirmed");
+                written.add(block);
+            }
+            if (!journal.markApplied()) throw new IllegalStateException("structure journal not APPLIED");
+        } catch (RuntimeException failure) {
+            getLogger().log(Level.SEVERE, "WAVE_SIX_STRUCTURE_APPLY_FAILED event=" + ownerEvent
+                    + " generation=" + ownerGeneration, failure);
+            rollbackWaveSixStructureCells(written, originals);
+            journal.markRestored();
+            return -1;
+        }
+        waveSixStructures.put(slot, new WaveSixStructureBatch(journal, world, ownerEvent,
+                ownerGeneration, originals, authored));
+        getLogger().info("WAVE_SIX_" + (terrain ? "FORGE" : "STRUCTURE") + "_PLACED event=" + ownerEvent
+                + " generation=" + ownerGeneration + " batch=" + slot
+                + " cells=" + originals.size()
+                + " centre=" + minX + "," + minY + "," + minZ);
+        return slot;
+    }
+
+    /** Restore one structure's real blocks and retire its journal batch. */
+    public boolean clearWaveSixStructure(int batchId) {
+        WaveSixStructureBatch batch = waveSixStructures.remove(batchId);
+        if (batch == null) return true;
+        World world = batch.world() == null ? null : Bukkit.getWorld(batch.world().getName());
+        if (world == null) {
+            waveSixStructures.put(batchId, batch);
+            getLogger().severe("WAVE_SIX_STRUCTURE_CLEAR_REFUSED reason=world-unavailable");
+            return false;
+        }
+        boolean pending = false;
+        for (Map.Entry<String, String> entry : batch.originals().entrySet()) {
+            String[] parts = entry.getKey().split(":");
+            int x = Integer.parseInt(parts[0]), y = Integer.parseInt(parts[1]), z = Integer.parseInt(parts[2]);
+            Block block = world.getBlockAt(x, y, z);
+            String current = block.getBlockData().getAsString();
+            if (entry.getValue().equals(current)) continue;
+            if (!current.equals(batch.authored().get(entry.getKey()))) { pending = true; continue; }
+            restoreBlock(block, entry.getValue());
+            if (!entry.getValue().equals(block.getBlockData().getAsString())) pending = true;
+        }
+        if (pending || !batch.journal().markRestored()) {
+            waveSixStructures.put(batchId, batch);
+            getLogger().severe("WAVE_SIX_STRUCTURE_CLEAR_PENDING batch=" + batchId
+                    + " journal=" + batch.journal().path());
+            return false;
+        }
+        getLogger().info("WAVE_SIX_STRUCTURE_CLEARED event=" + eventId
+                + " batch=" + batchId + " cells=" + batch.originals().size());
+        return true;
+    }
+
+    private void rollbackWaveSixStructureCells(List<Block> written, Map<String, String> originals) {
+        for (Block block : written) {
+            String key = block.getX() + ":" + block.getY() + ":" + block.getZ();
+            String original = originals.get(key);
+            if (original == null) continue;
+            try {
+                restoreBlock(block, original);
+            } catch (RuntimeException ignored) {
+                // The journal stays APPLIED and boot recovery finishes the job.
+            }
+        }
+    }
+
+    /** Remove every structure batch of one event generation during cleanup. */
+    private void clearWaveSixStructures(String reason) {
+        if (waveSixStructures.isEmpty()) return;
+        List<Integer> ids = new ArrayList<>(waveSixStructures.keySet());
+        for (Integer id : ids) {
+            if (!clearWaveSixStructure(id)) {
+                getLogger().severe("WAVE_SIX_STRUCTURE_CLEANUP_PENDING event=" + eventId
+                        + " batch=" + id + " reason=" + reason);
+            }
+        }
     }
 
     private boolean clearRiftRamRestartPresentation() {
@@ -33961,8 +34252,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         || EVENT_KIND_PAD.equals(kind)) {
                     continue;
                 }
-                entity.remove();
+                // Unregister first: EntityRemoveEvent fires synchronously inside
+                // remove(), and a protected Wave-6 actor still indexed at that
+                // moment is classified UNEXPECTED, which forced a false
+                // RECOVERY_REQUIRED during a standard cleanup.
                 unregisterOwnedEntity(entity.getUniqueId(), "legacy-wave6-cleanup");
+                if (entity.isValid()) {
+                    entity.remove();
+                }
                 waveObjectiveVisuals.remove(entity.getUniqueId());
                 removed++;
             }
@@ -34321,10 +34618,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 .toList();
         if (participants.isEmpty()) {
             return;
-        }
-        if (ritualSandboxCaptureCandidateUuid != null) {
-            participants = participants.stream().sorted(Comparator.comparingInt(player ->
-                    ritualSandboxCaptureCandidateUuid.equals(player.getUniqueId()) ? 0 : 1)).toList();
         }
         List<RitualSealCapturePolicy.Candidate> candidates = participants.stream()
                 .map(player -> {
@@ -56361,9 +56654,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // exercise: the shot must own a legal center stand and must not be staged
         // into an already-lethal full-arena firefront, which would overlap the aim
         // window into unavoidable damage (sections 7.1.1 and 9E.02).
-        if (!ChestBeamPolicy.mayCast(stand != null, false)) {
+        boolean lethalFirefront = arenaInfernoTask != null && !arenaInfernoTask.isCancelled();
+        if (!ChestBeamPolicy.mayCast(stand != null, lethalFirefront)) {
             getLogger().info("BOSS_CHEST_BEAM_CORE_STAGE_REFUSED event=" + eventId
-                    + " boss=" + boss.getUniqueId() + " reason=no-legal-center");
+                    + " boss=" + boss.getUniqueId() + " reason="
+                    + (lethalFirefront ? "lethal-firefront" : "no-legal-center"));
             return false;
         }
         if (alreadyCentered) {
@@ -56546,15 +56841,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 aims.set(index, new ChestBeamPolicy.Aim(chest.getX(), chest.getY(), chest.getZ(),
                         lane.dx(), lane.dy(), lane.dz()));
             }
-            // Owner's latest decision: the live beam slowly hunts its assigned
-            // body instead of staying a completely frozen ray. The per-tick turn
-            // is capped far below a normal strafe (ChestBeamPolicy), so a player
-            // can still step out of the lane, while a parked body is held. The
-            // target identity itself is never re-selected: each lane only tracks
-            // the exact player chosen at aim-lock, and a dead/logged-out target
-            // leaves the lane frozen at its last direction.
-            if (!aims.isEmpty()
-                    && (ChestBeamPolicy.chargingAt(tick) || ChestBeamPolicy.damagesAt(tick))) {
+            // §10.1: the aim is locked before the beam becomes dangerous and is
+            // never re-aimed once it fires, so a player who watched the charge
+            // can always step out of the announced lane. Tracking only exists in
+            // the charge window, at a fraction of walk speed.
+            if (!aims.isEmpty() && ChestBeamPolicy.chargingAt(tick)) {
                 for (int lane = 0; lane < aims.size() && lane < trackedTargets.size(); lane++) {
                     Player hunted = Bukkit.getPlayer(trackedTargets.get(lane));
                     if (hunted == null || !hunted.isOnline() || hunted.isDead()
@@ -60130,8 +60421,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     }
                 }
             }
-            public void impact(Location origin, int kind) {
-                boolean stab = kind == me.copimine.protocol.KaguneSpellFrame.STAB;
+            public void impact(Location origin, int kind) {                boolean stab = kind == me.copimine.protocol.KaguneSpellFrame.STAB;
                 playEncounterAbilityAudioAt(origin, stab ? "kagune_stab" : "kagune_eruption");
                 origin.getWorld().playSound(origin, stab ? Sound.ITEM_TRIDENT_THROW : Sound.BLOCK_SCULK_CATALYST_BLOOM,
                         SoundCategory.HOSTILE, 1.15F, stab ? .63F : .52F);
@@ -62116,6 +62406,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (toward.lengthSquared() <= 0.01D) return true;
         Vector forward = display.getLocation().getDirection().setY(0.0D).normalize();
         return forward.dot(toward.normalize()) >= Math.cos(Math.toRadians(30.0D));
+    }
+
+    private EventConfig.SmallKaguneTuning smallKaguneTuning() {
+        return config == null ? EventConfig.SmallKaguneTuning.defaults() : config.smallKaguneTuning();
     }
 
     private boolean withinSmallKaguneRange(ItemDisplay display, Player target) {
@@ -71695,7 +71989,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 case "wave" -> List.of("spawn", "clear");
                 case "boss" -> List.of("spawn", "official", "info", "damage", "phase", "kill", "spell");
                 case "client" -> List.of("status", "bindboss", "clear");
-                 case "test" -> List.of("run", "wave", "scene", "boss", "teleport", "visuals", "music", "diagnostics");
+                 case "test" -> List.of("run", "wave", "scene", "boss", "teleport", "visuals", "music", "diagnostics", "showroom", "ram");
                  default -> List.of();
             };
         }

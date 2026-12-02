@@ -90,6 +90,9 @@ public class RamChargePermitProbe {
   boolean closed;
   Set<UUID> chargeHits=new HashSet<>();
   boolean movementVolumeOpen(Location at){return true;}void recover(){recoveries++;}void impact(){impacts++;}
+  // Construction obstacles are staged separately; this flat fixture has none.
+  List<Object> structures=new ArrayList<>();
+  boolean shatterStructuresOnPath(Location from,Location to){return false;}
   static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
   public static void main(String[] args){
     RamChargePermitProbe p=new RamChargePermitProbe();p.ownedEntities.put(p.ram.uuid,p.ram);

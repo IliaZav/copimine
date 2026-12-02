@@ -48,15 +48,13 @@ public final class ChestBeamPolicy {
     public static final double LIFT = 0.22D;
 
     /**
-     * Owner's latest decision: the fired beam slowly hunts the selected player's
-     * body instead of staying a completely frozen ray, but a player must still be
-     * able to walk out of it. The per-tick turn is deliberately far slower than a
-     * normal strafe: at the beam radius a body crosses the danger band in a few
-     * ticks, while the lane needs many ticks to follow, so escape is real and the
-     * damage stays dodgeable (specification 7.1.3: never follow perfectly).
+     * §10.1: aim-lock tracking is charge-only.
      *
-     * <p>0.0060 rad/tick is about 0.34 deg/tick, i.e. roughly 6 deg per second at
-     * 20 TPS. It is visible across a whole charge but never a tracking laser.</p>
+     * <p>During the charge the lane may slowly converge on the chosen body, at
+     * {@link #TRACK_RADIANS_PER_TICK}: about 0.34 deg/tick, i.e. roughly 6 deg
+     * per second at 20 TPS, which is far slower than a strafe. Once the damage
+     * window opens the lane is frozen, exactly as the specification requires
+     * ("нельзя заново навестись после фиксации").</p>
      */
     public static final double TRACK_RADIANS_PER_TICK = 0.0060D;
     /**
@@ -336,7 +334,10 @@ public final class ChestBeamPolicy {
      * would overlap the aim window into unavoidable damage.
      */
     public static boolean mayCast(boolean hasLegalCenterStand, boolean lethalFirefrontActive) {
-        return hasLegalCenterStand;
+        // §10.1/§9E.02: never stage the beam on top of an already-lethal
+        // full-arena firefront; the two windows would overlap into unavoidable
+        // damage instead of a dodgeable lane.
+        return hasLegalCenterStand && !lethalFirefrontActive;
     }
 
     /** Normalized forward/vertical projection of the opened torso across the beam poses. */

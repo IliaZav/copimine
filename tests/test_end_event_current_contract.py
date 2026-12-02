@@ -2480,6 +2480,12 @@ def test_mob_visual_diagnostics_only_emit_wave_mobs_to_fit_one_rcon_response() -
 
     assert "if (!(entity instanceof Mob) || !isWaveCombatKind(readString(entity, keyKind)))" in handler
     assert '"MOB_VISUAL_TOTAL=" + reported' in handler
+    # The showroom prints 80+ lines; the sender gets a bounded slice while the
+    # full detail goes to the server log, so one RCON response never overflows.
+    assert "MOB_VISUAL_SENDER_LINES" in handler
+    assert "senderLines >= MOB_VISUAL_SENDER_LINES" in handler
+    assert "getLogger().info(detail);" in handler
+    assert "fullDetail=server-log" in handler
 
 
 def test_guardian_shield_orbit_uses_the_internal_teleport_permit() -> None:

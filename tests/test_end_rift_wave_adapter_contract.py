@@ -22,11 +22,19 @@ def test_official_wave_transition_preserves_rewards_and_still_cleans_pressure():
     assert "isWaveCleanupKind(kind)" in predicate
 
 
-def test_failed_wave6_capture_is_saved_as_cancelled():
+def test_wave6_capture_is_refused_before_any_spawn():
+    """Wave 6 is the Rift Ram siege, so an explicit capture request must be
+    refused before anything is spawned: there is no ritual sphere to capture a
+    player into and nothing half-created to roll back."""
     source = _source()
-    body = _block(source, 'if (wave == 6 && !"combat".equals(testMode)')
-    assert body.index("if (!clearWaveEntities())") < body.index("activeWave = 0")
-    assert body.index("activeWave = 0") < body.index("saveStateAsync()") < body.rindex("return;")
+    handler = _method(source, "private void handleTest(CommandSender sender, String[] args)")
+    marker = 'if (wave == 6 && "capture".equals(requestedMode))'
+    refusal = _block(handler, marker)
+    assert "ритуальной сферы" in refusal
+    assert "cmend test wave 6 combat" in refusal
+    assert handler.index(marker) < handler.index("spawnTestWave(")
+    assert "saveStateAsync" not in refusal
+    assert "prepareSandboxRitualCapture" not in source
 
 
 def test_failed_sandbox_wave7_rehydration_does_not_change_official_phase():

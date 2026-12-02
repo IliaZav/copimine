@@ -78,7 +78,8 @@ final class LastSealWorldMesh {
             int collapseGroup = Math.floorMod(cast.seed() + laneIndex, 4);
             boolean falling = !restoring && !fault && !cavity && !shard
                     && groundCollapse > 0 && collapseGroup < groundCollapse;
-            double collapse = falling ? (moving ? Math.clamp(seconds / 2.4D, 0D, 1D) : 1D) : 0D;
+            double collapse = !falling ? 0D : !moving || groundCollapse > collapseGroup + 1
+                    ? 1D : Math.clamp(seconds / 2.4D, 0D, 1D);
             double dx = lane.x() + lane.dx() * lane.length() / 2D - camera.x;
             double dy = lane.y() - camera.y;
             double dz = lane.z() + lane.dz() * lane.length() / 2D - camera.z;
@@ -93,7 +94,7 @@ final class LastSealWorldMesh {
             double drift = moving && !fault && !cavity ? Math.sin(lane.x() * .61 + lane.z() * .21
                     + seconds * (shard ? .87 : .43)) * (shard ? .24D : .34D) : 0;
             double separation = breakAge * breakAge * .85;
-            double drop = collapse * collapse * lane.radius() * (rib ? .58D : .72D);
+            double drop = collapse * collapse * lane.radius() * (rib ? .26D : .44D);
             matrices.pushPose();
             matrices.translate(lane.x(), lane.y() + drift - drop
                     - (fault || cavity ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
@@ -346,16 +347,31 @@ final class LastSealWorldMesh {
 
     private static Face[] rib() {
         var mesh = new ArrayList<Face>();
-        for (int i = -4; i < 4; i++) {
-            double x = i * .115;
-            double z = x * x * .84;
-            double y = .045 + Math.abs(x) * .08;
-            double width = i == -4 || i == 3 ? .09 : .157;
-            block(mesh, OBSIDIAN, x, 0, z, .125, .185, width);
-            block(mesh, CARVED, x, y + .07, z, .11, .055, width * 1.2);
-            block(mesh, VEIN, x, y + .103, z, .117, .018, .028);
-            if (i % 2 == 0) block(mesh, BASALT, x, -.10, z, .087, .19, .10);
+        // Two sunken piers carry an interrupted springing arch. The entire
+        // silhouette fits the server's signed placement envelope.
+        block(mesh, BASALT, -.35, -.39, .03, .31, .19, .40);
+        block(mesh, BASALT, .32, -.38, .08, .27, .18, .34);
+        block(mesh, END_STONE, -.35, -.25, .03, .25, .12, .32);
+        block(mesh, END_STONE, .32, -.25, .08, .24, .12, .29);
+        for (int step = 0; step < 7; step++) {
+            double progress = step / 6D;
+            double leftX = -.35 + progress * progress * .30;
+            double rightX = .32 - progress * progress * .20;
+            double y = -.17 + progress * .68;
+            double taper = .25 - progress * .09;
+            block(mesh, OBSIDIAN, leftX, y, .03 - progress * .06, taper, .147, taper);
+            block(mesh, step % 3 == 0 ? CARVED : END_STONE,
+                    leftX, y + .028, -.09, taper * .88, .059, .053);
+            if (step < 5) {
+                block(mesh, BASALT, rightX, y, .08 + progress * .05, taper * .94, .147, taper * 1.1);
+                block(mesh, CARVED, rightX, y + .031, -.02, taper * .92, .055, .061);
+            }
+            if (step > 1) block(mesh, VEIN, leftX + taper * .41, y, -.10, .032, .10, .044);
         }
+        var fractureRng = new Random(41);
+        rock(mesh, fractureRng, -.075, .49, .03, .19, .14, .16);
+        crystal(mesh, fractureRng, -.07, .58, .02, .087, .13);
+        crystal(mesh, fractureRng, .19, .31, .08, .073, .16);
         return mesh.toArray(Face[]::new);
     }
 

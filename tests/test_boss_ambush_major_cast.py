@@ -36,13 +36,14 @@ public class AmbushMajorProbe {
   p.eventTickCounter=20;
   p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.HOLD,20,UUID.randomUUID());p.check(false);
   p.ownedEntities.put(ambush,new ItemDisplay(true));p.check(true);
-  p.eventTickCounter=47;p.check(false);
-  p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.THROW,47,UUID.randomUUID());p.check(true);
-  p.eventTickCounter=48;
-  p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.RETRACT,48,UUID.randomUUID());p.check(false);
+  long holdEnd=20+TentacleAnimationPolicy.durationTicks(TentacleAnimationPolicy.State.HOLD)+3L;
+  p.eventTickCounter=holdEnd;p.check(false);
+  p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.THROW,holdEnd,UUID.randomUUID());p.check(true);
+  p.eventTickCounter=holdEnd+1;
+  p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.RETRACT,holdEnd+1,UUID.randomUUID());p.check(false);
   p.tentacleController.remove(ambush);p.check(false);
-  p.tentacleController.register(3,ambush,TentacleAnimationPolicy.Kind.UNDER_PLAYER,2,48);
-  p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.SPAWN_UNDER_PLAYER,48,UUID.randomUUID());p.check(true);
+  p.tentacleController.register(3,ambush,TentacleAnimationPolicy.Kind.UNDER_PLAYER,2,holdEnd+1);
+  p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.SPAWN_UNDER_PLAYER,holdEnd+1,UUID.randomUUID());p.check(true);
   p.generation=4;p.check(false);
  }
 ''' + method + '\n}',encoding='utf-8')

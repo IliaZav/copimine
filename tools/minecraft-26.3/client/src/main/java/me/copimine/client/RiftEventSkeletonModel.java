@@ -209,7 +209,7 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
         PartDefinition spireBow = root.getChild("right_arm").getChild("right_forearm")
                 .addOrReplaceChild("spire_bow", ModelUvBounds.boxes(TEXTURE_WIDTH, TEXTURE_HEIGHT,
                         new ModelUvBounds.Box(54, 18, -.75F, -2.25F, -.75F, 1.5F, 4.5F, 1.5F),
-                        new ModelUvBounds.Box(56, 1, -1.25F, -1.1F, -1.15F, 2.5F, 2.2F, 2.3F)),
+                        new ModelUvBounds.Box(54, 1, -1.25F, -1.1F, -1.15F, 2.5F, 2.2F, 2.3F)),
                         PartPose.offset(0, 3.8F, -.4F));
         for (int end : new int[]{-1, 1}) {
             String name = end < 0 ? "upper" : "lower";
@@ -318,8 +318,8 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
             poseMarksman(state, animationProgress, walkSpeed);
             Wave7ActorAnimator.apply(root, state, false);
         }
-        if (variant == Variant.SPIRE_HARBINGER) {
-            poseSpireHarbinger((EndRiftRenderStateAccess) state, wavePose, animationProgress);
+        if (variant == Variant.SPIRE_HARBINGER && state instanceof EndRiftRenderStateAccess bound) {
+            poseSpireHarbinger(bound, wavePose, animationProgress);
         }
     }
 

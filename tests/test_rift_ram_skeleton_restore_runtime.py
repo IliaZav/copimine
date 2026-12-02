@@ -62,6 +62,13 @@ public class RamSkeletonRestoreProbe {
     // barrage. Rebuilding the display shells is what the restore does, so the
     // stub records one shell per pillar layer instead of pretending it is a no-op.
     int nextStoneBarrageTick;
+    // W6 §6.4–§6.7: the finale seeds its defences and a managed forge surface
+    // when the fifth pillar rises. The restore probe only needs the seams.
+    int nextCannonTick,nextBuildTick,structureSerial;
+    void seedTowerDefences(){}
+    void refreshForgeSurface(){}
+    void refreshForgeTerrain(){}
+    void cancelSkeletonProjectiles(){}
     int impacts,tick,actionTick,lastCharge,lastStomp,nextPillarTick,pillarImpacts,newSkeletons,armourBuilds;
     int skeletonLastTriple=-1,skeletonLastBone=-1,skeletonLastMove=-1,skeletonStep;
     boolean completed,closed,skeletonFallen,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;

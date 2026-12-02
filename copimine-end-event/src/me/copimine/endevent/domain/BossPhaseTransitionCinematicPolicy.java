@@ -27,8 +27,8 @@ import java.util.Set;
 public final class BossPhaseTransitionCinematicPolicy {
 
     /** Short enough that the fight never idles behind the tell. */
-    public static final long MIN_DURATION_MILLIS = 1_600L;
-    public static final long MAX_DURATION_MILLIS = 2_600L;
+    public static final long MIN_DURATION_MILLIS = 3_000L;
+    public static final long MAX_DURATION_MILLIS = 6_000L;
 
     /** Geometry signatures an authored transition rig understands. */
     public static final String SIGNATURE_ASCENSION = "ascension";
@@ -118,7 +118,7 @@ public final class BossPhaseTransitionCinematicPolicy {
                 "phase_awakening",
                 "СТРАЖ РАЗЛОМА — ПРОБУЖДЕНИЕ",
                 "Разлом открывает глаза",
-                2_000L,
+                3_200L,
                 BossAnimationId.CAST_CHARGE.wireId(),
                 "phase_shift:release",
                 SIGNATURE_ASCENSION,
@@ -130,7 +130,7 @@ public final class BossPhaseTransitionCinematicPolicy {
                 "phase_rift",
                 "СТРАЖ РАЗЛОМА — РАЗЛОМ",
                 "Трещины расходятся по арене",
-                2_200L,
+                3_800L,
                 BossAnimationId.GROUND_SLAM.wireId(),
                 "rift_obelisks:release",
                 SIGNATURE_FRACTURE,
@@ -141,7 +141,7 @@ public final class BossPhaseTransitionCinematicPolicy {
                 "phase_overload",
                 "СТРАЖ РАЗЛОМА — ПЕРЕГРУЗКА",
                 "Пол под ногами раскаляется",
-                2_400L,
+                4_400L,
                 BossAnimationId.CHEST_STRIKE.wireId(),
                 "arena_inferno:release",
                 SIGNATURE_EMBER,
@@ -152,7 +152,7 @@ public final class BossPhaseTransitionCinematicPolicy {
                 "phase_last_seal",
                 "СТРАЖ РАЗЛОМА — ПОСЛЕДНЯЯ ПЕЧАТЬ",
                 "Последняя печать: назад дороги нет",
-                2_600L,
+                5_000L,
                 BossAnimationId.LAST_STAND_INTRO.wireId(),
                 "final_strike:release",
                 SIGNATURE_LAST_STAND,

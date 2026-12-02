@@ -28,10 +28,12 @@ def visual_probe(tmp_path_factory):
     probe.write_text(r'''
 import java.util.*;
 import me.copimine.endevent.domain.RiftRamPolicy;
+import me.copimine.endevent.domain.WaveSixTowerPolicy;
 public class RamVisualAdmissionProbe {
     enum Material {NETHERITE_BLOCK, OBSIDIAN, CRYING_OBSIDIAN, MAGMA_BLOCK, DEEPSLATE_TILES,
         POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE, GILDED_BLACKSTONE,
-        AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT}
+        AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT,
+        DARK_OAK_PLANKS, CRACKED_POLISHED_BLACKSTONE_BRICKS}
     static class Display {record Brightness(int blockLight, int skyLight) {}}
     record PillarLayer(Material material,double x,double y,double z,Vector3f scale,boolean luminous){}
     enum Sound {BLOCK_DEEPSLATE_PLACE}
@@ -86,9 +88,24 @@ public class RamVisualAdmissionProbe {
         return new BlockDisplay(l,size);
     }
     void clearPillar(){pillarDisplays.clear();pillar=null;pillarId=null;}
+    // §6.4–§6.7: raising the finale seeds its defences and manages the forge
+    // surface. This probe covers presentation admission, not tower mechanics.
+    int nextCannonTick,nextBuildTick,structureSerial;
+    void seedTowerDefences(){}
+    void refreshForgeSurface(){}
+    void refreshForgeTerrain(){}
     void spawnPillarSkeleton(){skeletonSpawns++;pillarSkeletonSpawned=true;}
 ''' + methods + r'''
     static void check(boolean value,String reason){if(!value)throw new AssertionError(reason);}
+    // §6.4 pins one silhouette per stage: two shared base shells plus the live
+    // tiers. Stage 0 adds forge/yard/two scaffold bands/deck/four barrels/
+    // column/deck/crown; stage 1 loses the barrels; stage 2 loses the bands.
+    static int expectedLayers(int hit){
+        if(hit<4)return 8;
+        if(hit==4)return 14;
+        if(hit==5)return 10;
+        return 8;
+    }
     public static void main(String[] args){
         int hit=Integer.parseInt(args[0]);String mode=args[1];
         var p=new RamVisualAdmissionProbe();p.impacts=hit;p.createArmor();
@@ -99,7 +116,7 @@ public class RamVisualAdmissionProbe {
         if(hit==7){p.pillarId=null;p.pillar=null;}
         else {
             check(p.buildPillar(),"pillar builder failed");
-            check(p.pillarDisplays.size()==(hit<4?8:13),"actual pillar geometry differs from its type");
+            check(p.pillarDisplays.size()==p.expectedLayers(hit),"actual pillar geometry differs from its type");
             double highest=0;
             for(var display:p.pillarDisplays){
                 check(display.at.y>=p.pillar.y,"pillar body was buried below the floor anchor");
@@ -142,7 +159,7 @@ public class RamVisualAdmissionProbe {
         check(p.armor.size()==RiftRamPolicy.remainingPlates(hit),"lost armor section was not rebuilt");
         check(p.armor.stream().allMatch(piece->piece.display().isValid()),"invalid armor display survived");
         if (originalPillar!=null) {
-            check(p.pillarDisplays.size()==(hit<4?8:13),"lost visuals were not rebuilt");
+            check(p.pillarDisplays.size()==p.expectedLayers(hit),"lost visuals were not rebuilt");
             check(p.pillarDisplays.stream().allMatch(BlockDisplay::isValid),"invalid display survived");
             check(originalPillar.equals(p.pillarId) && p.host.colliderPlacements==1,
                     "presentation rebuild changed the physical pillar");
@@ -152,7 +169,9 @@ public class RamVisualAdmissionProbe {
 }
 ''', encoding="utf-8")
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(folder),
-        str(DOMAIN / "RiftRamPolicy.java"), str(probe)], capture_output=True, text=True)
+        str(DOMAIN / "RiftRamPolicy.java"), str(DOMAIN / "WaveSixTowerPolicy.java"),
+        str(DOMAIN / "WaveSixForgePolicy.java"), str(probe)],
+        capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     return folder
 

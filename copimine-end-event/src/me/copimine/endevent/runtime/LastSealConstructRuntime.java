@@ -25,7 +25,7 @@ public final class LastSealConstructRuntime {
         default void started(Location origin, int kind, List<KaguneSpellFrame.Point> points) { }
         void warning(Location origin, List<KaguneSpellFrame.Point> points, int kind);
         void impact(Location origin, int kind);
-        boolean hit(LivingEntity boss, Player player, double damage);
+            boolean hit(LivingEntity boss, Player player, double damage);
         void remove(ItemDisplay carrier);
         void finished(Scope scope, String reason);
         void failed(String reason);

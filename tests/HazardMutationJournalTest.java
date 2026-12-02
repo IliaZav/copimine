@@ -53,6 +53,14 @@ public final class HazardMutationJournalTest {
             HazardMutationJournal.Entry ice = new HazardMutationJournal.Entry(
                     14, 68, -4, "minecraft:stone", "", "ICE");
             check(ice.isIceMutation(), "ice prisoner mutation must be explicit");
+            HazardMutationJournal.Entry wall = new HazardMutationJournal.Entry(
+                    16, 68, -4, "minecraft:air", "minecraft:deepslate", "RIFT_STRUCTURE");
+            check(wall.isRiftStructureMutation(),
+                    "a Wave 6 wall cell must be journaled as RIFT_STRUCTURE");
+            HazardMutationJournal.Entry trench = new HazardMutationJournal.Entry(
+                    17, 68, -4, "minecraft:deepslate", "minecraft:lava", "RIFT_FORGE");
+            check(trench.isRiftForgeMutation(),
+                    "a §6.6 forge cell must be journaled as RIFT_FORGE, not refused");
             Path invalidDirectory = Files.createTempDirectory("end-rift-hazard-journal-invalid-");
             try {
                 HazardMutationJournal invalidJournal = new HazardMutationJournal(invalidDirectory);

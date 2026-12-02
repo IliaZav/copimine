@@ -126,7 +126,9 @@ public final class ChestBeamPolicyTest {
         // The chest beam is dodgeable along the permanent traversal lanes, so a
         // concurrent firefront does not by itself refuse it (ArenaInfernoPolicy).
         check(ChestBeamPolicy.mayCast(true, false), "a legal center with no firefront may cast");
-        check(ChestBeamPolicy.mayCast(true, true), "a dodgeable firefront still lets the beam fire");
+        // §10.1: a live lethal full-arena firefront refuses the beam outright,
+        // because the two damage windows would overlap into unavoidable harm.
+        check(!ChestBeamPolicy.mayCast(true, true), "a lethal firefront refuses the beam");
         check(!ChestBeamPolicy.mayCast(false, false), "no legal center stand point refuses the cast");
         check(!ChestBeamPolicy.mayCast(false, true), "no legal stand point refuses even with a firefront");
     }

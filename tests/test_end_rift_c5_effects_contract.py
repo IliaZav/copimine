@@ -56,21 +56,23 @@ def test_inferno_and_kagune_use_authored_meshes():
     assert "inferno_core" in renderer and "inferno_crown" in renderer
 
 
-def test_wave_six_bone_rain_is_gravity_driven_and_falls_physically():
+def test_wave_six_hail_is_gravity_driven_and_falls_physically():
     policy = (PLUGIN / "domain/WaveSixPillarSkeletonPolicy.java").read_text(encoding="utf-8")
-    assert "BONE_RAIN_ARROWS = 3" in policy
-    assert "BONE_RAIN_HEIGHT = 11.0D" in policy
-    assert "BONE_RAIN_SPEED = 0.55D" in policy
+    # §6.7 supersedes the retired BONE_RAIN fan: Sky Hail is a two-stage aim then
+    # three real volleys of falling arrows inside a 10x10 area.
+    assert "SKY_HAIL_VOLLEYS = 3" in policy
+    assert "SKY_HAIL_HEIGHT = 12.0D" in policy
+    assert "SKY_HAIL_FALL_TICKS = 22" in policy
     assert "FALL_TIMEOUT_TICKS = 60" in policy
     assert "hasLanded(" in policy and "grounded" in policy
-    # Two genuinely different attacks: a fan and a vertical rain.  A third,
-    # SPIRE_LANCE, was added by the Spire Harbinger rig pass, so the enum is
-    # checked by name rather than by an exact literal that would falsely fail.
-    ability_line = next(line for line in policy.splitlines() if "enum Ability" in line)
-    for ability in ("TRIPLE_SHOT", "BONE_RAIN", "SPIRE_LANCE"):
-        assert ability in ability_line, ability_line
+    # The three attacks are explicit arrow kinds, not colour-swapped projectiles.
+    assert "public enum ArrowKind { TRIPLE, RAIN, RUPTURE }" in policy
+    assert "RUPTURE_CHARGE_TICKS = 34" in policy
+    assert "RUPTURE_SPEED = 1.25D" in policy
     assert "TRIPLE_SHOT_SPREAD_DEGREES" in policy
     runtime = (PLUGIN / "runtime/RiftRamEncounter.java").read_text(encoding="utf-8")
-    assert "fireBoneRain" in runtime
-    # The fall is observed, never an instant position write that declares itself landed.
+    # Real projectiles: the host prepares the vanilla Arrow, the runtime keeps
+    # the physics and observes the landing instead of declaring it.
+    assert "releaseHailVolley" in runtime and "resolveHailImpact" in runtime
+    assert "fireRuptureBolt" in runtime and "detonateRupture" in runtime
     assert "skeletonFalling" in runtime and "dropPillarSkeleton" in runtime

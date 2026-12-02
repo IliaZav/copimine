@@ -1,7 +1,7 @@
 """Execute the Wave 6 pillar site admission on the real collider dimensions.
 
 The old ``safeVolume`` probed a 3x3x4 box for every pillar, so the final
-monument (four blocks wide and about seven tall) could be admitted into an
+monument (seven blocks wide and seventeen tall) could be admitted into an
 obstacle, a player or an unloaded chunk. The probe runs the production method
 with the production ``RiftRamPolicy`` dimensions and a minimal world fake.
 """
@@ -73,10 +73,10 @@ public final class PillarSiteAdmissionProbe {
     }
 
     public static void main(String[] args) {
-        // Dimensions the collider will really journal.
-        check(RiftRamPolicy.pillarColliderHalfWidth(0) == 1, "ordinary half width");
-        check(RiftRamPolicy.pillarColliderHalfWidth(4) == 2, "final half width");
-        check(RiftRamPolicy.pillarColliderHeight(4) == 7, "final height");
+        // Dimensions the collider will really journal (§6.3/§6.4).
+        check(RiftRamPolicy.pillarColliderHalfWidth(0) == 2, "ordinary half width");
+        check(RiftRamPolicy.pillarColliderHalfWidth(4) == 3, "final half width");
+        check(RiftRamPolicy.pillarColliderHeight(4) == 17, "final height");
 
         // Open ground is admitted for both.
         var ordinary = new PillarSiteAdmissionProbe();
@@ -88,22 +88,22 @@ public final class PillarSiteAdmissionProbe {
         // 3x3 probe but inside the real 4-wide collider.
         var wide = new PillarSiteAdmissionProbe();
         World wideWorld = new World();
-        wideWorld.at(8, 70, 0).type = Material.STONE;
-        check(!wide.admit(wideWorld, 4), "final footprint must reject a cell at x=8");
+        wideWorld.at(7, 70, 0).type = Material.STONE;
+        check(!wide.admit(wideWorld, 4), "final footprint must reject a cell at x=7");
         check(wide.admit(new World(), 0), "same x is outside the ordinary footprint");
 
-        // The final pillar is taller: a block above the ordinary four-block
+        // The final tower is taller: a block above the ordinary eleven-block
         // probe must still be refused.
         var tall = new PillarSiteAdmissionProbe();
         World tallWorld = new World();
-        tallWorld.at(10, 74, 0).type = Material.STONE;
+        tallWorld.at(10, 80, 0).type = Material.STONE;
         check(!tall.admit(tallWorld, 4), "final height must reject a cell at the crown");
-        check(tall.admit(new World(), 0), "the same height is outside an ordinary pillar");
+        check(tall.admit(new World(), 0), "the same height is outside an ordinary tower");
 
         // Every column must be in a loaded chunk.
         var chunks = new PillarSiteAdmissionProbe();
         World chunkWorld = new World();
-        chunkWorld.unloaded.add((8 >> 4) + ":" + (-2 >> 4));
+        chunkWorld.unloaded.add((7 >> 4) + ":" + (-2 >> 4));
         check(!chunks.admit(chunkWorld, 4), "unloaded corner chunk must refuse the whole site");
 
         // Terrain, liquid, container floors and covered cells refuse atomically.

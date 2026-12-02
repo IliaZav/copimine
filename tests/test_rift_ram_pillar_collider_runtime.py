@@ -305,14 +305,15 @@ public final class RamPillarColliderProbe {
                 check(!p.riftRamPillarColliderActive && p.riftRamPillarColliderOriginals.isEmpty(), "retry cleanup");
             }
             case "final-pillar-collider-follows-cracks" -> {
-                // An ordinary pillar keeps a 2x2 footprint and reaches its crown.
-                check(RiftRamPolicy.pillarColliderHalfWidth(0) == 1, "ordinary half width");
-                check(RiftRamPolicy.pillarColliderHeight(0) == 4, "ordinary height");
-                // The final pillar is wider, and its collider tracks the visible
-                // silhouette through the two crack stages instead of keeping the
-                // original seven blocks while the model shrinks.
+                // §6.3: an ordinary tower is 5×5 and 10–12 blocks tall, so the
+                // journaled barrier matches the full visible body.
+                check(RiftRamPolicy.pillarColliderHalfWidth(0) == 2, "ordinary half width");
+                check(RiftRamPolicy.pillarColliderHeight(0) == 11, "ordinary height");
+                // The final tower is wider and taller, and its collider tracks
+                // the visible silhouette through the two crack stages instead of
+                // keeping the original height while the model shrinks.
                 int first = RiftRamPolicy.MINOR_PILLARS;
-                check(RiftRamPolicy.pillarColliderHalfWidth(first) == 2, "final half width");
+                check(RiftRamPolicy.pillarColliderHalfWidth(first) == 3, "final half width");
                 double prevPlatform = Double.MAX_VALUE;
                 int prevHeight = Integer.MAX_VALUE;
                 for (int impact = first; impact <= first + 2; impact++) {
@@ -331,12 +332,14 @@ public final class RamPillarColliderProbe {
                     prevHeight = height;
                     prevPlatform = platform;
                 }
-                check(RiftRamPolicy.pillarColliderHeight(first) == 7, "fresh final pillar is seven blocks");
-                check(RiftRamPolicy.pillarColliderHeight(first + 1) == 6, "first crack is six blocks");
-                check(RiftRamPolicy.pillarColliderHeight(first + 2) == 5, "second crack is five blocks");
-                // Nothing else changed for the ordinary pillars.
-                check(RiftRamPolicy.pillarColliderHeight(RiftRamPolicy.MINOR_PILLARS - 1) == 4,
-                        "last ordinary pillar height");
+                check(RiftRamPolicy.pillarColliderHeight(first) == 17, "fresh final tower is seventeen blocks");
+                check(RiftRamPolicy.pillarColliderHeight(first + 1) == 14, "first crack is fourteen blocks");
+                check(RiftRamPolicy.pillarColliderHeight(first + 2) == 11, "second crack is eleven blocks");
+                check(RiftRamPolicy.pillarColliderHalfWidth(first + 2) == 2,
+                        "the heavy crack stage narrows the final collider");
+                // Nothing else changed for the ordinary towers.
+                check(RiftRamPolicy.pillarColliderHeight(RiftRamPolicy.MINOR_PILLARS - 1) == 11,
+                        "last ordinary tower height");
             }
             default -> throw new AssertionError("unknown " + args[0]);
         }

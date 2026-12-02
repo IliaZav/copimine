@@ -1038,14 +1038,21 @@ Evidence files and hashes: `docs/end-rift/evidence/2026-12-01/README.md`.
 | §12.1 doubled permanent Kagune (9–10 blocks) | Six defenders spawned in the LAST_SEAL showroom; at the same depth the tentacle top meets a 10-block `diamond_block` ruler within the READY-pose lean (~8.3–9.7 blocks vs the 4.88-block single baseline). Screenshot `doubled-kagune-vs-10-block-ruler.png`. | VISUAL_PASS (doubling); exact 9.76 top varies with lean |
 | §12.2 per-defender hitbox 2.95 × 9.76 | `cmend debug tentacles --json`: `hitboxWidth=2.95`, `hitboxHeight=9.76`, `segmentCount=6`, `permanentCount=6` | SRC+TEST and runtime JSON |
 | §12.2 individual HP 200–1000 | Same JSON: `health=200.0/200.0` for all six at 2 participants (approved 2-player profile) | SRC+TEST and runtime JSON |
+| §12.2 four pose-aligned sections, twelve carriers | `RIFT_TENTACLE_REGIONS … sections=4 carriers=12`; `data get entity … Pos` found all twelve, feet `71.6696 / 74.1096 / 76.5496 / 78.9896` (3.1-block sections) and carrier scale `0.2584` | NATIVE_PASS |
+| §12.2 a real swing reaches each section | Four real client left-clicks at eye heights 73.62 / 75.62 / 77.62 / 80.62 against slot 2: `RIFT_TENTACLE_DAMAGE_ROUTE … region=0`, then `region=1`, `region=2`, `region=3`; HP 200→196; `attacker_active=true window_open=true` | NATIVE_PASS (see `2026-12-01/README.md`) |
 | §12.3 active cocoon set | `kagune_eruption` and `kagune_stab` cast through `/cmend boss spell`; `SMALL_KAGUNE` dashed ring visible in `cocoon-ring-and-tentacles.png`; `BOSS_CHEST_BEAM_CORE_STAGED`/`AIM_LOCK` logged for `chest_beam` | 3 of 4 observed; `CocoonBeam` timed ability not triggered |
 | Active defender animation | Log shows `RIFT_TENTACLE_STATE` `SMALL_WINDUP` → `SMALL_STRIKE` → `SMALL_RECOVERY` and `SHIELD_CHANNEL`, `RIFT_TENTACLE_ATTACK_START` for slots 0–5; 18 s recording `cocoon-spells.webm.mkv` | NATIVE_PASS for looping states/telegraphs; strike damage rejected at showroom range |
 
 ### Still open (not claimed as pass)
 
-- **Multipart hitboxes along the real pose** (§12.2/§13.1): the defender still
-  uses one `Giant` carrier (scale `0.8358333`, single 2.95 × 9.76 box). Per-bone
-  boxes are `NOT_IMPLEMENTED`.
+- **§12.2 body carrier swallowed the upper sections (fixed 2026-12-01)**: the
+  permanent mother carrier was anchored at section 1 but kept the whole-rig
+  scale — `attribute … minecraft:scale get` returned `0.8358333`, i.e. a
+  ~10-block box whose feet sat on the section anchor. Native swings at eye
+  75.62 and 77.62 both routed to `region=1`. The carrier now uses
+  `bodyCarrierScale` (`0.2584`), and the four native swings above route to
+  `region=0/1/2/3`. Deployed jar `44230444a5fcb8b608d02e01fbe15a5619577e48eca54be480b99e975c136d9e`
+  (2 739 418 B), hash matched on the server.
 - **Red hurt flash, grab and long throw**: the showroom carrier is invulnerable
   and the damage window is closed outside an official fight; no native hit was
   observed. `BLOCKED`.
@@ -1059,3 +1066,227 @@ Cleanup: the showroom Guardian and all six defenders were removed
 (`/cmend boss kill cleanup`); `cmend debug tentacles --json` then reported
 `tentacleCount=0`, `bossPhase=AWAKENING`, `phase=READY_FOR_PLAYERS`. Both
 temporary ruler columns were removed and verified as `minecraft:air`.
+
+## Release 2026-12-02 — commit `43c670c5` (real forge trenches, §9.4/§10.1/§10.3/§12.2)
+
+Branch `deepseek/end-rift-v7-full-rework`, commit
+`43c670c5730edc21e5dfcda1181b52ba56f0d644` ("Carve the Wave 6 forge trenches and
+close the last boss contracts"), 34 files, +2 178 / −564.
+
+### What changed
+
+- **§6.6 real forge relief.** `WaveSixForgePolicy` stays the single
+  authoritative mask, but the runtime no longer lays `LAVA` flush with the
+  walking floor. `RiftRamEncounter.applyForgeTerrain` excavates the top
+  `depth` blocks to `AIR` and beds the lava on the trench bottom, so the rim is
+  a readable one- or two-block drop instead of a painted puddle. The host's
+  body guard now extends 1.2 blocks below every player and the Ram, so a whole
+  column under a standing body is skipped and the support under a player is
+  never carved. `rescueRamFromForge` nudges the invulnerable Ram back toward the
+  dry disc inside `CHANNEL_START` when it stands below the dry floor, because a
+  two-block trench is a progression stall for a one-block-step ground walker.
+  The carved `depth + 1` budget is pinned by
+  `WaveSixForgePolicyTest.theCarvedBudgetFitsOneDurableBatch` (59 checks) to fit
+  the single 4 096-cell `RIFT_FORGE` journal batch; boot recovery stays
+  fail-closed.
+- **§10.1 chest-beam tell integrity.** `ChestBeamPolicy.mayCast` refuses a live
+  80/20 lethal firefront and the aim only tracks during the charge window; once
+  `damagesAt(tick)` opens the lane is frozen, so a fired beam can never be
+  re-aimed (`ChestBeamPolicyTest`, 575 checks;
+  `test_end_rift_chest_beam_admission_ledger.py`, 8 tests).
+- **§10.3 static connected 80/20 inferno.** `InfernoArenaLifecyclePolicy` proves
+  the cold ground is a 4-neighbour connected network that reaches the rim
+  (`theFreeGroundIsAConnectedTwentyPercentNetwork`: cold share 0.188, hot
+  share 0.812 at radius 20) and never moves between paints.
+- **§9.4 phase cinematics.** 3.2 / 3.8 / 4.4 / 5.0 s clips inside the approved
+  3 000–6 000 ms window (`BossPhaseTransitionCinematicPolicyTest`).
+- **§12.2/§12.3 grab and eruption.** `TentacleAnimationPolicy.HOLD = 44 t`
+  (2.20 s contact-to-release), and `TentacleThrowPolicy.eruptionImpulse` derives
+  the 5×5 launch from real headroom and cell distance with
+  `MAX_ERUPTION_RISE = 4.0` instead of the old unbounded 0.98
+  (`TentacleAnimationPolicyTest`, `TentacleThrowPolicyTest`, and the real
+  `LastSealConstructRuntime` probe).
+- **Stale probes repaired, never weakened.** `test_end_rift_c5_effects_contract`
+  now pins the §6.7 `SKY_HAIL`/`RUPTURE_ARROW` contract instead of the retired
+  `BONE_RAIN`; the ambush probe derives the hold lease from
+  `TentacleAnimationPolicy.durationTicks(HOLD)` instead of the old 24-t
+  literal; the Ram landing, restore and visual-admission probes declare the
+  §6.7/§6.6 seams they now compile against.
+
+### Verification (this workstation, JDK 25.0.4.1)
+
+| Check | Result |
+|---|---|
+| `build/tools/run_gate.ps1` | `GATE_EXIT=0` (EndEvent + Dungeon + AuthEffects jars, 26.3 client, resource pack, pure Java policies, contract suites, diff hygiene with `cr-at-eol`) |
+| Full `python -m pytest -q` | 3 938 passed, 13 skipped, 154 warnings, 2 subtests passed, exit 0 (945 s) |
+| Focused Java | `WaveSixForgePolicyTest` 59, `WaveSixTowerPolicyTest` 52, `WaveSixPillarSkeletonPolicyTest` 516, `ChestBeamPolicyTest` 575, `RiftRamPillarRosterPolicyTest` 94, `Tentacle*`/`InfernoArena*`/`BossPhaseTransition*` OK |
+| Repaired probes | skeleton landing 7, skeleton restore 44, visual admission 28, ambush 1, C5 effects 4, wave-six tower runtime 10 — all passed |
+| `repin_20261130.py` + `check_pins.py` | EndEvent jar SHA-256 `0b679d1847643aba2f48bb4d8c20136e2e6b28f16bd7319b5c24098136047d8b`, 3 127 344 B; 300 history asserts and 1 inventory row re-pinned; `check_pins.py` exit 0 |
+| CI run `46755438874` for `43c670c5` | `migration-postgres-contract` success, `static-and-contract` success |
+
+### Deployed artifacts (2026-12-01 22:04 UTC; 2026-12-02 01:04 MSK; server local 05:04, UTC+7)
+
+| Target | Path | Hash / state |
+|---|---|---|
+| EndEvent jar | `/opt/copimine-game/minecraft/server/plugins/CopiMineEndEvent.jar` | SHA-256 `0b679d18…7d8b`, 3 127 344 B, hash matched after install |
+| Resource pack | `/opt/copimine-site/frontend/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip` | SHA-1 `db32bbd7ab835b3cf90f6a12251d5ca27bdbb234` (unchanged) |
+| `server.properties` | `…/server/server.properties` | `resource-pack=https\://copimine.ru/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip`, `resource-pack-sha1=db32bbd7…` |
+| Live plugin config | `…/plugins/CopiMineEndEvent/config.yml` | `hitbox-width: 2.95`, `hitbox-height: 9.76`, `last-seal: 0.30`, no `hunt` threshold |
+| Service | `copimine-game.service` | `active`; log reaches `Done (44.683s)!`; `SEVERE` count 0 |
+| Boot recovery | `latest.log` | `END_EVENT_GATE_MODEL_READY`, `END_EVENT_COMBAT_REINDEX … restored=4`, `END_EVENT_STALE_COMBAT_CLEANUP … removed_owned_living=1 reason=phase-does-not-own-combat` |
+
+Backup before the swap: `/opt/copimine-game/backups/end-rift-20261201T220437Z`
+(previous jar, `server.properties`, plugin config). No player was online during
+the restart (last join/leave 01:53 local, restart 05:05 local).
+
+### CodeRabbit follow-up on `43c670c5` (base `e3bfafb8`)
+
+Log: `build/tools/coderabbit_43c670c5.log` (`CR_EXIT=0`, 10 findings). Every
+confirmed finding was fixed in code or in the probe that hid it; none was
+waived, and none weakened a security or artifact assertion.
+
+| # | Finding | Fix and proof |
+|---|---|---|
+| 1 | `HazardMutationJournal.Entry` rejected `RIFT_FORGE`, so `placeWaveSixForge` threw on `journal.prepare` and the whole §6.6 forge failed | `RIFT_FORGE` added to the accepted mutation allow-list; `HazardMutationJournalTest` now constructs a `RIFT_FORGE` entry and asserts `isRiftForgeMutation()` instead of accepting the refusal |
+| 2 | `forgeLive()`/`tickForge`/`forgeSurge` burned the announced `forgePhase` before the blocks existed | new `forgeInstalledPhase` is set only after `placeForgeTerrain` confirms the batch; burn pulses and surges read the installed phase |
+| 3 | a failed `clearForgeTerrain()` forgot the batch, leaking lava until restart | `forgeRestorePending` + `forgeRestoreRetryAt` keep the batch owned, `retryPendingForgeRestore()` runs every tower tick and once immediately from `clearPillar()` |
+| 4 | pulse/surge damage trusted the planned `burns` mask | `burnsInstalledRelief()` re-reads the real block at the player's cell and only burns when the top support was actually removed |
+| 5 | `RIFT_SKELETON_SKY_HAIL` logged `perVolley × scheduled` arrows | the log now sums `valid.size()` per retained volley |
+| 6 | lake centres of channels 1/2/4 sat outside `MAX_RADIUS`, so `cellAt()` clipped all three lakes | `channelLength()` clamps a pool channel so the lake centre is `MAX_RADIUS - POOL_RADIUS`; all 33 lake cells now stay ≤ 29.83 blocks (`WaveSixForgePolicyTest`: 62 checks, three separate lake clusters) |
+| 7 | the 80/20 lane test could pass with an arm that reached only one rim | the test now asserts `+radius` and `-radius` independently |
+| 8 | the hold window ignored `THROW_RELEASE` | the test adds `markerTick(THROW, THROW_RELEASE)` to the contact-to-release window |
+| 9 | ledger called `0.188` the hot share | corrected to cold share 0.188 / hot 0.812 |
+| 10 | ledger labelled the deploy `MSK` | corrected to `2026-12-01 22:04 UTC` = `2026-12-02 05:04` server local (UTC+7) |
+
+Probe updates belong to the same follow-up: `test_end_rift_wave_six_tower_runtime`
+now pins `forgeInstalledPhase`, `burnsInstalledRelief()` and
+`retryPendingForgeRestore()`, and `test_rift_ram_runtime`'s probe declares the
+new restore seam. Focused result after the follow-up: 95 pytest cases passed
+(`test_rift_ram_runtime`, `test_end_rift_wave_six_tower_runtime`,
+`test_rift_ram_visual_admission_runtime`, `test_rift_ram_skeleton_restore_runtime`,
+`test_rift_ram_skeleton_landing_runtime`, `test_end_rift_c5_effects_contract`).
+
+### Release 2026-12-02 — CodeRabbit follow-up build
+
+| Item | Value |
+|---|---|
+| Source | `43c670c5` + the follow-up fixes listed above (forge journal allow-list, installed-phase burns, restore retry, real carved-cell burn test, sky-hail log, lake clamp + `maxRadius` agreement, two probes) |
+| EndEvent jar | `2a576fa95d878c26f1f9e6cf543de16fb88161dadbbbc5c7d1ba5005f804108c`, 3 128 077 B (SHA-512 `67e863a2…2045`) |
+| Grade | `powershell -File build/tools/gradle_end_event.ps1` → `GRADLE_EXIT=0` |
+| Pins | `repin_20261130.py`: lock `0b679d18…` → `2a576fa9…`; 301 history asserts rewritten; `check_pins.py` exit 0 |
+| Gate | `powershell -File build/tools/run_gate.ps1` → `GATE_EXIT=0` (full gate: plugin jars, 26.3 client, resource pack, pure policies, contract suites, diff hygiene) |
+| Focused Java | `WaveSixForgePolicyTest` 63 checks PASS, `WaveSixTowerPolicyTest` 52 PASS, `InfernoArenaLifecyclePolicyTest` OK, `TentacleAnimationPolicyTest` OK |
+| Focused pytest | 95 passed (`test_rift_ram_runtime`, `test_end_rift_wave_six_tower_runtime`, visual admission, skeleton restore/landing, C5 effects) |
+
+### Native status
+
+Nothing on-screen was accepted in that build step; this line recorded the code
+state only.
+
+## Native acceptance run — 2026-12-02 (commit `0d289004`, jar `2a576fa9`)
+
+First native run performed by the agent on the live server with the real
+Windows Minecraft 26.3 client (`ElyPrismLauncher/Copimine`) and F2 stills.
+Evidence directory: `docs/end-rift/evidence/2026-12-02/README.md` + 69 PNGs in
+`artifacts/end-rift-native-visual/20261202-native-acceptance/` (untracked;
+individual SHA-256 hashes are recorded in that README).
+
+| Area | What was observed in the client | Status |
+|---|---|---|
+| Join | AuthMe pre-join dialog blocked the configuration phase and kicked (`Login timeout exceeded`). With the dialog disabled for this run only, the client joined and `/authme forcelogin` completed. | BLOCKED-OWNER (server config decision; see N-01) |
+| Arena / Core | 68×40×68 dark hall, glowing scattered blocks, red ceiling beams; `coreOverlay=true coreModel=830001 runes=2/2 occupied=1`. | OBSERVED |
+| Wave 1 | `wave=1 event-mobs=26`, charge carriers and rune pad visible. Delivery of three charges was not played to completion in this run. | PARTIAL (spawn + visuals observed; full delivery not run) |
+| Wave 2 | `event-mobs=11`, observer cluster with purple eyes, intro and combat frames. | OBSERVED (spawn + visuals) |
+| Wave 3 | `event-mobs=13`, portal frame visible. | OBSERVED (spawn + visuals) |
+| Wave 4 | `event-mobs=7`, obelisk-style enemies and glowing blocks. | OBSERVED (spawn + visuals) |
+| Wave 5 | `event-mobs=17`, rift projectiles, black fog wall. | OBSERVED (spawn + visuals) |
+| Wave 6 | Objective HUD `Таран Разлома — плит осталось: 4, опора 1/5`; forge `INTACT` → `CANNONS_DOWN` builds (458 → 1098 → 1354 cells); main tower stages 0 and 1 built; stage 2 correctly refused on an occupied site. | PARTIAL (siege structure/tower observed; ram breach not played) |
+| Wave 6 capture | `cmend test wave 6 capture` always fails because wave 6 is `RIFT_RAM` and the ritual sphere is never spawned. | DEFECT (test hook, N-03) |
+| Wave 7 | `event-mobs=75`, `Хранитель Бездны` boss bar, large authored Warden body and multipart Kagune visible. | PARTIAL (presentation observed; trials/echo duel not played) |
+| Guardian | `6 000 / 6 000` bar; phases AWAKENING → RIFT (`4 140`) → OVERLOAD → LAST_SEAL (`1 740`); chest-beam charge with white core and cyan/pink beams; Kagune eruption star and rings. | PARTIAL (phases + key VFX observed; full fight not played) |
+| Showroom | static boss + tentacles + all wave-mob variants, `event-mobs=87`. | OBSERVED |
+| Restart / cleanup | Cold restart with leftover Wave 6 sandbox: `Done (43.900s)`, 0 SEVERE/ERROR, same generation, no `RECOVERY_REQUIRED`; then `cleanup`/`wave clear`/`reset` left `wave=0 event-mobs=0 participants=0 occupied=0`, hazard journal `RESTORED entries=1020`, and the two probed test cells are back to their original blocks. | OBSERVED (server-authoritative; narrows V7-26) |
+| Authored W6 Ram armor | Ram textures exist in the client source (`CopiMineClient/.../end_rift_ram.png`, `end_rift_ram_armor0..3.png`); no close-up acceptance frame of the armored body was captured. | NATIVE_BLOCKED (visual gap) |
+| Wave 7 V4 zip | the V4 pack content is not extractable. | BLOCKED-ASSET |
+| Two-player abilities | Q/W/E need a second living participant; only one client is on the host. | NATIVE_BLOCKED |
+| Signed native receipt | No acceptance key (`MIGRATION_ACCEPTANCE_PUBLIC_KEY`) and no signed `acceptance.json`/`acceptance.sig` were produced; the lock candidate remains `nativeVerified: false`. | BLOCKED-OWNER |
+
+Findings raised by the run (details in the evidence README):
+
+- **N-01** AuthMe 6.0.1 `dialog.preJoin.enable: true` is incompatible with this
+  Fabric client: the configuration phase times out and AuthMe kicks. The
+  acceptance run needed a temporary `config.yml` relaxation, restored
+  byte-for-byte afterwards. This is a real join risk for the production server
+  and needs an owner decision (disable the dialog or ship dialog support).
+- **N-03** `cmend test wave 6 capture` is stale after the Rift Ram rework and
+  can never place a player in the sphere; `cmend test wave 6 combat` is the
+  working path.
+- **N-04** `cmend test ram 2` is refused with
+  `WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=2064,72,2040 type=LIGHT` on a
+  site where stage 1 still stands — the intended occupied-cell protection, not a
+  miss.
+- **N-05** `cmend test visuals mobs` exceeds the RCON reply packet limit
+  (`invalid packet size (4128)`) and remains unusable over RCON.
+
+### Restoration proof after the run
+
+```
+systemctl is-active copimine-game                     -> active
+Done (45.344s)!                                       -> clean boot
+sha256sum plugins/CopiMineEndEvent.jar                -> 2a576fa9…804108c
+grep -c "SEVERE|ERROR" logs/latest.log                -> 0
+resource-pack=https\://copimine.ru/assets/CopiMineResourcePack-26.3-cb14d7867b5b6c6f.zip
+require-resource-pack=true
+AuthMe config.yml: loginTimeout: 30 / registerTimeout: 30  (backup restored)
+plugins/emotecraft-paper-for-MC26.3-3.5.0-a.build.171.jar  (restored)
+client options.txt: restored from options.txt.bak-acceptance-20261202
+```
+
+The production deployment is the accepted jar `2a576fa9…`; CI run `46777495518`
+for `0d289004` is green. No row above is reported as a full visual pass: waves
+and the Guardian were observed while spawned, not played end-to-end, and the
+missing assets and the signed receipt stay blocked.
+
+Not exercised at all in this run (kept `BLOCKED`, listed in the evidence README):
+a full wave played to completion, the Wave 6 ram breach, death and disconnect
+mid-wave (one client, AuthMe already restored), duplicate-callback bursts, and
+native load profiling.
+
+## Release 2026-12-02b — test-hook fixes N-03 / N-05
+
+The native run exposed two acceptance-tooling defects. Both are fixed in code,
+not documented away and not excused in the tests.
+
+| Item | Value |
+|---|---|
+| Source | docs `80b95596` / `be2d37d5` plus the fixes below |
+| EndEvent jar | `d1be213bb5ab702e79588b82a14c669af08936404515182c07764c13d9dd9e27`, 3 127 804 B |
+| Grade | `powershell -File build/tools/gradle_end_event.ps1` → `GRADLE_EXIT=0` |
+| Pins | `repin_20261130.py`: lock `2a576fa9…` → `d1be213b…`; 302 history asserts; inventory row updated; `check_pins.py` exit 0 |
+| Gate | `powershell -File build/tools/run_gate.ps1` → `GATE_EXIT=0` |
+| Focused pytest | 194 passed (`wave_adapter_contract`, `wave_probe_adapters`, `event_current_contract`), 37 passed (`wave6_visual_mechanics`) |
+
+**N-03 — `cmend test wave 6 capture`.** Wave 6 is `RIFT_RAM`; the ritual sphere
+is never spawned, so the old branch had to fail after rolling the fresh siege
+back. Now an explicit `capture` for wave 6 is refused *before* `spawnTestWave`
+with `Волна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет;
+используйте /cmend test wave 6 combat.`; a bare `cmend test wave 6` selects
+`combat`, so existing live harnesses keep working. The dead
+`prepareSandboxRitualCapture` method, its candidate field and the candidate
+prioritisation in `attemptRitualPrisonerCapture` are removed.
+
+**N-05 — `cmend test visuals mobs`.** A showroom reply overflowed one RCON packet
+(`invalid packet size (4128)`). The handler now builds every `MOB_VISUAL` line,
+writes all of them to the server log, sends at most `MOB_VISUAL_SENDER_LINES`
+(12) to the sender and ends with
+`MOB_VISUAL_TOTAL=<n> distinctVisuals=<m> roles={…} senderLines=12 fullDetail=server-log …`.
+
+Tests were moved with the contract, not weakened:
+
+- `test_end_rift_wave_adapter_contract.py` now proves the refusal precedes
+  `spawnTestWave(`, that it mutates no state (`saveStateAsync` absent) and that
+  `prepareSandboxRitualCapture` is gone, instead of asserting the old rollback.
+- `test_end_rift_wave6_visual_mechanics.py` now proves `handleTest` never
+  touches `ritualSphereVisualUuid` and still passes the siege roster predicate.
+- `test_end_event_current_contract.py` additionally pins the sender cap, the
+  full log line and `fullDetail=server-log`.

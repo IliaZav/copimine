@@ -25,6 +25,7 @@ public final class InfernoArenaLifecyclePolicyTest {
         noGlobalPerTickDamage();
         lifecycleAndCooldown();
         ventTimeline();
+        theFreeGroundIsAConnectedTwentyPercentNetwork();
         System.out.println(failures == 0 ? "OK" : "FAILURES " + failures);
         if (failures != 0) System.exit(1);
     }
@@ -261,6 +262,62 @@ public final class InfernoArenaLifecyclePolicyTest {
         check("a larger party gets more geysers",
                 InfernoArenaLifecyclePolicy.ventCountForPlayers(20)
                         >= InfernoArenaLifecyclePolicy.ventCountForPlayers(2));
+    }
+
+    // --- 14.3 the fire-free ground is one connected 20% network --------------
+    /**
+     * §10.3: the arena is a static 80/20 split, not free-floating cold islands.
+     *
+     * <p>The shipped arena radius is 20 (copimine-end-event/config.yml), so this
+     * measures that exact disc: the fire-free ground must be a single 4-neighbour
+     * connected graph covering an honest fifth of the floor, and it must not open
+     * a free cell under the Core.</p>
+     */
+    private static void theFreeGroundIsAConnectedTwentyPercentNetwork() {
+        int radius = 20;
+        int total = 0;
+        java.util.Set<Long> cold = new HashSet<>();
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                if ((long) x * x + (long) z * z > (long) radius * radius) continue;
+                total++;
+                if (InfernoArenaLifecyclePolicy.traversalLane(x, z, radius)) {
+                    check("the Core never becomes fire-free at " + x + "," + z,
+                            (long) x * x + (long) z * z >= 25L);
+                    cold.add(((long) x << 32) ^ (z & 0xffffffffL));
+                }
+            }
+        }
+        double share = cold.size() / (double) total;
+        check("the free ground is about a fifth of the arena, was " + share,
+                share >= 0.17D && share <= 0.23D);
+        // 4-neighbour connectivity: every free cell belongs to the same graph.
+        java.util.Set<Long> seen = new HashSet<>();
+        java.util.ArrayDeque<Long> queue = new java.util.ArrayDeque<>();
+        long start = cold.iterator().next();
+        seen.add(start);
+        queue.add(start);
+        while (!queue.isEmpty()) {
+            long cell = queue.poll();
+            int x = (int) (cell >> 32);
+            int z = (int) cell;
+            int[][] steps = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (int[] step : steps) {
+                long next = (((long) (x + step[0])) << 32) ^ ((z + step[1]) & 0xffffffffL);
+                if (cold.contains(next) && seen.add(next)) queue.add(next);
+            }
+        }
+        check("the fire-free ground is one connected network, saw " + seen.size()
+                + " of " + cold.size(), seen.size() == cold.size());
+        // The arms must reach the rim, otherwise the only route is the centre.
+        // Test both endpoints independently: Math.abs(z) would let a lane that
+        // reaches +r but stops short of -r satisfy the assertion.
+        boolean north = false, south = false;
+        for (int x : new int[]{0, 1, -1}) {
+            if (InfernoArenaLifecyclePolicy.traversalLane(x, -radius, radius)) north = true;
+            if (InfernoArenaLifecyclePolicy.traversalLane(x, radius, radius)) south = true;
+        }
+        check("a fire-free route reaches both arena rims", north && south);
     }
 
     private static void check(String name, boolean condition) {

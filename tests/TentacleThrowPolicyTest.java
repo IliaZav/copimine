@@ -12,7 +12,36 @@ public final class TentacleThrowPolicyTest {
         testNoSafeLandingRejectsRatherThanApplyingAWeakThrow();
         testAirborneThrowChecksTheWholeArc();
         testRingLiftFitsAvailableHeadroom();
+        testEruptionLiftUsesRealHeadroomAndCellDistance();
         System.out.println("TentacleThrowPolicyTest OK");
+    }
+
+    /**
+     * §12.3: the 5x5 eruption lift must be strongest on the centre cell, weaker
+     * at the rim, and refused under a ceiling that cannot absorb it.
+     */
+    private static void testEruptionLiftUsesRealHeadroomAndCellDistance() {
+        double centre = TentacleThrowPolicy.eruptionImpulse(6D, 0D, 2.5D);
+        double inner = TentacleThrowPolicy.eruptionImpulse(6D, 1.0D, 2.5D);
+        double rim = TentacleThrowPolicy.eruptionImpulse(6D, 2.5D, 2.5D);
+        check(centre > inner && inner > rim && rim > 0D,
+                "the lift must taper from the centre to the rim: " + centre + "/" + inner + "/" + rim);
+        check(TentacleThrowPolicy.verticalApex(centre) <= 6D - 1.8D,
+                "the easiest body must stay under a six-block ceiling");
+        // A body with no headroom is not launched at all, it just takes the hit.
+        check(TentacleThrowPolicy.eruptionImpulse(2.2D, 0D, 2.5D) == 0D,
+                "a ceiling that cannot clear the body refuses the lift");
+        check(TentacleThrowPolicy.eruptionImpulse(0D, 0D, 2.5D) == 0D,
+                "no free space refuses the lift");
+        check(TentacleThrowPolicy.eruptionImpulse(Double.NaN, 0D, 2.5D) == 0D,
+                "invalid headroom refuses the lift");
+        check(TentacleThrowPolicy.eruptionImpulse(6D, 0D, 0D) == 0D,
+                "a degenerate radius refuses the lift");
+        // Outside the footprint the taper clamps at its floor, so the helper is
+        // monotone and never returns a negative or NaN impulse.
+        double outside = TentacleThrowPolicy.eruptionImpulse(6D, 9D, 2.5D);
+        check(outside > 0D && outside <= rim,
+                "an out-of-footprint body gets the smallest legal lift");
     }
 
     private static void testRingLiftFitsAvailableHeadroom() {

@@ -47,7 +47,7 @@ import java.util.function.Predicate;
 
 /** Changes only the cells pinned by a site plan. The journal also owns recovery without that plan. */
 final class LastSealArenaReveal {
-    static final int DURATION_TICKS = 238;
+    static final int DURATION_TICKS = 280;
     // The approved site mask is authored, not generated, so the ceiling has to
     // cover the full square->circle transformation: the concealed corridor plus
     // the four authored inner-square wall partitions (a 67x60 face pair on each
@@ -269,7 +269,7 @@ final class LastSealArenaReveal {
 
     boolean takeAscension(long generation, long tick) {
         if (!active(generation) || !open || !environmentStarted
-                || ascensionStarted(generation) || tick - startTick < 104) return false;
+                || ascensionStarted(generation) || tick - startTick < 162) return false;
         ascentStartTick = tick;
         return true;
     }
@@ -473,14 +473,14 @@ final class LastSealArenaReveal {
 
     private static void crumble(World world, Location center, boolean wall, boolean impact) {
         world.playSound(center, collapseSound(wall, impact), SoundCategory.BLOCKS,
-                impact ? 1.55f : .68f, wall ? .62f : .86f);
+                impact ? 1.95f : .68f, wall ? .62f : .86f);
         world.spawnParticle(Particle.LARGE_SMOKE, center, impact ? 14 : 4,
                 impact ? .9 : .4, .3, impact ? .9 : .4, .035);
         world.spawnParticle(Particle.DUST, center, impact ? 16 : 7, .7, wall ? .6 : .24, .7, 0,
                 new Particle.DustOptions(Color.fromRGB(wall ? 0x946680 : 0xca68ff), impact ? 1.35f : .85f));
         if (impact) {
             world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.BLOCKS,
-                    wall ? .9f : .65f, wall ? .58f : .82f);
+                    wall ? 1.35f : .94f, wall ? .53f : .72f);
             world.spawnParticle(Particle.ELECTRIC_SPARK, center.clone().add(0, wall ? 1.2 : .38, 0),
                     wall ? 11 : 7, .55, wall ? .85 : .18, .55, .075);
             if (!wall) world.spawnParticle(Particle.DRAGON_BREATH, center, 5, .48, .14, .48, .026, 1.0F);
@@ -493,7 +493,7 @@ final class LastSealArenaReveal {
     }
 
     private void beat(World world, Location core, long age) {
-        int beat = open && age >= 202 ? 4 : open ? 3 : age >= 82 ? 2 : age >= 24 ? 1 : 0;
+        int beat = open && age >= DURATION_TICKS - 20 ? 4 : open ? 3 : age >= 82 ? 2 : age >= 24 ? 1 : 0;
         if (beat <= lastBeat) return;
         lastBeat = beat;
         Sound cue = switch (beat) {

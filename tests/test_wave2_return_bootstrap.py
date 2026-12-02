@@ -110,6 +110,9 @@ public class Wave2ReturnBootstrapProbe {
     void restoreLastSealArena(){}
     void recoverHazardJournal(){}
     void recoverRiftFractureJournals(){}
+    // W6 §6.5: real wall/turret blocks live in their own journal and are
+    // restored on boot. The bootstrap probe only needs the seam to exist.
+    void recoverWaveSixStructureJournals(){}
     void restorePersistedGateIfNeeded(){}
     void recoverTransientSession(){generation++;phase=EventPhase.READY_FOR_PLAYERS;}
     void forcePhase(EventPhase value,String reason){phase=value;recoveryReason=reason;}

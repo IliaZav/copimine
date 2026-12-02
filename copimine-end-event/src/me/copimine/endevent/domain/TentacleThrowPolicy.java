@@ -12,6 +12,14 @@ public final class TentacleThrowPolicy {
     private static final double VERTICAL_AIR_DRAG = 0.98D;
     private static final double GRAVITY_PER_TICK = 0.08D;
     private static final double MIN_DIRECTION_LENGTH = 0.001D;
+    /** Player hitbox height, used to keep an eruption lift under the ceiling. */
+    private static final double PLAYER_HEIGHT = 1.8D;
+    /**
+     * §12.3: tallest legal eruption apex. The shipped 0.98 impulse was an
+     * unbounded guess; the lift is now chosen from the real headroom, capped at
+     * this readable four-block rise.
+     */
+    private static final double MAX_ERUPTION_RISE = 4.0D;
 
     private TentacleThrowPolicy() {
     }
@@ -72,6 +80,29 @@ public final class TentacleThrowPolicy {
             else high = speed;
         }
         return low;
+    }
+
+    /**
+     * §12.3 eruption lift: full strength on the centre cell, tapering to the rim,
+     * and always clipped by the real headroom above the victim's head so a low
+     * ceiling can refuse the launch instead of pushing a body into stone.
+     *
+     * @param headroomBlocks  free blocks between the victim's feet and the ceiling
+     * @param distanceFromCentre horizontal distance from the erupting centre
+     * @param radius          footprint radius of the eruption
+     * @return upward impulse in blocks/tick; 0 means "do not launch"
+     */
+    public static double eruptionImpulse(double headroomBlocks, double distanceFromCentre,
+                                         double radius) {
+        if (!Double.isFinite(headroomBlocks) || !Double.isFinite(distanceFromCentre)
+                || !Double.isFinite(radius) || radius <= 0D) return 0D;
+        double headroom = Math.max(0D, Math.min(8D, headroomBlocks));
+        double taper = 1D - 0.6D * Math.max(0D, Math.min(1D, distanceFromCentre / radius));
+        // Keep the victim's head below the ceiling: the body is ~1.8 blocks and
+        // a half-block safety margin avoids clipping the crown into the block.
+        double clear = (headroom - PLAYER_HEIGHT - 0.5D) * taper;
+        if (clear < 0.25D) return 0D;
+        return liftSpeedForClearance(clear, MAX_ERUPTION_RISE);
     }
 
     public static double verticalApex(double impulse) {

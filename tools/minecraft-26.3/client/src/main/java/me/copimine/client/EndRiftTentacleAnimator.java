@@ -172,7 +172,40 @@ public final class EndRiftTentacleAnimator {
     }
 
     public static long loopDurationMillis(String animationId) {
-        return durationTicks(animationId) * 50L;
+        return isIdle(animationId) ? 7000L : durationTicks(animationId) * 50L;
+    }
+
+    public static boolean isIdle(String animationId) {
+        return "idle".equals(CLIP_BY_STATE.get(normalize(animationId)));
+    }
+
+    public static long stableSeed(String uuid) {
+        return uuid == null ? 0L : uuid.hashCode() * 0x9E3779B97F4A7C15L;
+    }
+
+    /** Shared elapsed-time sampling for the rendered rig and server collision. */
+    public static EndRiftTentaclePose.TentaclePose poseAt(String animationId, long elapsedMillis,
+                                                        long durationMillis, long seed) {
+        long elapsed = Math.max(0L, elapsedMillis);
+        float progress;
+        if (loops(animationId)) {
+            long period = loopDurationMillis(animationId);
+            long phase = isIdle(animationId) ? Math.floorMod(seed, period) : 0L;
+            double cycle = ((elapsed % period + phase) % period) / (double) period;
+            // Idle's authored endpoints already have equal transforms. Ease
+            // through both halves so their velocities also match at the seam.
+            if (isIdle(animationId)) {
+                double cosine = Math.cos(cycle * Math.TAU);
+                progress = (float) (cycle < 0.5D ? (1.0D - cosine) * 0.25D
+                        : 0.75D + cosine * 0.25D);
+            } else {
+                progress = (float) cycle;
+            }
+        } else {
+            long duration = durationMillis > 0L ? durationMillis : durationTicks(animationId) * 50L;
+            progress = clamp(elapsed / (float) duration);
+        }
+        return poseFor(animationId, progress, seed);
     }
 
     public static boolean sameClip(String firstAnimationId, String secondAnimationId) {

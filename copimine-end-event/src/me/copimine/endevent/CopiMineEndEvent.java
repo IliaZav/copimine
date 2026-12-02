@@ -71,7 +71,6 @@ import me.copimine.endevent.domain.BossAbilityState;
 import me.copimine.endevent.domain.BossAbilityId;
 import me.copimine.endevent.domain.BossCastAvailabilityPolicy;
 import me.copimine.endevent.domain.SmallKagunePolicy;
-import me.copimine.endevent.domain.SmallKaguneSpawnPolicy;
 import me.copimine.endevent.domain.GuardianDeathLedger;
 import me.copimine.endevent.domain.KaguneCocoonGuardianPolicy;
 import me.copimine.endevent.domain.CocoonFallPolicy;
@@ -203,10 +202,12 @@ import me.copimine.endevent.domain.WaveTwoPhantomLayoutPolicy;
 import me.copimine.endevent.domain.WaveTwoPhantomMaterializationPolicy;
 import me.copimine.endevent.domain.SpellVisualPolicy;
 import me.copimine.endevent.domain.LastSealArenaRitualPolicy;
+import me.copimine.endevent.runtime.LastSealMajorCastSchedule;
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
 import me.copimine.endevent.domain.TentacleGuardianPolicy;
 import me.copimine.endevent.domain.TentacleGuardianLayoutPolicy;
-import me.copimine.endevent.domain.TentacleHitRegionPolicy;
+import me.copimine.client.EndRiftTentacleAnimator;
+import me.copimine.endevent.runtime.PermanentKaguneRig;
 import me.copimine.endevent.domain.TentacleScalingPolicy;
 import me.copimine.endevent.domain.TentacleThrowPolicy;
 import me.copimine.endevent.domain.ShieldOrbitPolicy;
@@ -1575,6 +1576,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** Prevents objective bootstrap from replacing a valid post-restart ritual snapshot. */
     private boolean ritualSphereStateRehydrated;
     private me.copimine.endevent.runtime.RiftRamEncounter riftRam;
+    private me.copimine.endevent.runtime.RiftRamTerrain riftRamTerrain;
     /** Last armour stage that produced a roar, so one plate tears once. */
     private int riftRamLastRoarImpact = -1;
     private Map<String,String> riftRamCheckpoint = Map.of();
@@ -1760,17 +1762,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Map<UUID, Long> tentacleAmbushTargetMillis = new HashMap<>();
     private UUID disposableBossOperator;
     /** Absolute tick at which each small melee Kagune retracts. */
-    private final me.copimine.endevent.domain.SmallKaguneCadence smallKaguneCadence =
-            new me.copimine.endevent.domain.SmallKaguneCadence();
     private me.copimine.endevent.runtime.LastSealRingRuntime lastSealRing;
     // Seal Lance Volley (Section 6 / 9G.03): a bounded set of independently
     // locked lance lanes. A solo/duo cast owns one lane; a party cast owns up
     // to MAX_LANCE_LANES so the volley genuinely fires at more than one player.
     private final java.util.List<me.copimine.endevent.runtime.LastSealConstructRuntime> lastSealConstructs =
             new java.util.ArrayList<>();
-    private UUID cocoonPressureTarget;
-    private long cocoonPressureGeneration = -1L;
-    private long cocoonPressureSinceTick = -1L, cocoonPressureNextTick;
+    private final LastSealMajorCastSchedule lastSealMajorCasts = new LastSealMajorCastSchedule();
     /** A replica's aim freezes at the telegraph tick; it never homes after that. */
     private record TargetLock(UUID playerId, Location point, Location aim) {
         TargetLock(UUID playerId, Location point) {
@@ -1805,10 +1803,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * V7 §14.3: pose-aligned sections of the large permanent body (base,
      * middle, upper, tip). Every carrier maps back to the same display and
      * guardian health ledger; one swing that touches neighbours is
-     * deduplicated by {@link #tentacleRegionHitTick}.
+     * deduplicated after canonical Paper attack damage has been resolved.
      */
-    private final Map<UUID, List<UUID>> tentacleHitRegionsByDisplay = new HashMap<>();
-    private final Map<String, Long> tentacleRegionHitTick = new HashMap<>();
+    private final Map<UUID, List<RegionCarrier>> tentacleHitRegionsByDisplay = new HashMap<>();
+    private final Map<UUID, List<PermanentKaguneRig.Section>> tentacleRigSections = new HashMap<>();
+    private record RegionCarrier(UUID id, int section) { }
+    private record TentacleRegionHit(UUID display, UUID attack) { }
+    private final Map<TentacleRegionHit, Long> tentacleRegionHits = new HashMap<>();
     private final Map<Integer, Double> tentacleGuardianHealth = new HashMap<>();
     private final Map<Integer, Long> tentacleGuardianRespawnDeadlineMillis = new HashMap<>();
     /**
@@ -2000,7 +2001,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private EventSnapshot loadedSnapshot;
     /** Immutable pre-teardown checkpoint; cleanup cannot replace it with empty ledgers. */
     private EventSnapshot shutdownBossCheckpoint;
-    private me.copimine.endevent.runtime.SmallKaguneRestoration smallKaguneRecovery;
     private EndRiftEncounterController encounterController =
             new EndRiftEncounterController("", 0L, EventPhase.UNCONFIGURED);
     private final EndRiftEncounterCoordinator encounterCoordinator =
@@ -2973,6 +2973,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         lastSealArena = new LastSealArenaReveal(getDataFolder().toPath());
         restoreLastSealArena();
         recoverHazardJournal();
+        recoverRiftRamTerrain();
         recoverRiftFractureJournals();
         restorePersistedGateIfNeeded();
         boolean configuredEventInProgress = isConfigured()
@@ -5063,7 +5064,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             recoveryReason = "LAST_SEAL_INVALID_DAMAGE_RECEIPT";
             getLogger().log(Level.SEVERE, recoveryReason, invalid);
         }
-        restoreSmallKaguneState(snapshot.objectiveProgress());
         // A restart must not replay the one global 50% repel.
         bossHalfRepelCommitted = "DONE".equals(
                 snapshot.objectiveProgress().get("boss-half-repel"));
@@ -5126,6 +5126,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         cocoonFallStage = CocoonFallPolicy.Stage.COCOONED;
         cocoonFallElapsedTicks = -1;
         cocoonFallMoveFailures = 0;
+        lastSealGroundCollapse = 0;
+        nextLastSealGroundCollapseTick = 0L;
         tentacleGuardianHealth.clear();
         tentacleGuardianRespawnDeadlineMillis.clear();
         tentacleGuardianWarnedSlots.clear();
@@ -5137,7 +5139,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (bossPhase != BossPhase.LAST_SEAL) return;
         try {
             GuardianDeathLedger recordedDeaths = GuardianDeathLedger.decode(progress, generation);
-            smallKaguneCadence.restore(progress, eventId, generation);
             if (progress != null && progress.containsKey("boss-guardian-regeneration-disabled")) {
                 if (!"DONE".equals(progress.get("boss-guardian-regeneration-disabled"))) {
                     throw new IllegalArgumentException("INVALID_GUARDIAN_REGENERATION_RECEIPT");
@@ -5186,6 +5187,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 cocoonFallStage = fall.stage();
                 cocoonFallElapsedTicks = fall.elapsedTicks();
                 cocoonLandingPlayed = fall.stage() != CocoonFallPolicy.Stage.FALLING;
+                String collapse = progress.get(LAST_SEAL_GROUND_COLLAPSE);
+                if (collapse != null) {
+                    if (fall.stage() != CocoonFallPolicy.Stage.MELEE_FURY
+                            || !("1".equals(collapse) || "2".equals(collapse))) {
+                        throw new IllegalArgumentException("INVALID_LAST_SEAL_GROUND_COLLAPSE");
+                    }
+                    lastSealGroundCollapse = Integer.parseInt(collapse);
+                }
             } else if (tentacleDamageWindowEndsMillis >= 0L && guardianDeaths.livingCount() == 0) {
                 // Old post-break snapshots cannot prove whether landing already
                 // played. Do not silently replay or recreate a shielded cocoon.
@@ -5693,7 +5702,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         encoded.putAll(combatProfiles.encode());
         encodeTentacleGuardianState(encoded);
-        encodeSmallKaguneState(encoded);
+        if (bossPhase == BossPhase.LAST_SEAL && lastSealGroundCollapse > 0) {
+            encoded.put(LAST_SEAL_GROUND_COLLAPSE, Integer.toString(lastSealGroundCollapse));
+        }
         if (isOfficialWave7ReturnContext() && attemptLifecycle.hasWave7Returns(generation)) {
             encoded.putAll(attemptLifecycle.encodeWave7Returns(eventId,
                     realitySplitChamberController.assignment().chamberByPlayer(),
@@ -7908,11 +7919,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             record.put("serverLogicalRadius", tentacleHitboxWidth() / 2.0D);
             record.put("hitboxWidth", tentacleHitboxWidth());
             record.put("hitboxHeight", tentacleHitboxHeight());
-            List<UUID> regions = tentacleHitRegionsByDisplay.getOrDefault(state.entityId(), List.of());
-            record.put("serverHitRegionEntities", regions.size());
-            record.put("hitRegionCount", regions.size());
+            List<RegionCarrier> carriers = tentacleHitRegionsByDisplay.getOrDefault(
+                    state.entityId(), List.of());
+            record.put("serverHitRegionEntities", carriers.size());
+            record.put("hitRegionCount", (int) carriers.stream().mapToInt(RegionCarrier::section)
+                    .distinct().count());
+            record.put("hitCarrierCount", carriers.size());
             record.put("serverHitRegions",
-                    regions.stream().map(UUID::toString).toList());
+                    carriers.stream().map(carrier -> carrier.id().toString()).toList());
             record.put("clientRenderScale", TentacleScalingPolicy.DEFAULT_CLIENT_RENDER_SCALE);
             record.put("animationId", state.state().name());
             record.put("temporary", state.temporary());
@@ -8690,7 +8704,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private long lastSealScenePublishTick = Long.MIN_VALUE;
+    private static final String LAST_SEAL_GROUND_COLLAPSE = "boss-last-seal-ground-collapse";
     private int lastSealSceneDeathCount = -1;
+    private int lastSealGroundCollapse;
+    private long nextLastSealGroundCollapseTick;
     private long lastSealSceneFirstTick = Long.MIN_VALUE;
     private long sealCocoonRefreshTick;
     private int sealCocoonMask = -1;
@@ -8700,6 +8717,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             new java.util.HashSet<>();
 
     private void publishLastSealEnvironment(boolean restoring, boolean openingsJustRevealed) {
+        if (lastSealArena == null) return;
         var scene = lastSealArena.environment();
         Location origin = scene.origin();
         if (origin == null) return;
@@ -8724,6 +8742,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 stage = Math.min(8, deaths);
             }
             if (settled) stage |= 16;
+            if (lastSealGroundCollapse >= 1) stage |= 32;
+            if (lastSealGroundCollapse >= 2) stage |= 64;
             if (restoring) stage = 255;
             if (spellCasts.publish(key, eventId, generation, worldVfxDimension(origin), origin,
                     cue.lanes(), tick, restoring ? 42 : 260, stage, !restoring, audience, this::sendSpellCast)) {
@@ -8734,6 +8754,39 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             origin.getWorld().playSound(origin, Sound.BLOCK_RESPAWN_ANCHOR_SET_SPAWN,
                     SoundCategory.BLOCKS, 2.1F, .48F);
         }
+    }
+
+    private boolean tickLastSealGroundCollapse(LivingEntity boss) {
+        if (!isCurrentBossMeleeFury() || lastSealGroundCollapse >= 2
+                || eventTickCounter < nextLastSealGroundCollapseTick) return true;
+        double threshold = lastSealGroundCollapse == 0 ? .20D : .10D;
+        if (boss.getHealth() > bossMaxHealth(boss) * threshold) return true;
+        lastSealGroundCollapse++;
+        if (isOfficialBoss(boss) && !saveStateSync()) {
+            lastSealGroundCollapse--;
+            blockOfficialLastSeal(boss, "ground-collapse-checkpoint-failed");
+            return false;
+        }
+        nextLastSealGroundCollapseTick = eventTickCounter + 60L;
+        lastSealScenePublishTick = Long.MIN_VALUE;
+        publishLastSealEnvironment(false, false);
+        var scene = lastSealArena == null ? null : lastSealArena.environment();
+        if (scene != null && scene.origin() != null) {
+            Location origin = scene.origin();
+            origin.getWorld().playSound(origin, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.BLOCKS,
+                    2.4F, lastSealGroundCollapse == 1 ? .57F : .42F);
+            for (var cue : scene.cues()) {
+                if (!cue.token().equals("seal_rib") || cue.index() % 3 != lastSealGroundCollapse - 1) continue;
+                for (var lane : cue.lanes()) {
+                    Location at = new Location(origin.getWorld(), lane.x(), lane.y(), lane.z());
+                    spawnEventParticle(at, Particle.CLOUD, 28, 1.8D, 1.1D, 1.8D, .12D);
+                    at.getWorld().playSound(at, Sound.BLOCK_DEEPSLATE_BREAK, SoundCategory.BLOCKS, 1.6F, .55F);
+                }
+            }
+        }
+        getLogger().info("LAST_SEAL_GROUND_COLLAPSE event=" + eventId + " generation=" + generation
+                + " stage=" + lastSealGroundCollapse + " hp=" + boss.getHealth());
+        return true;
     }
 
     private void publishSealCocoon(LivingEntity boss) {
@@ -13111,7 +13164,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onArenaFluidFlow(BlockFromToEvent event) {
-        if (isProtectedEventLocation(event.getBlock().getLocation())
+        if (riftRamTerrain != null && (riftRamTerrain.owns(event.getBlock())
+                || riftRamTerrain.owns(event.getToBlock()))
+                || isProtectedEventLocation(event.getBlock().getLocation())
                 || isProtectedEventLocation(event.getToBlock().getLocation())) {
             event.setCancelled(true);
         }
@@ -13126,7 +13181,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onArenaIgnite(BlockIgniteEvent event) {
-        if (isProtectedEventLocation(event.getBlock().getLocation())) {
+        if (riftRamTerrain != null && riftRamTerrain.owns(event.getIgnitingBlock())
+                || isProtectedEventLocation(event.getBlock().getLocation())) {
             event.setCancelled(true);
         }
     }
@@ -13490,12 +13546,27 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             return;
         }
-        // V7 §14.3: the body is several overlapping sections. A single swing
-        // or sweep that touches two neighbours resolves once, not once per
-        // piece; a second real swing arrives on a later server tick.
-        String dedupKey = attacker.getUniqueId() + "|" + display.getUniqueId();
-        Long previousTick = tentacleRegionHitTick.put(dedupKey, eventTickCounter);
-        if (previousTick != null && previousTick == eventTickCounter) {
+        double damage = event.getFinalDamage();
+        if (!Double.isFinite(damage) || damage <= 0.0D) {
+            return;
+        }
+        Entity damager = event.getDamager();
+        boolean projectile = damager instanceof Projectile;
+        if (!state.temporary() && !permanentKaguneContact(display, damager)) {
+            if (localDiagnostics) {
+                getLogger().info("RIFT_TENTACLE_DAMAGE_IGNORED entity=" + display.getUniqueId()
+                        + " hitbox=" + event.getEntity().getUniqueId() + " reason=outside-visible-rig");
+            }
+            return;
+        }
+        // The native damage event already applies Minecraft's attributes and
+        // attack cooldown. Only receipts that could touch neighbouring parts
+        // are coalesced here: one melee sweep per tick or one projectile UUID.
+        TentacleRegionHit receipt = new TentacleRegionHit(display.getUniqueId(),
+                projectile ? damager.getUniqueId() : attacker.getUniqueId());
+        long receiptUntil = projectile ? eventTickCounter + 200L : eventTickCounter;
+        Long previous = tentacleRegionHits.get(receipt);
+        if (previous != null && previous >= eventTickCounter) {
             if (localDiagnostics) {
                 getLogger().info("RIFT_TENTACLE_DAMAGE_DEDUP entity=" + display.getUniqueId()
                         + " hitbox=" + event.getEntity().getUniqueId()
@@ -13503,14 +13574,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             return;
         }
-        applyTentacleGuardianDamage(display, Math.max(0.0D, event.getFinalDamage()), attacker);
+        tentacleRegionHits.put(receipt, receiptUntil);
+        applyTentacleGuardianDamage(display, damage, attacker);
         if (localDiagnostics) {
             getLogger().info("RIFT_TENTACLE_DAMAGE_ROUTE entity=" + display.getUniqueId()
                     + " hitbox=" + event.getEntity().getUniqueId()
                     + " region=" + readInt(event.getEntity(), keyTentacleRegion, -1)
                     + " attacker=" + attacker.getUniqueId()
-                    + " final_damage=" + String.format(Locale.ROOT, "%.3f",
-                    Math.max(0.0D, event.getFinalDamage())));
+                    + " final_damage=" + String.format(Locale.ROOT, "%.3f", damage));
         }
     }
 
@@ -13524,9 +13595,44 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (display == null) {
             return;
         }
+        TentacleController.VisualState state = tentacleController.state(display.getUniqueId());
+        if (state != null && !state.temporary() && !permanentKaguneContact(display, event.getEntity())) {
+            event.setCancelled(true);
+            return;
+        }
         // Do not cancel or remove a legal projectile here. Paper subsequently
         // emits EntityDamageByEntityEvent, including armor and protection
         // cancellation. That single transaction handles player-owned shots.
+    }
+
+    private boolean permanentKaguneContact(ItemDisplay display, Entity source) {
+        List<PermanentKaguneRig.Section> sections = tentacleRigSections.get(display.getUniqueId());
+        if (sections == null || !source.getWorld().equals(display.getWorld())) {
+            return false;
+        }
+        Vector from;
+        Vector to;
+        if (source instanceof Player player) {
+            Location eye = player.getEyeLocation();
+            org.bukkit.attribute.Attribute rangeAttribute = org.bukkit.Registry.ATTRIBUTE.get(
+                    NamespacedKey.minecraft("entity_interaction_range"));
+            if (rangeAttribute == null) {
+                rangeAttribute = org.bukkit.Registry.ATTRIBUTE.get(
+                        NamespacedKey.minecraft("player.entity_interaction_range"));
+            }
+            AttributeInstance range = rangeAttribute == null ? null : player.getAttribute(rangeAttribute);
+            double reach = range == null ? 3.0D : range.getValue();
+            from = eye.toVector();
+            to = from.clone().add(eye.getDirection().multiply(reach + 0.1D));
+        } else if (source instanceof Projectile projectile) {
+            Vector at = projectile.getLocation().toVector();
+            Vector velocity = projectile.getVelocity();
+            from = at.clone().subtract(velocity);
+            to = at.clone().add(velocity);
+        } else {
+            return false;
+        }
+        return sections.stream().anyMatch(section -> section.intersects(from, to));
     }
 
     /**
@@ -13573,7 +13679,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         Entity entity = displayId == null ? null : ownedEntities.get(displayId);
         return entity instanceof ItemDisplay display
-                && EVENT_KIND_TENTACLE.equals(readString(display, keyKind)) ? display : null;
+                && EVENT_KIND_TENTACLE.equals(readString(display, keyKind))
+                && ownedBySession(display, eventId, generation)
+                && ownedBySession(hitbox, eventId, generation) ? display : null;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -22023,7 +22131,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 volleyId = shooter == null ? arrow.getUniqueId() : shooter.getUniqueId();
             }
             int affected = 0;
-            double radius = SkeletonArrowPolicy.EXPLOSIVE_DAMAGE_RADIUS_BLOCKS;
+            boolean spireLance = riftRam != null && activeWave == 6 && shooter != null
+                    && riftRam.isSpireHarbinger(shooter.getUniqueId());
+            double radius = spireLance ? 4D : SkeletonArrowPolicy.EXPLOSIVE_DAMAGE_RADIUS_BLOCKS;
+            double damage = spireLance ? WaveSixPillarSkeletonPolicy.SPIRE_LANCE_DAMAGE
+                    : SkeletonArrowPolicy.EXPLOSIVE_DAMAGE;
             for (Player player : ritualFreeTargetsForProjectile(arrow)) {
                 boolean sameWorld = player.getWorld().equals(world);
                 double distanceSquared = sameWorld
@@ -22046,9 +22158,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     continue;
                 }
                 if (shooter != null && shooter.isValid() && !shooter.isDead()) {
-                    player.damage(SkeletonArrowPolicy.EXPLOSIVE_DAMAGE, shooter);
+                    player.damage(damage, shooter);
                 } else {
-                    player.damage(SkeletonArrowPolicy.EXPLOSIVE_DAMAGE);
+                    player.damage(damage);
                 }
                 affected++;
             }
@@ -22058,7 +22170,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             spawnEventParticle(point, Particle.EXPLOSION, 1, 0.0D, 0.0D, 0.0D, 0.0D);
             world.playSound(point, Sound.ENTITY_GENERIC_EXPLODE, 0.65F, 1.35F);
             getLogger().info("SKELETON_EXPLOSIVE_ARROW_DETONATED arrow=" + arrow.getUniqueId()
-                    + " damage=" + SkeletonArrowPolicy.EXPLOSIVE_DAMAGE
+                    + " damage=" + damage
                     + " radius=" + radius + " affected_players=" + affected
                     + " breakBlocks=false fire=false");
         }
@@ -30166,6 +30278,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     // =====================================================================
 
     /** Generation-scoped runtime; all callbacks retain the originating attempt identity. */
+    private void recoverRiftRamTerrain() {
+        riftRamTerrain = new me.copimine.endevent.runtime.RiftRamTerrain(getDataFolder().toPath(), getLogger());
+        if (!riftRamTerrain.recover()) markWave6RecoveryRequired("RIFT_RAM_SIEGE_TERRAIN_RESTORE_PENDING");
+    }
+
     private void startRiftRam(World world, Location core) {
         if (riftRam != null) return;
         final String ownerEvent = eventId;
@@ -30176,7 +30293,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             markWave6RecoveryRequired("RIFT_RAM_CHECKPOINT_SCOPE_MISMATCH");
             return;
         }
+        if (riftRamTerrain == null) recoverRiftRamTerrain();
+        if (phase == EventPhase.RECOVERY_REQUIRED) return;
         riftRamLastRoarImpact = -1;
+        var protectedCells = lastSealProtectedCells();
         riftRam = new me.copimine.endevent.runtime.RiftRamEncounter(
                 new me.copimine.endevent.runtime.RiftRamEncounter.Host() {
             public void pose(Ravager actor, String pose, int durationTicks) {
@@ -30255,6 +30375,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 // as the Ram, so both obey one eligibility and accounting rule.
                 return applyWaveAbilityDamage(source, player, amount);
             }
+            public boolean protectedCell(Location cell) {
+                return protectedCells.test(cell) || isGateLocation(cell) || isObeliskReserved(cell);
+            }
+            public boolean beginSiegeTerrain(int slot, World terrainWorld,
+                    Map<me.copimine.endevent.runtime.RiftRamTerrain.Cell, Material> edits) {
+                return active() && world.equals(terrainWorld)
+                        && riftRamTerrain.start(slot, ownerEvent, ownerGeneration, terrainWorld, edits);
+            }
+            public me.copimine.endevent.runtime.RiftRamTerrain.Progress advanceSiegeTerrain(int slot) {
+                return riftRamTerrain.advance(slot, ownerEvent, ownerGeneration);
+            }
+            public boolean clearSiegeTerrain(int slot) {
+                return riftRamTerrain.restore(slot, ownerEvent, ownerGeneration);
+            }
             public Arrow spawnBoneArrow(Location origin, Vector direction, double speed, double damage) {
                 // A real, visible, event-owned arrow. Bukkit spawns arrows hidden,
                 // so the visibility flag is part of the contract, not a nicety.
@@ -30268,16 +30402,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 arrow.addScoreboardTag("clearlag_exclude");
                 return arrow;
             }
-            public boolean prepareBoneArrow(Arrow arrow, boolean rain) {
-                String model = rain ? "end_rift_arrow_rain"
-                        : arrow.getDamage() >= WaveSixPillarSkeletonPolicy.SPIRE_LANCE_DAMAGE
-                                ? "end_rift_rift_bolt" : "end_rift_triple_arrow";
+            public boolean reserveMarksmanVolley(UUID group, int count) {
+                return activeEventArrowAges.size() + count <= MAX_ACTIVE_EVENT_ARROWS
+                        && reserveWaveProjectileGroup(group, count);
+            }
+            public void releaseMarksmanReservations(UUID group) {
+                waveProjectileAdmission.releaseUnspawnedReservations(group);
+            }
+            public boolean prepareBoneArrow(Arrow arrow, WaveSixPillarSkeletonPolicy.Ability ability, UUID group) {
+                String model = switch (ability) {
+                    case BONE_RAIN -> "end_rift_arrow_rain";
+                    case SPIRE_LANCE -> "end_rift_rift_bolt";
+                    default -> "end_rift_triple_arrow";
+                };
+                tag(arrow, EVENT_KIND_PROJECTILE, 6, isOfficialCurrentAttempt());
+                tagArrowSpell(arrow, ability == WaveSixPillarSkeletonPolicy.Ability.SPIRE_LANCE
+                        ? ARROW_SPELL_EXPLOSIVE : ARROW_SPELL_SKELETON);
+                tagEventArrowVolley(arrow, group);
                 tagEliteArrowModel(arrow, model);
                 arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-                // The rain volley is a real drop: gravity on, pushed straight
-                // down. The triple shot keeps its authored straight flight.
-                arrow.setGravity(rain);
-                if (rain) arrow.setVelocity(new Vector(0, -WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED, 0));
+                arrow.setGravity(ability == WaveSixPillarSkeletonPolicy.Ability.BONE_RAIN);
                 return trackEventArrow(arrow);
             }
             public boolean canLaunchBoneArrow(Location origin) {
@@ -30288,8 +30432,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 floorProjection.setY(combatFloorY() + 1D);
                 return isArenaLocation(floorProjection) && origin.getBlock().isPassable();
             }
-            public boolean placePillarCollider(Location centre, int halfWidth, int height) {
-                return placeRiftRamPillarCollider(ownerEvent, ownerGeneration, centre, halfWidth, height);
+            public boolean placePillarCollider(Location centre, int halfWidth, int height,
+                                               java.util.function.Predicate<Location> occupied) {
+                return placeRiftRamPillarCollider(ownerEvent, ownerGeneration, centre, halfWidth, height, occupied);
             }
             public boolean clearPillarCollider() {
                 return clearRiftRamPillarCollider("pillar-retired");
@@ -30318,6 +30463,32 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (!clearRiftRamRestartPresentation()) return;
             riftRam.restore(riftRamCheckpoint);
         } else riftRam.start(currentWaveScalePlayers);
+    }
+
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    public void onRiftRamMarksmanNativeShot(EntityShootBowEvent event) {
+        if (riftRam != null && activeWave == 6 && riftRam.isSpireHarbinger(event.getEntity().getUniqueId())) {
+            event.setCancelled(true);
+            event.getProjectile().remove();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onRiftRamMarksmanFall(EntityDamageEvent event) {
+        if (riftRam != null && activeWave == 6 && event.getCause() == EntityDamageEvent.DamageCause.FALL
+                && riftRam.marksmanIsFalling(event.getEntity())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onRiftRamMarksmanVolley(EntityDamageByEntityEvent event) {
+        if (riftRam == null || activeWave != 6 || !(event.getDamager() instanceof Arrow arrow)
+                || !(event.getEntity() instanceof Player player) || !isEventArrow(arrow)
+                || !(arrow.getShooter() instanceof Skeleton shooter)
+                || !riftRam.isSpireHarbinger(shooter.getUniqueId())) return;
+        if (!riftRam.admitMarksmanArrow(eventArrowVolleyId(arrow), player)) {
+            event.setCancelled(true);
+            cleanupEventArrow(arrow.getUniqueId());
+        }
     }
 
     /**
@@ -30405,7 +30576,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * leave an invisible wall standing in the arena.</p>
      */
     private boolean placeRiftRamPillarCollider(String ownerEvent, long ownerGeneration,
-                                               Location centre, int halfWidth, int height) {
+                                               Location centre, int halfWidth, int height,
+                                               java.util.function.Predicate<Location> occupied) {
         if (centre == null || centre.getWorld() == null || halfWidth < 1 || height < 1) {
             return false;
         }
@@ -30441,14 +30613,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (!world.isChunkLoaded(cx, cz)) return false;
             }
         }
-        // Only PLAYERS block a collider placement. The Ram itself is parked
-        // against the pillar after every impact, so including it here refused
-        // the rebuild on the impact tick: the old collider had already been
-        // cleared above, the fresh placement returned false, and crackPillar
-        // then threw IllegalStateException, killing the whole Wave 6 encounter.
         var volume = new BoundingBox(minX, baseY, minZ, maxX + 1D, baseY + height, maxZ + 1D);
-        if (!world.getNearbyEntities(volume, entity -> entity instanceof Player
-                && entity.isValid() && !entity.isDead()).isEmpty()) {
+        var bodies = world.getNearbyEntities(volume,
+                entity -> entity instanceof LivingEntity && entity.isValid() && !entity.isDead());
+        if (bodies.stream().anyMatch(entity -> {
+            BoundingBox box = entity.getBoundingBox();
+            for (int x = (int) Math.floor(box.getMinX()); x < box.getMaxX(); x++) {
+                for (int y = (int) Math.floor(box.getMinY()); y < box.getMaxY(); y++) {
+                    for (int z = (int) Math.floor(box.getMinZ()); z < box.getMaxZ(); z++) {
+                        if (occupied.test(new Location(world, x, y, z))) return true;
+                    }
+                }
+            }
+            return false;
+        })) {
             getLogger().severe("END_RIFT_RAM_PILLAR_COLLIDER_REFUSED event=" + ownerEvent
                     + " generation=" + ownerGeneration + " reason=player-in-collider"
                     + " centre=" + minX + "," + baseY + "," + minZ);
@@ -30464,6 +30642,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int y = baseY; y < baseY + height; y++) {
+                    if (!occupied.test(new Location(world, x, y, z))) continue;
                     Block cell = world.getBlockAt(x, y, z);
                     // Never encase a player or overwrite real terrain: the site
                     // was already vetted as open, so anything solid here means
@@ -50026,13 +50205,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (entity == null) {
                 entity = Bukkit.getEntity(entityId);
             }
-            if (entity != null && isWaveCleanupKind(readString(entity, keyKind), includeRewards)) {
-                if (entity.isValid() && !entity.isDead()) {
-                    entity.remove();
-                    removed++;
-                }
-            }
+            // V7-26: EntityRemoveEvent fires synchronously inside remove(). While
+            // the entity is still indexed the removal is classified UNEXPECTED
+            // for a protected Wave-6/7 actor, which forced a false
+            // RECOVERY_REQUIRED on every wave reset. Retire ownership first so
+            // the same removal is recorded as an authorized cleanup.
             unregisterOwnedEntity(entityId, "wave-reset-cleanup");
+            if (entity != null
+                    && isWaveCleanupKind(readString(entity, keyKind), includeRewards)
+                    && entity.isValid() && !entity.isDead()) {
+                entity.remove();
+                removed++;
+            }
             waveGuardianEntities.remove(entityId);
             nextWavePathRequestMillis.remove(entityId);
             lastWavePathLogMillis.remove(entityId);
@@ -50918,8 +51102,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         updateBossHitbox(boss);
         tickBossHitboxProjectiles(boss);
-        // Contract 18.1: small Kagune run on their own clock, not on a spell roll.
-        tickSmallKaguneSpawner(boss);
         tickCurrentBoss(boss);
     }
 
@@ -51047,18 +51229,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // tickSequentialGeyserWaves(boss);
         tickKaguneRingCast(boss);
         tickCurrentTentacles(boss);
+        if (!tickLastSealGroundCollapse(boss)) return;
         boolean cocoonHover = bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken();
         if (crushingGravityBounds != null) tickCrushingGravity(boss, now, cocoonHover);
-        if (smallKaguneRecovery != null && smallKaguneRecovery.pending()) {
-            if (boss instanceof Mob mob) {
-                mob.getPathfinder().stopPathfinding();
-                mob.setTarget(null);
-            }
-            boss.setVelocity(new Vector(0D, 0D, 0D));
-            nextTargetMillis = 0L;
-            updateBossBar(boss);
-            return;
-        }
         boolean finalSealPinned = pinBossToFinalSealCore(boss);
         if (cocoonBeam != null) {
             if (cocoonBeam.task != null && !cocoonBeam.task.isCancelled() && canOwnCocoonBeam(boss, finalSealPinned)) {
@@ -51109,10 +51282,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (bossPhase == BossPhase.OVERLOAD && eventTickCounter % 4L == 0L) {
             renderOverloadBossEmbers(boss);
         }
-        observeCocoonPressure(boss);
         if (guardianPhysicalMoveActive && tickGuardianCommittedMove(boss, now)) return;
         if (tickBossCastLocomotion(boss, now, finalSealPinned)) return;
-        if (tryStartCocoonBeam(boss, finalSealPinned) || tryCocoonPressureResponse(boss)) return;
+        if (cocoonHover) {
+            tickLastSealMajorCast(boss, finalSealPinned, now);
+            return;
+        }
         maintainBossTargetSelection(boss, now);
         if (!finalSealPinned) {
             if (boss instanceof Mob mob) restoreBossPursuitTarget(mob, now);
@@ -51149,10 +51324,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             boolean accepted = castBossSpell(boss, false);
             if (accepted) {
                 BossPhasePolicy.CombatProfile profile = currentBossCombatProfile();
-                nextSpellMillis = now + (bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken()
-                        ? lastSealSpellIntervalMillis(boss)
-                        : scaledBossDelayMillis(randomSeconds(config.bossSpellMinSeconds(), config.bossSpellMaxSeconds()),
-                                profile.spellCooldownMultiplier(), 3_000L));
+                nextSpellMillis = now + scaledBossDelayMillis(
+                        randomSeconds(config.bossSpellMinSeconds(), config.bossSpellMaxSeconds()),
+                        profile.spellCooldownMultiplier(), 3_000L);
                 bossSpellRetryAtMillis = 0L;
             } else {
                 // A rejected target/hazard/one-shot attempt must not consume a
@@ -51178,22 +51352,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         + " retry_ms=1000");
             }
         }
-    }
-
-    private long lastSealSpellIntervalMillis(LivingEntity boss) {
-        int liveTarget = Math.max(1, permanentTentacleTarget(isTestBoss(boss)));
-        // Freeze the escalation denominator: the band is a property of this
-        // fight, not of the party that happens to be online for this cast.
-        // Falling back to the live target only covers the tick before the
-        // roster is frozen.
-        int roster = guardianRosterOriginal > 0 ? guardianRosterOriginal : liveTarget;
-        int band = Math.clamp(4 * guardianDeaths.destroyedCount() / roster, 0, 3);
-        int[] lower = {7000, 5000, 4000, 3000};
-        int[] upper = {9000, 7000, 5500, 4500};
-        String key = "last-seal-reveal.pressure.band-" + band;
-        int min = Math.clamp(getConfig().getInt(key + ".min-ms", lower[band]), 2800, 15000);
-        int max = Math.clamp(getConfig().getInt(key + ".max-ms", upper[band]), min, 15000);
-        return java.util.concurrent.ThreadLocalRandom.current().nextLong(min, max + 1L);
     }
 
     /** Keep the final-phase boss visibly anchored to the active Core. */
@@ -54107,9 +54265,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             int kind = spell == EndRiftAiPolicy.BossSpell.KAGUNE_STAB
                     ? me.copimine.protocol.KaguneSpellFrame.STAB : me.copimine.protocol.KaguneSpellFrame.ERUPTION;
             // Seal Lance Volley (Section 6 / 9G.03): a short volley of lances
-            // individually locked on more than one legal player. The eruption
-            // keeps its own single anchor because it already grows teammate
-            // footprints from that root.
+            // individually locked on more than one legal player. Eruption
+            // instead uses one authored five-block square and a shared contact ledger.
             List<Player> lanes = kind == me.copimine.protocol.KaguneSpellFrame.STAB
                     ? lanceVolleyTargets(boss, target) : List.of(target);
             int committed = 0;
@@ -54125,8 +54282,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         if (spell == EndRiftAiPolicy.BossSpell.SMALL_KAGUNE) {
-            // Preserve the saved spell ID as the major ring dispatch. Small
-            // enemy batches belong exclusively to their independent cadence.
+            // Preserve the saved spell ID as the three-wave ring dispatch.
             Player anchor = currentBrainTarget(boss, spell);
             if (anchor == null || !reserveBossHazard(spell, anchor)) return false;
             if (startKaguneRingCast(boss)) {
@@ -54199,170 +54355,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /**
-     * Contract 18.1: the independent small-Kagune clock.
-     *
-     * <p>The retired model hung the whole enemy type off the SMALL_KAGUNE boss
-     * spell, so they appeared only when the brain happened to roll that spell
-     * out of a pool it shares with FINAL_STRIKE, AMBUSH_GRAB and VOID_MARK. The
-     * contract wants a timer, so this runs from the boss tick, ignores the spell
-     * that was or was not chosen, and stops scheduling once the cocoon breaks.</p>
-     *
-     * <p>It never deletes survivors: breaking the cocoon only stops new spawns.</p>
-     */
-    private void tickSmallKaguneSpawner(LivingEntity boss) {
-        boolean active = boss != null && bossPhase == BossPhase.LAST_SEAL
-                && smallKaguneTuning().enabled() && isBossCombatRuntimeActive(boss)
-                && (smallKaguneRecovery == null || !smallKaguneRecovery.pending())
-                && !activeBossParticipants().isEmpty();
-        int budget = smallKaguneCadence.poll(eventId, generation, System.nanoTime(), active,
-                guardianDeaths.cocoonBroken(), eventScalePlayers(), livingSmallKaguneCount());
-        if (budget <= 0) return;
-        int spawned = spawnSmallKaguneBatch(boss, budget);
-        getLogger().info("RIFT_SMALL_KAGUNE_CADENCE event=" + eventId
-                + " generation=" + generation + " admitted=" + budget + " spawned=" + spawned);
-        // The remaining active-time deadline is part of the ordinary durable
-        // boss snapshot. A restart must not reset a nearly completed window.
-        saveStateAsync();
-    }
-
-    private int livingSmallKaguneCount() {
-        int count = 0;
-        for (TentacleController.VisualState state : tentacleController.states().values())
-            if (isLivingSmallKagune(state)) count++;
-        return count;
-    }
-
-    private boolean isLivingSmallKagune(TentacleController.VisualState state) {
-        if (state == null || state.kind() != TentacleAnimationPolicy.Kind.SMALL) return false;
-        Entity visual = ownedEntities.get(state.entityId());
-        UUID bodyId = tentacleHitboxesByDisplay.get(state.entityId());
-        Entity body = bodyId == null ? null : ownedEntities.get(bodyId);
-        return visual instanceof ItemDisplay display && display.isValid() && !display.isDead()
-                && ownedBySession(display, eventId, generation)
-                && body instanceof LivingEntity living && living.isValid() && !living.isDead()
-                && living.getHealth() > 0D && ownedBySession(living, eventId, generation)
-                && readDouble(display, keyTentacleHealth, 0D) > 0D;
-    }
-
-    /** These are living melee enemies; only the encounter/death owns retirement. */
-    private int spawnSmallKaguneBatch(LivingEntity boss, int admitted) {
-        List<Player> roster = activeBossParticipants();
-        if (boss == null || roster.isEmpty() || bossPhase != BossPhase.LAST_SEAL
-                || !smallKaguneTuning().enabled() || guardianDeaths.cocoonBroken()) return 0;
-        int budget = Math.min(admitted, SmallKaguneSpawnPolicy.admission(eventScalePlayers(), livingSmallKaguneCount()));
-        // Contract 18.1: the real arena budget is the operator's configured cap,
-        // never above the contract ceiling. It was previously ignored, so
-        // 'max-active' was a dead key and thirty always spawned.
-        int livingCap = smallKaguneLivingCap();
-        budget = Math.min(budget, Math.max(0, livingCap - livingSmallKaguneCount()));
-        int spawned = 0;
-        for (int index = 0; index < budget; index++) {
-            if (livingSmallKaguneCount() >= livingCap) break;
-            Player target = roster.get(Math.floorMod(tentacleTargetCursor++, roster.size()));
-            if (!isActiveBossParticipant(target)) continue;
-            ItemDisplay display = spawnTentacle(boss, target.getLocation().clone(),
-                    TentacleAnimationPolicy.Kind.SMALL, TENTACLE_SMALL_SLOT, null);
-            if (display != null) {
-                if (isLivingSmallKagune(tentacleController.state(display.getUniqueId()))) spawned++;
-                else removeTentacle(display.getUniqueId(), "small-kagune-spawn-unconfirmed");
-            }
-        }
-        return spawned;
-    }
-
-    private EventConfig.SmallKaguneTuning smallKaguneTuning() {
-        return config == null ? EventConfig.SmallKaguneTuning.defaults() : config.smallKaguneTuning();
-    }
-
-    /**
-     * Contract 18.1: the configurable arena budget, clamped to the contract
-     * ceiling. {@code max-active} used to be parsed and ignored, so the key must
-     * be honoured here to keep the "finite, configurable budget" promise.
-     */
-    private int smallKaguneLivingCap() {
-        return Math.max(1, Math.min(smallKaguneTuning().maxActive(), SmallKaguneSpawnPolicy.MAX_LIVING));
-    }
-
-    private me.copimine.endevent.runtime.SmallKaguneRestoration smallKaguneRecovery() {
-        if (smallKaguneRecovery == null) smallKaguneRecovery = new me.copimine.endevent.runtime.SmallKaguneRestoration(
-                new me.copimine.endevent.runtime.SmallKaguneRestoration.Host() {
-            private final Map<UUID, UUID> rollbackBodies = new HashMap<>();
-            public List<me.copimine.endevent.domain.SmallKaguneRosterSnapshot.Actor> livingActors() {
-                List<me.copimine.endevent.domain.SmallKaguneRosterSnapshot.Actor> actors = new ArrayList<>();
-                for (var state : tentacleController.states().values()) {
-                    if (!isLivingSmallKagune(state)) continue;
-                    ItemDisplay display = (ItemDisplay) ownedEntities.get(state.entityId());
-                    LivingEntity body = (LivingEntity) ownedEntities.get(tentacleHitboxesByDisplay.get(state.entityId()));
-                    Location at = display.getLocation();
-                    double maximum = readDouble(display, keyTentacleMaxHealth, smallKaguneTuning().health());
-                    double health = Math.min(maximum, Math.min(body.getHealth(), readDouble(display, keyTentacleHealth, 0D)));
-                    actors.add(new me.copimine.endevent.domain.SmallKaguneRosterSnapshot.Actor(
-                            display.getUniqueId(), at.getWorld().getUID(), at.getX(), at.getY(), at.getZ(),
-                            at.getYaw(), health, maximum));
-                }
-                return List.copyOf(actors);
-            }
-            public UUID spawn(me.copimine.endevent.domain.SmallKaguneRosterSnapshot.Actor actor) {
-                LivingEntity boss = liveBoss();
-                World world = Bukkit.getWorld(actor.world());
-                if (boss == null || world == null || !world.equals(boss.getWorld())) return null;
-                Location requested = new Location(world, actor.x(), actor.y(), actor.z(), actor.yaw(), 0F);
-                if (!isArenaLocation(requested)) return null;
-                ItemDisplay display = spawnTentacle(boss, requested, TentacleAnimationPolicy.Kind.SMALL,
-                        TENTACLE_SMALL_SLOT, null);
-                if (display == null) return null;
-                display.setRotation(actor.yaw(), 0F);
-                double maximum = Math.min(actor.maximum(), smallKaguneTuning().health());
-                updateTentacleGuardianHealthVisual(display, Math.min(actor.health(), maximum), maximum);
-                return display.getUniqueId();
-            }
-            public boolean confirms(UUID id, me.copimine.endevent.domain.SmallKaguneRosterSnapshot.Actor saved) {
-                if (!isLivingSmallKagune(tentacleController.state(id))) return false;
-                ItemDisplay display = (ItemDisplay) ownedEntities.get(id);
-                LivingEntity body = (LivingEntity) ownedEntities.get(tentacleHitboxesByDisplay.get(id));
-                Location expected = new Location(Bukkit.getWorld(saved.world()), saved.x(), saved.y(), saved.z());
-                double expectedHealth = Math.min(saved.health(), Math.min(saved.maximum(), smallKaguneTuning().health()));
-                return display.getWorld().equals(expected.getWorld())
-                        && display.getLocation().distanceSquared(expected) <= .25D
-                        && Math.abs(body.getHealth() - expectedHealth)
-                                <= Math.max(1E-5D, Math.ulp((float) expectedHealth) * 2D)
-                        && Math.abs(readDouble(display, keyTentacleHealth, 0D) - expectedHealth) < 1E-6D;
-            }
-            public boolean remove(UUID id) {
-                UUID bodyId = rollbackBodies.computeIfAbsent(id, tentacleHitboxesByDisplay::get);
-                removeTentacle(id, "small-kagune-restore-rollback");
-                Entity entity = Bukkit.getEntity(id);
-                Entity body = bodyId == null ? null : Bukkit.getEntity(bodyId);
-                if (body != null && body.isValid()) body.remove();
-                boolean removed = (entity == null || !entity.isValid()) && (body == null || !body.isValid());
-                if (removed) rollbackBodies.remove(id);
-                return removed;
-            }
-            public boolean checkpoint() { return saveStateSync(); }
-            public void failed(String reason) {
-                recoveryReason = reason;
-                forcePhase(EventPhase.RECOVERY_REQUIRED, reason);
-                getLogger().severe(reason + " event=" + eventId + " generation=" + generation);
-            }
-        });
-        return smallKaguneRecovery;
-    }
-
-    private void restoreSmallKaguneState(Map<String, String> progress) {
-        if (bossPhase != BossPhase.LAST_SEAL) return;
-        try { smallKaguneRecovery().restore(progress, eventId, generation); }
-        catch (RuntimeException invalid) {
-            phase = EventPhase.RECOVERY_REQUIRED; recoveryReason = "INVALID_SMALL_KAGUNE_ROSTER";
-            getLogger().log(Level.SEVERE, recoveryReason, invalid);
-        }
-    }
-
-    private void encodeSmallKaguneState(Map<String, String> encoded) {
-        if (bossPhase == BossPhase.LAST_SEAL && eventId != null && !eventId.isBlank() && generation > 0L)
-            encoded.putAll(smallKaguneRecovery().snapshot(eventId, generation));
-    }
-
-    /**
      * Bounded target ladder for the Seal Lance Volley (Section 6 / 9G.03).
      * The brain's primary leads, its already-ranked distinct secondaries keep
      * the intended group shape, and the nearest remaining participants fill
@@ -54370,20 +54362,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * than {@link #MAX_LANCE_LANES} lanes, and one honest lane when solo.
      */
     private List<Player> lanceVolleyTargets(LivingEntity boss, Player primary) {
-        if (primary == null || !isCombatTarget(primary)) return List.of();
+        if (primary == null || !isCombatTarget(primary) || !isLastSealMajorTarget(primary)) return List.of();
         int lanes = Math.min(MAX_LANCE_LANES, Math.max(1, activeBossParticipants().size()));
         List<Player> chosen = new java.util.ArrayList<>();
         chosen.add(primary);
         for (BossTargetSelector.TargetDecision support : currentBossBrainSupports) {
             if (chosen.size() >= lanes || support.target() == null) continue;
             Player candidate = Bukkit.getPlayer(support.target());
-            if (candidate != null && isCombatTarget(candidate) && !chosen.contains(candidate))
+            if (candidate != null && isCombatTarget(candidate) && isLastSealMajorTarget(candidate) && !chosen.contains(candidate))
                 chosen.add(candidate);
         }
         if (chosen.size() < lanes && boss != null) {
             List<Player> others = new java.util.ArrayList<>();
             for (Player member : activeBossParticipants())
-                if (member != null && isCombatTarget(member) && !chosen.contains(member)) others.add(member);
+                if (member != null && isCombatTarget(member) && isLastSealMajorTarget(member) && !chosen.contains(member)) others.add(member);
             others.sort(java.util.Comparator.comparingDouble(
                     member -> member.getLocation().distanceSquared(boss.getLocation())));
             for (Player member : others) {
@@ -54400,7 +54392,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && System.currentTimeMillis() - currentBossDecisionAtMillis <= 1_000L) {
             if (currentBossBrainTarget != null) {
                 Player selected = Bukkit.getPlayer(currentBossBrainTarget);
-                if (selected != null && isCombatTarget(selected)) {
+                if (selected != null && isCombatTarget(selected) && (bossPhase != BossPhase.LAST_SEAL
+                                || guardianDeaths.cocoonBroken() || isLastSealMajorTarget(selected))) {
                     return selected;
                 }
             }
@@ -54412,7 +54405,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             for (BossTargetSelector.TargetDecision support : currentBossBrainSupports) {
                 if (support.target() == null) continue;
                 Player selected = Bukkit.getPlayer(support.target());
-                if (selected != null && isCombatTarget(selected)) {
+                if (selected != null && isCombatTarget(selected) && (bossPhase != BossPhase.LAST_SEAL
+                                || guardianDeaths.cocoonBroken() || isLastSealMajorTarget(selected))) {
                     return selected;
                 }
             }
@@ -54459,6 +54453,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private Player selectBossSpellTarget(LivingEntity boss) {
         if (boss == null || !boss.isValid() || boss.isDead()) return null;
         List<Player> candidates = activeBossParticipants();
+        if (bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken()) {
+            candidates = candidates.stream().filter(this::isLastSealMajorTarget).toList();
+        }
         UUID selected = bossSpellTargets.choose(generation,
                 candidates.stream().map(Player::getUniqueId).toList(), config.bossRecentTargetMemory());
         if (selected == null) return null;
@@ -59375,7 +59372,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             tentacleController.begin(generation);
         }
         List<Player> participants = activeBossParticipants();
-        if (smallKaguneRecovery != null && !smallKaguneRecovery.tick(eventId, generation, eventTickCounter)) return;
         int permanentTarget = tentacleGuardiansEnabled() ? permanentTentacleTarget(showroomBoss) : 0;
         trimTentacles(permanentTarget, 0);
         if (permanentTarget > 0 && guardianRosterOriginal <= 0) {
@@ -59420,6 +59416,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (!damageWindowOpen && !state.temporary()
                     && tentacleGuardianHealth.getOrDefault(state.slot(), 0.0D) > 0.0D
                     && TentacleGuardianPolicy.canBeginAttack(state.kind(), state.state())) {
+                trackPermanentKaguneTarget(display, participants);
                 long nextAttack = tentacleNextAttackTick.computeIfAbsent(state.entityId(),
                         ignored -> eventTickCounter + 60L + Math.max(0, state.slot())
                                 * tentacleAttackStaggerTicks());
@@ -59471,7 +59468,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || !ownedBySession(display, eventId, generation)
                     || !(hitbox instanceof LivingEntity) || !hitbox.isValid() || hitbox.isDead()
                     || !ownedBySession(hitbox, eventId, generation)
-                    || !state.entityId().equals(tentacleDisplaysByHitbox.get(hitboxId))) {
+                    || !state.entityId().equals(tentacleDisplaysByHitbox.get(hitboxId))
+                    || !permanentKaguneCarriersLive(state.entityId())) {
                 removeTentacle(state.entityId(), "guardian-actor-reconcile");
             }
         }
@@ -59597,6 +59595,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " generation=" + generation
                 + " destroyed=" + guardianDeaths.destroyedCount());
         beginCocoonFall(boss);
+        if (phase == EventPhase.RECOVERY_REQUIRED) return false;
         if (!saveStateSync()) {
             recoveryReason = "GUARDIAN_DEATH_WINDOW_COMMIT_FAILED";
             forcePhase(EventPhase.RECOVERY_REQUIRED, recoveryReason);
@@ -59662,7 +59661,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         nextCocoonBeamTick = eventTickCounter + 30L;
         Location chest = cocoonBeamChest(boss);
         Player target = activeBossParticipants().stream()
-                .filter(player -> !isPlayerUnderTentacleControl(player) && player.getWorld().equals(chest.getWorld()))
+                .filter(player -> isLastSealMajorTarget(player) && player.getWorld().equals(chest.getWorld()))
                 .filter(player -> {
                     Location torso = cocoonBeamTorso(player);
                     double distance = torso.distanceSquared(chest);
@@ -59705,7 +59704,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || generation != cast.generation || !Objects.equals(eventId, cast.event)
                 || !boss.getUniqueId().equals(cast.boss) || !Objects.equals(bossHazardReservationId, cast.reservation)
                 || !isActiveBossParticipant(target) || !boss.getWorld().equals(target.getWorld())
-                || isPlayerUnderTentacleControl(target)) {
+                || !isLastSealMajorTarget(target)) {
             stopCocoonBeam("ownership-lost");
             return;
         }
@@ -59803,7 +59802,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void applyCocoonBeamContact(LivingEntity boss, CocoonBeam cast, Location chest, double length, long age) {
         for (Player player : activeBossParticipants()) {
-            if (!boss.getWorld().equals(player.getWorld()) || isPlayerUnderTentacleControl(player)) continue;
+            if (!boss.getWorld().equals(player.getWorld()) || !isLastSealMajorTarget(player)) continue;
             Location torso = cocoonBeamTorso(player);
             Vector relative = torso.toVector().subtract(chest.toVector());
             double projection = relative.dot(cast.axis);
@@ -59872,7 +59871,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         : arena.radius() - 2D;
             }
             public List<Player> participants() {
-                return activeBossParticipants().stream().filter(player -> !isPlayerUnderTentacleControl(player)).toList();
+                return activeBossParticipants().stream().filter(CopiMineEndEvent.this::isLastSealMajorTarget).toList();
             }
             public boolean traversable(Location feet) {
                 return isArenaLocation(feet)
@@ -59885,17 +59884,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return traversable(ringPoint)
                         && hasProjectileBlockLineOfSight(ringPoint.clone().add(0, 1, 0), cocoonBeamTorso(player));
             }
-            public double liftSpeed(Player player) {
-                Location start = player.getLocation();
-                double clearRise = 0D;
-                for (int step = 1; step <= 21; step++) {
-                    double rise = step * .25D;
-                    Location point = start.clone().add(0, rise, 0);
-                    if (!isArenaLocation(point) || !isSafeTentacleHoldLocation(point, player)) break;
-                    clearRise = rise;
-                }
-                return TentacleThrowPolicy.liftSpeedForClearance(Math.max(0D, clearRise - .125D), 5D);
-            }
+            public double liftSpeed(Player player) { return lastSealLiftSpeed(player); }
             public void present(Location origin, me.copimine.protocol.KaguneRingFrame frame, boolean entered) {
                 if (entered) {
                     Sound sound = switch (frame.stage()) {
@@ -59998,48 +59987,44 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return lastSealRing;
     }
 
-    /** 100 ticks of continuous close pressure, then a separate 560-tick combo cooldown. */
-    private void observeCocoonPressure(LivingEntity boss) {
-        cocoonPressureTarget = null;
-        if (cocoonPressureGeneration != generation) {
-            cocoonPressureGeneration = generation;
-            cocoonPressureSinceTick = -1L; cocoonPressureNextTick = 0L;
-        }
-        if (boss == null || bossPhase != BossPhase.LAST_SEAL || guardianDeaths.cocoonBroken()) {
-            cocoonPressureSinceTick = -1L; return;
-        }
-        Location center = boss.getLocation();
-        Player close = activeBossParticipants().stream()
-                .filter(player -> !isPlayerUnderTentacleControl(player) && player.getWorld().equals(boss.getWorld()))
-                .filter(player -> {
-                    Location at = player.getLocation();
-                    double dx = at.getX()-center.getX(), dz = at.getZ()-center.getZ();
-                    return dx*dx + dz*dz <= 25D && Math.abs(at.getY()-center.getY()) <= 7D;
-                }).findFirst().orElse(null);
-        if (close == null) { cocoonPressureSinceTick = -1L; return; }
-        cocoonPressureTarget = close.getUniqueId();
-        if (cocoonPressureSinceTick < 0L) cocoonPressureSinceTick = eventTickCounter;
+    private void tickLastSealMajorCast(LivingEntity boss, boolean pinned, long now) {
+        if (!canOwnCocoonBeam(boss, pinned) || !lastSealGuardiansAdmitted()
+                || bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
+                || crushingGravityBounds != null || isKaguneRingCastActive() || bossAmbushOwnsMajorCast()
+                || now < bossSpellPauseUntilMillis) return;
+        // The beam owns arbitration first when due, with its own fixed active
+        // window and post-cast cooldown. A refused beam yields this tick.
+        if (tryStartCocoonBeam(boss, pinned)) return;
+        lastSealMajorCasts.tryStart(generation, boss.getUniqueId(), eventTickCounter,
+                cast -> castCurrentBossSpell(boss, switch (cast) {
+                    case ERUPTION -> EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION;
+                    case SCATTERED_STRIKE -> EndRiftAiPolicy.BossSpell.KAGUNE_STAB;
+                    case RING -> EndRiftAiPolicy.BossSpell.SMALL_KAGUNE;
+                }, false));
     }
 
-    /** Admit after cast recovery has advanced, so overdue ordinary casts cannot starve this combo. */
-    private boolean tryCocoonPressureResponse(LivingEntity boss) {
-        Player close = cocoonPressureTarget == null ? null : Bukkit.getPlayer(cocoonPressureTarget);
-        if (close == null || !isActiveBossParticipant(close) || isPlayerUnderTentacleControl(close)
-                || cocoonPressureGeneration != generation || cocoonPressureSinceTick < 0L
-                || bossPhase != BossPhase.LAST_SEAL || guardianDeaths.cocoonBroken()) return false;
-        if (eventTickCounter - cocoonPressureSinceTick < 100L || eventTickCounter < cocoonPressureNextTick
-                || bossAbilityState != BossAbilityState.NONE || isKaguneRingCastActive() || bossAmbushOwnsMajorCast()) return false;
-        if (!reserveBossHazard(EndRiftAiPolicy.BossSpell.SMALL_KAGUNE, close)) return false;
-        if (!ringRuntime().startWithRepel(boss, eventScalePlayers(), eventTickCounter,
-                generation ^ eventTickCounter * 31L)) {
-            releaseBossHazardReservation("cocoon-pressure-refused");
-            cocoonPressureNextTick = eventTickCounter + 40L; // Bounded retry if no valid escape passages exist.
-            return false;
+    private boolean isLastSealMajorTarget(Player player) {
+        if (isPlayerUnderTentacleControl(player)) return false;
+        if (player.isOnGround()) return true;
+        if (lastSealRing != null && lastSealRing.hasFallLease(player, generation)) return false;
+        for (var lane : lastSealConstructs) {
+            if (lane.hasFallLease(player, generation)) return false;
         }
-        cocoonPressureNextTick = eventTickCounter + 560L;
-        cocoonPressureSinceTick = -1L;
-        sendBossAnimationVisualUpdate(boss, "SPELL_VOID_BLAST");
-        return true;
+        Wave6AnchorFallLease release = wave6AnchorFallLeases.get(player.getUniqueId());
+        return release == null || !release.worldId().equals(player.getWorld().getUID())
+                || release.untilMillis() <= System.currentTimeMillis();
+    }
+
+    private double lastSealLiftSpeed(Player player) {
+        Location start = player.getLocation();
+        double clearRise = 0D;
+        for (int step = 1; step <= 21; step++) {
+            double rise = step * .25D;
+            Location point = start.clone().add(0, rise, 0);
+            if (!isArenaLocation(point) || !isSafeTentacleHoldLocation(point, player)) break;
+            clearRise = rise;
+        }
+        return TentacleThrowPolicy.liftSpeedForClearance(Math.max(0D, clearRise - .125D), 5D);
     }
 
     /**
@@ -60060,7 +60045,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         && !guardianDeaths.cocoonBroken() && isBossCombatRuntimeActive(boss);
             }
             public List<Player> participants() {
-                return activeBossParticipants().stream().filter(player -> !isPlayerUnderTentacleControl(player)).toList();
+                return activeBossParticipants().stream().filter(CopiMineEndEvent.this::isLastSealMajorTarget).toList();
             }
             public Location floor(Location near) {
                 if (near == null || near.getWorld() == null) return null;
@@ -60071,6 +60056,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         && feet.clone().add(0, 1, 0).getBlock().isPassable()
                         && feet.clone().add(0, -1, 0).getBlock().getType().isSolid();
             }
+            public boolean eruptionStemClear(Location feet) {
+                double height = me.copimine.protocol.KaguneSpellFrame.HEIGHT
+                        * me.copimine.protocol.KaguneSpellFrame.ERUPTION_SCALE;
+                for (int dy = 0; dy <= Math.ceil(height); dy++) {
+                    Location at = feet.clone().add(0, dy, 0);
+                    if (!isArenaLocation(at) || !at.getBlock().isPassable() || at.getBlock().isLiquid()) return false;
+                }
+                return true;
+            }
+            public double liftSpeed(Player player) { return lastSealLiftSpeed(player); }
             public ItemDisplay create(Location origin, me.copimine.protocol.KaguneSpellFrame initial) {
                 ItemStack item = overlayItem(MODEL_RIFT_TENTACLE, "end_event_rift_tentacle");
                 ItemMeta meta = item.getItemMeta();
@@ -60095,7 +60090,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 double rise = frame.rise(frame.progress());
                 if (rise <= .05D) return;
                 double pitch = frame.pitch(frame.progress());
-                double length = me.copimine.protocol.KaguneSpellFrame.HEIGHT;
+                double length = frame.height();
                 for (var point : frame.points()) for (int i=1; i<=4; i++) {
                     double u = i/4D, along = length*u;
                     double coil = u*Math.PI*3D + frame.progress()*Math.PI*2D;
@@ -60115,7 +60110,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
             public void warning(Location origin, List<me.copimine.protocol.KaguneSpellFrame.Point> points, int kind) {
-                // Sparse fixed ground marks; no screen-covering repeated overlays.
+                if (kind == me.copimine.protocol.KaguneSpellFrame.ERUPTION) {
+                    double edge = me.copimine.protocol.KaguneSpellFrame.ERUPTION_HALF_WIDTH;
+                    for (int step = 0; step < 8; step++) {
+                        double u = -edge + step * edge / 4D;
+                        for (double[] point : new double[][]{{u, -edge}, {edge, u}, {-u, edge}, {-edge, -u}}) {
+                            spawnEventParticle(origin.clone().add(point[0], .08D, point[1]),
+                                    Particle.SOUL, 1, 0D, 0D, 0D, 0D);
+                        }
+                    }
+                    return;
+                }
                 for (var point : points) {
                     Location at = origin.clone().add(point.x(), point.y() + .08D, point.z());
                     for (int i = 0; i < 12; i++) {
@@ -60193,7 +60198,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void tickKaguneRingCast(LivingEntity boss) {
         if (lastSealRing != null) lastSealRing.tick(boss, eventTickCounter);
         if (lastSealConstructs.isEmpty()) return;
-        for (me.copimine.endevent.runtime.LastSealConstructRuntime lane : lastSealConstructs)
+        for (var lane : List.copyOf(lastSealConstructs))
             lane.tick(boss, eventTickCounter);
         // Retire fully-cancelled lanes so the volley list stays bounded.
         lastSealConstructs.removeIf(me.copimine.endevent.runtime.LastSealConstructRuntime::done);
@@ -60201,9 +60206,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void clearKaguneRingCast(String reason) {
         if (lastSealRing != null) lastSealRing.cancel(reason);
-        for (me.copimine.endevent.runtime.LastSealConstructRuntime lane : lastSealConstructs)
+        for (var lane : List.copyOf(lastSealConstructs))
             lane.cancel(reason);
-        lastSealConstructs.clear();
+        lastSealConstructs.removeIf(me.copimine.endevent.runtime.LastSealConstructRuntime::done);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -60240,12 +60245,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // The break ends the old cast generation before the descent can own
         // position. An already launched cocoon spell must not outlive its owner.
         cancelBossCastForPhaseChange(boss);
+        lastSealMajorCasts.clear();
         clearKaguneRingCast("cocoon-broken");
-        // Cancel only the old spell actors. Small killable survivors remain.
-        // cancelBossCastForPhaseChange does not own these controller states.
+        // Spell projections and temporary fighters belong to the siege.
+        // Existing fall leases remain valid across the stage transition.
         for (TentacleController.VisualState state : new ArrayList<>(tentacleController.states().values())) {
             if (state.kind() != TentacleAnimationPolicy.Kind.UNDER_PLAYER
-                    && state.kind() != TentacleAnimationPolicy.Kind.TEMPORARY) continue;
+                    && state.kind() != TentacleAnimationPolicy.Kind.TEMPORARY
+                    && state.kind() != TentacleAnimationPolicy.Kind.SMALL) continue;
             Player held = state.target() == null ? null : Bukkit.getPlayer(state.target());
             boolean controlled = held != null && isPlayerUnderTentacleControl(held);
             removeTentacle(state.entityId(),"cocoon-broken-cancel-grab");
@@ -60704,7 +60711,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void encodeTentacleGuardianState(Map<String, String> encoded) {
-        encoded.putAll(smallKaguneCadence.snapshot(eventId, generation));
         if (cocoonFallStarted && cocoonFallGeneration == generation) {
             encoded.put(CocoonFallPolicy.SNAPSHOT_KEY,
                     new CocoonFallPolicy.Checkpoint(cocoonFallStage, cocoonFallElapsedTicks).encode());
@@ -60834,148 +60840,154 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 TENTACLE_DISPLAY_HEIGHT / 12.0D) * 1.02D;
     }
 
-    /**
-     * V7 §12.1: the doubled permanent guardian gets a carrier sized from the
-     * configured permanent envelope, not from the ambush envelope. The
-     * height term dominates, so the box ends where the visible body ends
-     * instead of growing into the forbidden invisible box.
-     */
-    private double tentaclePermanentCarrierScale() {
-        return Math.max(tentacleHitboxWidth() / 3.6D,
-                tentacleHitboxHeight() / 12.0D) * 1.02D;
+    private List<PermanentKaguneRig.Section> samplePermanentKaguneRig(
+            ItemDisplay display, TentacleAnimationPolicy.State animation, long startedTick) {
+        String wireName = TentacleAnimationPolicy.wireName(animation);
+        long age = EndRiftTentacleAnimator.isIdle(wireName)
+                ? eventTickCounter : eventTickCounter - startedTick;
+        return PermanentKaguneRig.sample(display.getLocation(), display.getUniqueId(), wireName,
+                age, TentacleAnimationPolicy.durationTicks(animation));
     }
 
-    /**
-     * V7 §14.3: split the single tall carrier into overlapping aimable
-     * sections. The mother carrier stays in place as the full-envelope native
-     * health carrier, so Jade, projectiles and any legacy lookup keep working;
-     * the sections only add precise, pose-aligned contact points.
-     */
-    private void spawnTentacleHitRegions(ItemDisplay display, boolean official,
-                                         int slot, double guardianHealth) {
-        if (display == null || display.getWorld() == null || keyTentacleRegion == null) {
-            return;
-        }
-        List<TentacleHitRegionPolicy.Region> regions =
-                TentacleHitRegionPolicy.permanentRegions(tentacleHitboxHeight(),
-                        tentacleHitboxWidth(), tentacleAnimationState(display));
-        if (regions.isEmpty()) {
-            return;
-        }
-        List<UUID> carriers = new ArrayList<>(regions.size());
-        for (TentacleHitRegionPolicy.Region region : regions) {
-            Location at = tentacleRegionLocation(display, region);
-            if (at == null) {
-                continue;
-            }
-            double scale = TentacleHitRegionPolicy.carrierScale(region);
-            LivingEntity carrier = at.getWorld().spawn(at, Giant.class, entity -> {
-                entity.setAI(false);
-                entity.setInvisible(true);
-                entity.setPersistent(false);
-                entity.setGravity(false);
-                entity.setCollidable(false);
-                entity.setInvulnerable(false);
-                entity.setSilent(true);
+    private LivingEntity spawnPermanentKaguneCarrier(ItemDisplay display,
+            PermanentKaguneRig.Section section, boolean official, int slot,
+            double health, boolean primary) {
+        Location feet = section.carrierFeet(display.getLocation());
+        final double bodyCarrierScale = section.carrierScale();
+        LivingEntity carrier = display.getWorld().spawn(feet, org.bukkit.entity.Slime.class, entity -> {
+            entity.setSize(1);
+            entity.setAI(false);
+            entity.setInvisible(true);
+            entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY,
+                    Integer.MAX_VALUE, 0, false, false, false));
+            entity.setPersistent(true);
+            entity.setRemoveWhenFarAway(false);
+            entity.addScoreboardTag("clearlag_exclude");
+            entity.setGravity(false);
+            entity.setCollidable(false);
+            entity.setSilent(true);
+            if (primary) {
+                entity.setCustomName(ChatColor.LIGHT_PURPLE + "Щупальце Разлома");
                 entity.setCustomNameVisible(false);
-                entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY,
-                        Integer.MAX_VALUE, 0, false, false, false));
-                AttributeInstance regionScale = entity.getAttribute(Attribute.GENERIC_SCALE);
-                if (regionScale != null) {
-                    regionScale.setBaseValue(scale);
-                }
-                AttributeInstance maxHealth = entity.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-                if (maxHealth != null) {
-                    maxHealth.setBaseValue(guardianHealth);
-                }
-                entity.setHealth(guardianHealth);
-            });
-            tag(carrier, EVENT_KIND_TENTACLE, 0, official);
-            var data = carrier.getPersistentDataContainer();
-            data.set(keyTentacleDisplay, PersistentDataType.STRING,
-                    display.getUniqueId().toString());
-            data.set(keyTentacleRegion, PersistentDataType.INTEGER, region.index());
-            data.set(keyTentacleSlot, PersistentDataType.INTEGER, slot);
-            data.set(keyTentacleTemporary, PersistentDataType.BYTE, (byte) 0);
-            data.set(keyTentacleHealth, PersistentDataType.DOUBLE, guardianHealth);
-            data.set(keyTentacleMaxHealth, PersistentDataType.DOUBLE, guardianHealth);
-            data.set(keyTentacleHealthState, PersistentDataType.STRING,
-                    TentacleGuardianPolicy.healthVisualState(guardianHealth, guardianHealth));
-            carriers.add(carrier.getUniqueId());
-        }
-        if (!carriers.isEmpty()) {
-            tentacleHitRegionsByDisplay.put(display.getUniqueId(), List.copyOf(carriers));
-            getLogger().info("RIFT_TENTACLE_REGIONS event=" + eventId
-                    + " display=" + display.getUniqueId() + " slot=" + slot
-                    + " sections=" + carriers.size());
-        }
-    }
-
-    private Location tentacleRegionLocation(ItemDisplay display,
-                                            TentacleHitRegionPolicy.Region region) {
-        if (display == null || region == null || display.getWorld() == null) {
-            return null;
-        }
-        Location base = display.getLocation();
-        Vector facing = base.getDirection();
-        facing.setY(0.0D);
-        if (facing.lengthSquared() < 1.0E-6D) {
-            facing = new Vector(0.0D, 0.0D, 1.0D);
-        } else {
-            facing.normalize();
-        }
-        return base.clone()
-                .add(facing.getX() * region.forwardOffset(), region.centerY(),
-                        facing.getZ() * region.forwardOffset());
-    }
-
-    /** Keep the sections on the same side of the base as the authored pose. */
-    private void positionTentacleHitRegions(ItemDisplay display,
-                                            TentacleAnimationPolicy.State state) {
-        if (display == null) {
-            return;
-        }
-        List<UUID> carriers = tentacleHitRegionsByDisplay.get(display.getUniqueId());
-        if (carriers == null || carriers.isEmpty()) {
-            return;
-        }
-        List<TentacleHitRegionPolicy.Region> regions =
-                TentacleHitRegionPolicy.permanentRegions(tentacleHitboxHeight(),
-                        tentacleHitboxWidth(), state);
-        for (int index = 0; index < Math.min(carriers.size(), regions.size()); index++) {
-            Entity carrier = ownedEntities.get(carriers.get(index));
-            if (carrier == null) {
-                carrier = Bukkit.getEntity(carriers.get(index));
             }
-            if (carrier == null || !carrier.isValid() || carrier.isDead()) {
+            AttributeInstance scale = entity.getAttribute(Attribute.GENERIC_SCALE);
+            if (scale != null) {
+                scale.setBaseValue(bodyCarrierScale);
+            }
+            AttributeInstance maximum = entity.getAttribute(Attribute.GENERIC_MAX_HEALTH);
+            if (maximum != null) {
+                maximum.setBaseValue(health);
+            }
+            entity.setHealth(health);
+        });
+        tag(carrier, EVENT_KIND_TENTACLE, 0, official);
+        var data = carrier.getPersistentDataContainer();
+        data.set(keyTentacleDisplay, PersistentDataType.STRING, display.getUniqueId().toString());
+        data.set(keyTentacleRegion, PersistentDataType.INTEGER, section.index());
+        data.set(keyTentacleSlot, PersistentDataType.INTEGER, slot);
+        data.set(keyTentacleTemporary, PersistentDataType.BYTE, (byte) 0);
+        data.set(keyTentacleHealth, PersistentDataType.DOUBLE, health);
+        data.set(keyTentacleMaxHealth, PersistentDataType.DOUBLE, health);
+        data.set(keyTentacleHealthState, PersistentDataType.STRING,
+                TentacleGuardianPolicy.healthVisualState(health, health));
+        tentacleDisplaysByHitbox.put(carrier.getUniqueId(), display.getUniqueId());
+        return carrier;
+    }
+
+    private boolean spawnTentacleHitRegions(ItemDisplay display, boolean official, int slot,
+                                            double health, LivingEntity body,
+                                            List<PermanentKaguneRig.Section> sections) {
+        List<RegionCarrier> carriers = new ArrayList<>(sections.size());
+        for (PermanentKaguneRig.Section section : sections) {
+            LivingEntity carrier;
+            try {
+                carrier = section.index() == PermanentKaguneRig.BODY_SECTION ? body
+                        : spawnPermanentKaguneCarrier(display, section, official, slot, health, false);
+            } catch (RuntimeException failure) {
+                getLogger().log(Level.WARNING, "RIFT_TENTACLE_REGION_SPAWN_FAILED event="
+                        + eventId + " slot=" + slot + " section=" + section.index(), failure);
+                return false;
+            }
+            carriers.add(new RegionCarrier(carrier.getUniqueId(), section.index()));
+            tentacleHitRegionsByDisplay.put(display.getUniqueId(), List.copyOf(carriers));
+            if (!carrier.isValid()) {
+                return false;
+            }
+        }
+        tentacleRigSections.put(display.getUniqueId(), sections);
+        getLogger().info("RIFT_TENTACLE_REGIONS event=" + eventId
+                + " display=" + display.getUniqueId() + " slot=" + slot
+                + " sections=" + sections.size() + " carriers=" + carriers.size());
+        return true;
+    }
+
+    private boolean permanentKaguneCarriersLive(UUID displayId) {
+        List<RegionCarrier> carriers = tentacleHitRegionsByDisplay.getOrDefault(displayId, List.of());
+        return carriers.size() == PermanentKaguneRig.sectionCount()
+                && carriers.stream().allMatch(carrier -> {
+                    Entity entity = ownedEntities.get(carrier.id());
+                    return entity != null && entity.isValid() && !entity.isDead()
+                            && ownedBySession(entity, eventId, generation);
+                });
+    }
+
+    private void positionTentacleHitRegions(ItemDisplay display,
+                                            TentacleController.VisualState state) {
+        if (state == null || state.temporary()) {
+            return;
+        }
+        List<RegionCarrier> carriers = tentacleHitRegionsByDisplay.get(display.getUniqueId());
+        if (carriers == null) {
+            return;
+        }
+        if (eventTickCounter % 20L == 0L) {
+            tentacleRegionHits.values().removeIf(until -> until < eventTickCounter);
+        }
+        List<PermanentKaguneRig.Section> sections = samplePermanentKaguneRig(
+                display, state.state(), state.startedTick());
+        tentacleRigSections.put(display.getUniqueId(), sections);
+        Location root = display.getLocation();
+        for (RegionCarrier carrier : carriers) {
+            if (!(ownedEntities.get(carrier.id()) instanceof LivingEntity entity)
+                    || !entity.isValid() || entity.isDead()) {
                 continue;
             }
-            Location at = tentacleRegionLocation(display, regions.get(index));
-            if (at != null) {
-                carrier.teleport(at);
+            PermanentKaguneRig.Section section = sections.get(carrier.section());
+            AttributeInstance scale = entity.getAttribute(Attribute.GENERIC_SCALE);
+            if (scale != null && Math.abs(scale.getBaseValue() - section.carrierScale()) > 1.0E-4D) {
+                scale.setBaseValue(section.carrierScale());
+            }
+            Location feet = section.carrierFeet(root);
+            if (entity.getLocation().distanceSquared(feet) > 1.0E-6D) {
+                entity.teleport(feet);
             }
         }
     }
 
     private void removeTentacleHitRegions(UUID displayId, String reason) {
-        List<UUID> carriers = tentacleHitRegionsByDisplay.remove(displayId);
+        tentacleRigSections.remove(displayId);
+        tentacleRegionHits.keySet().removeIf(key -> key.display().equals(displayId));
+        List<RegionCarrier> carriers = tentacleHitRegionsByDisplay.remove(displayId);
         if (carriers == null) {
             return;
         }
-        String displaySuffix = "|" + displayId;
-        tentacleRegionHitTick.keySet().removeIf(key -> key.endsWith(displaySuffix));
-        for (UUID carrierId : carriers) {
-            Entity carrier = unregisterOwnedEntity(carrierId, reason + "-region");
-            if (carrier == null) {
-                carrier = Bukkit.getEntity(carrierId);
+        UUID primary = tentacleHitboxesByDisplay.get(displayId);
+        for (RegionCarrier carrier : carriers) {
+            UUID carrierId = carrier.id();
+            if (carrierId.equals(primary)) {
+                continue;
             }
-            unbindEventEntityClient(carrierId);
-            if (carrier != null && carrier.isValid() && !carrier.isDead()) {
-                carrier.remove();
+            tentacleDisplaysByHitbox.remove(carrierId);
+            Entity entity = unregisterOwnedEntity(carrierId, reason + "-region");
+            if (entity == null) {
+                entity = Bukkit.getEntity(carrierId);
+            }
+            if (entity != null && entity.isValid() && !entity.isDead()) {
+                entity.remove();
             }
         }
         getLogger().info("RIFT_TENTACLE_REGION_CLEANUP event=" + eventId
-                + " display=" + displayId + " sections=" + carriers.size()
+                + " display=" + displayId + " carriers=" + carriers.size()
                 + " reason=" + reason);
     }
 
@@ -61194,6 +61206,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         cocoonFallStage = CocoonFallPolicy.Stage.COCOONED;
         cocoonFallElapsedTicks = -1;
         cocoonFallMoveFailures = 0;
+        lastSealGroundCollapse = 0;
+        nextLastSealGroundCollapseTick = 0L;
         tentacleGuardianHealth.clear();
         tentacleGuardianRespawnDeadlineMillis.clear();
         tentacleGuardianWarnedSlots.clear();
@@ -61380,9 +61394,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 ? (float) TentacleScalingPolicy.PERMANENT_RENDERED_HEIGHT
                 : TENTACLE_DISPLAY_HEIGHT) * roleScale;
         float fallbackScale = TENTACLE_FALLBACK_SCALE * displayScale;
-        float carrierScale = (float) (permanentGuardian
-                ? tentaclePermanentCarrierScale()
-                : tentacleCarrierScale()) * roleScale;
+        float carrierScale = (float) tentacleCarrierScale() * roleScale;
         ItemDisplay display = location.getWorld().spawn(location, ItemDisplay.class, entity -> {
             entity.setItemStack(overlayItem(MODEL_RIFT_TENTACLE, "end_event_rift_tentacle"));
             entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
@@ -61429,29 +61441,38 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 PersistentDataType.STRING,
                 TentacleGuardianPolicy.healthVisualState(guardianMaxHealth, guardianMaxHealth));
         final double carrierMaxHealth = guardianMaxHealth;
-        LivingEntity hitbox = location.getWorld().spawn(location.clone(), Giant.class, entity -> {
-            entity.setAI(false);
-            entity.setInvisible(true);
-            entity.setPersistent(false);
-            entity.setGravity(false);
-            entity.setCollidable(false);
-            entity.setInvulnerable(false);
-            entity.setSilent(true);
-            entity.setCustomName(ChatColor.LIGHT_PURPLE + "Щупальце Разлома");
-            entity.setCustomNameVisible(false);
-            entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY,
-                    Integer.MAX_VALUE, 0, false, false, false));
-            AttributeInstance scale = entity.getAttribute(Attribute.GENERIC_SCALE);
-            if (scale != null) {
-                scale.setBaseValue(carrierScale);
-            }
-            AttributeInstance maxHealth = entity.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-            if (maxHealth != null) {
-                maxHealth.setBaseValue(carrierMaxHealth);
-            }
-            entity.setHealth(carrierMaxHealth);
-        });
-        tag(hitbox, EVENT_KIND_TENTACLE, 0, official);
+        List<PermanentKaguneRig.Section> bodySections = permanentGuardian
+                ? samplePermanentKaguneRig(display, initialState, eventTickCounter) : List.of();
+        LivingEntity hitbox;
+        if (permanentGuardian) {
+            hitbox = spawnPermanentKaguneCarrier(display,
+                    bodySections.get(PermanentKaguneRig.BODY_SECTION), official, Math.max(0, slot),
+                    guardianMaxHealth, true);
+        } else {
+            hitbox = location.getWorld().spawn(location, Giant.class, entity -> {
+                entity.setAI(false);
+                entity.setInvisible(true);
+                entity.setPersistent(false);
+                entity.setGravity(false);
+                entity.setCollidable(false);
+                entity.setInvulnerable(false);
+                entity.setSilent(true);
+                entity.setCustomName(ChatColor.LIGHT_PURPLE + "Щупальце Разлома");
+                entity.setCustomNameVisible(false);
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY,
+                        Integer.MAX_VALUE, 0, false, false, false));
+                AttributeInstance scale = entity.getAttribute(Attribute.GENERIC_SCALE);
+                if (scale != null) {
+                    scale.setBaseValue(carrierScale);
+                }
+                AttributeInstance maxHealth = entity.getAttribute(Attribute.GENERIC_MAX_HEALTH);
+                if (maxHealth != null) {
+                    maxHealth.setBaseValue(carrierMaxHealth);
+                }
+                entity.setHealth(carrierMaxHealth);
+            });
+            tag(hitbox, EVENT_KIND_TENTACLE, 0, official);
+        }
         hitbox.getPersistentDataContainer().set(keyTentacleTemporary,
                 PersistentDataType.BYTE, temporary ? (byte) 1 : (byte) 0);
         hitbox.getPersistentDataContainer().set(keyTentacleSlot,
@@ -61479,6 +61500,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             display.remove();
             return null;
         }
+        if (permanentGuardian && !spawnTentacleHitRegions(display, official, Math.max(0, slot),
+                guardianMaxHealth, hitbox, bodySections)) {
+            removeTentacle(display.getUniqueId(), "guardian-section-admission-failed");
+            return null;
+        }
         if (!temporary) {
             guardianDeaths.markAlive(Math.max(0, slot));
             tentacleGuardianHealth.put(Math.max(0, slot), guardianMaxHealth);
@@ -61500,9 +61526,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 tentacleController.state(display.getUniqueId()).state());
         renderTentacleTransition(display,
                 tentacleController.state(display.getUniqueId()).state());
-        if (permanentGuardian) {
-            spawnTentacleHitRegions(display, official, Math.max(0, slot), guardianMaxHealth);
-        }
         getLogger().info("RIFT_TENTACLE_SPAWN event=" + eventId
                 + " entity=" + display.getUniqueId() + " generation=" + generation
                 + " temporary=" + temporary + " slot=" + slot
@@ -61581,6 +61604,27 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * still apply, and it only lands if the target is still inside reach at the
      * contact frame - stepping away during the windup dodges it.
      */
+    private void trackPermanentKaguneTarget(ItemDisplay display, List<Player> participants) {
+        Location root = display.getLocation();
+        Player target = participants.stream()
+                .filter(this::isActiveBossParticipant)
+                .filter(player -> !isPlayerUnderTentacleControl(player))
+                .filter(player -> player.getWorld().equals(root.getWorld()))
+                .filter(player -> guardianContact(root, player, true))
+                .min(Comparator.comparingDouble(player -> root.distanceSquared(player.getLocation())))
+                .orElse(null);
+        if (target == null) {
+            return;
+        }
+        Vector direction = target.getLocation().toVector().subtract(root.toVector()).setY(0D);
+        if (direction.lengthSquared() < 1.0E-6D) {
+            return;
+        }
+        float targetYaw = root.clone().setDirection(direction).getYaw();
+        double turn = Math.IEEEremainder(targetYaw - root.getYaw(), 360.0D);
+        display.setRotation((float) (root.getYaw() + Math.clamp(turn, -6.0D, 6.0D)), 0.0F);
+    }
+
     private Player chooseGuardianStrikeTarget(List<Player> participants, ItemDisplay display) {
         if (guardianPressureGeneration != generation) {
             guardianPressureGeneration = generation; guardianHeavyContactUntil.clear();
@@ -61682,15 +61726,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         healthBefore - healthAfter));
     }
 
-    private double tentacleGrabSocketHeight(ItemDisplay display) {
-        TentacleController.VisualState state = display == null ? null
-                : tentacleController.state(display.getUniqueId());
-        boolean permanent = state != null
-                && state.kind() == TentacleAnimationPolicy.Kind.PERMANENT;
-        // V7 §12.1: the permanent rig is doubled, so a held player must hang
-        // from the visible hand at twice the old socket height.
-        return TENTACLE_GRAB_SOCKET_HEIGHT
-                * (permanent ? TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER : 1.0D);
+    private Location tentacleGrabSocket(ItemDisplay display, Player target) {
+        Location root = display.getLocation();
+        List<PermanentKaguneRig.Section> sections = tentacleRigSections.get(display.getUniqueId());
+        if (sections == null) {
+            return root.add(0.0D, TENTACLE_GRAB_SOCKET_HEIGHT, 0.0D);
+        }
+        Vector center = sections.get(PermanentKaguneRig.GRIP_SECTION).sectionCenter();
+        return center.toLocation(root.getWorld(), target.getYaw(), target.getPitch())
+                .subtract(0.0D, target.getHeight() * 0.5D, 0.0D);
     }
 
     private boolean acceptGuardianCapture(ItemDisplay display, Player target) {
@@ -61702,7 +61746,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || tentacleController.states().values().stream().anyMatch(other -> !other.entityId().equals(display.getUniqueId())
                         && (other.state() == TentacleAnimationPolicy.State.HOLD
                         || other.state() == TentacleAnimationPolicy.State.THROW))) return false;
-        Location socket = origin.clone().add(0, tentacleGrabSocketHeight(display), 0);
+        Location socket = tentacleGrabSocket(display, target);
         if (!isArenaLocation(socket) || !isSafeTentacleHoldLocation(socket, target)
                 || !hasProjectileBlockLineOfSight(target.getEyeLocation(), socket)) return false;
         if (!applyTentacleReleaseHit(display, target, false) || target.isDead() || !isActiveBossParticipant(target)) return false;
@@ -61726,6 +61770,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         updateTentacleDisplay(display, state);
+        positionTentacleHitRegions(display, state);
         long elapsed = Math.max(0L, eventTickCounter - state.startedTick());
         TentacleAnimationPolicy.State animation = state.state();
         if (state.kind() == TentacleAnimationPolicy.Kind.SMALL) {
@@ -61862,9 +61907,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                                         arenaCenter.getX(), arenaCenter.getZ(),
                                         display.getLocation().getX(), display.getLocation().getZ()));
                     }
+                    if (!state.temporary() && tentacleContactResolved.contains(display.getUniqueId())
+                            && !lockTentaclePlayer(display, target)) {
+                        setTentacleState(display, TentacleAnimationPolicy.State.MISS_RECOVERY, null);
+                        return;
+                    }
                     if (tentacleContactResolved.contains(display.getUniqueId())
                             && elapsed >= holdLockTick) {
-                        if (!lockTentaclePlayer(display, target)) {
+                        if (state.temporary() && !lockTentaclePlayer(display, target)) {
                             setTentacleState(display, TentacleAnimationPolicy.State.RECOVERY, null);
                             return;
                         }
@@ -61883,7 +61933,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         setTentacleState(display, TentacleAnimationPolicy.State.RECOVERY, null);
                         return;
                     }
-                    if (elapsed >= TentacleAnimationPolicy.durationTicks(animation)) {
+                    if (elapsed >= (state.temporary()
+                            ? TentacleAnimationPolicy.durationTicks(animation) : 48L)) {
                         setTentacleState(display, TentacleAnimationPolicy.State.THROW,
                                 target.getUniqueId());
                         tentacleReleaseResolved.remove(display.getUniqueId());
@@ -62187,24 +62238,30 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 PersistentDataType.DOUBLE, Math.max(0.0D, maximum));
         display.getPersistentDataContainer().set(keyTentacleHealthState,
                 PersistentDataType.STRING, visual);
-        UUID hitboxId = tentacleHitboxesByDisplay.get(display.getUniqueId());
-        Entity hitbox = hitboxId == null ? null : Bukkit.getEntity(hitboxId);
-        if (hitbox != null) {
+        UUID displayId = display.getUniqueId();
+        UUID hitboxId = tentacleHitboxesByDisplay.get(displayId);
+        List<RegionCarrier> sections = tentacleHitRegionsByDisplay.get(displayId);
+        List<UUID> carriers = sections == null
+                ? (hitboxId == null ? List.of() : List.of(hitboxId))
+                : sections.stream().map(RegionCarrier::id).toList();
+        for (UUID id : carriers) {
+            if (!(ownedEntities.get(id) instanceof LivingEntity hitbox)
+                    || !hitbox.isValid() || hitbox.isDead()) {
+                continue;
+            }
             hitbox.getPersistentDataContainer().set(keyTentacleHealth,
                     PersistentDataType.DOUBLE, Math.max(0.0D, health));
             hitbox.getPersistentDataContainer().set(keyTentacleMaxHealth,
                     PersistentDataType.DOUBLE, Math.max(0.0D, maximum));
             hitbox.getPersistentDataContainer().set(keyTentacleHealthState,
                     PersistentDataType.STRING, visual);
-            if (hitbox instanceof LivingEntity living) {
-                AttributeInstance maxHealth = living.getAttribute(Attribute.GENERIC_MAX_HEALTH);
-                if (maxHealth != null && maximum > 0.0D
-                        && Double.compare(maxHealth.getBaseValue(), maximum) != 0) {
-                    maxHealth.setBaseValue(maximum);
-                }
-                if (health > 0.0D && maximum > 0.0D) {
-                    living.setHealth(Math.min(health, maximum));
-                }
+            AttributeInstance maxHealth = hitbox.getAttribute(Attribute.GENERIC_MAX_HEALTH);
+            if (maxHealth != null && maximum > 0.0D
+                    && Double.compare(maxHealth.getBaseValue(), maximum) != 0) {
+                maxHealth.setBaseValue(maximum);
+            }
+            if (health > 0.0D && maximum > 0.0D) {
+                hitbox.setHealth(Math.min(health, maximum));
             }
         }
         // Health is a server-owned presentation state.  Send it together with
@@ -62229,7 +62286,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (heldByDisplay != null && !heldByDisplay.equals(playerId)
                 || heldByDisplay == null && tentacleHeldPlayers.containsValue(playerId)) return false;
         Location root = display.getLocation();
-        Location socket = root.clone().add(0.0D, tentacleGrabSocketHeight(display), 0.0D);
+        Location socket = tentacleGrabSocket(display, target);
         if (heldByDisplay == null) {
             var state = tentacleController.state(displayId);
             boolean reachable = state != null && (state.temporary()
@@ -62517,7 +62574,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     PersistentDataType.STRING, target == null ? "" : target.toString());
         }
         sendTentacleAnimationVisualUpdate(display, canonical);
-        positionTentacleHitRegions(display, canonical);
         renderTentacleTransition(display, canonical);
         getLogger().info("RIFT_TENTACLE_STATE event=" + eventId
                 + " entity=" + display.getUniqueId() + " state="
@@ -62675,9 +62731,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void clearTentacles(String reason) {
-        if (smallKaguneRecovery != null && !smallKaguneRecovery.clear())
-            getLogger().severe("SMALL_KAGUNE_RESTORE_CLEANUP_PENDING event=" + eventId + " reason=" + reason);
-        smallKaguneCadence.pause();
+        lastSealMajorCasts.clear();
         stopCocoonBeam(reason);
         clearKaguneRingCast(reason);
         int count = tentacleController.count();
@@ -70251,6 +70305,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         };
         String roleSuffix = "|role=" + role + "|scale=" + roleScale
                 + "|hp=" + Math.max(0.0D, readDouble(entity, keyTentacleHealth, 0.0D));
+        if ("PERMANENT".equals(role)) {
+            String wireName = TentacleAnimationPolicy.wireName(state);
+            long ageTicks = EndRiftTentacleAnimator.isIdle(wireName)
+                    ? eventTickCounter % (EndRiftTentacleAnimator.loopDurationMillis(wireName) / 50L)
+                    : Math.max(0L, eventTickCounter - startedTick);
+            roleSuffix += "|age=" + (ageTicks * 50L);
+        }
         sendClientPacket(player, "END_ENTITY_PHASE", instance, durationMillis,
                 entity.getUniqueId().toString(), TentacleAnimationPolicy.wireName(state)
                         + "|t=" + startedTick
@@ -70386,7 +70447,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (entity instanceof ItemDisplay) {
                 return CLIENT_VISUAL_TENTACLE;
             }
-            return entity instanceof Giant && !readString(entity, keyTentacleDisplay).isBlank()
+            return entity instanceof LivingEntity && !readString(entity, keyTentacleDisplay).isBlank()
                     ? CLIENT_VISUAL_TENTACLE_HITBOX : "";
         }
         if (EVENT_KIND_GUARDIAN_SHIELD.equals(kind)) {
@@ -70473,7 +70534,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || EVENT_KIND_REALITY_SPLIT_TRIAL.equals(kind)
                 && !namedWave7ClientVisualId(entity).isBlank()
                 || EVENT_KIND_TENTACLE.equals(kind)
-                && (entity instanceof ItemDisplay || entity instanceof Giant
+                && (entity instanceof ItemDisplay || entity instanceof LivingEntity
                 && !readString(entity, keyTentacleDisplay).isBlank())
                 || EVENT_KIND_GUARDIAN_SHIELD.equals(kind) && entity instanceof ItemDisplay
                 || isEchoKind(kind);
@@ -70601,7 +70662,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         int total = Math.max(0, Math.min(TentacleScalingPolicy.MAX_PERMANENT,
                 permanentTentacleTarget(false)));
         int living = Math.max(0, Math.min(total, livingTentacleGuardianCount()));
-        return base + "|" + living + "/" + total;
+        int livingShields = isCurrentBossMeleeFury() ? 0 : living;
+        return base + "|" + livingShields + "/" + total + (isCurrentBossMeleeFury() ? "|GROUND" : "");
     }
 
     private void sendBossPhaseVisualUpdate(Entity boss, BossPhase stage) {

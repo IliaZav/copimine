@@ -143,7 +143,7 @@ def test_client_resolves_phases_to_their_own_stage_sheets():
         assert "stageFor" in renderer
         catalog = (ROOT / tree / "src/main/java/me/copimine/client/EndEventTextureCatalog.java").read_text("utf-8")
         if "RiftRamVisualPolicy" in catalog:
-            assert 'entityTexture("end_rift_ram.png")' in catalog
+            assert 'entityTexture("end_rift_ram_siege.png")' in catalog
             assert "minecraft\", \"textures/entity/illager/ravager.png" not in catalog
         animator = (ROOT / tree / "src/main/java/me/copimine/client/UserEndBossAnimationPlayer.java").read_text("utf-8")
         assert '"last_stand.animation.json", "LAST_STAND_INTRO"' in animator

@@ -25,6 +25,10 @@ def test_tentacle_packet_is_one_per_viewer_and_never_quadratic(tmp_path):
 import java.util.*;
 public class SmallKagunePresentationPacketProbe {
     enum Kind { PERMANENT, TEMPORARY, UNDER_PLAYER, SMALL }
+    static class EndRiftTentacleAnimator {
+        static boolean isIdle(String animation) { return "READY".equals(animation); }
+        static long loopDurationMillis(String animation) { return 7000L; }
+    }
     static class TentacleAnimationPolicy {
         enum State { READY, SMALL_WINDUP, SMALL_STRIKE, SMALL_RECOVERY }
         static class Kind { static final SmallKagunePresentationPacketProbe.Kind SMALL = SmallKagunePresentationPacketProbe.Kind.SMALL; }
@@ -84,7 +88,8 @@ public class SmallKagunePresentationPacketProbe {
             p.totalPackets = 0; p.perViewer.clear();
             p.sendTentacleAnimationVisualUpdate(actor, TentacleAnimationPolicy.State.READY);
             String suffix = "|role=" + kind + "|scale=" + (switch(kind){case SMALL -> "0.4";case UNDER_PLAYER -> "0.55";case TEMPORARY -> "0.75";default -> "1.0";});
-            if (!p.received.equals("READY|t=34|health=DAMAGED|target=target-id" + suffix + "|hp=17.0"))
+            if (!p.received.equals("READY|t=34|health=DAMAGED|target=target-id" + suffix + "|hp=17.0"
+                    + (kind == Kind.PERMANENT ? "|age=1700" : "")))
                 throw new AssertionError("role or config scale lost: " + p.received);
             if (p.totalPackets != Bukkit.online.size())
                 throw new AssertionError("burst storm: " + p.totalPackets + " packets for " + Bukkit.online.size() + " viewers");
@@ -100,7 +105,7 @@ public class SmallKagunePresentationPacketProbe {
         p.tentacleController.visual = null;
         p.totalPackets = 0; p.perViewer.clear();
         p.sendTentacleAnimationVisualUpdate(actor, TentacleAnimationPolicy.State.READY);
-        if (!p.received.endsWith("|role=PERMANENT|scale=1.0|hp=17.0"))
+        if (!p.received.endsWith("|role=PERMANENT|scale=1.0|hp=17.0|age=1700"))
             throw new AssertionError("missing role binding must retain full-size compatibility");
     }
 }

@@ -40,7 +40,9 @@ public final class EndEventBridgeBodyCodec {
             "COCOON_FALL", "COCOON_LAND", "LAST_STAND_INTRO",
             "DEATH_STAGGER", "DEATH_KNEEL", "DEATH_SHATTER");
     private static final Set<String> WAVE_POSES = Set.of(
-            "WAVE_COMBAT", "WAVE_WINDUP", "WAVE_RELEASE", "WAVE_RECOVER", "WAVE_FROZEN");
+            "WAVE_COMBAT", "WAVE_WINDUP", "WAVE_RELEASE", "WAVE_RECOVER", "WAVE_FROZEN",
+            "WAVE_HIT", "WAVE_DEATH", "WAVE_ROAR", "WAVE_CHARGE", "WAVE_MISS",
+            "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP", "WAVE_FALL");
     private static final Set<String> RITUAL_PHASES = Set.of(
             "RITUAL_CHANNEL", "RITUAL_WINDUP", "RITUAL_RELEASE", "RITUAL_COMBAT");
     private static final Set<String> TENTACLE_PHASES = Set.of(
@@ -725,8 +727,17 @@ public final class EndEventBridgeBodyCodec {
         String[] parts = visual.split("\\|", -1);
         Set<String> phases = Set.of("AWAKENING", "HUNT", "RIFT", "OVERLOAD", "RAGE", "LAST_SEAL");
         Set<String> casts = Set.of("NONE", "TELEGRAPHING", "EXECUTING", "RECOVERY");
-        if (parts.length != 2 || !phases.contains(parts[0]) || !casts.contains(parts[1])) {
+        if (parts.length < 2 || parts.length > 4 || !phases.contains(parts[0]) || !casts.contains(parts[1])) {
             throw new IllegalArgumentException("Invalid End Boss bar phase/cast state");
+        }
+        if (parts.length > 2) {
+            if (!"LAST_SEAL".equals(parts[0]) || !parts[2].matches("[0-8]/[0-8]")
+                    || parts[2].charAt(0) > parts[2].charAt(2)) {
+                throw new IllegalArgumentException("Invalid Last Seal shield ledger");
+            }
+        }
+        if (parts.length == 4 && (!"GROUND".equals(parts[3]) || parts[2].charAt(0) != '0')) {
+            throw new IllegalArgumentException("Invalid grounded Last Seal state");
         }
     }
 

@@ -21,6 +21,10 @@ def test_tentacle_binding_fanout_is_linear_and_keeps_active_pose(tmp_path):
     java = tmp_path / "TentacleBindingProbe.java"
     java.write_text('''import java.util.*;
 public class TentacleBindingProbe {
+ static class EndRiftTentacleAnimator {
+  static boolean isIdle(String an){return "READY".equals(an);}
+  static long loopDurationMillis(String an){return 7000L;}
+ }
  enum EntityType { SKELETON, ITEM_DISPLAY }
  static class Entity {
   final UUID id=UUID.randomUUID(); Object world="arena";

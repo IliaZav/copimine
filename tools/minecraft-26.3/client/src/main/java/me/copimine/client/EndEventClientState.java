@@ -124,10 +124,12 @@ public final class EndEventClientState {
                 shieldLiving = Math.min(shieldTotal, boundedShieldCount(shieldParts[0]));
             }
         }
+        boolean grounded = "LAST_SEAL".equals(phaseId) && shieldLiving == 0
+                && phaseParts.length == 4 && "GROUND".equals(phaseParts[3]);
         bossBar = new BossBarState(
                 packet.instanceId(), packet.subjectId(), phaseId, castState,
                 normalizedHealth, normalizedMax, normalizedProgress, true, nowMillis,
-                shieldLiving, shieldTotal);
+                shieldLiving, shieldTotal, grounded);
         return true;
     }
 
@@ -633,6 +635,10 @@ public final class EndEventClientState {
         boolean ritualPhase = phase.startsWith("RITUAL_");
         boolean wavePhase = phase.startsWith("WAVE_");
         if (wavePhase && (!knownWavePose(phase) || !wavePoseVisual(visual.visualId()))) return false;
+        if (("WAVE_CHARGE".equals(phase) || "WAVE_MISS".equals(phase))
+                && !RiftRamVisualPolicy.isRiftRamVisual(visual.visualId())) return false;
+        if ((phase.startsWith("WAVE_HAIL_") || "WAVE_FALL".equals(phase) || "WAVE_LANCE_WINDUP".equals(phase))
+                && !"END_RIFT_SPIRE_HARBINGER_V1".equals(visual.visualId())) return false;
         if (ritualPhase && (!"END_RIFT_RITUAL_CASTER_V1".equals(visual.visualId())
                 || !knownRitualCasterPhase(phase))) return false;
         AnimationCue cue = parseAnimationCue(packet.phaseId(), tentacleVisual, ritualPhase || wavePhase);
@@ -647,6 +653,8 @@ public final class EndEventClientState {
                 : Objects.equals(binding.animationId(), animation);
         boolean continuousAttack=tentacleVisual
                 && EndRiftTentacleAnimator.continuousAttackTransition(binding.animationId(),animation);
+        boolean keepClock = sameClip
+                && (cue.ageMillis() < 0L || "PERMANENT".equals(binding.role()));
         EndRiftTentaclePose.TentaclePose blendFrom = continuousAttack ? null : sameClip || !tentacleVisual
                 ? binding.blendFromPose()
                 : resolveTentaclePose(binding, visual.visualId(), nowMillis,
@@ -655,7 +663,8 @@ public final class EndEventClientState {
         entityAnimations.put(packet.subjectId(), new EntityAnimationBinding(
                 packet.instanceId(), animation,
                 sameClip ? binding.stateStartServerTick() : cue.stateStartServerTick(),
-                sameClip ? binding.startedAtMillis() : nowMillis,
+                keepClock ? binding.startedAtMillis()
+                        : nowMillis - Math.max(0L, cue.ageMillis()),
                 sameClip ? binding.durationMillis() : durationMillis,
                 cue.healthState(), cue.targetId(), cue.role(), cue.roleScale(), blendFrom,
                 sameClip ? binding.blendStartedAtMillis() : blendFrom == null ? 0L : nowMillis,
@@ -693,7 +702,9 @@ public final class EndEventClientState {
 
     private static boolean knownWavePose(String phase) {
         return Set.of("WAVE_COMBAT", "WAVE_WINDUP", "WAVE_RELEASE", "WAVE_RECOVER", "WAVE_FROZEN",
-                "WAVE_HIT", "WAVE_DEATH", "WAVE_ROAR").contains(phase);
+                "WAVE_HIT", "WAVE_DEATH", "WAVE_ROAR", "WAVE_CHARGE", "WAVE_MISS",
+                "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP",
+                "WAVE_FALL").contains(phase);
     }
 
     private static boolean wavePoseVisual(String visual) {
@@ -729,6 +740,7 @@ public final class EndEventClientState {
         String targetId = "";
         String role = "LEGACY";
         float roleScale = 1.0F;
+        long ageMillis = -1L;
         for (int index = 1; index < parts.length; index++) {
             String part = parts[index].trim();
             if (part.startsWith("t=")) {
@@ -739,6 +751,12 @@ public final class EndEventClientState {
                     }
                 } catch (NumberFormatException ignored) {
                     // A missing optional server tick does not make gameplay fail.
+                }
+            } else if (tentacleVisual && part.startsWith("age=")) {
+                try {
+                    ageMillis = Math.clamp(Long.parseLong(part.substring(4)), 0L, 120_000L);
+                } catch (NumberFormatException ignored) {
+                    // Legacy visual packets use the receipt clock.
                 }
             } else if (part.startsWith("health=")) {
                 healthState = normalizeHealthState(part.substring("health=".length()));
@@ -763,7 +781,7 @@ public final class EndEventClientState {
         if (!Set.of("SMALL", "UNDER_PLAYER", "TEMPORARY").contains(role)) {
             roleScale = 1.0F;
         }
-        return new AnimationCue(animation, stateStartServerTick, healthState, targetId, role, roleScale);
+        return new AnimationCue(animation, stateStartServerTick, healthState, targetId, role, roleScale, ageMillis);
     }
 
     private static String normalizeTentacleAnimation(String animationId) {
@@ -776,7 +794,7 @@ public final class EndEventClientState {
     }
 
     private static long stableSeed(String uuid) {
-        return uuid == null ? 0L : uuid.hashCode() * 0x9E3779B97F4A7C15L;
+        return EndRiftTentacleAnimator.stableSeed(uuid);
     }
 
     private static String normalizeTargetId(String value) {
@@ -923,7 +941,15 @@ public final class EndEventClientState {
             boolean visible,
             long updatedAtMillis,
             int shieldLiving,
-            int shieldTotal) {
+            int shieldTotal,
+            boolean grounded) {
+        public BossBarState(String instanceId, String bossUuid, String phaseId,
+                            String castState, int health, int maxHealth, float progress,
+                            boolean visible, long updatedAtMillis, int shieldLiving, int shieldTotal) {
+            this(instanceId, bossUuid, phaseId, castState, health, maxHealth, progress,
+                    visible, updatedAtMillis, shieldLiving, shieldTotal, false);
+        }
+
         /** Backwards-compatible view for callers that predate the shield ledger. */
         public BossBarState(String instanceId, String bossUuid, String phaseId,
                             String castState, int health, int maxHealth, float progress,
@@ -948,7 +974,7 @@ public final class EndEventClientState {
 
     private record AnimationCue(String animationId, long stateStartServerTick,
                                 String healthState, String targetId,
-                                String role, float roleScale) {
+                                String role, float roleScale, long ageMillis) {
     }
 
     public record TentacleAnimationSnapshot(String instanceId, String animationId,

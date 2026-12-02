@@ -46,6 +46,19 @@ class BridgeBodyCodecTest {
                             500, 0, 0, 0, uuid(ENTITY), "", "")));
         }
     }
+    @Test
+    void waveSixCombatCuesRoundTripThroughTheSignedBody() {
+        for (String cue : List.of("WAVE_CHARGE", "WAVE_MISS", "WAVE_HIT", "WAVE_ROAR", "WAVE_DEATH",
+                "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP", "WAVE_FALL")) {
+            var phase = body(EndEventBridgeBodyCodec.Type.END_ENTITY_PHASE, "ram.1", "", cue,
+                    1_500, 0, 0, 0, uuid(ENTITY), "", "");
+            assertEquals(phase, EndEventBridgeBodyCodec.decode(EndEventBridgeBodyCodec.encode(phase)));
+        }
+        var unknown = body(EndEventBridgeBodyCodec.Type.END_ENTITY_PHASE, "ram.1", "", "WAVE_UNKNOWN",
+                1_500, 0, 0, 0, uuid(ENTITY), "", "");
+        assertThrows(IllegalArgumentException.class, () -> EndEventBridgeBodyCodec.encode(unknown));
+    }
+
     private static final long TIMESTAMP = 1_800_000_000_000L;
     private static final UUID EVENT = UUID.fromString("1ec25d21-9c8d-4e68-aecd-4e6f1611c515");
     private static final UUID PLAYER = UUID.fromString("d8d4966c-f2c4-4a13-9e33-82940f1dc2d6");

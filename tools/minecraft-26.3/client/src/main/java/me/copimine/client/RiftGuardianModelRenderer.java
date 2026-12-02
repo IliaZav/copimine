@@ -69,6 +69,22 @@ public final class RiftGuardianModelRenderer {
         return texture(STAGE_TEXTURES[stageFor(phaseId)]);
     }
 
+    public Identifier textureForEntity(String uuid, String phaseId, String animationId) {
+        return switch (groundDamageTier(uuid)) {
+            case 2 -> texture("end_rift_guardian_ground_critical.png");
+            case 1 -> texture("end_rift_guardian_ground_broken.png");
+            default -> textureForState(phaseId, animationId);
+        };
+    }
+
+    public static int groundDamageTier(String uuid) {
+        var bar = ClientBridgeProtocol.endBossBar();
+        if (uuid == null || bar == null || !bar.visible() || !bar.grounded() || !uuid.equals(bar.bossUuid())) {
+            return 0;
+        }
+        return bar.progress() <= .10F ? 2 : 1;
+    }
+
     /** 0 (awakening) .. 5 (last seal, torn). */
     static int stageFor(String phaseId) {
         return switch (Phase.fromWireId(phaseId)) {

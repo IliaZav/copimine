@@ -96,7 +96,7 @@ public final class EndEventTextureCatalog {
         textures.put("END_RIFT_RITUAL_GUARD_SPIDER_V1", entityTexture("end_rift_ritual_guard_spider.png"));
         textures.put("END_RIFT_SKELETON_V1", entityTexture("end_rift_user_skeleton.png"));
         textures.put("END_RIFT_ELITE_SKELETON_V1", entityTexture("end_rift_elite_skeleton.png"));
-        textures.put("END_RIFT_SPIRE_HARBINGER_V1", entityTexture("end_rift_spire_harbinger.png"));
+        textures.put("END_RIFT_SPIRE_HARBINGER_V1", entityTexture("end_rift_spire_harbinger_siege.png"));
         textures.put("END_RIFT_WAVE_GUARDIAN_SKELETON_V1", entityTexture("end_rift_wave_guardian_skeleton.png"));
         textures.put("END_RIFT_RITUAL_GUARD_SKELETON_V1", entityTexture("end_rift_ritual_guard_skeleton.png"));
         textures.put("END_RIFT_RITUAL_CASTER_V1", entityTexture("end_rift_ritual_caster.png"));
@@ -121,18 +121,8 @@ public final class EndEventTextureCatalog {
         textures.put("END_RIFT_FIREBALL_V1", entityTexture("end_event_rift_fireball_hd.png"));
         textures.put("END_RIFT_TENTACLE_V1", entityTexture("end_rift_tentacle_hd.png"));
         textures.put("END_RIFT_GUARDIAN_SHIELD_V1", entityTexture("end_rift_guardian_shield_hd.png"));
-        // Wave 6 Rift Ram: SIX armour stages (0 intact .. 5 exposed) of ONE beast.
-        // The stage is chosen by the server's destroyed-pillar count, never by the
-        // client, so every player sees the same stage at the same moment.
-        //
-        // The beast itself wears one authored hide for every stage.  The armour is
-        // not painted on: it is carried by server-owned 3D displays that break
-        // away as pillars fall, so all stages share one sheet and the exposed
-        // animal stays legible underneath every plate.
-        //
-        // A natural (unbound) Ravager keeps the vanilla sheet; this one is only
-        // reached through a Rift Ram visual binding.
-        Identifier riftRamHide = entityTexture("end_rift_ram.png");
+        // All eight stages share this atlas. The signed stage hides a plate in the rig.
+        Identifier riftRamHide = entityTexture("end_rift_ram_siege.png");
         for (int stage = 0; stage <= 7; stage++) {
             textures.put(RiftRamVisualPolicy.visualForArmorStage(stage), riftRamHide);
         }

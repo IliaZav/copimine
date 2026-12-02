@@ -13,10 +13,6 @@ def test_small_kagune_damage_uses_accepted_living_carrier_hit(tmp_path):
         "private boolean withinSmallKaguneRange(",
         "private " + ("boolean" if "private boolean applySmallKaguneStrike(" in source else "void")
         + " applySmallKaguneStrike(",
-        "private int spawnSmallKaguneBatch(",
-        "private int smallKaguneLivingCap(",
-        "private int livingSmallKaguneCount(",
-        "private boolean isLivingSmallKagune(",
         "private boolean smallKaguneFaces(",
         "private void tickSmallKagune(",
         "private void trimTentacles(",
@@ -27,7 +23,6 @@ def test_small_kagune_damage_uses_accepted_living_carrier_hit(tmp_path):
 import java.util.*;
 import java.util.logging.Logger;
 import me.copimine.endevent.domain.SmallKagunePolicy;
-import me.copimine.endevent.domain.SmallKaguneSpawnPolicy;
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
 import me.copimine.endevent.domain.TentacleScalingPolicy;
 import me.copimine.endevent.domain.BossPhase;
@@ -149,22 +144,13 @@ public class SmallKaguneStrikeProbe {
         p.ownedEntities.remove(carrier.id); p.applySmallKaguneStrike(display,target);
         check(target.health==12, "missing carrier inflicted invisible damage");
 
-        // SUPERSEDED (contract 18). A small Kagune is now an independent finite
-        // enemy, not a boss cast visual spending the shared six-tentacle budget:
-        // the batch is party-scaled and each one lives until it is killed. The
-        // old assertions here pinned the RETIRED rule (a cap of 2 derived from
-        // maxActive), so asserting them again would re-impose the behaviour the
-        // contract removed. What still has to hold is the part that is genuinely
-        // about this adapter: a valid LAST_SEAL summon works, the retired
-        // six-tentacle limit no longer bounds it, and ordinary grab trimming does
-        // not delete small melee summons.
+        // A legacy actor already in the registry retains its bounded death
+        // animation when a normal cleanup tick runs.
         var cast = new SmallKaguneStrikeProbe();
         cast.tentacleController.begin(cast.generation);
-        check(cast.spawnSmallKaguneBatch(carrier,4)>0, "valid final-phase summon was unreachable");
+        cast.spawnTentacle(carrier, new Location(), TentacleAnimationPolicy.Kind.SMALL, 9, null);
         int afterFirst = cast.tentacleController.count();
-        check(afterFirst > 0, "a valid summon produced no actors at all");
-        check(afterFirst <= SmallKaguneSpawnPolicy.MAX_LIVING,
-                "summon exceeded the thirty-actor arena limit");
+        check(afterFirst == 1, "legacy actor fixture failed");
         cast.trimTentacles(8,0);
         check(cast.tentacleController.count() == afterFirst,
                 "ordinary grab trim deleted small melee summons");

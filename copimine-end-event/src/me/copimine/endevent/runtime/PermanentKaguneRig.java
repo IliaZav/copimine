@@ -1,0 +1,134 @@
+package me.copimine.endevent.runtime;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import me.copimine.client.EndRiftTentacleAnimator;
+import me.copimine.client.EndRiftTentaclePose.BoneTransform;
+import me.copimine.client.EndRiftTentaclePose.TentaclePose;
+import me.copimine.client.EndRiftTentacleWorldScalePolicy;
+import me.copimine.client.KaguneModelImporter;
+import me.copimine.client.KaguneModelImporter.Vec3;
+import me.copimine.client.TentacleRigTransformPolicy;
+import org.bukkit.Location;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+/** Evaluates the six visible cuboids of the active 26.3 Kagune rig. */
+public final class PermanentKaguneRig {
+    public static final int BODY_SECTION = 2;
+    public static final int GRIP_SECTION = 4;
+    public static final double SLIME_SIZE_ONE_WIDTH = 0.52D;
+    private static final double PICK_MARGIN = 0.12D;
+    private static final KaguneModelImporter.ImportedModel MODEL = KaguneModelImporter.load();
+    private static final List<String> GROUPS = List.of(
+            "1layer", "1layer2", "2layer", "2layer2", "3layer", "3layer2");
+
+    private PermanentKaguneRig() {}
+
+    public static int sectionCount() {
+        return GROUPS.size();
+    }
+
+    public static List<Section> sample(Location root, UUID id, String animation,
+                                       long elapsedTicks, int durationTicks) {
+        long seed = EndRiftTentacleAnimator.stableSeed(id.toString());
+        TentaclePose pose = EndRiftTentacleAnimator.poseAt(
+                animation, Math.max(0L, elapsedTicks) * 50L, durationTicks * 50L, seed);
+        float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), "PERMANENT");
+        float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), "PERMANENT");
+        Matrix4f rootMatrix = new Matrix4f().rotateY((float) Math.toRadians(-root.getYaw()))
+                .scale(width, height, width).mul(delta(pose.root(), Vec3.ZERO, Vec3.ZERO));
+        Map<String, Matrix4f> matrices = new HashMap<>();
+        List<BoneTransform> transforms = List.of(pose.base(), pose.seg_01(), pose.seg_02(),
+                pose.seg_03(), pose.seg_04(), pose.seg_05());
+        for (KaguneModelImporter.Bone bone : MODEL.bones()) {
+            String parent = bone.parentName();
+            Vec3 parentOrigin = parent == null ? Vec3.ZERO : MODEL.bonesByName().get(parent).origin();
+            Matrix4f parentMatrix = parent == null ? rootMatrix : matrices.get(parent);
+            int index = GROUPS.indexOf(bone.name());
+            BoneTransform transform = index < 0 ? BoneTransform.identity() : transforms.get(index);
+            matrices.put(bone.name(), new Matrix4f(parentMatrix)
+                    .mul(delta(transform, bone.origin().subtract(parentOrigin), bone.rotation())));
+        }
+        List<Section> sections = new ArrayList<>(GROUPS.size());
+        for (KaguneModelImporter.Cuboid cuboid : MODEL.elements()) {
+            KaguneModelImporter.Bone bone = MODEL.bonesByName().get(cuboid.boneName());
+            Matrix4f matrix = new Matrix4f(matrices.get(cuboid.boneName()))
+                    .mul(delta(BoneTransform.identity(),
+                            cuboid.origin().subtract(bone.origin()), cuboid.rotation()));
+            Vec3 min = cuboid.from().subtract(cuboid.origin());
+            Vec3 max = cuboid.to().subtract(cuboid.origin());
+            BoundingBox broad = worldAlignedBounds(root, matrix, min, max).expand(PICK_MARGIN);
+            sections.add(new Section(GROUPS.indexOf(bone.name()), root.toVector(), matrix, min, max, broad));
+        }
+        return List.copyOf(sections);
+    }
+
+    private static Matrix4f delta(BoneTransform pose, Vec3 origin, Vec3 rest) {
+        return new Matrix4f(TentacleRigTransformPolicy.local(
+                origin.x() + pose.translationX(), origin.y() + pose.translationY(),
+                origin.z() + pose.translationZ(), Math.toRadians(rest.x()) + pose.pitch(),
+                Math.toRadians(rest.y()) + pose.yaw(), Math.toRadians(rest.z()) + pose.roll(), 1.0D))
+                .scale(pose.scaleX(), pose.scaleY(), pose.scaleZ());
+    }
+
+    private static BoundingBox worldAlignedBounds(Location root, Matrix4f matrix, Vec3 min, Vec3 max) {
+        BoundingBox bounds = null;
+        for (float x : new float[]{min.x(), max.x()}) {
+            for (float y : new float[]{min.y(), max.y()}) {
+                for (float z : new float[]{min.z(), max.z()}) {
+                    Vector3f corner = matrix.transformPosition(x, y, z, new Vector3f());
+                    Vector point = root.toVector().add(new Vector(corner.x, corner.y, corner.z));
+                    bounds = bounds == null ? BoundingBox.of(point, point) : bounds.union(point);
+                }
+            }
+        }
+        return bounds;
+    }
+
+    public record Section(int index, Vector root, Matrix4f transform, Vec3 min, Vec3 max,
+                          BoundingBox bounds) {
+        /** Native entities use a feet anchor and one scale for their cubic dimensions. */
+        public double carrierScale() {
+            return Math.max(bounds.getHeight(), Math.max(bounds.getWidthX(), bounds.getWidthZ()))
+                    / SLIME_SIZE_ONE_WIDTH;
+        }
+
+        public Location carrierFeet(Location base) {
+            double halfHeight = SLIME_SIZE_ONE_WIDTH * carrierScale() / 2.0D;
+            Vector center = bounds.getCenter();
+            return new Location(base.getWorld(), center.getX(),
+                    center.getY() - halfHeight, center.getZ());
+        }
+
+        public Vector sectionCenter() {
+            return bounds.getCenter();
+        }
+
+        /** Transform the world segment into the visible cuboid's own coordinate system. */
+        public boolean intersects(Vector from, Vector to) {
+            Matrix4f inverse = new Matrix4f(transform).invert();
+            Vector start = local(inverse, from);
+            Vector finish = local(inverse, to);
+            double tolerance = PICK_MARGIN / EndRiftTentacleWorldScalePolicy.BASE_RENDER_SCALE
+                    / EndRiftTentacleWorldScalePolicy.PERMANENT_MODEL_MULTIPLIER;
+            BoundingBox local = new BoundingBox(min.x(), min.y(), min.z(), max.x(), max.y(), max.z())
+                    .expand(tolerance);
+            Vector ray = finish.subtract(start);
+            return local.contains(start) || ray.lengthSquared() > 0.0D
+                    && local.rayTrace(start, ray, ray.length()) != null;
+        }
+
+        private Vector local(Matrix4f inverse, Vector world) {
+            Vector point = world.clone().subtract(root);
+            Vector3f local = inverse.transformPosition(
+                    (float) point.getX(), (float) point.getY(), (float) point.getZ(), new Vector3f());
+            return new Vector(local.x, local.y, local.z);
+        }
+    }
+}

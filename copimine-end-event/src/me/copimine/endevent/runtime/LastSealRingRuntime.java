@@ -215,6 +215,12 @@ public final class LastSealRingRuntime {
     }
 
     /** Accepted launch protection survives visual retirement until one landing. */
+    public boolean hasFallLease(Player player, long generation) {
+        FallLease lease = safeFalls.get(player.getUniqueId());
+        return lease != null && lease.generation() == generation && System.nanoTime() < lease.expiresNanos()
+                && lease.world().equals(player.getWorld().getUID());
+    }
+
     public boolean consumeFall(Player player, long generation) {
         FallLease lease = safeFalls.remove(player.getUniqueId());
         safeFalls.values().removeIf(value -> System.nanoTime() >= value.expiresNanos());

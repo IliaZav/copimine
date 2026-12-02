@@ -54,6 +54,8 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
     private final ModelPart spireCrown;
     private final ModelPart spirePauldrons;
     private final ModelPart spireBow;
+    private final ModelPart spireStringTop;
+    private final ModelPart spireStringBottom;
     private final Variant variant;
 
     public RiftEventSkeletonModel(ModelPart root, boolean elite) {
@@ -85,6 +87,8 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
         this.spireCrown = head.getChild("spire_crown");
         this.spirePauldrons = body.getChild("spire_pauldrons");
         this.spireBow = rightForearm.getChild("spire_bow");
+        this.spireStringTop = spireBow.getChild("upper_string");
+        this.spireStringBottom = spireBow.getChild("lower_string");
         this.variant = variant;
         boolean elite = isEliteVariant(variant);
         boolean guardian = variant == Variant.WAVE_GUARDIAN;
@@ -202,13 +206,23 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
                 new ModelUvBounds.Box(48, 16, 2.1F, -2.2F, 2.45F, .65F, 4.4F, 1F),
                 new ModelUvBounds.Box(48, 16, 3.45F, -3.0F, 2.45F, .65F, 5.2F, 1F)),
                 PartPose.ZERO);
-        root.getChild("right_arm").getChild("right_forearm").addOrReplaceChild("spire_bow",
-                ModelUvBounds.boxes(TEXTURE_WIDTH, TEXTURE_HEIGHT,
-                        new ModelUvBounds.Box(54, 19, -.8F, -2F, -3F, 1.6F, 11F, 1.6F),
-                        new ModelUvBounds.Box(54, 20, -.5F, -4F, -2.4F, 1F, 3F, 3F),
-                        new ModelUvBounds.Box(54, 20, -.5F, 8.5F, -2.4F, 1F, 3F, 3F),
-                        new ModelUvBounds.Box(60, 10, -.2F, -2F, .25F, .4F, 11F, .4F)),
-                PartPose.ZERO);
+        PartDefinition spireBow = root.getChild("right_arm").getChild("right_forearm")
+                .addOrReplaceChild("spire_bow", ModelUvBounds.boxes(TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                        new ModelUvBounds.Box(54, 18, -.75F, -2.25F, -.75F, 1.5F, 4.5F, 1.5F),
+                        new ModelUvBounds.Box(56, 1, -1.25F, -1.1F, -1.15F, 2.5F, 2.2F, 2.3F)),
+                        PartPose.offset(0, 3.8F, -.4F));
+        for (int end : new int[]{-1, 1}) {
+            String name = end < 0 ? "upper" : "lower";
+            PartDefinition limb = spireBow.addOrReplaceChild(name + "_limb",
+                    cube(52, 4, -.72F, end < 0 ? -5.8F : 0, -.52F, 1.44F, 5.8F, 1.04F),
+                    PartPose.offsetAndRotation(0, end * 1.8F, -.3F, end * .49F, 0, 0));
+            limb.addOrReplaceChild("recurve_tip",
+                    cube(55, 10, -.58F, end < 0 ? -2.15F : 0, -.45F, 1.16F, 2.15F, .9F),
+                    PartPose.offsetAndRotation(0, end * 5.3F, 0, -end * 1.17F, 0, 0));
+            spireBow.addOrReplaceChild(name + "_string",
+                    cube(63, 1, -.12F, end < 0 ? 0 : -8.2F, -.12F, .24F, 8.2F, .24F),
+                    PartPose.offset(0, end * 8.2F, 1.15F));
+        }
         return LayerDefinition.create(data, TEXTURE_WIDTH, TEXTURE_HEIGHT);
     }
 
@@ -305,28 +319,105 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
             Wave7ActorAnimator.apply(root, state, false);
         }
         if (variant == Variant.SPIRE_HARBINGER) {
-            spireCrown.zRot = Mth.sin(animationProgress * .09F) * .025F;
-            spirePauldrons.yScale = 1F + Mth.sin(animationProgress * .1F) * .02F;
-            if ("WAVE_WINDUP".equals(wavePose)) {
-                rightArm.xRot = -1.45F + head.xRot;
-                leftArm.xRot = -1.20F + head.xRot;
-                leftForearm.xRot = -.75F;
-                leftArm.yRot = .42F;
-                rightArm.yRot = -.32F;
-                body.yRot += .10F;
-                spireBow.zRot = .18F;
-            } else if ("WAVE_RELEASE".equals(wavePose)) {
-                rightArm.xRot = -1.62F + head.xRot;
-                leftForearm.xRot = -.22F;
-                leftArm.yRot = .66F;
-                rightForearm.xRot = -.18F;
-                body.yRot -= .12F;
-                spireBow.zRot = -.15F;
-            } else if ("WAVE_RECOVER".equals(wavePose)) {
-                rightForearm.xRot = -.34F;
-                spireBow.zRot = .12F;
+            poseSpireHarbinger((EndRiftRenderStateAccess) state, wavePose, animationProgress);
+        }
+    }
+
+    private void poseSpireHarbinger(EndRiftRenderStateAccess bound, String pose, float age) {
+        float p = Math.clamp(bound.copimine$poseProgress(), 0F, 1F);
+        float eased = p * p * (3 - 2 * p);
+        float draw = 0F;
+        float aim = head.xRot;
+        float bowTilt = .16F;
+        spireCrown.zRot = Mth.sin(age * .09F) * .025F;
+        spirePauldrons.yScale = 1F + Mth.sin(age * .1F) * .02F;
+        switch (pose) {
+            case "WAVE_WINDUP", "WAVE_LANCE_WINDUP" -> {
+                draw = eased;
+                rightArm.xRot = -1.50F + aim;
+                leftArm.xRot = -1.28F + aim - .17F * draw;
+                rightArm.yRot = -.23F;
+                leftArm.yRot = .33F + .37F * draw;
+                leftForearm.xRot = -.25F - .75F * draw;
+                body.yRot = .16F + .10F * draw;
+                if ("WAVE_LANCE_WINDUP".equals(pose)) {
+                    bowTilt = -.28F;
+                    body.xRot = .15F * draw;
+                    rightLeg.xRot = -.18F;
+                }
+            }
+            case "WAVE_HAIL_AIM" -> {
+                aim = -.20F - .80F * eased;
+                rightArm.xRot = -1.45F + aim;
+                leftArm.xRot = -1.20F + aim;
+                rightArm.yRot = -.24F;
+                leftArm.yRot = .39F;
+                leftForearm.xRot = -.52F;
+                head.xRot = aim;
+                body.xRot = -.17F * eased;
+                draw = .22F * eased;
+            }
+            case "WAVE_HAIL_CHARGE" -> {
+                aim = -1.0F - .17F * eased;
+                draw = .22F + .78F * eased;
+                rightArm.xRot = -1.45F + aim;
+                leftArm.xRot = -1.25F + aim;
+                rightArm.yRot = -.24F;
+                leftArm.yRot = .39F + .35F * eased;
+                leftForearm.xRot = -.52F - .64F * eased;
+                head.xRot = aim;
+                body.xRot = -.17F - .11F * eased;
+                bowTilt = .16F + .03F * Mth.sin(age * .65F) * eased;
+            }
+            case "WAVE_RELEASE", "WAVE_HAIL_RELEASE" -> {
+                boolean hail = "WAVE_HAIL_RELEASE".equals(pose);
+                aim = hail ? -1.17F + .17F * eased : aim;
+                draw = Math.max(0F, 1 - 5 * p);
+                float recoil = 1 - eased;
+                rightArm.xRot = -1.52F + aim - .12F * recoil;
+                rightArm.yRot = -.24F;
+                leftArm.xRot = -1.33F + aim - .15F * recoil;
+                leftArm.yRot = .44F + .44F * recoil;
+                rightForearm.xRot = -.20F * recoil;
+                leftForearm.xRot = -.22F * recoil;
+                head.xRot = aim;
+                body.xRot = (hail ? -.17F : 0F) - .16F * recoil;
+                bowTilt = .16F - .25F * recoil;
+            }
+            case "WAVE_FALL" -> {
+                rightArm.xRot = -.8F;
+                rightArm.zRot = 1.16F;
+                leftArm.xRot = -1.2F - .25F * Mth.sin(age * .34F);
+                leftArm.zRot = -1.06F;
+                rightLeg.xRot = .55F + .24F * Mth.sin(age * .35F);
+                leftLeg.xRot = -.46F - .24F * Mth.sin(age * .35F);
+                rightLowerLeg.xRot = .40F;
+                leftLowerLeg.xRot = .70F;
+                body.xRot = -.24F;
+                head.xRot = .36F;
+                bowTilt = .64F;
+            }
+            case "WAVE_RECOVER" -> {
+                rightForearm.xRot = -.39F * (1 - eased);
+                rightArm.xRot = -.45F + .3F * eased;
+                leftArm.xRot = -.28F + .31F * eased;
+                bowTilt = .29F;
+            }
+            default -> {
+                rightForearm.xRot -= .30F;
+                bowTilt = .30F;
             }
         }
+        // Counter the carrying arm so the bow is across the arrow line.
+        spireBow.xRot = aim - rightArm.xRot - rightForearm.xRot;
+        spireBow.zRot = bowTilt;
+        float pull = 5.8F * draw;
+        float stringAngle = (float) Math.atan2(pull, 8.2F);
+        float stringLength = (float) Math.hypot(pull, 8.2F) / 8.2F;
+        spireStringTop.xRot = stringAngle;
+        spireStringBottom.xRot = -stringAngle;
+        spireStringTop.yScale = stringLength;
+        spireStringBottom.yScale = stringLength;
     }
 
     /**

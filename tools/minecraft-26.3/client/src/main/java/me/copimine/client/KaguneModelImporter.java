@@ -30,7 +30,7 @@ public final class KaguneModelImporter {
             throw new IllegalStateException("Missing imported Kagune model resource " + RESOURCE);
         }
         try (stream; InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
-            return parse(JsonParser.parseReader(reader).getAsJsonObject());
+            return parse(new JsonParser().parse(reader).getAsJsonObject());
         } catch (IOException | RuntimeException error) {
             throw new IllegalStateException("Unable to load imported Kagune model " + RESOURCE, error);
         }

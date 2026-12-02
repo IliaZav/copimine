@@ -19,7 +19,7 @@ public class HoldProbe {
  static class Controller{State state(UUID id){return new State(true);}}
  Controller tentacleController=new Controller();
  boolean withinTentacleGrabRange(Location a,Location b){return reachable;}
- double tentacleGrabSocketHeight(ItemDisplay d){return TENTACLE_GRAB_SOCKET_HEIGHT*2.0D;}
+ Location tentacleGrabSocket(ItemDisplay d,Player p){return d.getLocation().add(0,TENTACLE_GRAB_SOCKET_HEIGHT*2.0D,0);}
  boolean guardianContact(Location a,Player p,boolean aiming){return reachable;}
  boolean hasProjectileBlockLineOfSight(Location a,Location b){return clear;}
  static final Object WORLD=new Object();

@@ -59,6 +59,7 @@ final class LastSealWorldMesh {
         boolean cavity = token.equals("seal_fissure_cavity");
         boolean rib = token.equals("seal_rib");
         boolean restoring = cast.stage() == 255;
+        int groundCollapse = (cast.stage() & 64) != 0 ? 2 : (cast.stage() & 32) != 0 ? 1 : 0;
         boolean broken = rib && (cast.stage() & 3) != 0 && !restoring;
         boolean entering = !restoring && !broken && (cast.stage() & 16) == 0;
         double intro = entering && !fault && !cavity && !SpellVisualRenderer.reducedMotion()
@@ -72,6 +73,12 @@ final class LastSealWorldMesh {
         int laneIndex = 0;
         for (var lane : cast.lanes()) {
             int variant = Math.floorMod(cast.seed() + laneIndex++, 3);
+            // Use the immutable signed seed to select the same few falling
+            // supports and plates for current players and clients joining late.
+            int collapseGroup = Math.floorMod(cast.seed() + laneIndex, 4);
+            boolean falling = !restoring && !fault && !cavity && !shard
+                    && groundCollapse > 0 && collapseGroup < groundCollapse;
+            double collapse = falling ? (moving ? Math.clamp(seconds / 2.4D, 0D, 1D) : 1D) : 0D;
             double dx = lane.x() + lane.dx() * lane.length() / 2D - camera.x;
             double dy = lane.y() - camera.y;
             double dz = lane.z() + lane.dz() * lane.length() / 2D - camera.z;
@@ -86,8 +93,10 @@ final class LastSealWorldMesh {
             double drift = moving && !fault && !cavity ? Math.sin(lane.x() * .61 + lane.z() * .21
                     + seconds * (shard ? .87 : .43)) * (shard ? .24D : .34D) : 0;
             double separation = breakAge * breakAge * .85;
+            double drop = collapse * collapse * lane.radius() * (rib ? .58D : .72D);
             matrices.pushPose();
-            matrices.translate(lane.x(), lane.y() + drift - (fault || cavity ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
+            matrices.translate(lane.x(), lane.y() + drift - drop
+                    - (fault || cavity ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
             matrices.rotate(Axis.YP, (float) (-Math.atan2(lane.dz(), lane.dx())
                     + (moving ? drift * .09 : 0) + separation * .36));
             if (fault) {
@@ -98,7 +107,10 @@ final class LastSealWorldMesh {
                 matrices.translate(separation, 0, 0);
                 float size = (float) (lane.radius() * (1 - retreat * retreat) * (.62 + .38 * rise));
                 matrices.scale(size, size, size);
-                if (moving || broken) matrices.rotate(Axis.ZP, (float) (drift * .25 + separation * .35));
+                if (moving || broken || falling) {
+                    double tilt = collapse * (collapseGroup == 0 ? -.38 : .32);
+                    matrices.rotate(Axis.ZP, (float) (drift * .25 + separation * .35 + tilt));
+                }
             }
             PoseStack.Pose pose = matrices.last();
             for (Face face : mesh) {
@@ -108,12 +120,32 @@ final class LastSealWorldMesh {
                     pulse += .7 * Math.max(0, 1 - Math.abs(seconds * .85 - face.a().x) * 6);
                 }
                 double intensity = emissive ? (moving ? pulse : .9) * (1 - retreat)
-                        * (broken ? .55 : 1) : 1 - retreat * .4;
+                        * (broken ? .55 : 1) * (1 - collapse * .48) : 1 - retreat * .4;
                 emit(vertices, pose, face, Math.clamp((int) (255 * intensity), 32, 255),
                         emissive ? FULL_BRIGHT : ROCK_LIGHT);
             }
             matrices.popPose();
             drawn += cost;
+        }
+        return drawn;
+    }
+
+    static int drawCavityFloor(PoseStack matrices, VertexConsumer vertices, SpellCastPacket cast,
+                               double seconds, Vec3 camera, int budget) {
+        double retreat = cast.stage() == 255 ? Math.clamp(seconds / 2D, 0D, 1D) : 0D;
+        if (retreat >= 1D) return 0;
+        int drawn = 0;
+        PoseStack.Pose pose = matrices.last();
+        for (var lane : cast.lanes()) {
+            if (drawn + 4 > budget) break;
+            if (camera.distanceToSqr(lane.x(), lane.y(), lane.z()) > 96 * 96) continue;
+            for (int corner = 3; corner >= 0; corner--) {
+                Vec3 point = cavityCorner(corner, -.86, .60);
+                vertices.addVertex(pose, (float) (lane.x() + point.x * lane.radius()),
+                        (float) (lane.y() + point.y * (1 - retreat)),
+                        (float) (lane.z() + point.z * lane.radius()));
+            }
+            drawn += 4;
         }
         return drawn;
     }
@@ -210,8 +242,6 @@ final class LastSealWorldMesh {
             face(mesh, VEIN, ledgeB.add(0, -.06, 0), ledgeA.add(0, -.06, 0),
                     ledgeA.scale(1.02), ledgeB.scale(1.02));
         }
-        face(mesh, CAVITY, cavityCorner(3, -.86, .59), cavityCorner(2, -.86, .59),
-                cavityCorner(1, -.86, .59), cavityCorner(0, -.86, .59));
         return mesh.toArray(Face[]::new);
     }
 

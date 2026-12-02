@@ -10,6 +10,8 @@ public record KaguneSpellFrame(int kind, int stage, double progress, double prev
     public static final int STAB = 0, ERUPTION = 1;
     public static final int WARNING = 0, EMERGING = 1, STRIKING = 2, RETRACTING = 3;
     public static final double SCALE = .65D;
+    public static final double ERUPTION_SCALE = 1.15D;
+    public static final double ERUPTION_HALF_WIDTH = 2.5D;
     // Same imported 7.8681-unit rig and length conversion used by the client.
     public static final double HEIGHT = 7.8681D * .62D * SCALE;
     public record Point(double x, double y, double z) { }
@@ -51,11 +53,19 @@ public record KaguneSpellFrame(int kind, int stage, double progress, double prev
         });
     }
 
+    public double scale() { return kind == ERUPTION ? ERUPTION_SCALE : SCALE; }
+    public double height() { return HEIGHT * scale() / SCALE; }
+
     public boolean canDamage() { return stage == STRIKING && (kind == ERUPTION || progress >= .25D); }
 
     /** Swept stem/player AABBs, shared with the exact root transform drawn by the client. */
     public boolean contacts(Point before, Point now, double halfWidth, double height) {
         if (!canDamage()) return false;
+        if (kind == ERUPTION) {
+            double extent = ERUPTION_HALF_WIDTH + halfWidth;
+            return segmentBox(before.x(), before.y(), before.z(), now.x(), now.y(), now.z(),
+                    -extent, -height, -extent, extent, height(), extent);
+        }
         // The first damaging frame may straddle .25. Never sweep its earlier safe interval.
         // Player motion uses the same clipped fraction as the visible spear motion.
         double first = kind == STAB && previousProgress < .25D && progress > previousProgress

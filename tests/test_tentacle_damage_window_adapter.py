@@ -67,26 +67,30 @@ public class TentacleHitAdapterProbe {
         World getWorld() { return world; }
         Object getLocation() { return this; }
     }
-    static final class Player {
+    static class Entity {
+        final UUID id = UUID.randomUUID();
+        UUID getUniqueId() { return id; }
+    }
+    static final class Player extends Entity {
         final UUID id = new UUID(0, 2);
         UUID getUniqueId() { return id; }
     }
     static final class EntityDamageByEntityEvent {
         final ItemDisplay target;
-        final Object attacker;
+        final Entity attacker;
         double finalDamage = 10;
         boolean cancelled;
-        EntityDamageByEntityEvent(ItemDisplay target, Object attacker, boolean cancelled) {
+        EntityDamageByEntityEvent(ItemDisplay target, Entity attacker, boolean cancelled) {
             this.target = target; this.attacker = attacker; this.cancelled = cancelled;
         }
         ItemDisplay getEntity() { return target; }
-        Object getDamager() { return attacker; }
+        Entity getDamager() { return attacker; }
         boolean isCancelled() { return cancelled; }
         void setCancelled(boolean value) { cancelled = value; }
         double getDamage() { return 10; }
         double getFinalDamage() { return finalDamage; }
     }
-    static class Projectile {
+    static class Projectile extends Entity {
         final Player shooter;
         boolean removed;
         Projectile(Player shooter) { this.shooter = shooter; }
@@ -124,7 +128,9 @@ public class TentacleHitAdapterProbe {
             new me.copimine.endevent.domain.GuardianDeathLedger(17L);
     final Set<Integer> tentacleGuardianWarnedSlots = new HashSet<>();
     final Map<UUID, Long> tentacleNextAttackTick = new HashMap<>();
-    final Map<String, Long> tentacleRegionHitTick = new HashMap<>();
+    private record TentacleRegionHit(UUID display, UUID attack) { }
+    final Map<TentacleRegionHit, Long> tentacleRegionHits = new HashMap<>();
+    boolean rigContact = true;
     final Object keyTentacleHealth = new Object(), keyTentacleHealthState = new Object();
     final Object keyTentacleRegion = new Object();
     final double TENTACLE_TEMPORARY_MAX_HEALTH = 20;
@@ -148,6 +154,7 @@ public class TentacleHitAdapterProbe {
         guardianDeaths.markAlive(0);
     }
     ItemDisplay tentacleDisplayForHitbox(ItemDisplay hitbox) { return hitbox; }
+    boolean permanentKaguneContact(ItemDisplay item, Entity source) { return rigContact; }
     int readInt(ItemDisplay item, Object key, int fallback) { return fallback; }
     boolean isActiveBossParticipant(Player attacker) { return attacker == player; }
     Player playerDamageOwner(Object source) {
@@ -237,6 +244,17 @@ public class TentacleHitAdapterProbe {
                 require(probe.stateChanges == 0,
                         "damage during the recovery animation must not restart its clock");
             }
+            case "held-player-and-ally-hit" -> {
+                probe.tentacleController.remove(probe.display.id);
+                require(probe.tentacleController.register(probe.generation, probe.display.id,
+                        TentacleAnimationPolicy.Kind.PERMANENT, 0, 0,
+                        TentacleAnimationPolicy.State.HOLD), "guardian registration failed");
+                probe.onTentacleGuardianDamage(new EntityDamageByEntityEvent(probe.display, probe.player, false));
+                require(probe.tentacleGuardianHealth.get(0) == 50.0
+                        && probe.tentacleController.state(probe.display.id).state()
+                                == TentacleAnimationPolicy.State.HOLD && probe.stateChanges == 0,
+                        "ally's legal hit must remove HP without breaking hold");
+            }
             case "reduced-final-damage" -> {
                 var hit = new EntityDamageByEntityEvent(probe.display, probe.player, false);
                 hit.finalDamage = 2;
@@ -261,6 +279,30 @@ public class TentacleHitAdapterProbe {
                 probe.onTentacleGuardianDamage(hit);
                 require(probe.tentacleGuardianHealth.get(0) == 57.0,
                         "player-owned projectile final damage must be accepted exactly once");
+            }
+            case "projectile-multipart-dedupe" -> {
+                var arrow = new AbstractArrow(probe.player);
+                var hit = new EntityDamageByEntityEvent(probe.display, arrow, false);
+                hit.finalDamage = 3;
+                probe.onTentacleGuardianDamage(hit);
+                probe.eventTickCounter++;
+                probe.onTentacleGuardianDamage(new EntityDamageByEntityEvent(probe.display, arrow, false));
+                require(probe.tentacleGuardianHealth.get(0) == 57.0,
+                        "one projectile UUID damaged overlapping segments more than once");
+                probe.onTentacleGuardianDamage(new EntityDamageByEntityEvent(probe.display,
+                        new AbstractArrow(probe.player), false));
+                require(probe.tentacleGuardianHealth.get(0) == 47.0,
+                        "distinct projectiles from one shooter were merged");
+            }
+            case "outside-visible-rig" -> {
+                probe.rigContact = false;
+                var arrow = new AbstractArrow(probe.player);
+                var collision = new ProjectileHitEvent(probe.display, arrow, false);
+                probe.onTentacleGuardianProjectile(collision);
+                require(collision.cancelled, "unused part of a native box blocked a projectile");
+                probe.onTentacleGuardianDamage(new EntityDamageByEntityEvent(probe.display, probe.player, false));
+                require(probe.tentacleGuardianHealth.get(0) == 60.0 && probe.visualUpdates == 0,
+                        "unused part of a native box accepted a hit");
             }
             case "melee-recovery" -> {
                 probe.acceptedFirstHit();
@@ -309,7 +351,8 @@ public class TentacleHitAdapterProbe {
     "scenario",
     ["melee-recovery", "projectile-recovery", "cancelled-melee", "cancelled-projectile",
      "reduced-final-damage", "zero-final-damage", "projectile-transaction", "due-attack",
-     "small-accepted", "small-cancelled", "heavy-strike-recovery"],
+     "small-accepted", "small-cancelled", "heavy-strike-recovery",
+     "outside-visible-rig", "projectile-multipart-dedupe", "held-player-and-ally-hit"],
 )
 def test_authoritative_hit_window_and_prior_cancellation(tentacle_hit_probe, scenario):
     executed = subprocess.run(

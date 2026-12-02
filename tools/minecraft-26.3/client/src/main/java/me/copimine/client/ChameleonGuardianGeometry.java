@@ -71,10 +71,14 @@ final class ChameleonGuardianGeometry {
     }
 
     List<Face> faces(GuardianPose pose) {
+        return faces(pose, 0);
+    }
+
+    List<Face> faces(GuardianPose pose, int damageTier) {
         GuardianPose effectivePose = pose == null ? GuardianPose.identity() : pose;
         List<Face> result = new ArrayList<>();
         for (Bone root : roots) {
-            appendFaces(root, new Matrix4f(), effectivePose, result);
+            appendFaces(root, new Matrix4f(), effectivePose, damageTier, result);
         }
         return List.copyOf(result);
     }
@@ -104,15 +108,27 @@ final class ChameleonGuardianGeometry {
         throw new IllegalArgumentException("Unknown source face " + boneName + "[" + cubeIndex + "]." + faceName);
     }
 
-    private void appendFaces(Bone bone, Matrix4f parent, GuardianPose pose, List<Face> result) {
+    private void appendFaces(Bone bone, Matrix4f parent, GuardianPose pose, int damageTier, List<Face> result) {
         Matrix4f boneTransform = applyBone(parent, bone, pose.deltaFor(bone.name()));
-        for (Cube cube : bone.cubes()) {
+        for (int index = 0; index < bone.cubes().size(); index++) {
+            if (isBrokenPlate(bone.name(), index, damageTier)) continue;
+            Cube cube = bone.cubes().get(index);
             Matrix4f cubeTransform = applyCubeBind(boneTransform, cube);
             appendCubeFaces(bone.name(), cube, cubeTransform, result);
         }
         for (Bone child : bone.children()) {
-            appendFaces(child, boneTransform, pose, result);
+            appendFaces(child, boneTransform, pose, damageTier, result);
         }
+    }
+
+    /** Removes authored horn tips and thin armor, keeping the same animated skeleton. */
+    private static boolean isBrokenPlate(String bone, int cube, int damageTier) {
+        if (damageTier < 1) return false;
+        return switch (bone) {
+            case "head" -> cube == 22 || cube == 32 || damageTier >= 2 && cube == 24;
+            case "body" -> cube == 5 || cube == 8 || damageTier >= 2 && (cube == 4 || cube == 6);
+            default -> false;
+        };
     }
 
     private Matrix4f matrixForBone(Bone bone, GuardianPose pose) {

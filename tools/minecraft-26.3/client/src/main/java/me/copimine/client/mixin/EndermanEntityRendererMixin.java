@@ -54,8 +54,8 @@ public abstract class EndermanEntityRendererMixin extends MobRenderer<Enderman, 
         boolean guardian = bound.copimine$endBoss() || echoFamily
                 || "END_RIFT_GUARDIAN_V1".equals(normalizedVisual);
         if (guardian) {
-            texture = copimine$guardianRenderer.textureForState(
-                    bound.copimine$bossPhase(), bound.copimine$bossAnimation());
+            texture = copimine$guardianRenderer.textureForEntity(
+                    uuid, bound.copimine$bossPhase(), bound.copimine$bossAnimation());
         } else {
             texture = EndEventTextureCatalog.textureForVisual(visual);
         }

@@ -173,15 +173,15 @@ public final class LastSealContactProbe {
         check(partyCast.start(partyHost.boss, partyHost.player, KaguneSpellFrame.ERUPTION, 0L),
                 "party eruption did not start");
         var locked = partyHost.published.points();
-        check(locked.contains(new KaguneSpellFrame.Point(6, 0, 0)), "teammate's position was ignored");
-        check(!locked.contains(new KaguneSpellFrame.Point(.8, 0, 0)), "overlapping warning was admitted");
-        check(!locked.contains(new KaguneSpellFrame.Point(14, 0, 0)), "far-away warning was admitted");
-        check(locked.size() == 5, "bounded eruption layout did not fill its valid roots");
+        check(locked.size() == 5 && locked.contains(new KaguneSpellFrame.Point(0, 0, 0)),
+                "eruption was not a single centered five-stem square");
+        check(locked.stream().noneMatch(p -> Math.abs(p.x()) > 1.5 || Math.abs(p.z()) > 1.5),
+                "a stem was planted outside the locked square");
         partyHost.acceptHit = true;
         partyCast.tick(partyHost.boss, 29L);
         check(partyHost.hitCalls == 0, "warning did damage");
         partyCast.tick(partyHost.boss, 47L);
-        check(partyHost.hitCalls == 2, "the two locked positions did not resolve independently");
+        check(partyHost.hitCalls == 2, "both participants inside the square must hit; the two outside must dodge");
         System.out.println("OK");
     }
 }

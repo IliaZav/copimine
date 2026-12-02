@@ -1,12 +1,4 @@
-"""Master contract 18.1: small Kagune are a real enemy type, not a cast visual.
-
-SmallKaguneSpawnPolicy already answers the contract correctly. The risk this file
-covers is different and quietly fatal: the policy is correct but the monolith
-never calls it, or calls it and then immediately clamps the answer with the
-retired six-temporary-tentacle budget. A pure policy test cannot see that,
-because it never reads the call site.
-"""
-
+"""Legacy small-actor cleanup and melee remain scoped; siege ID routes to the finite ring."""
 from pathlib import Path
 
 
@@ -15,42 +7,12 @@ MONOLITH = ROOT / "copimine-end-event/src/me/copimine/endevent/CopiMineEndEvent.
 POLICY = ROOT / "copimine-end-event/src/me/copimine/endevent/domain/SmallKaguneSpawnPolicy.java"
 
 
-def summon_body():
-    """The body of spawnSmallKaguneBatch, brace-balanced."""
+def test_old_spell_id_dispatches_the_finite_ring():
     source = MONOLITH.read_text("utf-8")
-    marker = "private int spawnSmallKaguneBatch("
-    start = source.index(marker)
-    depth = 0
-    for index in range(source.index("{", start), len(source)):
-        if source[index] == "{":
-            depth += 1
-        elif source[index] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[source.index("{", start): index + 1]
-    raise AssertionError("unbalanced spawnSmallKaguneBatch")
-
-
-def test_summon_uses_the_real_policy_admission():
-    body = summon_body()
-    assert "SmallKaguneSpawnPolicy.admission(" in body, (
-        "the summon must ask the contract policy how many may appear"
-    )
-
-
-def test_summon_is_not_clamped_by_the_retired_tentacle_budget():
-    body = summon_body()
-    # The retired rule spent the shared six-visual budget. Re-introducing it
-    # silently caps a real enemy type at visual-cast limits.
-    assert "MAX_TEMPORARY" not in body, (
-        "small Kagune must not be clamped by TentacleController.MAX_TEMPORARY"
-    )
-    assert "temporaryCount()" not in body, (
-        "small Kagune admission must not depend on transient visual count"
-    )
-    assert "SmallKagunePolicy.budget(" not in body, (
-        "the superseded budget helper still subtracts on-screen visuals"
-    )
+    start = source.index("if (spell == EndRiftAiPolicy.BossSpell.SMALL_KAGUNE) {")
+    end = source.index("Player target = currentBrainTarget", start)
+    assert "startKaguneRingCast(boss)" in source[start:end]
+    assert "spawnTentacle(" not in source[start:end]
 
 
 def test_policy_declares_the_thirty_living_cap():

@@ -98,14 +98,14 @@ public final class TentacleAnimationPolicy {
 
     public static boolean acceptsDamage(Kind kind, State current) {
         State state = canonical(current);
-        if (kind == null || state == null || state == State.HIT_RECOVERY
+        if (kind == null || state == null
                 || state == State.DYING || state == State.DEAD_RESPAWN || state == State.RETRACT) {
             return false;
         }
-        // Recovering after a heavy strike is the counterattack window. The
-        // accepted hit leaves its authored animation and AI timing intact.
-        return kind == Kind.SMALL || shouldEnterHitRecovery(state)
-                || kind == Kind.PERMANENT && state == State.SMALL_RECOVERY;
+        if (kind == Kind.PERMANENT) {
+            return state != State.EMERGING && state != State.SPAWN_UNDER_PLAYER;
+        }
+        return state != State.HIT_RECOVERY && (kind == Kind.SMALL || shouldEnterHitRecovery(state));
     }
 
     public static List<Marker> grabMarkers() {

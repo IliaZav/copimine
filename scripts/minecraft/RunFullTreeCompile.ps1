@@ -69,6 +69,10 @@ try {
         }
     }
     $sources = @($sources | Sort-Object -Unique)
+    foreach ($helper in @('KaguneModelImporter', 'EndRiftTentacleAnimator', 'EndRiftTentaclePose',
+        'EndRiftTentacleWorldScalePolicy', 'TentacleRigTransformPolicy')) {
+        $sources += Join-Path $RepoRoot "tools/minecraft-26.3/client/src/main/java/me/copimine/client/$helper.java"
+    }
     if ($sources.Count -eq 0) { throw 'No Java sources found.' }
     Write-FullTreeJavaArgumentFile -Path $argfile -ClassPath $classpath -Sources $sources
     $previousPreference = $ErrorActionPreference

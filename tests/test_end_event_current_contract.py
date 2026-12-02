@@ -714,12 +714,15 @@ def test_tentacle_hitbox_covers_the_full_visible_rig() -> None:
     spawn_start = source.index("private ItemDisplay spawnTentacle")
     spawn_end = source.index("private void updateTentacle", spawn_start)
     spawn = source[spawn_start:spawn_end]
-    assert "location.getWorld().spawn(location.clone(), Giant.class" in spawn
-    assert "entity.setAI(false);" in spawn
-    assert "entity.setInvisible(true);" in spawn
-    assert "Attribute.GENERIC_SCALE" in spawn
-    assert "scale.setBaseValue(carrierScale);" in spawn
-    assert "tentaclePermanentCarrierScale()" in spawn
+    permanent_start = source.index("private LivingEntity spawnPermanentKaguneCarrier(")
+    permanent_end = source.index("private boolean spawnTentacleHitRegions(", permanent_start)
+    carrier = source[permanent_start:permanent_end]
+    assert "org.bukkit.entity.Slime.class" in carrier
+    assert "entity.setAI(false);" in carrier
+    assert "entity.setInvisible(true);" in carrier
+    assert "Attribute.GENERIC_SCALE" in carrier
+    assert "scale.setBaseValue(bodyCarrierScale);" in carrier
+    assert "samplePermanentKaguneRig(display, initialState, eventTickCounter)" in spawn
     assert "TentacleScalingPolicy.PERMANENT_MODEL_MULTIPLIER" in spawn
     assert "tentacleHitboxesByDisplay.put(display.getUniqueId(), hitbox.getUniqueId());" in spawn
     assert "tentacleDisplaysByHitbox.put(hitbox.getUniqueId(), display.getUniqueId());" in spawn
@@ -741,22 +744,9 @@ def test_temporary_tentacle_spawn_retries_from_a_safe_nearby_location() -> None:
     spawn = source[spawn_start:spawn_end]
     assert "resolveTemporaryTentacleLocation" in spawn
 
-    # Master V7 section 22 supersedes the old periodic temporary spawn: the small
-    # Kagune is a distinct finite role driven by its own cadence, and a spawn that
-    # cannot be confirmed is removed so the next bounded poll retries cleanly
-    # instead of leaving a phantom actor or a fake shield.
-    spawner_start = source.index("private void tickSmallKaguneSpawner")
-    spawner_end = source.index("private int livingSmallKaguneCount", spawner_start)
-    spawner = source[spawner_start:spawner_end]
-    assert "smallKaguneCadence.poll(" in spawner
-    assert "spawnSmallKaguneBatch(" in spawner
-    assert "activeBossParticipants().isEmpty()" in spawner
-
-    batch_start = source.index("private int spawnSmallKaguneBatch")
-    batch_end = source.index("private EventConfig.SmallKaguneTuning smallKaguneTuning", batch_start)
-    batch = source[batch_start:batch_end]
-    assert "SmallKaguneSpawnPolicy.admission(" in batch
-    assert 'removeTentacle(display.getUniqueId(), "small-kagune-spawn-unconfirmed")' in batch
+    # The current siege has only finite spell constructs and persistent defenders.
+    assert "tickSmallKaguneSpawner(" not in source
+    assert "spawnSmallKaguneBatch(" not in source
 
     assert "TentacleAnimationPolicy.State.TELEGRAPH_GRAB" in spawn
     lifecycle_start = source.index("private void tickTentacle")

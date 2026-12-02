@@ -86,29 +86,17 @@ public final class TentacleAnimationPolicyTest {
     }
 
     /**
-     * K03 regression: HP may only be deducted inside an authored vulnerability
-     * window.  A spammed or previously canceled hit during HIT_RECOVERY, DYING,
-     * the committed grab or any other closed window must be refused before the
-     * slot ledger is touched, and a temporary ambush Kagune must stay
-     * undamageable while it owns a held player.
+     * Permanent defenders remain vulnerable while attacking, holding and
+     * recovering. Terminal states and temporary ambushes keep their own rules.
      *
      * <p>{@code onTentacleGuardianDamage} and {@code applyTentacleGuardianDamage}
      * both gate on this exact predicate before deducting HP, so a regression
      * here is the first place a "spam the dying guardian" bug would surface.</p>
      */
     private static void testAcceptedDamageWindowsMatchTheAuthoredContract() {
-        // Open windows: idle, the shield channel, and the heavy-strike counterattack.
         for (TentacleAnimationPolicy.State open : List.of(
                 TentacleAnimationPolicy.State.READY,
                 TentacleAnimationPolicy.State.SHIELD_CHANNEL,
-                TentacleAnimationPolicy.State.SMALL_RECOVERY)) {
-            check(TentacleAnimationPolicy.acceptsDamage(
-                            TentacleAnimationPolicy.Kind.PERMANENT, open),
-                    "permanent guardian must accept damage in " + open);
-        }
-        // Every committed, recovering or finished permanent state refuses the hit.
-        for (TentacleAnimationPolicy.State closed : List.of(
-                TentacleAnimationPolicy.State.EMERGING,
                 TentacleAnimationPolicy.State.TELEGRAPH_GRAB,
                 TentacleAnimationPolicy.State.GRAB_SUCCESS,
                 TentacleAnimationPolicy.State.HOLD,
@@ -116,6 +104,15 @@ public final class TentacleAnimationPolicyTest {
                 TentacleAnimationPolicy.State.MISS_RECOVERY,
                 TentacleAnimationPolicy.State.HIT_RECOVERY,
                 TentacleAnimationPolicy.State.RECOVERY,
+                TentacleAnimationPolicy.State.SMALL_WINDUP,
+                TentacleAnimationPolicy.State.SMALL_STRIKE,
+                TentacleAnimationPolicy.State.SMALL_RECOVERY)) {
+            check(TentacleAnimationPolicy.acceptsDamage(
+                            TentacleAnimationPolicy.Kind.PERMANENT, open),
+                    "permanent guardian must accept damage in " + open);
+        }
+        for (TentacleAnimationPolicy.State closed : List.of(
+                TentacleAnimationPolicy.State.EMERGING,
                 TentacleAnimationPolicy.State.DYING,
                 TentacleAnimationPolicy.State.DEAD_RESPAWN,
                 TentacleAnimationPolicy.State.RETRACT,

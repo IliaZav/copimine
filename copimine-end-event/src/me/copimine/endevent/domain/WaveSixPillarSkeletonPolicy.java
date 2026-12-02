@@ -17,7 +17,7 @@ package me.copimine.endevent.domain;
  */
 public final class WaveSixPillarSkeletonPolicy {
     /** Where the skeleton stands, measured from the final pillar's centre. */
-    public static final double PLATFORM_HEIGHT = 7.6D;
+    public static final double PLATFORM_HEIGHT = RiftRamTowerLayout.CROWN_HEIGHT;
     /** How far it may wander across the top platform, in blocks. */
     public static final double PATROL_RADIUS = 2.6D;
 
@@ -48,7 +48,7 @@ public final class WaveSixPillarSkeletonPolicy {
     /**
      * How long a real fall may take before the runtime settles it on the floor.
      *
-     * <p>The platform is 7.6 blocks up, so a clean fall resolves in well under
+     * <p>The platform is seventeen blocks up, so a clean fall resolves in well under
      * a second. This ceiling only exists so a lip or a slab under the pillar
      * cannot leave the marksman hanging above a pillar that no longer exists.</p>
      */
@@ -84,7 +84,7 @@ public final class WaveSixPillarSkeletonPolicy {
 
     public static Ability nextAbility(int now, int lastTriple, int lastRain, int lastLance,
                                       boolean hasTarget, double range) {
-        if (!hasTarget || now < 0 || !Double.isFinite(range) || range > 29D) return Ability.NONE;
+        if (!hasTarget || now < 0 || !Double.isFinite(range) || range > 34D) return Ability.NONE;
         if (range >= 9D && elapsed(now, lastLance) >= SPIRE_LANCE_COOLDOWN_TICKS) return Ability.SPIRE_LANCE;
         return nextAbility(now, lastTriple, lastRain, hasTarget);
     }

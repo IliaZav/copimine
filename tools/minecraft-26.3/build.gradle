@@ -54,7 +54,8 @@ def moduleRuntimeResources = [
     artifacts: ['plugin.yml', 'config.yml', 'items.yml'],
     electionCore: ['plugin.yml', 'config.yml'],
     narcotics: ['plugin.yml', 'config.yml'],
-    endEvent: ['plugin.yml', 'config.yml', 'me/copimine/protocol/EncounterGenerationPolicy.class'],
+    endEvent: ['plugin.yml', 'config.yml', 'me/copimine/protocol/EncounterGenerationPolicy.class',
+               'assets/copimineclient/geometry/end_rift_tentacle.json'],
     dungeon: ['plugin.yml', 'config.yml'],
     authEffects: ['plugin.yml']
 ]
@@ -98,6 +99,20 @@ modules.each { name, module ->
 }
 
 sourceSets.narcotics.java.srcDir(new File(checkout, 'tools/minecraft-26.3/protocol/src/main/java'))
+def kaguneSharedSources = [
+    'KaguneModelImporter', 'EndRiftTentacleAnimator', 'EndRiftTentaclePose',
+    'EndRiftTentacleWorldScalePolicy', 'TentacleRigTransformPolicy'
+].collect { "me/copimine/client/${it}.java" }
+tasks.named(sourceSets.endEvent.compileJavaTaskName, JavaCompile) {
+    source fileTree(new File(checkout, 'tools/minecraft-26.3/client/src/main/java')) {
+        include kaguneSharedSources
+    }
+}
+tasks.named(sourceSets.endEvent.processResourcesTaskName, ProcessResources) {
+    from(new File(checkout, 'CopiMineClient/src/main/resources')) {
+        include 'assets/copimineclient/geometry/end_rift_tentacle.json'
+    }
+}
 
 // End Rift snapshots validate their generation before the optional Narcotics
 // bridge is available. Package the tiny shared generation policy in this JAR

@@ -157,6 +157,16 @@ foreach ($helper in @('EncounterGenerationPolicy', 'KaguneRingFrame', 'KaguneSpe
   $sources += $helperSource
 }
 # Keep javac below Windows' native command-line limit in nested worktrees.
+$rigSourceRoot = Join-Path $releaseRoot 'tools/minecraft-26.3/client/src/main/java/me/copimine/client'
+foreach ($helper in @('KaguneModelImporter', 'EndRiftTentacleAnimator', 'EndRiftTentaclePose',
+    'EndRiftTentacleWorldScalePolicy', 'TentacleRigTransformPolicy')) {
+  $helperSource = Join-Path $rigSourceRoot "$helper.java"
+  if (-not (Test-Path -LiteralPath $helperSource -PathType Leaf)) {
+    if ($env:COPIMINE_DEPENDENCY_PROBE) { continue }
+    throw "Required shared Kagune source missing: $helperSource"
+  }
+  $sources += $helperSource
+}
 # The dependency list and all source paths are still passed unchanged.
 $compileArgsPath = Join-Path $pluginDir 'build\javac.args'
 $compileArgs = @('-proc:none', '-encoding', 'UTF-8', '-cp',
@@ -184,6 +194,10 @@ if ($CompileOnly) {
 }
 Copy-Item -LiteralPath (Join-Path $pluginDir 'plugin.yml') -Destination (Join-Path $classes 'plugin.yml') -Force
 Copy-Item -LiteralPath (Join-Path $pluginDir 'config.yml') -Destination (Join-Path $classes 'config.yml') -Force
+$rigResource = 'assets/copimineclient/geometry/end_rift_tentacle.json'
+$rigResourceTarget = Join-Path $classes $rigResource
+New-Item -ItemType Directory -Path (Split-Path -Parent $rigResourceTarget) -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $releaseRoot "CopiMineClient/src/main/resources/$rigResource") -Destination $rigResourceTarget -Force
 # tools/minecraft-26.3/build.gradle packages one extra shared class into this
 # jar: the saved-generation policy the End Rift snapshots validate with before
 # the optional Narcotics bridge is available. A plain repack of `classes` drops

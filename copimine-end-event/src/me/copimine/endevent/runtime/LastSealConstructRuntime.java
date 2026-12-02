@@ -17,6 +17,8 @@ public final class LastSealConstructRuntime {
         List<Player> participants();
         Location floor(Location near);
         boolean traversable(Location feet);
+        default boolean eruptionStemClear(Location feet) { return traversable(feet); }
+        default double liftSpeed(Player player) { return .98D; }
         ItemDisplay create(Location origin, KaguneSpellFrame initial);
         void publish(ItemDisplay carrier, KaguneSpellFrame frame);
         default void presentation(Location origin, KaguneSpellFrame frame) { }
@@ -47,7 +49,10 @@ public final class LastSealConstructRuntime {
     public LastSealConstructRuntime(Host host) { this.host = Objects.requireNonNull(host); }
     public boolean active() { return active; }
     /** True once this lane is cancelled and its carrier is fully retired. */
-    public boolean done() { return !active && carrier == null; }
+    public boolean done() {
+        falls.values().removeIf(lease -> System.nanoTime() >= lease.expiresNanos());
+        return !active && carrier == null && falls.isEmpty();
+    }
 
     public boolean start(LivingEntity boss, Player target, int kind, long tick) {
         if (active || boss == null || target == null || !host.active(boss)
@@ -73,9 +78,13 @@ public final class LastSealConstructRuntime {
                     Location along = at.clone().add(approach.clone().multiply(i * .5D));
                     if (!host.traversable(along)) return false;
                 }
-            } else angle = 0D;
+            } else {
+                angle = 0D;
+                at = eruptionCentre(ground);
+                if (at == null) return false;
+            }
             List<KaguneSpellFrame.Point> planned = kind == KaguneSpellFrame.STAB
-                    ? List.of(new KaguneSpellFrame.Point(0, 0, 0)) : eruptionFootprints(at, target, boss.getLocation());
+                    ? List.of(new KaguneSpellFrame.Point(0, 0, 0)) : ERUPTION_STEMS;
             scope = owner; origin = at; points = List.copyOf(planned); this.kind = kind; heading = angle;
             started = tick; lastTick = Long.MIN_VALUE; hits.clear(); previousPlayers.clear(); impactPlayed = false;
             falls.values().removeIf(lease -> System.nanoTime() >= lease.expiresNanos());
@@ -89,43 +98,30 @@ public final class LastSealConstructRuntime {
         } catch (RuntimeException failure) { cancel("admission-failed"); host.failed(failure.toString()); return false; }
     }
 
-    private List<KaguneSpellFrame.Point> eruptionFootprints(Location root, Player primary, Location boss) {
-        List<KaguneSpellFrame.Point> result = new ArrayList<>(5);
-        result.add(new KaguneSpellFrame.Point(0, 0, 0));
-        List<Location> teammates = new ArrayList<>();
-        for (Player member : host.participants()) {
-            if (member != null && !member.getUniqueId().equals(primary.getUniqueId())
-                    && member.isOnline() && !member.isDead() && root.getWorld().equals(member.getWorld())) {
-                teammates.add(member.getLocation());
-            }
+    private static final List<KaguneSpellFrame.Point> ERUPTION_STEMS = List.of(
+            new KaguneSpellFrame.Point(0D, 0D, 0D),
+            new KaguneSpellFrame.Point(-1.5D, 0D, -1.5D), new KaguneSpellFrame.Point(1.5D, 0D, -1.5D),
+            new KaguneSpellFrame.Point(-1.5D, 0D, 1.5D), new KaguneSpellFrame.Point(1.5D, 0D, 1.5D));
+
+    private Location eruptionCentre(Location targetFloor) {
+        double baseX = Math.floor(targetFloor.getX()) + .5D;
+        double baseZ = Math.floor(targetFloor.getZ()) + .5D;
+        for (int[] offset : new int[][]{{0, 0}, {-2, 0}, {2, 0}, {0, -2}, {0, 2}}) {
+            Location centre = new Location(targetFloor.getWorld(), baseX + offset[0],
+                    targetFloor.getY(), baseZ + offset[1]);
+            if (eruptionSquareClear(centre)) return centre;
         }
-        teammates.sort(Comparator.comparingDouble(root::distanceSquared));
-        // Keep roots apart so a cluster reads as one threat and still has an exit.
-        for (Location teammate : teammates) {
-            addEruptionFootprint(root, teammate, result);
-            if (result.size() == 4) break;
-        }
-        double rotation = Math.atan2(root.getZ() - boss.getZ(), root.getX() - boss.getX());
-        for (int i = 0; i < 4 && result.size() < 5; i++) {
-            double angle = rotation + i * Math.PI / 2D;
-            addEruptionFootprint(root,
-                    root.clone().add(Math.cos(angle) * 2.6D, 0, Math.sin(angle) * 2.6D), result);
-        }
-        return result;
+        return null;
     }
 
-    private void addEruptionFootprint(Location root, Location candidate, List<KaguneSpellFrame.Point> result) {
-        Location feet = host.floor(candidate);
-        if (feet == null || !root.getWorld().equals(feet.getWorld()) || !host.traversable(feet)) return;
-        double x = feet.getX() - root.getX();
-        double y = feet.getY() - root.getY();
-        double z = feet.getZ() - root.getZ();
-        if (x * x + z * z > 56.25D || Math.abs(y) > 1D) return;
-        for (var existing : result) {
-            double dx = x - existing.x(), dz = z - existing.z();
-            if (dx * dx + dz * dz < 4D) return;
+    private boolean eruptionSquareClear(Location centre) {
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            if (!host.traversable(centre.clone().add(x, 0D, z))) return false;
         }
-        result.add(new KaguneSpellFrame.Point(x, y, z));
+        for (var stem : ERUPTION_STEMS) {
+            if (!host.eruptionStemClear(centre.clone().add(stem.x(), 0D, stem.z()))) return false;
+        }
+        return true;
     }
 
     public void tick(LivingEntity boss, long tick) {
@@ -178,10 +174,13 @@ public final class LastSealConstructRuntime {
                 if (!accepted) continue;
                 hits.add(playerId);
                 if (kind == KaguneSpellFrame.ERUPTION) {
-                    falls.put(player.getUniqueId(), new FallLease(player.getWorld().getUID(), scope.generation(), System.nanoTime()+6_000_000_000L));
-                    player.setFallDistance(0F); player.setVelocity(new Vector(0D, .98D, 0D));
-                } else {
-                    player.setVelocity(new Vector(Math.cos(heading)*.32D, .2D, Math.sin(heading)*.32D));
+                    double launch = host.liftSpeed(player);
+                    if (launch > 0D) {
+                        falls.put(player.getUniqueId(), new FallLease(player.getWorld().getUID(), scope.generation(),
+                                System.nanoTime() + 6_000_000_000L));
+                        player.setFallDistance(0F);
+                        player.setVelocity(new Vector(0D, launch, 0D));
+                    }
                 }
             }
         } catch (RuntimeException failure) { cancel("frame-failed"); host.failed(failure.toString()); }
@@ -198,6 +197,12 @@ public final class LastSealConstructRuntime {
         int length = stage == 0 ? 30 : stage == 1 ? 16 : stage == 2 ? 12 : 18;
         return new KaguneSpellFrame(kind, stage, Math.min(1D, (age-start)/(double)length),
                 Math.max(0D, (age-start-1)/(double)length), heading, points);
+    }
+
+    public boolean hasFallLease(Player player, long generation) {
+        FallLease lease = falls.get(player.getUniqueId());
+        return lease != null && lease.generation() == generation && System.nanoTime() < lease.expiresNanos()
+                && lease.world().equals(player.getWorld().getUID());
     }
 
     public boolean consumeFall(Player player, long generation) {

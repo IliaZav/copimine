@@ -4,6 +4,7 @@ import me.copimine.endevent.domain.SpellCastPacket;
 import me.copimine.endevent.domain.SpellCastPacketCodec;
 import me.copimine.protocol.EndEventBridgeBodyCodec;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvent;
@@ -237,6 +238,17 @@ final class SignedSpellVisuals {
                     if (!LastSealWorldMesh.isEnvironment(scene.cast().spellId())) continue;
                     remaining -= LastSealWorldMesh.draw(matrices, buffer, scene.cast(),
                             (now - scene.startMillis()) / 1000D, cameraAt, forward, remaining);
+                }
+            });
+        }
+        if (scenes.stream().anyMatch(scene -> "seal_fissure_cavity".equals(scene.cast().spellId()))) {
+            EndRiftRenderSubmission.submit(context, cameraAt, RenderTypes.endPortal(), (matrices, buffer) -> {
+                int remaining = 1_024;
+                for (Scene scene : scenes) {
+                    if (!"seal_fissure_cavity".equals(scene.cast().spellId())) continue;
+                    remaining -= LastSealWorldMesh.drawCavityFloor(matrices, buffer, scene.cast(),
+                            (now - scene.startMillis()) / 1000D, cameraAt, remaining);
+                    if (remaining < 4) break;
                 }
             });
         }

@@ -249,7 +249,7 @@ public final class HazardMutationJournal {
                     && !mutation.equals("EMERALD_BARRIER") && !mutation.equals("BARRIER")
                     && !mutation.equals("ICE") && !mutation.equals("OBELISK")
                     && !mutation.equals("REALITY_SPLIT_BARRIER")
-                    && !mutation.equals("RIFT_PILLAR")) {
+                    && !mutation.equals("RIFT_PILLAR") && !mutation.equals("RIFT_RAM_TERRAIN")) {
                 throw new IllegalArgumentException("unsupported hazard mutation: " + mutation);
             }
             worldId = worldId == null ? "" : worldId;

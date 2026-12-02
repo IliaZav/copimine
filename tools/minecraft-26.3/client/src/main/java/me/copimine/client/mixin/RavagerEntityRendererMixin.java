@@ -2,18 +2,18 @@ package me.copimine.client.mixin;
 
 import me.copimine.client.EndEventTextureCatalog;
 import me.copimine.client.EndRiftRenderStateAccess;
+import me.copimine.client.RiftRamArmorGeometry;
 import me.copimine.client.RiftRamVisualPolicy;
-import net.minecraft.client.model.geom.ModelLayers;
-import net.minecraft.client.model.monster.ravager.RavagerModel;
+import net.minecraft.client.model.geom.ModelLayerLocation;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.entity.MobRenderer;
 import net.minecraft.client.renderer.entity.RavagerRenderer;
 import net.minecraft.client.renderer.entity.state.RavagerRenderState;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.monster.Ravager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -26,12 +26,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * the entity type.</p>
  */
 @Mixin(RavagerRenderer.class)
-public abstract class RavagerEntityRendererMixin extends MobRenderer<Ravager, RavagerRenderState,
-        RavagerModel> {
-
-    protected RavagerEntityRendererMixin(EntityRendererProvider.Context context,
-                                         RavagerModel model, float shadowRadius) {
-        super(context, model, shadowRadius);
+public abstract class RavagerEntityRendererMixin {
+    @Redirect(method = "<init>", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/entity/EntityRendererProvider$Context;bakeLayer(Lnet/minecraft/client/model/geom/ModelLayerLocation;)Lnet/minecraft/client/model/geom/ModelPart;"))
+    private static ModelPart copimine$bakeRiftRamRig(EntityRendererProvider.Context context, ModelLayerLocation layer) {
+        ModelPart root = RiftRamArmorGeometry.layer().bakeRoot();
+        RiftRamArmorGeometry.applyStage(root, -1);
+        return root;
     }
 
     @Inject(method = "getTextureLocation(Lnet/minecraft/client/renderer/entity/state/RavagerRenderState;)Lnet/minecraft/resources/Identifier;",

@@ -761,7 +761,6 @@ $pureTests = @(
   'TentacleAnimationPolicyTest',
   'TentacleControllerTest',
   'TentacleGuardianPolicyTest',
-  'TentacleHitRegionPolicyTest',
   'TentacleScalingPolicyTest',
   'TransitionRuneControllerTest',
   'PreBossTickSnapshotPolicyTest',

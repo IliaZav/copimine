@@ -68,23 +68,7 @@ public final class EndRiftTentacleRenderer {
         if (!EndRiftTentacleModel.VISUAL_ID.equals(normalize(visualId))) {
             return EndRiftTentaclePose.TentaclePose.identity();
         }
-        int durationTicks = EndRiftTentacleAnimator.durationTicks(animationId);
-        // Looping clips use their authored length, not the server carrier's
-        // lifetime/state timeout (READY bindings can be 60 seconds long).
-        // Using that unrelated timeout stretched the supplied idle keyframes
-        // until they appeared frozen and then snapped back to frame zero.
-        long safeDurationMillis = EndRiftTentacleAnimator.loops(animationId)
-                ? EndRiftTentacleAnimator.loopDurationMillis(animationId)
-                : durationMillis > 0L ? durationMillis : durationTicks * 50L;
-        float progress;
-        if (EndRiftTentacleAnimator.loops(animationId)) {
-            long elapsed = Math.max(0L, elapsedMillis);
-            progress = (float) ((elapsed % safeDurationMillis) / (double) safeDurationMillis);
-        } else {
-            progress = Math.max(0.0F, Math.min(1.0F,
-                    Math.max(0L, elapsedMillis) / (float) safeDurationMillis));
-        }
-        return EndRiftTentacleAnimator.poseFor(animationId, progress, deterministicSeed);
+        return EndRiftTentacleAnimator.poseAt(animationId, elapsedMillis, durationMillis, deterministicSeed);
     }
 
     /**
@@ -162,7 +146,7 @@ public final class EndRiftTentacleRenderer {
                     pose = poseForAt(EndRiftTentacleModel.VISUAL_ID,
                             fallbackAnimation == null || fallbackAnimation.isBlank() ? "READY" : fallbackAnimation,
                             nowMillis, 0L,
-                            entityUuid.getMostSignificantBits() ^ entityUuid.getLeastSignificantBits());
+                            EndRiftTentacleAnimator.stableSeed(uuid));
                 }
                 if (pose == null || !pose.isFinite()) continue;
                 Vec3 position = entity.getPosition(tickDelta);
@@ -258,11 +242,11 @@ public final class EndRiftTentacleRenderer {
         // Tilt the continuous rig as one articulated spear; never detach its pieces.
         var pose = EndRiftTentacleAnimator.spellPose(frame,(float)p);
         int light = net.minecraft.util.LightCoordsUtil.getLightCoords(world, display.blockPosition());
-        float width = EndRiftTentacleWorldScalePolicy.rendererScaleForRig((float) KaguneSpellFrame.SCALE);
-        float height = EndRiftTentacleWorldScalePolicy.rendererLengthScaleForRig((float) KaguneSpellFrame.SCALE);
+        float width = EndRiftTentacleWorldScalePolicy.rendererScaleForRig((float) frame.scale());
+        float height = EndRiftTentacleWorldScalePolicy.rendererLengthScaleForRig((float) frame.scale());
         for (var point : frame.points()) {
             matrices.pushPose();
-            matrices.translate(origin.x + point.x(), origin.y + point.y() - KaguneSpellFrame.HEIGHT * (1D - rise), origin.z + point.z());
+            matrices.translate(origin.x + point.x(), origin.y + point.y() - frame.height() * (1D - rise), origin.z + point.z());
             matrices.rotate(Axis.YP, (float) (Math.PI / 2D - frame.heading()));
             matrices.rotate(Axis.XP, (float) frame.pitch(p));
             matrices.scale(width, height, width);

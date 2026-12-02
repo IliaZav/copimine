@@ -11,6 +11,7 @@ import me.copimine.client.EchoPlayerView;
 import me.copimine.client.Wave7NamedTrialModelRenderer;
 import me.copimine.client.Wave7NamedTrialVisualPolicy;
 import me.copimine.client.RiftEventEndermanModelRenderer;
+import me.copimine.client.RiftEventSkeletonModel;
 import me.copimine.client.RiftEventSkeletonModelRenderer;
 import me.copimine.client.RiftGuardianModel;
 import me.copimine.client.RiftGuardianModelRenderer;
@@ -250,8 +251,10 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
             // normally be advanced by LivingEntityRenderer.submit is advanced
             // here, immediately before the geometry is emitted.
             guardian.setupAnim(livingState);
+            int damageTier = state instanceof EndRiftRenderStateAccess bound
+                    ? RiftGuardianModelRenderer.groundDamageTier(bound.copimine$uuid()) : 0;
             me.copimine.client.ChameleonGuardianRenderer.submit(collector, matrices, type,
-                    light, overlay, color, guardian);
+                    light, overlay, color, guardian, damageTier);
             return;
         }
         collector.submitModel(model, state, matrices, renderType, light, overlay, color,
@@ -273,6 +276,12 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
     private void copimine$suppressGuardianCarrierLayers(LivingEntityRenderState state,
                                                         CallbackInfoReturnable<Boolean> cir) {
         if (state instanceof EndermanRenderState) return;
+        if (state instanceof SkeletonRenderState && getModel() instanceof RiftEventSkeletonModel skeleton
+                && skeleton.variant() == RiftEventSkeletonModel.Variant.SPIRE_HARBINGER) {
+            // His forged recurve and quiver are mounted directly on the rig.
+            cir.setReturnValue(false);
+            return;
+        }
         if (state instanceof EndRiftRenderStateAccess bound
                 && copimine$wearsGuardianBody(bound.copimine$visual())) {
             cir.setReturnValue(false);
@@ -349,8 +358,8 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
         } else if (state instanceof EndermanRenderState && getModel() instanceof EndermanModel<?>) {
             EndermanRendererSelection.Decision decision;
             if (bound.copimine$endBoss()) {
-                Identifier texture = copimine$guardianRenderer.textureForState(
-                        bound.copimine$bossPhase(), bound.copimine$bossAnimation());
+                Identifier texture = copimine$guardianRenderer.textureForEntity(
+                        uuid, bound.copimine$bossPhase(), bound.copimine$bossAnimation());
                 decision = EndermanRendererSelection.select(uuid, uuid, texture,
                         EndEventTextureCatalog.isAvailable(texture));
                 if (decision.usesGuardianModel()) {

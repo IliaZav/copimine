@@ -1,10 +1,14 @@
 package me.copimine.endevent.runtime;
 
 import me.copimine.endevent.domain.RiftRamPolicy;
+import me.copimine.endevent.domain.RiftRamTowerLayout;
+import me.copimine.endevent.domain.RiftRamTowerLayout.Masonry;
+import java.util.function.Predicate;
 import me.copimine.endevent.domain.RiftRamSwarmPolicy;
 import me.copimine.endevent.domain.RamMovingEarthquakePolicy;
 import me.copimine.endevent.domain.RiftRamRecoveryPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
+import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.Ability;
 import org.bukkit.*;
 import me.copimine.endevent.runtime.compat.Attribute;
 import org.bukkit.entity.*;
@@ -46,7 +50,9 @@ public final class RiftRamEncounter {
         /** Spawns a visible, event-owned modelled arrow and returns its handle. */
         Arrow spawnBoneArrow(Location origin, Vector direction, double speed, double damage);
         /** Called after shooter attribution, before a real arrow enters the shared flight controller. */
-        default boolean prepareBoneArrow(Arrow arrow, boolean rain) { return true; }
+        default boolean reserveMarksmanVolley(UUID group, int count) { return true; }
+        default void releaseMarksmanReservations(UUID group) { }
+        default boolean prepareBoneArrow(Arrow arrow, Ability ability, UUID group) { return true; }
         default boolean canLaunchBoneArrow(Location origin) { return true; }
         /**
          * Build the active pillar's real, journaled collider.
@@ -55,7 +61,14 @@ public final class RiftRamEncounter {
          * and the crash-safe journal, so this callback both places the solid
          * volume and guarantees it is restored.
          */
-        default boolean placePillarCollider(Location centre, int halfWidth, int height) { return true; }
+        default boolean placePillarCollider(Location centre, int halfWidth, int height,
+                                            Predicate<Location> occupied) { return true; }
+        default boolean protectedCell(Location cell) { return false; }
+        default boolean beginSiegeTerrain(int slot, World world, Map<RiftRamTerrain.Cell, Material> edits) {
+            return false;
+        }
+        default RiftRamTerrain.Progress advanceSiegeTerrain(int slot) { return RiftRamTerrain.Progress.FAILED; }
+        default boolean clearSiegeTerrain(int slot) { return true; }
         /** Restore every pillar collider cell this encounter placed. */
         default boolean clearPillarCollider() { return true; }
         /**
@@ -76,7 +89,6 @@ public final class RiftRamEncounter {
         boolean checkpoint();
     }
     private enum Action { CHASE, CHARGE_WARNING, CHARGE, STUN, TRAMPLE_WARN, TRAMPLE, RECOVER, DEAD }
-    private record Piece(BlockDisplay display, Vector offset, Vector3f size, int section) {}
     private record PillarLayer(Material material, double x, double y, double z,
                                Vector3f scale, boolean luminous) {}
     private record Debris(BlockDisplay display, Location start, Vector velocity, int born) {}
@@ -95,10 +107,17 @@ public final class RiftRamEncounter {
     private final List<StoneArc> stoneWarnings = new ArrayList<>(3);
     private final List<FlyingStone> flyingStones = new ArrayList<>(3);
     private final Set<UUID> stoneBarrageVictims = new HashSet<>();
-    private record SpireCast(WaveSixPillarSkeletonPolicy.Ability ability, UUID target,
-                             Location locked, int releaseTick) { }
+    private record SpireCast(Ability ability, UUID target, Location locked, int releaseTick) { }
+    private record SkyHail(Location centre, int count, int firstVolley) { }
+    private record HailVolley(Set<UUID> admitted, int expiresAt) { }
     private final Host host;
     private Ravager ram;
+    private RiftRamCannon cannon;
+    private RiftRamSiege siege;
+    private int coolingDeadline;
+    private Location skeletonPatrolTarget;
+    private int recoveryTicks = 30;
+    private boolean missedCharge;
     private UUID persistentId;
     private Action action = Action.CHASE;
     private int tick, actionTick, lastCharge, lastStomp, impacts, nextPillarTick;
@@ -119,8 +138,6 @@ public final class RiftRamEncounter {
     private int chaseFocusUntil;
     private UUID pillarId;
     private final List<BlockDisplay> pillarDisplays = new ArrayList<>();
-    private final Map<UUID,Location> pillarRestPositions = new HashMap<>();
-    private final List<Piece> armor = new ArrayList<>();
     private final List<Debris> debris = new ArrayList<>();
     private final Set<UUID> chargeHits = new HashSet<>(), trampleHits = new HashSet<>(), trampleRoster = new HashSet<>();
     /** Bounded multi-footfall state for the N23-P1-10 moving earthquake. */
@@ -163,14 +180,15 @@ public final class RiftRamEncounter {
     private int skeletonLastTriple = -1, skeletonLastBone = -1, skeletonLastMove = -1, skeletonStep;
     private int skeletonLastLance = -1, skeletonNextCastTick;
     private SpireCast skeletonCast;
+    private SkyHail skyHail;
+    private final Map<UUID, HailVolley> hailVolleys = new HashMap<>();
+    private final Set<Arrow> marksmanProjectiles = new HashSet<>();
     private boolean skeletonFallen, skeletonFalling, pillarSkeletonSpawned, pillarSkeletonDefeated, ramDefeated;
     private int skeletonFallStart;
     /** Consecutive {@link #raisePillar()} refusals; bounds the no-site deferral. */
     private int pillarRaiseFailures;
     /** How many 40-tick retries a refused pillar site may consume before failing. */
     private static final int MAX_PILLAR_RAISE_RETRIES = 10;
-    /** A refused final emergence frame still has to settle onto the pillar top. */
-    private boolean pillarSettlePending;
     /** The cracked pillar's barrier was cleared but not replaced; retry it. */
     private boolean pillarColliderPending;
     private int pillarDisplayFailures;
@@ -178,6 +196,13 @@ public final class RiftRamEncounter {
     public RiftRamEncounter(Host host) { this.host = host; }
     public UUID id() { return ram == null ? persistentId : ram.getUniqueId(); }
     public boolean isSpireHarbinger(UUID actor) { return actor != null && actor.equals(pillarSkeletonId); }
+    public boolean marksmanIsFalling(Entity actor) {
+        return skeletonFalling && isSpireHarbinger(actor.getUniqueId());
+    }
+    public boolean admitMarksmanArrow(UUID group, Player player) {
+        HailVolley volley = hailVolleys.get(group);
+        return volley == null || volley.admitted().add(player.getUniqueId());
+    }
     public int impacts() { return impacts; }
     public boolean complete() { return completed; }
     public boolean ready() { return !closed && (ramDefeated ? skeletonAlive() || hasPendingSwarms() || !activeSwarm.isEmpty()
@@ -212,36 +237,12 @@ public final class RiftRamEncounter {
             });
             host.own(ram, true);
             persistentId=ram.getUniqueId();
-            // One 3D section per remaining plate, attached in local body space.
-            // No collectible equipment: the plates are display geometry, so they
-            // cannot be picked up, dropped or found in a chest.
-            createArmor();
             if (!raisePillar()) { fail("no-safe-first-pillar"); return; }
             lastCharge = 0;
             lastStomp = 0;
             if (!host.checkpoint()) { fail("initial-checkpoint-failed"); return; }
             host.visualsChanged();
         } catch (RuntimeException failure) { fail("spawn-failed:" + failure.getClass().getSimpleName()); }
-    }
-
-    /**
-     * Bolts the armour onto the body, W6-01.
-     *
-     * <p>Seven independently shed pieces match the seven accepted collisions:
-     * two shoulder plates, a back casing and four lower guards. The fixed
-     * section identities survive a checkpoint without restoring shed pieces.</p>
-     *
-     * <p>Sections already shed are skipped, so a restored encounter rebuilds
-     * exactly the plates its checkpoint says are still bolted on.</p>
-     */
-    private void createArmor() {
-            addArmor(-1.35,1.35,-.85, .55f,1.75f,2.35f, 1);
-            addArmor( 1.05,1.35,-.85, .55f,1.75f,2.35f, 2);
-            addArmor(-.95,2.85,-.95, 2.15f,.55f,2.15f, 3);
-            addArmor(-1.25,.55,-1.10, .55f,.95f,.75f, 4);
-            addArmor( .85,.55,-1.10, .55f,.95f,.75f, 5);
-            addArmor(-1.25,.55, .65, .55f,.95f,.75f, 6);
-            addArmor( .85,.55, .65, .55f,.95f,.75f, 7);
     }
 
     /** Deterministic, bounded search; all occupied volume and floor cells must be safe. */
@@ -258,6 +259,8 @@ public final class RiftRamEncounter {
             Location candidate = new Location(core.getWorld(), core.getBlockX()+.5+Math.cos(angle)*radius,
                     host.floorY()+1,core.getBlockZ()+.5+Math.sin(angle)*radius);
             if (avoid != null && candidate.distanceSquared(avoid)<36) continue;
+            candidate.setX(candidate.getBlockX() + .5D);
+            candidate.setZ(candidate.getBlockZ() + .5D);
             if (pillarSiteSafe(candidate, acceptedImpacts)) return candidate;
         }
         return null;
@@ -275,35 +278,50 @@ public final class RiftRamEncounter {
     private boolean pillarSiteSafe(Location at, int acceptedImpacts) {
         if (at == null || at.getWorld() == null || !host.inArena(at)) return false;
         World world = at.getWorld();
-        int halfWidth = RiftRamPolicy.pillarColliderHalfWidth(acceptedImpacts);
-        int height = RiftRamPolicy.pillarColliderHeight(acceptedImpacts);
-        int minX = (int) Math.floor(at.getX() - halfWidth);
-        int maxX = (int) Math.floor(at.getX() + halfWidth) - 1;
-        int minZ = (int) Math.floor(at.getZ() - halfWidth);
-        int maxZ = (int) Math.floor(at.getZ() + halfWidth) - 1;
-        if (maxX < minX) maxX = minX;
-        if (maxZ < minZ) maxZ = minZ;
+        List<Masonry> plan = RiftRamTowerLayout.forImpacts(acceptedImpacts);
+        int baseX = at.getBlockX();
         int baseY = at.getBlockY();
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                // Every column must be loaded; a tower straddling a chunk edge
-                // may not be reserved half in an unavailable chunk.
-                if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
-                if (!host.inArena(new Location(world, x + .5, baseY, z + .5))) return false;
-                Block floor = world.getBlockAt(x, baseY - 1, z);
-                if (!floor.getType().isSolid() || floor.isLiquid()
-                        || floor.getState() instanceof TileState) return false;
-                for (int y = baseY; y < baseY + height; y++) {
-                    Block cell = world.getBlockAt(x, y, z);
-                    if (!cell.isPassable() || cell.isLiquid()
-                            || cell.getState() instanceof TileState) return false;
+        int baseZ = at.getBlockZ();
+        for (Masonry layer : plan) {
+            for (int x = layer.x(); x < layer.x() + layer.width(); x++) {
+                for (int z = layer.z(); z < layer.z() + layer.depth(); z++) {
+                    if (!world.isChunkLoaded((baseX + x) >> 4, (baseZ + z) >> 4)) return false;
+                    if (layer.y() == 0) {
+                        Block floor = world.getBlockAt(baseX + x, baseY - 1, baseZ + z);
+                        if (!floor.getType().isSolid() || floor.isLiquid()
+                                || floor.getState() instanceof TileState) return false;
+                    }
+                    for (int y = layer.y(); y < layer.y() + layer.height(); y++) {
+                        Location cell = new Location(world, baseX + x + .5D, baseY + y, baseZ + z + .5D);
+                        if (!host.inArena(cell) || host.protectedCell(cell)
+                                || !cell.getBlock().getType().isAir()) return false;
+                    }
                 }
             }
         }
-        // Blocks alone are not enough: a player standing where the
-        // column will be journaled would be entombed. The host owns entity
-        // lookups, so admission delegates the AABB test to it.
-        return host.volumeFree(at, halfWidth, height);
+        // The marksman stands above the collider, so check the crown's free headroom separately.
+        if (acceptedImpacts >= RiftRamPolicy.MINOR_PILLARS) {
+            int crown = baseY + RiftRamTowerLayout.CROWN_HEIGHT;
+            for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) {
+                for (int y = crown; y <= crown + 3; y++) {
+                    Location cell = new Location(world, baseX + x + .5D, y, baseZ + z + .5D);
+                    if (!host.inArena(cell) || !cell.getBlock().getType().isAir()) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean placeTowerCollider() {
+        List<Masonry> plan = RiftRamTowerLayout.forImpacts(impacts);
+        int halfWidth = impacts >= RiftRamPolicy.MINOR_PILLARS ? 5 : 4;
+        int height = impacts >= RiftRamPolicy.MINOR_PILLARS ? RiftRamTowerLayout.CROWN_HEIGHT + 1 : 11;
+        return host.placePillarCollider(pillar, halfWidth, height, cell -> {
+            int x = cell.getBlockX() - pillar.getBlockX();
+            int y = cell.getBlockY() - pillar.getBlockY();
+            int z = cell.getBlockZ() - pillar.getBlockZ();
+            return plan.stream().anyMatch(layer -> layer.contains(x, y, z));
+        });
     }
 
     /**
@@ -355,19 +373,6 @@ public final class RiftRamEncounter {
         }
     }
 
-    private void addArmor(double x,double y,double z,float sx,float sy,float sz,int section) {
-        if (section <= impacts) return;
-        Vector offset = new Vector(x,y,z);
-        Vector3f size = new Vector3f(sx,sy,sz);
-        if (armor.stream().anyMatch(piece -> piece.section() == section)) return;
-        try {
-            BlockDisplay display = block(ram.getLocation(), Material.NETHERITE_BLOCK, size);
-            armor.add(new Piece(display, offset, size, section));
-        } catch (RuntimeException refusedDisplay) {
-            // The armour stage is owned by impacts. The next visual refresh retries this section.
-        }
-    }
-
     private boolean raisePillar() {
         if (!RiftRamPolicy.mayRaisePillar(impacts) || pillarId!=null) return false;
         Location site = findSite(impacts,ram.getLocation());
@@ -375,7 +380,6 @@ public final class RiftRamEncounter {
         pillar = site;
         pillarId = UUID.randomUUID();
         pillarImpacts = 0;
-        pillarSettlePending = false;
         pillarColliderPending = false;
         return buildPillar();
     }
@@ -388,10 +392,12 @@ public final class RiftRamEncounter {
             // A real solid volume, so the pillar is not just a picture. The host
             // journals it, so it is removed with the pillar and restored on a
             // crash; a refusal fails the wave rather than leaving a ghost tower.
-            if (!host.placePillarCollider(site,
-                    RiftRamPolicy.pillarColliderHalfWidth(impacts),
-                    RiftRamPolicy.pillarColliderHeight(impacts)))
-                throw new IllegalStateException("pillar-collider-refused");
+            if (!placeTowerCollider()) throw new IllegalStateException("pillar-collider-refused");
+            if (finale) {
+                int stage = RiftRamPolicy.finalPillarStage(impacts);
+                if (stage == 0) cannon = new RiftRamCannon(host, site, tick);
+                siege = new RiftRamSiege(host, site, stage, tick);
+            }
             nextPillarTick = tick;
             nextStoneBarrageTick = tick + 80;
             site.getWorld().playSound(site,Sound.BLOCK_DEEPSLATE_PLACE, finale?2.4f:1.6f, finale?.35f:.5f);
@@ -417,16 +423,13 @@ public final class RiftRamEncounter {
         }
         clearPillarDisplays();
         pillarDisplays.addAll(replacements);
-        for (BlockDisplay display : replacements) {
-            pillarRestPositions.put(display.getUniqueId(), display.getLocation().clone());
-        }
         pillarDisplayFailures = 0;
         return true;
     }
 
     private boolean pillarDisplaysIntact() {
-        int expected = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts)) ? 13 : 8;
-        return pillarDisplays.size() == expected && pillarDisplays.stream().allMatch(BlockDisplay::isValid);
+        return pillarDisplays.size() == pillarShape().size()
+                && pillarDisplays.stream().allMatch(BlockDisplay::isValid);
     }
 
     private boolean repairPillarDisplays() {
@@ -440,49 +443,25 @@ public final class RiftRamEncounter {
     private void clearPillarDisplays() {
         for (BlockDisplay display : pillarDisplays) host.remove(display);
         pillarDisplays.clear();
-        pillarRestPositions.clear();
     }
 
     private List<PillarLayer> pillarShape() {
-        boolean finale = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts));
-        float shrink = RiftRamPolicy.pillarFootprintShrink(impacts);
-        float height = (float) RiftRamPolicy.pillarSilhouetteHeight(impacts);
-        float width = (finale ? RiftRamPolicy.FINAL_PILLAR_FOOTPRINT : RiftRamPolicy.PILLAR_FOOTPRINT) * shrink;
-        float cap = (finale ? RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH : RiftRamPolicy.PILLAR_CAP_WIDTH) * shrink;
-        int cracks = finale ? RiftRamPolicy.finalPillarStage(impacts) : 0;
-        var layers = new ArrayList<PillarLayer>(finale ? 13 : 8);
-        layers.add(pillarTier(Material.DEEPSLATE_TILES, width * 1.08F, 0, .36F, false));
-        layers.add(pillarTier(Material.POLISHED_BLACKSTONE_BRICKS, width * .94F, .36D, .29F, false));
-        layers.add(pillarTier(cracks >= 2 ? Material.MAGMA_BLOCK : Material.OBSIDIAN, width * .78F,
-                .65D, height - 1.35F, cracks >= 2));
-        layers.add(pillarTier(Material.CHISELED_POLISHED_BLACKSTONE, cap, height - .70D, .38F, false));
-        layers.add(pillarTier(finale ? Material.GILDED_BLACKSTONE : Material.CRYING_OBSIDIAN, cap * .83F,
-                height - .32D, .32F, true));
-        layers.add(pillarTier(Material.CRYING_OBSIDIAN, width * .88F, height * .28D, .19F, true));
-        layers.add(pillarTier(cracks >= 1 ? Material.MAGMA_BLOCK : Material.AMETHYST_BLOCK,
-                width * .86F, height * .63D, .22F, true));
-        layers.add(pillarTier(Material.POLISHED_DEEPSLATE, width * .9F, height * .76D, .18F, false));
-        if (finale) {
-            float rib = width * .14F;
-            double edge = width * (cracks >= 2 ? .47D : .39D);
-            Material ribMaterial = cracks >= 1 ? Material.CRACKED_DEEPSLATE_TILES : Material.DEEPSLATE_BRICKS;
-            for (int sideX : new int[]{-1, 1}) for (int sideZ : new int[]{-1, 1}) {
-                layers.add(new PillarLayer(ribMaterial, sideX * edge - rib * .5D, .35D,
-                        sideZ * edge - rib * .5D, new Vector3f(rib, height - 1.03F, rib), false));
-            }
-            layers.add(pillarTier(cracks >= 2 ? Material.SHROOMLIGHT : Material.CRYING_OBSIDIAN,
-                    width * .92F, height * .47D, .28F, true));
-        }
-        return layers;
-    }
-
-    private static PillarLayer pillarTier(Material material, float width, double y, float height, boolean luminous) {
-        return new PillarLayer(material, -width * .5D, y, -width * .5D,
-                new Vector3f(width, height, width), luminous);
+        return RiftRamTowerLayout.forImpacts(impacts).stream().map(box -> new PillarLayer(
+                switch (box.finish()) {
+                    case TILE -> Material.DEEPSLATE_TILES;
+                    case BRICK -> Material.POLISHED_BLACKSTONE_BRICKS;
+                    case OBSIDIAN -> Material.OBSIDIAN;
+                    case CRYING -> Material.CRYING_OBSIDIAN;
+                    case GILDED -> Material.GILDED_BLACKSTONE;
+                    case AMETHYST -> Material.AMETHYST_BLOCK;
+                    case COPPER -> Material.OXIDIZED_CUT_COPPER;
+                }, box.x(), box.y(), box.z(), new Vector3f(box.width(), box.height(), box.depth()),
+                box.finish() == RiftRamTowerLayout.Finish.AMETHYST)).toList();
     }
 
     private static Location layerOrigin(Location site, PillarLayer layer) {
-        return site.clone().add(layer.x(), layer.y(), layer.z());
+        return new Location(site.getWorld(), site.getBlockX() + layer.x(),
+                site.getBlockY() + layer.y(), site.getBlockZ() + layer.z());
     }
 
     public void tick() {
@@ -500,11 +479,30 @@ public final class RiftRamEncounter {
 
     private void advance() {
         tick++;
+        if (tick % 20 == 0) {
+            hailVolleys.values().removeIf(volley -> tick >= volley.expiresAt());
+            marksmanProjectiles.removeIf(arrow -> !arrow.isValid() || arrow.isDead());
+        }
         if(tick%20==0 && ram!=null && ram.isValid()) publishPose();
         List<Player> players = host.players();
         tickSwarms(players);
         if (closed || completed) return;
+        if (siege != null) {
+            boolean freeWindow = !ramDefeated && action == Action.CHASE && !pillarColliderPending
+                    && skeletonCast == null && skyHail == null && (cannon == null || !cannon.busy())
+                    && tick - lastCharge < RiftRamPolicy.chargeCooldownTicks(players.size()) - 10;
+            siege.tick(tick, ram, players, freeWindow);
+            if (coolingDeadline != 0 && !siege.clean() && tick >= coolingDeadline) {
+                suspendForRecovery("siege-terrain-restore-pending");
+                return;
+            }
+        }
         if (ramDefeated) {
+            if (pillarSkeletonDefeated && !hasPendingSwarms() && activeSwarm.isEmpty()
+                    && (siege == null || siege.clean())) {
+                commitActorProgress("terrain-restoration-checkpoint-failed");
+                return;
+            }
             if (!pillarSkeletonDefeated && !skeletonAlive()) {
                 fail("final-skeleton-lost-without-death-receipt"); return;
             }
@@ -522,9 +520,7 @@ public final class RiftRamEncounter {
         // refused; reconcile that before other pillar gameplay resumes so the
         // standing pillar is never left without physical cover.
         if (pillarColliderPending && pillar != null && pillarDisplaysIntact()) {
-            if (host.placePillarCollider(pillar,
-                    RiftRamPolicy.pillarColliderHalfWidth(impacts),
-                    RiftRamPolicy.pillarColliderHeight(impacts))) {
+            if (placeTowerCollider()) {
                 pillarColliderPending = false;
             }
         }
@@ -560,6 +556,15 @@ public final class RiftRamEncounter {
                     avoidPillar();
                     return;
                 }
+                if (cannon != null && cannon.busy()) {
+                    cannon.tick(tick, ram, players);
+                    avoidPillar();
+                    return;
+                }
+                if (siege != null && siege.busy() || skeletonCast != null || skyHail != null) {
+                    avoidPillar();
+                    return;
+                }
                 if(focus==null) return;
                 // A stomp is refused during a charge, a stun, the spawn frame and
                 // the completion transition: firing it there would either cancel a
@@ -575,6 +580,7 @@ public final class RiftRamEncounter {
                     ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_ROAR,1.7f,.8f);
                 } else {
                     tryStartStoneBarrage(focus);
+                    if (cannon != null && !pillarColliderPending) cannon.start(tick, focus);
                     avoidPillar();
                 }
             }
@@ -596,7 +602,7 @@ public final class RiftRamEncounter {
             }
             case CHARGE -> charge(players);
             case STUN -> { hold(); if(tick-actionTick>=RiftRamPolicy.IMPACT_STUN_TICKS) begin(Action.CHASE); }
-            case RECOVER -> { hold(); if(tick-actionTick>=30) begin(Action.CHASE); }
+            case RECOVER -> { hold(); if(tick-actionTick>=recoveryTicks) begin(Action.CHASE); }
             case TRAMPLE_WARN -> {
                 hold(); dust(ram.getLocation(),18,.8,.15);
                 if(tick-actionTick>=RiftRamPolicy.STOMP_WARNING_TICKS) {
@@ -633,9 +639,9 @@ public final class RiftRamEncounter {
             case CHARGE_WARNING -> "WAVE_WINDUP";
             case TRAMPLE_WARN -> "WAVE_FROZEN";
             case TRAMPLE -> "WAVE_RELEASE";
-            case CHARGE -> "WAVE_COMBAT";
+            case CHARGE -> "WAVE_CHARGE";
             case STUN -> "WAVE_HIT";
-            case RECOVER -> "WAVE_RECOVER";
+            case RECOVER -> missedCharge ? "WAVE_MISS" : "WAVE_RECOVER";
             case DEAD -> "WAVE_DEATH";
             default -> "WAVE_COMBAT";
         };
@@ -659,7 +665,16 @@ public final class RiftRamEncounter {
         // AI is already off and the target already cleared, which is what "hold"
         // means; the residual velocity decays on its own without a position write.
     }
-    private void recover() { lastCharge=tick; begin(Action.RECOVER); }
+    private void recover() {
+        recover(action == Action.CHARGE, 30);
+    }
+
+    private void recover(boolean missed, int ticks) {
+        lastCharge = tick;
+        missedCharge = missed;
+        recoveryTicks = ticks;
+        begin(Action.RECOVER);
+    }
     private Player nearest(Location origin,List<Player> players) {
         return players.stream().filter(p->p.getWorld().equals(origin.getWorld()) && !p.isDead())
                 .min(Comparator.comparingDouble(p->p.getLocation().distanceSquared(origin))).orElse(null);
@@ -745,7 +760,7 @@ public final class RiftRamEncounter {
         if (pillar == null || pillarColliderPending || tick < nextStoneBarrageTick
                 || RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts))) return;
         nextStoneBarrageTick = tick + 25;
-        Location origin = pillar.clone().add(0, RiftRamPolicy.pillarSilhouetteHeight(impacts) + .7D, 0);
+        Location origin = pillar.clone().add(0, 11.7D, 0);
         Location centre = target.getLocation();
         centre.setY(host.floorY() + 1.08D);
         Vector aim = centre.toVector().subtract(origin.toVector()).setY(0D);
@@ -868,19 +883,32 @@ public final class RiftRamEncounter {
     }
 
     private void charge(List<Player> players) {
-        Location from=ram.getLocation(), to=from.clone().add(direction.clone().multiply(RiftRamPolicy.chargeSpeed(impacts)));
-        if(tick-actionTick>=RiftRamPolicy.CHARGE_TIMEOUT_TICKS) { recover(); return; }
-        // The objective is the active uniquely-owned pillar, and it is now a REAL
-        // solid volume. Its swept collision must therefore be decided BEFORE the
-        // destination's passability: a Ram whose nose has reached the pillar has
-        // to register the impact, not be refused as "moving into a wall".
-        if(pillarId!=null && !pillarColliderPending && !banked && tick-nextPillarTick>=20 && RiftRamPolicy.segmentHitsPillar(
-                from.getX(),from.getY(),from.getZ(),to.getX(),to.getY(),to.getZ(),
-                pillar.getX(),pillar.getY(),pillar.getZ(), impacts)) {
-            impact(); return;
+        int age = tick - actionTick;
+        if (age >= RiftRamPolicy.CHARGE_TIMEOUT_TICKS) { recover(); return; }
+        Location from = ram.getLocation();
+        Vector motion = direction.clone().multiply(RiftRamPolicy.chargeSpeed(impacts)
+                * Math.min(1D, .35D + age * .10D));
+        double primary = pillarId == null || pillarColliderPending || banked
+                ? Double.POSITIVE_INFINITY : firstTowerContact(from, motion);
+        RiftRamSiege.Hit auxiliary = siege == null ? null : siege.firstContact(from, motion, ram.getBoundingBox());
+        boolean hitsAuxiliary = auxiliary != null && auxiliary.fraction() <= primary;
+        double contact = hitsAuxiliary ? auxiliary.fraction() : primary;
+        double fraction = Double.isFinite(contact) ? Math.max(0D, contact - .025D) : 1D;
+        Location to = from.clone().add(motion.clone().multiply(fraction));
+        for (double step = .13D; step < fraction; step += .13D) {
+            if (!chargeBodyOpen(from.clone().add(motion.clone().multiply(step)))) {
+                recover();
+                return;
+            }
         }
-        if(!movementVolumeOpen(to)) { recover(); return; }
-        if(!host.move(ram, to)) { recover(); return; }
+        if (!chargeBodyOpen(to)) { recover(); return; }
+        if (fraction > 0D && !host.move(ram, to)) { recover(); return; }
+        if (hitsAuxiliary) {
+            if (!siege.shatter(auxiliary, players)) suspendForRecovery("auxiliary-restore-pending");
+            else recover(false, 16);
+            return;
+        }
+        if (Double.isFinite(contact)) { impact(); return; }
         if ((tick - actionTick) % 3 == 0) chargeTell(null, RiftRamPolicy.chargeWindupTicks());
         if ((tick - actionTick) % 6 == 0)
             ram.getWorld().playSound(to, Sound.ENTITY_RAVAGER_STEP, 1.4F, .7F);
@@ -907,10 +935,42 @@ public final class RiftRamEncounter {
         }
     }
 
+    private double firstTowerContact(Location from, Vector motion) {
+        var bounds = ram.getBoundingBox();
+        double entry = Double.POSITIVE_INFINITY;
+        for (Masonry box : RiftRamTowerLayout.forImpacts(impacts)) {
+            entry = Math.min(entry, RiftRamTowerLayout.contact(from.getX() - pillar.getBlockX(),
+                    from.getY() - pillar.getBlockY(), from.getZ() - pillar.getBlockZ(),
+                    motion.getX(), motion.getY(), motion.getZ(),
+                    bounds.getWidthX() * .5D, bounds.getHeight(), bounds.getWidthZ() * .5D, box));
+        }
+        return entry;
+    }
+
+    private boolean chargeBodyOpen(Location at) {
+        World world = at.getWorld();
+        var body = ram.getBoundingBox();
+        double halfX = body.getWidthX() * .5D - 1E-4D;
+        double halfZ = body.getWidthZ() * .5D - 1E-4D;
+        for (int x = (int) Math.floor(at.getX() - halfX); x < at.getX() + halfX; x++) {
+            for (int z = (int) Math.floor(at.getZ() - halfZ); z < at.getZ() + halfZ; z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)
+                        || !world.getBlockAt(x, at.getBlockY() - 1, z).getType().isSolid()) return false;
+                for (int y = at.getBlockY(); y < at.getY() + body.getHeight(); y++) {
+                    Location cell = new Location(world, x + .5D, y, z + .5D);
+                    if (!host.inArena(cell) || !cell.getBlock().isPassable() || cell.getBlock().isLiquid())
+                        return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private void impact() {
         if(action!=Action.CHARGE || banked || pillarId==null
                 || impacts>=RiftRamPolicy.REQUIRED_IMPACTS) return;
         banked=true; impacts++; lastCharge=tick;
+        clearCannon();
         // The roster decides whether this collision SPENT the pillar. An ordinary
         // pillar dies to its first hit; the final pillar absorbs three, cracking
         // visibly on each, and only the third brings it down.
@@ -929,6 +989,14 @@ public final class RiftRamEncounter {
             swarmReleases.putIfAbsent(pillarOrdinal, new SwarmRelease(struck, requested, 0));
         }
         begin(Action.STUN);
+        if (siege != null) {
+            if (spent) {
+                siege.cool(tick);
+                coolingDeadline = tick + 240;
+            } else {
+                siege.stage(RiftRamPolicy.finalPillarStage(impacts), tick);
+            }
+        }
         if(!host.checkpoint()) { fail("impact-checkpoint-failed"); return; }
         presentPillarImpact(struck, spent, impacts == RiftRamPolicy.REQUIRED_IMPACTS);
         if (spent) {
@@ -948,9 +1016,6 @@ public final class RiftRamEncounter {
             dust(struck.clone().add(0,1.5,0),40,.7,.6);
             struck.getWorld().playSound(struck,Sound.BLOCK_DEEPSLATE_HIT,2,.55f);
             struck.getWorld().playSound(ram.getLocation(),Sound.ENTITY_IRON_GOLEM_HURT,1.8f,.7f);
-        }
-        for(Iterator<Piece> it=armor.iterator();it.hasNext();) {
-            Piece p=it.next(); if(p.section()==impacts) { host.remove(p.display()); it.remove(); }
         }
         int shards = 3 + (impacts % 3);
         for(int i=0;i<shards;i++) {
@@ -1146,48 +1211,10 @@ public final class RiftRamEncounter {
     }
 
     private void refreshMissingDisplays() {
-        armor.removeIf(piece -> {
-            if (piece.display().isValid()) return false;
-            host.remove(piece.display());
-            return true;
-        });
-        if (armor.size() < RiftRamPolicy.remainingPlates(impacts)) createArmor();
         if (pillar != null) repairPillarDisplays();
     }
 
     private void updateDisplays() {
-        double yaw=Math.toRadians(ram.getLocation().getYaw());
-        for(Piece piece:armor) {
-            Vector v=piece.offset();
-            Location at=ram.getLocation().clone().add(v.getX()*Math.cos(yaw)-v.getZ()*Math.sin(yaw),v.getY(),v.getX()*Math.sin(yaw)+v.getZ()*Math.cos(yaw));
-            at.setYaw(ram.getLocation().getYaw()); host.move(piece.display(), at);
-        }
-        if(pillar!=null && tick-nextPillarTick<=20) {
-            double progress=Math.clamp((tick-nextPillarTick)/20D,0D,1D);
-            double eased=progress*progress*(3D-2D*progress);
-            for(BlockDisplay display:pillarDisplays) {
-                Location rest=pillarRestPositions.get(display.getUniqueId());
-                // A cosmetic emergence frame must never abort the encounter: a
-                // refused move is retried, and a display whose rest transform was
-                // lost is simply skipped.
-                if(rest==null) continue;
-                Location target=rest.clone().add(0,-3D*(1D-eased),0);
-                if(!host.move(display,target) && progress>=1D) {
-                    // The LAST frame is the one that matters: if it is refused the
-                    // display would stay underground for the pillar's whole life,
-                    // so keep the rest position pending until a move succeeds.
-                    pillarSettlePending = true;
-                }
-            }
-        } else if(pillar!=null && pillarSettlePending) {
-            // Finish a refused final emergence frame even after the window closed.
-            pillarSettlePending = false;
-            for(BlockDisplay display:pillarDisplays) {
-                Location rest=pillarRestPositions.get(display.getUniqueId());
-                if(rest==null) continue;
-                if(!host.move(display,rest.clone())) pillarSettlePending = true;
-            }
-        }
         for(Iterator<Debris> it=debris.iterator();it.hasNext();) {
             Debris d=it.next(); int age=tick-d.born();
             if (age >= 30 || !d.display().isValid()) { host.remove(d.display()); it.remove(); continue; }
@@ -1333,6 +1360,7 @@ public final class RiftRamEncounter {
         if (Objects.equals(pillarSkeletonId, entity)) {
             if (!pillarSkeletonSpawned || pillarSkeletonDefeated) return;
             pillarSkeletonDefeated = true;
+            cancelMarksmanCasts();
         } else if (Objects.equals(id(), entity)) {
             if (ramDefeated) return;
             if (impacts != RiftRamPolicy.REQUIRED_IMPACTS) {
@@ -1349,7 +1377,8 @@ public final class RiftRamEncounter {
     }
 
     private void commitActorProgress(String failure) {
-        completed = ramDefeated && pillarSkeletonDefeated && !hasPendingSwarms() && activeSwarm.isEmpty();
+        completed = ramDefeated && pillarSkeletonDefeated && !hasPendingSwarms()
+                && activeSwarm.isEmpty() && (siege == null || siege.clean());
         if (!host.checkpoint()) {
             completed = false; fail(failure); return;
         }
@@ -1369,57 +1398,31 @@ public final class RiftRamEncounter {
      */
     private void crackPillar() {
         if (pillar == null) return;
-        List<PillarLayer> layers = pillarShape();
-        if (!repairPillarDisplays()) {
-            if (!closed) pillarColliderPending = true;
-            return;
-        }
-        for (int index = 0; index < pillarDisplays.size(); index++) {
-            BlockDisplay display = pillarDisplays.get(index);
-            PillarLayer layer = layers.get(index);
-            Location destination = layerOrigin(pillar, layer);
-            pillarRestPositions.put(display.getUniqueId(), destination);
-            if (!host.move(display, destination)) pillarSettlePending = true;
-            display.setBlock(layer.material().createBlockData());
-            display.setBrightness(layer.luminous() ? new Display.Brightness(15, 10) : null);
-            display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
-                    layer.scale(), new Quaternionf()));
-        }
-        if (skeletonAlive() && !skeletonFallen) {
-            host.move(pillarSkeleton,pillar.clone().add(0,standingPillarPlatformHeight(),0));
-        }
-        // A cracked pillar is shorter and narrower on screen, so its barrier must
-        // shrink with it: otherwise the party would keep a full-height invisible
-        // wall where the model already lost a section. The host clears the old
-        // volume before journaling the new one, so this stays crash-safe. A
-        // refusal is a presentation degradation, never a reason to abort the Ram:
-        // the host already logs END_RIFT_RAM_PILLAR_COLLIDER_REFUSED, and the
-        // old barrier (or none) is preferable to ending the whole wave. The
-        // rebuild already cleared the old volume though, so a refusal has to be
-        // retried: otherwise the standing pillar keeps no physical cover at all.
-        if (host.placePillarCollider(pillar,
-                RiftRamPolicy.pillarColliderHalfWidth(impacts),
-                RiftRamPolicy.pillarColliderHeight(impacts))) {
-            pillarColliderPending = false;
-        } else {
-            pillarColliderPending = true;
-        }
-        // Loose rubble reads as material that actually left the pillar. A refused
-        // shard spawn is pure decoration and must not abort the encounter.
-        for (int i=0;i<6;i++) {
-            double angle=i*Math.PI/3;
-            Location start=pillar.clone().add(Math.cos(angle)*1.1,1.4,Math.sin(angle)*1.1);
+        pillarColliderPending = !placeTowerCollider();
+        repairPillarDisplays();
+        for (int i = 0; i < 8; i++) {
+            double angle = i * Math.PI / 4D;
+            int y = RiftRamPolicy.finalPillarStage(impacts) == 1
+                    ? RiftRamTowerLayout.CANNON_HEIGHT : RiftRamTowerLayout.CONSTRUCTION_HEIGHT;
+            Location start = pillar.clone().add(Math.cos(angle) * 2.4D, y, Math.sin(angle) * 2.4D);
             try {
-                BlockDisplay shard=block(start,Material.OBSIDIAN,new Vector3f(.22f,.18f,.3f));
-                debris.add(new Debris(shard,start,new Vector(Math.cos(angle)*.1,.18,Math.sin(angle)*.1),tick));
-            } catch (RuntimeException refusedShard) {
-                // Presentation only: skip the shard, keep the pillar and the wave.
+                BlockDisplay shard = block(start, Material.POLISHED_BLACKSTONE_BRICKS, new Vector3f(.9F, .6F, .9F));
+                debris.add(new Debris(shard, start, new Vector(Math.cos(angle) * .17D, .16D,
+                        Math.sin(angle) * .17D), tick));
+            } catch (RuntimeException unavailable) {
+                // Structural state already owns the lost level.
             }
         }
     }
 
     private double standingPillarPlatformHeight() {
-        return RiftRamPolicy.pillarPlatformHeight(impacts);
+        return RiftRamTowerLayout.CROWN_HEIGHT;
+    }
+
+    private void clearCannon() {
+        if (cannon == null) return;
+        cannon.cancel();
+        cannon = null;
     }
 
     /**
@@ -1440,14 +1443,17 @@ public final class RiftRamEncounter {
                 // On the platform the server owns the actor's position through the
                 // patrol moves; gravity is only switched on for the real fall.
                 entity.setGravity(false);
+                entity.setAI(false);
+                entity.setAware(false);
                 entity.setCustomName("Предвестник Башни Разлома");
                 entity.setCustomNameVisible(false);
                 entity.getAttribute(Attribute.GENERIC_MAX_HEALTH)
                         .setBaseValue(WaveSixPillarSkeletonPolicy.HEALTH);
                 entity.setHealth(WaveSixPillarSkeletonPolicy.HEALTH);
+                entity.getAttribute(Attribute.GENERIC_SCALE).setBaseValue(1.4D);
                 // The marksman never shoots a vanilla arrow: every shot is an
                 // event-owned modelled projectile released by fireBoneVolley().
-                entity.getEquipment().setItemInMainHand(new org.bukkit.inventory.ItemStack(Material.BONE));
+                entity.getEquipment().setItemInMainHand(new org.bukkit.inventory.ItemStack(Material.BOW));
                 entity.getEquipment().setItemInMainHandDropChance(0f);
             });
             host.own(pillarSkeleton, true);
@@ -1487,6 +1493,10 @@ public final class RiftRamEncounter {
             if (closed || skeletonFalling || !skeletonAlive()) return;
         }
         if (pillar == null && !skeletonFallen) return;
+        if (skyHail != null) {
+            tickSkyHail();
+            return;
+        }
         if (skeletonCast != null) {
             tickSpireCast(players);
             return;
@@ -1523,32 +1533,22 @@ public final class RiftRamEncounter {
         }
         // Only a standing platform owns the elevated patrol. Once landed the
         // same actor keeps its normal pathing and its authored ranged attacks.
-        if (!skeletonFallen && pillar != null && WaveSixPillarSkeletonPolicy.shouldReposition(tick, skeletonLastMove)) {
-            skeletonLastMove = tick;
-            skeletonStep++;
-            double[] offset = WaveSixPillarSkeletonPolicy.patrolOffset(skeletonStep);
-            int damageStage = RiftRamPolicy.finalPillarStage(impacts);
-            double cap = 4.4D * (damageStage >= 2 ? .82D : damageStage == 1 ? .94D : 1D);
-            double patrolScale = Math.max(0D, cap / 2D - .6D)
-                    / WaveSixPillarSkeletonPolicy.PATROL_RADIUS;
-            Location next = pillar.clone().add(offset[0] * patrolScale,
-                    standingPillarPlatformHeight(), offset[1] * patrolScale);
-            host.move(pillarSkeleton, next);
-        }
-        // N23-P1-10: the marksman keeps firing through the Ram's moving quake, so
-        // the Trample window is a genuinely coordinated dangerous window instead
-        // of a quiet gap in the pressure. Only a committed charge pauses it.
+        if (!skeletonFallen && pillar != null) moveMarksmanOnCrown();
         if (tick < skeletonNextCastTick || action == Action.CHARGE || action == Action.CHARGE_WARNING
-                || target == null) return;
-        double range = pillarSkeleton.getLocation().distance(target.getLocation());
-        WaveSixPillarSkeletonPolicy.Ability ability = WaveSixPillarSkeletonPolicy.nextAbility(
+                || action == Action.TRAMPLE || action == Action.TRAMPLE_WARN
+                || cannon != null && cannon.busy() || siege != null && siege.busy() || target == null) return;
+        if (!ramDefeated && action == Action.CHASE && pillarId != null
+                && tick - lastCharge >= RiftRamPolicy.chargeCooldownTicks(players.size())) return;
+        double range = Math.hypot(pillarSkeleton.getX() - target.getX(), pillarSkeleton.getZ() - target.getZ());
+        Ability ability = WaveSixPillarSkeletonPolicy.nextAbility(
                 tick, skeletonLastTriple, skeletonLastBone, skeletonLastLance, hasTarget, range);
         if (ability == WaveSixPillarSkeletonPolicy.Ability.NONE) return;
         int warning = WaveSixPillarSkeletonPolicy.warningTicks(ability);
         Location locked = target.getLocation().clone();
         skeletonCast = new SpireCast(ability, target.getUniqueId(), locked, tick + warning);
         pillarSkeleton.getPathfinder().stopPathfinding();
-        host.pose(pillarSkeleton, "WAVE_WINDUP", warning);
+        host.pose(pillarSkeleton, ability == Ability.BONE_RAIN ? "WAVE_HAIL_AIM" : "WAVE_WINDUP",
+                ability == Ability.BONE_RAIN ? warning - 16 : warning);
         if (ability == WaveSixPillarSkeletonPolicy.Ability.BONE_RAIN) {
             dust(locked, 22, 1.1D, .08D);
             locked.getWorld().playSound(locked, Sound.ENTITY_SKELETON_HURT, 1.2F, .55F);
@@ -1557,6 +1557,22 @@ public final class RiftRamEncounter {
                     Sound.ITEM_CROSSBOW_LOADING_START, 1.3F,
                     ability == WaveSixPillarSkeletonPolicy.Ability.SPIRE_LANCE ? .65F : 1.1F);
         }
+    }
+
+    private void moveMarksmanOnCrown() {
+        Location current = pillarSkeleton.getLocation();
+        if (WaveSixPillarSkeletonPolicy.shouldReposition(tick, skeletonLastMove)) {
+            skeletonLastMove = tick;
+            double[] offset = WaveSixPillarSkeletonPolicy.patrolOffset(++skeletonStep);
+            skeletonPatrolTarget = pillar.clone().add(offset[0] * 1.65D,
+                    standingPillarPlatformHeight(), offset[1] * 1.65D);
+        }
+        if (skeletonPatrolTarget == null) return;
+        Vector remaining = skeletonPatrolTarget.toVector().subtract(current.toVector());
+        if (remaining.lengthSquared() < .012D) return;
+        Location next = current.add(remaining.multiply(Math.min(1D, .12D / remaining.length())));
+        if (next.getBlock().isPassable() && next.clone().add(0, 2D, 0).getBlock().isPassable())
+            host.move(pillarSkeleton, next);
     }
 
     private void tickSpireCast(List<Player> players) {
@@ -1569,6 +1585,13 @@ public final class RiftRamEncounter {
             return;
         }
         if (tick < cast.releaseTick()) {
+            int remaining = cast.releaseTick() - tick;
+            if (cast.ability() == Ability.BONE_RAIN && remaining == 16) {
+                pillarSkeleton.setRotation(pillarSkeleton.getYaw(), -65F);
+                host.pose(pillarSkeleton, "WAVE_HAIL_CHARGE", remaining);
+                pillarSkeleton.getWorld().playSound(pillarSkeleton.getLocation(),
+                        Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.6F, 1.35F);
+            }
             if (tick % 5 == 0) presentSpireCharge(players, cast);
             return;
         }
@@ -1581,19 +1604,25 @@ public final class RiftRamEncounter {
         boolean accepted;
         switch (cast.ability()) {
             case BONE_RAIN -> {
-                accepted = fireBoneRain(locked);
-                if (accepted) skeletonLastBone = tick;
+                int count = Math.clamp(6 + players.size() / 4, 6, 10);
+                accepted = fireBoneRain(locked, count, 0);
+                if (accepted) {
+                    skeletonLastBone = tick;
+                    skyHail = new SkyHail(locked, count, tick);
+                }
             }
             case TRIPLE_SHOT -> {
                 accepted = fireBoneVolley(locked, WaveSixPillarSkeletonPolicy.tripleShotDirections(
                         locked.getX() - pillarSkeleton.getX(), locked.getZ() - pillarSkeleton.getZ()),
-                        WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_SPEED, WaveSixPillarSkeletonPolicy.ARROW_DAMAGE);
+                        WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_SPEED, WaveSixPillarSkeletonPolicy.ARROW_DAMAGE,
+                        Ability.TRIPLE_SHOT);
                 if (accepted) skeletonLastTriple = tick;
             }
             case SPIRE_LANCE -> {
                 accepted = fireBoneVolley(locked, WaveSixPillarSkeletonPolicy.spread(
                         locked.getX() - pillarSkeleton.getX(), locked.getZ() - pillarSkeleton.getZ(), 1, 0D),
-                        WaveSixPillarSkeletonPolicy.SPIRE_LANCE_SPEED, WaveSixPillarSkeletonPolicy.SPIRE_LANCE_DAMAGE);
+                        WaveSixPillarSkeletonPolicy.SPIRE_LANCE_SPEED, WaveSixPillarSkeletonPolicy.SPIRE_LANCE_DAMAGE,
+                        Ability.SPIRE_LANCE);
                 if (accepted) skeletonLastLance = tick;
             }
             default -> { return; }
@@ -1636,6 +1665,19 @@ public final class RiftRamEncounter {
             }
         }
         if (rain) {
+            double extent = cast.releaseTick() - tick > 16 ? 2.4D : 5D;
+            for (int i = 0; i < 12; i++) {
+                double offset = (i % 3 - 1) * extent;
+                Location edge = center.clone();
+                switch (i / 3) {
+                    case 0 -> edge.add(offset, 0, -extent);
+                    case 1 -> edge.add(offset, 0, extent);
+                    case 2 -> edge.add(-extent, 0, offset);
+                    case 3 -> edge.add(extent, 0, offset);
+                    default -> throw new IllegalStateException();
+                }
+                if (host.inArena(edge)) dust(edge, 2, .16D, .08D);
+            }
             Location above = center.clone().add(0, Math.min(3.5D, WaveSixPillarSkeletonPolicy.BONE_RAIN_HEIGHT), 0);
             if (!host.inArena(above) || !above.getBlock().isPassable()) return;
             for (Player viewer : players) {
@@ -1646,72 +1688,93 @@ public final class RiftRamEncounter {
         }
     }
 
-    /**
-     * Drop a real rain volley out of the air onto the target.
-     *
-     * <p>Arrows are spawned {@link WaveSixPillarSkeletonPolicy#BONE_RAIN_HEIGHT}
-     * above the arena and fall under gravity; the skeleton no longer fires a
-     * second horizontal fan dressed up as a different ability. One arrow lands
-     * on the victim's feet and the rest bracket it, so stepping out of the
-     * centre is the counterplay.</p>
-     */
-    private boolean fireBoneRain(Location target) {
-        World world = target.getWorld();
-        if (world == null || !world.equals(pillarSkeleton.getWorld())) return false;
-        List<Arrow> volley = new ArrayList<>(WaveSixPillarSkeletonPolicy.BONE_RAIN_ARROWS);
-        for (double[] offset : WaveSixPillarSkeletonPolicy.boneRainOffsets()) {
-            Location origin = new Location(world,
-                    target.getX() + offset[0],
-                    target.getY() + WaveSixPillarSkeletonPolicy.BONE_RAIN_HEIGHT,
-                    target.getZ() + offset[1]);
-            if (!releaseSpireArrow(volley, origin, new Vector(0, -1, 0),
-                    WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED, WaveSixPillarSkeletonPolicy.ARROW_DAMAGE, true))
-                return false;
+    private void tickSkyHail() {
+        int age = tick - skyHail.firstVolley();
+        if (age == 10 || age == 20) fireBoneRain(skyHail.centre(), skyHail.count(), age / 10);
+        if (age >= 20) skyHail = null;
+    }
+
+    private boolean fireBoneRain(Location target, int count, int row) {
+        if (!target.getWorld().equals(pillarSkeleton.getWorld())) return false;
+        UUID volley = UUID.randomUUID();
+        if (!host.reserveMarksmanVolley(volley, count)) return false;
+        int admitted = 0;
+        try {
+            for (int slot = 0; slot < count; slot++) {
+                double angle = (slot + row * .75D) * 2.399963D;
+                double radius = slot == 0 ? 0D : 4.9D * Math.sqrt((double) slot / (count - 1));
+                Location column = target.clone().add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+                Location origin = hailOrigin(column);
+                if (origin != null && releaseSpireArrow(origin, new Vector(0, -1, 0),
+                        WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED,
+                        WaveSixPillarSkeletonPolicy.ARROW_DAMAGE, Ability.BONE_RAIN, volley)) admitted++;
+            }
+        } finally {
+            host.releaseMarksmanReservations(volley);
         }
-        // The tell is above the victim, where the arrows come from, so a player
-        // who is looking at the skeleton still hears where the danger is.
-        world.playSound(target.clone().add(0, WaveSixPillarSkeletonPolicy.BONE_RAIN_HEIGHT, 0),
-                Sound.ENTITY_SKELETON_SHOOT, 1.2f, .6f);
+        if (admitted == 0) return false;
+        hailVolleys.put(volley, new HailVolley(new HashSet<>(),
+                tick + WaveSixPillarSkeletonPolicy.PROJECTILE_LIFETIME_TICKS));
+        target.getWorld().playSound(target, Sound.ENTITY_SKELETON_SHOOT, 1.3F, .6F);
         return true;
     }
 
-    /** Releases one modelled volley along the given horizontal directions. */
-    private boolean fireBoneVolley(Location target, double[][] directions, double speed, double damage) {
-        if (directions.length == 0 || !pillarSkeleton.getWorld().equals(target.getWorld())) return false;
-        List<Arrow> volley = new ArrayList<>(directions.length);
-        for (double[] dir : directions) {
-            if (dir == null || dir.length < 2) {
-                volley.forEach(host::remove);
-                return false;
-            }
-            double dy = (target.getY() + 0.9D) - (pillarSkeleton.getY() + 1.5D);
-            Vector aim = new Vector(dir[0], 0, dir[1]);
-            double horizontal = Math.hypot(target.getX() - pillarSkeleton.getX(),
-                    target.getZ() - pillarSkeleton.getZ());
-            if (horizontal > 1.0E-6D) aim.setY(dy / horizontal);
-            aim.normalize();
-            Location origin = pillarSkeleton.getLocation().clone().add(0, 1.5D, 0);
-            if (!releaseSpireArrow(volley, origin, aim, speed, damage, false)) return false;
+    private Location hailOrigin(Location column) {
+        Location top = null;
+        for (int y = 1; y <= WaveSixPillarSkeletonPolicy.BONE_RAIN_HEIGHT; y++) {
+            Location candidate = column.clone().add(0, y, 0);
+            if (!host.inArena(candidate) || !host.canLaunchBoneArrow(candidate)) break;
+            if (y >= 5) top = candidate;
         }
-        return volley.size() == directions.length;
+        return top;
     }
 
-    private boolean releaseSpireArrow(List<Arrow> volley, Location origin, Vector direction,
-                                      double speed, double damage, boolean rain) {
+    private boolean fireBoneVolley(Location target, double[][] headings, double speed, double damage, Ability ability) {
+        if (headings.length == 0 || !pillarSkeleton.getWorld().equals(target.getWorld())) return false;
+        UUID volley = UUID.randomUUID();
+        if (!host.reserveMarksmanVolley(volley, headings.length)) return false;
+        Location eye = pillarSkeleton.getEyeLocation();
+        double horizontal = Math.hypot(target.getX() - eye.getX(), target.getZ() - eye.getZ());
+        double pitch = ((target.getY() + .9D) - eye.getY()) / Math.max(.001D, horizontal);
+        int admitted = 0;
         try {
-            Arrow arrow = host.canLaunchBoneArrow(origin) ? host.spawnBoneArrow(origin, direction, speed, damage) : null;
+            for (double[] heading : headings) {
+                Vector aim = new Vector(heading[0], pitch, heading[1]).normalize();
+                Location origin = eye.clone().add(aim.clone().multiply(.7D));
+                if (releaseSpireArrow(origin, aim, speed, damage, ability, volley)) admitted++;
+            }
+        } finally {
+            host.releaseMarksmanReservations(volley);
+        }
+        return admitted > 0;
+    }
+
+    private boolean releaseSpireArrow(Location origin, Vector direction, double speed, double damage,
+                                      Ability ability, UUID volley) {
+        Arrow arrow = null;
+        try {
+            arrow = host.canLaunchBoneArrow(origin) ? host.spawnBoneArrow(origin, direction, speed, damage) : null;
             if (arrow != null) {
-                volley.add(arrow);
                 arrow.setShooter(pillarSkeleton);
                 arrow.setDamage(damage);
-                if (host.prepareBoneArrow(arrow, rain)) return true;
+                if (host.prepareBoneArrow(arrow, ability, volley)) {
+                    marksmanProjectiles.add(arrow);
+                    return true;
+                }
             }
-        } catch (RuntimeException failure) {
-            // Roll back the incomplete volley as one attack.
+        } catch (RuntimeException unavailable) {
+            // A refused Sky Hail slot does not erase its other admitted arrows.
         }
-        for (Arrow arrow : volley) host.remove(arrow);
-        volley.clear();
+        if (arrow != null) host.remove(arrow);
         return false;
+    }
+
+    private void cancelMarksmanCasts() {
+        skeletonCast = null;
+        skyHail = null;
+        marksmanProjectiles.forEach(host::remove);
+        marksmanProjectiles.clear();
+        hailVolleys.clear();
     }
 
     /**
@@ -1731,8 +1794,10 @@ public final class RiftRamEncounter {
     private void dropPillarSkeleton() {
         if (!WaveSixPillarSkeletonPolicy.shouldFall(impacts, skeletonAlive(), skeletonFallen)) return;
         if (skeletonFalling) return;
+        cancelMarksmanCasts();
         skeletonFalling = true;
         skeletonFallStart = tick;
+        host.pose(pillarSkeleton, "WAVE_FALL", WaveSixPillarSkeletonPolicy.FALL_TIMEOUT_TICKS);
         pillarSkeleton.setAI(false);
         pillarSkeleton.setAware(false);
         pillarSkeleton.setTarget(null);
@@ -1756,16 +1821,21 @@ public final class RiftRamEncounter {
         // Bounded fallback: physics could not settle (a lip, a fence, a slab).
         Location floor = at.clone();
         floor.setY(host.floorY() + 1.0D);
-        if (!host.inArena(floor) || !host.move(pillarSkeleton, floor)) {
-            fail("skeleton-landing-refused");
+        for (int i = 0; i < 17; i++) {
+            double angle = i * 2.399963D;
+            Location candidate = floor.clone().add(Math.cos(angle) * i * .35D, 0, Math.sin(angle) * i * .35D);
+            if (!host.swarmVolumeFree(candidate, pillarSkeleton.getWidth(), pillarSkeleton.getHeight())
+                    || !host.move(pillarSkeleton, candidate)) continue;
+            landPillarSkeleton(pillarSkeleton.getLocation());
             return;
         }
-        landPillarSkeleton(pillarSkeleton.getLocation());
+        fail("skeleton-landing-refused");
     }
 
     private void landPillarSkeleton(Location at) {
         skeletonFalling = false;
         skeletonFallen = true;
+        host.pose(pillarSkeleton, "WAVE_RECOVER", 12);
         if (!host.checkpoint()) { fail("skeleton-landing-checkpoint-failed"); return; }
         if (closed) return;
         at.getWorld().playSound(at, Sound.ENTITY_SKELETON_STEP, 1.5f, .7f);
@@ -1774,16 +1844,19 @@ public final class RiftRamEncounter {
 
     private boolean clearPillar() {
         clearStoneBarrage();
+        clearCannon();
         boolean restored = host.clearPillarCollider();
         clearPillarDisplays(); pillar=null; pillarId=null;
-        pillarSettlePending = false; pillarColliderPending = false;
+        pillarColliderPending = false;
         pillarDisplayFailures = 0;
         return restored;
     }
     private void cleanupDisplays() { cleanupDisplays(false); }
     private void cleanupDisplays(boolean preserveActors) {
         clearPillar();
-        for(Piece p:armor) host.remove(p.display()); armor.clear();
+        if (siege != null && !siege.close())
+            host.fail("RIFT_RAM:siege-terrain-restore-pending");
+        cancelMarksmanCasts();
         for(Debris d:debris) host.remove(d.display()); debris.clear();
         // Suspend keeps persistent combat bodies available for restart adoption.
         if (!preserveActors) {
@@ -1916,7 +1989,7 @@ public final class RiftRamEncounter {
                     if (!host.inArena(floorProjection)
                             || !Double.isFinite(savedAt.getY())
                             || savedAt.getY() < host.floorY() + .5D
-                            || savedAt.getY() > host.floorY() + 3.0D + WaveSixPillarSkeletonPolicy.PLATFORM_HEIGHT)
+                            || savedAt.getY() > host.floorY() + 3.0D + RiftRamTowerLayout.CROWN_HEIGHT)
                         throw new IllegalArgumentException("saved-skeleton-outside-role-volume");
                     pillarSkeleton = marksman;
                     if (!skeletonFallen) {
@@ -1926,7 +1999,6 @@ public final class RiftRamEncounter {
                     }
                 }
             }
-            if (!ramDefeated) createArmor();
             if(data.containsKey("ram.pillar-id")) {
                 if(impacts>=RiftRamPolicy.REQUIRED_IMPACTS)
                     throw new IllegalArgumentException("pillar-after-final-impact");

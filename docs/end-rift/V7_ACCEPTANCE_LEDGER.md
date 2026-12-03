@@ -1380,6 +1380,7 @@ Proof that the fix is the right one, not a test relaxation:
 | Pins | `repin_20261130.py` rewrote lock/test/inventory; `check_pins.py` exit 0 |
 | Candidate | `f16ba4589b4bb32df667d6940203ab428d06afe17e958656aa0d7ca9ac6d25bf`, 3 170 852 B |
 | CI at the candidate SHA | run `46992778826` for `e6c54783`: all three jobs success |
+| CodeRabbit | `coderabbit review --agent --committed --base-commit 9019c65e` → `CR_EXIT=0`, `findings: 0`, 9 files reviewed including `PermanentKaguneRig.java`; log `build/tools/coderabbit_fa4964a0.log` |
 
 ### Deployment and live verification (`f16ba458`, 2026-12-03)
 

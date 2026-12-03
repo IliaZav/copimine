@@ -60,8 +60,8 @@ public final class WardenV5CombatPolicy {
     public static final double SWEEP_HALF_WIDTH_BLOCKS = SWEEP_WIDTH_BLOCKS / 2.0D;
     /** Eight blocks forward. */
     public static final double SWEEP_FORWARD_BLOCKS = 8.0D;
-    /** 0.7..1.0 s of full-body preparation. */
-    public static final int SWEEP_PREP_TICKS = 18;
+    /** 1.0..1.2 s of full-body preparation. */
+    public static final int SWEEP_PREP_TICKS = 22;
     /** Player hitbox vertical tolerance; a legal player hitbox must intersect. */
     public static final double SWEEP_VERTICAL_BLOCKS = 2.0D;
     /** Movement stun, owned and expiring. */
@@ -103,6 +103,26 @@ public final class WardenV5CombatPolicy {
         return forward > 0.0D && forward <= SWEEP_FORWARD_BLOCKS
                 && Math.abs(lateral) <= SWEEP_HALF_WIDTH_BLOCKS
                 && Math.abs(vertical) <= SWEEP_VERTICAL_BLOCKS;
+    }
+
+    /** Full player box versus the locked forward rectangle at the Warden's feet. */
+    public static boolean sweepIntersects(double dx, double dy, double dz, double halfX, double halfY,
+                                          double halfZ, double facingX, double facingZ) {
+        double halfDepth = SWEEP_FORWARD_BLOCKS / 2D;
+        double x = dx - facingX * halfDepth;
+        double z = dz - facingZ * halfDepth;
+        double cos = Math.abs(facingX);
+        double sin = Math.abs(facingZ);
+        return Math.abs(dy) < SWEEP_VERTICAL_BLOCKS + halfY
+                && Math.abs(x) < halfX + halfDepth * cos + SWEEP_HALF_WIDTH_BLOCKS * sin
+                && Math.abs(z) < halfZ + halfDepth * sin + SWEEP_HALF_WIDTH_BLOCKS * cos
+                && Math.abs(x * facingX + z * facingZ) < halfDepth + halfX * cos + halfZ * sin
+                && Math.abs(-x * facingZ + z * facingX) < SWEEP_HALF_WIDTH_BLOCKS + halfX * sin + halfZ * cos;
+    }
+
+    /** Give smaller parties the longer shared recovery without changing own cooldowns. */
+    public static int specialRecoveryTicks(int partySize) {
+        return Math.clamp(72 - partySize * 2, 50, 70);
     }
 
     /** The sweep volume as an explicit diagnostic description. */

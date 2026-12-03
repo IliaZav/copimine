@@ -43128,9 +43128,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location origin = warden.getLocation();
         for (Player player : realitySplitTrialTargets(warden)) {
             if (!isCurrentRealitySplitTrialTarget(warden, player)) continue;
+            Location at = player.getLocation();
+            if (!WardenV5CombatPolicy.echoHits(at.getX() - origin.getX(),
+                    at.getY() - origin.getY(), at.getZ() - origin.getZ())) continue;
             around.add(new WardenSlamTriggerPolicy.Around(player.getUniqueId(),
-                    player.getLocation().getX() - origin.getX(),
-                    player.getLocation().getZ() - origin.getZ()));
+                    at.getX() - origin.getX(), at.getZ() - origin.getZ()));
         }
         WardenSlamTriggerPolicy.Decision decision =
                 WardenSlamTriggerPolicy.evaluate(around, ready);
@@ -43253,15 +43255,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (Player player : realitySplitTrialTargets(warden)) {
             if (!isCurrentRealitySplitTrialTarget(warden, player)
                     || state.hitPlayers.contains(player.getUniqueId())) continue;
-            double dx = player.getLocation().getX() - origin.getX();
-            double dz = player.getLocation().getZ() - origin.getZ();
-            double forward = dx * state.direction.getX() + dz * state.direction.getZ();
-            double lateral = Math.abs(dx * state.direction.getZ() - dz * state.direction.getX());
-            double height = WardenV5CombatPolicy.SWEEP_VERTICAL_BLOCKS;
             var hitbox = player.getBoundingBox();
-            if (!WardenV5CombatPolicy.sweepHits(forward, lateral, 0.0D)
-                    || hitbox.getMaxY() < origin.getY() - height
-                    || hitbox.getMinY() > origin.getY() + height) continue;
+            double halfX = (hitbox.getMaxX() - hitbox.getMinX()) * .5D;
+            double halfY = (hitbox.getMaxY() - hitbox.getMinY()) * .5D;
+            double halfZ = (hitbox.getMaxZ() - hitbox.getMinZ()) * .5D;
+            if (!WardenV5CombatPolicy.sweepIntersects(hitbox.getMinX() + halfX - origin.getX(),
+                    hitbox.getMinY() + halfY - origin.getY(), hitbox.getMinZ() + halfZ - origin.getZ(),
+                    halfX, halfY, halfZ, state.direction.getX(), state.direction.getZ())) continue;
             Location from = origin.clone().add(0, Math.min(warden.getEyeHeight(), 1.7D), 0);
             Location torso = player.getLocation().add(0, player.getHeight() * 0.55D, 0);
             if (!hasNamedTrialLineOfSight(from, torso)) continue;
@@ -43608,9 +43608,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (eventTickCounter < state.nextActionTick || !warden.isOnGround()
                 || warden.getPose() != org.bukkit.entity.Pose.STANDING) return;
         if (beginWardenSlamIfWarranted(warden, state) || beginWardenSculkTrace(warden, state)) return;
+        if (eventTickCounter - state.lastSweepTick < WardenV5CombatPolicy.SWEEP_COOLDOWN_TICKS) return;
         Player target = realitySplitTrialTarget(warden, state.chamber, state.target, state.attackCount);
-        if (target == null || eventTickCounter - state.lastSweepTick < 160L
-                || horizontalDistanceSquared(warden.getLocation(), target.getLocation()) > 16.0D) return;
+        if (!canStartWardenSweep(warden, target)) {
+            target = realitySplitTrialTargets(warden).stream()
+                    .filter(player -> canStartWardenSweep(warden, player))
+                    .min(Comparator.comparingDouble(player -> warden.getLocation().distanceSquared(player.getLocation())))
+                    .orElse(null);
+        }
+        if (target == null) return;
         state.direction = horizontalDirection(warden.getLocation(), target.getLocation());
         if (state.direction.lengthSquared() < 1.0e-6D) return;
         lockRealitySplitTrialAction(state, target);
@@ -43623,6 +43629,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         faceRealitySplitTrialMob(warden, state.direction);
         renderWardenSweepTelegraph(warden, state);
         warden.getWorld().playSound(state.castOrigin, Sound.BLOCK_SCULK_SENSOR_CLICKING, 0.9F, 0.65F);
+    }
+
+    private boolean canStartWardenSweep(LivingEntity warden, Player player) {
+        if (!isCurrentRealitySplitTrialTarget(warden, player)) return false;
+        Location origin = warden.getLocation();
+        Location target = player.getLocation();
+        double reach = WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS - .55D;
+        if (horizontalDistanceSquared(origin, target) > reach * reach
+                || Math.abs(target.getY() - origin.getY()) > WardenV5CombatPolicy.SWEEP_VERTICAL_BLOCKS) return false;
+        return hasNamedTrialLineOfSight(origin.add(0D, Math.min(warden.getEyeHeight(), 1.7D), 0D),
+                target.add(0D, player.getHeight() * .55D, 0D));
     }
 
     private void freezeWardenCast(LivingEntity warden, RealitySplitTrialRuntimeState state) {
@@ -43642,7 +43659,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         state.traceSegments = List.of();
         state.traceOwners.clear();
         state.castOrigin = null;
-        finishTrialAttack(state, 100L);
+        finishTrialAttack(state, WardenV5CombatPolicy.specialRecoveryTicks(realitySplitTrialTargets(warden).size()));
         warden.setAI(true);
         warden.setAware(true);
     }

@@ -32,12 +32,15 @@ public class RamChargePermitProbe {
     double x,y,z;Vector(double x,double y,double z){this.x=x;this.y=y;this.z=z;}
     public Vector clone(){return new Vector(x,y,z);}
     Vector multiply(double k){x*=k;y*=k;z*=k;return this;}Vector setY(double v){y=v;return this;}
+    Vector subtract(Vector v){x-=v.x;y-=v.y;z-=v.z;return this;}
   }
   static class Location {
     double x,y,z;Location(double x,double y,double z){this.x=x;this.y=y;this.z=z;}
     public Location clone(){return new Location(x,y,z);}
     Location add(Vector v){x+=v.x;y+=v.y;z+=v.z;return this;}
     double getX(){return x;}double getY(){return y;}double getZ(){return z;}Object getWorld(){return "world";}
+    Vector toVector(){return new Vector(x,y,z);}
+    double distance(Location to){return Math.sqrt((to.x-x)*(to.x-x)+(to.y-y)*(to.y-y)+(to.z-z)*(to.z-z));}
   }
   class Entity {
     UUID uuid=UUID.randomUUID();Location at=new Location(0,65,0);
@@ -48,7 +51,11 @@ public class RamChargePermitProbe {
     }
   }
   class Enderman extends Entity {}
-  class Ravager extends Entity {World getWorld(){return new World();}}
+  static class BoundingBox {}
+  class Ravager extends Entity {
+    World getWorld(){return new World();}
+    BoundingBox getBoundingBox(){return new BoundingBox();}
+  }
   class Player extends Entity {
     double getX(){return at.x;}double getY(){return at.y;}double getZ(){return at.z;}
     void setVelocity(Vector v){}void addPotionEffect(PotionEffect e){}
@@ -82,17 +89,16 @@ public class RamChargePermitProbe {
     boolean damage(Ravager source,Player player,double amount){damages++;return true;}
   }
   Ravager ram=new Ravager();Host host=new Host();Vector direction=new Vector(1,0,0);
-  int tick=1,actionTick,nextPillarTick,recoveries,impacts;boolean banked;UUID pillarId;Location pillar;
-  // The charge segment asks whether a pillar collider is still being placed
-  // before it can be struck; this probe stages no pillar at all.
-  boolean pillarColliderPending;
+  int tick=10,nextPillarTick,recoveries,impacts;boolean banked;
+  int actionTick;
   // The encounter's own liveness flag: a closed run must not consume contacts.
   boolean closed;
   Set<UUID> chargeHits=new HashSet<>();
-  boolean movementVolumeOpen(Location at){return true;}void recover(){recoveries++;}void impact(){impacts++;}
+  boolean movementVolumeOpen(Location at,BoundingBox body){return true;}
+  void recover(){recoveries++;}void impact(){impacts++;}
   // Construction obstacles are staged separately; this flat fixture has none.
-  List<Object> structures=new ArrayList<>();
-  boolean shatterStructuresOnPath(Location from,Location to){return false;}
+  double pillarChargeEntry(Location from,Location to,BoundingBox body){return -1D;}
+  boolean shatterStructuresOnPath(Location from,Location to,BoundingBox body,double pillarEntry){return false;}
   static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
   public static void main(String[] args){
     RamChargePermitProbe p=new RamChargePermitProbe();p.ownedEntities.put(p.ram.uuid,p.ram);

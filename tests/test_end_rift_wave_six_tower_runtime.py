@@ -75,12 +75,11 @@ def test_the_construction_yard_builds_real_blocks_through_the_host():
     assert 'WaveSixTowerPolicy.WALL_HEIGHT' in yard
     assert 'WaveSixTowerPolicy.TURRET_HEIGHT' in yard
     assert 'WaveSixTowerPolicy.TURRET_BASE' in yard
-    # §6.5: the box that stops a charge is derived from the exact cells that
-    # were journaled, not from a separately rounded tangent guess.
+    # §6.5: each collidable cell belongs to the exact journaled structure.
     finish = runtime[runtime.index('private boolean finishStructure('):
                      runtime.index('private void expireStructures(')]
     assert 'for (int[] cell : cells)' in finish
-    assert '(maxX - minX + 1) / 2D' in finish
+    assert 'new Construction(batchId, centre, cells,' in finish
     assert '(minX + maxX + 1) / 2D' in finish
     # The blocks are announced first (crack/glow) and only then raised.
     assert 'pendingBuild = announceBuild(structureSerial);' in runtime
@@ -100,8 +99,7 @@ def test_the_yard_respects_the_six_structure_cap_and_starts_at_five():
     runtime = RUNTIME.read_text(encoding='utf-8')
     assert 'WaveSixTowerPolicy.initialStructureBudget()' in runtime
     assert 'seedTowerDefences();' in runtime
-    assert 'structures.size() >= WaveSixTowerPolicy.MAX_STRUCTURES' in runtime
-    assert 'WaveSixTowerPolicy.mayBuild' in runtime
+    assert 'WaveSixTowerPolicy.mayBuild(phase, structures.size())' in runtime
     # A wall expires on its policy lifetime; a turret stands until the tier dies.
     assert 'WaveSixTowerPolicy.wallLifetimeTicks(structure.slot)' in runtime
     assert 'if (!structure.wall) continue;' in runtime
@@ -111,17 +109,18 @@ def test_a_ram_into_a_wall_costs_no_progress_and_restores_the_wall():
     runtime = RUNTIME.read_text(encoding='utf-8')
     charge = runtime[runtime.index('private void charge(List<Player> players)'):
                      runtime.index('private void impact()')]
-    # The wall test runs before the objective test and before movement.
-    assert charge.index('shatterStructuresOnPath(from, to)') < charge.index('segmentHitsPillar(')
+    assert charge.index('pillarChargeEntry(from, to, body)') < charge.index('shatterStructuresOnPath(')
     shatter = runtime[runtime.index('private boolean shatterStructuresOnPath('):
                       runtime.index('private static double segmentEntryT(')]
-    assert 'host.clearStructure(structure.batchId)' in shatter
+    assert 'retireStructure(struck)' in shatter
     assert 'recover();' in shatter
     # No shield, release or impact credit may be spent by a wall.
     for forbidden in ('impacts++', 'swarmReleases.putIfAbsent', 'banked = true'):
         assert forbidden not in shatter
     # A wall behind the tower can never steal the pillar impact.
-    assert 'if (pillarT >= 0D && pillarT <= 1D && entry > pillarT) continue;' in shatter
+    assert 'for (int[] cell : structure.cells)' in shatter
+    assert 'double closest = pillarEntry < 0D ? Double.POSITIVE_INFINITY : pillarEntry;' in shatter
+    assert 'entry >= 0D && entry < closest' in shatter
 
 
 def test_the_forge_is_a_real_journaled_lava_network():
@@ -151,7 +150,7 @@ def test_the_forge_is_a_real_journaled_lava_network():
     # this is a progression stall, not damage: it is nudged back to the dry disc
     # inside CHANNEL_START instead of standing in its own lava.
     assert 'private void rescueRamFromForge()' in runtime
-    assert 'WaveSixForgePolicy.depthAt(towerPhase(), dx, dz) <= 0' in runtime
+    assert 'WaveSixForgePolicy.depthAt(forgeInstalledPhase, dx, dz) <= 0' in runtime
     assert 'rescueRamFromForge();' in runtime
     assert 'WaveSixForgePolicy.burns(' in runtime
     assert 'WaveSixForgePolicy.CARVE_WARNING_TICKS' in runtime

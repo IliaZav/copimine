@@ -13,6 +13,7 @@ import me.copimine.endevent.runtime.compat.Attribute;
 import org.bukkit.entity.*;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
 import org.bukkit.block.Block;
@@ -125,19 +126,16 @@ public final class RiftRamEncounter {
         /** Host batch id owning the real blocks; negative while nothing was placed. */
         final int batchId;
         final Location centre;
-        final double halfX, halfZ, halfY;
+        final List<int[]> cells;
         final boolean wall;
         final int born;
         final int slot;
         /** Set when the host refused a restore; the ownership is retried. */
         boolean retirePending;
-        Construction(int batchId, Location centre, double halfX, double halfZ,
-                     double halfY, boolean wall, int born, int slot) {
+        Construction(int batchId, Location centre, List<int[]> cells, boolean wall, int born, int slot) {
             this.batchId = batchId;
             this.centre = centre;
-            this.halfX = halfX;
-            this.halfZ = halfZ;
-            this.halfY = halfY;
+            this.cells = List.copyOf(cells);
             this.wall = wall;
             this.born = born;
             this.slot = slot;
@@ -444,18 +442,22 @@ public final class RiftRamEncounter {
      * Charging must never warp the actor into terrain, but using the pillar
      * volume here would make every step beside a raised tower illegal.</p>
      */
-    private boolean movementVolumeOpen(Location at) {
+    private boolean movementVolumeOpen(Location at, BoundingBox body) {
         if (at == null || at.getWorld() == null || !host.inArena(at)) return false;
         World world = at.getWorld();
-        if (!world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return false;
-        for (int x = -1; x <= 1; x++) {
-            for (int z = -1; z <= 1; z++) {
-                Location column = at.clone().add(x, 0, z);
-                Location floor = column.clone().subtract(0, 1, 0);
-                if (!world.isChunkLoaded(column.getBlockX() >> 4, column.getBlockZ() >> 4)
-                        || !host.inArena(column) || !floor.getBlock().getType().isSolid()) return false;
-                for (int y = 0; y < 4; y++) {
-                    Location point = column.clone().add(0, y, 0);
+        Location current = ram.getLocation();
+        BoundingBox moved = body.clone().shift(at.getX() - current.getX(),
+                at.getY() - current.getY(), at.getZ() - current.getZ());
+        int baseY = (int) Math.floor(moved.getMinY() + 1e-6D);
+        int topY = (int) Math.floor(moved.getMaxY() - 1e-6D);
+        int maxX = (int) Math.floor(moved.getMaxX() - 1e-6D);
+        int maxZ = (int) Math.floor(moved.getMaxZ() - 1e-6D);
+        for (int x = (int) Math.floor(moved.getMinX() + 1e-6D); x <= maxX; x++) {
+            for (int z = (int) Math.floor(moved.getMinZ() + 1e-6D); z <= maxZ; z++) {
+                if (!world.isChunkLoaded(x >> 4, z >> 4)
+                        || !world.getBlockAt(x, baseY - 1, z).getType().isSolid()) return false;
+                for (int y = baseY; y <= topY; y++) {
+                    Location point = new Location(world, x + .5D, y, z + .5D);
                     if (!host.inArena(point)) return false;
                     Block block = point.getBlock();
                     if (!block.isPassable() || block.isLiquid()) return false;
@@ -1093,7 +1095,8 @@ public final class RiftRamEncounter {
             int candidate = (towerActionSlot + probe) % 3;
             if (candidate == 0 && WaveSixTowerPolicy.cannonsActive(phase)
                     && tick >= nextCannonTick) chosen = candidate;
-            if (candidate == 1 && WaveSixTowerPolicy.mayBuild(phase, structures.size())) chosen = candidate;
+            if (candidate == 1 && tick >= nextBuildTick
+                    && WaveSixTowerPolicy.mayBuild(phase, structures.size())) chosen = candidate;
             if (candidate == 2 && WaveSixTowerPolicy.forgeActive(phase)) chosen = candidate;
         }
         if (chosen < 0) {
@@ -1106,7 +1109,8 @@ public final class RiftRamEncounter {
             nextTowerActionTick = tick + Math.max(40, WaveSixTowerPolicy.CANNON_COOLDOWN_TICKS / 2);
         } else if (chosen == 1) {
             pendingBuild = announceBuild(structureSerial);
-            nextTowerActionTick = tick + WaveSixTowerPolicy.BUILD_INTERVAL_TICKS;
+            if (pendingBuild == null) structureSerial++;
+            nextTowerActionTick = tick + (pendingBuild == null ? 40 : WaveSixTowerPolicy.BUILD_INTERVAL_TICKS);
         } else {
             forgeSurge(players, phase);
             nextTowerActionTick = tick + WaveSixTowerPolicy.FORGE_PULSE_TICKS * 5;
@@ -1199,9 +1203,13 @@ public final class RiftRamEncounter {
             for (CannonWarning warning : cannonWarnings) {
                 try {
                     Location muzzle = cannonMuzzle(warning.cannon());
-                    BlockDisplay core = block(muzzle, Material.MAGMA_BLOCK,
+                    Vector outward = muzzle.toVector().subtract(pillar.toVector()).setY(0D).normalize();
+                    // Spawn just ahead of the barrel lip, clear of the tower's own solid collider.
+                    Location start = muzzle.clone().add(outward.multiply(1.05D));
+                    if (!stoneAirClear(start)) continue;
+                    BlockDisplay core = block(start, Material.MAGMA_BLOCK,
                             new Vector3f(.95F, .95F, .95F));
-                    cannonCores.add(new CannonCore(new StoneArc(muzzle, warning.landing()),
+                    cannonCores.add(new CannonCore(new StoneArc(start, warning.landing()),
                             core, warning.landing()));
                     recoilCannon(warning.cannon(), muzzle);
                 } catch (RuntimeException refusedCore) {
@@ -1218,10 +1226,15 @@ public final class RiftRamEncounter {
         int flight = age - CANNON_WARNING_TICKS;
         for (Iterator<CannonCore> iterator = cannonCores.iterator(); iterator.hasNext();) {
             CannonCore core = iterator.next();
+            Location previous = core.arc().at(Math.max(0D, (flight - 1D) / CANNON_FLIGHT_TICKS));
             Location next = core.arc().at(Math.min(1D, (double) flight / CANNON_FLIGHT_TICKS));
-            if (core.body().isValid()) host.move(core.body(), next);
-            if (flight < CANNON_FLIGHT_TICKS) continue;
-            impactCannon(core.landing(), players);
+            if (core.body().isValid() && stoneSegmentClear(previous, next) && host.move(core.body(), next)) {
+                if (flight < CANNON_FLIGHT_TICKS) continue;
+                impactCannon(core.landing(), players);
+            } else if (core.body().isValid()) {
+                dust(previous, 16, .45D, .35D);
+                previous.getWorld().playSound(previous, Sound.BLOCK_DEEPSLATE_BREAK, 1.4F, .55F);
+            }
             host.remove(core.body());
             iterator.remove();
         }
@@ -1281,7 +1294,8 @@ public final class RiftRamEncounter {
         for (Player player : players) {
             if (player == null || player.isDead() || !player.getWorld().equals(at.getWorld())
                     || player.getLocation().distanceSquared(at) > radiusSquared
-                    || cannonVictims.contains(player.getUniqueId())) continue;
+                    || cannonVictims.contains(player.getUniqueId())
+                    || !stoneSegmentClear(at.clone().add(0D, .25D, 0D), player.getEyeLocation())) continue;
             if (host.damage(ram, player, WaveSixTowerPolicy.CANNON_DAMAGE)) {
                 cannonVictims.add(player.getUniqueId());
             }
@@ -1311,6 +1325,11 @@ public final class RiftRamEncounter {
         expireStructures();
         retryPendingStructureRetirement();
         if (pendingBuild != null) {
+            if (action == Action.CHARGE_WARNING || action == Action.CHARGE || action == Action.TRAMPLE) {
+                pendingBuild = null;
+                nextBuildTick = tick + 40;
+                return;
+            }
             if (tick < pendingBuild.readyTick()) {
                 renderBuildTelegraph(pendingBuild);
                 return;
@@ -1327,12 +1346,6 @@ public final class RiftRamEncounter {
             }
             return;
         }
-        if (tick < nextBuildTick || structures.size() >= WaveSixTowerPolicy.MAX_STRUCTURES) return;
-        // §6.5: the yard first marks a reserved site, cracks and glows, then the
-        // segments rise. The announced build is the one that gets placed; the
-        // block writes are still validated by the host before any mutation.
-        pendingBuild = announceBuild(structureSerial);
-        if (pendingBuild == null) nextBuildTick = tick + 40;
     }
 
     /** One announced construction: the site is fixed before any block is written. */
@@ -1410,7 +1423,7 @@ public final class RiftRamEncounter {
                 }
             }
             return finishStructure(host.placeStructure(cells, materials), cells, floor,
-                    WaveSixTowerPolicy.WALL_HEIGHT, true, request.slot(), request.centre());
+                    true, request.slot(), request.centre());
         }
         int base = WaveSixTowerPolicy.TURRET_BASE;
         for (int dx = 0; dx < base; dx++) {
@@ -1430,7 +1443,7 @@ public final class RiftRamEncounter {
                     : Material.POLISHED_BLACKSTONE.createBlockData().getAsString());
         }
         return finishStructure(host.placeStructure(cells, materials), cells, floor,
-                WaveSixTowerPolicy.TURRET_HEIGHT, false, request.slot(),
+                false, request.slot(),
                 request.centre().clone().add(base / 2D, 0, base / 2D));
     }
 
@@ -1439,7 +1452,7 @@ public final class RiftRamEncounter {
      * host journaled. The visible wall and the volume that stops a charge must be
      * the same object, so neither is allowed to use a separately rounded guess.
      */
-    private boolean finishStructure(int batchId, List<int[]> cells, int floor, int height,
+    private boolean finishStructure(int batchId, List<int[]> cells, int floor,
                                     boolean wall, int slot, Location sound) {
         if (batchId < 0 || cells.isEmpty()) return false;
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
@@ -1452,8 +1465,7 @@ public final class RiftRamEncounter {
         }
         Location centre = new Location(sound.getWorld(),
                 (minX + maxX + 1) / 2D, floor, (minZ + maxZ + 1) / 2D);
-        structures.add(new Construction(batchId, centre,
-                (maxX - minX + 1) / 2D, (maxZ - minZ + 1) / 2D, height, wall, tick, slot));
+        structures.add(new Construction(batchId, centre, cells, wall, tick, slot));
         structureSerial++;
         sound.getWorld().playSound(sound, Sound.BLOCK_STONE_PLACE, 1.7F, .6F);
         sound.getWorld().playSound(sound, Sound.BLOCK_ANVIL_LAND, .8F, .7F);
@@ -1517,31 +1529,43 @@ public final class RiftRamEncounter {
      * no swarm release and no objective progress; the Ram simply recovers and
      * must line up again.</p>
      */
-    private boolean shatterStructuresOnPath(Location from, Location to) {
-        if (structures.isEmpty()) return false;
-        double pillarT = pillar == null ? 2D : segmentEntryT(from, to,
-                pillar.getX() - 1D, pillar.getY() - 1D, pillar.getZ() - 1D,
-                pillar.getX() + 1D, pillar.getY() + 1D, pillar.getZ() + 1D);
-        for (Iterator<Construction> iterator = structures.iterator(); iterator.hasNext();) {
-            Construction structure = iterator.next();
-            double entry = segmentEntryT(from, to,
-                    structure.centre.getX() - structure.halfX,
-                    structure.centre.getY(), structure.centre.getZ() - structure.halfZ,
-                    structure.centre.getX() + structure.halfX,
-                    structure.centre.getY() + structure.halfY,
-                    structure.centre.getZ() + structure.halfZ);
-            if (entry < 0D || entry > 1D) continue;
-            if (pillarT >= 0D && pillarT <= 1D && entry > pillarT) continue;
-            boolean restored = host.clearStructure(structure.batchId);
-            if (restored) iterator.remove();
-            else structure.retirePending = true;
-            structure.centre.getWorld().playSound(structure.centre,
-                    Sound.BLOCK_DEEPSLATE_BREAK, 2.0F, .55F);
-            dust(structure.centre.clone().add(0, .8D, 0), 34, 1.2D, .4D);
-            recover();
-            return true;
+    private boolean shatterStructuresOnPath(Location from, Location to, BoundingBox body, double pillarEntry) {
+        Construction struck = null;
+        double closest = pillarEntry < 0D ? Double.POSITIVE_INFINITY : pillarEntry;
+        for (Construction structure : structures) {
+            if (structure.retirePending) continue;
+            for (int[] cell : structure.cells) {
+                double entry = chargeEntry(from, to, body,
+                        cell[0], cell[1], cell[2], cell[0] + 1D, cell[1] + 1D, cell[2] + 1D);
+                if (entry >= 0D && entry < closest) {
+                    closest = entry;
+                    struck = structure;
+                }
+            }
         }
-        return false;
+        if (struck == null) return false;
+        if (retireStructure(struck)) structures.remove(struck);
+        recover();
+        return true;
+    }
+
+    private double pillarChargeEntry(Location from, Location to, BoundingBox body) {
+        if (pillarId == null || pillarColliderPending) return -1D;
+        int half = RiftRamPolicy.pillarColliderHalfWidth(impacts);
+        double minX = Math.floor(pillar.getX() - half);
+        double minZ = Math.floor(pillar.getZ() - half);
+        int minY = pillar.getBlockY();
+        return chargeEntry(from, to, body, minX, minY, minZ,
+                minX + 2D * half, minY + RiftRamPolicy.pillarColliderHeight(impacts), minZ + 2D * half);
+    }
+
+    private static double chargeEntry(Location from, Location to, BoundingBox body,
+                                      double minX, double minY, double minZ,
+                                      double maxX, double maxY, double maxZ) {
+        return segmentEntryT(from, to,
+                minX - (body.getMaxX() - from.getX()), minY - (body.getMaxY() - from.getY()),
+                minZ - (body.getMaxZ() - from.getZ()), maxX + (from.getX() - body.getMinX()),
+                maxY + (from.getY() - body.getMinY()), maxZ + (from.getZ() - body.getMinZ()));
     }
 
     /** Slab entry parameter for a segment against an axis-aligned box, or -1. */
@@ -1857,24 +1881,34 @@ public final class RiftRamEncounter {
 
 
     private void charge(List<Player> players) {
-        Location from=ram.getLocation(), to=from.clone().add(direction.clone().multiply(RiftRamPolicy.chargeSpeed(impacts)));
-        if(tick-actionTick>=RiftRamPolicy.CHARGE_TIMEOUT_TICKS) { recover(); return; }
+        int elapsed = tick - actionTick;
+        if (elapsed >= RiftRamPolicy.CHARGE_TIMEOUT_TICKS) { recover(); return; }
+        double acceleration = Math.min(1D, .45D + (elapsed - 1) * .09D);
+        Location from = ram.getLocation();
+        Location to = from.clone().add(direction.clone().multiply(RiftRamPolicy.chargeSpeed(impacts) * acceleration));
+        BoundingBox body = ram.getBoundingBox();
+        double pillarEntry = pillarChargeEntry(from, to, body);
         // §6.5: a real swept contact with a construction-yard wall stops this
         // charge and shatters the barrier without any plate/impact credit. It is
         // resolved before the pillar so a wall standing in front of the tower is
         // the contact the player sees; a wall behind the pillar does not steal
         // the pillar hit.
-        if (shatterStructuresOnPath(from, to)) return;
+        if (shatterStructuresOnPath(from, to, body, pillarEntry)) return;
         // The objective is the active uniquely-owned pillar, and it is now a REAL
         // solid volume. Its swept collision must therefore be decided BEFORE the
         // destination's passability: a Ram whose nose has reached the pillar has
         // to register the impact, not be refused as "moving into a wall".
-        if(pillarId!=null && !pillarColliderPending && !banked && tick-nextPillarTick>=20 && RiftRamPolicy.segmentHitsPillar(
-                from.getX(),from.getY(),from.getZ(),to.getX(),to.getY(),to.getZ(),
-                pillar.getX(),pillar.getY(),pillar.getZ(), impacts)) {
-            impact(); return;
+        if (pillarEntry >= 0D) {
+            if (!banked && tick - nextPillarTick >= 20) impact();
+            else recover();
+            return;
         }
-        if(!movementVolumeOpen(to)) { recover(); return; }
+        int samples = Math.max(1, (int) Math.ceil(from.distance(to) / .45D));
+        Vector step = to.toVector().subtract(from.toVector()).multiply(1D / samples);
+        Location sample = from.clone();
+        for (int i = 0; i < samples; i++) {
+            if (!movementVolumeOpen(sample.add(step), body)) { recover(); return; }
+        }
         if(!host.move(ram, to)) { recover(); return; }
         if ((tick - actionTick) % 3 == 0) chargeTell(null, RiftRamPolicy.chargeWindupTicks());
         if ((tick - actionTick) % 6 == 0)

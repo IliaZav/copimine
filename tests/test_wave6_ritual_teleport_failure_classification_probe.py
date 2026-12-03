@@ -54,6 +54,9 @@ public class W6RitualTeleportFailureProbe {
     UUID bossUuid;
     long cocoonFallGeneration = Long.MIN_VALUE;
     Location cocoonFallTeleportDestination;
+    static class LastSealArenaReveal { boolean active(long generation){return false;} }
+    LastSealArenaReveal lastSealArena;
+    Location lastSealAscentTeleportDestination;
     final Config config = new Config();
     final ChamberController realitySplitChamberController = new ChamberController();
     final ProbeLogger logger = new ProbeLogger(warnings);

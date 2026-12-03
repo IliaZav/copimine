@@ -37,6 +37,8 @@ public class CombatProfileMainProbe {
     long cocoonFallGeneration=Long.MIN_VALUE;
     boolean cocoonFallStarted,cocoonLandingPlayed;
     int cocoonFallElapsedTicks=-1,cocoonFallMoveFailures;
+    static final String COCOON_FALL_HEIGHT_KEY="boss-cocoon-fall-hover-height";
+    double cocoonFallHoverHeight=2.5D;
     me.copimine.endevent.domain.CocoonFallPolicy.Stage cocoonFallStage=
             me.copimine.endevent.domain.CocoonFallPolicy.Stage.COCOONED;
     // encodeTentacleGuardianState persists the small-Kagune clock,

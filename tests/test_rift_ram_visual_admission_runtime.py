@@ -30,6 +30,9 @@ import java.util.*;
 import me.copimine.endevent.domain.RiftRamPolicy;
 import me.copimine.endevent.domain.WaveSixTowerPolicy;
 public class RamVisualAdmissionProbe {
+    record ChargeStun(int endsAt) {}
+    final Map<UUID, ChargeStun> chargeStuns=new HashMap<>();
+    void retryPendingForgeRestore(){}
     enum Material {NETHERITE_BLOCK, OBSIDIAN, CRYING_OBSIDIAN, MAGMA_BLOCK, DEEPSLATE_TILES,
         POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE, GILDED_BLACKSTONE,
         AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT,

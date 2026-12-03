@@ -85,7 +85,11 @@ def test_the_charge_locks_its_direction_and_never_homes():
 
 def test_the_charge_uses_swept_pillar_collision():
     charge = runtime_body("private void charge(", "private void impact()")
-    assert "RiftRamPolicy.segmentHitsPillar(" in charge
+    first = runtime_body("private ChargeContact firstChargeContact(", "private double pillarChargeEntry(")
+    pillar = runtime_body("private double pillarChargeEntry(", "private static double chargeEntry(")
+    assert "firstChargeContact(from, to, body)" in charge
+    assert "pillarChargeEntry(from, to, body)" in first
+    assert "pillarColliderHalfWidth(impacts)" in pillar and "chargeEntry(from, to, body," in pillar
     assert "host.core()" not in charge and "segmentHitsCore" not in charge
 
 
@@ -148,9 +152,7 @@ def test_the_pillar_collider_is_real_solid_and_host_journaled():
     assert "hazardJournal.markRestored()" in host
 
 
-def test_the_charge_impact_is_decided_before_the_destination_is_validated():
-    # A solid pillar is now in the world. The swept pillar test has to run before
-    # movementVolumeOpen(to), otherwise the Ram would be refused as "moving into a
-    # wall" before its nose ever reached the objective.
+def test_the_charge_checks_real_ground_up_to_the_first_impact():
     charge = runtime_body("private void charge(", "private void impact()")
-    assert charge.index("segmentHitsPillar(") < charge.index("movementVolumeOpen(to)")
+    assert charge.index("firstChargeContact(") < charge.index("walkLineOpen(from, travelled")
+    assert charge.index("walkLineOpen(from, travelled") < charge.index("impact();")

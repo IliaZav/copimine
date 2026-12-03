@@ -106,6 +106,10 @@ or a shader/custom-model render that was not actually legible.
 - Death and disconnect in the middle of a live wave, and duo Q/W/E abilities:
   `NATIVE_BLOCKED` (one authenticated client).
 - Armored Wave 6 ram close-up: `NATIVE_BLOCKED` visual gap (textures present).
+- Permanent Kagune rig survival across a restart: `NATIVE_BLOCKED` in this run —
+  the boss was cleared before the host restart, so there was no live rig to
+  recover. The small-Kagune roster was superseded by the owner's permanent rig
+  in `322b33ff`; its restoration classes are unreferenced (see ledger).
 - Wave 7 V4 author assets: `BLOCKED-ASSET`.
 - Signed native receipt: impossible without `MIGRATION_ACCEPTANCE_PUBLIC_KEY`;
   `nativeVerified` stays `false`.

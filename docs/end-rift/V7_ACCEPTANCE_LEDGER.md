@@ -1414,3 +1414,18 @@ Full stills and hashes: `docs/end-rift/evidence/2026-12-03/README.md`.
 Unchanged blockers: N-01 AuthMe join (owner decision), the signed native
 receipt (no key), the ram armor close-up, death/disconnect mid-wave and duo
 Q/W/E (one client), Wave 7 V4 author assets, and native load profiling.
+
+### Superseded small-Kagune roster (owner commit `322b33ff`)
+
+The owner rework replaced the roaming small-Kagune spawner with the multipart
+`PermanentKaguneRig` (`tentacleRigSections`, `spawnPermanentKaguneCarrier`,
+`permanentKaguneContact`) and routes the old `SMALL_KAGUNE` spell to the finite
+ring (`startKaguneRingCast`). Consequently the restoration path for a live small
+roster (`SmallKaguneRestoration`, `SmallKaguneRosterSnapshot`,
+`SmallKaguneCadence`) has no caller and is now unreferenced. This is a
+consequence of the approved redesign, not a live regression: nothing spawns
+those actors, so nothing can be restored. The classes are left in the tree
+rather than deleted, because removing owner-authored files is an owner decision;
+the traceability rows for §6.6 stay UNIT_PASS on the ring/cleanup contracts.
+Permanent-rig survival across a restart is not yet observed (`NATIVE_BLOCKED`),
+since the run had no live boss at the restart point.

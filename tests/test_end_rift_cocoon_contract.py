@@ -545,6 +545,21 @@ public class FightProbe {
         }
         check(KaguneGuardianFightPolicy.idleRetryTicks() > 0,
                 "an idle guardian retries instead of freezing");
+        var attacks = KaguneGuardianFightPolicy.Attack.values();
+        for (int slot = 0; slot < 8; slot++) {
+            var seen = java.util.EnumSet.noneOf(KaguneGuardianFightPolicy.Attack.class);
+            for (int turn = 0; turn < attacks.length; turn++) {
+                seen.add(KaguneGuardianFightPolicy.nextAttack(slot, turn, true));
+                check(KaguneGuardianFightPolicy.nextAttack(slot, turn, false)
+                        != KaguneGuardianFightPolicy.Attack.GRAB, "a reserved major cast excludes capture");
+            }
+            check(seen.size() == attacks.length, "each guardian cycles through all four distinct attacks");
+        }
+        check(KaguneGuardianFightPolicy.sweepYawOffset(11, 12, true)
+                == KaguneGuardianFightPolicy.sweepYawOffset(0, 10, false),
+                "the sweep must not snap when the windup releases");
+        check(KaguneGuardianFightPolicy.sweepYawOffset(9, 10, false) > 40D,
+                "the same strike crosses the whole locked sweep");
     }
 }
 """,

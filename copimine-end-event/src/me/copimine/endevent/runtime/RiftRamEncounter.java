@@ -156,7 +156,7 @@ public final class RiftRamEncounter {
     private static final int STONE_FLIGHT_TICKS = 30;
     private int nextStoneBarrageTick;
     private int stoneBarrageStarted;
-    private final List<StoneArc> stoneWarnings = new ArrayList<>(3);
+    private final List<StoneArc> stoneWarnings = new ArrayList<>(6);
     private final List<FlyingStone> flyingStones = new ArrayList<>(3);
     private final Set<UUID> stoneBarrageVictims = new HashSet<>();
     /** Main-tower cannon deck. */
@@ -880,7 +880,7 @@ public final class RiftRamEncounter {
                     face(chargeAim); begin(Action.CHARGE_WARNING); hold();
                     ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_ROAR,1.7f,.8f);
                 } else {
-                    tryStartStoneBarrage(focus);
+                    tryStartStoneBarrage(focus, players);
                     avoidPillar();
                 }
             }
@@ -1054,20 +1054,52 @@ public final class RiftRamEncounter {
         }
     }
 
-    private void tryStartStoneBarrage(Player target) {
+    private void tryStartStoneBarrage(Player target, List<Player> players) {
         if (pillar == null || pillarColliderPending || tick < nextStoneBarrageTick
                 || RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts))) return;
         nextStoneBarrageTick = tick + 25;
         Location origin = pillar.clone().add(0, RiftRamPolicy.pillarSilhouetteHeight(impacts) + .7D, 0);
-        Location centre = target.getLocation();
+        int quota = Math.clamp(3 + (players.size() + 1) / 5, 3, 6);
+        Location focus = target.getLocation();
+        // Keep the Ram's target readable and let the tower pressure exposed players
+        // farther back. The two formations use separate firing lanes when possible.
+        Location backline = players.stream().filter(player -> !player.isDead() && player.getWorld().equals(origin.getWorld()))
+                .map(Player::getLocation)
+                .filter(location -> horizontalDistanceSquared(origin, location) >= 25D
+                        && horizontalDistanceSquared(origin, location) <= 1024D)
+                .max(Comparator.comparingDouble(location -> horizontalDistanceSquared(focus, location)))
+                .orElse(focus);
+        boolean split = quota > 3 && horizontalDistanceSquared(focus, backline) >= 36D;
+        admitStoneLanes(origin, backline, split ? 3 : quota);
+        if (split) admitStoneLanes(origin, focus, quota);
+        if (stoneWarnings.size() < 3) {
+            admitStoneLanes(origin, focus, quota);
+            if (stoneWarnings.size() < 3) {
+                stoneWarnings.clear();
+                return;
+            }
+        }
+        stoneBarrageStarted = tick;
+        nextStoneBarrageTick = tick + 115;
+        stoneBarrageVictims.clear();
+        origin.getWorld().playSound(origin, Sound.BLOCK_PISTON_EXTEND, 1.5F, .52F);
+    }
+
+    private void admitStoneLanes(Location origin, Location target, int quota) {
+        Location centre = target.clone();
         centre.setY(host.floorY() + 1.08D);
         Vector aim = centre.toVector().subtract(origin.toVector()).setY(0D);
         if (aim.lengthSquared() < 25D || aim.lengthSquared() > 1024D) return;
         Vector lateral = aim.normalize().crossProduct(new Vector(0, 1, 0));
-        for (int lane = -1; lane <= 1; lane++) {
-            Location landing = centre.clone().add(lateral.clone().multiply(lane * 3.4D));
+        for (int lane = 0; lane < 9 && stoneWarnings.size() < quota; lane++) {
+            int column = lane % 5;
+            double across = (column % 2 == 0 ? 1 : -1) * ((column + 1) / 2) * 3.4D;
+            double along = lane < 5 ? 0D : -3.4D;
+            Location landing = centre.clone().add(lateral.clone().multiply(across)).add(aim.clone().multiply(along));
             if (!stoneAirClear(landing) || !landing.clone().subtract(0, .25D, 0).getBlock().getType().isSolid()) continue;
-            StoneArc arc = new StoneArc(origin, landing);
+            if (stoneWarnings.stream().anyMatch(arc -> arc.landing().distanceSquared(landing) < 9D)) continue;
+            Location chamber = origin.clone().add(lateral.clone().multiply(lane % 2 == 0 ? 1.65D : -1.65D));
+            StoneArc arc = new StoneArc(chamber, landing);
             boolean clear = true;
             for (int i = 0; i < STONE_FLIGHT_TICKS; i++) {
                 if (!stoneSegmentClear(arc.at((double) i / STONE_FLIGHT_TICKS),
@@ -1078,11 +1110,12 @@ public final class RiftRamEncounter {
             }
             if (clear) stoneWarnings.add(arc);
         }
-        if (stoneWarnings.isEmpty()) return;
-        stoneBarrageStarted = tick;
-        nextStoneBarrageTick = tick + 115;
-        stoneBarrageVictims.clear();
-        origin.getWorld().playSound(origin, Sound.BLOCK_PISTON_EXTEND, 1.5F, .52F);
+    }
+
+    private static double horizontalDistanceSquared(Location from, Location to) {
+        double dx = to.getX() - from.getX();
+        double dz = to.getZ() - from.getZ();
+        return dx * dx + dz * dz;
     }
 
     private boolean stoneAirClear(Location at) {

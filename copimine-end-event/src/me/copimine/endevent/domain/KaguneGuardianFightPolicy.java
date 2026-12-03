@@ -6,6 +6,40 @@ package me.copimine.endevent.domain;
  * into permanent stillness by several players attacking at once.
  */
 public final class KaguneGuardianFightPolicy {
+    public enum Attack {
+        THRUST(12, .70D, 2.0D), SWEEP(12, .78D, 3.0D), HEAVY(20, 1.0D, 6.0D), GRAB(0, 0D, 0D);
+
+        private final int windupTicks;
+        private final double damageMultiplier;
+        private final double pushLimit;
+
+        Attack(int windupTicks, double damageMultiplier, double pushLimit) {
+            this.windupTicks = windupTicks;
+            this.damageMultiplier = damageMultiplier;
+            this.pushLimit = pushLimit;
+        }
+
+        public int windupTicks() { return windupTicks; }
+        public double damageMultiplier() { return damageMultiplier; }
+        public double pushLimit() { return pushLimit; }
+    }
+
+    public static Attack nextAttack(int slot, int previousAttacks, boolean canGrab) {
+        Attack attack = switch (Math.floorMod(slot + previousAttacks, 4)) {
+            case 0 -> Attack.THRUST;
+            case 1 -> Attack.SWEEP;
+            case 2 -> Attack.HEAVY;
+            default -> Attack.GRAB;
+        };
+        return attack == Attack.GRAB && !canGrab ? Attack.THRUST : attack;
+    }
+
+    /** Sweep heading from the visible windup through the authored strike marker. */
+    public static double sweepYawOffset(long elapsed, int duration, boolean windup) {
+        double progress = Math.clamp((double) elapsed / Math.max(1, duration - 1), 0D, 1D);
+        return windup ? -48D * progress : -48D + 96D * progress;
+    }
+
     /** Contract 17.1/17.2: "push players approximately 5-6 blocks". */
     public static final double KNOCKBACK_MIN_BLOCKS = 5.0D;
     public static final double KNOCKBACK_MAX_BLOCKS = 6.0D;

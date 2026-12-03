@@ -1090,7 +1090,8 @@ public final class RiftRamEncounter {
         centre.setY(host.floorY() + 1.08D);
         Vector aim = centre.toVector().subtract(origin.toVector()).setY(0D);
         if (aim.lengthSquared() < 25D || aim.lengthSquared() > 1024D) return;
-        Vector lateral = aim.normalize().crossProduct(new Vector(0, 1, 0));
+        aim.normalize();
+        Vector lateral = aim.clone().crossProduct(new Vector(0, 1, 0));
         for (int lane = 0; lane < 9 && stoneWarnings.size() < quota; lane++) {
             int column = lane % 5;
             double across = (column % 2 == 0 ? 1 : -1) * ((column + 1) / 2) * 3.4D;

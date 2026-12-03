@@ -72,13 +72,13 @@ final class LastSealWorldMesh {
         int drawn = 0;
         int laneIndex = 0;
         for (var lane : cast.lanes()) {
-            int variant = Math.floorMod(cast.seed() + laneIndex++, 3);
+            int variant = Math.floorMod(cast.seed() + laneIndex, 3);
             // Use the immutable signed seed to select the same few falling
             // supports and plates for current players and clients joining late.
-            int collapseGroup = Math.floorMod(cast.seed() + laneIndex, 4);
+            int milestone = SpellCastPacket.lastSealCollapseMilestone(cast.seed(), laneIndex++);
             boolean falling = !restoring && !fault && !cavity && !shard
-                    && groundCollapse > 0 && collapseGroup < groundCollapse;
-            double collapse = !falling ? 0D : !moving || groundCollapse > collapseGroup + 1
+                    && groundCollapse >= milestone;
+            double collapse = !falling ? 0D : !moving || groundCollapse > milestone
                     ? 1D : Math.clamp(seconds / 2.4D, 0D, 1D);
             double dx = lane.x() + lane.dx() * lane.length() / 2D - camera.x;
             double dy = lane.y() - camera.y;
@@ -109,7 +109,7 @@ final class LastSealWorldMesh {
                 float size = (float) (lane.radius() * (1 - retreat * retreat) * (.62 + .38 * rise));
                 matrices.scale(size, size, size);
                 if (moving || broken || falling) {
-                    double tilt = collapse * (collapseGroup == 0 ? -.38 : .32);
+                    double tilt = collapse * (milestone == 1 ? -.38 : .32);
                     matrices.rotate(Axis.ZP, (float) (drift * .25 + separation * .35 + tilt));
                 }
             }

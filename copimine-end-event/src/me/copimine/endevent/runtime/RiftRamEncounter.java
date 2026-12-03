@@ -1622,7 +1622,7 @@ public final class RiftRamEncounter {
         if (at.getY() > host.floorY() + 0.75D) return;
         double dx = at.getX() - pillar.getX();
         double dz = at.getZ() - pillar.getZ();
-        if (WaveSixForgePolicy.depthAt(towerPhase(), dx, dz) <= 0) return;
+        if (WaveSixForgePolicy.depthAt(forgeInstalledPhase, dx, dz) <= 0) return;
         Vector inward = new Vector(-dx, 0.0D, -dz);
         if (inward.lengthSquared() < 0.25D) {
             inward = direction == null ? new Vector(1.0D, 0.0D, 0.0D)
@@ -1648,7 +1648,7 @@ public final class RiftRamEncounter {
 
     private void announceForgeCarve(WaveSixTowerPolicy.Phase phase) {
         if (pillar == null || phase == null) return;
-        forgeTelegraphBeat = tick;
+        forgeTelegraphBeat = tick - 4;
         pillar.getWorld().playSound(pillar, Sound.BLOCK_LAVA_EXTINGUISH, 2.0F, .5F);
         pillar.getWorld().playSound(pillar, Sound.BLOCK_DEEPSLATE_BREAK, 2.0F, .45F);
         host.log("RIFT_FORGE_TELEGRAPH wave6 stage=" + phase
@@ -1660,20 +1660,21 @@ public final class RiftRamEncounter {
 
     /** Visible two-second warning: the planned floor cracks before it falls. */
     private void renderForgeTelegraph() {
-        if (pillar == null || tick - forgeTelegraphBeat < 4) return;
+        if (pillar == null || forgePhase == null || tick - forgeTelegraphBeat < 4) return;
         forgeTelegraphBeat = tick;
         World world = pillar.getWorld();
-        for (int step = 0; step < 12; step++) {
-            double angle = Math.PI * 2D * step / 12D;
-            for (double radius = WaveSixForgePolicy.CHANNEL_START;
-                 radius <= WaveSixForgePolicy.maxRadius(forgePhase); radius += 3.0D) {
-                Location at = pillar.clone().add(Math.cos(angle) * radius, .15D,
-                        Math.sin(angle) * radius);
-                if (!host.inArena(at)) continue;
-                world.spawnParticle(Particle.SMOKE, at, 1, .25D, .05D, .25D, .01D);
-                if (step % 3 == 0) {
-                    world.spawnParticle(Particle.LAVA, at, 1, .1D, .02D, .1D, 0);
-                }
+        List<WaveSixForgePolicy.Cell> trench = WaveSixForgePolicy.cells(forgePhase);
+        int stride = Math.max(1, (trench.size() + 79) / 80);
+        int offset = Math.floorMod(tick / 4, stride);
+        for (int index = offset; index < trench.size(); index += stride) {
+            WaveSixForgePolicy.Cell cell = trench.get(index);
+            Location at = new Location(world, pillar.getBlockX() + cell.dx() + .5D,
+                    host.floorY(), pillar.getBlockZ() + cell.dz() + .5D);
+            if (!host.inArena(at)) continue;
+            at.add(0D, 1.12D, 0D);
+            world.spawnParticle(Particle.SMOKE, at, 1, .24D, .04D, .24D, .01D);
+            if (cell.depth() == WaveSixForgePolicy.MAX_DEPTH) {
+                world.spawnParticle(Particle.LAVA, at, 1, .08D, .02D, .08D, 0);
             }
         }
         world.playSound(pillar, Sound.BLOCK_DEEPSLATE_HIT, 1.4F, .4F);

@@ -55,6 +55,11 @@ public record SpellCastPacket(
                        float radius, float length) {
     }
 
+    /** Collapse milestone for one Last Seal support or plate. Later groups stay standing. */
+    public static int lastSealCollapseMilestone(long seed, int laneIndex) {
+        return 1 + Math.floorMod(seed + laneIndex + 1L, 4);
+    }
+
     public SpellCastPacket {
         if (phase == null) {
             throw new IllegalArgumentException("a cast packet needs a phase");

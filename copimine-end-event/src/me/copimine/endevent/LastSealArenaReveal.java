@@ -79,7 +79,7 @@ final class LastSealArenaReveal {
     private record Change(String kind, Cell cell, String original) {
         boolean wall() { return !kind.equals("fissure"); }
     }
-    record CocoonPlacement(Location centre, float radius) {}
+    record CocoonPlacement(Location centre, Location hoverFeet, float radius) {}
 
     record Plan(UUID worldId, int x, int z, int radius, int floor, int rescueY, Cell landing,
                 String digest, List<Change> changes, Square protectedSafeZone) {
@@ -361,22 +361,26 @@ final class LastSealArenaReveal {
         }
     }
 
-    CocoonPlacement fitCocoon(Location anchor, Predicate<Location> protectedCell) {
+    CocoonPlacement fitCocoon(Location anchor, double chestOffset,
+                              Predicate<Location> protectedCell, Predicate<Location> bodyClear) {
         if (plan == null || !open) return null;
         for (float radius = 10.25F; radius >= 3.25F; radius -= .5F) {
             double shellHeight = radius * 1.045D + .55D;
-            double low = plan.floor() + 1.25D + shellHeight;
+            // The Core's protected volume remains below the shell even when
+            // the room fits a full-size cocoon. Use the same fit for the actor.
+            double low = plan.floor() + 5.25D + shellHeight;
             double high = square.maxY() - shellHeight;
             if (high < low) continue;
-            Location centre = anchor.clone();
             double preferred = Math.clamp(anchor.getY(), low, high);
-            for (int offset = 0; offset <= 4; offset++) {
+            for (int offset : new int[]{0, 1, -1, 2, -2, 3, -3, 4, -4}) {
                 double y = preferred + offset;
-                if (y > high || Math.abs(y - anchor.getY()) > shellHeight * .66D) break;
+                if (y < low || y > high) continue;
+                Location centre = anchor.clone();
                 centre.setY(y);
-                if (visualVolumeClear(centre, radius * 1.12D,
+                Location hover = centre.clone().subtract(0D, chestOffset, 0D);
+                if (bodyClear.test(hover) && visualVolumeClear(centre, radius * 1.12D,
                         (int) Math.floor(y - shellHeight), (int) Math.floor(y + shellHeight), protectedCell)) {
-                    return new CocoonPlacement(centre, radius);
+                    return new CocoonPlacement(centre, hover, radius);
                 }
             }
         }

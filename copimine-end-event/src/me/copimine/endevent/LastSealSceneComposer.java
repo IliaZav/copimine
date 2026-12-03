@@ -115,7 +115,7 @@ final class LastSealSceneComposer {
     }
 
     List<Cue> cues() { return cues; }
-    long seed() { return seed; }
+    long seedFor(Cue cue) { return seed * 0x9e3779b9L + cue.index(); }
     Location origin() { return origin; }
 
     private Placement fit(double angle, double distance, double height, float scale, double envelopeFactor,

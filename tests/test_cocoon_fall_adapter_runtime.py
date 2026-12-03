@@ -31,6 +31,8 @@ public class CocoonFallAdapterProbe {
     long bossVisualCueSequence,eventTickCounter,bossHitboxAnimationStartedMillis;
     long cocoonFallLastServerTick=Long.MIN_VALUE;
     Location cocoonFallTeleportDestination, cocoonFallLanding;
+    double cocoonFallHoverHeight=BossFinalSealAnchorPolicy.HOVER_HEIGHT;
+    final Map<UUID, Integer> lastSealMajorCasts=new HashMap<>();
     EventPhase phase=EventPhase.BOSS_ACTIVE;
     int recoveries;
     Object riftRam;boolean localTextureShowcase,bootstrapped=true;
@@ -42,7 +44,7 @@ public class CocoonFallAdapterProbe {
     int cocoonFallElapsedTicks=-1, cocoonFallMoveFailures;
     CocoonFallPolicy.Stage cocoonFallStage=CocoonFallPolicy.Stage.COCOONED;
     BossPhase bossPhase=BossPhase.LAST_SEAL;
-    LivingEntity boss=new Mob(); double floorY=69; int impacts, moves, pins;
+    LivingEntity boss=new Mob(); double floorY=69; int impacts, moves, hoverReads;
     enum EventPhase { BOSS_ACTIVE, RECOVERY_REQUIRED }
     static class Vector { Vector(double x,double y,double z){} }
     static class World {
@@ -113,7 +115,7 @@ public class CocoonFallAdapterProbe {
     boolean isOfficialBoss(LivingEntity b){return true;} boolean ensureFinalSealBarriersIntact(){return true;}
     boolean tentacleVulnerabilityOpen(){return cocoonFallStarted;}
     Location coreBlockTopLocation(){return new Location(floorY);}
-    Location finalSealCoreAnchorLocation(){pins++;return new Location(floorY+2.5);}
+    Location finalSealCoreAnchorLocation(){hoverReads++;return new Location(floorY+2.5);}
     String locationText(Location l){return "location";}
     void tickKaguneRingCast(LivingEntity b){} void tickEchoAttackReplicas(LivingEntity b){}
     void renderCocoonLanding(Location l){impacts++;}
@@ -228,7 +230,7 @@ public class CocoonFallAdapterProbe {
         check(((Mob)p.boss).ai && p.boss.gravity,"fury did not resume AI/gravity");
         p.beginCocoonFall(p.boss); p.boss.y=p.floorY+0.5;
         check(!p.pinBossToFinalSealCore(p.boss),"fury repinned on duplicate begin");
-        near(p.boss.y,p.floorY+0.5);check(p.impacts==1 && p.pins==0,"fall replayed/rehovered");
+        near(p.boss.y,p.floorY+0.5);check(p.impacts==1 && p.hoverReads==1,"fall replayed or resampled its hover point");
     }
 }
 ''', encoding="utf-8")

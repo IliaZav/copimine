@@ -200,6 +200,7 @@ import me.copimine.endevent.domain.Wave5PreFogRefillPolicy;
 import me.copimine.endevent.domain.ExplosiveVolleyPolicy;
 import me.copimine.endevent.domain.WaveTwoPhantomLayoutPolicy;
 import me.copimine.endevent.domain.WaveTwoPhantomMaterializationPolicy;
+import me.copimine.endevent.domain.SpellCastPacket;
 import me.copimine.endevent.domain.SpellVisualPolicy;
 import me.copimine.endevent.domain.LastSealArenaRitualPolicy;
 import me.copimine.endevent.runtime.LastSealMajorCastSchedule;
@@ -1802,7 +1803,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private long cocoonFallGeneration = Long.MIN_VALUE;
     private Location cocoonFallTeleportDestination;
+    private static final String COCOON_FALL_HEIGHT_KEY = "boss-cocoon-fall-hover-height";
     private Location cocoonFallLanding;
+    private double cocoonFallHoverHeight = BossFinalSealAnchorPolicy.HOVER_HEIGHT;
     private boolean cocoonFallStarted;
     private boolean cocoonLandingPlayed;
     private CocoonFallPolicy.Stage cocoonFallStage = CocoonFallPolicy.Stage.COCOONED;
@@ -5190,6 +5193,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         cocoonFallStage = CocoonFallPolicy.Stage.COCOONED;
         cocoonFallElapsedTicks = -1;
         cocoonFallMoveFailures = 0;
+        cocoonFallHoverHeight = BossFinalSealAnchorPolicy.HOVER_HEIGHT;
         lastSealGroundCollapse = 0;
         nextLastSealGroundCollapseTick = 0L;
         tentacleGuardianHealth.clear();
@@ -5250,6 +5254,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 cocoonFallStarted = true;
                 cocoonFallStage = fall.stage();
                 cocoonFallElapsedTicks = fall.elapsedTicks();
+                String hoverHeight = progress.get(COCOON_FALL_HEIGHT_KEY);
+                if (hoverHeight != null) {
+                    double height = Double.parseDouble(hoverHeight);
+                    if (!Double.isFinite(height) || height <= 0D || height > 64D) {
+                        throw new IllegalArgumentException("INVALID_COCOON_FALL_HOVER_HEIGHT");
+                    }
+                    cocoonFallHoverHeight = height;
+                }
                 cocoonLandingPlayed = fall.stage() != CocoonFallPolicy.Stage.FALLING;
                 String collapse = progress.get(LAST_SEAL_GROUND_COLLAPSE);
                 if (collapse != null) {
@@ -5766,6 +5778,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         encoded.putAll(combatProfiles.encode());
         encodeTentacleGuardianState(encoded);
+        if (bossPhase == BossPhase.LAST_SEAL && cocoonFallStarted && cocoonFallGeneration == generation) {
+            encoded.put(COCOON_FALL_HEIGHT_KEY, Double.toString(cocoonFallHoverHeight));
+        }
         if (bossPhase == BossPhase.LAST_SEAL && lastSealGroundCollapse > 0) {
             encoded.put(LAST_SEAL_GROUND_COLLAPSE, Integer.toString(lastSealGroundCollapse));
         }
@@ -8697,6 +8712,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private LastSealArenaReveal lastSealArena;
     private Location lastSealAscentOrigin;
+    private Location lastSealAscentTeleportDestination;
     private BukkitTask lastSealDemoTask;
 
     private LastSealArenaReveal.Square lastSealSquare() {
@@ -8822,7 +8838,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         lastSealSceneDeathCount = deaths;
         var audience = eventAudience();
         for (var cue : scene.cues()) {
-            long seed = scene.seed() * 0x9e3779b9L + cue.index();
+            long seed = scene.seedFor(cue);
             var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(cue.token(), seed, null);
             int stage = 0;
             if (cue.guardianSlot() >= 0) {
@@ -8867,8 +8883,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             origin.getWorld().playSound(origin, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.BLOCKS,
                     2.4F, lastSealGroundCollapse == 1 ? .57F : .42F);
             for (var cue : scene.cues()) {
-                if (!cue.token().equals("seal_rib") || cue.index() % 3 != lastSealGroundCollapse - 1) continue;
-                for (var lane : cue.lanes()) {
+                if (!cue.token().equals("seal_rib") && !cue.token().equals("seal_island")) continue;
+                for (int i = 0; i < cue.lanes().size(); i++) {
+                    if (SpellCastPacket.lastSealCollapseMilestone(scene.seedFor(cue), i)
+                            != lastSealGroundCollapse) continue;
+                    var lane = cue.lanes().get(i);
                     Location at = new Location(origin.getWorld(), lane.x(), lane.y(), lane.z());
                     spawnEventParticle(at, Particle.CLOUD, 28, 1.8D, 1.1D, 1.8D, .12D);
                     at.getWorld().playSound(at, Sound.BLOCK_DEEPSLATE_BREAK, SoundCategory.BLOCKS, 1.6F, .55F);
@@ -8946,8 +8965,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     if (anchor == null || !isArenaLocation(anchor) || !anchor.getWorld().equals(boss.getWorld())) {
                         throw new java.io.IOException("Last Seal cocoon has no approved centre");
                     }
+                    double chestOffset = boss.getHeight() * .60D;
                     sealCocoonPlacement = lastSealArena.fitCocoon(
-                            anchor.clone().add(0, boss.getHeight() * .60D, 0), lastSealProtectedCells());
+                            anchor.clone().add(0D, chestOffset, 0D), chestOffset, lastSealProtectedCells(),
+                            feet -> cocoonFallBodyClear(boss, feet));
                     if (sealCocoonPlacement == null) {
                         throw new java.io.IOException("Last Seal cocoon does not fit the approved arena");
                     }
@@ -8973,12 +8994,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     Vector ahead = destination.toVector().subtract(lastSealAscentOrigin.toVector());
                     Location next = lastSealAscentOrigin.clone().add(ahead.multiply(t));
                     next.setYaw(boss.getLocation().getYaw());
-                    if (!isArenaLocation(next) || !next.getWorld().isChunkLoaded(next.getBlockX() >> 4, next.getBlockZ() >> 4)
-                            || !next.getBlock().isPassable()
-                            || boss.getLocation().distanceSquared(next) > .0001D
-                                && (!hasProjectileBlockLineOfSight(boss.getLocation(), next)
-                                    || !teleportCombatEntity(boss, next))) {
-                        throw new java.io.IOException("approved ascent route is obstructed");
+                    Location current = boss.getLocation();
+                    if (!cocoonFallBodyClear(boss, next)
+                            || !hasProjectileBlockLineOfSight(current, next)) {
+                        throw new java.io.IOException("approved ascent route is obstructed from "
+                                + locationText(current) + " to " + locationText(next));
+                    }
+                    if (current.distanceSquared(next) > .0001D) {
+                        lastSealAscentTeleportDestination = next;
+                        try {
+                            if (!teleportCombatEntity(boss, next) || boss.getLocation().distanceSquared(next) > .01D) {
+                                throw new java.io.IOException("approved ascent move was not applied at " + locationText(next));
+                            }
+                        } finally {
+                            lastSealAscentTeleportDestination = null;
+                        }
                     }
                     if (progress >= .85D) startCurrentLastSealVisuals(boss);
                 }
@@ -12941,6 +12971,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     /** The final seal is a hovering boss above the Core, not a boss standing on it. */
     private Location finalSealCoreAnchorLocation() {
+        if (sealCocoonPlacement != null && bossPhase == BossPhase.LAST_SEAL) {
+            return sealCocoonPlacement.hoverFeet().clone();
+        }
         Location top = coreBlockTopLocation();
         if (top == null) {
             return coreCombatAnchorLocation();
@@ -50334,6 +50367,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         if (internalTeleport && finalSealBoss && entityId.equals(bossUuid)
+                && lastSealArena != null && lastSealArena.active(generation)
+                && lastSealAscentTeleportDestination != null
+                && lastSealAscentTeleportDestination.getWorld().equals(target.getWorld())
+                && lastSealAscentTeleportDestination.distanceSquared(target) <= 1e-8D) {
+            // Only the current validated reveal sample owns this route. Ordinary
+            // boss navigation still uses the arena bounds and minimum distance.
+            event.setTo(lastSealAscentTeleportDestination.clone());
+            return;
+        }
+        if (internalTeleport && finalSealBoss && entityId.equals(bossUuid)
                 && cocoonFallGeneration == generation && cocoonFallTeleportDestination != null
                 && cocoonFallTeleportDestination.getWorld().equals(target.getWorld())
                 && cocoonFallTeleportDestination.distanceSquared(target) <= 1e-8D) {
@@ -60570,6 +60613,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         cocoonFallStarted = true;
         cocoonFallLastServerTick = Long.MIN_VALUE;
         cocoonFallLanding = null;
+        Location floor = coreBlockTopLocation();
+        Location hover = finalSealCoreAnchorLocation();
+        cocoonFallHoverHeight = floor != null && hover != null
+                ? Math.clamp(hover.getY() - floor.getY(), .15D, 64D) : BossFinalSealAnchorPolicy.HOVER_HEIGHT;
         cocoonFallElapsedTicks = 0;
         cocoonFallStage = CocoonFallPolicy.stageAfterLastDefender(
                 cocoonFallStarted, cocoonLandingPlayed);
@@ -60703,7 +60750,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private Location cocoonFallPosition(Location coreTop, Location landing, int elapsedTicks) {
-        double hover = BossFinalSealAnchorPolicy.HOVER_HEIGHT;
+        double hover = cocoonFallHoverHeight;
         double height = CocoonFallPolicy.heightDuringFall(hover, elapsedTicks);
         double progress = 1D - height / hover;
         return coreTop.clone().add(
@@ -61496,6 +61543,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         cocoonFallStage = CocoonFallPolicy.Stage.COCOONED;
         cocoonFallElapsedTicks = -1;
         cocoonFallMoveFailures = 0;
+        cocoonFallHoverHeight = BossFinalSealAnchorPolicy.HOVER_HEIGHT;
         lastSealGroundCollapse = 0;
         nextLastSealGroundCollapseTick = 0L;
         tentacleGuardianHealth.clear();

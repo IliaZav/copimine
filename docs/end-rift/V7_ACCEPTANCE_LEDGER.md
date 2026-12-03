@@ -1354,3 +1354,63 @@ One cosmetic residue is recorded, not hidden: the showroom sets
 (`CopiMineEndEvent.java`, the assignment right after
 `bossPhasePresentationUntilMillis = 0L`), and `endUnlocked=false`,
 `victory=NONE`.
+
+## Release 2026-12-03 — JOML CI fix, `f16ba458` candidate, post-fix native run
+
+CI run `46986149745` on `9019c65e` failed the `java-plugins` job while
+`static-and-contract` and `migration-postgres-contract` were green:
+
+```
+PermanentKaguneRig.java:73: error: no suitable constructor found
+    for Matrix4f(float[])
+```
+
+The legacy plugin gate compiles with Paper 1.21.1 and JOML **1.10.5**, which has
+no `Matrix4f(float[])` constructor; the 26.3 runtime uses JOML 1.10.9. The rig
+now builds the same column-major matrix through the explicit 16-float
+constructor, so the source compiles on both JOML lines without a version shim.
+Proof that the fix is the right one, not a test relaxation:
+
+| Step | Evidence |
+|---|---|
+| Bytecode | `javap -c PermanentKaguneRig.class` still contains `Matrix4f."<init>":(FFFFFFFFFFFFFFFF)V` (the 16-float constructor) and no float-array call |
+| Legacy probe | `build/tools/probe/JomlConstructorProbe.java` linked against JOML 1.10.5 printed `JOML 1.10.5 constructor OK` |
+| 26.3 compile | `build/tools/gradle_end_event.ps1` → `GRADLE_EXIT=0` |
+| Targeted pytest | 268 passed across the EndEvent/26.3 contract files, 13 skipped |
+| Pins | `repin_20261130.py` rewrote lock/test/inventory; `check_pins.py` exit 0 |
+| Candidate | `f16ba4589b4bb32df667d6940203ab428d06afe17e958656aa0d7ca9ac6d25bf`, 3 170 852 B |
+| CI at the candidate SHA | run `46992778826` for `e6c54783`: all three jobs success |
+
+### Deployment and live verification (`f16ba458`, 2026-12-03)
+
+| Step | Evidence |
+|---|---|
+| Upload/preflight | staged `/tmp/CopiMineEndEvent-f16ba458.jar` hash = expected = `f16ba458…` (server preflight log) |
+| Backup | `/opt/copimine-game/backups/end-rift-jar-20261203T001716Z` |
+| Restart | `Done (46.610s)`, service `active`, `post-boot SEVERE/ERROR = 0` |
+| Installed jar | `f16ba4589b4bb32df667d6940203ab428d06afe17e958656aa0d7ca9ac6d25bf`, 3 170 852 B |
+| AuthMe | production `preJoin.enable: true` restored before the final restart |
+| Second restart | `[09:13:04] Done (44.787s)`, `ERR_AFTER_BOOT=0`, `generation=47`, `wave=0`, `invariants failures=0`, `journal=RESTORED entries=176` |
+
+Live RCON checks on the deployed jar (tester inside the arena):
+
+- `cmend test wave 6 capture` → the N-03 refusal text, `wave=0` afterwards.
+- `cmend test wave 6 combat` → siege sandbox, live Ram (`health 191.58`), tower
+  stages 0/1, HUD `опора треснула 0/3`; the armored body close-up is still
+  `NATIVE_BLOCKED`.
+- `cmend test wave 1` + `cmend test visuals mobs` → 12 sender lines, summary
+  `MOB_VISUAL_TOTAL=25 distinctVisuals=2 roles={WAVE_MOB=24, ELITE=1}
+  senderLines=12 fullDetail=server-log`, 25 detail lines in `latest.log` (N-05).
+- `cmend boss spawn` / `phase rift|overload|last_seal` → `1740/6000` LAST_SEAL;
+  `cmend boss spell chest_beam` → started, `debug boss` shows `CHEST_STRIKE`,
+  11 hitbox proxies, 6 permanent tentacles.
+- `cmend test showroom` → static boss, tentacles and wave-mob lineup; torn down
+  with `cmend cleanup confirm`.
+- Post-run cleanup: `cmend cleanup confirm`, `cmend wave clear`,
+  `cmend reset confirm` → `wave=0 event-mobs=0 boss=none`, `occupied=0`,
+  `gate=RESTORED`.
+
+Full stills and hashes: `docs/end-rift/evidence/2026-12-03/README.md`.
+Unchanged blockers: N-01 AuthMe join (owner decision), the signed native
+receipt (no key), the ram armor close-up, death/disconnect mid-wave and duo
+Q/W/E (one client), Wave 7 V4 author assets, and native load profiling.

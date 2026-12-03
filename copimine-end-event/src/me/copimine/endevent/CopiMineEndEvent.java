@@ -30581,6 +30581,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public boolean clearStructure(int batchId) {
                 return clearWaveSixStructure(batchId);
             }
+            public boolean ownsStructureCollider(int batchId, World world, int[] cell) {
+                WaveSixStructureBatch batch = waveSixStructures.get(batchId);
+                if (batch == null || world == null || !world.equals(batch.world())
+                        || !ownerEvent.equals(batch.eventId()) || ownerGeneration != batch.generation()
+                        || !world.isChunkLoaded(cell[0] >> 4, cell[2] >> 4)) return false;
+                String key = cell[0] + ":" + cell[1] + ":" + cell[2];
+                String authored = batch.authored().get(key);
+                if (authored == null || authored.equals(batch.originals().get(key))) return false;
+                Block block = world.getBlockAt(cell[0], cell[1], cell[2]);
+                return !block.isPassable() && authored.equals(block.getBlockData().getAsString());
+            }
             public int placeForgeTerrain(java.util.List<int[]> cells, java.util.List<String> materials) {
                 return placeWaveSixForge(ownerEvent, ownerGeneration, cells, materials);
             }

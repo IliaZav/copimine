@@ -85,6 +85,7 @@ public final class RiftRamEncounter {
         default int placeStructure(List<int[]> cells, List<String> materials) { return -1; }
         /** Restore one structure's real blocks; false means the restore is pending. */
         default boolean clearStructure(int batchId) { return false; }
+        boolean ownsStructureCollider(int batchId, World world, int[] cell);
         /**
          * Place the §6.6 forge lava network as real, journaled blocks.
          * Returns a batch id, or a negative value when no cell could be proven
@@ -93,7 +94,7 @@ public final class RiftRamEncounter {
         default int placeForgeTerrain(List<int[]> cells, List<String> materials) { return -1; }
         default ForgeProgress advanceForgeTerrain(int batchId) { return ForgeProgress.COMPLETE; }
         default ForgeProgress coolForgeTerrain(int batchId) {
-            return clearForgeTerrain(batchId) ? ForgeProgress.COMPLETE : ForgeProgress.FAILED;
+            return clearForgeTerrain(batchId) ? ForgeProgress.COMPLETE : ForgeProgress.IN_PROGRESS;
         }
         /** Restore the forge relief; false means the restore is still pending. */
         default boolean clearForgeTerrain(int batchId) { return false; }
@@ -807,7 +808,7 @@ public final class RiftRamEncounter {
         if (closed || completed) return;
         if (ramDefeated) {
             retryPendingForgeRestore();
-            if (completed) return;
+            if (closed || completed || !host.active()) return;
             if (!pillarSkeletonDefeated && !skeletonAlive()) {
                 fail("final-skeleton-lost-without-death-receipt"); return;
             }
@@ -1726,11 +1727,11 @@ public final class RiftRamEncounter {
         double pillarEntry = pillarChargeEntry(from, to, body);
         ChargeContact closest = pillarEntry < 0D ? null : new ChargeContact(pillarEntry, null);
         for (Construction structure : structures) {
-            if (structure.retirePending) continue;
             for (int[] cell : structure.cells) {
                 double entry = chargeEntry(from, to, body,
                         cell[0], cell[1], cell[2], cell[0] + 1D, cell[1] + 1D, cell[2] + 1D);
-                if (entry >= 0D && (closest == null || entry < closest.entry())) {
+                if (entry >= 0D && (closest == null || entry < closest.entry())
+                        && host.ownsStructureCollider(structure.batchId, from.getWorld(), cell)) {
                     closest = new ChargeContact(entry, structure);
                 }
             }

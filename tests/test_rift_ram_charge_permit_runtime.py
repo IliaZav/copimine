@@ -95,7 +95,8 @@ public class RamChargePermitProbe {
   boolean isOwnedRitualSphereDestination(Entity e,Location at){return false;}
   Logger getLogger(){return Logger.getLogger("RamChargePermitProbe");}
   class Host {
-    int moves,damages;boolean refuse;
+    int moves,damages;boolean refuse;final Set<Integer> ownedColliderColumns=new HashSet<>();
+    boolean ownsStructureCollider(int batchId,World world,int[] cell){return ownedColliderColumns.contains(cell[0]);}
     // The encounter host reports whether the run is still live; a closed
     // encounter must stop consuming charge contacts.
     boolean active(){return true;}
@@ -120,7 +121,7 @@ public class RamChargePermitProbe {
   final Map<UUID,ChargeStun> chargeStuns=new HashMap<>();
   boolean walkLineOpen(Location from,Location to,BoundingBox body,Set<?> blocked){return !obstructed;}
   void recover(){recoveries++;}void impact(){impacts++;}
-  static class Construction {boolean retirePending;List<int[]> cells=List.of();}
+  static class Construction {int batchId;boolean retirePending;List<int[]> cells=List.of();}
   record ChargeContact(double entry,Construction obstacle){}
   final List<Construction> structures=new ArrayList<>();
   boolean retireStructure(Construction obstacle){return true;}
@@ -153,12 +154,17 @@ public class RamChargePermitProbe {
     covered.charge(List.of());
     check(covered.impacts==0&&covered.recoveries==1,"foreign cover before the tower prevents progress");
     RamChargePermitProbe barrier=new RamChargePermitProbe();barrier.ownedEntities.put(barrier.ram.uuid,barrier.ram);
-    Construction wall=new Construction();wall.cells=List.of(new int[]{1,65,0});
+    Construction wall=new Construction();wall.cells=List.of(new int[]{1,65,0});wall.retirePending=true;
+    barrier.host.ownedColliderColumns.add(1);
     barrier.structures.add(wall);barrier.pillarEntry=.9;barrier.nextPillarTick=-100;
     Player behind=barrier.new Player();behind.at=new Location(1.5,65,0);
     barrier.charge(List.of(behind));
     check(barrier.action==Action.BARRIER_HIT&&barrier.structures.isEmpty(),"auxiliary wall plays the short hit recovery");
     check(barrier.impacts==0&&barrier.host.damages==0,"a wall stops the sweep before the victim and primary tower");
+    RamChargePermitProbe restored=new RamChargePermitProbe();restored.ownedEntities.put(restored.ram.uuid,restored.ram);
+    restored.structures.add(wall);restored.pillarEntry=.7;restored.nextPillarTick=-100;
+    restored.charge(List.of());
+    check(restored.impacts==1&&restored.action!=Action.BARRIER_HIT,"a restored cell cannot steal the primary impact");
   }
 '''
     java = tmp_path / 'RamChargePermitProbe.java'

@@ -375,11 +375,12 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # changed the merged client again. Repinned to 30 909 672 B after
     # `build/tools/rebuild_client_once.ps1` from reset caches on the pinned
     # Temurin 25 toolchain reproduced this digest exactly.
-    assert artifact['size'] == 30_909_672
+    # Last Seal collapse now shares fragment selection with the server effects.
+    assert artifact['size'] == 30_909_773
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        '9092c1f69f11a226fb99c2375dfa9f7d0a94ea94a5ce5b35e585fb44a6bcc8dc9f2e53f1d8383a55d96667c1872fa5a82ef6cd746291103d602abf85028f2ac5'
+        'ee9fea2fd68fb39bbd23fc79b7824b5c03523abb9ecdb3af13aa2bdffe37ba449a7e5b5733294bbf129f666d278de88a9de6beb5790364df264936fb5e281964'
     )
 
 

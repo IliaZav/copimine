@@ -19,8 +19,8 @@
   "clientArtifact": {
     "filename": "CopiMineClient-0.1.5+26.3.jar",
     "version": "0.1.5+26.3",
-    "size": 30909672,
-    "sha512": "9092c1f69f11a226fb99c2375dfa9f7d0a94ea94a5ce5b35e585fb44a6bcc8dc9f2e53f1d8383a55d96667c1872fa5a82ef6cd746291103d602abf85028f2ac5"
+    "size": 30909773,
+    "sha512": "ee9fea2fd68fb39bbd23fc79b7824b5c03523abb9ecdb3af13aa2bdffe37ba449a7e5b5733294bbf129f666d278de88a9de6beb5790364df264936fb5e281964"
   },
   "paper": {
     "build": 205,

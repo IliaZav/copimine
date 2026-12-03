@@ -32,7 +32,6 @@ public class CocoonFallAdapterProbe {
     long cocoonFallLastServerTick=Long.MIN_VALUE;
     Location cocoonFallTeleportDestination, cocoonFallLanding;
     double cocoonFallHoverHeight=BossFinalSealAnchorPolicy.HOVER_HEIGHT;
-    final Map<UUID, Integer> lastSealMajorCasts=new HashMap<>();
     EventPhase phase=EventPhase.BOSS_ACTIVE;
     int recoveries;
     Object riftRam;boolean localTextureShowcase,bootstrapped=true;

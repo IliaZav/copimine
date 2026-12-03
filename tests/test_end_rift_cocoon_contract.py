@@ -5,11 +5,8 @@ that silently breaks a contract guarantee fails this file rather than a server
 restart three weeks later.
 """
 
-import os
 from pathlib import Path
 import subprocess
-
-import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -567,22 +564,13 @@ public class FightProbe {
 
 
 def test_cocoon_guarantees_are_wired_into_the_boss_loop():
-    """The pure policies only matter if the live server actually calls them.
-
-    This test is deliberately failing-with-an-explanation rather than skipped.
-    A policy that nothing calls passes every behavioural check in this file and
-    still does nothing in the game, which is exactly the failure mode that
-    matters here: the suite would be green while the encounter is unchanged.
-    Set STRICT_COCOON_WIRING=1 to make it a hard assertion once the adapter
-    patch lands.
-    """
+    """The accepted V7 cocoon uses the legacy SMALL_KAGUNE ID for the ring."""
     source = (ROOT / "copimine-end-event/src/me/copimine/endevent/CopiMineEndEvent.java").read_text(
         encoding="utf-8"
     )
     required = (
         "KaguneCocoonGuardianPolicy",
         "GuardianRegenerationPolicy",
-        "SmallKaguneSpawnPolicy",
         "CocoonFallPolicy",
         "KaguneGuardianFightPolicy",
         "GuardianDeathLedger",
@@ -592,15 +580,14 @@ def test_cocoon_guarantees_are_wired_into_the_boss_loop():
         for name in required
         if f"domain.{name}" not in source and name + "." not in source
     ]
-    if not missing:
-        return
-    message = (
-        "Cocoon policy guarantees are NOT live; the monolith never calls: "
-        + ", ".join(missing)
-    )
-    if os.environ.get("STRICT_COCOON_WIRING") == "1":
-        raise AssertionError(message)
-    pytest.xfail(message)
+    assert not missing, f"Unwired cocoon policies: {', '.join(missing)}"
+    ring_dispatch = source.split("if (spell == EndRiftAiPolicy.BossSpell.SMALL_KAGUNE) {", 1)[1]
+    ring_dispatch = ring_dispatch.split("releaseBossHazardReservation(\"kagune-ring-refused\")", 1)[0]
+    assert "reserveBossHazard(spell, anchor)" in ring_dispatch
+    assert "startKaguneRingCast(boss)" in ring_dispatch
+    assert "spawnSmallKagune" not in ring_dispatch
+
+
 def test_guardian_receipts_require_the_stored_generation(tmp_path):
     run_probe(tmp_path,"GuardianGenerationProbe",r'''
 import me.copimine.endevent.domain.*;

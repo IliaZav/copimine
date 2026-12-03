@@ -29,7 +29,7 @@ final class LastSealWorldMesh {
     private static final int CAVITY = 6;
     private static final Face[][] ISLANDS = { island(31), island(19), island(53) };
     private static final Face[][] DEBRIS = { debris(11), debris(29), debris(61) };
-    private static final Face[] RIB = rib();
+    private static final Face[][] RIBS = { rib(0), rib(1), rib(2) };
     private static final Face[] DAIS = dais();
     private static final Face[] CAVITY_MESH = cavity();
     private static final Face[][] SHELL = { shell(6), shell(7), shell(8) };
@@ -95,7 +95,7 @@ final class LastSealWorldMesh {
             if (dx * dx + dy * dy + dz * dz > range * range
                     || dx * forward.x + dy * forward.y + dz * forward.z < -extent) continue;
             Face[] mesh = fault ? FRACTURES[token.charAt(token.length() - 1) - '2']
-                    : rib ? RIB : dais ? DAIS : cavity ? CAVITY_MESH : shard ? DEBRIS[variant] : ISLANDS[variant];
+                    : rib ? RIBS[variant] : dais ? DAIS : cavity ? CAVITY_MESH : shard ? DEBRIS[variant] : ISLANDS[variant];
             int cost = 4 * mesh.length;
             if (drawn + cost > budget) break;
             double drift = moving && !planar ? Math.sin(lane.x() * .61 + lane.z() * .21
@@ -354,10 +354,13 @@ final class LastSealWorldMesh {
         }
     }
 
-    private static Face[] rib() {
+    private static Face[] rib(int variant) {
         var mesh = new ArrayList<Face>();
-        // Two sunken piers carry an interrupted springing arch. The entire
-        // silhouette fits the server's signed placement envelope.
+        // The three silhouettes share the same signed placement envelope.
+        // One retains the keystone, another a broken right pier, and the last
+        // carries a displaced crown above a low run of sanctuary steps.
+        int leftCourses = variant == 1 ? 4 : 7;
+        int rightCourses = variant == 1 ? 7 : variant == 2 ? 3 : 5;
         block(mesh, BASALT, -.35, -.39, .03, .31, .19, .40);
         block(mesh, BASALT, .32, -.38, .08, .27, .18, .34);
         block(mesh, END_STONE, -.35, -.25, .03, .25, .12, .32);
@@ -368,19 +371,29 @@ final class LastSealWorldMesh {
             double rightX = .32 - progress * progress * .20;
             double y = -.17 + progress * .68;
             double taper = .25 - progress * .09;
-            block(mesh, OBSIDIAN, leftX, y, .03 - progress * .06, taper, .147, taper);
-            block(mesh, step % 3 == 0 ? CARVED : END_STONE,
-                    leftX, y + .028, -.09, taper * .88, .059, .053);
-            if (step < 5) {
+            if (step < leftCourses) {
+                block(mesh, OBSIDIAN, leftX, y, .03 - progress * .06, taper, .147, taper);
+                block(mesh, step % 3 == 0 ? CARVED : END_STONE,
+                        leftX, y + .028, -.09, taper * .88, .059, .053);
+                if (step > 1) block(mesh, VEIN, leftX + taper * .41, y, -.10, .032, .10, .044);
+            }
+            if (step < rightCourses) {
                 block(mesh, BASALT, rightX, y, .08 + progress * .05, taper * .94, .147, taper * 1.1);
                 block(mesh, CARVED, rightX, y + .031, -.02, taper * .92, .055, .061);
+                if (variant == 1 && step > 2) block(mesh, VEIN, rightX - taper * .36, y, -.04, .030, .096, .046);
             }
-            if (step > 1) block(mesh, VEIN, leftX + taper * .41, y, -.10, .032, .10, .044);
         }
-        var fractureRng = new Random(41);
-        rock(mesh, fractureRng, -.075, .49, .03, .19, .14, .16);
-        crystal(mesh, fractureRng, -.07, .58, .02, .087, .13);
-        crystal(mesh, fractureRng, .19, .31, .08, .073, .16);
+        double crownX = variant == 1 ? .13D : -.08D;
+        var fractureRng = new Random(41L + variant * 17L);
+        rock(mesh, fractureRng, crownX, variant == 2 ? .56D : .49D, .03, .19, .14, .16);
+        crystal(mesh, fractureRng, crownX, .58, .02, .087, .13);
+        crystal(mesh, fractureRng, variant == 1 ? -.23D : .19D, .31, .08, .073, .16);
+        for (int step = 0; step < 3; step++) {
+            double x = variant == 1 ? -.29D : .28D;
+            double z = -.29D + step * .078D;
+            block(mesh, step == 2 ? CARVED : BASALT, x, -.465D + step * .035D,
+                    z, .29D - step * .025D, .071D, .125D);
+        }
         return mesh.toArray(Face[]::new);
     }
 

@@ -57,6 +57,8 @@ public class RamLandingProbe {
         boolean move(Skeleton e,Location at){if(!acceptMove)return false;e.at=at.clone();return true;}
         boolean checkpoint(){saves++;return !saveFailure;}
         boolean saveFailure;
+        // Pose cues are client-facing only; the landing contract is physics.
+        void pose(Skeleton e,String pose,int durationTicks){}
     }
     Skeleton pillarSkeleton=new Skeleton(76.6);
     Host host=new Host();

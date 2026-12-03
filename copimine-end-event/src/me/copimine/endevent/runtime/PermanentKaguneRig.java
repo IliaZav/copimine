@@ -70,10 +70,18 @@ public final class PermanentKaguneRig {
     }
 
     private static Matrix4f delta(BoneTransform pose, Vec3 origin, Vec3 rest) {
-        return new Matrix4f(TentacleRigTransformPolicy.local(
+        // The policy returns a column-major 4x4 array; JOML's 16-float constructor
+        // takes the same column-major order. The array constructor is missing in
+        // the JOML build CI compiles against, so pass the components explicitly.
+        float[] local = TentacleRigTransformPolicy.local(
                 origin.x() + pose.translationX(), origin.y() + pose.translationY(),
                 origin.z() + pose.translationZ(), Math.toRadians(rest.x()) + pose.pitch(),
-                Math.toRadians(rest.y()) + pose.yaw(), Math.toRadians(rest.z()) + pose.roll(), 1.0D))
+                Math.toRadians(rest.y()) + pose.yaw(), Math.toRadians(rest.z()) + pose.roll(), 1.0D);
+        return new Matrix4f(
+                local[0], local[1], local[2], local[3],
+                local[4], local[5], local[6], local[7],
+                local[8], local[9], local[10], local[11],
+                local[12], local[13], local[14], local[15])
                 .scale(pose.scaleX(), pose.scaleY(), pose.scaleZ());
     }
 

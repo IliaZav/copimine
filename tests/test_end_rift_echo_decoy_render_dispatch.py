@@ -21,6 +21,7 @@ not be reachable only from EndermanRenderState.
 """
 
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -229,17 +230,21 @@ def test_the_submitted_pose_is_captured_before_the_deferred_lambda():
     text = CHAMELEON.read_text("utf-8")
     start = text.index("public static void submit(")
     body = text[start: text.index("\n    }\n", start)]
-    assert "GuardianPose pose = guardian.currentPose();" in body, (
+    capture = re.search(
+        r"(?:ChameleonGuardianGeometry\.)?GuardianPose pose = guardian\.currentPose\(\);",
+        body,
+    )
+    assert capture is not None, (
         "the pose must be captured eagerly, per submission"
     )
-    assert "faces(pose)" in body, (
+    assert re.search(r"faces\(pose\b", body), (
         "the deferred lambda must close over the captured pose, not the model"
     )
     assert "faces(guardian.currentPose())" not in body, (
         "reading the shared model inside the deferred lambda repeats the "
         "last-submitted pose on every decoy"
     )
-    capture_at = body.index("GuardianPose pose = guardian.currentPose();")
+    capture_at = capture.start()
     lambda_at = body.index("submitCustomGeometry(")
     assert capture_at < lambda_at, (
         "the pose must be captured before the lambda is handed to the collector"

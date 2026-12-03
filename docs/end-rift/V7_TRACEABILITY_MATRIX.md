@@ -349,7 +349,7 @@ observed end-to-end.
 | V7-08 Wave 3→4 | `event-mobs=13` with the portal frame (`22`), `event-mobs=7` with obelisk-style enemies (`31`). | spawn + visuals OBSERVED; portal capture and Giant not played |
 | V7-09 Wave 5 | `event-mobs=17`, rift projectiles, black fog wall (`34`). | spawn + visuals OBSERVED |
 | V7-10 Wave 6 | HUD `плит осталось: 4, опора 1/5` (`41`); forge `INTACT`→`CANNONS_DOWN` (458→1098→1354 cells); main tower stages 0 and 1 built (`47`); stage 2 refused on an occupied site (`48`, `WAVE_SIX_STRUCTURE_REFUSED reason=occupied`). | PARTIAL — siege geometry and tower stages observed; ram breach not played |
-| V7-10 test hook | `cmend test wave 6 capture` cannot place the player in the sphere: wave 6 objective is `RIFT_RAM`, so no ritual sphere exists. | FIXED in `d1be213b` — explicit `capture` is refused before spawning; `combat` is the only siege mode |
+| V7-10 test hook | `cmend test wave 6 capture` cannot place the player in the sphere: wave 6 objective is `RIFT_RAM`, so no ritual sphere exists. | FIXED in `d1be213b` — explicit `capture` is refused before spawning; `combat` is the only siege mode; LIVE RCON on the deployed jar 2026-12-02 returns the refusal with `wave=0` afterwards; re-verified on `f16ba458` 2026-12-03 (same refusal, `wave=0` after) |
 | V7-12 / V7-13 / V7-66 Wave 7 Warden | `event-mobs=75`, `Хранитель Бездны` bar, large Warden body and multipart Kagune (`66`). | PARTIAL — presentation observed; trials and Echo duel not played |
 | V7-18/19/20/62/63/64 four Guardian phases | `6 000 / 6 000` → RIFT `4 140` → OVERLOAD → LAST_SEAL `1 740` (`49/52/53/54`). | phases OBSERVED; full fight not played |
 | V7-62 chest beam | white core + cyan/pink beams (`55/56`); `Boss spell test started: chest_beam`. | VISUAL_PASS for the charge/beam frames |
@@ -360,19 +360,44 @@ observed end-to-end.
 | Signed native receipt | no `MIGRATION_ACCEPTANCE_PUBLIC_KEY`, no `acceptance.json`/`acceptance.sig`; lock candidate stays `nativeVerified: false`. | BLOCKED-OWNER |
 
 Findings: N-01 AuthMe pre-join dialog blocks this client (production join risk,
-needs an owner decision), N-03 stale wave-6 `capture` test mode, N-04 correct
-occupied-cell refusal for `ram 2`, N-05 `cmend test visuals mobs` exceeds the
-RCON reply limit. Details in the evidence README.
+needs an owner decision), N-03 stale wave-6 `capture` test mode — CLOSED and
+live-verified on `d1be213b` and again on `f16ba458`, N-04 correct occupied-cell
+refusal for `ram 2`, N-05 `cmend test visuals mobs` RCON overflow — CLOSED and
+live-verified on `d1be213b` and on `f16ba458` (12 sender lines + summary
+`MOB_VISUAL_TOTAL=25 … fullDetail=server-log`, 25 detail lines in `latest.log`).
+Details in the evidence READMEs.
 
 Not exercised and therefore still not a pass: a full wave played to completion,
 the Wave 6 ram breach, death/disconnect mid-wave, duplicate-callback bursts and
 native load profiling.
 
-Deployment: jar `2a576fa9…` (3 128 077 B) active on `copimine-game.service`,
-0 SEVERE/ERROR after the final boot, resource-pack push restored, AuthMe and
-Emotecraft restored, CI run `46777495518` for `0d289004` green.
+Deployment: native run jar `2a576fa9…` (3 128 077 B) was active on
+`copimine-game.service` during the run, 0 SEVERE/ERROR, resource-pack push
+restored, AuthMe and Emotecraft restored, CI run `46777495518` for `0d289004`
+green. It was then replaced by `d1be213b…` (3 127 804 B) after CI run
+`46806650626` for `b18e974d` went green: `Done (46.289s)`, 0 SEVERE/ERROR, and
+both test hooks were re-checked over RCON on the new jar (see below).
 
-N-03 and N-05 were closed afterwards in `d1be213b` (see the ledger section
-`Release 2026-12-02b`): `capture` for wave 6 is refused before any spawn and
-`test visuals mobs` is capped to 12 sender lines with full detail in the server
-log.
+The final candidate is `f16ba458…` (3 170 852 B), source `e6c54783`, CI run
+`46992778826` green (all three jobs). It replaces `d1be213b` because the legacy
+`java-plugins` gate compiles with JOML 1.10.5, where `Matrix4f(float[])` does not
+exist; `PermanentKaguneRig` now uses the explicit 16-float constructor (probe
+`JOML 1.10.5 constructor OK`, 26.3 gradle exit 0, 268 targeted tests pass,
+`check_pins.py` exit 0). Deployment: backup
+`/opt/copimine-game/backups/end-rift-jar-20261203T001716Z`, staged = installed
+hash, `Done (46.610s)`, new boot 09:13:04 `Done (44.787s)`, `ERR_AFTER_BOOT=0`,
+`generation=47 wave=0 event-mobs=0`, `invariants failures=0`,
+`journal=RESTORED entries=176`, production AuthMe `preJoin.enable: true`
+restored. Live re-checks on `f16ba458`: wave-6 `capture` refusal, `combat` siege
+with a live Ram and tower stages 0/1, `cmend test visuals mobs` sender cap, and
+Guardian `6000 → rift → overload → last_seal (1740/6000)` plus a chest-beam cast.
+
+N-03 and N-05 were closed in `d1be213b` (ledger section
+`Release 2026-12-02b`, evidence README `Follow-up 2026-12-02b`):
+`cmend test wave 6 capture` now answers
+`Волна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет;
+используйте /cmend test wave 6 combat.` before any spawn, and
+`cmend test visuals mobs` sends 12 detail lines plus a `senderLines=12
+fullDetail=server-log` summary while all 13 lines go to the server log. Both were
+observed on the deployed jar with no player online; the old jar's ambiguous
+`Тестовая волна не запущена` reply is recorded in the same evidence section.

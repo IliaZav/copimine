@@ -3,9 +3,9 @@
     "generatedFor":  "CopiMine release hardening",
     "clientArchive":  {
                           "path":  "thirdparty/CopiMineMods.zip",
-                          "sha1":  "5c1966a6175b2acd783685fd6995698528d6d22b",
+                          "sha1":  "07849c4c73a0e7fb5463151469de1c043e3a0be4",
                           "downloadPath":  "/downloads/CopiMineMods.zip",
-                          "sha256":  "3044836694380e4c65829f5d91745af89671535a61b987196b4f9ccacf2778e2"
+                          "sha256":  "3bc4259ca5fb6332e2cc3bfc4afc91587ed34afece7ce733c6afd77c60e68647"
                       },
     "requiredExternal":  [
 
@@ -16,9 +16,9 @@
                                              "name":  "CopiMineClient",
                                              "version":  "0.1.1",
                                              "path":  "thirdparty/client-mods/CopiMineClient-0.1.1.jar",
-                                             "sha1":  "603b9465362ce4bc455e2f5fff831162c676e35b",
+                                             "sha1":  "840cb43da16a24c160036a42e47303d05879a28a",
                                              "license":  "Proprietary",
-                                             "sha256":  "70a9669ff259b37ca1e62f467fef4ea0211c0e0de44434b109b0f724339f1d03"
+                                             "sha256":  "6c2dca15b6aee23c45cb0a0076a0f12bd8b815cae2dad2210c1ccb3eb76a9c23"
                                          },
                                          {
                                              "name":  "CustomSkinLoader",

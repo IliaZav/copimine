@@ -65,6 +65,15 @@ public class GuardianWarningRestartProbe {
     final Map<Integer,Integer> tentacleGuardianSpawnFailures=new HashMap<>();
     final Map<UUID,Entity> ownedEntities=new HashMap<>();
     final Map<UUID,UUID> tentacleHitboxesByDisplay=new HashMap<>(),tentacleDisplaysByHitbox=new HashMap<>();
+    // The Last Seal checkpoint stores the two-stage ground collapse and its
+    // cooldown; restore/encode read both, so this probe owns them too.
+    int lastSealGroundCollapse;
+    long nextLastSealGroundCollapseTick;
+    static final String LAST_SEAL_GROUND_COLLAPSE="boss-last-seal-ground-collapse";
+    boolean permanentKaguneCarriersLive(UUID displayId){
+        Entity entity=ownedEntities.get(displayId);
+        return entity!=null&&entity.isValid()&&!entity.isDead();
+    }
     long generation=7,tentacleActiveMillis,tentacleDamageWindowEndsMillis=-1;
     long tentacleGuardianRegenerationDisabledGeneration=Long.MIN_VALUE,tentacleGuardianRegenerationNextStepMillis;
     double tentacleGuardianRegenerationGranted;

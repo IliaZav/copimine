@@ -23,6 +23,7 @@ def test_profile_main_binding_preserves_attempt_and_filters_diagnostic_players(t
     probe.write_text(r'''
 import java.util.*;import java.util.logging.*;
 import me.copimine.endevent.domain.EventPhase;
+import me.copimine.endevent.domain.BossPhase;
 import me.copimine.endevent.domain.CocoonFallPolicy;
 import me.copimine.endevent.domain.TentacleGuardianPolicy;
 import me.copimine.endevent.domain.WaveTwoEntityRecoveryPolicy;
@@ -63,6 +64,11 @@ public class CombatProfileMainProbe {
     Set<UUID> officialRewardRoster=new LinkedHashSet<>();UUID prisoner;
     Set<UUID> waveTwoCleanupEntityUuids=new LinkedHashSet<>(),waveTwoOutstandingEntityUuids=new LinkedHashSet<>();
     me.copimine.endevent.domain.GuardianDeathLedger guardianDeaths=new me.copimine.endevent.domain.GuardianDeathLedger(71L);
+    // The checkpoint now persists the two-stage Last Seal ground collapse, so the
+    // probe owns the same phase and counter fields the production methods read.
+    me.copimine.endevent.domain.BossPhase bossPhase=me.copimine.endevent.domain.BossPhase.AWAKENING;
+    int lastSealGroundCollapse;
+    static final String LAST_SEAL_GROUND_COLLAPSE="boss-last-seal-ground-collapse";
     Map<Integer,Double> tentacleGuardianHealth=new HashMap<>();Map<Integer,Long> tentacleGuardianRespawnDeadlineMillis=new HashMap<>();
     final Set<Integer> tentacleGuardianWarnedSlots=new HashSet<>();
     double tentacleGuardianRegenerationGranted;
@@ -123,7 +129,11 @@ public class CombatProfileMainProbe {
         main.tentacleGuardianRespawnDeadlineMillis.put(0,90_000L);
         main.tentacleGuardianWarnedSlots.add(0);
         var checkpoint=main.objectiveProgressSnapshot();
-        require("0".equals(checkpoint.get("boss-small-roster.count")),"living-roster codec coexists with combat profile");
+        var rosterCodec=me.copimine.endevent.domain.SmallKaguneRosterSnapshot.encode(main.eventId,main.generation,List.of());
+        require("0".equals(rosterCodec.get("boss-small-roster.count"))&&rosterCodec.size()==4,
+                "living-roster codec still encodes an empty roster beside the combat profile");
+        require(checkpoint.keySet().stream().noneMatch(k->k.startsWith("boss-small-roster.")),
+                "the checkpoint never fabricates a small-Kagune roster it does not own");
         require(checkpoint.containsKey("combat-profile.schema")&&checkpoint.containsKey("other-objective"),"profile and wave objective checkpoint coexist");
         require("DONE".equals(checkpoint.get("boss-guardian-respawn-warned.0")),
                 "guardian warning receipt coexists with combat profile and objective checkpoint");

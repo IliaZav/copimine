@@ -40,6 +40,11 @@ public class CocoonFallAdapterProbe {
     UUID bossUuid=new UUID(0,1);static final long BOSS_PHASE_VISUAL_TRANSITION_MILLIS=800;
     List<String> animations=new ArrayList<>();
     String eventId="test", recoveryReason="";
+    // Entering the cocoon fall cancels any scheduled LAST_SEAL major cast. The
+    // production schedule class is not on this probe's compile path, so the
+    // fixture supplies the only member the break path calls.
+    static final class LastSealMajorCastSchedule { void clear(){} }
+    final LastSealMajorCastSchedule lastSealMajorCasts=new LastSealMajorCastSchedule();
     boolean cocoonFallStarted, cocoonLandingPlayed, rejectMove, redirectMove, oldCast=true, oldRing=true, oldProjectiles=true;
     int cocoonFallElapsedTicks=-1, cocoonFallMoveFailures;
     CocoonFallPolicy.Stage cocoonFallStage=CocoonFallPolicy.Stage.COCOONED;

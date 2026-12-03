@@ -283,3 +283,95 @@ one client on the host, duo-only HUD and ability paths are `NATIVE_BLOCKED`
 Anything not observed in a real client stays `BLOCKED`/`NATIVE_BLOCKED` in
 `V7_TRACEABILITY_MATRIX.md`; this file never upgrades a row without a still or a
 recorded client observation.
+
+## Follow-up 2026-12-02b — the two test-hook defects are fixed
+
+Commit `b18e974d` closes N-03 and N-05 in code. The native run above keeps its
+original statuses; this section adds proof of the fix, not retroactive evidence
+for the earlier jar.
+
+| Step | Result |
+|---|---|
+| Source | `b18e974d` on `deepseek/end-rift-v7-full-rework` |
+| Jar | `d1be213bb5ab702e79588b82a14c669af08936404515182c07764c13d9dd9e27`, 3 127 804 B |
+| Strings in the built class file | `fullDetail=server-log` and `ритуальной сферы и захвата` both found in `CopiMineEndEvent.class` |
+| Local gate | `powershell -File build/tools/run_gate.ps1` → `GATE_EXIT=0` |
+| CodeRabbit CLI | `coderabbit review --committed --base-commit be2d37d5 --agent` → `findings: 0`, 9 files reviewed, exit 0 |
+| `git diff --check` | clean (added lines normalised to the per-file EOL style) |
+
+N-03. Wave 6 is `RIFT_RAM`; the ritual sphere is never spawned. An explicit
+`cmend test wave 6 capture` is now refused before `spawnTestWave` with
+`Волна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет;
+используйте /cmend test wave 6 combat.` A bare `cmend test wave 6` selects
+`combat`. The dead `prepareSandboxRitualCapture`, the candidate UUID field and
+the candidate reordering in `attemptRitualPrisonerCapture` are gone; the legacy
+restart path for a save that still carries a ritual sphere is untouched.
+
+N-05. `cmend test visuals mobs` no longer overflows one RCON packet. Every
+`MOB_VISUAL` line goes to the server log, the sender receives at most
+`MOB_VISUAL_SENDER_LINES` (12) detail lines, and the reply ends with
+`MOB_VISUAL_TOTAL=<n> distinctVisuals=<m> roles={…} senderLines=12
+fullDetail=server-log official_phase_unchanged=true roster_unchanged=true
+victory_unchanged=true`.
+
+### Live baseline on the old jar `2a576fa9` (before the swap)
+
+Captured through the same RCON helper that the "after" run uses, with no player
+online (`wave=0` at the start):
+
+```
+== cmend test wave 6 capture ==
+Тестовая волна не запущена; причина записана в серверном журнале.
+== cmend status ==
+wave=0 event-mobs=0 boss=none
+```
+
+The reply is the generic spawn failure, and the server log contains no line for
+that attempt (`grep -n "capture\|захват\|TEST_WAVE"` → no match), so the
+"причина записана в серверном журнале" hint points at nothing. After:
+
+```
+== cmend test showroom ==
+== cmend status ==
+wave=0 event-mobs=86 boss=…
+== cmend test visuals mobs ==
+MOB_VISUAL uuid=… role=… clientVisual=… boundViewers=0 resource=…
+… (all 13 reported mobs, no cap, no per-line log)
+MOB_VISUAL_TOTAL=13 official_phase_unchanged=true roster_unchanged=true victory_unchanged=true
+```
+
+`latest.log` held exactly one `MOB_VISUAL_TOTAL=13` line and zero
+`MOB_VISUAL uuid=` lines, so the whole detail block went to the sender only.
+The showroom needs `cmend cleanup confirm` (a bare `cmend cleanup` just asks for
+confirmation and clears nothing).
+
+### After the swap to `d1be213b` (same RCON helper, no player online)
+
+```
+== cmend test wave 6 capture ==
+Волна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет; используйте /cmend test wave 6 combat.
+== cmend status ==
+wave=0 event-mobs=0 boss=none
+```
+
+```
+== cmend test showroom ==
+SHOWROOM готов: статичны boss, щупальца и все варианты волновых мобов. Официальный phase/roster/victory не изменены.
+== cmend test visuals mobs ==
+… 12 "MOB_VISUAL uuid=" lines (13 reported, the cap drops the 13th) …
+MOB_VISUAL_TOTAL=13 distinctVisuals=13 roles={RITUAL_GUARD=3, WAVE_GUARDIAN=3, WAVE_MOB=3, ELITE=3, RITUAL_CASTER=1} senderLines=12 fullDetail=server-log official_phase_unchanged=true roster_unchanged=true victory_unchanged=true
+```
+
+The reply is 14 lines and `mcrcon` accepts it; `latest.log` contains 13
+`MOB_VISUAL uuid=` lines (all detail) plus the same summary. `cmend cleanup
+confirm` then returned `wave=0 event-mobs=0 boss=none`, `occupied=0`,
+`gate=RESTORED`.
+
+Deployment facts: backup `/opt/copimine-game/backups/end-rift-jar-20261202T195608Z`,
+installed `d1be213b…`, `Done (46.289s)`, `severe_or_error_count=0`. CI run
+`46806650626` for `b18e974d`: all three jobs success.
+
+Residue noted, not hidden: the showroom leaves `bossPhase=LAST_SEAL` in
+`cmend status` with no boss alive (`clearBossOnly` does not reset the field).
+`configureBoss()` assigns `BossPhase.AWAKENING` on every spawn, so it cannot
+leak into a real fight; `endUnlocked=false`, `victory=NONE`.

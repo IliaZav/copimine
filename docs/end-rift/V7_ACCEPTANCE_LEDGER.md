@@ -1308,3 +1308,125 @@ Tests were moved with the contract, not weakened:
   touches `ritualSphereVisualUuid` and still passes the siege roster predicate.
 - `test_end_event_current_contract.py` additionally pins the sender cap, the
   full log line and `fullDetail=server-log`.
+
+### Deployment and live verification (2026-12-02b)
+
+| Step | Evidence |
+|---|---|
+| CI at the final SHA | run `46806650626` for `b18e974d`: `static-and-contract` success, `migration-postgres-contract` success, `java-plugins` success |
+| CodeRabbit CLI | `findings: 0`, 9 files reviewed, exit 0 |
+| Backup before swap | `/opt/copimine-game/backups/end-rift-jar-20261202T195608Z` (jar `2a576fa9…` + `CopiMineEndEvent/config`) |
+| Installed jar | `d1be213bb5ab702e79588b82a14c669af08936404515182c07764c13d9dd9e27`, 3 127 804 B |
+| Restart | `Done (46.289s)`, `severe_or_error_count=0`, service `active` |
+
+The same RCON commands were captured on the old jar and on the new one, with no
+player online, so the difference cannot come from a live client:
+
+```
+# old jar 2a576fa9
+cmend test wave 6 capture
+  -> Тестовая волна не запущена; причина записана в серверном журнале.
+     (and latest.log has no line for the attempt)
+# new jar d1be213b
+cmend test wave 6 capture
+  -> Волна 6 — осада Тарана Разлома: ритуальной сферы и захвата в ней нет;
+     используйте /cmend test wave 6 combat.
+cmend status -> wave=0 event-mobs=0 boss=none   (nothing spawned)
+```
+
+```
+# new jar, after cmend test showroom (event-mobs=86)
+cmend test visuals mobs
+  -> 12 MOB_VISUAL detail lines sent (13 reported)
+  -> MOB_VISUAL_TOTAL=13 distinctVisuals=13
+     roles={RITUAL_GUARD=3, WAVE_GUARDIAN=3, WAVE_MOB=3, ELITE=3, RITUAL_CASTER=1}
+     senderLines=12 fullDetail=server-log official_phase_unchanged=true
+     roster_unchanged=true victory_unchanged=true
+  -> reply is 14 lines total, mcrcon accepts it
+server log: 13 "MOB_VISUAL uuid=" lines + the same summary
+cmend cleanup confirm -> wave=0 event-mobs=0 boss=none, occupied=0, gate=RESTORED
+```
+
+One cosmetic residue is recorded, not hidden: the showroom sets
+`bossPhase=LAST_SEAL`, and `clearBossOnly` leaves that value visible in
+`cmend status` while no boss is live. It cannot leak into a real fight:
+`configureBoss()` sets `bossPhase = BossPhase.AWAKENING` for every spawn
+(`CopiMineEndEvent.java`, the assignment right after
+`bossPhasePresentationUntilMillis = 0L`), and `endUnlocked=false`,
+`victory=NONE`.
+
+## Release 2026-12-03 — JOML CI fix, `f16ba458` candidate, post-fix native run
+
+CI run `46986149745` on `9019c65e` failed the `java-plugins` job while
+`static-and-contract` and `migration-postgres-contract` were green:
+
+```
+PermanentKaguneRig.java:73: error: no suitable constructor found
+    for Matrix4f(float[])
+```
+
+The legacy plugin gate compiles with Paper 1.21.1 and JOML **1.10.5**, which has
+no `Matrix4f(float[])` constructor; the 26.3 runtime uses JOML 1.10.9. The rig
+now builds the same column-major matrix through the explicit 16-float
+constructor, so the source compiles on both JOML lines without a version shim.
+Proof that the fix is the right one, not a test relaxation:
+
+| Step | Evidence |
+|---|---|
+| Bytecode | `javap -c PermanentKaguneRig.class` still contains `Matrix4f."<init>":(FFFFFFFFFFFFFFFF)V` (the 16-float constructor) and no float-array call |
+| Legacy probe | `build/tools/probe/JomlConstructorProbe.java` linked against JOML 1.10.5 printed `JOML 1.10.5 constructor OK` |
+| 26.3 compile | `build/tools/gradle_end_event.ps1` → `GRADLE_EXIT=0` |
+| Targeted pytest | 268 passed across the EndEvent/26.3 contract files, 13 skipped |
+| Pins | `repin_20261130.py` rewrote lock/test/inventory; `check_pins.py` exit 0 |
+| Candidate | `f16ba4589b4bb32df667d6940203ab428d06afe17e958656aa0d7ca9ac6d25bf`, 3 170 852 B |
+| CI at the candidate SHA | run `46992778826` for `e6c54783`: all three jobs success |
+| CodeRabbit | `coderabbit review --agent --committed --base-commit 9019c65e` → `CR_EXIT=0`, `findings: 0`, 9 files reviewed including `PermanentKaguneRig.java`; log `build/tools/coderabbit_fa4964a0.log` |
+
+### Deployment and live verification (`f16ba458`, 2026-12-03)
+
+| Step | Evidence |
+|---|---|
+| Upload/preflight | staged `/tmp/CopiMineEndEvent-f16ba458.jar` hash = expected = `f16ba458…` (server preflight log) |
+| Backup | `/opt/copimine-game/backups/end-rift-jar-20261203T001716Z` |
+| Restart | `Done (46.610s)`, service `active`, `post-boot SEVERE/ERROR = 0` |
+| Installed jar | `f16ba4589b4bb32df667d6940203ab428d06afe17e958656aa0d7ca9ac6d25bf`, 3 170 852 B |
+| AuthMe | production `preJoin.enable: true` restored before the final restart |
+| Second restart | `[09:13:04] Done (44.787s)`, `ERR_AFTER_BOOT=0`, `generation=47`, `wave=0`, `invariants failures=0`, `journal=RESTORED entries=176` |
+
+Live RCON checks on the deployed jar (tester inside the arena):
+
+- `cmend test wave 6 capture` → the N-03 refusal text, `wave=0` afterwards.
+- `cmend test wave 6 combat` → siege sandbox, live Ram (`health 191.58`), tower
+  stages 0/1, HUD `опора треснула 0/3`; the armored body close-up is still
+  `NATIVE_BLOCKED`.
+- `cmend test wave 1` + `cmend test visuals mobs` → 12 sender lines, summary
+  `MOB_VISUAL_TOTAL=25 distinctVisuals=2 roles={WAVE_MOB=24, ELITE=1}
+  senderLines=12 fullDetail=server-log`, 25 detail lines in `latest.log` (N-05).
+- `cmend boss spawn` / `phase rift|overload|last_seal` → `1740/6000` LAST_SEAL;
+  `cmend boss spell chest_beam` → started, `debug boss` shows `CHEST_STRIKE`,
+  11 hitbox proxies, 6 permanent tentacles.
+- `cmend test showroom` → static boss, tentacles and wave-mob lineup; torn down
+  with `cmend cleanup confirm`.
+- Post-run cleanup: `cmend cleanup confirm`, `cmend wave clear`,
+  `cmend reset confirm` → `wave=0 event-mobs=0 boss=none`, `occupied=0`,
+  `gate=RESTORED`.
+
+Full stills and hashes: `docs/end-rift/evidence/2026-12-03/README.md`.
+Unchanged blockers: N-01 AuthMe join (owner decision), the signed native
+receipt (no key), the ram armor close-up, death/disconnect mid-wave and duo
+Q/W/E (one client), Wave 7 V4 author assets, and native load profiling.
+
+### Superseded small-Kagune roster (owner commit `322b33ff`)
+
+The owner rework replaced the roaming small-Kagune spawner with the multipart
+`PermanentKaguneRig` (`tentacleRigSections`, `spawnPermanentKaguneCarrier`,
+`permanentKaguneContact`) and routes the old `SMALL_KAGUNE` spell to the finite
+ring (`startKaguneRingCast`). Consequently the restoration path for a live small
+roster (`SmallKaguneRestoration`, `SmallKaguneRosterSnapshot`,
+`SmallKaguneCadence`) has no caller and is now unreferenced. This is a
+consequence of the approved redesign, not a live regression: nothing spawns
+those actors, so nothing can be restored. The classes are left in the tree
+rather than deleted, because removing owner-authored files is an owner decision;
+the traceability rows for §6.6 stay UNIT_PASS on the ring/cleanup contracts.
+Permanent-rig survival across a restart is not yet observed (`NATIVE_BLOCKED`),
+since the run had no live boss at the restart point.

@@ -22,6 +22,8 @@ import me.copimine.endevent.domain.RiftRamSwarmPolicy;
 import me.copimine.endevent.domain.RiftRamRecoveryPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 public class RamRuntimeProbe {
+  // The recovery decision records whether the last charge actually connected.
+  boolean chargeMissed;
   enum Action { CHARGE, CHASE, STUN, DEAD, RECOVER, TRAMPLE, TRAMPLE_WARN, CHARGE_WARNING }
   enum Sound { BLOCK_DEEPSLATE_BREAK, BLOCK_ANVIL_BREAK, BLOCK_DEEPSLATE_HIT, ENTITY_IRON_GOLEM_HURT }
   enum Material { NETHERITE_BLOCK }

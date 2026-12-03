@@ -332,6 +332,7 @@ final class LastSealArenaReveal {
                 environmentStarted = environment.start(floor, fissureScene(),
                         (at, envelope) -> visualEnvelopeClear(at, envelope, protectedCell),
                         (at, width) -> visualVolumeClear(at, width, at.getBlockY(), at.getBlockY(), protectedCell),
+                        (at, width) -> sealFloorClear(at, width, protectedCell),
                         approvedCavityAnchors(world, protectedCell), Bukkit.getLogger());
             } catch (RuntimeException failure) {
                 environment.stop();
@@ -339,7 +340,7 @@ final class LastSealArenaReveal {
             }
         }
         if (open && !environmentStarted && environmentAttempts >= 5 && now >= nextEnvironmentAttempt) {
-            throw new IOException("Last Seal scene did not admit the required islands, ribs, fissures and debris");
+            throw new IOException("Last Seal scene did not admit the required seal, islands, ribs, fissures and debris");
         }
         if (open) {
             environment.tick(now, Bukkit.getLogger());
@@ -409,6 +410,20 @@ final class LastSealArenaReveal {
                 cell.set(x + .5D, y + .5D, z + .5D);
                 if (protectedCell.test(cell) || protects(cell, owner)
                         || !block.isPassable() || block.isLiquid()) return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean sealFloorClear(Location at, double width, Predicate<Location> protectedCell) {
+        int y = at.getBlockY();
+        if (!visualVolumeClear(at, width, y, y, protectedCell)) return false;
+        World world = at.getWorld();
+        int x0 = (int) Math.floor(at.getX() - width), x1 = (int) Math.floor(at.getX() + width);
+        int z0 = (int) Math.floor(at.getZ() - width), z1 = (int) Math.floor(at.getZ() + width);
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
+                if (!world.getBlockAt(x, y - 1, z).getType().isSolid()) return false;
             }
         }
         return true;

@@ -30,6 +30,7 @@ final class LastSealWorldMesh {
     private static final Face[][] ISLANDS = { island(31), island(19), island(53) };
     private static final Face[][] DEBRIS = { debris(11), debris(29), debris(61) };
     private static final Face[] RIB = rib();
+    private static final Face[] DAIS = dais();
     private static final Face[] CAVITY_MESH = cavity();
     private static final Face[][] SHELL = { shell(6), shell(7), shell(8) };
     private static final Face[][] FRACTURES = { fracture(2), fracture(3), fracture(4) };
@@ -38,15 +39,19 @@ final class LastSealWorldMesh {
 
     static boolean recognizes(String token) {
         return switch (token) {
-            case "seal_island", "seal_debris", "seal_rib",
+            case "seal_island", "seal_debris", "seal_rib", "seal_dais",
                  "seal_fracture_2", "seal_fracture_3", "seal_fracture_4",
-                 "seal_fissure_cavity", "seal_cocoon" -> true;
+                 "seal_fissure_cavity", "seal_cocoon", "seal_cocoon_break" -> true;
             default -> false;
         };
     }
 
     static boolean isEnvironment(String token) {
-        return recognizes(token) && !token.equals("seal_cocoon");
+        return recognizes(token) && !isCocoon(token);
+    }
+
+    static boolean isCocoon(String token) {
+        return token.equals("seal_cocoon") || token.equals("seal_cocoon_break");
     }
 
     static RenderType layer() { return RenderTypes.entityCutout(MATERIALS); }
@@ -58,11 +63,13 @@ final class LastSealWorldMesh {
         boolean shard = token.equals("seal_debris");
         boolean cavity = token.equals("seal_fissure_cavity");
         boolean rib = token.equals("seal_rib");
+        boolean dais = token.equals("seal_dais");
+        boolean planar = fault || cavity || dais;
         boolean restoring = cast.stage() == 255;
         int groundCollapse = (cast.stage() & 64) != 0 ? 2 : (cast.stage() & 32) != 0 ? 1 : 0;
-        boolean broken = rib && (cast.stage() & 3) != 0 && !restoring;
+        boolean broken = (rib || dais) && (cast.stage() & 3) != 0 && !restoring;
         boolean entering = !restoring && !broken && (cast.stage() & 16) == 0;
-        double intro = entering && !fault && !cavity && !SpellVisualRenderer.reducedMotion()
+        double intro = entering && !planar && !SpellVisualRenderer.reducedMotion()
                 ? Math.clamp(seconds / 2.2, 0, 1) : 1;
         double rise = intro * intro * (3 - 2 * intro);
         boolean moving = !SpellVisualRenderer.reducedMotion();
@@ -88,19 +95,19 @@ final class LastSealWorldMesh {
             if (dx * dx + dy * dy + dz * dz > range * range
                     || dx * forward.x + dy * forward.y + dz * forward.z < -extent) continue;
             Face[] mesh = fault ? FRACTURES[token.charAt(token.length() - 1) - '2']
-                    : rib ? RIB : cavity ? CAVITY_MESH : shard ? DEBRIS[variant] : ISLANDS[variant];
+                    : rib ? RIB : dais ? DAIS : cavity ? CAVITY_MESH : shard ? DEBRIS[variant] : ISLANDS[variant];
             int cost = 4 * mesh.length;
             if (drawn + cost > budget) break;
-            double drift = moving && !fault && !cavity ? Math.sin(lane.x() * .61 + lane.z() * .21
+            double drift = moving && !planar ? Math.sin(lane.x() * .61 + lane.z() * .21
                     + seconds * (shard ? .87 : .43)) * (shard ? .24D : .34D) : 0;
-            double separation = breakAge * breakAge * .85;
-            double drop = collapse * collapse * lane.radius() * (rib ? .26D : .44D);
+            double separation = planar ? 0D : breakAge * breakAge * .85;
+            double drop = planar ? 0D : collapse * collapse * lane.radius() * (rib ? .26D : .44D);
             matrices.pushPose();
             matrices.translate(lane.x(), lane.y() + drift - drop
-                    - (fault || cavity ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
+                    - (planar ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
             matrices.rotate(Axis.YP, (float) (-Math.atan2(lane.dz(), lane.dx())
                     + (moving ? drift * .09 : 0) + separation * .36));
-            if (fault) {
+            if (dais || fault) {
                 matrices.scale(lane.length(), (float) (1 - retreat), lane.radius());
             } else if (cavity) {
                 matrices.scale(lane.radius(), (float) (1 - retreat), lane.radius());
@@ -116,6 +123,8 @@ final class LastSealWorldMesh {
             PoseStack.Pose pose = matrices.last();
             for (Face face : mesh) {
                 boolean emissive = face.material() == VEIN || face.material() == CRYSTAL;
+                if (dais && emissive && (broken || falling)
+                        && face.a().x < Math.max(breakAge, collapse) * .88D) continue;
                 double pulse = .7 + .28 * Math.cos(seconds * 2.7 - face.a().x * 15);
                 if (fault && (cast.stage() & 15) > 0 && !restoring && seconds < 1.4) {
                     pulse += .7 * Math.max(0, 1 - Math.abs(seconds * .85 - face.a().x) * 6);
@@ -158,7 +167,7 @@ final class LastSealWorldMesh {
         if (roster < 6 || roster > 8 || lane.radius() < 2 || lane.radius() > 10.25F
                 || camera.distanceToSqr(lane.x(), lane.y(), lane.z()) > 96 * 96) return 0;
         int mask = cast.stage();
-        boolean rupture = mask == 0;
+        boolean rupture = cast.spellId().equals("seal_cocoon_break") || mask == 0;
         boolean reducedMotion = SpellVisualRenderer.reducedMotion();
         float burst = (float) Math.clamp(seconds / .95, 0, 1);
         int alpha = rupture ? (int) (135 * (1 - burst)) : 110;
@@ -166,7 +175,7 @@ final class LastSealWorldMesh {
         Face[] section = SHELL[roster - 6];
         int drawn = 0;
         for (int slot = 0; slot < roster; slot++) {
-            if (!rupture && (mask & (1 << slot)) == 0) continue;
+            if (mask != 0 && (mask & (1 << slot)) == 0) continue;
             if (drawn + section.length * 4 > budget) break;
             matrices.pushPose();
             matrices.translate(lane.x(), lane.y(), lane.z());
@@ -386,6 +395,34 @@ final class LastSealWorldMesh {
         face(mesh, material, c, b, B, C);
         face(mesh, material, e, c, C, E);
         face(mesh, material, a, e, E, A);
+    }
+
+    /** Floor-level masonry inlays. All silhouettes stay inside the admitted course. */
+    private static Face[] dais() {
+        var mesh = new ArrayList<Face>();
+        for (int tile = 0; tile < 10; tile++) {
+            double x = tile / 10D, next = (tile + .97D) / 10D;
+            double edge = tile == 0 || tile == 9 ? .65D : .96D;
+            inlay(mesh, tile % 3 == 1 ? OBSIDIAN : BASALT, x, next, -edge, edge, .008D);
+            inlay(mesh, CARVED, x + .008D, next - .008D, -.68D, -.51D, .016D);
+            inlay(mesh, END_STONE, x + .011D, next - .011D, .53D, .76D, .018D);
+            if (tile % 2 == 0) {
+                double middle = (x + next) / 2D;
+                face(mesh, VEIN, new Vec3(middle - .031D, .026D, 0D),
+                        new Vec3(middle, .026D, .39D),
+                        new Vec3(middle + .031D, .026D, 0D),
+                        new Vec3(middle, .026D, -.39D));
+            } else {
+                inlay(mesh, CRYSTAL, x + .02D, next - .017D, -.08D, .08D, .023D);
+            }
+        }
+        return mesh.toArray(Face[]::new);
+    }
+
+    private static void inlay(List<Face> mesh, int material, double x, double next,
+                              double left, double right, double y) {
+        face(mesh, material, new Vec3(x, y, left), new Vec3(x, y, right),
+                new Vec3(next, y, right), new Vec3(next, y, left));
     }
 
     private static Face[] fracture(int branches) {

@@ -8,6 +8,8 @@ import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.ArrowKind;
 import me.copimine.endevent.domain.WaveSixForgePolicy;
 import me.copimine.endevent.domain.WaveSixTowerPolicy;
+import me.copimine.endevent.domain.WaveSixApproachPolicy;
+import me.copimine.endevent.domain.WaveSixApproachPolicy.Column;
 import org.bukkit.*;
 import me.copimine.endevent.runtime.compat.Attribute;
 import org.bukkit.entity.*;
@@ -161,10 +163,12 @@ public final class RiftRamEncounter {
     private final List<Construction> structures = new ArrayList<>(WaveSixTowerPolicy.MAX_STRUCTURES);
     /** Announced construction site; blocks are only written when it matures. */
     private BuildRequest pendingBuild;
+    private final List<BlockDisplay> risingMasonry = new ArrayList<>();
     /** Single tower planner: one action at a time (cannons, yard, forge). */
     private int nextTowerActionTick, towerActionSlot;
     /** Main-tower forge relief: the phase whose real trench network is live. */
     private WaveSixTowerPolicy.Phase forgePhase;
+    private List<WaveSixForgePolicy.Cell> forgePlan = List.of();
     /**
      * The phase whose blocks are actually installed in the world.
      *
@@ -434,26 +438,19 @@ public final class RiftRamEncounter {
         return host.volumeFree(at, halfWidth, height);
     }
 
-    /**
-     * Movement admission for the Ram itself (not a pillar site).
-     *
-     * <p>A ravager body needs a solid floor and four passable blocks on a
-     * three-by-three footprint; it does not reserve a monument-sized column.
-     * Charging must never warp the actor into terrain, but using the pillar
-     * volume here would make every step beside a raised tower illegal.</p>
-     */
-    private boolean movementVolumeOpen(Location at, BoundingBox body) {
+    /** Test a feet-relative body against the current floor and a proposed mutation. */
+    private boolean movementVolumeOpen(Location at, BoundingBox body, Set<Column> blocked) {
         if (at == null || at.getWorld() == null || !host.inArena(at)) return false;
         World world = at.getWorld();
-        Location current = ram.getLocation();
-        BoundingBox moved = body.clone().shift(at.getX() - current.getX(),
-                at.getY() - current.getY(), at.getZ() - current.getZ());
+        BoundingBox moved = body.clone().shift(at.getX(), at.getY(), at.getZ());
         int baseY = (int) Math.floor(moved.getMinY() + 1e-6D);
         int topY = (int) Math.floor(moved.getMaxY() - 1e-6D);
+        if (baseY <= world.getMinHeight() || topY >= world.getMaxHeight()) return false;
         int maxX = (int) Math.floor(moved.getMaxX() - 1e-6D);
         int maxZ = (int) Math.floor(moved.getMaxZ() - 1e-6D);
         for (int x = (int) Math.floor(moved.getMinX() + 1e-6D); x <= maxX; x++) {
             for (int z = (int) Math.floor(moved.getMinZ() + 1e-6D); z <= maxZ; z++) {
+                if (!blocked.isEmpty() && blocked.contains(new Column(x, z))) return false;
                 if (!world.isChunkLoaded(x >> 4, z >> 4)
                         || !world.getBlockAt(x, baseY - 1, z).getType().isSolid()) return false;
                 for (int y = baseY; y <= topY; y++) {
@@ -465,6 +462,119 @@ public final class RiftRamEncounter {
             }
         }
         return true;
+    }
+
+    private static BoundingBox bodyAtFeet(LivingEntity actor, Location feet) {
+        return actor.getBoundingBox().shift(-feet.getX(), -feet.getY(), -feet.getZ());
+    }
+
+    private boolean walkLineOpen(Location from, Location to, BoundingBox body, Set<Column> blocked) {
+        int samples = Math.max(1, (int) Math.ceil(from.distance(to) / .4D));
+        Vector step = to.toVector().subtract(from.toVector()).multiply(1D / samples);
+        Location sample = from.clone();
+        if (!movementVolumeOpen(sample, body, blocked)) return false;
+        for (int i = 0; i < samples; i++) {
+            if (!movementVolumeOpen(sample.add(step), body, blocked)) return false;
+        }
+        return true;
+    }
+
+    private Location approachPoint(Column column) {
+        return new Location(pillar.getWorld(), column.x() + .5D, host.floorY() + 1D, column.z() + .5D);
+    }
+
+    /** Prove a connected approach, a turning pocket, and a straight charge into the live collider. */
+    private Set<Column> blockedColumns(List<int[]> proposedCells) {
+        Set<Column> blocked = new HashSet<>();
+        for (int[] cell : proposedCells) blocked.add(new Column(cell[0], cell[2]));
+        return blocked;
+    }
+
+    private record ChargeLane(Location lure, Location lip, Location left, Location right) {}
+
+    private Set<Column> drySiegeRoutes(Set<Column> blocked, Location construction) {
+        if (pillar == null || ram == null || !ram.isValid() || ram.isDead()) return Set.of();
+        Location feet = ram.getLocation();
+        BoundingBox body = bodyAtFeet(ram, feet);
+        Map<Column, ChargeLane> lures = new LinkedHashMap<>();
+        for (int bearing = 0; bearing < 12; bearing++) {
+            double angle = bearing * Math.PI / 6D;
+            double x = Math.cos(angle), z = Math.sin(angle);
+            Column start = new Column((int) Math.floor(pillar.getX() + 17D * x),
+                    (int) Math.floor(pillar.getZ() + 17D * z));
+            Location lure = approachPoint(start);
+            Location aim = pillar.clone();
+            aim.setY(lure.getY());
+            BoundingBox atLure = body.clone().shift(lure.getX(), lure.getY(), lure.getZ());
+            double contact = pillarChargeEntry(lure, aim, atLure);
+            if (contact <= 0D) continue;
+            Vector charging = aim.toVector().subtract(lure.toVector());
+            double run = contact * charging.length();
+            if (run < 8D) continue;
+            Location lip = lure.clone().add(charging.normalize().multiply(run - .025D));
+            Location turnLeft = lure.clone().add(-z * 1.25D, 0D, x * 1.25D);
+            Location turnRight = lure.clone().add(z * 1.25D, 0D, -x * 1.25D);
+            if (walkLineOpen(turnLeft, turnRight, body, blocked)
+                    && walkLineOpen(lure, lip, body, blocked)) {
+                lures.put(start, new ChargeLane(lure, lip, turnLeft, turnRight));
+            }
+        }
+        List<Column> ramRoute = siegeRoute(ram, feet, body, blocked, List.copyOf(lures.keySet()));
+        if (ramRoute.isEmpty()) return Set.of();
+        Column rally = ramRoute.getLast();
+        List<Column> escape = List.of(rally);
+        Set<Column> reserved = new HashSet<>();
+        reserveRouteFloor(reserved, ramRoute, feet, body);
+        ChargeLane lane = lures.get(rally);
+        reserveLineFloor(reserved, lane.lure(), lane.lip(), body);
+        reserveLineFloor(reserved, lane.left(), lane.right(), body);
+        for (Player player : host.players()) {
+            if (player == null || player.isDead() || !pillar.getWorld().equals(player.getWorld())) continue;
+            Location at = player.getLocation();
+            if (construction != null && at.distanceSquared(construction) > 12D * 12D) continue;
+            BoundingBox playerBody = bodyAtFeet(player, at);
+            List<Column> route = siegeRoute(player, at, playerBody, blocked, escape);
+            if (route.isEmpty()) return Set.of();
+            reserveRouteFloor(reserved, route, at, playerBody);
+        }
+        return reserved;
+    }
+
+    private List<Column> siegeRoute(LivingEntity actor, Location feet, BoundingBox body,
+                                      Set<Column> blocked, List<Column> lures) {
+        if (!pillar.getWorld().equals(actor.getWorld()) || lures.isEmpty()) return List.of();
+        Column start = new Column(feet.getBlockX(), feet.getBlockZ());
+        Location projected = feet.clone();
+        projected.setY(host.floorY() + 1D);
+        if (!walkLineOpen(projected, approachPoint(start), body, blocked)) return List.of();
+        Map<Column, Boolean> visited = new HashMap<>();
+        return WaveSixApproachPolicy.route(start, lures, column -> visited.computeIfAbsent(column,
+                key -> movementVolumeOpen(approachPoint(key), body, blocked)));
+    }
+
+    private void reserveRouteFloor(Set<Column> reserved, List<Column> route, Location feet, BoundingBox body) {
+        Location projected = feet.clone();
+        projected.setY(host.floorY() + 1D);
+        reserveLineFloor(reserved, projected, approachPoint(route.getFirst()), body);
+        for (Column column : route) reserveBodyFloor(reserved, approachPoint(column), body);
+    }
+
+    private static void reserveLineFloor(Set<Column> reserved, Location from, Location to, BoundingBox body) {
+        int samples = Math.max(1, (int) Math.ceil(from.distance(to) / .4D));
+        Vector step = to.toVector().subtract(from.toVector()).multiply(1D / samples);
+        Location sample = from.clone();
+        reserveBodyFloor(reserved, sample, body);
+        for (int index = 0; index < samples; index++) reserveBodyFloor(reserved, sample.add(step), body);
+    }
+
+    private static void reserveBodyFloor(Set<Column> reserved, Location at, BoundingBox body) {
+        int maxX = (int) Math.floor(at.getX() + body.getMaxX() - 1e-6D);
+        int maxZ = (int) Math.floor(at.getZ() + body.getMaxZ() - 1e-6D);
+        for (int x = (int) Math.floor(at.getX() + body.getMinX() + 1e-6D); x <= maxX; x++) {
+            for (int z = (int) Math.floor(at.getZ() + body.getMinZ() + 1e-6D); z <= maxZ; z++) {
+                reserved.add(new Column(x, z));
+            }
+        }
     }
 
     private BlockDisplay block(Location at, Material material, Vector3f size) {
@@ -1229,6 +1339,14 @@ public final class RiftRamEncounter {
             Location previous = core.arc().at(Math.max(0D, (flight - 1D) / CANNON_FLIGHT_TICKS));
             Location next = core.arc().at(Math.min(1D, (double) flight / CANNON_FLIGHT_TICKS));
             if (core.body().isValid() && stoneSegmentClear(previous, next) && host.move(core.body(), next)) {
+                var spin = new Quaternionf().rotateXYZ(flight * .19F, flight * .29F, flight * .13F);
+                var size = new Vector3f(1.25F, .92F, .92F);
+                core.body().setTransformation(new Transformation(
+                        spin.transform(new Vector3f(size).mul(-.5F)), spin, size, new Quaternionf()));
+                if (flight % 3 == 0) {
+                    next.getWorld().spawnParticle(Particle.LARGE_SMOKE, previous, 4, .18D, .18D, .18D, .025D);
+                    next.getWorld().spawnParticle(Particle.FLAME, next, 3, .24D, .16D, .24D, .03D);
+                }
                 if (flight < CANNON_FLIGHT_TICKS) continue;
                 impactCannon(core.landing(), players);
             } else if (core.body().isValid()) {
@@ -1319,6 +1437,8 @@ public final class RiftRamEncounter {
 
     private void tickConstruction(WaveSixTowerPolicy.Phase phase) {
         if (!WaveSixTowerPolicy.constructionActive(phase)) {
+            clearBuildPreview();
+            pendingBuild = null;
             if (!structures.isEmpty()) collapseStructures(true);
             return;
         }
@@ -1326,6 +1446,7 @@ public final class RiftRamEncounter {
         retryPendingStructureRetirement();
         if (pendingBuild != null) {
             if (action == Action.CHARGE_WARNING || action == Action.CHARGE || action == Action.TRAMPLE) {
+                clearBuildPreview();
                 pendingBuild = null;
                 nextBuildTick = tick + 40;
                 return;
@@ -1336,6 +1457,7 @@ public final class RiftRamEncounter {
             }
             BuildRequest request = pendingBuild;
             pendingBuild = null;
+            clearBuildPreview();
             if (placeStructure(request)) {
                 nextBuildTick = tick + WaveSixTowerPolicy.BUILD_INTERVAL_TICKS;
             } else {
@@ -1388,19 +1510,65 @@ public final class RiftRamEncounter {
     }
 
     private void renderBuildTelegraph(BuildRequest request) {
-        if (tick % 4 != 0) return;
-        var dustOptions = new Particle.DustOptions(Color.fromRGB(148, 163, 184), 1.1F);
-        int points = request.wall() ? request.length() : WaveSixTowerPolicy.TURRET_BASE;
-        Vector tangent = new Vector(-Math.sin(request.angle()), 0, Math.cos(request.angle()));
-        for (int point = 0; point < points; point++) {
-            double along = point - (points - 1) / 2D;
-            Location at = request.wall()
-                    ? request.centre().clone().add(tangent.clone().multiply(along))
-                    : request.centre().clone().add(along, 0, 0);
-            at.getWorld().spawnParticle(Particle.DUST, at.clone().add(0, .15D, 0), 2, .25D, .05D, .25D, 0, dustOptions);
+        int age = WaveSixTowerPolicy.BUILD_WARNING_TICKS - (request.readyTick() - tick);
+        int points = request.wall() ? request.length() : 4;
+        if (age == 1) {
+            Location source = pillar.clone().add(Math.cos(request.angle()) * 4.1D,
+                    WaveSixTowerPolicy.CONSTRUCTION_TOP - 2.2D, Math.sin(request.angle()) * 4.1D);
+            source.getWorld().playSound(source, Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, 1.1F, .86F);
+            Vector guide = request.centre().toVector().subtract(source.toVector());
+            for (int i = 0; i <= 12; i++) {
+                double share = i / 12D;
+                Location spark = source.clone().add(guide.clone().multiply(share)).add(0D, 3D * share * (1D - share), 0D);
+                if (stoneAirClear(spark)) spark.getWorld().spawnParticle(Particle.REVERSE_PORTAL,
+                        spark, 2, .11D, .11D, .11D, .01D);
+            }
         }
-        if (tick % 12 == 0) request.centre().getWorld().playSound(request.centre(),
-                Sound.BLOCK_STONE_HIT, .7F, .6F);
+        if (age >= 10 && risingMasonry.isEmpty()) {
+            for (int point = 0; point < points; point++) {
+                Location at = buildPreviewAnchor(request, point, points);
+                if (!stoneAirClear(at)) continue;
+                try {
+                    BlockDisplay preview = block(at, Material.PURPLE_STAINED_GLASS, new Vector3f(.7F, .12F, .7F));
+                    preview.setBrightness(new Display.Brightness(12, 12));
+                    risingMasonry.add(preview);
+                } catch (RuntimeException unavailable) {
+                    break;
+                }
+            }
+        }
+        if (age % 3 != 0) return;
+        for (int point = 0; point < points; point++) {
+            Location at = buildPreviewAnchor(request, point, points);
+            if (stoneAirClear(at)) at.getWorld().spawnParticle(Particle.ELECTRIC_SPARK,
+                    at.clone().add(.35D, .16D, .35D), 2, .28D, .10D, .28D, .01D);
+        }
+        for (int index = 0; index < risingMasonry.size(); index++) {
+            BlockDisplay preview = risingMasonry.get(index);
+            if (!preview.isValid()) continue;
+            float rise = (float) Math.clamp((age - 10D - index * 1.1D) / 13D, 0D, 1D);
+            preview.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
+                    new Vector3f(.7F, .12F + rise * (request.wall() ? 1.38F : 1.95F), .7F), new Quaternionf()));
+        }
+        if (age % 9 == 0) request.centre().getWorld().playSound(request.centre(),
+                Sound.BLOCK_STONE_HIT, .72F, .58F + age * .012F);
+    }
+
+    private static Location buildPreviewAnchor(BuildRequest request, int point, int count) {
+        Location at = request.centre().clone();
+        if (request.wall()) {
+            double along = point - (count - 1) / 2D;
+            at.add(-Math.sin(request.angle()) * along, 0D, Math.cos(request.angle()) * along);
+        } else {
+            double span = WaveSixTowerPolicy.TURRET_BASE - 1D;
+            at.add(point % 2 * span, 0D, point / 2 * span);
+        }
+        return new Location(at.getWorld(), at.getBlockX() + .15D, at.getBlockY() + .04D, at.getBlockZ() + .15D);
+    }
+
+    private void clearBuildPreview() {
+        for (BlockDisplay display : risingMasonry) host.remove(display);
+        risingMasonry.clear();
     }
 
     /** The exact cells and materials a request will occupy. */
@@ -1422,8 +1590,7 @@ public final class RiftRamEncounter {
                     materials.add(wallMaterial);
                 }
             }
-            return finishStructure(host.placeStructure(cells, materials), cells, floor,
-                    true, request.slot(), request.centre());
+            return placeReachableStructure(request, cells, materials, floor, request.centre());
         }
         int base = WaveSixTowerPolicy.TURRET_BASE;
         for (int dx = 0; dx < base; dx++) {
@@ -1442,9 +1609,15 @@ public final class RiftRamEncounter {
                     ? Material.CRYING_OBSIDIAN.createBlockData().getAsString()
                     : Material.POLISHED_BLACKSTONE.createBlockData().getAsString());
         }
-        return finishStructure(host.placeStructure(cells, materials), cells, floor,
-                false, request.slot(),
+        return placeReachableStructure(request, cells, materials, floor,
                 request.centre().clone().add(base / 2D, 0, base / 2D));
+    }
+
+    private boolean placeReachableStructure(BuildRequest request, List<int[]> cells, List<String> materials,
+                                            int floor, Location sound) {
+        return !drySiegeRoutes(blockedColumns(cells), request.centre()).isEmpty()
+                && finishStructure(host.placeStructure(cells, materials), cells, floor,
+                        request.wall(), request.slot(), sound);
     }
 
     /**
@@ -1504,6 +1677,8 @@ public final class RiftRamEncounter {
     }
 
     private void collapseStructures(boolean crumble) {
+        pendingBuild = null;
+        clearBuildPreview();
         for (Construction structure : structures) {
             // A refused restore stays pending and owned; the host journal keeps
             // it recoverable instead of pretending the arena is clean.
@@ -1620,6 +1795,7 @@ public final class RiftRamEncounter {
         }
         if (phase == forgePhase) return;
         forgePhase = phase;
+        forgePlan = WaveSixForgePolicy.cells(phase);
         forgeAttempts = 0;
         clearForgeTerrain();
         announceForgeCarve(phase);
@@ -1666,6 +1842,10 @@ public final class RiftRamEncounter {
             renderForgeTelegraph();
             return;
         }
+        if (action == Action.CHARGE_WARNING || action == Action.CHARGE || action == Action.TRAMPLE) {
+            renderForgeTelegraph();
+            return;
+        }
         forgeApplyAt = -1;
         applyForgeTerrain(forgePhase);
     }
@@ -1687,7 +1867,7 @@ public final class RiftRamEncounter {
         if (pillar == null || forgePhase == null || tick - forgeTelegraphBeat < 4) return;
         forgeTelegraphBeat = tick;
         World world = pillar.getWorld();
-        List<WaveSixForgePolicy.Cell> trench = WaveSixForgePolicy.cells(forgePhase);
+        List<WaveSixForgePolicy.Cell> trench = forgePlan;
         int stride = Math.max(1, (trench.size() + 79) / 80);
         int offset = Math.floorMod(tick / 4, stride);
         for (int index = offset; index < trench.size(); index += stride) {
@@ -1726,34 +1906,40 @@ public final class RiftRamEncounter {
         List<String> materials = new ArrayList<>(2048);
         String lava = Material.LAVA.createBlockData().getAsString();
         String air = Material.AIR.createBlockData().getAsString();
-        for (WaveSixForgePolicy.Cell cell : WaveSixForgePolicy.cells(phase)) {
+        for (WaveSixForgePolicy.Cell cell : forgePlan) {
             int x = pillar.getBlockX() + cell.dx();
             int z = pillar.getBlockZ() + cell.dz();
             Location top = new Location(pillar.getWorld(), x + .5D, floor, z + .5D);
             if (!host.inArena(top)) continue;
-            // §6.6: a real trench, not lava flush with the walking surface. The
-            // top `depth` blocks are removed so the rim stays readable, and the
-            // lava sits on the excavated bottom; the dry bridges stay untouched.
-            boolean carved = false;
-            for (int level = 0; level < cell.depth(); level++) {
-                int y = floor - level;
-                if (y <= top.getWorld().getMinHeight()) break;
-                cells.add(new int[]{x, y, z});
-                materials.add(air);
-                carved = true;
-            }
-            if (!carved) continue;
             int bottom = floor - cell.depth();
-            if (bottom > top.getWorld().getMinHeight()) {
-                cells.add(new int[]{x, bottom, z});
-                materials.add(lava);
+            if (bottom <= top.getWorld().getMinHeight()) continue;
+            for (int level = 0; level < cell.depth(); level++) {
+                cells.add(new int[]{x, floor - level, z});
+                materials.add(air);
             }
+            cells.add(new int[]{x, bottom, z});
+            materials.add(lava);
         }
         if (cells.isEmpty()) {
             host.log("RIFT_FORGE_REFUSED wave6 stage=" + phase + " reason=no-safe-cell");
             return;
         }
-        int batch = host.placeForgeTerrain(cells, materials);
+        boolean routeOpen = !drySiegeRoutes(blockedColumns(cells), null).isEmpty();
+        if (!routeOpen && forgeAttempts < 3) {
+            Set<Column> reserve = drySiegeRoutes(Set.of(), null);
+            List<WaveSixForgePolicy.Cell> adjusted = forgePlan.stream().filter(cell -> !reserve.contains(
+                    new Column(pillar.getBlockX() + cell.dx(), pillar.getBlockZ() + cell.dz()))).toList();
+            if (!reserve.isEmpty() && adjusted.size() < forgePlan.size()
+                    && adjusted.size() >= WaveSixForgePolicy.plannedCells(phase) * .75D) {
+                ++forgeAttempts;
+                host.log("RIFT_FORGE_DRY_CROSSINGS stage=" + phase + " columns=" + (forgePlan.size() - adjusted.size()));
+                forgePlan = adjusted;
+                announceForgeCarve(phase);
+                forgeApplyAt = tick + WaveSixForgePolicy.CARVE_WARNING_TICKS;
+                return;
+            }
+        }
+        int batch = routeOpen ? host.placeForgeTerrain(cells, materials) : -1;
         if (batch >= 0) {
             forgeBatchId = batch;
             forgeInstalledPhase = phase;
@@ -1768,7 +1954,7 @@ public final class RiftRamEncounter {
         }
         forgeAttempts++;
         host.log("RIFT_FORGE_REFUSED wave6 stage=" + phase + " attempt=" + forgeAttempts
-                + " cells=" + cells.size());
+                + " cells=" + cells.size() + " reason=" + (routeOpen ? "host-refused" : "no-charge-route"));
         if (forgeAttempts < 3) forgeApplyAt = tick + 40;
     }
 
@@ -1903,11 +2089,9 @@ public final class RiftRamEncounter {
             else recover();
             return;
         }
-        int samples = Math.max(1, (int) Math.ceil(from.distance(to) / .45D));
-        Vector step = to.toVector().subtract(from.toVector()).multiply(1D / samples);
-        Location sample = from.clone();
-        for (int i = 0; i < samples; i++) {
-            if (!movementVolumeOpen(sample.add(step), body)) { recover(); return; }
+        if (!walkLineOpen(from, to, body.clone().shift(-from.getX(), -from.getY(), -from.getZ()), Set.of())) {
+            recover();
+            return;
         }
         if(!host.move(ram, to)) { recover(); return; }
         if ((tick - actionTick) % 3 == 0) chargeTell(null, RiftRamPolicy.chargeWindupTicks());

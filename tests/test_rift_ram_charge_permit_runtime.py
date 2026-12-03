@@ -51,7 +51,10 @@ public class RamChargePermitProbe {
     }
   }
   class Enderman extends Entity {}
-  static class BoundingBox {}
+  static class BoundingBox {
+    public BoundingBox clone(){return new BoundingBox();}
+    BoundingBox shift(double x,double y,double z){return this;}
+  }
   class Ravager extends Entity {
     World getWorld(){return new World();}
     BoundingBox getBoundingBox(){return new BoundingBox();}
@@ -94,7 +97,7 @@ public class RamChargePermitProbe {
   // The encounter's own liveness flag: a closed run must not consume contacts.
   boolean closed;
   Set<UUID> chargeHits=new HashSet<>();
-  boolean movementVolumeOpen(Location at,BoundingBox body){return true;}
+  boolean walkLineOpen(Location from,Location to,BoundingBox body,Set<?> blocked){return true;}
   void recover(){recoveries++;}void impact(){impacts++;}
   // Construction obstacles are staged separately; this flat fixture has none.
   double pillarChargeEntry(Location from,Location to,BoundingBox body){return -1D;}

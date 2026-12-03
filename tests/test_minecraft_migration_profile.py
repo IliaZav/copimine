@@ -376,11 +376,11 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # `build/tools/rebuild_client_once.ps1` from reset caches on the pinned
     # Temurin 25 toolchain reproduced this digest exactly.
     # Last Seal collapse now shares fragment selection with the server effects.
-    assert artifact['size'] == 30_909_773
+    assert artifact['size'] == 30_910_372
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'ee9fea2fd68fb39bbd23fc79b7824b5c03523abb9ecdb3af13aa2bdffe37ba449a7e5b5733294bbf129f666d278de88a9de6beb5790364df264936fb5e281964'
+        'f13e96605b9fa4c783e9c8af14a53b1be4852b8e282f9b99ba2a5975ae6a5a110bc952fdf3fc3de691b8b587c884ff51ddeff293d59a837fc5081830d6f27d63'
     )
 
 

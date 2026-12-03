@@ -21,6 +21,7 @@ import java.util.logging.Logger;
 
 /** Owns an immutable set of validated scene anchors and a small vanilla fallback. */
 final class LastSealSceneComposer {
+    private static final int SEAL_SECTORS = 8;
     record Cue(String token, int index, int guardianSlot, List<Lane> lanes) {}
     private record Fallback(Location at, Material material, float scale, double yaw) {}
     private record Placement(Location at, float scale) {}
@@ -33,10 +34,12 @@ final class LastSealSceneComposer {
 
     boolean start(Location center, LastSealSceneCompositionPolicy.Scene scene,
                   BiPredicate<Location, Double> elevatedPlacement,
-                  BiPredicate<Location, Double> floorPlacement, List<Location> cavityCells, Logger logger) {
+                  BiPredicate<Location, Double> floorPlacement, BiPredicate<Location, Double> sealPlacement,
+                  List<Location> cavityCells, Logger logger) {
         if (origin != null) return true;
         origin = center.clone();
         seed = scene.seed();
+        int sealSectors = addCentralSeal(scene.radius(), sealPlacement);
         List<Lane> islands = new ArrayList<>();
         List<Lane> debris = new ArrayList<>();
         int seals = 0;
@@ -92,19 +95,80 @@ final class LastSealSceneComposer {
         addBatches("seal_fissure_cavity", cavities);
         addBatches("seal_island", islands);
         addBatches("seal_debris", debris);
-        int planned = scene.displayBudget() + scene.fissures().size() + cavities.size();
-        int accepted = islands.size() + debris.size() + seals + fractures + cavities.size();
+        int planned = scene.displayBudget() + scene.fissures().size() + cavities.size() + SEAL_SECTORS;
+        int accepted = islands.size() + debris.size() + seals + fractures + cavities.size() + sealSectors;
         logger.info("LAST_SEAL_SCENE plan=" + LastSealSceneCompositionPolicy.digest(scene)
                 + " planned=" + planned + " accepted=" + accepted + " rejected=" + (planned - accepted)
                 + " islands=" + islands.size() + " debris=" + debris.size()
-                + " ribs=" + seals + " fractures=" + fractures + " cavity_cells=" + cavities.size() + " signed_batches=" + cues.size());
-        boolean readable = islands.size() >= 3 && seals >= 4 && fractures >= 3 && debris.size() >= 6;
+                + " ribs=" + seals + " fractures=" + fractures + " seal_sectors=" + sealSectors
+                + " cavity_cells=" + cavities.size() + " signed_batches=" + cues.size());
+        boolean readable = islands.size() >= 3 && seals >= 4 && fractures >= 3 && debris.size() >= 6
+                && sealSectors >= 4;
         if (!readable) {
             logger.warning("LAST_SEAL_SCENE_INCOMPLETE islands=" + islands.size() + "/3 ribs=" + seals
-                    + "/4 fractures=" + fractures + "/3 debris=" + debris.size() + "/6");
+                    + "/4 fractures=" + fractures + "/3 debris=" + debris.size() + "/6 seal="
+                    + sealSectors + "/4");
             stop();
         }
         return readable;
+    }
+
+    private int addCentralSeal(double arenaRadius, BiPredicate<Location, Double> floorPlacement) {
+        double outer = Math.clamp(arenaRadius * .43D, 15D, 20D);
+        List<Cue> best = List.of();
+        for (double inset : new double[]{0D, 1D, 2D}) {
+            double radius = Math.max(15D, outer - inset);
+            for (double offset : new double[]{0D, Math.PI / 16D}) {
+                List<Cue> attempt = centralSealCourses(radius, offset, floorPlacement);
+                if (attempt.size() > best.size()) best = attempt;
+                if (best.size() == SEAL_SECTORS) break;
+            }
+            if (best.size() == SEAL_SECTORS) break;
+        }
+        cues.addAll(best);
+        return best.size();
+    }
+
+    private List<Cue> centralSealCourses(double outer, double offset, BiPredicate<Location, Double> floorPlacement) {
+        List<Cue> admitted = new ArrayList<>(SEAL_SECTORS);
+        double sector = Math.PI * 2D / SEAL_SECTORS;
+        for (int slot = 0; slot < SEAL_SECTORS; slot++) {
+            double angle = slot * sector - sector * .5D + offset;
+            List<Lane> courses = new ArrayList<>(2);
+            for (double radius : new double[]{outer, outer - 3.15D}) {
+                Location from = point(angle + .035D, radius, .028D);
+                Location to = point(angle + sector - .035D, radius, .028D);
+                double yaw = Math.atan2(to.getZ() - from.getZ(), to.getX() - from.getX());
+                double length = from.distance(to);
+                float width = radius == outer ? 1.18F : .68F;
+                int samples = (int) Math.ceil(length / .5D);
+                int clearStart = -1;
+                int bestStart = 0;
+                int bestLength = 0;
+                for (int i = 0; i <= samples; i++) {
+                    double along = length * i / samples;
+                    if (floorPlacement.test(from.clone().add(Math.cos(yaw) * along, 0D,
+                            Math.sin(yaw) * along), (double) width)) {
+                        if (clearStart < 0) clearStart = i;
+                        if (i - clearStart > bestLength) {
+                            bestStart = clearStart;
+                            bestLength = i - clearStart;
+                        }
+                    } else {
+                        clearStart = -1;
+                    }
+                }
+                float span = (float) (length * bestLength / samples);
+                if (span < 2.5F) continue;
+                double start = length * bestStart / samples;
+                Location at = from.add(Math.cos(yaw) * start, 0D, Math.sin(yaw) * start);
+                courses.add(lane(at, yaw, width, span));
+            }
+            if (!courses.isEmpty()) {
+                admitted.add(new Cue("seal_dais", slot, slot, List.copyOf(courses)));
+            }
+        }
+        return admitted;
     }
 
     private void addBatches(String token, List<Lane> lanes) {

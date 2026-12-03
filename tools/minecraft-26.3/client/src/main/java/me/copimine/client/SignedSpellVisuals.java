@@ -202,7 +202,7 @@ final class SignedSpellVisuals {
                             scene.cast(), now - scene.startMillis(), verticesRemaining);
                     continue;
                 }
-                if ("seal_cocoon".equals(scene.cast().spellId())) {
+                if (LastSealWorldMesh.isCocoon(scene.cast().spellId())) {
                     int drawn = LastSealWorldMesh.drawCocoon(matrices, buffer, scene.cast(),
                             (now - scene.startMillis()) / 1000D, cameraAt, verticesRemaining);
                     verticesRemaining -= drawn;

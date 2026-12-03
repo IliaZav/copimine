@@ -201,6 +201,7 @@ import me.copimine.endevent.domain.ExplosiveVolleyPolicy;
 import me.copimine.endevent.domain.WaveTwoPhantomLayoutPolicy;
 import me.copimine.endevent.domain.WaveTwoPhantomMaterializationPolicy;
 import me.copimine.endevent.domain.SpellCastPacket;
+import me.copimine.endevent.domain.WaveSixApproachPolicy.Column;
 import me.copimine.endevent.domain.SpellVisualPolicy;
 import me.copimine.endevent.domain.LastSealArenaRitualPolicy;
 import me.copimine.endevent.runtime.LastSealMajorCastSchedule;
@@ -8842,9 +8843,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(cue.token(), seed, null);
             int stage = 0;
             if (cue.guardianSlot() >= 0) {
-                if (guardianDeaths.isDestroyed(cue.guardianSlot())) stage = 1;
+                int slot = cue.token().equals("seal_dais") && guardianRosterOriginal > 0
+                        ? cue.guardianSlot() % guardianRosterOriginal : cue.guardianSlot();
+                if (guardianDeaths.isDestroyed(slot)) stage = 1;
                 // Arena supports up to eight guardians; the last two share the final structural sector.
-                if (cue.guardianSlot() == 6 && guardianDeaths.isDestroyed(7)) stage |= 2;
+                if (cue.token().equals("seal_rib") && cue.guardianSlot() == 6
+                        && guardianDeaths.isDestroyed(7)) stage |= 2;
             } else if (cue.token().startsWith("seal_fracture_")) {
                 stage = Math.min(8, deaths);
             }
@@ -8916,11 +8920,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         var placement = new me.copimine.endevent.domain.SpellCastPacket.Lane(
                 (float) anchor.getX(), (float) anchor.getY(), (float) anchor.getZ(),
                 0, 0, 0, radius, roster);
-        var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(
+        var shell = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(
                 "seal_cocoon", generation, boss.getUniqueId());
+        var audience = eventAudience();
+        boolean rupture = mask == 0;
+        var key = rupture ? new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(
+                "seal_cocoon_break", generation, boss.getUniqueId()) : shell;
+        if (rupture) {
+            spellCasts.cancel(shell, generation, audience, this::sendSpellCast);
+            lastSealSceneCasts.remove(shell);
+        }
         if (spellCasts.publish(key, eventId, generation, worldVfxDimension(anchor), anchor,
-                List.of(placement), eventTickCounter, mask == 0 ? 20 : 260, mask, mask != 0,
-                eventAudience(), this::sendSpellCast)) {
+                List.of(placement), eventTickCounter, rupture ? 20 : 260,
+                rupture ? sealCocoonMask : mask, !rupture, audience, this::sendSpellCast)) {
             lastSealSceneCasts.add(key);
             sealCocoonRefreshTick = eventTickCounter + 100;
             sealCocoonMask = mask;
@@ -30904,34 +30916,34 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Map<String, String> originals = new LinkedHashMap<>();
         Map<String, String> authored = new LinkedHashMap<>();
         // Pass 1: prove the whole requested volume before touching anything.
-        // A terrain cell that cannot be proven safe is skipped (the plan shrinks
-        // locally and the build reports the deviation); a wall cell refuses the
-        // whole structure instead of standing half-raised.
+        // A refused forge column remains dry all the way down. A refused wall
+        // cell rejects its whole structure instead of leaving half a wall.
         List<Block> admitted = new ArrayList<>(cells.size());
         List<String> admittedMaterials = new ArrayList<>(cells.size());
+        Set<Column> refusedColumns = new HashSet<>();
         for (int index = 0; index < cells.size(); index++) {
             int[] cell = cells.get(index);
-            if (cell == null || cell.length != 3) {
-                if (terrain) continue;
-                return -1;
-            }
+            if (cell == null || cell.length != 3) return -1;
             int x = cell[0], y = cell[1], z = cell[2];
             Location at = new Location(world, x + .5D, y, z + .5D);
             if (!isArenaLocation(at) || y < world.getMinHeight() || y >= world.getMaxHeight()
                     || !world.isChunkLoaded(x >> 4, z >> 4)
                     || !world.getWorldBorder().isInside(at)) {
-                if (terrain) continue;
+                if (terrain) { refusedColumns.add(new Column(x, z)); continue; }
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=unsafe-site cell=" + x + "," + y + "," + z);
                 return -1;
             }
             Block block = world.getBlockAt(x, y, z);
             if (block.getState() instanceof org.bukkit.block.TileState) {
-                if (terrain) continue;
+                if (terrain) { refusedColumns.add(new Column(x, z)); continue; }
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=tile-state cell=" + x + "," + y + "," + z);
                 return -1;
             }
             if (terrain) {
-                if (!block.getType().isSolid() && !block.getType().isAir()) continue;
+                if (!block.getType().isSolid() && !block.getType().isAir()) {
+                    refusedColumns.add(new Column(x, z));
+                    continue;
+                }
             } else if (!block.getType().isAir()) {
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=" + x + "," + y + "," + z
                         + " type=" + block.getType());
@@ -30985,10 +30997,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                                 && body.getMinY() < y + 1D && body.getMaxY() > y
                                 && body.getMinZ() < z + 1D && body.getMaxZ() > z);
                 if (occupied) {
-                    admitted.remove(index);
-                    admittedMaterials.remove(index);
-                    index--;
+                    refusedColumns.add(new Column(block.getX(), block.getZ()));
                 }
+            }
+            for (int index = admitted.size() - 1; index >= 0; index--) {
+                Block block = admitted.get(index);
+                if (!refusedColumns.contains(new Column(block.getX(), block.getZ()))) continue;
+                admitted.remove(index);
+                admittedMaterials.remove(index);
             }
             if (admitted.isEmpty()) {
                 getLogger().severe("WAVE_SIX_FORGE_REFUSED reason=bodies-on-mask");
@@ -59935,6 +59951,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             forcePhase(EventPhase.RECOVERY_REQUIRED, recoveryReason);
             return false;
         }
+        publishSealCocoon(boss);
         renderGuardianShieldBreak(boss, true);
         getLogger().info("RIFT_GUARDIAN_SHIELD_BROKEN event=" + eventId
                 + " boss=" + boss.getUniqueId() + " active_ms=" + tentacleActiveMillis
@@ -59951,9 +59968,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final class CocoonBeam {
         final String event;
         final long generation, started;
-        final UUID boss, target, reservation;
+        final UUID boss, reservation;
         final me.copimine.endevent.runtime.SpellCastRuntime.CastKey cue;
         final Map<UUID, CocoonBeamContact> contacts = new HashMap<>();
+        UUID target;
         Vector axis;
         long age;
         int stage = -1;
@@ -59991,19 +60009,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (eventTickCounter < nextCocoonBeamTick || bossAbilityState != BossAbilityState.NONE
                 || bossHazardReservationId != null || isKaguneRingCastActive()
                 || bossAmbushOwnsMajorCast() || crushingGravityBounds != null
-                || !tentacleHeldPlayers.isEmpty()) return false;
+                || !tentacleHeldPlayers.isEmpty() || tentacleController.states().values().stream()
+                .anyMatch(state -> state.state() == TentacleAnimationPolicy.State.TELEGRAPH_GRAB
+                        || state.state() == TentacleAnimationPolicy.State.GRAB_SUCCESS)) return false;
         nextCocoonBeamTick = eventTickCounter + 30L;
         Location chest = cocoonBeamChest(boss);
-        Player target = activeBossParticipants().stream()
-                .filter(player -> isLastSealMajorTarget(player) && player.getWorld().equals(chest.getWorld()))
-                .filter(player -> {
-                    Location torso = cocoonBeamTorso(player);
-                    double distance = torso.distanceSquared(chest);
-                    return distance >= 49D && distance <= CocoonBeamPolicy.MAX_REACH * CocoonBeamPolicy.MAX_REACH
-                            && hasProjectileBlockLineOfSight(chest, torso);
-                })
-                .min(Comparator.comparingDouble(player -> cocoonBeamTorso(player).distanceSquared(chest)))
-                .orElse(null);
+        Player target = findCocoonBeamTarget(chest, null);
         if (target == null || !reserveBossHazard(EndRiftAiPolicy.BossSpell.CHEST_BEAM, target)) return false;
         Vector axis = cocoonBeamTorso(target).toVector().subtract(chest.toVector()).normalize();
         CocoonBeam cast = new CocoonBeam(eventId, generation, eventTickCounter, boss.getUniqueId(),
@@ -60032,13 +60043,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return player.getBoundingBox().getCenter().toLocation(player.getWorld());
     }
 
+    private Player findCocoonBeamTarget(Location chest, Vector preferredAxis) {
+        return activeBossParticipants().stream()
+                .filter(player -> isLastSealMajorTarget(player) && player.getWorld().equals(chest.getWorld()))
+                .filter(player -> {
+                    Location torso = cocoonBeamTorso(player);
+                    Vector offset = torso.toVector().subtract(chest.toVector());
+                    double distance = offset.lengthSquared();
+                    return distance >= 49D && distance <= CocoonBeamPolicy.MAX_REACH * CocoonBeamPolicy.MAX_REACH
+                            && (preferredAxis == null || offset.normalize().dot(preferredAxis) >= .5D)
+                            && hasProjectileBlockLineOfSight(chest, torso);
+                })
+                .min(Comparator.comparingDouble(player -> cocoonBeamTorso(player).distanceSquared(chest)))
+                .orElse(null);
+    }
+
     private void tickCocoonBeam(LivingEntity boss, CocoonBeam cast) {
         Player target = Bukkit.getPlayer(cast.target);
         if (!canOwnCocoonBeam(boss, true) || taskRegistry == null || !taskRegistry.owns(cast.generation)
                 || generation != cast.generation || !Objects.equals(eventId, cast.event)
-                || !boss.getUniqueId().equals(cast.boss) || !Objects.equals(bossHazardReservationId, cast.reservation)
-                || !isActiveBossParticipant(target) || !boss.getWorld().equals(target.getWorld())
-                || !isLastSealMajorTarget(target)) {
+                || !boss.getUniqueId().equals(cast.boss) || !Objects.equals(bossHazardReservationId, cast.reservation)) {
             stopCocoonBeam("ownership-lost");
             return;
         }
@@ -60050,7 +60074,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         int stage = age < CocoonBeamPolicy.CHARGE_TICKS ? 0 : age < fireEnd ? 1 : 2;
         Location chest = cocoonBeamChest(boss);
-        if (stage < 2) {
+        if (!isActiveBossParticipant(target) || !boss.getWorld().equals(target.getWorld())
+                || !isLastSealMajorTarget(target)) {
+            target = stage < 2 && age % 10 == 0 ? findCocoonBeamTarget(chest, cast.axis) : null;
+            if (target != null) cast.target = target.getUniqueId();
+        }
+        if (stage < 2 && target != null) {
             Vector wanted = cocoonBeamTorso(target).toVector().subtract(chest.toVector());
             if (wanted.lengthSquared() > .01D) {
                 wanted.normalize();
@@ -60064,6 +60093,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             Math.abs(cast.axis.getY()) < .9D ? new Vector(0, 1, 0) : new Vector(1, 0, 0));
                     cast.axis.rotateAroundAxis(rotation, allowed).normalize();
                 }
+            }
+        }
+        if (stage < 2) {
+            Vector facing = cast.axis.clone().setY(0D);
+            if (facing.lengthSquared() > .001D) {
+                float yaw = boss.getLocation().setDirection(facing).getYaw();
+                boss.setRotation(yaw, boss.getPitch());
+                chest = cocoonBeamChest(boss);
             }
         }
         boolean entered = cast.stage != stage;
@@ -60855,15 +60892,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // when the descent starts the body leaves the shell behind and the
         // breaking plates stay where the cocoon actually was. The floor is only
         // used for the outward dust shock.
-        final Location centre = boss.getLocation().clone().add(0.0D,
+        var shell = sealCocoonPlacement;
+        final Location centre = shell != null ? shell.centre().clone() : boss.getLocation().clone().add(0.0D,
                 Math.min(CocoonShatterPolicy.SHELL_HALF_HEIGHT,
                         Math.max(0.6D, boss.getHeight() * 0.45D)), 0.0D);
+        final double scale = shell == null ? 1D : shell.radius() / CocoonShatterPolicy.SHELL_RADIUS;
+        final double verticalScale = shell == null ? 1D : shell.radius() * 1.045D / CocoonShatterPolicy.SHELL_HALF_HEIGHT;
         final double floorY = floor.getY() + 0.12D;
         final List<CocoonShatterPolicy.Plate> plates = CocoonShatterPolicy.plates();
         final List<BlockDisplay> displays = new ArrayList<>(plates.size());
         for (CocoonShatterPolicy.Plate plate : plates) {
             var resting = CocoonShatterPolicy.offset(plate, 0);
-            Location at = centre.clone().add(resting.x(), resting.y(), resting.z());
+            Location at = centre.clone().add(resting.x() * scale, resting.y() * verticalScale, resting.z() * scale);
+            float size = (float) (plate.size() * Math.sqrt(scale));
             try {
                 BlockDisplay display = world.spawn(at, BlockDisplay.class, entity -> {
                     entity.setBlock((plate.index() % 3 == 1
@@ -60875,9 +60916,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     entity.setInterpolationDuration(1);
                     entity.setTeleportDuration(1);
                     entity.setTransformation(new Transformation(
-                            new Vector3f(-0.5F, -0.5F, -0.5F), new Quaternionf(),
-                            new Vector3f((float) plate.size(), (float) plate.size() * 0.55F,
-                                    (float) plate.size() * 0.35F),
+                            new Vector3f(-size * .5F, -size * .28F, -size * .18F), new Quaternionf(),
+                            new Vector3f(size, size * 0.55F, size * 0.35F),
                             new Quaternionf()));
                 });
                 tag(display, EVENT_KIND_DISPLAY, 0, true);
@@ -60911,7 +60951,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 var stage = CocoonShatterPolicy.stageAt(tick);
                 if (stage == CocoonShatterPolicy.Stage.VEINS_PULSE && tick % 2 == 0) {
                     double pulse = CocoonShatterPolicy.veinPulse(tick);
-                    double radius = CocoonShatterPolicy.SHELL_RADIUS + 0.06D;
+                    double radius = CocoonShatterPolicy.SHELL_RADIUS * scale + 0.06D;
                     int points = 14;
                     for (int i = 0; i < points; i++) {
                         double a = i * Math.PI * 2.0D / points + tick * 0.12D;
@@ -60929,7 +60969,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     int arms = 8;
                     for (int arm = 0; arm < arms; arm++) {
                         double a = arm * Math.PI * 2.0D / arms + 0.35D;
-                        double length = CocoonShatterPolicy.SHELL_RADIUS * (0.35D + 0.65D * progress);
+                        double length = CocoonShatterPolicy.SHELL_RADIUS * scale * (0.35D + 0.65D * progress);
                         for (int s = 0; s <= 3; s++) {
                             double u = s / 3.0D;
                             world.spawnParticle(Particle.END_ROD,
@@ -60971,8 +61011,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     var pose = CocoonShatterPolicy.offset(plate, tick);
                     if (!Float.isFinite((float) pose.x()) || !Float.isFinite((float) pose.y())
                             || !Float.isFinite((float) pose.z())) continue;
-                    double size = plate.size() * fade;
-                    display.teleport(centre.clone().add(pose.x(), pose.y(), pose.z()));
+                    var resting = CocoonShatterPolicy.offset(plate, 0);
+                    Location position = centre.clone().add(pose.x() + resting.x() * (scale - 1D),
+                            pose.y() + resting.y() * (verticalScale - 1D),
+                            pose.z() + resting.z() * (scale - 1D));
+                    position.setY(Math.max(floorY, position.getY()));
+                    if (!isArenaLocation(position)) {
+                        display.remove();
+                        unregisterOwnedEntity(display.getUniqueId(), "cocoon-shard-left-arena");
+                        continue;
+                    }
+                    double size = plate.size() * Math.sqrt(scale) * fade;
+                    display.teleport(position);
                     display.setTransformation(new Transformation(
                             new Vector3f(-(float) size * 0.5F,
                                     -(float) size * 0.28F,

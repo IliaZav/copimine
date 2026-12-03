@@ -109,7 +109,8 @@ public final class RiftRamEncounter {
     }
     private boolean chargeMissed;
 
-    private enum Action { CHASE, CHARGE_WARNING, CHARGE, STUN, TRAMPLE_WARN, TRAMPLE, RECOVER, DEAD }
+    private enum Action { CHASE, CHARGE_WARNING, CHARGE, STUN, BARRIER_HIT, TRAMPLE_WARN, TRAMPLE, RECOVER, DEAD }
+    private static final int BARRIER_HIT_RECOVERY_TICKS = 20;
     private record Piece(BlockDisplay display, Vector offset, Vector3f size, int section) {}
     private record PillarLayer(Material material, double x, double y, double z,
                                Vector3f scale, boolean luminous) {}
@@ -252,6 +253,8 @@ public final class RiftRamEncounter {
     private final List<Piece> armor = new ArrayList<>();
     private final List<Debris> debris = new ArrayList<>();
     private final Set<UUID> chargeHits = new HashSet<>(), trampleHits = new HashSet<>(), trampleRoster = new HashSet<>();
+    private record ChargeStun(UUID world, int endsAt) {}
+    private final Map<UUID, ChargeStun> chargeStuns = new HashMap<>();
     /** Bounded multi-footfall state for the N23-P1-10 moving earthquake. */
     private int trampleBeats, trampleWarnedBeat = -1, trampleNextFrontBeat;
     /** Overlapping fronts; up to two are alive at the one-second cadence. */
@@ -797,6 +800,7 @@ public final class RiftRamEncounter {
 
     private void advance() {
         tick++;
+        if (!chargeStuns.isEmpty()) chargeStuns.values().removeIf(stun -> stun.endsAt() <= tick);
         if(tick%20==0 && ram!=null && ram.isValid()) publishPose();
         List<Player> players = host.players();
         tickSwarms(players);
@@ -897,6 +901,7 @@ public final class RiftRamEncounter {
             }
             case CHARGE -> charge(players);
             case STUN -> { hold(); if(tick-actionTick>=RiftRamPolicy.IMPACT_STUN_TICKS) begin(Action.CHASE); }
+            case BARRIER_HIT -> { hold(); if (tick - actionTick >= BARRIER_HIT_RECOVERY_TICKS) begin(Action.CHASE); }
             case RECOVER -> { hold(); if(tick-actionTick>=30) begin(Action.CHASE); }
             case TRAMPLE_WARN -> {
                 hold(); dust(ram.getLocation(),18,.8,.15);
@@ -925,7 +930,7 @@ public final class RiftRamEncounter {
         if (next != Action.RECOVER) chargeMissed = false;
         publishPose();
         String cue=next == Action.CHARGE_WARNING ? "ram_charge" : next == Action.TRAMPLE ? "ram_stomp"
-                : next == Action.STUN ? "ram_impact" : null;
+                : next == Action.STUN || next == Action.BARRIER_HIT ? "ram_impact" : null;
         if(cue!=null && ram!=null && ram.isValid()) host.abilitySound(ram,cue);
     }
     /** Leased heartbeat for late bindings; audio belongs exclusively to begin(). */
@@ -936,7 +941,7 @@ public final class RiftRamEncounter {
             case TRAMPLE_WARN -> "WAVE_FROZEN";
             case TRAMPLE -> "WAVE_RELEASE";
             case CHARGE -> "WAVE_CHARGE";
-            case STUN -> "WAVE_HIT";
+            case STUN, BARRIER_HIT -> "WAVE_HIT";
             case RECOVER -> chargeMissed ? "WAVE_MISS" : "WAVE_RECOVER";
             case DEAD -> "WAVE_DEATH";
             default -> "WAVE_COMBAT";
@@ -947,6 +952,7 @@ public final class RiftRamEncounter {
             case CHARGE -> RiftRamPolicy.CHARGE_TIMEOUT_TICKS;
             case TRAMPLE -> RamMovingEarthquakePolicy.totalTicks(trampleBeats);
             case STUN -> RiftRamPolicy.IMPACT_STUN_TICKS;
+            case BARRIER_HIT -> BARRIER_HIT_RECOVERY_TICKS;
             default -> 30;
         };
         host.pose(ram,pose,Math.max(1,duration-Math.max(0,tick-actionTick)));
@@ -1714,24 +1720,22 @@ public final class RiftRamEncounter {
      * no swarm release and no objective progress; the Ram simply recovers and
      * must line up again.</p>
      */
-    private boolean shatterStructuresOnPath(Location from, Location to, BoundingBox body, double pillarEntry) {
-        Construction struck = null;
-        double closest = pillarEntry < 0D ? Double.POSITIVE_INFINITY : pillarEntry;
+    private record ChargeContact(double entry, Construction obstacle) {}
+
+    private ChargeContact firstChargeContact(Location from, Location to, BoundingBox body) {
+        double pillarEntry = pillarChargeEntry(from, to, body);
+        ChargeContact closest = pillarEntry < 0D ? null : new ChargeContact(pillarEntry, null);
         for (Construction structure : structures) {
             if (structure.retirePending) continue;
             for (int[] cell : structure.cells) {
                 double entry = chargeEntry(from, to, body,
                         cell[0], cell[1], cell[2], cell[0] + 1D, cell[1] + 1D, cell[2] + 1D);
-                if (entry >= 0D && entry < closest) {
-                    closest = entry;
-                    struck = structure;
+                if (entry >= 0D && (closest == null || entry < closest.entry())) {
+                    closest = new ChargeContact(entry, structure);
                 }
             }
         }
-        if (struck == null) return false;
-        if (retireStructure(struck)) structures.remove(struck);
-        recover();
-        return true;
+        return closest;
     }
 
     private double pillarChargeEntry(Location from, Location to, BoundingBox body) {
@@ -2116,53 +2120,71 @@ public final class RiftRamEncounter {
         if (elapsed >= RiftRamPolicy.CHARGE_TIMEOUT_TICKS) { recover(); return; }
         double acceleration = Math.min(1D, .45D + (elapsed - 1) * .09D);
         Location from = ram.getLocation();
-        Location to = from.clone().add(direction.clone().multiply(RiftRamPolicy.chargeSpeed(impacts) * acceleration));
+        double step = RiftRamPolicy.chargeSpeed(impacts) * acceleration;
+        Location to = from.clone().add(direction.clone().multiply(step));
         BoundingBox body = ram.getBoundingBox();
-        double pillarEntry = pillarChargeEntry(from, to, body);
-        // §6.5: a real swept contact with a construction-yard wall stops this
-        // charge and shatters the barrier without any plate/impact credit. It is
-        // resolved before the pillar so a wall standing in front of the tower is
-        // the contact the player sees; a wall behind the pillar does not steal
-        // the pillar hit.
-        if (shatterStructuresOnPath(from, to, body, pillarEntry)) return;
-        // The objective is the active uniquely-owned pillar, and it is now a REAL
-        // solid volume. Its swept collision must therefore be decided BEFORE the
-        // destination's passability: a Ram whose nose has reached the pillar has
-        // to register the impact, not be refused as "moving into a wall".
-        if (pillarEntry >= 0D) {
-            if (!banked && tick - nextPillarTick >= 20) impact();
-            else recover();
-            return;
-        }
-        if (!walkLineOpen(from, to, body.clone().shift(-from.getX(), -from.getY(), -from.getZ()), Set.of())) {
+        ChargeContact contact = firstChargeContact(from, to, body);
+        // Test the real corridor up to the face of the first owned collider.
+        // A foreign wall or a gap before that face must still stop the run.
+        Location travelled = contact == null ? to : from.clone()
+                .add(direction.clone().multiply(Math.max(0D, step * contact.entry() - .025D)));
+        BoundingBox feetRelative = body.clone().shift(-from.getX(), -from.getY(), -from.getZ());
+        if (!walkLineOpen(from, travelled, feetRelative, Set.of())) {
             recover();
             return;
         }
-        if(!host.move(ram, to)) { recover(); return; }
-        if ((tick - actionTick) % 3 == 0) chargeTell(null, RiftRamPolicy.chargeWindupTicks());
-        if ((tick - actionTick) % 6 == 0)
-            ram.getWorld().playSound(to, Sound.ENTITY_RAVAGER_STEP, 1.4F, .7F);
-        for(Player player:players) {
+        if (from.distance(travelled) > .001D) {
+            if (!host.move(ram, travelled) || ram.getLocation().distance(travelled) > .06D) {
+                recover();
+                return;
+            }
+            resolveChargePlayers(players, from, travelled, body);
+        }
+        if (closed || !host.active()) return;
+        if (contact != null) {
+            Construction obstacle = contact.obstacle();
+            if (obstacle != null) {
+                if (retireStructure(obstacle)) structures.remove(obstacle);
+                lastCharge = tick;
+                begin(Action.BARRIER_HIT);
+            } else if (!banked && tick - nextPillarTick >= 20) impact();
+            else recover();
+            return;
+        }
+        if (elapsed % 3 == 0) chargeTell(null, RiftRamPolicy.chargeWindupTicks());
+        if (elapsed % 6 == 0) ram.getWorld().playSound(travelled, Sound.ENTITY_RAVAGER_STEP, 1.4F, .7F);
+    }
+
+    private void resolveChargePlayers(List<Player> players, Location from, Location travelled, BoundingBox body) {
+        for (Player player : players) {
             if (closed || !host.active()) return;
-            if(Math.abs(player.getY()-from.getY())>3 || !RiftRamPolicy.chargeHitsPlayer(from.getX(),from.getZ(),to.getX(),to.getZ(),
-                    player.getX(),player.getZ(),chargeHits.contains(player.getUniqueId()))) continue;
+            if (player == null || player.isDead() || !from.getWorld().equals(player.getWorld())
+                    || chargeHits.contains(player.getUniqueId())) continue;
+            BoundingBox victim = player.getBoundingBox();
+            double entry = chargeEntry(from, travelled, body, victim.getMinX(), victim.getMinY(), victim.getMinZ(),
+                    victim.getMaxX(), victim.getMaxY(), victim.getMaxZ());
+            if (entry < 0D) continue;
             chargeHits.add(player.getUniqueId());
-            if(host.damage(ram, player, RiftRamPolicy.CHARGE_DAMAGE)) {
-                player.setVelocity(direction.clone().multiply(.5).setY(.2));
-                // Owner-approved 5 s stun + Blindness on a legitimate hit (§6,
-                // §20.4). Slowness VII drives movement negative, so this is a
-                // real stop, not a token slow; chargeHits admits one hit per
-                // player per charge, so it cannot chain into permanent control.
+            if (host.damage(ram, player, RiftRamPolicy.CHARGE_DAMAGE)
+                    && !closed && host.active() && !player.isDead() && !chargeStunned(player)) {
+                chargeStuns.put(player.getUniqueId(), new ChargeStun(player.getWorld().getUID(),
+                        tick + RiftRamPolicy.CHARGE_STUN_TICKS));
+                player.setVelocity(new Vector(0D, Math.min(0D, player.getVelocity().getY()), 0D));
                 player.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS,
                         RiftRamPolicy.CHARGE_BLINDNESS_TICKS, 0));
-                player.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS,
-                        RiftRamPolicy.CHARGE_STUN_TICKS,
-                        RiftRamPolicy.CHARGE_STUN_SLOWNESS_AMPLIFIER));
-                ram.getWorld().playSound(player.getLocation(),Sound.ENTITY_RAVAGER_ATTACK,1.2f,.8f);
-                // A victim consumes only its own hit receipt. Continue along
-                // the locked segment; body-blocking must not cancel the pillar run.
+                ram.getWorld().playSound(player.getLocation(), Sound.ENTITY_RAVAGER_ATTACK, 1.2F, .8F);
             }
         }
+    }
+
+    public boolean chargeStunned(Player player) {
+        if (closed || completed || ramDefeated || player == null || !host.active()) return false;
+        ChargeStun stun = chargeStuns.get(player.getUniqueId());
+        return stun != null && stun.endsAt() > tick && stun.world().equals(player.getWorld().getUID());
+    }
+
+    public void releaseChargeStun(UUID player) {
+        chargeStuns.remove(player);
     }
 
     private void impact() {
@@ -2599,6 +2621,7 @@ public final class RiftRamEncounter {
                 fail("premature-ravager-death"); return;
             }
             ramDefeated = true;
+            chargeStuns.clear();
         } else {
             if (!activeSwarm.remove(entity)) return;
             swarmActors.remove(entity);
@@ -3386,6 +3409,7 @@ public final class RiftRamEncounter {
             pillarSkeleton = null;
         }
         trampleHits.clear(); trampleRoster.clear(); trampleFronts.clear(); chargeHits.clear();
+        chargeStuns.clear();
         trampleNextFrontBeat = 0; trampleWarnedBeat = -1;
     }
     public void close() {

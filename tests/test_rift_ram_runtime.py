@@ -24,7 +24,7 @@ import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 public class RamRuntimeProbe {
   // The recovery decision records whether the last charge actually connected.
   boolean chargeMissed;
-  enum Action { CHARGE, CHASE, STUN, DEAD, RECOVER, TRAMPLE, TRAMPLE_WARN, CHARGE_WARNING }
+  enum Action { CHARGE, CHASE, STUN, BARRIER_HIT, DEAD, RECOVER, TRAMPLE, TRAMPLE_WARN, CHARGE_WARNING }
   enum Sound { BLOCK_DEEPSLATE_BREAK, BLOCK_ANVIL_BREAK, BLOCK_DEEPSLATE_HIT, ENTITY_IRON_GOLEM_HURT }
   enum Material { NETHERITE_BLOCK }
   static class Entity { boolean valid=true; boolean isValid(){return valid;}boolean isDead(){return !valid;} }
@@ -107,6 +107,7 @@ public class RamRuntimeProbe {
   // rest ledger so the real cleanupDisplays() body compiles unmodified.
   Map<UUID,Location> pillarRestPositions=new HashMap<>();
   Set<UUID> trampleHits=new HashSet<>(),trampleRoster=new HashSet<>(),chargeHits=new HashSet<>();
+  Map<UUID,Integer> chargeStuns=new HashMap<>();
   List<Object> trampleFronts=new ArrayList<>();
   int trampleNextFrontBeat,trampleWarnedBeat=-1;
   // V7 durable pillar swarm: a spent pillar records an owed release that a

@@ -109,18 +109,20 @@ def test_a_ram_into_a_wall_costs_no_progress_and_restores_the_wall():
     runtime = RUNTIME.read_text(encoding='utf-8')
     charge = runtime[runtime.index('private void charge(List<Player> players)'):
                      runtime.index('private void impact()')]
-    assert charge.index('pillarChargeEntry(from, to, body)') < charge.index('shatterStructuresOnPath(')
-    shatter = runtime[runtime.index('private boolean shatterStructuresOnPath('):
-                      runtime.index('private static double segmentEntryT(')]
-    assert 'retireStructure(struck)' in shatter
-    assert 'recover();' in shatter
+    assert charge.index('firstChargeContact(from, to, body)') < charge.index('walkLineOpen(')
+    assert charge.index('walkLineOpen(') < charge.index('retireStructure(obstacle)')
+    collision = runtime[runtime.index('private ChargeContact firstChargeContact('):
+                        runtime.index('private double pillarChargeEntry(')]
+    shatter = charge[charge.index('if (obstacle != null)'):charge.index('else if (!banked')]
+    assert 'retireStructure(obstacle)' in shatter
+    assert 'begin(Action.BARRIER_HIT);' in shatter
     # No shield, release or impact credit may be spent by a wall.
     for forbidden in ('impacts++', 'swarmReleases.putIfAbsent', 'banked = true'):
         assert forbidden not in shatter
     # A wall behind the tower can never steal the pillar impact.
-    assert 'for (int[] cell : structure.cells)' in shatter
-    assert 'double closest = pillarEntry < 0D ? Double.POSITIVE_INFINITY : pillarEntry;' in shatter
-    assert 'entry >= 0D && entry < closest' in shatter
+    assert 'for (int[] cell : structure.cells)' in collision
+    assert 'new ChargeContact(pillarEntry, null)' in collision
+    assert 'entry >= 0D && (closest == null || entry < closest.entry())' in collision
 
 
 def test_forge_applies_and_restores_columns_before_releasing_progress():

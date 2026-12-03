@@ -43326,6 +43326,35 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onRiftRamChargeMovement(PlayerMoveEvent event) {
+        if (riftRam == null || event instanceof PlayerTeleportEvent || event.getTo() == null
+                || !riftRam.chargeStunned(event.getPlayer())) return;
+        Location from = event.getFrom();
+        Location to = event.getTo();
+        if (from.getX() == to.getX() && from.getZ() == to.getZ() && to.getY() <= from.getY()) return;
+        Location fixed = to.clone();
+        fixed.setX(from.getX());
+        fixed.setZ(from.getZ());
+        fixed.setY(Math.min(from.getY(), to.getY()));
+        event.setTo(fixed);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRiftRamChargeWorldChange(PlayerChangedWorldEvent event) {
+        if (riftRam != null) riftRam.releaseChargeStun(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRiftRamChargeQuit(PlayerQuitEvent event) {
+        if (riftRam != null) riftRam.releaseChargeStun(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onRiftRamChargeDeath(PlayerDeathEvent event) {
+        if (!event.isCancelled() && riftRam != null) riftRam.releaseChargeStun(event.getEntity().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onWardenSweepMovement(PlayerMoveEvent event) {
         if (event instanceof PlayerTeleportEvent || event.getTo() == null) return;
         Player player = event.getPlayer();

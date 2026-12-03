@@ -25,6 +25,8 @@ def test_guardian_recovery_preserves_damage_and_independent_effective_deadlines(
         "private int permanentTentacleTarget(",
         "private void tickTentaclesWithoutGuardians(",
         "private void tickCurrentTentacles(",
+        "private boolean canStartPermanentGuardianCapture()",
+        "private boolean permanentGuardianCaptureActive()",
         "private void trimTentacles(",
         "private static boolean terminalTentacleAnimation(",
     )
@@ -46,11 +48,12 @@ public class GuardianRespawnRecoveryProbe {
     int cocoonFallElapsedTicks=-1,cocoonFallMoveFailures;
     static final String COCOON_FALL_HEIGHT_KEY="boss-cocoon-fall-hover-height";
     double cocoonFallHoverHeight=BossFinalSealAnchorPolicy.HOVER_HEIGHT;
-    // The permanent ambush grab yields to other committed LAST_SEAL casts
-    // (cocoon beam / Kagune ring / crushing gravity), which this fixture does
-    // not stage, so all three gates read as "no competing cast".
-    Object cocoonBeam, crushingGravityBounds;
+    // This recovery fixture starts with no committed spell or player capture.
+    Object cocoonBeam, crushingGravityBounds, bossHazardReservationId;
+    final Map<UUID, UUID> tentacleHeldPlayers = new HashMap<>();
+    long cocoonBeamCooldownGeneration = Long.MIN_VALUE, nextCocoonBeamTick;
     boolean isKaguneRingCastActive(){return false;}
+    boolean isLastSealMajorTarget(Player player){return true;}
     // Production cadence is keyed by a String event id; this probe keys
     // ownership by UUID. The wrapper keeps both sides honest.
     static final class Cadence {
@@ -69,12 +72,14 @@ public class GuardianRespawnRecoveryProbe {
 
     enum EventPhase { COLLECTING, BOSS_ACTIVE, RECOVERY_REQUIRED }
     enum Particle { SCULK_SOUL }
-    enum Sound { BLOCK_SCULK_SENSOR_CLICKING }
+    enum Sound { BLOCK_SCULK_SENSOR_CLICKING, ENTITY_PLAYER_ATTACK_SWEEP,
+        ENTITY_WARDEN_HEARTBEAT, BLOCK_SCULK_CATALYST_BLOOM }
     enum SoundCategory { HOSTILE }
     static class Entity {
         final UUID id = UUID.randomUUID(); boolean valid=true, dead=false;
         UUID getUniqueId(){return id;} boolean isValid(){return valid;} boolean isDead(){return dead;}
         Location getLocation(){return new Location();}
+        World getWorld(){return getLocation().getWorld();}
     }
     static class LivingEntity extends Entity { double hp=60; double getHealth(){return hp;} void setHealth(double v){hp=v;} }
     static class Player extends LivingEntity { }
@@ -150,6 +155,9 @@ public class GuardianRespawnRecoveryProbe {
     long tentacleActiveLastNanos,nextTentacleTemporaryTick,eventTickCounter;
     static final long TENTACLE_TEMPORARY_INTERVAL_TICKS=160;
     final Map<UUID,Long> tentacleNextAttackTick=new HashMap<>();
+    record GuardianStrike(KaguneGuardianFightPolicy.Attack attack, float facing, Set<UUID> contacts) {}
+    final Map<UUID,GuardianStrike> guardianStrikes=new HashMap<>();
+    final Map<UUID,Integer> guardianAttackCounts=new HashMap<>();
     boolean tentacleGuardiansEnabled(){return guardiansEnabled;}
     List<Player> activeBossParticipants(){return List.of(new Player());}
     void advanceTentacleActiveClock(){}
@@ -217,6 +225,14 @@ public class GuardianRespawnRecoveryProbe {
         manual.phase=EventPhase.COLLECTING;manual.testCombatAiMode=true;
         manual.tickCurrentTentacles(manual.boss);
         check(manual.spawned>0,"command-spawned LAST_SEAL must run its real guardian controller");
+        check(manual.canStartPermanentGuardianCapture(), "a free siege slot permits a grab");
+        manual.cocoonBeamCooldownGeneration=manual.generation;
+        manual.nextCocoonBeamTick=manual.eventTickCounter;
+        check(!manual.canStartPermanentGuardianCapture(), "a due beam reserves its first opportunity");
+        manual.nextCocoonBeamTick+=30;
+        check(manual.canStartPermanentGuardianCapture(), "a refused beam leaves a retry window");
+        manual.bossHazardReservationId=new Object();
+        check(!manual.canStartPermanentGuardianCapture(), "a committed barrage and a new grab cannot overlap");
         var partial=new GuardianRespawnRecoveryProbe();
         partial.tentacleGuardianHealth.put(0,37.5);
         partial.ensurePermanentTentacles(partial.boss,1);
@@ -344,7 +360,8 @@ public class GuardianRespawnRecoveryProbe {
         "domain/TentacleGuardianPolicy", "domain/TentacleScalingPolicy",
         "domain/TentacleAnimationPolicy", "domain/BossPhase", "runtime/TentacleController",
         "domain/GuardianRegenerationPolicy", "domain/GuardianDeathLedger",
-        "domain/KaguneCocoonGuardianPolicy", "domain/CocoonFallPolicy", "domain/BossFinalSealAnchorPolicy",
+        "domain/KaguneCocoonGuardianPolicy", "domain/KaguneGuardianFightPolicy",
+        "domain/CocoonFallPolicy", "domain/BossFinalSealAnchorPolicy",
         "domain/EndRiftAiPolicy",
         "domain/SmallKaguneSpawnPolicy", "domain/SmallKaguneCadence",
     )]

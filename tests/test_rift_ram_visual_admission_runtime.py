@@ -32,7 +32,8 @@ import me.copimine.endevent.domain.WaveSixTowerPolicy;
 public class RamVisualAdmissionProbe {
     record ChargeStun(int endsAt) {}
     final Map<UUID, ChargeStun> chargeStuns=new HashMap<>();
-    void retryPendingForgeRestore(){}
+    boolean forgeRestoreBlocked;
+    void retryPendingForgeRestore(){if(forgeRestoreBlocked)suspendForRecovery("forge-terrain-restore-blocked");}
     enum Material {NETHERITE_BLOCK, OBSIDIAN, CRYING_OBSIDIAN, MAGMA_BLOCK, DEEPSLATE_TILES,
         POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE, GILDED_BLACKSTONE,
         AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT,
@@ -63,6 +64,7 @@ public class RamVisualAdmissionProbe {
         Location getLocation(){return at;}}
     static class Player {}
     static class Host {boolean inArena(Location l){return true;}List<Player> players(){return List.of();}
+        boolean active(){return true;}
         // The pillar collider is host-owned and journaled; the probe only has to
         // answer the callback. The runtime still refuses when it returns false.
         int colliderPlacements;
@@ -78,7 +80,8 @@ public class RamVisualAdmissionProbe {
     int nextStoneBarrageTick;
     boolean closed,completed,pillarSkeletonSpawned, pillarSkeletonDefeated, ramDefeated;
     void tickSwarms(List<Player> players){}
-    void tickPillarSkeleton(List<Player> players){}
+    int skeletonTicks;
+    void tickPillarSkeleton(List<Player> players){skeletonTicks++;}
     // Presentation seam: the pose packet the tick publishes on a cadence.
     void publishPose(){}
     String failure;
@@ -111,6 +114,14 @@ public class RamVisualAdmissionProbe {
     }
     public static void main(String[] args){
         int hit=Integer.parseInt(args[0]);String mode=args[1];
+        if(mode.equals("forge-blocked") || mode.equals("forge-restoring")){
+            var p=new RamVisualAdmissionProbe();p.ramDefeated=true;p.pillarSkeletonSpawned=true;
+            p.forgeRestoreBlocked=mode.equals("forge-blocked");
+            p.advance();
+            check(p.closed==p.forgeRestoreBlocked,"only a failed restore suspends the encounter");
+            check(p.skeletonTicks==(p.forgeRestoreBlocked?0:1),"the marksman stops ticking after suspension");
+            return;
+        }
         var p=new RamVisualAdmissionProbe();p.impacts=hit;p.createArmor();
         check(p.armor.size()==RiftRamPolicy.remainingPlates(hit),
                 "actual armour builder has "+p.armor.size()+" plates, expected "+RiftRamPolicy.remainingPlates(hit));
@@ -182,6 +193,13 @@ public class RamVisualAdmissionProbe {
 @pytest.mark.parametrize("impacts", range(8))
 def test_actual_builders_survive_every_armour_and_pillar_stage(visual_probe, impacts):
     result = subprocess.run(["java", "-cp", str(visual_probe), "RamVisualAdmissionProbe", str(impacts), "ok"],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("mode", ["forge-blocked", "forge-restoring"])
+def test_final_marksman_ticks_only_while_forge_restore_keeps_the_encounter_active(visual_probe, mode):
+    result = subprocess.run(["java", "-cp", str(visual_probe), "RamVisualAdmissionProbe", "7", mode],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 

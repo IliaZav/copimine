@@ -44,6 +44,8 @@ public class GuardianRespawnRecoveryProbe {
     long cocoonFallGeneration=Long.MIN_VALUE;
     boolean cocoonFallStarted,cocoonLandingPlayed;
     int cocoonFallElapsedTicks=-1,cocoonFallMoveFailures;
+    static final String COCOON_FALL_HEIGHT_KEY="boss-cocoon-fall-hover-height";
+    double cocoonFallHoverHeight=BossFinalSealAnchorPolicy.HOVER_HEIGHT;
     // The permanent ambush grab yields to other committed LAST_SEAL casts
     // (cocoon beam / Kagune ring / crushing gravity), which this fixture does
     // not stage, so all three gates read as "no competing cast".
@@ -187,6 +189,9 @@ public class GuardianRespawnRecoveryProbe {
     boolean saveStateSync(){saves++; return !saveFails;}
     void forcePhase(EventPhase state,String reason){phase=state; recoveryReason=reason;}
     void renderGuardianShieldBreak(LivingEntity b,boolean broken){if(broken)breaks++;}
+    Object coreBlockTopLocation(){return null;}
+    void publishSealCocoon(LivingEntity b){}
+    void playCocoonShatter(LivingEntity b,Object floor){}
     void clearGuardianShieldOrbit(String reason){}
     void tickTentacle(ItemDisplay display,TentacleController.VisualState state,List<Player> participants){temporaryTicks++;}
     // Client-side gaze tracking is not part of the respawn ledger contract.
@@ -339,7 +344,8 @@ public class GuardianRespawnRecoveryProbe {
         "domain/TentacleGuardianPolicy", "domain/TentacleScalingPolicy",
         "domain/TentacleAnimationPolicy", "domain/BossPhase", "runtime/TentacleController",
         "domain/GuardianRegenerationPolicy", "domain/GuardianDeathLedger",
-        "domain/KaguneCocoonGuardianPolicy", "domain/CocoonFallPolicy", "domain/EndRiftAiPolicy",
+        "domain/KaguneCocoonGuardianPolicy", "domain/CocoonFallPolicy", "domain/BossFinalSealAnchorPolicy",
+        "domain/EndRiftAiPolicy",
         "domain/SmallKaguneSpawnPolicy", "domain/SmallKaguneCadence",
     )]
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path),

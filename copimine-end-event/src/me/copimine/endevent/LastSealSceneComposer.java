@@ -1,6 +1,7 @@
 package me.copimine.endevent;
 
 import me.copimine.endevent.domain.LastSealSceneCompositionPolicy;
+import me.copimine.endevent.domain.SpellCastPacket;
 import me.copimine.endevent.domain.SpellCastPacket.Lane;
 
 import org.bukkit.Location;
@@ -17,17 +18,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiPredicate;
+import java.util.function.IntPredicate;
 import java.util.logging.Logger;
 
 /** Owns an immutable set of validated scene anchors and a small vanilla fallback. */
 final class LastSealSceneComposer {
     private static final int SEAL_SECTORS = 8;
     record Cue(String token, int index, int guardianSlot, List<Lane> lanes) {}
-    private record Fallback(Location at, Material material, float scale, double yaw) {}
+    private record Fallback(Location at, Material material, float scale, double yaw,
+                            int guardianSlot, int collapseMilestone) {}
     private record Placement(Location at, float scale) {}
 
     private final List<Cue> cues = new ArrayList<>();
     private final Map<Fallback, BlockDisplay> fallback = new LinkedHashMap<>();
+    private final Map<Fallback, Integer> fallbackStages = new LinkedHashMap<>();
     private Location origin;
     private long seed;
     private long nextFallbackTick;
@@ -49,8 +53,11 @@ final class LastSealSceneComposer {
             Placement place = fit(plate.angle(), plate.distance(), 13 + plate.height(),
                     scale, .85D, elevatedPlacement);
             if (place == null) continue;
+            int index = islands.size();
             islands.add(lane(place.at(), plate.yaw(), place.scale(), 0));
-            fallback.put(new Fallback(place.at(), Material.END_STONE_BRICKS, place.scale() * .75F, plate.yaw()), null);
+            int milestone = SpellCastPacket.lastSealCollapseMilestone(seedForIndex(index / 3), index % 3);
+            fallback.put(new Fallback(place.at(), Material.END_STONE_BRICKS,
+                    place.scale() * .75F, plate.yaw(), -1, milestone), null);
         }
         for (var shard : scene.debris()) {
             float scale = (float) (shard.scale() * 2.25);
@@ -69,7 +76,9 @@ final class LastSealSceneComposer {
                     List.of(lane(place.at(), tangent, place.scale(), 0))));
             seals++;
             if (fragment.index() % 2 == 0) {
-                fallback.put(new Fallback(place.at(), Material.CRYING_OBSIDIAN, place.scale() * .65F, tangent), null);
+                int milestone = SpellCastPacket.lastSealCollapseMilestone(seedForIndex(fragment.index()), 0);
+                fallback.put(new Fallback(place.at(), Material.CRYING_OBSIDIAN,
+                        place.scale() * .65F, tangent, fragment.index(), milestone), null);
             }
         }
         for (var fissure : scene.fissures()) {
@@ -179,7 +188,8 @@ final class LastSealSceneComposer {
     }
 
     List<Cue> cues() { return cues; }
-    long seedFor(Cue cue) { return seed * 0x9e3779b9L + cue.index(); }
+    long seedFor(Cue cue) { return seedForIndex(cue.index()); }
+    private long seedForIndex(int index) { return seed * 0x9e3779b9L + index; }
     Location origin() { return origin; }
 
     private Placement fit(double angle, double distance, double height, float scale, double envelopeFactor,
@@ -235,11 +245,7 @@ final class LastSealSceneComposer {
                     display.setPersistent(false);
                     display.setBlock(piece.material().createBlockData());
                     display.setViewRange(1.8F);
-                    display.setBrightness(new Display.Brightness(10, 12));
-                    var rotation = new Quaternionf().rotateY((float) -piece.yaw());
-                    var dimensions = new Vector3f(piece.scale(), piece.scale() * .42F, piece.scale() * .62F);
-                    display.setTransformation(new Transformation(rotation.transform(
-                            new Vector3f(dimensions).mul(-.5F)), rotation, dimensions, new Quaternionf()));
+                    applyFallbackPose(display, piece, fallbackStages.getOrDefault(piece, 0), false);
                 }));
             } catch (RuntimeException failure) {
                 logger.warning("LAST_SEAL_FALLBACK_SPAWN_FAILED " + failure.getMessage());
@@ -249,11 +255,41 @@ final class LastSealSceneComposer {
         if (live != previous) logger.info("LAST_SEAL_FALLBACK rendered_entities=" + live + " planned=" + fallback.size());
     }
 
+    void updateFallback(IntPredicate destroyed, int collapse) {
+        for (var entry : fallback.entrySet()) {
+            Fallback piece = entry.getKey();
+            int stage = piece.guardianSlot() >= 0 && (destroyed.test(piece.guardianSlot())
+                    || piece.guardianSlot() == 6 && destroyed.test(7)) ? 1 : 0;
+            if (collapse >= piece.collapseMilestone()) stage |= 2;
+            int previous = fallbackStages.getOrDefault(piece, 0);
+            if (stage == previous) continue;
+            fallbackStages.put(piece, stage);
+            BlockDisplay display = entry.getValue();
+            if (display != null && display.isValid()) applyFallbackPose(display, piece, stage, true);
+        }
+    }
+
+    private static void applyFallbackPose(BlockDisplay display, Fallback piece, int stage, boolean animate) {
+        boolean broken = (stage & 1) != 0;
+        boolean falling = (stage & 2) != 0;
+        var rotation = new Quaternionf().rotateY((float) -piece.yaw() + (broken ? .28F : 0F))
+                .rotateZ(falling ? (piece.collapseMilestone() == 1 ? -.39F : .32F) : broken ? .18F : 0F);
+        float scale = piece.scale();
+        var dimensions = new Vector3f(scale, scale * .42F, scale * .62F);
+        Vector3f offset = rotation.transform(new Vector3f(dimensions).mul(-.5F));
+        if (falling) offset.y -= scale * (piece.guardianSlot() >= 0 ? .4F : .59F);
+        display.setBrightness(new Display.Brightness(stage == 0 ? 10 : 7, stage == 0 ? 12 : 9));
+        display.setInterpolationDelay(0);
+        display.setInterpolationDuration(animate ? falling ? 48 : 32 : 0);
+        display.setTransformation(new Transformation(offset, rotation, dimensions, new Quaternionf()));
+    }
+
     void stop() {
         for (BlockDisplay display : fallback.values()) {
             if (display != null) display.remove();
         }
         fallback.clear();
+        fallbackStages.clear();
         cues.clear();
         origin = null;
         nextFallbackTick = 0;

@@ -5779,12 +5779,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         encoded.putAll(combatProfiles.encode());
         encodeTentacleGuardianState(encoded);
-        if (bossPhase == BossPhase.LAST_SEAL && cocoonFallStarted && cocoonFallGeneration == generation) {
-            encoded.put(COCOON_FALL_HEIGHT_KEY, Double.toString(cocoonFallHoverHeight));
-        }
-        if (bossPhase == BossPhase.LAST_SEAL && lastSealGroundCollapse > 0) {
-            encoded.put(LAST_SEAL_GROUND_COLLAPSE, Integer.toString(lastSealGroundCollapse));
-        }
         if (isOfficialWave7ReturnContext() && attemptLifecycle.hasWave7Returns(generation)) {
             encoded.putAll(attemptLifecycle.encodeWave7Returns(eventId,
                     realitySplitChamberController.assignment().chamberByPlayer(),
@@ -8831,6 +8825,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (origin == null) return;
         int deaths = guardianDeaths.destroyedCount();
         long tick = eventTickCounter;
+        scene.updateFallback(guardianDeaths::isDestroyed, lastSealGroundCollapse);
         if (lastSealSceneFirstTick == Long.MIN_VALUE) lastSealSceneFirstTick = tick;
         boolean settled = tick - lastSealSceneFirstTick >= 65;
         if (!restoring && lastSealScenePublishTick != Long.MIN_VALUE
@@ -52190,6 +52185,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return;
             }
             int tick = (int) Math.floorMod(eventTickCounter, 360L);
+            if (sealCocoonPlacement != null) {
+                if (tick % 8 == 0) renderGuardianCocoonRibs(boss, tick);
+                if (tick % 80 == 0) {
+                    Location centre = sealCocoonPlacement.centre();
+                    centre.getWorld().playSound(centre, Sound.BLOCK_RESPAWN_ANCHOR_AMBIENT,
+                            SoundCategory.HOSTILE, 1.15F, .63F);
+                }
+                return;
+            }
             Location hover = boss.getLocation().clone().add(0.0D, 1.0D, 0.0D);
             // The boss-local halo stays on every tick: it is the "something is
             // here" read that must never blink out. The arena-scale seal, the
@@ -52248,7 +52252,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void renderGuardianCocoonRibs(LivingEntity boss, int tick) {
         List<Integer> slots = livingTentacleGuardianSlots();
         if (slots.isEmpty()) return;
-        Location center = boss.getLocation().add(0D, ShieldOrbitPolicy.TORSO_HEIGHT, 0D);
+        var shell = sealCocoonPlacement;
+        Location center = shell == null
+                ? boss.getLocation().add(0D, ShieldOrbitPolicy.TORSO_HEIGHT, 0D) : shell.centre();
+        double shellRadius = shell == null ? ShieldOrbitPolicy.ORBIT_RADIUS : shell.radius();
+        double halfHeight = shell == null ? 2.35D : shell.radius() * 1.045D;
         var ribs = guardianShieldSegments(boss, slots);
         var glow = new Particle.DustOptions(Color.fromRGB(139, 61, 210), 1.2F);
         for (int slot : slots) {
@@ -52256,10 +52264,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             double heading = rib.yaw();
             for (int node = -4; node <= 4; node += 2) {
                 double latitude = node * Math.PI / 10D;
-                double radius = ShieldOrbitPolicy.ORBIT_RADIUS * Math.cos(latitude);
-                double twist = heading + .37D * Math.sin(latitude);
+                double radius = shellRadius * Math.cos(latitude);
+                double twist = heading + .14D * Math.sin(latitude);
                 Location at = center.clone().add(Math.cos(twist) * radius,
-                        2.35D * Math.sin(latitude), Math.sin(twist) * radius);
+                        halfHeight * Math.sin(latitude), Math.sin(twist) * radius);
                 spawnEventParticle(at, Particle.DUST, 1, 0D, 0D, 0D, 0D, glow);
                 if (Math.floorMod(tick / 4 + rib.slot(), 9) == node + 4)
                     spawnEventParticle(at, Particle.ELECTRIC_SPARK, 2, .04D, .05D, .04D, .014D);
@@ -59952,6 +59960,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         publishSealCocoon(boss);
+        playCocoonShatter(boss, coreBlockTopLocation());
         renderGuardianShieldBreak(boss, true);
         getLogger().info("RIFT_GUARDIAN_SHIELD_BROKEN event=" + eventId
                 + " boss=" + boss.getUniqueId() + " active_ms=" + tentacleActiveMillis
@@ -60663,8 +60672,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " stage=" + cocoonFallStage
                 + " fall_ticks=" + CocoonFallPolicy.FALL_TICKS
                 + " landing_ticks=" + CocoonFallPolicy.LANDING_TICKS);
-        // 9G.07: the shell must break before the Guardian descends, not vanish.
-        playCocoonShatter(boss, coreBlockTopLocation());
     }
 
     /**
@@ -61098,9 +61105,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void encodeTentacleGuardianState(Map<String, String> encoded) {
-        if (cocoonFallStarted && cocoonFallGeneration == generation) {
+        if (bossPhase == BossPhase.LAST_SEAL && cocoonFallStarted && cocoonFallGeneration == generation) {
             encoded.put(CocoonFallPolicy.SNAPSHOT_KEY,
                     new CocoonFallPolicy.Checkpoint(cocoonFallStage, cocoonFallElapsedTicks).encode());
+            encoded.put(COCOON_FALL_HEIGHT_KEY, Double.toString(cocoonFallHoverHeight));
+            if (cocoonFallStage == CocoonFallPolicy.Stage.MELEE_FURY && lastSealGroundCollapse > 0) {
+                encoded.put(LAST_SEAL_GROUND_COLLAPSE, Integer.toString(lastSealGroundCollapse));
+            }
         }
         if (!tentacleGuardianHealth.isEmpty() || !tentacleGuardianRespawnDeadlineMillis.isEmpty()
                 || tentacleDamageWindowEndsMillis >= 0L) {
@@ -61450,6 +61461,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private List<ShieldOrbitPolicy.Segment> guardianShieldSegments(LivingEntity boss, List<Integer> livingSlots) {
         int count = livingSlots.isEmpty() ? 0 : Math.max(guardianRosterOriginal, livingSlots.getLast() + 1);
+        if (sealCocoonPlacement != null) {
+            Location centre = sealCocoonPlacement.centre();
+            return ShieldOrbitPolicy.cocoonPositions(centre.getX(), centre.getY(), centre.getZ(),
+                    sealCocoonPlacement.radius(), eventTickCounter, count);
+        }
         Location at = boss.getLocation();
         return ShieldOrbitPolicy.positions(at.getX(), at.getY(), at.getZ(), eventTickCounter, count);
     }
@@ -61511,6 +61527,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return null;
         }
         Location location = new Location(boss.getWorld(), segment.x(), segment.y(), segment.z());
+        float scale = sealCocoonPlacement == null ? 1F : Math.clamp(sealCocoonPlacement.radius() * .24F, 1F, 2.4F);
         ItemDisplay display = boss.getWorld().spawn(location, ItemDisplay.class, entity -> {
             entity.setItemStack(overlayItem(MODEL_RIFT_GUARDIAN_SHIELD,
                     "end_event_guardian_shield"));
@@ -61518,14 +61535,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
             entity.setBillboard(Display.Billboard.FIXED);
             entity.setViewRange(2.0F);
-            entity.setDisplayWidth(2.25F);
-            entity.setDisplayHeight(3.25F);
+            entity.setDisplayWidth(2.25F * scale);
+            entity.setDisplayHeight(3.25F * scale);
             entity.setInterpolationDuration(2);
             entity.setTeleportDuration(2);
             entity.setInterpolationDelay(0);
             entity.setTransformation(new Transformation(
-                    new Vector3f(-0.5F, -0.5F, -0.08F), new AxisAngle4f(),
-                    new Vector3f(1.65F, 2.5F, 1.45F), new AxisAngle4f()));
+                    new Vector3f(-.5F * scale, -.5F * scale, -.08F), new AxisAngle4f(),
+                    new Vector3f(1.65F * scale, 2.5F * scale, 1.45F), new AxisAngle4f()));
             entity.setPersistent(false);
             entity.setGravity(false);
             entity.setInvulnerable(true);
@@ -61548,8 +61565,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // same short-lived permit as every other internal combat relocation;
         // a direct Entity#teleport is correctly rejected by the anti-escape
         // listener and leaves a static shield behind.
-        teleportCombatEntity(display,
-                new Location(display.getWorld(), segment.x(), segment.y(), segment.z()));
+        Location at = new Location(display.getWorld(), segment.x(), segment.y(), segment.z());
+        if (display.getLocation().distanceSquared(at) >= .0025D) teleportCombatEntity(display, at);
         display.setRotation((float) Math.toDegrees(segment.yaw()) + 90.0F, 0.0F);
     }
 
@@ -62605,6 +62622,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " visual=" + readString(display, keyTentacleHealthState));
         if (after <= 0.0D) {
             setTentacleState(display, TentacleAnimationPolicy.State.DYING, null);
+            if (!temporary) onPermanentGuardianDefeated(slot);
             return;
         }
         // A ready attack keeps priority over another flinch. Damage remains real,
@@ -62971,6 +62989,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " entity=" + display.getUniqueId() + " state="
                 + TentacleAnimationPolicy.wireName(canonical)
                 + " target=" + (target == null ? "none" : target));
+    }
+
+    private void onPermanentGuardianDefeated(int slot) {
+        removeGuardianShieldDisplay(slot, "guardian-slot-no-longer-living");
+        LivingEntity boss = liveBoss();
+        if (boss == null || !isBossCombatRuntimeActive(boss) || bossPhase != BossPhase.LAST_SEAL) return;
+        if (allTentacleGuardiansDefeated(guardianRosterOriginal)) {
+            // End the live cast and release held players before another combat
+            // callback can run. The same durable receipt guards the tick fallback.
+            commitTentacleGuardianDeathWindow(boss, guardianRosterOriginal);
+        } else {
+            publishSealCocoon(boss);
+            publishLastSealEnvironment(false, false);
+        }
     }
 
     private void updateTentacleDisplay(ItemDisplay display,

@@ -35,6 +35,22 @@ public final class ShieldOrbitPolicy {
         return List.copyOf(segments);
     }
 
+    /** Keep each shield mounted on its own segment of the admitted cocoon. */
+    public static List<Segment> cocoonPositions(double x, double y, double z, double radius,
+                                                long tick, int slots) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || !Double.isFinite(radius) || radius <= 0D || slots <= 0) return List.of();
+        int count = Math.min(8, slots);
+        double pulse = Math.floorMod(tick, ORBIT_PERIOD_TICKS) * (Math.PI * 2D / ORBIT_PERIOD_TICKS);
+        List<Segment> segments = new ArrayList<>(count);
+        for (int slot = 0; slot < count; slot++) {
+            double angle = Math.PI * 2D * slot / count;
+            segments.add(new Segment(slot, x + Math.cos(angle) * radius,
+                    y + Math.sin(pulse + slot) * .16D, z + Math.sin(angle) * radius, (float) angle));
+        }
+        return List.copyOf(segments);
+    }
+
     public record Segment(int slot, double x, double y, double z, float yaw) {
         public boolean isFinite() {
             return slot >= 0 && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z)

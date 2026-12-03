@@ -144,6 +144,9 @@ public class TentacleHitAdapterProbe {
     void forcePhase(EventPhase p,String reason){phase=p;}
     BossPhase bossPhase = BossPhase.LAST_SEAL;
     int visualUpdates, stateChanges;
+    void onPermanentGuardianDefeated(int slot) {
+        require(saves == 1 && guardianDeaths.isDestroyed(slot), "shield receipt preceded durable death");
+    }
 
     TentacleHitAdapterProbe() {
         tentacleController.begin(generation);

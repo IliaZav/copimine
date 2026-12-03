@@ -32,6 +32,8 @@ public class GuardianWarningRestartProbe {
     // real field the production methods reference.
     final SmallKaguneCadence smallKaguneCadence=new SmallKaguneCadence();
     int cocoonFallElapsedTicks=-1,cocoonFallMoveFailures;
+    static final String COCOON_FALL_HEIGHT_KEY="boss-cocoon-fall-hover-height";
+    double cocoonFallHoverHeight=BossFinalSealAnchorPolicy.HOVER_HEIGHT;
     me.copimine.endevent.domain.CocoonFallPolicy.Stage cocoonFallStage=
             me.copimine.endevent.domain.CocoonFallPolicy.Stage.COCOONED;
 
@@ -126,8 +128,10 @@ public class GuardianWarningRestartProbe {
             original.guardianDeaths.markCocoonBroken();
             int elapsed=Integer.parseInt(scenario.substring(5));
             original.cocoonFallElapsedTicks=elapsed;
+            original.cocoonFallHoverHeight=17.25D;
             original.cocoonFallStage=elapsed<=40?CocoonFallPolicy.Stage.FALLING:
                     elapsed<=60?CocoonFallPolicy.Stage.LANDING:CocoonFallPolicy.Stage.MELEE_FURY;
+            original.lastSealGroundCollapse=elapsed>60?1:0;
             var saved=new HashMap<String,String>();original.encodeTentacleGuardianState(saved);
             var restored=new GuardianWarningRestartProbe();restored.restoreTentacleGuardianState(saved);
             check(restored.phase!=EventPhase.RECOVERY_REQUIRED,"valid fall refused");
@@ -135,6 +139,8 @@ public class GuardianWarningRestartProbe {
                     "restart lost fall ownership");
             check(restored.cocoonFallStage==original.cocoonFallStage
                     && restored.cocoonFallElapsedTicks==elapsed,"restart replayed fall stage/time");
+            check(restored.cocoonFallHoverHeight==17.25D,"restart lost the admitted cocoon height");
+            check(restored.lastSealGroundCollapse==original.lastSealGroundCollapse,"restart lost the arena damage");
             check(restored.cocoonLandingPlayed==(elapsed>40),"restart replayed landing cue");
             check(restored.guardianDeaths.cocoonBroken() && restored.guardianDeaths.isDestroyed(0),
                     "fall restore rebuilt a cocoon");

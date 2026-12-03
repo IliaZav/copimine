@@ -33,6 +33,7 @@ import java.util.*;
  * encounter never touches world blocks itself.</p>
  */
 public final class RiftRamEncounter {
+    public enum ForgeProgress { IN_PROGRESS, COMPLETE, FAILED }
     public interface Host {
         boolean active();
         default void pose(Ravager actor,String pose,int durationTicks) { }
@@ -90,6 +91,10 @@ public final class RiftRamEncounter {
          * safe. A refused cell is skipped; a refused site is reported.
          */
         default int placeForgeTerrain(List<int[]> cells, List<String> materials) { return -1; }
+        default ForgeProgress advanceForgeTerrain(int batchId) { return ForgeProgress.COMPLETE; }
+        default ForgeProgress coolForgeTerrain(int batchId) {
+            return clearForgeTerrain(batchId) ? ForgeProgress.COMPLETE : ForgeProgress.FAILED;
+        }
         /** Restore the forge relief; false means the restore is still pending. */
         default boolean clearForgeTerrain(int batchId) { return false; }
         int particleBudget();
@@ -177,6 +182,7 @@ public final class RiftRamEncounter {
      * is still in the floor, and a new mask would burn a dry surface.</p>
      */
     private WaveSixTowerPolicy.Phase forgeInstalledPhase;
+    private WaveSixTowerPolicy.Phase forgeApplyingPhase;
     /** Host batch owning the real lava blocks; negative while nothing is carved. */
     private int forgeBatchId = -1;
     /** Tick at which the announced floor gives way, or -1 while idle. */
@@ -184,6 +190,7 @@ public final class RiftRamEncounter {
     /** A failed restore keeps the batch owned; retry it on later ticks. */
     private boolean forgeRestorePending;
     private int forgeRestoreRetryAt = -1;
+    private int forgeRestoreFailures;
     private int forgeAttempts;
     private int forgeTelegraphBeat;
     private record SpireCast(WaveSixPillarSkeletonPolicy.Ability ability, UUID target,
@@ -795,6 +802,8 @@ public final class RiftRamEncounter {
         tickSwarms(players);
         if (closed || completed) return;
         if (ramDefeated) {
+            retryPendingForgeRestore();
+            if (completed) return;
             if (!pillarSkeletonDefeated && !skeletonAlive()) {
                 fail("final-skeleton-lost-without-death-receipt"); return;
             }
@@ -807,6 +816,7 @@ public final class RiftRamEncounter {
         if (closed) return;
         tickPillarSkeleton(players);
         tickTowerMechanisms(players);
+        if (closed) return;
         enforceHealthFloor();
         updateDisplays();
         // A crack already cleared the live barrier before its replacement was
@@ -1837,6 +1847,13 @@ public final class RiftRamEncounter {
     private void tickForgeTerrain() {
         rescueRamFromForge();
         retryPendingForgeRestore();
+        if (closed || completed) return;
+        if (forgeApplyingPhase != null) {
+            if (action != Action.CHARGE_WARNING && action != Action.CHARGE && action != Action.TRAMPLE) {
+                tickForgeCarve();
+            }
+            return;
+        }
         if (forgeApplyAt < 0) return;
         if (tick < forgeApplyAt) {
             renderForgeTelegraph();
@@ -1895,18 +1912,18 @@ public final class RiftRamEncounter {
     private void applyForgeTerrain(WaveSixTowerPolicy.Phase phase) {
         if (pillar == null || phase == null || closed) return;
         if (forgeBatchId >= 0) {
-            if (!host.clearForgeTerrain(forgeBatchId)) {
-                forgeApplyAt = tick + 20;
-                return;
-            }
-            forgeBatchId = -1;
+            forgeApplyAt = tick + 20;
+            return;
         }
         int floor = host.floorY();
         List<int[]> cells = new ArrayList<>(2048);
         List<String> materials = new ArrayList<>(2048);
         String lava = Material.LAVA.createBlockData().getAsString();
         String air = Material.AIR.createBlockData().getAsString();
-        for (WaveSixForgePolicy.Cell cell : forgePlan) {
+        List<WaveSixForgePolicy.Cell> ordered = forgePlan.stream()
+                .sorted(Comparator.comparingInt(cell -> cell.dx() * cell.dx() + cell.dz() * cell.dz()))
+                .toList();
+        for (WaveSixForgePolicy.Cell cell : ordered) {
             int x = pillar.getBlockX() + cell.dx();
             int z = pillar.getBlockZ() + cell.dz();
             Location top = new Location(pillar.getWorld(), x + .5D, floor, z + .5D);
@@ -1942,14 +1959,9 @@ public final class RiftRamEncounter {
         int batch = routeOpen ? host.placeForgeTerrain(cells, materials) : -1;
         if (batch >= 0) {
             forgeBatchId = batch;
-            forgeInstalledPhase = phase;
-            forgeRestorePending = false;
-            forgeRestoreRetryAt = -1;
-            forgeAttempts = 0;
-            host.log("RIFT_FORGE_BUILT wave6 stage=" + phase + " cells=" + cells.size()
+            forgeApplyingPhase = phase;
+            host.log("RIFT_FORGE_CARVE_BEGIN wave6 stage=" + phase + " cells=" + cells.size()
                     + " planned=" + WaveSixForgePolicy.plannedCells(phase) + " batch=" + batch);
-            pillar.getWorld().playSound(pillar, Sound.BLOCK_LAVA_POP, 2.0F, .6F);
-            pillar.getWorld().playSound(pillar, Sound.BLOCK_FIRE_AMBIENT, 1.6F, .55F);
             return;
         }
         forgeAttempts++;
@@ -1958,28 +1970,47 @@ public final class RiftRamEncounter {
         if (forgeAttempts < 3) forgeApplyAt = tick + 40;
     }
 
+    private void tickForgeCarve() {
+        if (pillar == null || forgeApplyingPhase != towerPhase() || forgeRestorePending) {
+            clearForgeTerrain();
+            return;
+        }
+        ForgeProgress progress = host.advanceForgeTerrain(forgeBatchId);
+        if (progress == ForgeProgress.IN_PROGRESS) return;
+        if (progress == ForgeProgress.FAILED) {
+            clearForgeTerrain();
+            if (++forgeAttempts < 3) {
+                announceForgeCarve(forgePhase);
+                forgeApplyAt = tick + WaveSixForgePolicy.CARVE_WARNING_TICKS;
+            }
+            return;
+        }
+        forgeInstalledPhase = forgeApplyingPhase;
+        forgeApplyingPhase = null;
+        forgeAttempts = 0;
+        host.log("RIFT_FORGE_BUILT wave6 stage=" + forgeInstalledPhase + " batch=" + forgeBatchId);
+        pillar.getWorld().playSound(pillar, Sound.BLOCK_LAVA_POP, 2.0F, .6F);
+        pillar.getWorld().playSound(pillar, Sound.BLOCK_FIRE_AMBIENT, 1.6F, .55F);
+    }
+
     /** Stop the lava and restore every journaled cell, in the host's order. */
     private void clearForgeTerrain() {
         forgeApplyAt = -1;
+        forgeApplyingPhase = null;
+        forgeInstalledPhase = null;
         if (forgeBatchId < 0) {
-            forgeInstalledPhase = null;
             forgeRestorePending = false;
             forgeRestoreRetryAt = -1;
+            forgeRestoreFailures = 0;
             return;
         }
-        if (host.clearForgeTerrain(forgeBatchId)) {
-            forgeBatchId = -1;
-            forgeInstalledPhase = null;
-            forgeRestorePending = false;
-            forgeRestoreRetryAt = -1;
-            host.log("RIFT_FORGE_CLEARED wave6");
-            return;
-        }
-        // The batch is still owned by us. Keep trying on later ticks instead of
-        // forgetting the lava the moment the tower collapses.
         forgeRestorePending = true;
-        if (forgeRestoreRetryAt < 0) forgeRestoreRetryAt = tick + 40;
-        host.log("RIFT_FORGE_RESTORE_PENDING wave6 batch=" + forgeBatchId);
+        if (closed) {
+            forgeRestoreRetryAt = -1;
+            retryPendingForgeRestore();
+        } else if (forgeRestoreRetryAt < 0) {
+            forgeRestoreRetryAt = tick + 1;
+        }
     }
 
     /**
@@ -1993,16 +2024,30 @@ public final class RiftRamEncounter {
     private void retryPendingForgeRestore() {
         if (!forgeRestorePending || forgeBatchId < 0) return;
         if (forgeRestoreRetryAt >= 0 && tick < forgeRestoreRetryAt) return;
-        if (host.clearForgeTerrain(forgeBatchId)) {
+        ForgeProgress progress = closed
+                ? (host.clearForgeTerrain(forgeBatchId) ? ForgeProgress.COMPLETE : ForgeProgress.FAILED)
+                : host.coolForgeTerrain(forgeBatchId);
+        if (progress == ForgeProgress.COMPLETE) {
             forgeBatchId = -1;
             forgeInstalledPhase = null;
             forgeRestorePending = false;
             forgeRestoreRetryAt = -1;
+            forgeRestoreFailures = 0;
             host.log("RIFT_FORGE_CLEARED wave6 retry");
+            if (!closed && ramDefeated && pillarSkeletonDefeated && !hasPendingSwarms() && activeSwarm.isEmpty()) {
+                commitActorProgress("forge-restoration-checkpoint-failed");
+            }
+            return;
+        }
+        if (progress == ForgeProgress.IN_PROGRESS) {
+            forgeRestoreRetryAt = tick + 1;
             return;
         }
         forgeRestoreRetryAt = tick + 40;
         host.log("RIFT_FORGE_RESTORE_PENDING wave6 batch=" + forgeBatchId);
+        if (!closed && ++forgeRestoreFailures >= 3) {
+            suspendForRecovery("forge-terrain-restore-blocked");
+        }
     }
 
     /** Whether the real relief is currently in the world. */
@@ -2564,7 +2609,8 @@ public final class RiftRamEncounter {
     }
 
     private void commitActorProgress(String failure) {
-        completed = ramDefeated && pillarSkeletonDefeated && !hasPendingSwarms() && activeSwarm.isEmpty();
+        completed = ramDefeated && pillarSkeletonDefeated && !hasPendingSwarms()
+                && activeSwarm.isEmpty() && forgeBatchId < 0;
         if (!host.checkpoint()) {
             completed = false; fail(failure); return;
         }

@@ -123,6 +123,25 @@ def test_a_ram_into_a_wall_costs_no_progress_and_restores_the_wall():
     assert 'entry >= 0D && entry < closest' in shatter
 
 
+def test_forge_applies_and_restores_columns_before_releasing_progress():
+    server = SERVER.read_text(encoding='utf-8')
+    prepare = server[server.index('private int placeWaveSixBlocks('):
+                     server.index('private RiftRamEncounter.ForgeProgress advanceWaveSixForge(')]
+    assert prepare.index('journal.prepare(') < prepare.index('waveSixForgeCarves.put(')
+    apply = server[server.index('private RiftRamEncounter.ForgeProgress advanceWaveSixForge('):
+                   server.index('private RiftRamEncounter.ForgeProgress coolWaveSixForge(')]
+    restore = server[server.index('private RiftRamEncounter.ForgeProgress coolWaveSixForge('):
+                     server.index('public boolean clearWaveSixStructure(')]
+    for method in (apply, restore):
+        assert 'WAVE_SIX_FORGE_BLOCKS_PER_TICK' in method
+        assert 'world.getNearbyEntities(' in method
+    assert apply.index('cell.floorOriginal().equals(') < apply.index('block.setBlockData(')
+    assert restore.index('live.equals(cell.webOriginal())') < restore.index('restoreBlock(')
+    assert restore.index('cooling.columns.isEmpty()') < restore.index('journal().markRestored()')
+    runtime = RUNTIME.read_text(encoding='utf-8')
+    assert 'activeSwarm.isEmpty() && forgeBatchId < 0' in runtime
+
+
 def test_the_forge_is_a_real_journaled_lava_network():
     runtime = RUNTIME.read_text(encoding='utf-8')
     policy = (ROOT / 'copimine-end-event/src/me/copimine/endevent/domain/WaveSixForgePolicy.java')

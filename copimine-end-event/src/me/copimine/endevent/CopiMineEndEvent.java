@@ -202,6 +202,7 @@ import me.copimine.endevent.domain.WaveTwoPhantomLayoutPolicy;
 import me.copimine.endevent.domain.WaveTwoPhantomMaterializationPolicy;
 import me.copimine.endevent.domain.SpellCastPacket;
 import me.copimine.endevent.domain.WaveSixApproachPolicy.Column;
+import me.copimine.endevent.domain.WaveSixForgePolicy;
 import me.copimine.endevent.domain.SpellVisualPolicy;
 import me.copimine.endevent.domain.LastSealArenaRitualPolicy;
 import me.copimine.endevent.runtime.LastSealMajorCastSchedule;
@@ -1603,11 +1604,38 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private final List<HazardMutationJournal> waveSixStructureJournals = new ArrayList<>();
     private final Map<Integer, WaveSixStructureBatch> waveSixStructures = new LinkedHashMap<>();
+    private final Map<Integer, WaveSixForgeCarve> waveSixForgeCarves = new HashMap<>();
+    private final Map<Integer, WaveSixForgeCooling> waveSixForgeCooling = new HashMap<>();
+    private static final int WAVE_SIX_FORGE_BLOCKS_PER_TICK = 72;
+    private static final class WaveSixForgeCarve {
+        final List<HazardMutationJournal.Entry> cells;
+        int next;
+        int carvedColumns;
+        int skippedColumns;
+
+        WaveSixForgeCarve(List<HazardMutationJournal.Entry> cells) {
+            this.cells = List.copyOf(cells);
+        }
+    }
+    private static final class WaveSixForgeCooling {
+        final Deque<List<HazardMutationJournal.Entry>> columns;
+        int lastTick = Integer.MIN_VALUE;
+        int lastProgressTick = Bukkit.getCurrentTick();
+
+        WaveSixForgeCooling(List<HazardMutationJournal.Entry> cells) {
+            Map<Column, List<HazardMutationJournal.Entry>> grouped = new LinkedHashMap<>();
+            for (var cell : cells) {
+                grouped.computeIfAbsent(new Column(cell.x(), cell.z()), key -> new ArrayList<>(3)).add(cell);
+            }
+            columns = new ArrayDeque<>(grouped.values());
+        }
+    }
     /** Active structure batches, keyed by journal slot. */
     private record WaveSixStructureBatch(HazardMutationJournal journal, World world,
                                          String eventId, long generation,
                                          Map<String, String> originals,
-                                         Map<String, String> authored) { }
+                                         Map<String, String> authored,
+                                         List<HazardMutationJournal.Entry> cells) { }
     private int waveSpawnWave;
     private int waveSpawnGroupIndex;
     private int waveSpawnEntityOffset;
@@ -4597,6 +4625,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             boolean pending = false;
             for (HazardMutationJournal.Entry entry : saved.entries()) {
                 if (!entry.isRiftStructureMutation() && !entry.isRiftForgeMutation()) { pending = true; continue; }
+                if (!world.getUID().toString().equals(entry.worldId())
+                        || !saved.eventId().equals(entry.eventId()) || saved.generation() != entry.generation()) {
+                    pending = true;
+                    continue;
+                }
                 Block cell = world.getBlockAt(entry.x(), entry.floorY(), entry.z());
                 String current = cell.getBlockData().getAsString();
                 if (current.equals(entry.floorOriginal())) continue;
@@ -30551,6 +30584,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public int placeForgeTerrain(java.util.List<int[]> cells, java.util.List<String> materials) {
                 return placeWaveSixForge(ownerEvent, ownerGeneration, cells, materials);
             }
+            public RiftRamEncounter.ForgeProgress advanceForgeTerrain(int batchId) {
+                return advanceWaveSixForge(batchId, ownerEvent, ownerGeneration);
+            }
+            public RiftRamEncounter.ForgeProgress coolForgeTerrain(int batchId) {
+                return coolWaveSixForge(batchId, ownerEvent, ownerGeneration);
+            }
             public boolean clearForgeTerrain(int batchId) {
                 return clearWaveSixStructure(batchId);
             }
@@ -31029,7 +31068,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + journal.path() + " failure=" + journal.lastFailure());
             return -1;
         }
-        List<Block> written = new ArrayList<>(originals.size());
+        waveSixStructures.put(slot, new WaveSixStructureBatch(journal, world, ownerEvent,
+                ownerGeneration, originals, authored, List.copyOf(entries)));
+        if (terrain) {
+            waveSixForgeCarves.put(slot, new WaveSixForgeCarve(entries));
+            getLogger().info("WAVE_SIX_FORGE_PREPARED event=" + ownerEvent
+                    + " generation=" + ownerGeneration + " batch=" + slot + " cells=" + entries.size());
+            return slot;
+        }
         try {
             for (Map.Entry<String, String> entry : authored.entrySet()) {
                 String[] parts = entry.getKey().split(":");
@@ -31038,18 +31084,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 BlockData data = Bukkit.createBlockData(entry.getValue());
                 block.setBlockData(data, false);
                 if (!data.equals(block.getBlockData())) throw new IllegalStateException("structure write not confirmed");
-                written.add(block);
             }
             if (!journal.markApplied()) throw new IllegalStateException("structure journal not APPLIED");
         } catch (RuntimeException failure) {
             getLogger().log(Level.SEVERE, "WAVE_SIX_STRUCTURE_APPLY_FAILED event=" + ownerEvent
                     + " generation=" + ownerGeneration, failure);
-            rollbackWaveSixStructureCells(written, originals);
-            journal.markRestored();
+            if (!clearWaveSixStructure(slot)) {
+                forcePhase(EventPhase.RECOVERY_REQUIRED, "WAVE_SIX_STRUCTURE_RESTORE_PENDING");
+            }
             return -1;
         }
-        waveSixStructures.put(slot, new WaveSixStructureBatch(journal, world, ownerEvent,
-                ownerGeneration, originals, authored));
         getLogger().info("WAVE_SIX_" + (terrain ? "FORGE" : "STRUCTURE") + "_PLACED event=" + ownerEvent
                 + " generation=" + ownerGeneration + " batch=" + slot
                 + " cells=" + originals.size()
@@ -31057,17 +31101,163 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return slot;
     }
 
+    private RiftRamEncounter.ForgeProgress advanceWaveSixForge(int id, String ownerEvent, long ownerGeneration) {
+        var carve = waveSixForgeCarves.get(id);
+        var batch = waveSixStructures.get(id);
+        if (carve == null || batch == null || !ownerEvent.equals(batch.eventId())
+                || !Objects.equals(eventId, ownerEvent) || ownerGeneration != generation
+                || ownerGeneration != batch.generation()
+                || Bukkit.getWorld(batch.world().getUID()) != batch.world()) {
+            return RiftRamEncounter.ForgeProgress.FAILED;
+        }
+        World world = batch.world();
+        int budget = WAVE_SIX_FORGE_BLOCKS_PER_TICK;
+        try {
+            while (carve.next < carve.cells.size()) {
+                var first = carve.cells.get(carve.next);
+                int end = carve.next + 1;
+                while (end < carve.cells.size()
+                        && carve.cells.get(end).x() == first.x() && carve.cells.get(end).z() == first.z()) ++end;
+                int size = end - carve.next;
+                if (size > WaveSixForgePolicy.MAX_DEPTH + 1) {
+                    throw new IllegalStateException("forge column exceeds the planned depth");
+                }
+                if (size > budget) break;
+                budget -= size;
+                if (!world.isChunkLoaded(first.x() >> 4, first.z() >> 4)) {
+                    throw new IllegalStateException("forge column unloaded during carve");
+                }
+                int bottom = carve.cells.get(end - 1).floorY();
+                var column = new BoundingBox(first.x(), bottom, first.z(),
+                        first.x() + 1D, first.floorY() + 2.2D, first.z() + 1D);
+                if (!world.getNearbyEntities(column, actor -> (actor instanceof Player || actor instanceof Ravager)
+                        && actor.isValid() && !actor.isDead()).isEmpty()) {
+                    carve.next = end;
+                    carve.skippedColumns++;
+                    continue;
+                }
+                for (int i = carve.next; i < end; i++) {
+                    var cell = carve.cells.get(i);
+                    Block block = world.getBlockAt(cell.x(), cell.floorY(), cell.z());
+                    if (!cell.floorOriginal().equals(block.getBlockData().getAsString())
+                            || block.getState(false) instanceof org.bukkit.block.TileState) {
+                        throw new IllegalStateException("forge column changed during carve at "
+                                + cell.x() + "," + cell.floorY() + "," + cell.z());
+                    }
+                }
+                for (int i = carve.next; i < end; i++) {
+                    var cell = carve.cells.get(i);
+                    Block block = world.getBlockAt(cell.x(), cell.floorY(), cell.z());
+                    BlockData data = Bukkit.createBlockData(cell.webOriginal());
+                    block.setBlockData(data, false);
+                    if (!data.equals(block.getBlockData())) throw new IllegalStateException("forge write not confirmed");
+                }
+                if (carve.carvedColumns % 12 == 0) {
+                    Location lip = new Location(world, first.x() + .5D, first.floorY() + .9D, first.z() + .5D);
+                    spawnEventParticle(lip, Particle.CLOUD, 5, .45D, .16D, .45D, .04D);
+                    spawnEventParticle(lip, Particle.LAVA, 2, .22D, .16D, .22D, .01D);
+                    world.playSound(lip, Sound.BLOCK_DEEPSLATE_BREAK, .85F, .66F);
+                }
+                carve.carvedColumns++;
+                carve.next = end;
+            }
+            if (carve.next < carve.cells.size()) return RiftRamEncounter.ForgeProgress.IN_PROGRESS;
+            if (carve.carvedColumns == 0 || !batch.journal().markApplied()) {
+                throw new IllegalStateException("forge has no applied columns or journal did not commit");
+            }
+            waveSixForgeCarves.remove(id);
+            getLogger().info("WAVE_SIX_FORGE_PLACED event=" + ownerEvent + " generation=" + ownerGeneration
+                    + " batch=" + id + " columns=" + carve.carvedColumns + " occupied=" + carve.skippedColumns);
+            return RiftRamEncounter.ForgeProgress.COMPLETE;
+        } catch (RuntimeException failure) {
+            waveSixForgeCarves.remove(id);
+            getLogger().log(Level.WARNING, "WAVE_SIX_FORGE_APPLY_FAILED event=" + ownerEvent
+                    + " batch=" + id + " cursor=" + carve.next, failure);
+            return RiftRamEncounter.ForgeProgress.FAILED;
+        }
+    }
+
+    private RiftRamEncounter.ForgeProgress coolWaveSixForge(int id, String ownerEvent, long ownerGeneration) {
+        var batch = waveSixStructures.get(id);
+        if (batch == null) return RiftRamEncounter.ForgeProgress.COMPLETE;
+        if (!ownerEvent.equals(batch.eventId()) || !Objects.equals(eventId, ownerEvent)
+                || ownerGeneration != generation || ownerGeneration != batch.generation()
+                || Bukkit.getWorld(batch.world().getUID()) != batch.world()) {
+            return RiftRamEncounter.ForgeProgress.FAILED;
+        }
+        waveSixForgeCarves.remove(id);
+        var cooling = waveSixForgeCooling.computeIfAbsent(id, key -> new WaveSixForgeCooling(batch.cells()));
+        int now = Bukkit.getCurrentTick();
+        if (cooling.lastTick == now) return RiftRamEncounter.ForgeProgress.IN_PROGRESS;
+        cooling.lastTick = now;
+        int budget = WAVE_SIX_FORGE_BLOCKS_PER_TICK;
+        World world = batch.world();
+        for (int pass = cooling.columns.size(); pass > 0 && !cooling.columns.isEmpty(); pass--) {
+            var column = cooling.columns.getFirst();
+            if (column.size() > budget) break;
+            budget -= column.size();
+            cooling.columns.removeFirst();
+            var first = column.getFirst();
+            if (!world.isChunkLoaded(first.x() >> 4, first.z() >> 4)) {
+                cooling.columns.addLast(column);
+                continue;
+            }
+            int floor = column.stream().mapToInt(HazardMutationJournal.Entry::floorY).max().orElseThrow();
+            int bottom = column.stream().mapToInt(HazardMutationJournal.Entry::floorY).min().orElseThrow();
+            var space = new BoundingBox(first.x(), bottom, first.z(), first.x() + 1D, floor + 1D, first.z() + 1D);
+            if (!world.getNearbyEntities(space, actor -> (actor instanceof Player || actor instanceof Ravager)
+                    && actor.isValid() && !actor.isDead()).isEmpty()) {
+                cooling.columns.addLast(column);
+                continue;
+            }
+            boolean changed = false;
+            boolean pending = false;
+            for (var cell : column) {
+                Block block = world.getBlockAt(cell.x(), cell.floorY(), cell.z());
+                String live = block.getBlockData().getAsString();
+                if (live.equals(cell.floorOriginal())) continue;
+                if (!live.equals(cell.webOriginal())) {
+                    pending = true;
+                    continue;
+                }
+                restoreBlock(block, cell.floorOriginal());
+                changed = true;
+                if (!cell.floorOriginal().equals(block.getBlockData().getAsString())) pending = true;
+            }
+            if (pending) cooling.columns.addLast(column);
+            else cooling.lastProgressTick = now;
+            if (!pending && changed && pass % 12 == 0) {
+                Location lip = new Location(world, first.x() + .5D, floor + 1.1D, first.z() + .5D);
+                spawnEventParticle(lip, Particle.CLOUD, 7, .4D, .18D, .4D, .035D);
+                world.playSound(lip, Sound.BLOCK_LAVA_EXTINGUISH, .8F, .65F);
+            }
+        }
+        if (!cooling.columns.isEmpty()) {
+            return now - cooling.lastProgressTick >= 100
+                    ? RiftRamEncounter.ForgeProgress.FAILED : RiftRamEncounter.ForgeProgress.IN_PROGRESS;
+        }
+        if (!batch.journal().markRestored()) return RiftRamEncounter.ForgeProgress.FAILED;
+        waveSixForgeCooling.remove(id);
+        waveSixStructures.remove(id);
+        getLogger().info("WAVE_SIX_FORGE_COOLED event=" + ownerEvent
+                + " generation=" + ownerGeneration + " batch=" + id);
+        return RiftRamEncounter.ForgeProgress.COMPLETE;
+    }
+
     /** Restore one structure's real blocks and retire its journal batch. */
     public boolean clearWaveSixStructure(int batchId) {
+        waveSixForgeCarves.remove(batchId);
+        waveSixForgeCooling.remove(batchId);
         WaveSixStructureBatch batch = waveSixStructures.remove(batchId);
         if (batch == null) return true;
         World world = batch.world() == null ? null : Bukkit.getWorld(batch.world().getName());
-        if (world == null) {
+        if (world == null || !world.getUID().equals(batch.world().getUID())) {
             waveSixStructures.put(batchId, batch);
             getLogger().severe("WAVE_SIX_STRUCTURE_CLEAR_REFUSED reason=world-unavailable");
             return false;
         }
         boolean pending = false;
+        boolean forge = batch.cells().getFirst().isRiftForgeMutation();
         for (Map.Entry<String, String> entry : batch.originals().entrySet()) {
             String[] parts = entry.getKey().split(":");
             int x = Integer.parseInt(parts[0]), y = Integer.parseInt(parts[1]), z = Integer.parseInt(parts[2]);
@@ -31075,6 +31265,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             String current = block.getBlockData().getAsString();
             if (entry.getValue().equals(current)) continue;
             if (!current.equals(batch.authored().get(entry.getKey()))) { pending = true; continue; }
+            if (forge && !world.getNearbyEntities(new BoundingBox(x, y, z, x + 1D, y + 1D, z + 1D),
+                    actor -> (actor instanceof Player || actor instanceof Ravager)
+                            && actor.isValid() && !actor.isDead()).isEmpty()) {
+                pending = true;
+                continue;
+            }
             restoreBlock(block, entry.getValue());
             if (!entry.getValue().equals(block.getBlockData().getAsString())) pending = true;
         }
@@ -31087,19 +31283,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         getLogger().info("WAVE_SIX_STRUCTURE_CLEARED event=" + eventId
                 + " batch=" + batchId + " cells=" + batch.originals().size());
         return true;
-    }
-
-    private void rollbackWaveSixStructureCells(List<Block> written, Map<String, String> originals) {
-        for (Block block : written) {
-            String key = block.getX() + ":" + block.getY() + ":" + block.getZ();
-            String original = originals.get(key);
-            if (original == null) continue;
-            try {
-                restoreBlock(block, original);
-            } catch (RuntimeException ignored) {
-                // The journal stays APPLIED and boot recovery finishes the job.
-            }
-        }
     }
 
     /** Remove every structure batch of one event generation during cleanup. */

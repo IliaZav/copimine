@@ -1406,10 +1406,10 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     # over this pin. The replaced candidates stay at the front of replaceSha256,
     # newest first, which is the documented prepend convention, so an
     # already-staged older candidate is still accepted.
-    assert candidate['size']==3188184
-    assert candidate['sha256']=='de02f43a673f474cf0a331d662a2cc827c7ea127ce216eb9cfda93c101c2bb4d'
-    assert candidate['sha512']=='af1d225bd4e6fceb7c2949a6e4318ff4f20e608983b574607260c0c102618edb355152326ed9edd80fdbd072b7af1ed569a70088be27ebdeb4926b53cdb7e92a'
-    assert len(candidate['replaceSha256'])==309
+    assert candidate['size']==3194823
+    assert candidate['sha256']=='adff36c4b0af3325f1ee5629dba4485e03035f4b83a70a99b14705bfa4cd5f18'
+    assert candidate['sha512']=='d42ef6e0ea188e6a005fc04d9d63e5f0694954abf7515858aabdbd128512531c48d990d9aa10ea3f4aaaf9d371814bcad5fd885e770fa058ac601982ba9cece4'
+    assert len(candidate['replaceSha256'])==310
     assert candidate['apiVersion']=='26.3'
     assert candidate['buildArtifact']=='build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar'
     assert candidate['nativeVerified'] is lock['nativeVerified']
@@ -1464,6 +1464,7 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
         '839ebae4196c5bbbe6d6171dea1a484e6fb021dc77a869996543a71858f4d3d4',
     ]
     assert candidate['replaceSha256']==[
+        'de02f43a673f474cf0a331d662a2cc827c7ea127ce216eb9cfda93c101c2bb4d',
         '24065fd5fe4556180d170ae4e6d0d5b2db74ac673f423522211e41a9082f61e2',
         'a845dc3607d6abbc2a2fda80b0bda6c3cb1dfc8f3060fd5cadb103aaf5c826cc',
         '02f8bd94c4d716e17be4eeddb6f83ce994bce3ae476891add9c425ffa997eb06',
@@ -3302,8 +3303,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('de02f43a673f474cf0a331d662a2cc827c7ea127ce216eb9cfda93c101c2bb4d',
-                            'af1d225bd4e6fceb7c2949a6e4318ff4f20e608983b574607260c0c102618edb355152326ed9edd80fdbd072b7af1ed569a70088be27ebdeb4926b53cdb7e92a',3188184),
+        'CopiMineEndEvent':('adff36c4b0af3325f1ee5629dba4485e03035f4b83a70a99b14705bfa4cd5f18',
+                            'd42ef6e0ea188e6a005fc04d9d63e5f0694954abf7515858aabdbd128512531c48d990d9aa10ea3f4aaaf9d371814bcad5fd885e770fa058ac601982ba9cece4',3194823),
         'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
                              '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }

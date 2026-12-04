@@ -5,7 +5,15 @@ import java.util.function.Predicate;
 /** Computes a finite, readable launch before a tentacle locks its target. */
 public final class TentacleThrowPolicy {
     public static final double HORIZONTAL_SPEED = 2.0D;
-    public static final double VERTICAL_SPEED = 0.72D;
+    /**
+     * §12.2 "бросок мощный, высокий, далеко к внешнему краю арены". The old
+     * 0.72 impulse produced a flat ~3-block arc. The authored readable arc is
+     * now genuinely high (~9 blocks of apex in the open arena) while the arena's
+     * ~39-block headroom keeps the whole flight legal; every candidate is still
+     * validated by {@link #hasSafeFlight} before it is used, and the low-ceiling
+     * search keeps flatter fallbacks.
+     */
+    public static final double VERTICAL_SPEED = 1.25D;
     /** Bukkit health points: 10 points deal five hearts before armor/effects. */
     public static final double RELEASE_DAMAGE = 10.0D;
     private static final double HORIZONTAL_AIR_DRAG = 0.91D;

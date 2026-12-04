@@ -99,8 +99,11 @@ public final class TentacleThrowPolicyTest {
         TentacleThrowPolicy.Launch away = TentacleThrowPolicy.launch(0.0D, 0.0D, 6.0D, 0.0D);
         check(away.x() > 0.0D && away.horizontalLength() >= 0.95D,
                 "throw travels away with long horizontal reach");
-        check(Math.abs(away.y() - 0.72D) < 0.000001D,
-                "throw keeps the stronger authored lift needed to carry players toward the arena edge");
+        check(Math.abs(away.y() - TentacleThrowPolicy.VERTICAL_SPEED) < 0.000001D,
+                "throw keeps the authored high arc needed to carry players over the arena");
+        check(TentacleThrowPolicy.verticalApex(away.y()) >= 8.0D
+                        && TentacleThrowPolicy.verticalApex(away.y()) <= 9.5D,
+                "the §12.2 throw is genuinely high without leaving the arena headroom");
         check(TentacleThrowPolicy.estimatedHorizontalTravel(away) >= 15.0D,
                 "throw carries the player a long distance toward the perimeter");
     }

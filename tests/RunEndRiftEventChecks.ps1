@@ -508,6 +508,7 @@ $runtimeSources = @(
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\RealitySplitTrialController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\RealitySplitTrialSnapshot.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\TentacleController.java'),
+  (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\LastSealMajorCastSchedule.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\TransitionRuneController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\PreBossTransitionController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\BossStartGateway.java'),
@@ -549,6 +550,10 @@ $pureTests = @(
   # beat count, per-beat timeline, owned front, jump counterplay and gait yaw are
   # pure, so a regression in the multibeat quake fails here without a server.
   'RamMovingEarthquakePolicyTest',
+  # §9.5/§12.3: Last Seal cocoon casts stay cooldown/limit-bounded, but WHICH
+  # ready ability fires follows the boss brain's ranked preference, and a
+  # ranker failure falls back to the due order instead of skipping the siege.
+  'LastSealMajorCastScheduleRankingTest',
   'BossEdgeVolleyPolicyTest',
   'GuardianRegenerationPolicyTest',
   'Wave4ObeliskRecoverySnapshotTest',

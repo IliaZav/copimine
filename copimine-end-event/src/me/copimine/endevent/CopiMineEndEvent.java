@@ -60581,6 +60581,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (!display.isValid()) unregisterOwnedEntity(display.getUniqueId(), "kagune-ring-retired");
             }
             public boolean hit(LivingEntity boss, Player player, double damage) {
+                // §12.2: every action must read as an impact. The ring row used
+                // to resolve as a bare health drop with no contact accent.
+                renderBossContactImpact(boss, player,
+                        EndRiftAiPolicy.BossSpell.SMALL_KAGUNE);
                 return applyBossAbilityDamage(boss, player, damage);
             }
             public void repelPrelude(Location origin, double progress, boolean release) {
@@ -60633,11 +60637,64 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // window and post-cast cooldown. A refused beam yields this tick.
         if (tryStartCocoonBeam(boss, pinned)) return;
         lastSealMajorCasts.tryStart(generation, boss.getUniqueId(), eventTickCounter,
-                cast -> castCurrentBossSpell(boss, switch (cast) {
-                    case ERUPTION -> EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION;
-                    case SCATTERED_STRIKE -> EndRiftAiPolicy.BossSpell.KAGUNE_STAB;
-                    case RING -> EndRiftAiPolicy.BossSpell.SMALL_KAGUNE;
-                }, false));
+                ready -> rankLastSealCasts(boss, ready),
+                cast -> {
+                    EndRiftAiPolicy.BossSpell spell = lastSealSpellFor(cast);
+                    if (spell == null) return false;
+                    boolean started = castCurrentBossSpell(boss, spell, false);
+                    if (started) {
+                        // The timer path used to bypass the brain entirely, so
+                        // LAST_SEAL never accumulated accepted-cast history and
+                        // could repeat the same family. Record it exactly like
+                        // the regular brain path does.
+                        bossBrain.recordAccepted(BossAbilityId.fromSpell(spell), generation);
+                    }
+                    return started;
+                });
+    }
+
+    private static EndRiftAiPolicy.BossSpell lastSealSpellFor(
+            LastSealMajorCastSchedule.Cast cast) {
+        if (cast == null) return null;
+        return switch (cast) {
+            case ERUPTION -> EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION;
+            case SCATTERED_STRIKE -> EndRiftAiPolicy.BossSpell.KAGUNE_STAB;
+            case RING -> EndRiftAiPolicy.BossSpell.SMALL_KAGUNE;
+        };
+    }
+
+    /**
+     * §9.5 / §12.3: readiness stays timer-bounded, but WHICH ready cocoon
+     * ability fires is chosen from the real situation. The boss brain already
+     * scores cluster geometry (5x5 eruption), isolation (lance volley), party
+     * spread (ring) and accepted-cast history for LAST_SEAL; feeding it the
+     * ready subset keeps that intelligence without adding a fifth ability.
+     */
+    private List<LastSealMajorCastSchedule.Cast> rankLastSealCasts(
+            LivingEntity boss, List<LastSealMajorCastSchedule.Cast> ready) {
+        if (boss == null || ready == null || ready.size() <= 1) {
+            return ready;
+        }
+        List<EndRiftAiPolicy.BossSpell> pool = new ArrayList<>(ready.size());
+        for (LastSealMajorCastSchedule.Cast cast : ready) {
+            EndRiftAiPolicy.BossSpell spell = lastSealSpellFor(cast);
+            if (spell != null) pool.add(spell);
+        }
+        BossBrain.Decision decision = chooseCurrentBossDecision(boss, pool);
+        EndRiftAiPolicy.BossSpell chosen = decision == null
+                || decision.ability().ability() == null ? null
+                : spellForAbility(decision.ability().ability());
+        if (chosen == null) {
+            return ready;
+        }
+        List<LastSealMajorCastSchedule.Cast> ranked = new ArrayList<>(ready.size());
+        for (LastSealMajorCastSchedule.Cast cast : ready) {
+            if (lastSealSpellFor(cast) == chosen) ranked.add(cast);
+        }
+        for (LastSealMajorCastSchedule.Cast cast : ready) {
+            if (!ranked.contains(cast)) ranked.add(cast);
+        }
+        return ranked;
     }
 
     private boolean canStartPermanentGuardianCapture() {
@@ -60789,6 +60846,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 spawnEventParticle(origin.clone().add(0D, .15D, 0D), Particle.POOF, 14, 1D, .15D, 1D, .025D);
             }
             public boolean hit(LivingEntity boss, Player player, double damage) {
+                // §12.2: a lance or 5x5 stem landing on a player must read as a
+                // real contact, not a silent health drop.
+                renderBossContactImpact(boss, player,
+                        EndRiftAiPolicy.BossSpell.KAGUNE_STAB);
                 return applyBossAbilityDamage(boss, player, damage);
             }
             public void remove(ItemDisplay carrier) {
@@ -62624,8 +62685,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         setTentacleState(display, TentacleAnimationPolicy.State.RECOVERY, null);
                         return;
                     }
-                    if (elapsed >= (state.temporary()
-                            ? TentacleAnimationPolicy.durationTicks(animation) : 48L)) {
+                    if (elapsed >= TentacleAnimationPolicy.durationTicks(
+                            state.temporary() ? animation
+                                    : TentacleAnimationPolicy.State.HOLD)) {
+                        // §12.2: the permanent hold is the policy's 44-tick
+                        // window (2.2 s), not a separate hardcoded clock.
                         setTentacleState(display, TentacleAnimationPolicy.State.THROW,
                                 target.getUniqueId());
                         tentacleReleaseResolved.remove(display.getUniqueId());
@@ -62640,6 +62704,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         && elapsed >= releaseTick) {
                     tentacleReleaseResolved.add(display.getUniqueId());
                     tentacleMarker(display, TentacleAnimationPolicy.Marker.THROW_RELEASE, target);
+                    // §12.2: the release reads as a powerful whip before the
+                    // ballistic launch. Visuals live in the animation dispatch,
+                    // so the combat/protection path stays side-effect free.
+                    renderTentacleThrowRelease(display, target,
+                            tentacleThrowLaunches.get(display.getUniqueId()));
                     releaseTentaclePlayer(display, target);
                 } else if (target != null && !tentacleReleaseResolved.contains(display.getUniqueId())) {
                     if (!lockTentaclePlayer(display, target)) {
@@ -63052,6 +63121,32 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return true;
     }
 
+    /**
+     * §12.2 release flourish: a heavy organic whip at the real grip socket plus
+     * a short trail along the authored launch heading. Pure presentation; damage
+     * and the fall lease stay in {@link #releaseTentaclePlayer}.
+     */
+    private void renderTentacleThrowRelease(ItemDisplay display, Player target,
+                                            TentacleThrowPolicy.Launch launch) {
+        if (display == null || target == null || !display.isValid()) return;
+        Location releaseAt = tentacleGrabSocket(display, target);
+        if (releaseAt == null || releaseAt.getWorld() == null) return;
+        spawnEventParticle(releaseAt, Particle.SWEEP_ATTACK, 4, .45D, .25D, .45D, 0D);
+        spawnEventParticle(releaseAt, Particle.END_ROD, 14, .30D, .20D, .30D, .08D);
+        if (launch != null && launch.isFinite()) {
+            Vector trail = new Vector(launch.x(), 0D, launch.z());
+            if (trail.lengthSquared() > 1.0E-6D) {
+                trail.normalize();
+                for (double step = 1D; step <= 4D; step += 1D) {
+                    spawnEventParticle(releaseAt.clone().add(trail.clone().multiply(step)),
+                            Particle.CRIT, 2, .2D, .2D, .2D, .02D);
+                }
+            }
+        }
+        releaseAt.getWorld().playSound(releaseAt, Sound.ENTITY_PLAYER_ATTACK_SWEEP,
+                SoundCategory.HOSTILE, 1.1F, .6F);
+    }
+
     private void releaseTentaclePlayer(ItemDisplay display, Player target) {
         // The normal throw owns its own landing lease, so the hold ledger must
         // stop tracking the body before any guard can early-return.
@@ -63223,11 +63318,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (display == null || launch == null || !launch.isFinite()) {
             return null;
         }
-        // Search both low and high arcs against the playable volume. Score the
-        // actual landing distance so a short obstructed outward lane cannot beat
-        // a clear tangential lane. An equally strong throw keeps its authored aim.
+        // Search both low and high arcs against the playable volume. The high
+        // arc is the authored §12.2 throw (powerful, high, far toward the outer
+        // rim); flatter candidates remain as fallbacks for a low ceiling. Score
+        // the actual landing distance AND the arc height, so an obstructed lane
+        // can never beat a clear high throw to the perimeter.
         double[] headings = {0D, .45D, -.45D, .90D, -.90D, 1.57D, -1.57D, Math.PI};
-        double[] heights = {launch.y(), .54D, .38D};
+        double[] heights = {launch.y(), .92D, .82D, .70D, .54D, .38D};
         TentacleThrowPolicy.Launch best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (double heading : headings) {
@@ -63236,10 +63333,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 var aim = new TentacleThrowPolicy.Launch(
                         launch.x() * cos - launch.z() * sin, height,
                         launch.x() * sin + launch.z() * cos);
+                double heightShare = launch.y() > 1.0E-6D
+                        ? Math.max(0D, Math.min(1D, height / launch.y())) : 1D;
                 for (double scale : new double[]{1D, .82D, .64D, .46D}) {
                     var candidate = aim.withHorizontalScale(scale);
                     double distance = tentacleThrowLandingDistance(display, target, candidate);
-                    double score = distance - Math.abs(heading) * .45D;
+                    double score = distance + heightShare * 5.0D - Math.abs(heading) * .45D;
                     if (distance >= 6D && score > bestScore) {
                         bestScore = score;
                         best = candidate;

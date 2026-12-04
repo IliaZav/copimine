@@ -34,6 +34,18 @@ public final class LastSealMajorCastSchedule {
     private Owner owner;
 
     public boolean tryStart(long generation, UUID boss, long tick, Predicate<Cast> start) {
+        return tryStart(generation, boss, tick, ready -> ready, start);
+    }
+
+    /**
+     * Context-aware entry point: the runtime passes the READY casts through the
+     * boss brain and returns them in preference order. Cooldowns and per-siege
+     * limits stay authoritative here, so a smart choice can never cast an
+     * ability that is not actually ready.
+     */
+    public boolean tryStart(long generation, UUID boss, long tick,
+                            java.util.function.Function<List<Cast>, List<Cast>> rank,
+                            Predicate<Cast> start) {
         Owner scope = new Owner(generation, boss);
         if (!scope.equals(owner)) {
             owner = scope;
@@ -50,8 +62,32 @@ public final class LastSealMajorCastSchedule {
                 ready.add(cast);
             }
         }
-        ready.sort(Comparator.comparingLong(cast -> schedule.get(cast).due()));
-        for (Cast cast : ready) {
+        if (ready.isEmpty()) {
+            return false;
+        }
+        List<Cast> dueOrder = new ArrayList<>(ready);
+        dueOrder.sort(Comparator.comparingLong(cast -> schedule.get(cast).due()));
+        List<Cast> ordered = new ArrayList<>(dueOrder.size());
+        try {
+            List<Cast> ranked = rank == null ? null : rank.apply(List.copyOf(dueOrder));
+            if (ranked != null) {
+                // The ranker may only reorder ready casts; anything stale or
+                // foreign is ignored and the due order fills the remainder.
+                for (Cast cast : ranked) {
+                    if (cast != null && dueOrder.contains(cast) && !ordered.contains(cast)) {
+                        ordered.add(cast);
+                    }
+                }
+            }
+        } catch (RuntimeException ignored) {
+            ordered.clear();
+        }
+        for (Cast cast : dueOrder) {
+            if (!ordered.contains(cast)) {
+                ordered.add(cast);
+            }
+        }
+        for (Cast cast : ordered) {
             Readiness state = schedule.get(cast);
             if (start.test(cast)) {
                 schedule.put(cast, new Readiness(tick + cast.cooldown, 0L, state.releases() + 1));

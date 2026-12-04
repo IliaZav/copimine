@@ -1485,3 +1485,34 @@ Verification on this tree:
 | Client artifact | `CopiMineClient-0.1.5+26.3.jar` rebuilt from the rebased tree: 30 910 739 B, SHA-512 `75971e34…` — byte-identical to the owner's `profile.lock.json` pin; `tests/test_minecraft_26_3_paper.py` 24 passed |
 | Full pytest | recorded in this release's follow-up after the run completes |
 | Native | `NATIVE_BLOCKED` for this tree until the next controlled deploy window (AuthMe `preJoin.enable` currently `true`); the next `cmend test wave 6 combat` run must show the three `RIFT_RAM_AWAKENING` beat receipts |
+
+## Release 2026-12-04b — Last Seal: contextual heavy casts, high arc throw, contact impacts
+
+Owner request of 2026-12-04: finish Wave 6 and phase 6 (Last Seal) to a grand,
+readable result — looping tentacle idle, grab plus a high throw to the arena
+rim, grand spells and beam, an impact for every action, and a phase-4 boss AI
+that is not a blind timer. Native testing stays with the owner; everything below
+is source/automated evidence.
+
+### What changed
+
+| Area | Change | Where |
+|---|---|---|
+| Heavy-cast choice | `LastSealMajorCastSchedule.tryStart` gained a rank seam: it still owns first-delay/cooldown/per-siege-limit, but the runtime now passes every READY cast through the boss brain. Only ready casts can be reordered; a null/throwing ranker falls back to due order. | `runtime/LastSealMajorCastSchedule.java`, `CopiMineEndEvent.tickLastSealMajorCast` |
+| Contextual AI | `rankLastSealCasts` maps ready casts to the approved pool and calls `chooseCurrentBossDecision`, so LAST_SEAL now uses the brain's cluster (5×5 eruption +5), isolation (lance volley +4), party spread, LOS, target ranking, hazard budget and accepted-cast history instead of firing the first due timer. Accepted casts are recorded in `BossBrain`, which previously never happened on the timer path. | `CopiMineEndEvent.rankLastSealCasts`, `domain/BossAbilitySelector.geometryMatch` |
+| High throw | Authored vertical impulse raised from 0.72 to 1.25 (apex ≈ 8.8 blocks in the open arena instead of a flat ~3), horizontal 2.0 and drag untouched, so the flight still lands inside the arena. The safe-throw search now scores `distance + heightShare*5 - headingPenalty` and still validates every candidate with `hasSafeFlight`; flat candidates stay as low-ceiling fallbacks. The release adds a visible whip: `SWEEP_ATTACK` flash, `END_ROD`/`CRIT` trail along the real launch heading and a strike sound. | `domain/TentacleThrowPolicy.java`, `CopiMineEndEvent.safeTentacleThrowLaunch` / `releaseTentaclePlayer` |
+| Contact impacts | Ring-row hits, lance hits and the 5×5 eruption stems now emit the accepted-hit accent (`renderBossContactImpact`) before damage, so no Kagune contact is a silent health drop. | `CopiMineEndEvent` ring/construct `hit(...)` |
+| Hold window | The permanent hold now ends on the policy's own `HOLD` duration (44 ticks / 2.2 s) instead of a separate hardcoded `48L` clock. | `CopiMineEndEvent` HOLD branch |
+| Wave 6 | No code change needed: §6.1–§6.7 and the staged `RIFT_RAM_AWAKENING` remain as shipped; no native claim is made. | — |
+
+### Verification on this tree
+
+| Step | Evidence |
+|---|---|
+| Compile | `copimine-end-event/build-plugin.ps1 -CompileOnly` with the pinned Temurin 25.0.4.1 → `Compiled End Event sources against the current Minecraft 26.3 plugin outputs` |
+| Pure Java | `LastSealMajorCastScheduleRankingTest OK` (reorder, no promotion of unready casts, ranker-failure fallback, cooldown/limit still gate); `TentacleThrowPolicyTest OK` (apex 8.0–9.5, travel ≥15, low-ceiling fallback) |
+| Targeted pytest | 170 passed: `test_end_rift_last_seal_cadence.py`, `test_end_event_current_contract.py`, `test_end_rift_tentacle_combat_evidence_contract.py`, `test_tentacle_throw_protection_adapter.py`, `test_last_seal_construct_contact_runtime.py`, `test_cocoon_fall_adapter_runtime.py`, `test_end_rift_boss_spell_dispatch_contract.py` |
+| Local gate | `build/tools/run_gate.ps1` → `GATE_EXIT=0`; log: `154 passed, 2 skipped`, `End Rift current local checks passed` |
+| Diff hygiene | `git -c core.whitespace=cr-at-eol diff --check` clean; touched files normalised to the repository CRLF convention |
+| Full pytest | running on the final tree; result recorded in the follow-up line below |
+| Native | `NATIVE_BLOCKED` — the owner runs the client. Required frames/logs: looping tentacle idle, grab → 44-tick hold → high throw landing near the rim, ring/lance/eruption contact accents, the chest beam, and a LAST_SEAL cast sequence that visibly reacts to party shape rather than due order. |

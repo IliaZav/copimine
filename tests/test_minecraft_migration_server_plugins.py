@@ -1393,23 +1393,18 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     candidate=baseline['candidate']
     assert candidate['filename']=='CopiMineEndEvent-26.3.jar'
     assert candidate['runtimeFilename']=='CopiMineEndEvent.jar'
-    # Re-pinned after the V5.1.1 cross-version compile repair: the projectile
-    # impact flavour now classifies splash/lingering potions with
-    # `instanceof ThrownPotion` instead of the 26.3-only
-    # EntityType.SPLASH_POTION/LINGERING_POTION constants, so the plugin
-    # compiles against the legacy 1.21.1 API the shared release gate uses.
-    # (The prior N23-P1-09 infernal-pack change, the N23-P1-14 bounded-diagnostics
-    # change, the N23-P1-03 fail-closed chest-beam change and the earlier V5.1
-    # cinematic VFX increment are folded into the same candidate.)
-    # The End Event candidate is the Gradle migrationPlugins output, never the
+    # Re-pinned after the Wave 6 staged-awakening rework: the opening now runs
+    # a bounded three-beat scene (rumble, tower, Ram) with its own log
+    # receipts, and the restore path replays an unfinished opening. The
+    # End Event candidate is the Gradle migrationPlugins output, never the
     # direct packager, which keeps its classes compile-only and cannot publish
     # over this pin. The replaced candidates stay at the front of replaceSha256,
     # newest first, which is the documented prepend convention, so an
     # already-staged older candidate is still accepted.
-    assert candidate['size']==3206641
-    assert candidate['sha256']=='35ec41e3ba0b8cf5ff59a0755ab98778e45d6ea74baeedfaf2e975356f8cd62e'
-    assert candidate['sha512']=='d367104e6ab9e52ee88be14aed5d7d9e329b230550ea8e62506130e9057d9ddf59c4cc3c238fe3c77198bf40a6182fd7039b4fa1c8d2639577ab07309f109aef'
-    assert len(candidate['replaceSha256'])==317
+    assert candidate['size']==3208038
+    assert candidate['sha256']=='df0fed8328ee7fa820565a2d61f5918c39e80935356204228f845e0590d387fc'
+    assert candidate['sha512']=='50c7c0dd2677361b52d53ac761f6c6e9e4c68c158be6562143471955e502ee5101b8113253327668ce0858a43ac798988ab2d44e9eb8cb813341b948d8e294f3'
+    assert len(candidate['replaceSha256'])==318
     assert candidate['apiVersion']=='26.3'
     assert candidate['buildArtifact']=='build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar'
     assert candidate['nativeVerified'] is lock['nativeVerified']
@@ -1464,6 +1459,7 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
         '839ebae4196c5bbbe6d6171dea1a484e6fb021dc77a869996543a71858f4d3d4',
     ]
     assert candidate['replaceSha256']==[
+        '35ec41e3ba0b8cf5ff59a0755ab98778e45d6ea74baeedfaf2e975356f8cd62e',
         '3f32fa15a825f074f7764bfa78edddfee5d26b9ce8e8df38cef6668b91e5fd01',
         '995658df01060c82bcfc1799da9458b25cd4c5c0663e8f27ef5ed5e7440efa3d',
         '851a61aad3cc7a4e1e4127d02154c9a7f3ef4878520952ab330e230d61893d4a',
@@ -3310,8 +3306,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('35ec41e3ba0b8cf5ff59a0755ab98778e45d6ea74baeedfaf2e975356f8cd62e',
-                            'd367104e6ab9e52ee88be14aed5d7d9e329b230550ea8e62506130e9057d9ddf59c4cc3c238fe3c77198bf40a6182fd7039b4fa1c8d2639577ab07309f109aef',3206641),
+        'CopiMineEndEvent':('df0fed8328ee7fa820565a2d61f5918c39e80935356204228f845e0590d387fc',
+                            '50c7c0dd2677361b52d53ac761f6c6e9e4c68c158be6562143471955e502ee5101b8113253327668ce0858a43ac798988ab2d44e9eb8cb813341b948d8e294f3',3208038),
         'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
                              '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }

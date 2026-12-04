@@ -17,7 +17,7 @@
 | Java сборки | Temurin 25; Grim compatibility patch собирается Java 21 |
 | Gradle | 9.8.1, distribution SHA-256 закреплён в lock |
 | Fabric | Loader 0.19.5, Loom 1.19.1, Fabric API 0.164.0+26.3 (вложен в CopiMineClient) |
-| CopiMineClient | `CopiMineClient-0.1.5+26.3.jar`, 30 910 661 байт; SHA-512 `603384d4ec8935ee226229af8843784e11888a53d9425820cd15e6fb071f449551b7f060f4cb9f8e6095551f87ef06a767201e49e34ad7838c9c33a6dd68c21d`, сборка кандидата на Temurin 25 / Gradle 9.8.1 (V7: сняты контактные меши HUNT/RAGE, круглый супергейзер диаметром 16, без боевых title/subtitle; постоянный защитник Last Seal рендерится вдвое крупнее — 9–10 блоков; 2 декабря добавлены семь пластин Тарана, позы лучника башни и части анимированной модели Kagune) |
+| CopiMineClient | `CopiMineClient-0.1.5+26.3.jar`, 30 910 739 байт; SHA-512 `75971e346be39e881b980302e86ee8e08f5526bd1027d4464ea90664555ba006c7482f8035418782f986dbf7f41aa0063b25feb9a57c3856ca8896fd4c9ed735`, сборка кандидата на Temurin 25 / Gradle 9.8.1 (V7: сняты контактные меши HUNT/RAGE, круглый супергейзер диаметром 16, без боевых title/subtitle; постоянный защитник Last Seal рендерится вдвое крупнее — 9–10 блоков; 2 декабря добавлены семь пластин Тарана, позы лучника башни и части анимированной модели Kagune) |
 | Gradle зависимости | SHA-256 manifest и описание происхождения в `GRADLE_DEPENDENCY_VERIFICATION.md` |
 | Серверные плагины | Lock с URL, версией, размером, SHA-256 и SHA-512 в `server-plugins.lock.json` |
 

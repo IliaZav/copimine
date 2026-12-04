@@ -19,6 +19,7 @@ SOURCES = [
     "SmallKaguneSpawnPolicy",
     "CocoonFallPolicy",
     "KaguneGuardianFightPolicy",
+    "TentacleAnimationPolicy",
     "GuardianDeathLedger",
 ]
 

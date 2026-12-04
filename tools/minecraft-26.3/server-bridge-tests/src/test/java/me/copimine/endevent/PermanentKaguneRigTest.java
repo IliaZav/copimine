@@ -2,9 +2,12 @@ package me.copimine.endevent;
 
 import java.util.List;
 import java.util.UUID;
+import me.copimine.endevent.domain.KaguneGuardianFightPolicy;
+import me.copimine.endevent.domain.TentacleAnimationPolicy;
 import me.copimine.endevent.runtime.PermanentKaguneRig;
 import me.copimine.endevent.runtime.PermanentKaguneRig.Section;
 import org.bukkit.Location;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +46,28 @@ class PermanentKaguneRigTest {
                 .anyMatch(age -> idle.distance(tip("READY", age)) > 0.1D));
         assertEquals(0.0D, idle.distance(tip("READY", 140)), 1.0E-6D);
         assertTrue(tip("SMALL_STRIKE", 0).distance(tip("SMALL_STRIKE", 8)) > 0.1D);
+    }
+
+    @Test void onlyAPhysicalStrikePoseReachesThePlayerInFront() {
+        var attack = KaguneGuardianFightPolicy.Attack.THRUST;
+        var phase = TentacleAnimationPolicy.State.SMALL_STRIKE;
+        var target = new BoundingBox(-.3, 0, 3.2, .3, 1.8, 3.8);
+        var jumped = target.clone().shift(0, 3, 0);
+        var side = target.clone().shift(2, 0, 0);
+        var behind = target.clone().shift(0, 0, -7);
+        var root = new Location(null, 0, 0, 0, KaguneGuardianFightPolicy.permanentModelYaw(0F), 0F);
+        assertFalse(strikeTouches(PermanentKaguneRig.sample(root, ID, "SMALL_STRIKE", 4, 10), target));
+        root.setPitch(KaguneGuardianFightPolicy.strikePitch(attack, phase, 4L, 10));
+        var contact = PermanentKaguneRig.sample(root, ID, "SMALL_STRIKE", 4, 10);
+        assertTrue(strikeTouches(contact, target));
+        assertFalse(strikeTouches(contact, jumped));
+        assertFalse(strikeTouches(contact, side));
+        assertFalse(strikeTouches(contact, behind));
+    }
+
+    private static boolean strikeTouches(List<Section> sections, BoundingBox body) {
+        return sections.stream().filter(section -> section.index() >= PermanentKaguneRig.BODY_SECTION)
+                .anyMatch(section -> section.overlaps(body));
     }
 
     private Vector tip(String state, long age) {

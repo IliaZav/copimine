@@ -42,6 +42,7 @@ public final class PermanentKaguneRig {
         float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), "PERMANENT");
         float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), "PERMANENT");
         Matrix4f rootMatrix = new Matrix4f().rotateY((float) Math.toRadians(-root.getYaw()))
+                .rotateX((float) Math.toRadians(root.getPitch()))
                 .scale(width, height, width).mul(delta(pose.root(), Vec3.ZERO, Vec3.ZERO));
         Map<String, Matrix4f> matrices = new HashMap<>();
         List<BoneTransform> transforms = List.of(pose.base(), pose.seg_01(), pose.seg_02(),
@@ -116,6 +117,36 @@ public final class PermanentKaguneRig {
 
         public Vector sectionCenter() {
             return bounds.getCenter();
+        }
+
+        /** Exact cuboid/AABB overlap. The three transformed edges can be skewed by the rig's nonuniform scale. */
+        public boolean overlaps(BoundingBox body) {
+            if (!bounds.overlaps(body)) return false;
+            Vector3f center = transform.transformPosition((min.x() + max.x()) / 2F,
+                    (min.y() + max.y()) / 2F, (min.z() + max.z()) / 2F, new Vector3f());
+            Vector[] edges = {
+                    new Vector(transform.m00(), transform.m01(), transform.m02()).multiply((max.x() - min.x()) / 2D),
+                    new Vector(transform.m10(), transform.m11(), transform.m12()).multiply((max.y() - min.y()) / 2D),
+                    new Vector(transform.m20(), transform.m21(), transform.m22()).multiply((max.z() - min.z()) / 2D)
+            };
+            Vector offset = body.getCenter().subtract(root).subtract(new Vector(center.x, center.y, center.z));
+            Vector half = new Vector(body.getWidthX() / 2D, body.getHeight() / 2D, body.getWidthZ() / 2D);
+            Vector[] axes = {new Vector(1, 0, 0), new Vector(0, 1, 0), new Vector(0, 0, 1)};
+            for (int i = 0; i < 3; i++) {
+                if (separated(axes[i], offset, half, edges)
+                        || separated(edges[i].getCrossProduct(edges[(i + 1) % 3]), offset, half, edges)) return false;
+                for (Vector edge : edges) {
+                    if (separated(axes[i].getCrossProduct(edge), offset, half, edges)) return false;
+                }
+            }
+            return true;
+        }
+
+        private static boolean separated(Vector axis, Vector offset, Vector half, Vector[] edges) {
+            double radius = half.getX() * Math.abs(axis.getX()) + half.getY() * Math.abs(axis.getY())
+                    + half.getZ() * Math.abs(axis.getZ());
+            for (Vector edge : edges) radius += Math.abs(edge.dot(axis));
+            return Math.abs(offset.dot(axis)) > radius + 1.0E-8D;
         }
 
         /** Transform the world segment into the visible cuboid's own coordinate system. */

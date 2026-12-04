@@ -36,10 +36,12 @@ def event_source() -> str:
 def test_permanent_guardian_strike_is_a_real_dodgeable_damage_event(
         event_source: str) -> None:
     strike = method_body(event_source,
-                         "private void strikeTentacleGuardianTarget(ItemDisplay display")
+                         "private boolean strikeTentacleGuardianTarget(ItemDisplay display")
     # Reach is the imported rig's real length, not the retired eight-block grab,
     # and the strike is refused out of range.
-    assert strike.index("guardianContact(origin, target, false)") < strike.index("applyBossActorAbilityDamage(")
+    assert strike.index("guardianStrikeTouches(display, target)") < strike.index("applyBossActorAbilityDamage(")
+    overlap = method_body(event_source, "private boolean guardianStrikeTouches(")
+    assert "target.getBoundingBox()" in overlap and "section.overlaps(body)" in overlap
     contact = method_body(event_source, "private boolean guardianContact(")
     assert "root.getDirection()" in contact
     assert "box.rayTrace(origin, direction, KaguneGuardianFightPolicy.guardianReachBlocks())" in contact

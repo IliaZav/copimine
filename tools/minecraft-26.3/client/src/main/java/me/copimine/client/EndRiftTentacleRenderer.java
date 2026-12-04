@@ -157,13 +157,17 @@ public final class EndRiftTentacleRenderer {
                 matrices.pushPose();
                 matrices.translate(position.x, position.y, position.z);
                 String role = ClientBridgeProtocol.endEventState().tentacleRoleForEntity(uuid);
-                float yaw = (float) Math.toRadians(-entity.getYRot());
+                boolean permanent = EndRiftTentacleWorldScalePolicy.isPermanentDefender(role);
+                float yaw = (float) Math.toRadians(permanent ? -entity.getYRot(tickDelta) : -entity.getYRot());
                 if ("UNDER_PLAYER".equals(role) || "TEMPORARY".equals(role)) {
                     Entity target = targetEntity(world, uuid);
                     Vec3 targetPosition = target == null ? null : target.getPosition(tickDelta);
                     yaw = facingYaw(entityUuid, animation, position, targetPosition, nowMillis);
                 }
                 matrices.rotate(Axis.YP, yaw);
+                if (permanent) {
+                    matrices.rotate(Axis.XP, (float) Math.toRadians(entity.getXRot(tickDelta)));
+                }
                 matrices.scale(EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), role),
                         EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), role),
                         EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), role));

@@ -62335,7 +62335,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 hit.getHitPosition().toLocation(root.getWorld()));
     }
 
-    private void strikeTentacleGuardianTarget(ItemDisplay display, Player target) {
+    private boolean strikeTentacleGuardianTarget(ItemDisplay display, Player target) {
         // A restored strike may run before the first fresh target selection.
         // Establish scope here too, so that selection cannot clear its new lease.
         if (guardianPressureGeneration!=generation) {
@@ -62347,21 +62347,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || !display.getWorld().equals(target.getWorld())
                 || !isBossCombatRuntimeActive(liveBoss())
                 || eventTickCounter < guardianHeavyContactUntil.getOrDefault(target.getUniqueId(),0L)
-                || !ownedBySession(display, eventId, generation)) return;
+                || !ownedBySession(display, eventId, generation)) return false;
         Location origin = display.getLocation();
-        if (!guardianContact(origin, target, false)
-                || !hasProjectileBlockLineOfSight(origin.clone().add(0.0D, 1.0D, 0.0D), target.getEyeLocation())) {
-            getLogger().info("RIFT_TENTACLE_STRIKE_MISS event=" + eventId
-                    + " entity=" + display.getUniqueId()
-                    + " target=" + target.getUniqueId() + " reason=out-of-reach");
-            return;
-        }
+        if (!guardianStrikeTouches(display, target)
+                || !hasProjectileBlockLineOfSight(origin.clone().add(0.0D, 1.0D, 0.0D), target.getEyeLocation())) return false;
         double healthBefore = target.getHealth();
         LivingEntity source = liveBoss();
         UUID carrierId=tentacleHitboxesByDisplay.get(display.getUniqueId());
         Entity raw=carrierId==null ? null : ownedEntities.get(carrierId);
         if (!(raw instanceof LivingEntity carrier) || !carrier.isValid() || carrier.isDead()
-                || !ownedBySession(carrier,eventId,generation)) return;
+                || !ownedBySession(carrier,eventId,generation)) return false;
         String ownerEvent=eventId; long ownerGeneration=generation; UUID ownerBoss=bossUuid;
         GuardianStrike strike = guardianStrikes.get(display.getUniqueId());
         var attack = strike == null ? KaguneGuardianFightPolicy.Attack.HEAVY : strike.attack();
@@ -62377,7 +62372,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             getLogger().info("RIFT_TENTACLE_STRIKE_REJECTED event=" + eventId
                     + " entity=" + display.getUniqueId()
                     + " target=" + target.getUniqueId());
-            return;
+            return true;
         }
         target.playEffect(EntityEffect.HURT);
         guardianHeavyContactUntil.put(target.getUniqueId(),eventTickCounter+KaguneGuardianFightPolicy.STRIKE_COOLDOWN_TICKS);
@@ -62401,6 +62396,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " damage=" + damage
                 + " applied=" + String.format(Locale.ROOT, "%.3f",
                         healthBefore - healthAfter));
+        return true;
+    }
+
+    private boolean guardianStrikeTouches(ItemDisplay display, Player target) {
+        List<PermanentKaguneRig.Section> sections = tentacleRigSections.get(display.getUniqueId());
+        if (sections == null) return false;
+        BoundingBox body = target.getBoundingBox();
+        for (PermanentKaguneRig.Section section : sections) {
+            if (section.index() >= PermanentKaguneRig.BODY_SECTION && section.overlaps(body)) return true;
+        }
+        return false;
     }
 
     private Location tentacleGrabSocket(ItemDisplay display, Player target) {
@@ -62447,7 +62453,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (state == null) {
             return;
         }
-        updateGuardianSweepFacing(display, state);
+        updateGuardianStrikeFacing(display, state);
         updateTentacleDisplay(display, state);
         positionTentacleHitRegions(display, state);
         long elapsed = Math.max(0L, eventTickCounter - state.startedTick());
@@ -62690,15 +62696,24 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && isActiveBossParticipant(target) ? target : null;
     }
 
-    private void updateGuardianSweepFacing(ItemDisplay display, TentacleController.VisualState state) {
+    private void updateGuardianStrikeFacing(ItemDisplay display, TentacleController.VisualState state) {
+        if (state.temporary()) return;
         GuardianStrike strike = guardianStrikes.get(display.getUniqueId());
-        if (strike == null || strike.attack() != KaguneGuardianFightPolicy.Attack.SWEEP) return;
+        if (strike == null) return;
         var animation = state.state();
         boolean windup = animation == TentacleAnimationPolicy.State.SMALL_WINDUP;
-        if (!windup && animation != TentacleAnimationPolicy.State.SMALL_STRIKE) return;
-        double yaw = KaguneGuardianFightPolicy.sweepYawOffset(eventTickCounter - state.startedTick(),
-                TentacleAnimationPolicy.durationTicks(animation), windup);
-        display.setRotation((float) (strike.facing() + yaw), 0F);
+        long elapsed = eventTickCounter - state.startedTick();
+        int duration = windup ? strike.attack().windupTicks() : TentacleAnimationPolicy.durationTicks(animation);
+        double yaw = 0D;
+        if (strike.attack() == KaguneGuardianFightPolicy.Attack.SWEEP) {
+            if (windup || animation == TentacleAnimationPolicy.State.SMALL_STRIKE) {
+                yaw = KaguneGuardianFightPolicy.sweepYawOffset(elapsed, duration, windup);
+            } else if (animation == TentacleAnimationPolicy.State.SMALL_RECOVERY) {
+                yaw = 48D * (1D - Math.clamp((double) elapsed / Math.max(1, duration - 1), 0D, 1D));
+            }
+        }
+        display.setRotation((float) (strike.facing() + yaw),
+                KaguneGuardianFightPolicy.strikePitch(strike.attack(), animation, elapsed, duration));
     }
 
     private void tickGuardianDirectedStrike(ItemDisplay display,TentacleController.VisualState state,
@@ -62709,19 +62724,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         GuardianStrike strike = guardianStrikes.get(displayId);
         if (animation == TentacleAnimationPolicy.State.SMALL_STRIKE) {
             if (strike != null && strike.attack() == KaguneGuardianFightPolicy.Attack.SWEEP) {
-                Location origin = display.getLocation();
                 for (Player player : participants) {
                     if (tentacleController.state(displayId) != state) return;
-                    if (origin.getWorld().equals(player.getWorld()) && !strike.contacts().contains(player.getUniqueId())
-                            && guardianContact(origin, player, false)) {
+                    if (!strike.contacts().contains(player.getUniqueId())
+                            && strikeTentacleGuardianTarget(display, player)) {
                         strike.contacts().add(player.getUniqueId());
-                        strikeTentacleGuardianTarget(display, player);
                     }
                 }
-            } else if (elapsed >= TentacleAnimationPolicy.markerTick(animation, TentacleAnimationPolicy.Marker.CONTACT)
-                    && tentacleContactResolved.add(displayId)) {
+            } else if (elapsed >= TentacleAnimationPolicy.markerTick(animation, TentacleAnimationPolicy.Marker.CONTACT) - 1L
+                    && !tentacleContactResolved.contains(displayId)) {
                 Player target = playerForTentacle(state.target(), participants);
-                if (target != null) strikeTentacleGuardianTarget(display,target);
+                if (target != null && strikeTentacleGuardianTarget(display, target)) tentacleContactResolved.add(displayId);
             }
         }
         int duration = animation == TentacleAnimationPolicy.State.SMALL_WINDUP && strike != null

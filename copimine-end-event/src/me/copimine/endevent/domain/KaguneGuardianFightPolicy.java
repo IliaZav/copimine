@@ -40,6 +40,18 @@ public final class KaguneGuardianFightPolicy {
         return windup ? -48D * progress : -48D + 96D * progress;
     }
 
+    /** Pitch in degrees. The windup, contact and recovery share their endpoints. */
+    public static float strikePitch(Attack attack, TentacleAnimationPolicy.State phase, long elapsed, int duration) {
+        double progress = Math.clamp((double) elapsed / Math.max(1, duration - 1), 0D, 1D);
+        double peak = attack == Attack.HEAVY ? -54D : -50D;
+        return switch (phase) {
+            case SMALL_WINDUP -> (float) (-24D * progress * progress);
+            case SMALL_STRIKE -> (float) (-24D + (peak + 24D) * Math.sin(Math.PI * progress));
+            case SMALL_RECOVERY -> (float) (-24D * (1D - progress) * (1D - progress));
+            default -> 0F;
+        };
+    }
+
     /** Contract 17.1/17.2: "push players approximately 5-6 blocks". */
     public static final double KNOCKBACK_MIN_BLOCKS = 5.0D;
     public static final double KNOCKBACK_MAX_BLOCKS = 6.0D;

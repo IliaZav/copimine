@@ -60027,7 +60027,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         tentacleNextAttackTick.remove(state.entityId());
                         Vector heading = target.getLocation().toVector().subtract(display.getLocation().toVector()).setY(0D);
                         if (heading.lengthSquared() > .0001D)
-                            display.setRotation(display.getLocation().setDirection(heading).getYaw(),0F);
+                            display.setRotation(KaguneGuardianFightPolicy.permanentModelYaw(
+                                    display.getLocation().setDirection(heading).getYaw()), 0F);
                         int previousAttacks = guardianAttackCounts.merge(state.entityId(), 1, Integer::sum) - 1;
                         var attack = KaguneGuardianFightPolicy.nextAttack(state.slot(), previousAttacks,
                                 canStartPermanentGuardianCapture() && isLastSealMajorTarget(target));
@@ -62048,8 +62049,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         };
         if (tentacleKind == TentacleAnimationPolicy.Kind.PERMANENT && anchor != null) {
             Vector outward = location.toVector().subtract(anchor.toVector()).setY(0D);
-            if (outward.lengthSquared() > .001D) location.setDirection(outward);
-            else location.setYaw(slot * 45F);
+            float outwardYaw = outward.lengthSquared() > .001D ? location.setDirection(outward).getYaw() : slot * 45F;
+            location.setYaw(KaguneGuardianFightPolicy.permanentModelYaw(outwardYaw));
         }
         boolean smallKagune = tentacleKind == TentacleAnimationPolicy.Kind.SMALL;
         boolean permanentGuardian = tentacleKind == TentacleAnimationPolicy.Kind.PERMANENT;
@@ -62292,7 +62293,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (direction.lengthSquared() < 1.0E-6D) {
             return;
         }
-        float targetYaw = root.clone().setDirection(direction).getYaw();
+        float targetYaw = KaguneGuardianFightPolicy.permanentModelYaw(root.clone().setDirection(direction).getYaw());
         double turn = Math.IEEEremainder(targetYaw - root.getYaw(), 360.0D);
         display.setRotation((float) (root.getYaw() + Math.clamp(turn, -6.0D, 6.0D)), 0.0F);
     }
@@ -62321,9 +62322,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private boolean guardianContact(Location root, Player target, boolean aiming) {
         Location start = root.clone().add(0.0D, 1.0D, 0.0D);
-        Vector direction = aiming ? target.getLocation().toVector().subtract(root.toVector()) : root.getDirection();
+        Vector direction = aiming ? target.getLocation().toVector().subtract(root.toVector())
+                : root.getDirection().multiply(-1.0D);
         direction.setY(0.0D);
-        if (direction.lengthSquared() < 1.0E-6D) direction = root.getDirection().setY(0.0D);
+        if (direction.lengthSquared() < 1.0E-6D) direction = root.getDirection().multiply(-1.0D).setY(0.0D);
         if (direction.lengthSquared() < 1.0E-6D) return false;
         direction.normalize();
         var box = target.getBoundingBox().expand(.48D, .24D, .48D);

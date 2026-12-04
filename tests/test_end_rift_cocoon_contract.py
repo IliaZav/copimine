@@ -557,6 +557,11 @@ public class FightProbe {
                 "the sweep must not snap when the windup releases");
         check(KaguneGuardianFightPolicy.sweepYawOffset(9, 10, false) > 40D,
                 "the same strike crosses the whole locked sweep");
+        check(KaguneGuardianFightPolicy.permanentModelYaw(0F) == 180F
+                        && KaguneGuardianFightPolicy.permanentModelYaw(90F) == -90F
+                        && KaguneGuardianFightPolicy.permanentModelYaw(180F) == 0F
+                        && KaguneGuardianFightPolicy.permanentModelYaw(-90F) == 90F,
+                "the authored negative-Z claw must face the committed turn in every quadrant");
     }
 }
 """,

@@ -71,6 +71,11 @@ public final class KaguneGuardianFightPolicy {
     private KaguneGuardianFightPolicy() {
     }
 
+    /** The authored claw points along model -Z; Bukkit yaw zero points along +Z. */
+    public static float permanentModelYaw(float combatYaw) {
+        return (float) Math.IEEEremainder(combatYaw + 180D, 360D);
+    }
+
     /** World-block reach of the permanent defender rig, clamped to the approved band. */
     public static double guardianReachBlocks() {
         double reach = RIG_AUTHORED_HEIGHT_UNITS * RIG_LENGTH_SCALE;

@@ -6,14 +6,15 @@ import java.util.function.Predicate;
 public final class TentacleThrowPolicy {
     public static final double HORIZONTAL_SPEED = 2.0D;
     /**
-     * §12.2 "бросок мощный, высокий, далеко к внешнему краю арены". The old
-     * 0.72 impulse produced a flat ~3-block arc. The authored readable arc is
-     * now genuinely high (~9 blocks of apex in the open arena) while the arena's
-     * ~39-block headroom keeps the whole flight legal; every candidate is still
-     * validated by {@link #hasSafeFlight} before it is used, and the low-ceiling
-     * search keeps flatter fallbacks.
+     * §12.2 "бросок мощный, высокий, далеко к внешнему краю арены". The owner
+     * raised the authored arc again: the throw must now peak around 30 blocks
+     * (the discrete simulation puts 2.54 at 30.0 blocks) so the body is thrown
+     * in a monumental arc over the whole arena rather than a readable hop.
+     * The arena's ~39-block headroom still bounds it: every candidate is
+     * validated by {@link #hasSafeFlight}, and flat fallbacks remain for a low
+     * ceiling, so the profile can never push a body into stone.
      */
-    public static final double VERTICAL_SPEED = 1.25D;
+    public static final double VERTICAL_SPEED = 2.54D;
     /** Bukkit health points: 10 points deal five hearts before armor/effects. */
     public static final double RELEASE_DAMAGE = 10.0D;
     private static final double HORIZONTAL_AIR_DRAG = 0.91D;
@@ -116,13 +117,20 @@ public final class TentacleThrowPolicy {
     public static double verticalApex(double impulse) {
         if (!Double.isFinite(impulse) || impulse <= 0D) return 0D;
         double height = 0D;
-        double speed = Math.min(1.25D, impulse);
+        double speed = impulse;
         while (speed > 0D) {
             height += speed;
             speed = (speed - GRAVITY_PER_TICK) * VERTICAL_AIR_DRAG;
         }
         return height;
     }
+
+    /**
+     * Longest supported flight. The authored 30-block throw needs ~56 ticks;
+     * the old 40-tick window would have rejected the apex and silently fallen
+     * back to a flat arc, so the whole ballistic envelope is validated instead.
+     */
+    private static final int MAX_FLIGHT_TICKS = 80;
 
     /** Approximate the player landing distance using vanilla air drag and gravity. */
     public static double estimatedHorizontalTravel(Launch launch) {
@@ -133,7 +141,7 @@ public final class TentacleThrowPolicy {
         double verticalSpeed = launch.y();
         double horizontalSpeed = launch.horizontalLength();
         double distance = 0.0D;
-        for (int tick = 0; tick < 40; tick++) {
+        for (int tick = 0; tick < MAX_FLIGHT_TICKS; tick++) {
             distance += horizontalSpeed;
             height += verticalSpeed;
             if (tick > 0 && height <= 0.0D) {
@@ -186,7 +194,7 @@ public final class TentacleThrowPolicy {
                 || Math.abs(launch.y()) > VERTICAL_SPEED) return false;
         double x = 0D, y = 0D, z = 0D;
         double vx = launch.x(), vy = launch.y(), vz = launch.z();
-        for (int tick = 0; tick < 40; tick++) {
+        for (int tick = 0; tick < MAX_FLIGHT_TICKS; tick++) {
             boolean landsThisTick = vy < 0D && y + vy <= floorOffset;
             double fraction = landsThisTick ? (floorOffset - y) / vy : 1D;
             int slices = Math.max(1, (int) Math.ceil(Math.max(Math.hypot(vx, vz), Math.abs(vy)) * fraction * 2D));

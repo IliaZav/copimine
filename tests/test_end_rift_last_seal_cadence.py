@@ -64,8 +64,14 @@ def test_tentacle_throw_keeps_the_high_arena_arc():
     """§12.2: the committed throw is powerful, high and far toward the rim."""
     policy = (ROOT / "copimine-end-event" / "src" / "me" / "copimine" / "endevent"
               / "domain" / "TentacleThrowPolicy.java").read_text(encoding="utf-8")
-    assert "VERTICAL_SPEED = 1.25D" in policy, (
-        "the authored throw arc must stay high, not the old flat 0.72"
+    assert "VERTICAL_SPEED = 2.54D" in policy, (
+        "the authored throw must peak around thirty blocks, not the old flat 0.72"
+    )
+    assert "MAX_FLIGHT_TICKS = 80" in policy, (
+        "the safe-flight audit must cover the whole thirty-block arc"
+    )
+    assert "Math.min(1.25D, impulse)" not in policy, (
+        "the apex simulation must not clamp the authored throw back to nine blocks"
     )
     source = EVENT_SOURCE.read_text(encoding="utf-8")
     search = _method(source, "private TentacleThrowPolicy.Launch safeTentacleThrowLaunch(")

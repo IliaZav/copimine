@@ -49,8 +49,11 @@ final class LastSealSceneComposer {
         int seals = 0;
         int fractures = 0;
         for (var plate : scene.plates()) {
-            float scale = (float) Math.clamp(plate.width() + 6D, 8D, 14D);
-            Placement place = fit(plate.angle(), plate.distance(), 13 + plate.height(),
+            // Monument scale: the laid-out width now drives a 12-20 block mass
+            // at 18.5+ blocks of lift, so the shifted world plates read from
+            // the far rim instead of forming a small cluster over the Core.
+            float scale = (float) Math.clamp(8D + plate.width() * 1.8D, 12D, 20D);
+            Placement place = fit(plate.angle(), plate.distance(), 18.5D + plate.height(),
                     scale, .85D, elevatedPlacement);
             if (place == null) continue;
             int index = islands.size();
@@ -60,15 +63,18 @@ final class LastSealSceneComposer {
                     place.scale() * .75F, plate.yaw(), -1, milestone), null);
         }
         for (var shard : scene.debris()) {
-            float scale = (float) (shard.scale() * 2.25);
-            Location at = relocate(shard.angle(), shard.distance(), 7 + shard.height(),
+            float scale = (float) (shard.scale() * 2.6D);
+            Location at = relocate(shard.angle(), shard.distance(), 9D + shard.height(),
                     scale * .9 + .6, elevatedPlacement);
             if (at != null) debris.add(lane(at, shard.phase(), scale, 0));
         }
         for (var fragment : scene.fragments()) {
-            float scale = (float) Math.clamp(6.3 + fragment.scale() * 2.1, 8D, 13D);
-            double sealRadius = Math.clamp(scene.radius() * .48D, 15D, 20D);
-            Placement place = fit(fragment.angle(), sealRadius, 9 + fragment.height(),
+            // Broken monumental seal segments: 12-17 block silhouettes on the
+            // authored ~24-29 block ring, lifted 18+ blocks so the broken seal
+            // frames the whole phase instead of sitting on the floor.
+            float scale = (float) Math.clamp(9D + fragment.scale() * 2.2D, 12D, 17D);
+            float sealRadius = (float) fragment.distance();
+            Placement place = fit(fragment.angle(), sealRadius, 18D + fragment.height(),
                     scale, .82D, elevatedPlacement);
             if (place == null) continue;
             double tangent = fragment.angle() + Math.PI / 2;

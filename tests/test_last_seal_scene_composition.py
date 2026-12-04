@@ -128,6 +128,27 @@ def test_the_policy_stays_a_bounded_pure_domain_class():
     assert "MAX_DISPLAYS" in policy
 
 
+def test_the_authored_masses_read_at_arena_scale():
+    """2026-12-05: the scene must fill the 69-block arena, not hug the Core.
+
+    The authored counts stay inside their V7 bands; only the scale, the lift
+    and the outward distribution are pinned, so the staging can be tuned
+    without silently collapsing back into a small central cluster.
+    """
+    composer = COMPOSER.read_text("utf-8")
+    policy = POLICY.read_text("utf-8")
+    assert "Math.clamp(8D + plate.width() * 1.8D, 12D, 20D)" in composer
+    assert "Math.clamp(9D + fragment.scale() * 2.2D, 12D, 17D)" in composer
+    assert "18.5D + plate.height()" in composer
+    assert "18D + fragment.height()" in composer
+    assert "fragment.distance()" in composer, (
+        "the broken seal ring must follow the authored outward distance"
+    )
+    assert "0.050D + random.nextDouble() * 0.050D" in policy
+    assert "0.45D + random.nextDouble() * 0.90D" in policy
+    assert "1.0D + random.nextDouble() * 2.4D" in policy
+
+
 def _method(source: str, signature: str) -> str:
     start = source.index(signature)
     depth = 0

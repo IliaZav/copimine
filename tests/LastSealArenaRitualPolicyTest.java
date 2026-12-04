@@ -16,7 +16,54 @@ public final class LastSealArenaRitualPolicyTest {
         theSealStaysFiniteAndBounded();
         theSpikesNeverRunAway();
         theAnchorsAreEvenlySpacedAndDistinct();
+        theFinaleReadsAtArenaScale();
         System.out.println("LastSealArenaRitualPolicyTest: PASS (" + checks + " checks)");
+    }
+
+    /**
+     * 2026-12-05 monument scale: the ritual must actually use the middle of the
+     * 69-block arena. These are floors/ceilings, not exact numbers, so the
+     * layout can still be tuned without shrinking back into a boss halo.
+     */
+    private static void theFinaleReadsAtArenaScale() {
+        check("the breathing seal reaches at least 20 blocks",
+                LastSealArenaRitualPolicy.SEAL_MAX_RADIUS >= 20.0D);
+        check("the breathing seal stays inside the authored arena",
+                LastSealArenaRitualPolicy.SEAL_MAX_RADIUS <= 32.0D);
+        check("the seal contracts to a readable core",
+                LastSealArenaRitualPolicy.SEAL_MIN_RADIUS >= 6.0D
+                        && LastSealArenaRitualPolicy.SEAL_MIN_RADIUS < LastSealArenaRitualPolicy.SEAL_MAX_RADIUS);
+        check("the spike anchors ring the middle of the arena",
+                LastSealArenaRitualPolicy.SPIKE_BASE_RADIUS >= 18.0D
+                        && LastSealArenaRitualPolicy.SPIKE_BASE_RADIUS <= 28.0D);
+        check("the spikes rise at least 12 blocks",
+                LastSealArenaRitualPolicy.SPIKE_MAX_HEIGHT >= 12.0D);
+        check("the sigil hangs high above the boss",
+                LastSealArenaRitualPolicy.SIGIL_RADIUS >= 10.0D
+                        && LastSealArenaRitualPolicy.SIGIL_HEIGHT >= 10.0D);
+        check("the ground seal is dense at arena scale",
+                LastSealArenaRitualPolicy.SEAL_RING_POINTS >= 48);
+        check("the cadence stays smooth",
+                LastSealArenaRitualPolicy.RITUAL_PERIOD_TICKS >= 2
+                        && LastSealArenaRitualPolicy.RITUAL_PERIOD_TICKS <= 8);
+        check("the per-tick burst stays bounded",
+                LastSealArenaRitualPolicy.MAX_POINTS_PER_DUE_TICK <= 200);
+        check("the ascension burst uses four rings",
+                LastSealArenaRitualPolicy.ASCENSION_RING_COUNT == 4);
+        double previous = 0.0D;
+        for (int ring = 0; ring < LastSealArenaRitualPolicy.ASCENSION_RING_COUNT; ring++) {
+            double radius = LastSealArenaRitualPolicy.ascensionRingRadius(ring);
+            check("ascension ring grows outward at " + ring, radius > previous);
+            check("ascension ring stays on the authored floor at " + ring, radius <= 34.0D);
+            previous = radius;
+        }
+        check("a negative ascension index clamps instead of growing the shape",
+                LastSealArenaRitualPolicy.ascensionRingRadius(-5)
+                        == LastSealArenaRitualPolicy.ascensionRingRadius(0));
+        check("ascension points match the ring count",
+                LastSealArenaRitualPolicy.ascensionPoints()
+                        == LastSealArenaRitualPolicy.ASCENSION_RING_COUNT
+                        * LastSealArenaRitualPolicy.ASCENSION_RING_POINTS);
     }
 
     private static void theCadenceIsFixedAndCheapEnough() {

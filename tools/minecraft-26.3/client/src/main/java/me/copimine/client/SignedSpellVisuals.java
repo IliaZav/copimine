@@ -230,9 +230,9 @@ final class SignedSpellVisuals {
             Vec3 forward = new Vec3(look.x(), look.y(), look.z());
             EndRiftRenderSubmission.submit(context, cameraAt, LastSealWorldMesh.layer(), (matrices, buffer) -> {
                 int remaining = switch (SpellVisualRenderer.quality()) {
-                    case REDUCED -> 8_000;
-                    case BALANCED -> 15_000;
-                    case FULL -> 22_000;
+                    case REDUCED -> 10_000;
+                    case BALANCED -> 20_000;
+                    case FULL -> 30_000;
                 };
                 for (Scene scene : scenes) {
                     if (!LastSealWorldMesh.isEnvironment(scene.cast().spellId())) continue;

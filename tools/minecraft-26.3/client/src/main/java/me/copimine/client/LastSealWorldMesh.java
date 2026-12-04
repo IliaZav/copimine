@@ -170,7 +170,9 @@ final class LastSealWorldMesh {
         boolean rupture = cast.spellId().equals("seal_cocoon_break") || mask == 0;
         boolean reducedMotion = SpellVisualRenderer.reducedMotion();
         float burst = (float) Math.clamp(seconds / .95, 0, 1);
-        int alpha = rupture ? (int) (135 * (1 - burst)) : 110;
+        int alpha = rupture ? (int) (135 * (1 - burst))
+                : reducedMotion ? 110
+                : (int) (106 + 16 * (0.5 + 0.5 * Math.sin(seconds * 2.1)));
         if (alpha <= 0) return 0;
         Face[] section = SHELL[roster - 6];
         int drawn = 0;
@@ -213,17 +215,19 @@ final class LastSealWorldMesh {
     private static Face[] shell(int roster) {
         List<Face> mesh = new ArrayList<>();
         double span = Math.PI * 2 / roster;
-        int rings = 8;
-        for (int layer = 0; layer < 3; layer++) {
+        // Four concentric membranes and ten vertical rings: the cocoon now
+        // reads as a layered living shell instead of three thin bands.
+        int rings = 10;
+        for (int layer = 0; layer < 4; layer++) {
             Vec3[][] ring = new Vec3[rings + 1][5];
             for (int y = 0; y <= rings; y++) {
                 double height = y / (double) rings;
                 double arc = Math.pow(Math.sin(Math.PI * (.045 + .91 * height)), .72);
-                double radius = arc * (1 - layer * .12) + .10;
+                double radius = arc * (1 - layer * .09) + .10;
                 for (int x = 0; x < 5; x++) {
-                    double angle = (x / 4D - .5) * span * (.95 - layer * .18) + .055 * Math.sin(height * 9);
+                    double angle = (x / 4D - .5) * span * (.95 - layer * .16) + .055 * Math.sin(height * 9);
                     ring[y][x] = new Vec3(radius * Math.cos(angle),
-                            (height - .5) * (2.09 - layer * .3), radius * Math.sin(angle));
+                            (height - .5) * (2.09 - layer * .24), radius * Math.sin(angle));
                 }
             }
             for (int y = 0; y < rings; y++) {
@@ -309,6 +313,9 @@ final class LastSealWorldMesh {
         var random = new Random(seed);
         rock(mesh, random, 0, 0, 0, .37, .3, .49);
         crystal(mesh, random, .08, .09, 0, .12, .22);
+        // A second, smaller shard cluster makes the larger debris read as a
+        // broken piece of the world rather than a floating pebble.
+        crystal(mesh, random, -.13, .05, .12, .08, .15);
         return mesh.toArray(Face[]::new);
     }
 
@@ -358,19 +365,21 @@ final class LastSealWorldMesh {
         var mesh = new ArrayList<Face>();
         // The three silhouettes share the same signed placement envelope.
         // One retains the keystone, another a broken right pier, and the last
-        // carries a displaced crown above a low run of sanctuary steps.
-        int leftCourses = variant == 1 ? 4 : 7;
-        int rightCourses = variant == 1 ? 7 : variant == 2 ? 3 : 5;
+        // carries a displaced crown above a low run of sanctuary steps. Nine
+        // courses and a higher crown make the broken seal read as a monument
+        // even at the far rim of the 69-block arena.
+        int leftCourses = variant == 1 ? 5 : 9;
+        int rightCourses = variant == 1 ? 9 : variant == 2 ? 4 : 6;
         block(mesh, BASALT, -.35, -.39, .03, .31, .19, .40);
         block(mesh, BASALT, .32, -.38, .08, .27, .18, .34);
         block(mesh, END_STONE, -.35, -.25, .03, .25, .12, .32);
         block(mesh, END_STONE, .32, -.25, .08, .24, .12, .29);
-        for (int step = 0; step < 7; step++) {
-            double progress = step / 6D;
+        for (int step = 0; step < 9; step++) {
+            double progress = step / 8D;
             double leftX = -.35 + progress * progress * .30;
             double rightX = .32 - progress * progress * .20;
-            double y = -.17 + progress * .68;
-            double taper = .25 - progress * .09;
+            double y = -.17 + progress * .80;
+            double taper = .25 - progress * .10;
             if (step < leftCourses) {
                 block(mesh, OBSIDIAN, leftX, y, .03 - progress * .06, taper, .147, taper);
                 block(mesh, step % 3 == 0 ? CARVED : END_STONE,
@@ -385,14 +394,15 @@ final class LastSealWorldMesh {
         }
         double crownX = variant == 1 ? .13D : -.08D;
         var fractureRng = new Random(41L + variant * 17L);
-        rock(mesh, fractureRng, crownX, variant == 2 ? .56D : .49D, .03, .19, .14, .16);
-        crystal(mesh, fractureRng, crownX, .58, .02, .087, .13);
-        crystal(mesh, fractureRng, variant == 1 ? -.23D : .19D, .31, .08, .073, .16);
-        for (int step = 0; step < 3; step++) {
+        rock(mesh, fractureRng, crownX, variant == 2 ? .66D : .60D, .03, .19, .14, .16);
+        crystal(mesh, fractureRng, crownX, .70, .02, .087, .13);
+        crystal(mesh, fractureRng, variant == 1 ? -.23D : .19D, .38, .08, .073, .16);
+        crystal(mesh, fractureRng, .02D, .54, -.06, .055, .12);
+        for (int step = 0; step < 4; step++) {
             double x = variant == 1 ? -.29D : .28D;
-            double z = -.29D + step * .078D;
-            block(mesh, step == 2 ? CARVED : BASALT, x, -.465D + step * .035D,
-                    z, .29D - step * .025D, .071D, .125D);
+            double z = -.29D + step * .066D;
+            block(mesh, step == 3 ? CARVED : BASALT, x, -.465D + step * .031D,
+                    z, .29D - step * .021D, .071D, .115D);
         }
         return mesh.toArray(Face[]::new);
     }

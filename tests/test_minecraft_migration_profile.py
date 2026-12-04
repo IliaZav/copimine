@@ -376,11 +376,17 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # `build/tools/rebuild_client_once.ps1` from reset caches on the pinned
     # Temurin 25 toolchain reproduced this digest exactly.
     # Last Seal collapse now shares fragment selection with the server effects.
-    assert artifact['size'] == 30_910_739
+    # 5-December (LAST_SEAL monumental visual): the cocoon shell grew to four
+    # membranes and ten vertical rings, the broken seal moved to nine courses
+    # with a higher crown and the world mesh budget rose to 10k/20k/30k
+    # vertices, so the merged client moved to 30 910 838 B. Repinned from two
+    # cold `gradle test jar` builds on the pinned Temurin 25 toolchain that
+    # agreed byte for byte.
+    assert artifact['size'] == 30_910_838
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        '75971e346be39e881b980302e86ee8e08f5526bd1027d4464ea90664555ba006c7482f8035418782f986dbf7f41aa0063b25feb9a57c3856ca8896fd4c9ed735'
+        'd2885031041871c8278cbb98f4e89b53993619c3275f55145b4898168245bf9c7d32eb850c673d3d47d4be69970a06339f2f80319d931efca2757ae38eefc6b3'
     )
 
 

@@ -1522,3 +1522,32 @@ source/automated evidence.
 | Deploy | Staged to `/tmp/CopiMineEndEvent-26.3.candidate.jar` (host hash verified), then `build/tools/deploy_plugin_only.sh` on 2026-12-04T18:48:02Z. Installed sha256 `c555d6d4…` verified by `sha256sum` on the live plugin path. Backup: `/opt/copimine-game/backups/end-rift-jar-20261204T184802Z` (previous jar `65f08f0b…` + config). `systemctl is-active copimine-game.service` → `active`; `Done (47.599s)`; `generation=47 restored=4`; `SEVERE|ERROR` count **0**. Runtime diagnostics every 5 s in phase `COLLECTING` with `packet_quality=FULL`, `displays=5`, no client-binding failures. |
 | Native | `NATIVE_BLOCKED` — the owner runs the client. Required frames/logs: looping tentacle idle, grab → 44-tick hold → the ~30-block throw landing near the rim, ring/lance/eruption contact accents, the chest beam, and a LAST_SEAL cast sequence that visibly reacts to party shape rather than due order. |
 | Delegation / CodeRabbit | `BLOCKED-DELEGATION` (swarm gateway rejects subagent dispatch) and `BLOCKED-REVIEW` (CodeRabbit reviews PRs only; this branch is released by direct push and has no open PR). No substitute review is claimed. |
+
+## Release 2026-12-05 — LAST_SEAL monumental arena and client geometry
+
+Owner request of 2026-12-05: make phase 6 look grand and large-scale. The
+finale previously read as a 9-block halo around the boss inside a 69×41×69
+arena. This release widens the authored ritual, the seeded scene masses and the
+client mesh while keeping every V7 band (5–7 fissures, 4–6 plates, 20–35 debris,
+7 fragments), the admission envelope and the display/vertex budgets intact.
+
+### What changed
+
+| Area | Change | Where |
+|---|---|---|
+| Arena ritual | The breathing ground seal now spans 9→24 blocks (64 points), the spike anchors sit at 22 blocks with spikes up to 14 blocks tall, the overhead sigil is 14 blocks wide and 13 blocks above the boss, and six pillars cage the floor to the sigil. The heavy pass redraws every sixth tick; the per-tick burst ceiling rose 96→160 while the amortised cost stays below the legacy halo. Ritual and ascension shapes spawn with `force=true`, because the vanilla client culls unforced particles beyond 32 blocks and would otherwise hide most of the arena-scale ring. | `domain/LastSealArenaRitualPolicy.java`, `CopiMineEndEvent.renderLastSealArenaRitual` / `spawnPatternRing` / `spawnPatternSegment` |
+| Ascension hand-off | The one-shot seal-ignite burst now opens four concentric floor rings (8/16/24/32 blocks, 48 points each) instead of three small rings under the boss. | `CopiMineEndEvent.spawnLastSealAscensionBurst` |
+| Seeded scene | Shifted plates are authored as a site fraction (25–39 block ring, 12–20 block display mass), the seven broken-seal fragments use their authored outward distance and 12–17 block silhouettes, and levitating debris is 2.6× larger and lifted higher. | `domain/LastSealSceneCompositionPolicy.java`, `LastSealSceneComposer.java` |
+| Client mesh | The cocoon shell grew to four membranes / ten vertical rings, the broken seal to nine courses with a higher crown and an extra crystal, and debris gained a second shard cluster. The environment vertex ceiling rose to 10 000/20 000/30 000 (REDUCED/BALANCED/FULL). | `LastSealWorldMesh.java`, `SignedSpellVisuals.java` |
+
+### Verification on this tree
+
+| Step | Evidence |
+|---|---|
+| Pure Java probes | `LastSealArenaRitualPolicyTest: PASS (176 074 checks)`; `LastSealSceneCompositionPolicyTest OK` — new arena-scale floors/ceilings, counts, determinism, site bounds and budget unchanged |
+| Targeted pytest | 66 passed, 1 skipped: `test_last_seal_arena_ritual_wiring.py`, `test_last_seal_scene_composition.py`, `test_end_rift_resource_and_postprocess_drift.py`, `test_minecraft_migration_profile.py` |
+| Full local gate | `tests/RunEndRiftEventChecks.ps1 -JavaHome <Temurin 25.0.4.1>` with the full rebuild → `GATE_EXIT=0`; `154 passed, 2 skipped` and `End Rift current local checks passed` (all first-party plugins, probes and curated Python contracts) |
+| Client artifact | `CopiMineClient-0.1.5+26.3.jar` — 30 910 838 B, SHA-256 `69be3efec95885d8dbbfbee8a972c29fbddd9ec267599479d650acbf683f5cd8`, SHA-512 `d2885031041871c8278cbb98f4e89b53993619c3275f55145b4898168245bf9c7d32eb850c673d3d47d4be69970a06339f2f80319d931efca2757ae38eefc6b3`; TWO independent cold builds from reset caches agreed byte for byte; `profile.lock.json`, `docs/minecraft-26.3/README.md` and the migration pin test were repinned together |
+| Server candidate | `CopiMineEndEvent-26.3.jar` — sha256 `ea7d1f082ea21a6cf4963b2c256e9a671502d03ea1f2186fc764fb50cf79e66b`, sha512 `99134d1d…`, size 3 218 225 B; `repin_20261130.py` rewrote the lock, the 323-history pin asserts and the inventory; `check_pins.py` matches disk |
+| Diff hygiene | `git -c core.whitespace=cr-at-eol diff --check` clean; touched files normalised to CRLF |
+| Native | `NATIVE_BLOCKED` for this tree until the owner's next controlled window: required frames are the phase-6 ignition, the 24-block seal / 14-block spikes / overhead sigil from the rim, the wider broken seal, and the layered cocoon close-up |

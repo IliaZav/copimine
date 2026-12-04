@@ -87,6 +87,11 @@ def test_the_ascension_burst_is_emitted_once_inside_the_merge_scene():
     assert "END_ROD" in burst and "GROWL" in burst, (
         "the ascension read must lift a spine to the boss and roar"
     )
+    # 2026-12-05: the hand-off now opens four concentric floor rings that reach
+    # almost the arena edge instead of three small rings under the boss.
+    assert "LastSealArenaRitualPolicy.ASCENSION_RING_COUNT" in burst
+    assert "LastSealArenaRitualPolicy.ascensionRingRadius(" in burst
+    assert "LastSealArenaRitualPolicy.ASCENSION_RING_POINTS" in burst
 
 
 def test_the_policy_stays_a_bounded_pure_domain_class():
@@ -97,3 +102,12 @@ def test_the_policy_stays_a_bounded_pure_domain_class():
     assert "SEAL_MAX_RADIUS" in policy and "SPIKE_MAX_HEIGHT" in policy, (
         "the ritual needs explicit finite ceilings"
     )
+    # 2026-12-05 monument scale: the finale must keep using the arena, not
+    # shrink back into a halo around the boss.
+    for pin in ("SEAL_MAX_RADIUS = 24.0D", "SEAL_MIN_RADIUS = 9.0D",
+                "SPIKE_BASE_RADIUS = 22.0D", "SPIKE_MAX_HEIGHT = 14.0D",
+                "SIGIL_RADIUS = 14.0D", "SIGIL_HEIGHT = 13.0D",
+                "SEAL_RING_POINTS = 64", "RITUAL_PERIOD_TICKS = 6",
+                "ASCENSION_RING_COUNT = 4"):
+        assert pin in policy, f"the arena ritual lost its authored scale: {pin}"
+    assert "ascensionRingRadius(" in policy and "ascensionPoints()" in policy

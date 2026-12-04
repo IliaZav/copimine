@@ -24363,6 +24363,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void spawnPatternRing(Player player, Location center, Vector axisA, Vector axisB,
                                   double radius, int points, double phase, Particle particle,
                                   Particle.DustOptions dust) {
+        spawnPatternRing(player, center, axisA, axisB, radius, points, phase, particle, dust, false);
+    }
+
+    /**
+     * Arena-scale shapes must set {@code force}. The vanilla client culls any
+     * unforced particle whose squared distance from the viewer exceeds 32², so
+     * a 24–32 block ritual ring would otherwise only show its near arc. Forced
+     * spawning costs the same packets and is used only by the LAST_SEAL
+     * monumental ritual and its one-shot ascension read.
+     */
+    private void spawnPatternRing(Player player, Location center, Vector axisA, Vector axisB,
+                                  double radius, int points, double phase, Particle particle,
+                                  Particle.DustOptions dust, boolean force) {
         if (player == null || center == null || center.getWorld() == null || !player.isOnline()
                 || !player.getWorld().equals(center.getWorld())
                 || player.getLocation().distanceSquared(center) > 64.0D * 64.0D) {
@@ -24376,7 +24389,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     .add(axisB.clone().multiply(Math.sin(angle) * radius));
             if (particle == Particle.DUST && dust != null) {
                 player.spawnParticle(particle, ringPoint, 1,
-                        0.0D, 0.0D, 0.0D, 0.0D, dust);
+                        0.0D, 0.0D, 0.0D, 0.0D, dust, force);
+            } else if (force && particle.getDataType() == Void.class) {
+                player.spawnParticle(particle, ringPoint, 1,
+                        0.0D, 0.0D, 0.0D, 0.0D, true);
             } else {
                 spawnTypedParticle(player, particle, ringPoint, 1,
                         0.0D, 0.0D, 0.0D, 0.0D);
@@ -24386,6 +24402,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void spawnPatternSegment(Player player, Location start, Location end, Particle particle,
                                      Particle.DustOptions dust) {
+        spawnPatternSegment(player, start, end, particle, dust, false);
+    }
+
+    private void spawnPatternSegment(Player player, Location start, Location end, Particle particle,
+                                     Particle.DustOptions dust, boolean force) {
         if (player == null || start == null || end == null || start.getWorld() == null
                 || !player.isOnline() || !player.getWorld().equals(start.getWorld())
                 || player.getLocation().distanceSquared(start) > 64.0D * 64.0D) {
@@ -24403,7 +24424,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 Particle.DustOptions safeDust = dust != null
                         ? dust : new Particle.DustOptions(Color.WHITE, 1.0F);
                 player.spawnParticle(Particle.DUST, linePoint, 1,
-                        0.0D, 0.0D, 0.0D, 0.0D, safeDust);
+                        0.0D, 0.0D, 0.0D, 0.0D, safeDust, force);
             } else if (particle == Particle.SCULK_CHARGE) {
                 // SCULK_CHARGE also has required typed data in the 1.21
                 // Bukkit API.  The generic overload throws when the payload
@@ -24411,6 +24432,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 player.spawnParticle(Particle.SCULK_CHARGE, linePoint, 1,
                         0.0D, 0.0D, 0.0D, 0.0D,
                         Float.valueOf(0.0F));
+            } else if (force && particle.getDataType() == Void.class) {
+                player.spawnParticle(particle, linePoint, 1,
+                        0.0D, 0.0D, 0.0D, 0.0D, true);
             } else {
                 spawnTypedParticle(player, particle, linePoint, 1,
                         0.0D, 0.0D, 0.0D, 0.0D);
@@ -52558,11 +52582,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         spawnPatternRing(viewer, sealFloor, new Vector(1.0D, 0.0D, 0.0D),
                 new Vector(0.0D, 0.0D, 1.0D), LastSealArenaRitualPolicy.sealRadius(tick),
                 LastSealArenaRitualPolicy.SEAL_RING_POINTS,
-                LastSealArenaRitualPolicy.sealPhase(tick), Particle.DUST, sealDust);
+                LastSealArenaRitualPolicy.sealPhase(tick), Particle.DUST, sealDust, true);
         spawnPatternRing(viewer, sigil, new Vector(1.0D, 0.0D, 0.0D),
                 new Vector(0.0D, 0.0D, 1.0D), LastSealArenaRitualPolicy.sigilRadius(tick),
                 LastSealArenaRitualPolicy.SIGIL_RING_POINTS,
-                LastSealArenaRitualPolicy.sigilPhase(tick), Particle.END_ROD);
+                LastSealArenaRitualPolicy.sigilPhase(tick), Particle.END_ROD, null, true);
         for (int i = 0; i < LastSealArenaRitualPolicy.SPIKE_COUNT; i++) {
             double angle = LastSealArenaRitualPolicy.spikeAngle(i);
             Location base = sealFloor.clone().add(
@@ -52570,14 +52594,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     Math.sin(angle) * LastSealArenaRitualPolicy.SPIKE_BASE_RADIUS);
             double height = LastSealArenaRitualPolicy.spikeHeight(tick, i);
             spawnPatternSegment(viewer, base, base.clone().add(0.0D, height, 0.0D),
-                    Particle.DUST, spikeDust);
+                    Particle.DUST, spikeDust, true);
         }
         for (int i = 0; i < LastSealArenaRitualPolicy.PILLAR_COUNT; i++) {
             double angle = LastSealArenaRitualPolicy.pillarAngle(i);
             Location base = sealFloor.clone().add(
                     Math.cos(angle) * LastSealArenaRitualPolicy.SPIKE_BASE_RADIUS, 0.0D,
                     Math.sin(angle) * LastSealArenaRitualPolicy.SPIKE_BASE_RADIUS);
-            spawnPatternSegment(viewer, base, hover, Particle.DUST, spikeDust);
+            spawnPatternSegment(viewer, base, hover, Particle.DUST, spikeDust, true);
         }
     }
 
@@ -52601,13 +52625,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (!isEventParticleViewer(viewer, sealFloor)) {
                 continue;
             }
-            for (int ring = 1; ring <= 3; ring++) {
+            for (int ring = 0; ring < LastSealArenaRitualPolicy.ASCENSION_RING_COUNT; ring++) {
                 spawnPatternRing(viewer, sealFloor, new Vector(1.0D, 0.0D, 0.0D),
-                        new Vector(0.0D, 0.0D, 1.0D), ring * 3.0D, 32, ring * 0.4D,
-                        Particle.DUST, dust);
+                        new Vector(0.0D, 0.0D, 1.0D),
+                        LastSealArenaRitualPolicy.ascensionRingRadius(ring),
+                        LastSealArenaRitualPolicy.ASCENSION_RING_POINTS, ring * 0.35D,
+                        Particle.DUST, dust, true);
             }
             spawnPatternSegment(viewer, sealFloor.clone().add(0.0D, 0.2D, 0.0D),
-                    boss.getLocation().clone().add(0.0D, 1.0D, 0.0D), Particle.END_ROD, null);
+                    boss.getLocation().clone().add(0.0D, 1.0D, 0.0D), Particle.END_ROD, null, true);
             // FLASH is not payload-free on Paper: it declares a Colour data
             // class, so spawning it bare throws "missing required data class"
             // and aborts this ascension tick (the same trap that killed the

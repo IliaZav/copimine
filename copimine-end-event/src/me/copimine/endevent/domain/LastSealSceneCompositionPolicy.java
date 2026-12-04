@@ -20,6 +20,13 @@ import java.util.Random;
  * the same scene, a restart rebuilds it identically, and the display budget is
  * a hard ceiling rather than a per-tick growth. Coordinates are polar around
  * the published Core anchor, never fixed world X/Z.</p>
+ *
+ * <p><b>2026-12-05 monument scale.</b> The authored masses were increased so
+ * the scene fills the real 69-block arena: shifted plates are sized as a
+ * fraction of the site, the seven broken seal segments sit on a ~24-29 block
+ * ring instead of hugging the Core, and the levitating debris is larger and
+ * lifted higher. The authored 5-7 fissures, 4-6 plates, 20-35 debris and seven
+ * fragments are unchanged, and every mass still passes {@link #insideSite}.</p>
  */
 public final class LastSealSceneCompositionPolicy {
     /** §22.7.2: 5–7 main branching floor fissures. */
@@ -148,12 +155,20 @@ public final class LastSealSceneCompositionPolicy {
         for (int index = 0; index < plateCount; index++) {
             double angle = plateBase + Math.PI * 2.0D * index / plateCount
                     + (random.nextDouble() - 0.5D) * 0.35D;
+            // Monument scale (2026-12-05): the plates are authored as fractions
+            // of the site so a small test arena stays bounded, while the real
+            // 57-block site gets 2.8-5.7 block wide, 2.6-5.1 block deep
+            // displaced world masses on a 25-39 block ring. The outward cap
+            // keeps the whole envelope inside the plan radius so a plate is
+            // admitted instead of dropped. Fragments sit on a wider broken
+            // ring and the debris is both larger and lifted further into the
+            // open volume.
             plates.add(new Plate(index, angle,
-                    site * (0.42D + random.nextDouble() * 0.36D),
-                    1.4D + random.nextDouble() * 4.4D,
-                    1.8D + random.nextDouble() * 2.6D,
-                    1.8D + random.nextDouble() * 2.6D,
-                    0.45D + random.nextDouble() * 0.75D,
+                    site * (0.44D + random.nextDouble() * 0.24D),
+                    2.0D + random.nextDouble() * 5.6D,
+                    site * (0.050D + random.nextDouble() * 0.050D),
+                    site * (0.045D + random.nextDouble() * 0.045D),
+                    0.70D + random.nextDouble() * 0.90D,
                     random.nextDouble() * Math.PI * 2.0D,
                     (random.nextDouble() - 0.5D) * 0.85D,
                     random.nextDouble() * Math.PI * 2.0D));
@@ -162,9 +177,9 @@ public final class LastSealSceneCompositionPolicy {
         for (int index = 0; index < debrisCount; index++) {
             debris.add(new Debris(index,
                     random.nextDouble() * Math.PI * 2.0D,
-                    site * (0.18D + random.nextDouble() * 0.64D),
-                    1.2D + random.nextDouble() * 6.2D,
-                    0.28D + random.nextDouble() * 0.52D,
+                    site * (0.18D + random.nextDouble() * 0.70D),
+                    2.0D + random.nextDouble() * 8.0D,
+                    0.45D + random.nextDouble() * 0.90D,
                     (random.nextDouble() - 0.5D) * 0.08D,
                     0.18D + random.nextDouble() * 0.42D,
                     random.nextDouble() * Math.PI * 2.0D));
@@ -173,9 +188,9 @@ public final class LastSealSceneCompositionPolicy {
         for (int index = 0; index < SEAL_FRAGMENTS; index++) {
             fragments.add(new Fragment(index,
                     Math.PI * 2.0D * index / SEAL_FRAGMENTS + (random.nextDouble() - 0.5D) * 0.20D,
-                    site * (0.20D + random.nextDouble() * 0.22D),
-                    0.45D + random.nextDouble() * 1.1D,
-                    0.55D + random.nextDouble() * 0.65D,
+                    site * (0.42D + random.nextDouble() * 0.08D),
+                    1.2D + random.nextDouble() * 2.0D,
+                    1.0D + random.nextDouble() * 2.4D,
                     random.nextDouble() * Math.PI * 2.0D,
                     (random.nextDouble() - 0.5D) * 0.55D,
                     random.nextDouble() * Math.PI * 2.0D));

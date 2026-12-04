@@ -57,11 +57,28 @@ public final class LastSealSceneCompositionPolicyTest {
                 for (Plate plate : scene.plates()) {
                     check("plate mass positive", plate.width() > 0 && plate.depth() > 0
                             && plate.thickness() > 0 && plate.height() > 0);
+                    // 2026-12-05 monument scale: the plate is a site fraction,
+                    // so it keeps growing with the real arena instead of
+                    // collapsing back to a Core-sized pebble.
+                    check("plate width is a site fraction", plate.width()
+                            >= scene.radius() * 0.05D - 1e-9);
+                    check("plate depth is a site fraction", plate.depth()
+                            >= scene.radius() * 0.045D - 1e-9);
+                    check("plate thickness is monumental", plate.thickness() >= 0.70D - 1e-9);
+                    check("plate lift is monumental", plate.height() >= 2.0D - 1e-9);
                 }
                 for (Debris shard : scene.debris()) {
                     check("debris scale positive", shard.scale() > 0 && shard.height() > 0);
+                    check("debris is readable at arena scale", shard.scale() >= 0.45D - 1e-9
+                            && shard.height() >= 2.0D - 1e-9);
                     check("debris finite", Double.isFinite(shard.angle())
                             && Double.isFinite(shard.distance()) && Double.isFinite(shard.drift()));
+                }
+                for (Fragment fragment : scene.fragments()) {
+                    check("fragment is a broken monument", fragment.scale() >= 1.0D - 1e-9
+                            && fragment.height() >= 1.2D - 1e-9);
+                    check("fragment ring is authored outward", fragment.distance()
+                            >= scene.radius() * 0.42D - 1e-9);
                 }
             }
         }

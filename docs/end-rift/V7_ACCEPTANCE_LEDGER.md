@@ -1491,8 +1491,10 @@ Verification on this tree:
 Owner request of 2026-12-04: finish Wave 6 and phase 6 (Last Seal) to a grand,
 readable result — looping tentacle idle, grab plus a high throw to the arena
 rim, grand spells and beam, an impact for every action, and a phase-4 boss AI
-that is not a blind timer. Native testing stays with the owner; everything below
-is source/automated evidence.
+that is not a blind timer. A follow-up owner instruction on the same day raised
+the throw again: the main tentacles must now carry a grabbed body on a
+~30-block arc. Native testing stays with the owner; everything below is
+source/automated evidence.
 
 ### What changed
 
@@ -1514,9 +1516,9 @@ is source/automated evidence.
 | Targeted pytest | 170 passed: `test_end_rift_last_seal_cadence.py`, `test_end_event_current_contract.py`, `test_end_rift_tentacle_combat_evidence_contract.py`, `test_tentacle_throw_protection_adapter.py`, `test_last_seal_construct_contact_runtime.py`, `test_cocoon_fall_adapter_runtime.py`, `test_end_rift_boss_spell_dispatch_contract.py` |
 | Local gate | `build/tools/run_gate.ps1` → `GATE_EXIT=0`; log: `154 passed, 2 skipped`, `End Rift current local checks passed` |
 | Diff hygiene | `git -c core.whitespace=cr-at-eol diff --check` clean; touched files normalised to the repository CRLF convention |
-| Full pytest | `python -m pytest tests -q` on the release tree → `3952 passed, 13 skipped, 154 warnings, 2 subtests passed in 972.04s` |
-| CI (release) | Run `47325216098` on SHA `43f968786585f86cd35369281c8b4737caad3bb4` — `success`; jobs `static-and-contract`, `migration-postgres-contract`, `java-plugins` all `success`. The earlier run `47315849081` on `3fe19312` failed only on the stale deep pin in `tests/test_minecraft_migration_server_plugins.py` (expected size 3208038 / sha256 `df0fed83…`); commit `43f96878` repinned size `3209574`, sha256 `65f08f0b…`, sha512 `9ef29c69…` and `replaceSha256` length 319 with the replaced hash first. |
-| Candidate artifact | `build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar` — sha256 `65f08f0bdb0d1d5299420b60ca6f93366b547f3eb15d07f83639b0b5033fc3de`, size 3 209 574 B; lock `tools/minecraft-26.3/server-plugins.lock.json` and `docs/end-rift/final-26.3/OWN_PLUGIN_INVENTORY.json` match. |
-| Deploy | Staged to `/tmp/CopiMineEndEvent-26.3.candidate.jar` (hash verified on host), then `build/tools/deploy_plugin_only.sh` on 2026-12-04T12:11:58Z. Installed sha256 `65f08f0b…` verified by `sha256sum` on the live plugin path. Backup: `/opt/copimine-game/backups/end-rift-jar-20261204T121158Z` (previous jar `df0fed83…` + config). `systemctl is-active copimine-game.service` → `active`; `Done (44.668s)`; `generation=47 restored=4`; `SEVERE|ERROR` count **0**. Runtime diagnostics every 5 s in phase `COLLECTING` with `packet_quality=FULL`, `displays=5`, no client-binding failures. |
-| Native | `NATIVE_BLOCKED` — the owner runs the client. Required frames/logs: looping tentacle idle, grab → 44-tick hold → high throw landing near the rim, ring/lance/eruption contact accents, the chest beam, and a LAST_SEAL cast sequence that visibly reacts to party shape rather than due order. |
+| Full pytest | `python -m pytest tests -q` on the release tree → `3952 passed, 13 skipped, 154 warnings, 2 subtests passed in 972.04s`; the 30-block follow-up tree is covered by the full CI suite below (3 950+ Python contract tests) |
+| CI (release) | Run `47352224792` on SHA `9a4d06e49c872982b759c784f920cea53153a5f9` — `success`; jobs `static-and-contract`, `migration-postgres-contract`, `java-plugins` all `success`. Earlier: run `47325216098` on `43f96878` — `success`; run `47315849081` on `3fe19312` failed only on the stale deep pin in `tests/test_minecraft_migration_server_plugins.py` (expected size 3208038 / sha256 `df0fed83…`). Commits `43f96878` (pin `65f08f0b…`, size 3209574, 319 replaces) and `9a4d06e4` (pin `c555d6d4…`, size 3209593, 320 replaces) updated it. |
+| Candidate artifact | `build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar` — sha256 `c555d6d40e0f2a0691dd5a7c32ac4ca178f87618d3b32bb5ad21a462b5152419`, size 3 209 593 B; lock `tools/minecraft-26.3/server-plugins.lock.json` and `docs/end-rift/final-26.3/OWN_PLUGIN_INVENTORY.json` match. |
+| Deploy | Staged to `/tmp/CopiMineEndEvent-26.3.candidate.jar` (host hash verified), then `build/tools/deploy_plugin_only.sh` on 2026-12-04T18:48:02Z. Installed sha256 `c555d6d4…` verified by `sha256sum` on the live plugin path. Backup: `/opt/copimine-game/backups/end-rift-jar-20261204T184802Z` (previous jar `65f08f0b…` + config). `systemctl is-active copimine-game.service` → `active`; `Done (47.599s)`; `generation=47 restored=4`; `SEVERE|ERROR` count **0**. Runtime diagnostics every 5 s in phase `COLLECTING` with `packet_quality=FULL`, `displays=5`, no client-binding failures. |
+| Native | `NATIVE_BLOCKED` — the owner runs the client. Required frames/logs: looping tentacle idle, grab → 44-tick hold → the ~30-block throw landing near the rim, ring/lance/eruption contact accents, the chest beam, and a LAST_SEAL cast sequence that visibly reacts to party shape rather than due order. |
 | Delegation / CodeRabbit | `BLOCKED-DELEGATION` (swarm gateway rejects subagent dispatch) and `BLOCKED-REVIEW` (CodeRabbit reviews PRs only; this branch is released by direct push and has no open PR). No substitute review is claimed. |

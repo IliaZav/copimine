@@ -79,6 +79,10 @@ public class RamVisualAdmissionProbe {
     final Map<UUID,Location> pillarRestPositions=new HashMap<>();
     int nextStoneBarrageTick;
     boolean closed,completed,pillarSkeletonSpawned, pillarSkeletonDefeated, ramDefeated;
+    enum Action {AWAKENING,CHASE,CHARGE,CHARGE_WARNING,STUN,TRAMPLE_WARN,TRAMPLE,RECOVER,DEAD}
+    Action action=Action.CHASE;
+    void tickAwakening(List<Player> players){}
+    void updateDisplays(){}
     void tickSwarms(List<Player> players){}
     int skeletonTicks;
     void tickPillarSkeleton(List<Player> players){skeletonTicks++;}

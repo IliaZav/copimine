@@ -1,11 +1,16 @@
-"""Master V7 §22.7.2-§22.7.4: the Last Seal collision-of-worlds scene.
+"""Master V7 §13.1: the Last Seal collision-of-worlds scene.
 
 The final phase must read as a physically broken seal and two colliding
-dimensions - not a portal room and not five particle clusters. The pure
-composition is proven by `LastSealSceneCompositionPolicyTest`; this probe covers
-what a pure test cannot see: the production sources must contain no portal
-construction of any kind in the Last Seal scene, the server fallback must be a
-bounded BlockDisplay scene with no damage/teleport/collision, and every cancel
+dimensions - not a portal room and not five particle clusters. §13.1 now grants
+one explicit exception to the old portal ban: the genuine vanilla End-portal
+*visual material* (star depth) is allowed on the bottom of large fissures, as
+rendering material only. Functional portal blocks, frames, gateways and
+teleports stay forbidden.
+
+This probe covers what a pure test cannot see: the scene must not place a
+functional portal block or teleport, the visual star-depth surface must be the
+vanilla render type used by the client cavity floor, the server fallback must be
+a bounded BlockDisplay scene with no damage/teleport/collision, and every cancel
 path must call the composer's cleanup.
 """
 from pathlib import Path
@@ -16,32 +21,53 @@ MONOLITH = SRC / "CopiMineEndEvent.java"
 REVEAL = SRC / "LastSealArenaReveal.java"
 COMPOSER = SRC / "LastSealSceneComposer.java"
 POLICY = SRC / "domain" / "LastSealSceneCompositionPolicy.java"
+CLIENT = ROOT / "tools" / "minecraft-26.3" / "client" / "src" / "main" / "java" / "me" / "copimine" / "client"
 
-# Every token that would create, imitate or summon a portal. The owner decision
-# is explicit: no portal of any kind, decorative ones included.
-FORBIDDEN_PORTAL_TOKENS = (
+# Functional portal constructs: a block, a frame, a gateway or a teleport.
+# §13.1 allows only the vanilla star-depth *render type* on a fissure floor.
+FORBIDDEN_FUNCTIONAL_PORTAL_TOKENS = (
     "REVERSE_PORTAL",
-    "END_PORTAL",
     "NETHER_PORTAL",
     "END_GATEWAY",
     "PORTAL_FRAME",
     "TELEPORT",
+    "Material.END_PORTAL",
 )
 
 
-def test_the_last_seal_sources_contain_no_portal_constructs():
+def test_the_last_seal_sources_place_no_functional_portal():
     for path in (REVEAL, COMPOSER, POLICY):
         source = path.read_text("utf-8")
-        for token in FORBIDDEN_PORTAL_TOKENS:
+        for token in FORBIDDEN_FUNCTIONAL_PORTAL_TOKENS:
             assert token not in source, (
-                f"{path.name} must not contain portal construct {token}"
+                f"{path.name} must not contain functional portal construct {token}"
             )
     monolith = MONOLITH.read_text("utf-8")
     visuals = _method(monolith, "private void startCurrentLastSealVisuals(")
     ribbons = _method(monolith, "private void publishLastSealEnvironment(")
-    for token in FORBIDDEN_PORTAL_TOKENS:
+    for token in FORBIDDEN_FUNCTIONAL_PORTAL_TOKENS:
         assert token not in visuals, f"Last Seal visuals must not use {token}"
         assert token not in ribbons, f"Last Seal fissures must not use {token}"
+
+
+def test_the_fissure_depth_uses_only_the_vanilla_visual_material():
+    """"§13.1 exception: the star-depth surface is a render type, never a block."""
+    visuals = (CLIENT / "SignedSpellVisuals.java").read_text("utf-8")
+    mesh = (CLIENT / "LastSealWorldMesh.java").read_text("utf-8")
+    floor = _method(visuals, "void render(LevelRenderContext")
+    assert '"seal_fissure_cavity"' in floor
+    assert "RenderTypes.endPortal()" in floor, (
+        "the cavity floor must use the vanilla End-portal star-depth render type"
+    )
+    assert "drawCavityFloor(" in floor
+    # Presentation only: the cavity floor writes vertices, never blocks or effects.
+    cavity = _method(mesh, "static int drawCavityFloor(")
+    for forbidden in ("setBlock", "setType", "damage(", "teleport(", "createExplosion",
+                      "addPotionEffect", "setCollidable"):
+        assert forbidden not in cavity, f"the cavity floor must not call {forbidden}"
+    # No functional portal block anywhere in the client scene mesh either.
+    for token in ("Material.END_PORTAL", "END_GATEWAY", "REVERSE_PORTAL"):
+        assert token not in mesh, f"the client scene must not place {token}"
 
 
 def test_the_scene_is_a_bounded_display_fallback():

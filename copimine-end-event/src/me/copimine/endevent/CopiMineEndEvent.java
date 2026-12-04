@@ -31363,6 +31363,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             riftRamBossBar = Bukkit.createBossBar(
                     RiftRamPolicy.bossBarTitle(riftRam.impacts()), BarColor.WHITE, BarStyle.SEGMENTED_10);
         }
+        // §2.4: beats 1–2 of the opening have no Ram body, so there is no health
+        // to show. Publishing a zeroed bar would read as "already dying".
+        if (riftRam.awakening()) {
+            riftRamBossBar.setVisible(false);
+            return;
+        }
         int impacts = riftRam.impacts();
         String title = RiftRamPolicy.bossBarTitle(impacts);
         double progress = RiftRamPolicy.bossBarProgress(

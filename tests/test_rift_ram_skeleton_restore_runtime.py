@@ -21,7 +21,7 @@ def restore_probe(tmp_path_factory):
 import java.util.*;
 import me.copimine.endevent.domain.*;
 public class RamSkeletonRestoreProbe {
-    enum Action {CHASE,CHARGE,CHARGE_WARNING,STUN,TRAMPLE_WARN,TRAMPLE,RECOVER,DEAD}
+    enum Action {AWAKENING,CHASE,CHARGE,CHARGE_WARNING,STUN,TRAMPLE_WARN,TRAMPLE,RECOVER,DEAD}
     enum Material {OBSIDIAN,CRYING_OBSIDIAN,MAGMA_BLOCK}
     enum Sound {BLOCK_DEEPSLATE_PLACE}
     record Vector3f(float x,float y,float z){}
@@ -73,6 +73,10 @@ public class RamSkeletonRestoreProbe {
     int skeletonLastTriple=-1,skeletonLastBone=-1,skeletonLastMove=-1,skeletonStep;
     boolean completed,closed,skeletonFallen,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;
     int scalePlayers;
+    // §2.4 staged awakening: restore() replays an unfinished opening, so the
+    // extracted method needs the same beat bookkeeping as production.
+    static final int AWAKENING_PILLAR_TICK=30;
+    int awakenBeat,awakenRetryAt;Location awakenSite;
     String failure;final List<BlockDisplay> pillarDisplays=new ArrayList<>();
     // Resting placements of the live pillar shells, recorded by buildPillar() so
     // the crack animation can restore the exact authored pose.

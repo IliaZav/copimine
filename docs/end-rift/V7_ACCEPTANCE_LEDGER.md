@@ -1430,3 +1430,56 @@ rather than deleted, because removing owner-authored files is an owner decision;
 the traceability rows for §6.6 stay UNIT_PASS on the ring/cleanup contracts.
 Permanent-rig survival across a restart is not yet observed (`NATIVE_BLOCKED`),
 since the run had no live boss at the restart point.
+
+## Release 2026-12-04 — Wave 6 staged awakening (§2.4) and the §13.1 portal-material audit
+
+The owner asked for a genuinely grand Wave 6 opening instead of an instant
+spawn. The siege now opens with a bounded, readable three-beat awakening:
+
+| Beat | Ticks (age) | Content |
+|---|---|---|
+| 1 | 0 | Arena-wide rumble: deepslate dust at the core and the arrival site, low Ravager roar, anvil thud; nothing can be hit |
+| 2 | ≥30 | The first tower rises on a validated site admitted at least six blocks away from the reserved Ram ground, with its own dust and deepslate sounds |
+| 3 | ≥60 | The Ram erupts on the reserved ground, the armour bolts on, roar + step sounds, then `Action.CHASE` and the first checkpoint |
+
+Design constraints, all source-contracted by `test_end_rift_wave6_awakening_staging.py`:
+
+- **Absolute 100-tick budget** (`AWAKENING_MAX_TICKS`): refused pillar sites
+  retry inside the same budget (`awakenRetryAt = age + 20`), the clock never
+  restarts, and an overrun fails explicitly with `awakening-exceeded-bound:`.
+- **No attack path during the opening**: `advance()` returns after
+  `tickAwakening(players)` before the Ram guards, the tower planner, the
+  marksman and the health floor run.
+- **Checkpoint-safe restore**: `snapshot()` writes `ram.awakening`; `restore()`
+  of such a snapshot replays the opening (`awakenBeat=1`) instead of demanding
+  a persistent Ravager that never existed. Beat 3 commits the checkpoint only
+  after `Action.CHASE` begins, so a snapshot never says "awakening" while a Ram
+  is alive.
+- **Null-safe presentation**: `updateDisplays()` skips the armour rig while the
+  Ram body is null but keeps animating the raised tower; the W6 boss bar is
+  hidden during the opening (`RiftRamEncounter.awakening()`) instead of
+  publishing a zeroed bar.
+- **Native evidence hooks**: each beat logs `RIFT_RAM_AWAKENING beat=N …`
+  through `host.log`, so the RCON run can prove the staging on the server.
+
+§13.1 audit (portal material): the master (2026-11-26 edition) explicitly
+allows the vanilla End-portal *visual material* on fissure floors. The client
+already renders exactly that — `SignedSpellVisuals.render` submits
+`RenderTypes.endPortal()` and `LastSealWorldMesh.drawCavityFloor` writes
+vertex geometry only (no blocks, no damage, no teleport). No server-side
+`Material.END_PORTAL`/`END_GATEWAY` exists anywhere in the scene. The
+composition policy javadoc and `test_last_seal_scene_composition.py` were
+updated: functional portal constructs stay forbidden, the §13.1 star-depth
+surface is required to be the vanilla render type. V7-51 in the traceability
+matrix now records the supersession.
+
+Verification on this tree:
+
+| Step | Evidence |
+|---|---|
+| Targeted pytest | 9 awakening contracts + 66 W6 contracts + 7 Last Seal contracts green |
+| Probe stubs | `test_rift_ram_runtime.py`, `test_rift_ram_skeleton_restore_runtime.py`, `test_rift_ram_visual_admission_runtime.py` stub `Action` enums/fields extended for `AWAKENING` — 75 runtime probes green (the first full run's 1 failure + 72 errors were stale stubs, not production defects) |
+| Compile | `build-plugin.ps1 -CompileOnly` with Temurin 25.0.2 → `Compiled End Event sources` |
+| CodeRabbit | `coderabbit review --agent --type uncommitted` → `CR_EXIT=0`, 1 finding: the awakening recovery path cleared `awakenSite` and could reach `spawnRam(null)` after a restart; fixed by reacquiring the reserved ground at the first tower beat (`findSite(0, null)`) plus an explicit `no-safe-ravager-site` failure, guarded before `spawnRam`; `test_a_replayed_opening_reacquires_the_reserved_ground` covers it |
+| Full pytest | recorded in this release's follow-up after the run completes |
+| Native | `NATIVE_BLOCKED` for this tree until the next controlled deploy window (AuthMe `preJoin.enable` currently `true`); the next `cmend test wave 6 combat` run must show the three `RIFT_RAM_AWAKENING` beat receipts |

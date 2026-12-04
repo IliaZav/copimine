@@ -110,7 +110,7 @@ public final class RiftRamEncounter {
     }
     private boolean chargeMissed;
 
-    private enum Action { CHASE, CHARGE_WARNING, CHARGE, STUN, BARRIER_HIT, TRAMPLE_WARN, TRAMPLE, RECOVER, DEAD }
+    private enum Action { AWAKENING, CHASE, CHARGE_WARNING, CHARGE, STUN, BARRIER_HIT, TRAMPLE_WARN, TRAMPLE, RECOVER, DEAD }
     private static final int BARRIER_HIT_RECOVERY_TICKS = 20;
     private record Piece(BlockDisplay display, Vector offset, Vector3f size, int section) {}
     private record PillarLayer(Material material, double x, double y, double z,
@@ -249,6 +249,19 @@ public final class RiftRamEncounter {
     private UUID chaseFocus;
     private int chaseFocusUntil;
     private UUID pillarId;
+    /**
+     * §2.4/§6: the siege opens with a bounded, readable awakening instead of an
+     * instant spawn. Beat 1 is the ground rumble, beat 2 raises the first tower
+     * beside the arrival point, beat 3 bolts on the armour and wakes the Ram. No
+     * checkpoint is written until beat 3 completes, so a restart during the
+     * four-second opening simply replays it; a half-awakened wave can never be
+     * persisted and restored without its Ram.
+     */
+    private int awakenBeat;
+    /** Reserved ground the Ram will erupt from; never the tower footprint. */
+    private Location awakenSite;
+    /** Next age (ticks since the opening began) that a refused pillar may retry at. */
+    private int awakenRetryAt = AWAKENING_PILLAR_TICK;
     private final List<BlockDisplay> pillarDisplays = new ArrayList<>();
     private final Map<UUID,Location> pillarRestPositions = new HashMap<>();
     private final List<Piece> armor = new ArrayList<>();
@@ -265,6 +278,10 @@ public final class RiftRamEncounter {
     private final Map<UUID, Integer> swarmMissingSince = new HashMap<>();
     private static final int SWARM_RETRY_INTERVAL = 5;
     private static final int SWARM_RECOVERY_GRACE = 600;
+    /** §2.4 siege opening: hard cap, and the two staged beats inside it. */
+    private static final int AWAKENING_MAX_TICKS = 100;
+    private static final int AWAKENING_PILLAR_TICK = 30;
+    private static final int AWAKENING_RAM_TICK = 60;
     private static final NamespacedKey SWARM_SLOT = new NamespacedKey("copimineendevent", "ram_swarm_slot");
     private static final org.bukkit.persistence.PersistentDataType<String, String> SWARM_DATA =
             org.bukkit.persistence.PersistentDataType.STRING;
@@ -323,8 +340,19 @@ public final class RiftRamEncounter {
     public boolean isSpireHarbinger(UUID actor) { return actor != null && actor.equals(pillarSkeletonId); }
     public int impacts() { return impacts; }
     public boolean complete() { return completed; }
-    public boolean ready() { return !closed && (ramDefeated ? skeletonAlive() || hasPendingSwarms() || !activeSwarm.isEmpty()
-            : ram != null && ram.isValid() && !ram.isDead()); }
+    /**
+     * True once the encounter owns a running siege. The staged awakening counts:
+     * the wave is legitimately live even though the Ram body appears on beat 3.
+     * The wave-start gate uses this to distinguish "opened" from "failed to open".
+     */
+    public boolean ready() { return !closed && (action == Action.AWAKENING
+            || (ramDefeated ? skeletonAlive() || hasPendingSwarms() || !activeSwarm.isEmpty()
+            : ram != null && ram.isValid() && !ram.isDead())); }
+    /**
+     * True only while the staged opening runs. The Ram body does not exist yet,
+     * so the boss bar is hidden instead of publishing an empty, misleading bar.
+     */
+    public boolean awakening() { return action == Action.AWAKENING; }
     /** Live body health, or zero when the actor is gone. Presentation only. */
     public double health() {
         return ram != null && ram.isValid() && !ram.isDead() ? Math.max(0.0D, ram.getHealth()) : 0.0D;
@@ -340,31 +368,144 @@ public final class RiftRamEncounter {
         scalePlayers = Math.max(1, players);
         Location core = host.core();
         if (core == null) { fail("no-core-anchor"); return; }
+        // The opening reserves one legal site up front so the rumble, the tower
+        // and the Ram all describe the same ground. A refused site still fails
+        // with the same bounded reason the old instant spawn used.
         Location site = findSite(0, null);
         if (site == null) { fail("no-safe-ravager-site"); return; }
+        try {
+            awakenSite = site.clone();
+            awakenBeat = 1;
+            awakenRetryAt = AWAKENING_PILLAR_TICK;
+            begin(Action.AWAKENING);
+            // Beat 1 (§6.1 tell): the whole arena feels the siege arrive before
+            // any actor exists. Dust and a low roar only; nothing can be hit.
+            shakeDust(core, 90, 3.2D, .35D);
+            shakeDust(site, 60, 2.4D, .30D);
+            core.getWorld().playSound(core, Sound.ENTITY_RAVAGER_ROAR, 2.2f, .42f);
+            core.getWorld().playSound(core, Sound.BLOCK_DEEPSLATE_BREAK, 2.0f, .48f);
+            core.getWorld().playSound(core, Sound.BLOCK_ANVIL_LAND, 1.2f, .38f);
+            host.visualsChanged();
+            host.log("RIFT_RAM_AWAKENING beat=1 site=" + site.getBlockX() + ","
+                    + site.getBlockY() + "," + site.getBlockZ());
+            // No checkpoint here: the awakening is replayable and only beat 3
+            // commits a state that a restart may rehydrate.
+        } catch (RuntimeException failure) { fail("spawn-failed:" + failure.getClass().getSimpleName()); }
+    }
+
+    /**
+     * Bounded staged siege opening (§2.4, §6.1). At most 100 ticks: the tension
+     * must be readable, never a hidden wait, and a refused pillar site counts
+     * against the same budget instead of hanging the wave.
+     */
+    private void tickAwakening(List<Player> players) {
+        // The budget is absolute: retries consume the same 100 ticks instead of
+        // restarting the clock, so a refusing site can only postpone, never hang.
+        int age = tick - actionTick;
+        if (age > AWAKENING_MAX_TICKS) {
+            fail("awakening-exceeded-bound:" + age);
+            return;
+        }
+        if (awakenBeat == 1 && age >= awakenRetryAt) {
+            awakenBeat = 2;
+            // A replayed opening (restart mid-awakening) has no reserved ground
+            // yet, and a lost site must never reach spawnRam(null). Reacquire it
+            // first, then keep the tower at least six blocks away from it.
+            if (awakenSite == null) awakenSite = findSite(0, null);
+            if (awakenSite == null) { fail("no-safe-ravager-site"); return; }
+            // The tower and the Ram are two different anchors: the Ram's ground
+            // is reserved, so the first tower is admitted at least six blocks
+            // away. The old instant spawn built the tower at the Ram's feet.
+            Location towerSite = findSite(impacts, awakenSite);
+            if (towerSite == null || pillarId != null) {
+                // No legal site in the opening: keep the same bounded retry
+                // ladder as a normal pillar raise, inside the same budget.
+                if (++pillarRaiseFailures > MAX_PILLAR_RAISE_RETRIES) {
+                    fail("no-safe-first-pillar"); return;
+                }
+                awakenBeat = 1;
+                awakenRetryAt = age + 20;
+                return;
+            }
+            pillar = towerSite.clone();
+            pillarId = UUID.randomUUID();
+            pillarImpacts = 0;
+            pillarSettlePending = false;
+            pillarColliderPending = false;
+            if (!buildPillar()) {
+                clearPillar();
+                if (++pillarRaiseFailures > MAX_PILLAR_RAISE_RETRIES) {
+                    fail("no-safe-first-pillar"); return;
+                }
+                awakenBeat = 1;
+                awakenRetryAt = age + 20;
+                return;
+            }
+            pillarRaiseFailures = 0;
+            wakeDust(towerSite, 40, 2.0D);
+            host.log("RIFT_RAM_AWAKENING beat=2 tower=" + towerSite.getBlockX() + ","
+                    + towerSite.getBlockY() + "," + towerSite.getBlockZ());
+            return;
+        }
+        if (awakenBeat == 2 && age >= Math.max(AWAKENING_RAM_TICK, awakenRetryAt + 20)) {
+            awakenBeat = 3;
+            if (awakenSite == null) { fail("no-safe-ravager-site"); return; }
+            if (!spawnRam(awakenSite)) return;
+            createArmor();
+            Location at = ram.getLocation();
+            shakeDust(at, 70, 2.6D, .45D);
+            at.getWorld().playSound(at, Sound.ENTITY_RAVAGER_ROAR, 2.6f, .55f);
+            at.getWorld().playSound(at, Sound.ENTITY_RAVAGER_STEP, 2.4f, .5f);
+            lastCharge = 0;
+            lastStomp = 0;
+            // Leave the opening state before writing the checkpoint: a snapshot
+            // that says "awakening" must never also contain a live Ram.
+            begin(Action.CHASE);
+            // The state a restart may legally rehydrate exists only now: Ram,
+            // armour and the first tower are all real.
+            if (!host.checkpoint()) { fail("initial-checkpoint-failed"); return; }
+            host.visualsChanged();
+            host.log("RIFT_RAM_AWAKENING beat=3 ram=" + ram.getUniqueId()
+                    + " health=" + (int) ram.getHealth() + "/" + (int) ram.getAttribute(Attribute.GENERIC_MAX_HEALTH).getValue());
+        }
+    }
+
+    /** Spawns the one official Ravager on the reserved site (§6.2). */
+    private boolean spawnRam(Location site) {
         try {
             ram = site.getWorld().spawn(site, Ravager.class, entity -> {
                 entity.setPersistent(true);
                 entity.setRemoveWhenFarAway(false);
                 entity.setCustomName("Таран Разлома");
                 entity.setCustomNameVisible(false);
-                entity.getAttribute(Attribute.GENERIC_MAX_HEALTH).setBaseValue(RiftRamPolicy.healthForPlayers(players));
+                entity.getAttribute(Attribute.GENERIC_MAX_HEALTH).setBaseValue(RiftRamPolicy.healthForPlayers(scalePlayers));
                 entity.getAttribute(Attribute.GENERIC_SCALE).setBaseValue(RiftRamPolicy.BOSS_SCALE);
                 entity.getAttribute(Attribute.GENERIC_ATTACK_DAMAGE).setBaseValue(RiftRamPolicy.MELEE_DAMAGE);
-                entity.setHealth(RiftRamPolicy.healthForPlayers(players));
+                entity.setHealth(RiftRamPolicy.healthForPlayers(scalePlayers));
             });
             host.own(ram, true);
-            persistentId=ram.getUniqueId();
-            // One 3D section per remaining plate, attached in local body space.
-            // No collectible equipment: the plates are display geometry, so they
-            // cannot be picked up, dropped or found in a chest.
-            createArmor();
-            if (!raisePillar()) { fail("no-safe-first-pillar"); return; }
-            lastCharge = 0;
-            lastStomp = 0;
-            if (!host.checkpoint()) { fail("initial-checkpoint-failed"); return; }
-            host.visualsChanged();
-        } catch (RuntimeException failure) { fail("spawn-failed:" + failure.getClass().getSimpleName()); }
+            persistentId = ram.getUniqueId();
+            return true;
+        } catch (RuntimeException failure) {
+            fail("spawn-failed:" + failure.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** Dust that every nearby participant sees, matching the file's own particle rule. */
+    private void shakeDust(Location at, int count, double spread, double height) {
+        dust(at, count, spread, height);
+        for (Player viewer : host.players()) {
+            if (!viewer.getWorld().equals(at.getWorld())) continue;
+            if (viewer.getLocation().distanceSquared(at) >= 48 * 48) continue;
+            viewer.playSound(at, Sound.ENTITY_RAVAGER_ROAR, 1.1f, .4f);
+        }
+    }
+
+    private void wakeDust(Location at, int count, double spread) {
+        dust(at, count, spread, .25D);
+        at.getWorld().playSound(at, Sound.BLOCK_DEEPSLATE_PLACE, 2.1f, .4f);
+        at.getWorld().playSound(at, Sound.ENTITY_RAVAGER_STEP, 1.8f, .55f);
     }
 
     /**
@@ -815,6 +956,14 @@ public final class RiftRamEncounter {
             tickPillarSkeleton(host.players());
             return;
         }
+        // §2.4 staged opening: beats 1–2 run before the Ram exists, so the
+        // normal Ram guards, tower attacks and the health floor are all off.
+        if (action == Action.AWAKENING) {
+            tickAwakening(players);
+            if (closed || completed) return;
+            updateDisplays();
+            return;
+        }
         if (ram==null || !ram.isValid() || ram.isDead()) { fail("ravager-lost-without-death-receipt"); return; }
         if (!host.inArena(ram.getLocation())) { fail("ravager-outside-arena"); return; }
         if (tick % 20 == 0) refreshMissingDisplays();
@@ -852,6 +1001,7 @@ public final class RiftRamEncounter {
             }
         }
         switch(action) {
+            case AWAKENING -> { /* staged opening is handled before the Ram guards */ }
             case CHASE -> {
                 ram.setAI(true);
                 Player focus=players.stream().filter(p->p.getUniqueId().equals(chaseFocus)
@@ -2471,11 +2621,15 @@ public final class RiftRamEncounter {
     }
 
     private void updateDisplays() {
-        double yaw=Math.toRadians(ram.getLocation().getYaw());
-        for(Piece piece:armor) {
-            Vector v=piece.offset();
-            Location at=ram.getLocation().clone().add(v.getX()*Math.cos(yaw)-v.getZ()*Math.sin(yaw),v.getY(),v.getX()*Math.sin(yaw)+v.getZ()*Math.cos(yaw));
-            at.setYaw(ram.getLocation().getYaw()); host.move(piece.display(), at);
+        // The staged opening animates the tower and debris before the Ram body
+        // exists; the armour rig simply has nothing to follow yet.
+        if (ram != null && ram.isValid()) {
+            double yaw=Math.toRadians(ram.getLocation().getYaw());
+            for(Piece piece:armor) {
+                Vector v=piece.offset();
+                Location at=ram.getLocation().clone().add(v.getX()*Math.cos(yaw)-v.getZ()*Math.sin(yaw),v.getY(),v.getX()*Math.sin(yaw)+v.getZ()*Math.cos(yaw));
+                at.setYaw(ram.getLocation().getYaw()); host.move(piece.display(), at);
+            }
         }
         if(pillar!=null && tick-nextPillarTick<=20) {
             double progress=Math.clamp((tick-nextPillarTick)/20D,0D,1D);
@@ -3475,6 +3629,7 @@ public final class RiftRamEncounter {
         data.put("ram.last-stomp",Integer.toString(lastStomp));
         data.put("ram.action",action.name());
         data.put("ram.action-tick",Integer.toString(actionTick));
+        data.put("ram.awakening",Boolean.toString(action==Action.AWAKENING));
         data.put("ram.next-pillar",Integer.toString(nextPillarTick));
         data.put("ram.pillar-impacts",Integer.toString(pillarImpacts));
         if (!activeSwarm.isEmpty()) data.put("ram.active-swarm", activeSwarm.stream()
@@ -3504,6 +3659,22 @@ public final class RiftRamEncounter {
             // instead of silently reinterpreting plate state.
             if(impacts<0 || impacts>RiftRamPolicy.REQUIRED_IMPACTS)
                 throw new IllegalArgumentException("impact-range");
+            // §2.4: a snapshot taken during the four-second staged opening has
+            // no Ram body yet. Restoring it must replay the opening, never claim
+            // a missing persistent Ravager and never commit a half-built siege.
+            if ("true".equals(data.get("ram.awakening"))) {
+                tick=Integer.parseInt(data.getOrDefault("ram.tick","0"));
+                if (tick<0) throw new IllegalArgumentException("invalid-clock");
+                scalePlayers=Math.max(1,host.scalePlayers());
+                awakenBeat=1;
+                awakenSite=null;
+                awakenRetryAt=AWAKENING_PILLAR_TICK;
+                action=Action.AWAKENING;
+                actionTick=tick;
+                lastCharge=tick; lastStomp=tick;
+                host.visualsChanged();
+                return;
+            }
             RiftRamRecoveryPolicy.Actors actors = RiftRamRecoveryPolicy.decodeActors(data, impacts);
             ramDefeated = actors.ramDefeated();
             pillarSkeletonSpawned = actors.skeletonSpawned();

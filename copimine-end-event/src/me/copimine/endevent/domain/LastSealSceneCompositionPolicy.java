@@ -11,9 +11,10 @@ import java.util.Random;
  * dimensions colliding — not five particle clusters and not a portal room.
  * This policy owns the deterministic composition only: fissure lines, shifted
  * world plates, levitating debris and broken seal fragments. It deliberately
- * contains <b>no</b> portal concept — no frame, window, disc, funnel, teleport
- * point or portal material — so the presentation layer cannot accidentally
- * reintroduce one.</p>
+ * places <b>no</b> portal block, frame, gateway or teleport point. The one
+ * §13.1 exception lives in the client presentation, not here: the vanilla
+ * star-depth render type may be drawn on the floor of an open fissure, as
+ * visual material only, with no block, collision or travel behaviour.</p>
  *
  * <p>Everything is bounded and seeded: the same site revision always produces
  * the same scene, a restart rebuilds it identically, and the display budget is

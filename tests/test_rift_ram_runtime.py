@@ -24,7 +24,7 @@ import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 public class RamRuntimeProbe {
   // The recovery decision records whether the last charge actually connected.
   boolean chargeMissed;
-  enum Action { CHARGE, CHASE, STUN, BARRIER_HIT, DEAD, RECOVER, TRAMPLE, TRAMPLE_WARN, CHARGE_WARNING }
+  enum Action { AWAKENING, CHARGE, CHASE, STUN, BARRIER_HIT, DEAD, RECOVER, TRAMPLE, TRAMPLE_WARN, CHARGE_WARNING }
   enum Sound { BLOCK_DEEPSLATE_BREAK, BLOCK_ANVIL_BREAK, BLOCK_DEEPSLATE_HIT, ENTITY_IRON_GOLEM_HURT }
   enum Material { NETHERITE_BLOCK }
   static class Entity { boolean valid=true; boolean isValid(){return valid;}boolean isDead(){return !valid;} }
@@ -120,6 +120,10 @@ public class RamRuntimeProbe {
   final Map<Integer,SwarmRelease> swarmReleases=new TreeMap<>();
   final Set<UUID> activeSwarm=new HashSet<>();
   int scalePlayers;
+  // §2.4 staged awakening: snapshot()/restore() carry the opening flag and the
+  // replayed beats, so the probe mirrors those fields.
+  static final int AWAKENING_PILLAR_TICK=30;
+  int awakenBeat,awakenRetryAt;Location awakenSite;
   boolean hasPendingSwarms(){return swarmReleases.values().stream().anyMatch(r->r.admitted<r.count);}
   void commitActorProgress(String failure){
     completed=ramDefeated&&pillarSkeletonDefeated&&!hasPendingSwarms()&&activeSwarm.isEmpty();

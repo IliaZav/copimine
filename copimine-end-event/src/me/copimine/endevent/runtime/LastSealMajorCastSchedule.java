@@ -30,11 +30,20 @@ public final class LastSealMajorCastSchedule {
     private record Readiness(long due, long retry, int releases) {}
     private record Owner(long generation, UUID actor) {}
 
+    /**
+     * Maximum fraction of a cooldown the cocoon may shed as its defenders die.
+     * §12.2: the pressure of the remaining seal grows legitimately, but the
+     * heavy slot must never turn into a spam loop.
+     */
+    public static final double MAX_PRESSURE_ACCELERATION = 0.30D;
+    /** Floor for a pressured cooldown, in ticks (3 s). */
+    public static final long MIN_PRESSURE_COOLDOWN_TICKS = 60L;
+
     private final EnumMap<Cast, Readiness> schedule = new EnumMap<>(Cast.class);
     private Owner owner;
 
     public boolean tryStart(long generation, UUID boss, long tick, Predicate<Cast> start) {
-        return tryStart(generation, boss, tick, ready -> ready, start);
+        return tryStart(generation, boss, tick, 0.0D, ready -> ready, start);
     }
 
     /**
@@ -46,6 +55,20 @@ public final class LastSealMajorCastSchedule {
     public boolean tryStart(long generation, UUID boss, long tick,
                             java.util.function.Function<List<Cast>, List<Cast>> rank,
                             Predicate<Cast> start) {
+        return tryStart(generation, boss, tick, 0.0D, rank, start);
+    }
+
+    /**
+     * Pressure-aware entry point. {@code pressure} is the destroyed share of
+     * the frozen guardian roster (0 = all alive, 1 = last defender dead). The
+     * remaining seal answers faster, but by at most
+     * {@link #MAX_PRESSURE_ACCELERATION} and never below the floor.
+     */
+    public boolean tryStart(long generation, UUID boss, long tick, double pressure,
+                            java.util.function.Function<List<Cast>, List<Cast>> rank,
+                            Predicate<Cast> start) {
+        double safePressure = Double.isFinite(pressure)
+                ? Math.max(0.0D, Math.min(1.0D, pressure)) : 0.0D;
         Owner scope = new Owner(generation, boss);
         if (!scope.equals(owner)) {
             owner = scope;
@@ -90,13 +113,24 @@ public final class LastSealMajorCastSchedule {
         for (Cast cast : ordered) {
             Readiness state = schedule.get(cast);
             if (start.test(cast)) {
-                schedule.put(cast, new Readiness(tick + cast.cooldown, 0L, state.releases() + 1));
+                schedule.put(cast, new Readiness(
+                        tick + cooldownTicks(cast, safePressure), 0L, state.releases() + 1));
                 return true;
             }
             // A rejected placement keeps its original age but yields to another ready family.
             schedule.put(cast, new Readiness(state.due(), tick + RETRY_TICKS, state.releases()));
         }
         return false;
+    }
+
+    /** Cooldown after a released cast, shortened by the live guardian pressure. */
+    public static long cooldownTicks(Cast cast, double pressure) {
+        if (cast == null) return MIN_PRESSURE_COOLDOWN_TICKS;
+        double safePressure = Double.isFinite(pressure)
+                ? Math.max(0.0D, Math.min(1.0D, pressure)) : 0.0D;
+        long scaled = Math.round(cast.cooldown
+                * (1.0D - MAX_PRESSURE_ACCELERATION * safePressure));
+        return Math.max(MIN_PRESSURE_COOLDOWN_TICKS, Math.max(1L, scaled));
     }
 
     public void clear() {

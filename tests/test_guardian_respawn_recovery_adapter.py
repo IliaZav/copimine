@@ -171,6 +171,12 @@ public class GuardianRespawnRecoveryProbe {
     // respawn/recovery ledger, so it hands back the first participant and lets
     // the real strike-start branch run.
     Player chooseGuardianStrikeTarget(List<Player> p,ItemDisplay d){return p.isEmpty()?null:p.getFirst();}
+    // The respawn ledger does not model combat geometry; the real situational
+    // policy is covered by test_end_rift_cocoon_contract.py.
+    KaguneGuardianFightPolicy.Attack chooseGuardianAttack(
+            ItemDisplay d,Player t,List<Player> p,int attacks){
+        return KaguneGuardianFightPolicy.Attack.THRUST;
+    }
     int tentacleAttackStaggerTicks(){return 10;}
     void setTentacleState(ItemDisplay d,TentacleAnimationPolicy.State s,UUID target){}
     GuardianRespawnRecoveryProbe(){tentacleController.begin(generation);}

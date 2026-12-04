@@ -1,5 +1,6 @@
 """The production cocoon has one major-cast owner after the arena reveal."""
 from pathlib import Path
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 EVENT_SOURCE = (ROOT / "copimine-end-event" / "src" / "me" / "copimine" / "endevent"
@@ -109,3 +110,81 @@ def test_permanent_hold_uses_the_policy_window():
     """§12.2: the hold is the policy's 44-tick window, not a hardcoded clock."""
     source = EVENT_SOURCE.read_text(encoding="utf-8")
     assert "state.temporary() ? animation\n                                    : TentacleAnimationPolicy.State.HOLD" in source
+
+
+def test_surviving_seal_pressure_tightens_but_never_spams(tmp_path):
+    """§12.2: the remaining seal answers faster, within a hard safety floor."""
+    schedule_source = (ROOT / "copimine-end-event" / "src" / "me" / "copimine"
+                       / "endevent" / "runtime" / "LastSealMajorCastSchedule.java")
+    schedule = schedule_source.read_text(encoding="utf-8")
+    assert "MAX_PRESSURE_ACCELERATION = 0.30D" in schedule
+    assert "MIN_PRESSURE_COOLDOWN_TICKS = 60L" in schedule
+    dispatch = _method(EVENT_SOURCE.read_text(encoding="utf-8"),
+                       "private void tickLastSealMajorCast(")
+    assert "guardianDeaths.destroyedCount() / guardianRosterOriginal" in dispatch, (
+        "pressure must come from the frozen roster, not the live party size"
+    )
+    assert "RIFT_LAST_SEAL_CAST" in dispatch, "the pressured cadence must be observable"
+    probe = tmp_path / "PressureProbe.java"
+    probe.write_text(
+        r'''
+import me.copimine.endevent.runtime.LastSealMajorCastSchedule;
+import java.util.List;
+import java.util.UUID;
+
+public class PressureProbe {
+    static void check(boolean value, String message) {
+        if (!value) throw new AssertionError(message);
+    }
+
+    public static void main(String[] args) {
+        check(LastSealMajorCastSchedule.cooldownTicks(
+                        LastSealMajorCastSchedule.Cast.ERUPTION, 0.0D) == 240L,
+                "no pressure keeps the approved 240-tick eruption cooldown");
+        check(LastSealMajorCastSchedule.cooldownTicks(
+                        LastSealMajorCastSchedule.Cast.ERUPTION, 1.0D) == 168L,
+                "full pressure sheds exactly thirty percent");
+        check(LastSealMajorCastSchedule.cooldownTicks(
+                        LastSealMajorCastSchedule.Cast.RING, 1.0D) == 616L,
+                "the ring cooldown is accelerated, not removed");
+        for (double pressure = 0.0D; pressure <= 1.0D; pressure += 0.1D) {
+            long cooldown = LastSealMajorCastSchedule.cooldownTicks(
+                    LastSealMajorCastSchedule.Cast.ERUPTION, pressure);
+            check(cooldown >= LastSealMajorCastSchedule.MIN_PRESSURE_COOLDOWN_TICKS,
+                    "a pressured cooldown never drops below the floor: " + cooldown);
+        }
+        check(LastSealMajorCastSchedule.cooldownTicks(null, 1.0D)
+                        == LastSealMajorCastSchedule.MIN_PRESSURE_COOLDOWN_TICKS,
+                "an unknown cast still obeys the floor");
+
+        LastSealMajorCastSchedule schedule = new LastSealMajorCastSchedule();
+        UUID boss = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        check(!schedule.tryStart(7L, boss, 0L, 1.0D, null, cast -> true),
+                "nothing is due at tick zero");
+        check(schedule.tryStart(7L, boss, 235L, 1.0D,
+                        ready -> List.of(LastSealMajorCastSchedule.Cast.RING),
+                        cast -> cast == LastSealMajorCastSchedule.Cast.RING),
+                "the ring starts when it is due");
+        check(!schedule.tryStart(7L, boss, 850L, 1.0D,
+                        ready -> List.of(LastSealMajorCastSchedule.Cast.RING),
+                        cast -> cast == LastSealMajorCastSchedule.Cast.RING),
+                "the ring is not ready one tick before its pressured cooldown");
+        check(schedule.tryStart(7L, boss, 851L, 1.0D,
+                        ready -> List.of(LastSealMajorCastSchedule.Cast.RING),
+                        cast -> cast == LastSealMajorCastSchedule.Cast.RING),
+                "the ring returns on the pressured cooldown");
+    }
+}
+''',
+        encoding="utf-8",
+    )
+    compiled = subprocess.run(
+        ["javac", "-encoding", "UTF-8", "-d", str(tmp_path),
+         str(schedule_source), str(probe)],
+        capture_output=True, text=True,
+    )
+    assert compiled.returncode == 0, compiled.stdout + compiled.stderr
+    executed = subprocess.run(
+        ["java", "-cp", str(tmp_path), "PressureProbe"], capture_output=True, text=True
+    )
+    assert executed.returncode == 0, executed.stdout + executed.stderr

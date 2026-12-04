@@ -1888,6 +1888,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private record GuardianStrike(KaguneGuardianFightPolicy.Attack attack, float facing, Set<UUID> contacts) {}
     private final Map<UUID, GuardianStrike> guardianStrikes = new HashMap<>();
     private final Map<UUID, Integer> guardianAttackCounts = new HashMap<>();
+    /** Last committed family per defender, so the next attack is situational. */
+    private final Map<UUID, KaguneGuardianFightPolicy.Attack> guardianLastAttack = new HashMap<>();
     private final Map<UUID, Long> guardianHeavyContactUntil = new HashMap<>();
     private long guardianPressureGeneration = Long.MIN_VALUE;
     /** Respawn/vulnerability timing runs on active combat time, not wall time. */
@@ -60036,8 +60038,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             display.setRotation(KaguneGuardianFightPolicy.permanentModelYaw(
                                     display.getLocation().setDirection(heading).getYaw()), 0F);
                         int previousAttacks = guardianAttackCounts.merge(state.entityId(), 1, Integer::sum) - 1;
-                        var attack = KaguneGuardianFightPolicy.nextAttack(state.slot(), previousAttacks,
-                                canStartPermanentGuardianCapture() && isLastSealMajorTarget(target));
+                        // §9.5: the defender reads the real distance, the target's
+                        // sidestep and the local cluster instead of firing the same
+                        // fixed four-step counter forever.
+                        var attack = chooseGuardianAttack(display, target, participants, previousAttacks);
                         boolean grab = attack == KaguneGuardianFightPolicy.Attack.GRAB;
                         if (!grab) {
                             guardianStrikes.put(state.entityId(), new GuardianStrike(attack,
@@ -60636,7 +60640,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // The beam owns arbitration first when due, with its own fixed active
         // window and post-cast cooldown. A refused beam yields this tick.
         if (tryStartCocoonBeam(boss, pinned)) return;
-        lastSealMajorCasts.tryStart(generation, boss.getUniqueId(), eventTickCounter,
+        // §12.2: destroying a defender tightens the seal's answer. The share of
+        // the frozen roster already destroyed is passed to the readiness policy;
+        // the cooldown floors and the ring limit still bound the cadence.
+        double pressure = guardianRosterOriginal > 0
+                ? (double) guardianDeaths.destroyedCount() / guardianRosterOriginal
+                : 0.0D;
+        lastSealMajorCasts.tryStart(generation, boss.getUniqueId(), eventTickCounter, pressure,
                 ready -> rankLastSealCasts(boss, ready),
                 cast -> {
                     EndRiftAiPolicy.BossSpell spell = lastSealSpellFor(cast);
@@ -60648,6 +60658,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         // could repeat the same family. Record it exactly like
                         // the regular brain path does.
                         bossBrain.recordAccepted(BossAbilityId.fromSpell(spell), generation);
+                        getLogger().info("RIFT_LAST_SEAL_CAST event=" + eventId
+                                + " generation=" + generation + " cast=" + cast
+                                + " pressure=" + String.format(Locale.ROOT, "%.2f", pressure)
+                                + " destroyed=" + guardianDeaths.destroyedCount()
+                                + " roster=" + guardianRosterOriginal);
                     }
                     return started;
                 });
@@ -61932,6 +61947,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         guardianHeavyContactUntil.clear();
         guardianStrikes.clear();
         guardianAttackCounts.clear();
+        guardianLastAttack.clear();
         guardianPressureGeneration = generation;
         guardianRosterOriginal = 0;
         clearGuardianShieldOrbit("guardian-ledger-reset");
@@ -62365,6 +62381,28 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         display.setRotation((float) (root.getYaw() + Math.clamp(turn, -6.0D, 6.0D)), 0.0F);
     }
 
+    /**
+     * Build the situational attack context for one defender. Kept as its own
+     * method so the recovery probe can stub it without the whole world adapter.
+     */
+    private KaguneGuardianFightPolicy.Attack chooseGuardianAttack(
+            ItemDisplay display, Player target, List<Player> participants, int previousAttacks) {
+        TentacleController.VisualState state = tentacleController.state(display.getUniqueId());
+        int slot = state == null ? 0 : state.slot();
+        KaguneGuardianFightPolicy.Attack choice = KaguneGuardianFightPolicy.chooseAttack(
+                new KaguneGuardianFightPolicy.AttackContext(
+                        slot, previousAttacks,
+                        canStartPermanentGuardianCapture() && isLastSealMajorTarget(target),
+                        guardianLastAttack.get(display.getUniqueId()),
+                        horizontalDistance(display.getLocation(), target.getLocation()),
+                        lateralSpeedToward(display.getLocation(), target),
+                        clusteredPlayersNear(participants, target, 3.0D),
+                        eventTickCounter < guardianHeavyContactUntil
+                                .getOrDefault(target.getUniqueId(), 0L)));
+        guardianLastAttack.put(display.getUniqueId(), choice);
+        return choice;
+    }
+
     private Player chooseGuardianStrikeTarget(List<Player> participants, ItemDisplay display) {
         if (guardianPressureGeneration != generation) {
             guardianPressureGeneration = generation; guardianHeavyContactUntil.clear();
@@ -62384,7 +62422,35 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 .filter(p -> hasProjectileBlockLineOfSight(display.getLocation().clone().add(0D,1D,0D),p.getEyeLocation()))
                 .filter(p -> KaguneGuardianFightPolicy.mayAttackTarget(attackers.getOrDefault(p.getUniqueId(),0)))
                 .sorted(Comparator.comparing(p -> p.getUniqueId().toString())).toList();
-        return candidates.isEmpty() ? null : candidates.get(Math.floorMod(tentacleTargetCursor++,candidates.size()));
+        if (candidates.isEmpty()) return null;
+        // §9.5: real target selection, not a blind UUID wheel. Answer the
+        // player actually hitting the boss, spread the cocoon, keep the
+        // nearest reachable fallback, and stay deterministic.
+        TentacleController.VisualState current = tentacleController.state(display.getUniqueId());
+        UUID previousTarget = current == null ? null : current.target();
+        List<KaguneGuardianFightPolicy.TargetCandidate> observations =
+                new ArrayList<>(candidates.size());
+        for (Player candidate : candidates) {
+            long lastAttack = bossRecentAttackers.getOrDefault(candidate.getUniqueId(), 0L);
+            observations.add(new KaguneGuardianFightPolicy.TargetCandidate(
+                    candidate.getUniqueId(),
+                    horizontalDistance(display.getLocation(), candidate.getLocation()),
+                    true,
+                    attackers.getOrDefault(candidate.getUniqueId(), 0),
+                    false,
+                    lastAttack > 0L && System.currentTimeMillis() - lastAttack
+                            < BossGroupAggroPolicy.RETALIATION_COOLDOWN_MILLIS * 2L,
+                    bossSpellTargets.recentlyTargeted(generation, candidate.getUniqueId()),
+                    candidate.getMaxHealth() <= 0.0D ? 1.0D
+                            : candidate.getHealth() / candidate.getMaxHealth()));
+        }
+        UUID chosen = KaguneGuardianFightPolicy.selectTarget(observations, previousTarget);
+        Player selected = chosen == null ? null : Bukkit.getPlayer(chosen);
+        if (selected == null || !candidates.contains(selected)) {
+            return candidates.get(Math.floorMod(tentacleTargetCursor++, candidates.size()));
+        }
+        tentacleTargetCursor++;
+        return selected;
     }
 
     private boolean guardianContact(Location root, Player target, boolean aiming) {
@@ -62400,6 +62466,42 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         var hit = box.rayTrace(origin, direction, KaguneGuardianFightPolicy.guardianReachBlocks());
         return box.contains(origin) || hit != null && hasProjectileBlockLineOfSight(start,
                 hit.getHitPosition().toLocation(root.getWorld()));
+    }
+
+    /** Horizontal block distance used by the situational defender AI. */
+    private double horizontalDistance(Location first, Location second) {
+        return Math.sqrt(horizontalDistanceSquared(first, second));
+    }
+
+    /**
+     * Sideways speed of the target relative to the defender. A real sidestep
+     * makes the wide sweep the honest answer instead of a straight thrust.
+     */
+    private double lateralSpeedToward(Location root, Player target) {
+        if (root == null || target == null || root.getWorld() == null
+                || !root.getWorld().equals(target.getWorld())) return 0.0D;
+        Vector direction = target.getLocation().toVector().subtract(root.toVector()).setY(0.0D);
+        if (direction.lengthSquared() < 1.0E-6D) return 0.0D;
+        direction.normalize();
+        Vector perpendicular = new Vector(-direction.getZ(), 0.0D, direction.getX());
+        return Math.abs(target.getVelocity().setY(0.0D).dot(perpendicular));
+    }
+
+    /** How many other reachable players share the target's immediate pocket. */
+    private int clusteredPlayersNear(List<Player> participants, Player focus, double radius) {
+        if (participants == null || focus == null || focus.getWorld() == null) return 0;
+        int count = 0;
+        for (Player player : participants) {
+            if (player == null || player == focus || !player.isOnline() || player.isDead()
+                    || !focus.getWorld().equals(player.getWorld())
+                    || !isActiveBossParticipant(player)
+                    || isPlayerUnderTentacleControl(player)) continue;
+            if (horizontalDistanceSquared(player.getLocation(), focus.getLocation())
+                    <= radius * radius) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private boolean strikeTentacleGuardianTarget(ItemDisplay display, Player target) {
@@ -63534,6 +63636,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         tentacleNextAttackTick.remove(entityId);
         guardianStrikes.remove(entityId);
         guardianAttackCounts.remove(entityId);
+        guardianLastAttack.remove(entityId);
         removeTentacleHitbox(entityId, reason);
         Entity entity = unregisterOwnedEntity(entityId, reason);
         if (entity == null) {
@@ -70793,6 +70896,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             tentacleNextAttackTick.remove(entity.getUniqueId());
             guardianStrikes.remove(removedId);
             guardianAttackCounts.remove(removedId);
+            guardianLastAttack.remove(removedId);
         }
         if (entity != null && ownedEntities.containsKey(entity.getUniqueId())) {
             unbindEventEntityClient(entity.getUniqueId());

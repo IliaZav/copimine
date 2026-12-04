@@ -628,3 +628,128 @@ public class CocoonClockProbe {
  }
 }
 ''')
+
+
+def test_defender_ai_reads_distance_sidestep_and_pressure(tmp_path):
+    """§9.5/§12.2: situational attacks and target choice, not a blind counter."""
+    run_probe(
+        tmp_path,
+        "SituationalGuardianProbe",
+        r'''
+import me.copimine.endevent.domain.*;
+import java.util.*;
+
+public class SituationalGuardianProbe {
+    static void check(boolean value, String message) {
+        if (!value) throw new AssertionError(message);
+    }
+    static KaguneGuardianFightPolicy.AttackContext ctx(
+            int slot, int turn, boolean grab, KaguneGuardianFightPolicy.Attack previous,
+            double distance, double lateral, int cluster, boolean struck) {
+        return new KaguneGuardianFightPolicy.AttackContext(
+                slot, turn, grab, previous, distance, lateral, cluster, struck);
+    }
+
+    public static void main(String[] args) {
+        // Point-blank body: the slow heavy shove is the honest answer.
+        check(KaguneGuardianFightPolicy.chooseAttack(
+                        ctx(0, 0, false, null, 2.0D, 0D, 0, false))
+                == KaguneGuardianFightPolicy.Attack.HEAVY,
+                "a body at two blocks is punished by HEAVY");
+        // Far half of the rig: the long thrust reaches it.
+        check(KaguneGuardianFightPolicy.chooseAttack(
+                        ctx(0, 0, false, null, 4.7D, 0D, 0, false))
+                == KaguneGuardianFightPolicy.Attack.THRUST,
+                "a target near maximum reach is met by THRUST");
+        // Local cluster: the wide sweep is the readable answer.
+        check(KaguneGuardianFightPolicy.chooseAttack(
+                        ctx(0, 0, false, null, 3.2D, 0D, 2, false))
+                == KaguneGuardianFightPolicy.Attack.SWEEP,
+                "a cluster is met by SWEEP");
+        // A real sidestep is caught by the sweep, not a straight thrust.
+        check(KaguneGuardianFightPolicy.chooseAttack(
+                        ctx(0, 0, false, null, 3.2D, 0.4D, 0, false))
+                == KaguneGuardianFightPolicy.Attack.SWEEP,
+                "a sidestep is met by SWEEP");
+        // Signature capture only inside its reach and only when legal.
+        check(KaguneGuardianFightPolicy.chooseAttack(
+                        ctx(0, 0, true, null, 3.5D, 0D, 0, false))
+                == KaguneGuardianFightPolicy.Attack.GRAB,
+                "a legal mid-range capture is taken");
+        for (double distance = 1.0D; distance <= 5.0D; distance += 0.5D) {
+            check(KaguneGuardianFightPolicy.chooseAttack(
+                            ctx(0, 0, false, null, distance, 0D, 0, false))
+                    != KaguneGuardianFightPolicy.Attack.GRAB,
+                    "a reserved capture is never chosen at " + distance);
+        }
+        // No family repeats back-to-back when another legal attack exists.
+        check(KaguneGuardianFightPolicy.chooseAttack(
+                        ctx(0, 1, true, KaguneGuardianFightPolicy.Attack.HEAVY,
+                                2.0D, 0D, 0, false))
+                != KaguneGuardianFightPolicy.Attack.HEAVY,
+                "HEAVY does not fire twice in a row");
+        check(KaguneGuardianFightPolicy.chooseAttack(
+                        ctx(0, 3, true, KaguneGuardianFightPolicy.Attack.GRAB,
+                                2.0D, 0D, 0, false))
+                != KaguneGuardianFightPolicy.Attack.GRAB,
+                "GRAB does not fire twice in a row");
+        // A target still inside a heavy-contact lease is not slammed again.
+        var fresh = KaguneGuardianFightPolicy.chooseAttack(
+                ctx(0, 0, true, null, 2.0D, 0D, 0, true));
+        check(fresh != KaguneGuardianFightPolicy.Attack.HEAVY
+                        && fresh != KaguneGuardianFightPolicy.Attack.GRAB,
+                "a recently struck target is not re-slapped or re-grabbed");
+        // Determinism: identical context returns the identical family.
+        var first = KaguneGuardianFightPolicy.chooseAttack(
+                ctx(3, 2, true, KaguneGuardianFightPolicy.Attack.SWEEP, 3.0D, 0D, 1, false));
+        var second = KaguneGuardianFightPolicy.chooseAttack(
+                ctx(3, 2, true, KaguneGuardianFightPolicy.Attack.SWEEP, 3.0D, 0D, 1, false));
+        check(first == second, "attack choice is deterministic");
+
+        // Target selection: retaliation beats mere proximity.
+        UUID attacker = new UUID(0L, 1L);
+        UUID bystander = new UUID(0L, 2L);
+        var retaliation = List.of(
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        attacker, 3.0D, true, 0, false, true, false, 1.0D),
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        bystander, 1.0D, true, 0, false, false, false, 1.0D));
+        check(attacker.equals(KaguneGuardianFightPolicy.selectTarget(retaliation, null)),
+                "the player hitting the boss is answered first");
+        // Spread: an unengaged body is preferred over one already under two defenders.
+        var crowd = List.of(
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        attacker, 2.0D, true, 1, false, false, false, 1.0D),
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        bystander, 3.0D, true, 0, false, false, false, 1.0D));
+        check(bystander.equals(KaguneGuardianFightPolicy.selectTarget(crowd, null)),
+                "two defenders do not dogpile one player");
+        // Legal gates: held, unreachable and saturated targets are excluded.
+        var illegal = List.of(
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        attacker, 1.0D, true, 0, true, true, false, 1.0D),
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        bystander, 1.0D, false, 0, false, true, false, 1.0D));
+        check(KaguneGuardianFightPolicy.selectTarget(illegal, null) == null,
+                "a held or unreachable player is never targeted");
+        var saturated = List.of(new KaguneGuardianFightPolicy.TargetCandidate(
+                attacker, 1.0D, true,
+                KaguneGuardianFightPolicy.MAX_CONCURRENT_ATTACKERS_PER_TARGET,
+                false, true, false, 1.0D));
+        check(KaguneGuardianFightPolicy.selectTarget(saturated, null) == null,
+                "a saturated player is skipped");
+        // Previous focus is gently rotated away when another legal body exists.
+        var rotateAway = List.of(
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        attacker, 2.0D, true, 0, false, false, false, 1.0D),
+                new KaguneGuardianFightPolicy.TargetCandidate(
+                        bystander, 2.0D, true, 0, false, false, false, 1.0D));
+        check(bystander.equals(KaguneGuardianFightPolicy.selectTarget(rotateAway, attacker)),
+                "the defender rotates off its previous victim");
+        // Deterministic tie-break by UUID.
+        check(attacker.equals(KaguneGuardianFightPolicy.selectTarget(rotateAway, null)),
+                "ties fall back to stable UUID order");
+    }
+}
+''',
+    )

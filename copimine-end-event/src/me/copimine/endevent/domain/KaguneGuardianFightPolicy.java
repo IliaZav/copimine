@@ -1,5 +1,9 @@
 package me.copimine.endevent.domain;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
 /**
  * Master contract 17.2 / 17.1: the large defensive Kagune must fight, push
  * players five to six blocks on a heavy strike, and must never be stun-locked
@@ -154,5 +158,158 @@ public final class KaguneGuardianFightPolicy {
     /** A defender with no legal target keeps pressure on its cooldown. */
     public static int idleRetryTicks() {
         return 20;
+    }
+
+    // ------------------------------------------------------------------
+    // V7 phase 6: situational combat AI
+    // ------------------------------------------------------------------
+
+    /**
+     * Bounded live context for one defender's next committed attack.
+     *
+     * <p>The old contract rotated THRUST -> SWEEP -> HEAVY -> GRAB purely by a
+     * counter, so a defender poked a point-blank target with a long thrust or
+     * performed the slow heavy swing at maximum reach. The phase now reads the
+     * real distance, the target's sidestep and the local cluster, while the
+     * four-attack rotation is kept as a tie-breaker so the whole kit still
+     * appears.</p>
+     */
+    public record AttackContext(int slot, int attacksSoFar, boolean canGrab, Attack previous,
+                                double targetDistance, double targetLateralSpeed,
+                                int playersNearTarget, boolean targetAlreadyStruckRecently) {
+        public AttackContext {
+            slot = Math.floorMod(slot, 64);
+            attacksSoFar = Math.max(0, attacksSoFar);
+            targetDistance = Double.isFinite(targetDistance)
+                    ? Math.max(0.0D, targetDistance) : 0.0D;
+            targetLateralSpeed = Double.isFinite(targetLateralSpeed)
+                    ? Math.max(0.0D, targetLateralSpeed) : 0.0D;
+            playersNearTarget = Math.max(0, playersNearTarget);
+        }
+    }
+
+    private record ScoredAttack(Attack attack, double score) { }
+
+    /**
+     * Choose the defender's next committed attack from real geometry.
+     *
+     * <p>Rules, in order of authority:</p>
+     * <ul>
+     *   <li>only attacks whose authored reach covers the target are legal;</li>
+     *   <li>a target that is already inside a heavy-contact lease is not hit
+     *       again by HEAVY or grabbed;</li>
+     *   <li>HEAVY answers a point-blank body, THRUST covers the far half of the
+     *       rig, SWEEP punishes a sidestep or a local cluster, GRAB is the
+     *       signature capture and never repeats back-to-back;</li>
+     *   <li>the authored four-attack rotation is a +1 tie-break, so variety
+     *       survives equal situations.</li>
+     * </ul>
+     * The method is deterministic and total: it always returns a legal attack.
+     */
+    public static Attack chooseAttack(AttackContext context) {
+        if (context == null) {
+            return Attack.THRUST;
+        }
+        double reach = guardianReachBlocks();
+        double distance = context.targetDistance();
+        boolean reachable = distance <= reach + 0.35D;
+        boolean freshTarget = !context.targetAlreadyStruckRecently();
+        int rotation = Math.floorMod(context.slot() + context.attacksSoFar(),
+                Attack.values().length);
+        List<ScoredAttack> ranked = new ArrayList<>(Attack.values().length);
+        rank(ranked, Attack.THRUST, reachable ? (distance >= 3.0D ? 3.6D : 3.0D) : -1.0D,
+                context, rotation);
+        if (reachable && freshTarget && distance <= 3.1D) {
+            rank(ranked, Attack.HEAVY, distance <= 2.6D ? 5.0D : 3.8D, context, rotation);
+        }
+        if (reachable) {
+            double sweep = context.playersNearTarget() >= 2 ? 5.4D
+                    : context.targetLateralSpeed() >= 0.22D ? 5.0D : 1.6D;
+            rank(ranked, Attack.SWEEP, sweep, context, rotation);
+        }
+        if (context.canGrab() && reachable && freshTarget && distance <= 4.0D) {
+            rank(ranked, Attack.GRAB, 4.9D, context, rotation);
+        }
+        ScoredAttack best = null;
+        for (ScoredAttack candidate : ranked) {
+            if (best == null || candidate.score() > best.score()
+                    || candidate.score() == best.score()
+                    && candidate.attack().ordinal() < best.attack().ordinal()) {
+                best = candidate;
+            }
+        }
+        return best == null ? Attack.THRUST : best.attack();
+    }
+
+    private static void rank(List<ScoredAttack> into, Attack attack, double base,
+                             AttackContext context, int rotation) {
+        double score = base;
+        if (attack.ordinal() == rotation) {
+            score += 1.0D;
+        }
+        // A committed family never fires twice in a row when another legal
+        // attack can carry the pressure. This is a ranking term, not a gate.
+        if (attack == context.previous()) {
+            score -= 6.0D;
+        }
+        into.add(new ScoredAttack(attack, score));
+    }
+
+    /**
+     * One player as a defender sees them. The adapter fills only real
+     * observations; the policy never scans the world itself.
+     */
+    public record TargetCandidate(UUID playerId, double distance, boolean reachable,
+                                  int attackersOnTarget, boolean underTentacleControl,
+                                  boolean recentlyAttackedBoss, boolean recentlyTargeted,
+                                  double healthFraction) {
+        public TargetCandidate {
+            distance = Double.isFinite(distance) ? Math.max(0.0D, distance) : 0.0D;
+            attackersOnTarget = Math.max(0, attackersOnTarget);
+            healthFraction = Double.isFinite(healthFraction)
+                    ? Math.max(0.0D, Math.min(1.0D, healthFraction)) : 1.0D;
+        }
+    }
+
+    /**
+     * Pick the next defender victim: answer the player actually hurting the
+     * boss, spread the cocoon instead of dogpiling one member, and keep the
+     * nearest legal body as the fallback. UUID order is only a stable
+     * tie-break, never the primary rule.
+     */
+    public static UUID selectTarget(List<TargetCandidate> candidates, UUID previousTarget) {
+        if (candidates == null || candidates.isEmpty()) {
+            return null;
+        }
+        UUID best = null;
+        double bestScore = Double.NEGATIVE_INFINITY;
+        for (TargetCandidate candidate : candidates) {
+            if (candidate == null || candidate.playerId() == null
+                    || !candidate.reachable() || candidate.underTentacleControl()
+                    || !mayAttackTarget(candidate.attackersOnTarget())) {
+                continue;
+            }
+            double score = 0.0D;
+            if (candidate.recentlyAttackedBoss()) {
+                score += 3.2D;
+            }
+            score -= Math.max(0, candidate.attackersOnTarget()) * 2.4D;
+            score -= Math.min(6.0D, candidate.distance()) * 0.18D;
+            if (candidate.playerId().equals(previousTarget)) {
+                score -= 1.4D;
+            }
+            if (candidate.recentlyTargeted()) {
+                score -= 0.8D;
+            }
+            // Keep pressure honest: a nearly dead player is not a free dummy.
+            score += Math.max(0.0D, candidate.healthFraction()) * 0.4D;
+            if (best == null || score > bestScore
+                    || score == bestScore
+                    && candidate.playerId().toString().compareTo(best.toString()) < 0) {
+                best = candidate.playerId();
+                bestScore = score;
+            }
+        }
+        return best;
     }
 }

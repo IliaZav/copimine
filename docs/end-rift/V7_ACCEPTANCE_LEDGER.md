@@ -1610,7 +1610,8 @@ recovery, 360°, поза ≈ −58°, множитель 0.82, push 5), `SealBe
 
 | Artifact | SHA-256 | Size |
 |---|---|---|
-| `CopiMineEndEvent-26.3.jar` | `de5a31c095b005d8f3282aab666be8ae72bb22a721d43d9a04f3474dc5453b39` | 3 242 507 B |
+| `CopiMineEndEvent-26.3.jar` (owner pin `3d952266`) | `9f0342beaa174e4cb8b332f9e78f8056d404a3856f69e3a508f13e4383240d27` | 3 245 623 B |
+| `CopiMineEndEvent-26.3.jar` (наш промежуточный review-fix) | `de5a31c095b005d8f3282aab666be8ae72bb22a721d43d9a04f3474dc5453b39` | 3 242 507 B |
 | `CopiMineClient-0.1.5+26.3.jar` | `684aa52caeee3fbd5d2c177b14c3c1d4dbfba699ad75526ba12504b61a8cff1a` (sha512 `b699002e…`) | 30 914 801 B |
 
 ### Verification on this tree
@@ -1622,10 +1623,10 @@ recovery, 360°, поза ≈ −58°, множитель 0.82, push 5), `SealBe
 | Client JUnit | `gradle test jar` на Temurin 25 → BUILD SUCCESSFUL, **473 tests, 0 failures**; jar `30 914 801 B / 684aa52c…` |
 | Targeted pytest | **204 passed, 3 skipped** (`test_minecraft_migration_server_plugins`, `test_phase4_infernal_*`, `test_rift_ram_runtime`, `test_rift_ram_visual_admission_runtime`, `test_end_rift_wave6_awakening_staging`, `test_end_rift_wave_six_runtime_contract`, `test_rift_ram_five_pillars`) |
 | Full pytest | 3953 passed, 13 skipped на первом прогоне; единственное падение — устаревший литерал `age >= 30`, исправлен коммитом `55f5ae9f`; три клиентских артефактных теста падали только из-за неподготовленных фикстур и после `ClientContractFixtures.ps1 -Action Prepare` дали `133 passed, 1 skipped`; локальный PostgreSQL-пробник флейкует под нагрузкой (в CI зелёный) |
-| Repin | `repin_20261130.py`: lock `e5f139c0…` → `de5a31c0…` (первая сборка брони была заменена после review-фиксов), 329 history-asserts, inventory; `check_pins.py` совпадает; клиент перепинен в `profile.lock.json`, `README`, `test_minecraft_migration_profile.py` |
+| Repin | `repin_20261130.py`: lock `e5f139c0…` → `de5a31c0…` (первая сборка брони была заменена после review-фиксов), 329 history-asserts, inventory; `check_pins.py` совпадает; клиент перепинен в `profile.lock.json`, `README`, `test_minecraft_migration_profile.py`. Поверх этого владелец закоммитил `3d952266` — новый кандидат `9f0342be…` / 3 245 623 B с подключением terrain/beats (`e49f3110`), lock и inventory обновлены владельцем |
 | Diff hygiene | `git -c core.whitespace=cr-at-eol diff --check` clean |
 | Review | CodeRabbit CLI `0.8.2` (аккаунт `IliaZav`) по коммиту `98e7f8c6` против `1061edcf`: 3 minor findings — debris замирал после смерти Тарана, посадка считалась по центру пластины, срыв брал позицию на кадр раньше; все три исправлены, отсоединённые пробы обновлены |
 | CI | Code SHA `0e3e0367` — run `47550103288`: `success`, jobs `static-and-contract`, `migration-postgres-contract`, `java-plugins` все успешны. Предыдущий прогон `47542310054` на `55f5ae9f` тоже `success` |
-| Deploy | `deploy_visual_20261205.sh de5a31c0…`; remote `sha256sum` совпал; backup `/opt/copimine-game/backups/end-rift-jar-20261205T174458Z`. Новая загрузка проверена отдельно: старт `00:45:17`, `Done (45.006s)` в `00:45:49`, `SEVERE\|ERROR` count **0** после старта, `systemctl is-active` → `active`, установленный sha256 `de5a31c0…` |
+| Deploy | `deploy_visual_20261205.sh de5a31c0…`; remote `sha256sum` совпал; backup `/opt/copimine-game/backups/end-rift-jar-20261205T174458Z`. Новая загрузка проверена отдельно: старт `00:45:17`, `Done (45.006s)` в `00:45:49`, `SEVERE\|ERROR` count **0** после старта, `systemctl is-active` → `active`, установленный sha256 `de5a31c0…`. Затем владелец установил свой кандидат `9f0342be…`: старт `01:02:18`, `Done (46.480s)`, `SEVERE\|ERROR` count **0**, сервис `active` |
 | Client install | `CopiMineClient-0.1.5+26.3.jar` — sha256 `684aa52c…`, 30 914 801 B; скопирован в `ElyPrismLauncher/instances/Copimine/minecraft/mods`. Прежний `1c26acce…` (sha256 `36da066b…`, 30 912 514 B) сохранён как `CopiMineClient-0.1.5+26.3.jar.backup-20261205-2301` |
 | Native | `NATIVE_BLOCKED` — кадры срыва пластины, кувырка и приземления даёт только владелец в своём окне |

@@ -364,8 +364,11 @@ reaction bounds, no accumulation, settling, reconnect) and
 `RiftRamArmorAnimationPolicyTest`. Targeted pytest is **204 passed, 3 skipped**.
 The End Rift gate is `GATE_EXIT=0` with **156 passed, 2 skipped**, rerun after the
 review fixes and reporting `RiftRamArmorShedPolicyTest: PASS (473 checks)`. The artifact
-pins were rewritten together: server **3 242 507 B / `de5a31c0…`** (329 history
-asserts) and client **30 914 801 B / `b699002e…`**.
+pins were rewritten together: server intermediate **3 242 507 B / `de5a31c0…`**
+(329 history asserts) and client **30 914 801 B / `b699002e…`**. The owner then
+added `e49f3110` (terrain/beats), `3d952266` (pin) and `98af0c91` (detached Ram
+checks); their candidate is **3 245 623 B / `9f0342be…`** and the local pin now
+matches it.
 
 **CI.** Code SHA `0e3e0367` — run `47550103288`: `success` in
 `static-and-contract`, `migration-postgres-contract` and `java-plugins`. The
@@ -385,7 +388,9 @@ were updated with the same seams (`plateWorldLocation`, `updateDebris`).
 `Done (45.006s)`, `SEVERE|ERROR` count **0** after the new JVM started,
 `systemctl is-active` → `active`. The deploy script's own window includes the
 previous JVM's shutdown-window RCON error, so the new boot was verified
-separately. The client jar `684aa52c…` (30 914 801 B) is installed in the
+separately. The owner then deployed their pinned candidate `9f0342be…` at
+`01:02:03`: boot `01:02:18`, `Done (46.480s)`, `SEVERE|ERROR` count **0**,
+service `active`. The client jar `684aa52c…` (30 914 801 B) is installed in the
 owner's Prism instance with the previous `36da066b…` saved as
 `.backup-20261205-2301`.
 

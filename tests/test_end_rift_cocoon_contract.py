@@ -543,16 +543,22 @@ public class FightProbe {
         }
         check(KaguneGuardianFightPolicy.idleRetryTicks() > 0,
                 "an idle guardian retries instead of freezing");
-        var attacks = KaguneGuardianFightPolicy.Attack.values();
         for (int slot = 0; slot < 8; slot++) {
             var seen = java.util.EnumSet.noneOf(KaguneGuardianFightPolicy.Attack.class);
-            for (int turn = 0; turn < attacks.length; turn++) {
+            for (int turn = 0; turn < 4; turn++) {
                 seen.add(KaguneGuardianFightPolicy.nextAttack(slot, turn, true));
                 check(KaguneGuardianFightPolicy.nextAttack(slot, turn, false)
                         != KaguneGuardianFightPolicy.Attack.GRAB, "a reserved major cast excludes capture");
             }
-            check(seen.size() == attacks.length, "each guardian cycles through all four distinct attacks");
+            check(seen.size() == 4, "the baseline rotation keeps all four distinct attacks");
         }
+        var context = new KaguneGuardianFightPolicy.AttackContext(0, 0, true, null, 2D, 0D, 1, false);
+        check(KaguneGuardianFightPolicy.chooseAttack(context) == KaguneGuardianFightPolicy.Attack.SPIN,
+                "a close group triggers the low spin");
+        int spinTicks = KaguneGuardianFightPolicy.SPIN_ACTIVE_TICKS;
+        check(KaguneGuardianFightPolicy.spinYawOffset(0, spinTicks) == 0D
+                        && KaguneGuardianFightPolicy.spinYawOffset(spinTicks - 1, spinTicks) == 360D,
+                "the low spin travels a complete locked revolution");
         check(KaguneGuardianFightPolicy.sweepYawOffset(11, 12, true)
                 == KaguneGuardianFightPolicy.sweepYawOffset(0, 10, false),
                 "the sweep must not snap when the windup releases");

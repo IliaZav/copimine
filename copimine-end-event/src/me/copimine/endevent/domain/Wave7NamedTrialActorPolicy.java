@@ -219,10 +219,10 @@ public final class Wave7NamedTrialActorPolicy {
      * <p>Deliberately just above an elite: it reads as an upgraded archer, not
      * as a second boss.</p>
      */
-    public static final double MARKSMAN_BODY_SCALE = 1.15D;
+    public static final double MARKSMAN_BODY_SCALE = 1.24D;
 
     /** Archmage body scale relative to a vanilla Evoker. */
-    public static final double ARCHMAGE_BODY_SCALE = 1.5D;
+    public static final double ARCHMAGE_BODY_SCALE = 1.65D;
 
     /**
      * Distance at which the Archmage stops repositioning toward its target.

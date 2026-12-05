@@ -48,7 +48,8 @@ public class SmallKagunePresentationPacketProbe {
         static List<Player> online = new ArrayList<>();
         static List<Player> getOnlinePlayers() { return online; }
     }
-    static class TentacleController {
+    long guardianAttackDuration(UUID id,TentacleAnimationPolicy.State state){return TentacleAnimationPolicy.durationTicks(state);}
+  static class TentacleController {
         record VisualState(Kind kind, long startedTick) { }
         VisualState visual;
         VisualState state(UUID ignored) { return visual; }

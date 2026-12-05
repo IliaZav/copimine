@@ -55,6 +55,10 @@ public final class LastSealConstructRuntime {
     }
 
     public boolean start(LivingEntity boss, Player target, int kind, long tick) {
+        return start(boss, target, kind, tick, null);
+    }
+
+    public boolean start(LivingEntity boss, Player target, int kind, long tick, Location lockedLanding) {
         if (active || boss == null || target == null || !host.active(boss)
                 || kind < KaguneSpellFrame.STAB || kind > KaguneSpellFrame.ERUPTION) return false;
         if (!retire()) return false;
@@ -62,7 +66,7 @@ public final class LastSealConstructRuntime {
             Scope owner = host.scope(boss);
             if (owner == null || owner.event() == null || owner.event().isBlank() || owner.generation() <= 0) return false;
             // Lock the chosen ground before the warning. Movement can dodge either spell.
-            Location ground = host.floor(target.getLocation());
+            Location ground = host.floor(lockedLanding == null ? target.getLocation() : lockedLanding);
             if (ground == null || !host.traversable(ground)) return false;
             Location at = ground.clone();
             double angle;

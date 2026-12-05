@@ -98,7 +98,7 @@ public final class TentacleAnimationPolicy {
 
     public static boolean acceptsDamage(Kind kind, State current) {
         State state = canonical(current);
-        if (kind == null || state == null
+        if (kind == null || kind == Kind.UNDER_PLAYER || state == null
                 || state == State.DYING || state == State.DEAD_RESPAWN || state == State.RETRACT) {
             return false;
         }

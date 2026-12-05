@@ -27,6 +27,24 @@ public final class LastSealMajorCastSchedule {
         }
     }
 
+    public enum SealBeat {
+        GUARDED(Cast.SCATTERED_STRIKE),
+        CRACKED(Cast.ERUPTION),
+        FRACTURED(Cast.RING),
+        LAST_DEFENDER(Cast.SCATTERED_STRIKE);
+
+        private final Cast cast;
+        SealBeat(Cast cast) { this.cast = cast; }
+        public Cast cast() { return cast; }
+
+        public static SealBeat fromDeaths(int roster, int destroyed) {
+            if (roster < 1 || destroyed >= roster) return null;
+            if (destroyed <= 0) return GUARDED;
+            if (roster - destroyed == 1) return LAST_DEFENDER;
+            return destroyed * 2 >= roster ? FRACTURED : CRACKED;
+        }
+    }
+
     private record Readiness(long due, long retry, int releases) {}
     private record Owner(long generation, UUID actor) {}
 
@@ -67,6 +85,11 @@ public final class LastSealMajorCastSchedule {
     public boolean tryStart(long generation, UUID boss, long tick, double pressure,
                             java.util.function.Function<List<Cast>, List<Cast>> rank,
                             Predicate<Cast> start) {
+        return tryStart(generation, boss, tick, pressure, cast -> true, rank, start);
+    }
+
+    public boolean tryStart(long generation, UUID boss, long tick, double pressure, Predicate<Cast> admits,
+                            java.util.function.Function<List<Cast>, List<Cast>> rank, Predicate<Cast> start) {
         double safePressure = Double.isFinite(pressure)
                 ? Math.max(0.0D, Math.min(1.0D, pressure)) : 0.0D;
         Owner scope = new Owner(generation, boss);
@@ -81,7 +104,7 @@ public final class LastSealMajorCastSchedule {
         List<Cast> ready = new ArrayList<>(Cast.values().length);
         for (Cast cast : Cast.values()) {
             Readiness state = schedule.get(cast);
-            if (state.releases() < cast.limit && tick >= state.due() && tick >= state.retry()) {
+            if (admits.test(cast) && state.releases() < cast.limit && tick >= state.due() && tick >= state.retry()) {
                 ready.add(cast);
             }
         }

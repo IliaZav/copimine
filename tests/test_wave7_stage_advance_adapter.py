@@ -10,15 +10,19 @@ SRC=ROOT/'copimine-end-event/src'
 def test_sequential_completion_advances_after_durable_cleanup_and_parallel_opens_only_its_room(tmp_path):
     source=(SRC/'me/copimine/endevent/CopiMineEndEvent.java').read_text('utf-8')
     method=extract(source,'void finishNamedRealitySplitTrial(int chamber, String source)')
+    method += extract(source, 'boolean tickWave7Handoff(World world, Location core)')
     java=r'''
 import java.util.*;
 import java.util.logging.Logger;
 import me.copimine.endevent.runtime.*;
 public class Wave7AdvanceAdapterProbe {
  enum EventPhase { WAVE_7, RECOVERY_REQUIRED }
- enum Sound { BLOCK_BEACON_ACTIVATE } enum SoundCategory { PLAYERS }
- static class World {}
- static class Location { World getWorld(){return new World();} }
+ enum Sound { BLOCK_BEACON_ACTIVATE, BLOCK_RESPAWN_ANCHOR_DEPLETE } enum SoundCategory { PLAYERS, HOSTILE }
+ enum Particle { END_ROD, REVERSE_PORTAL }
+ static class World {void playSound(Location at,Sound sound,SoundCategory category,float volume,float pitch){} }
+ static class Location { World getWorld(){return new World();}
+ public Location clone(){return new Location();}
+ Location add(double x,double y,double z){return this;} }
  static class Entity {}
  static class Player { boolean isOnline(){return true;}Location getLocation(){return new Location();}
  void playSound(Location p,Sound s,SoundCategory c,float v,float pitch){} }
@@ -30,6 +34,17 @@ public class Wave7AdvanceAdapterProbe {
  Object keyChamberId=new Object();long generation=7;String eventId=UUID.randomUUID().toString();
  EventPhase phase=EventPhase.WAVE_7;boolean durable=true,namedWave7InitialActorCreation;
  Location namedEchoOrdinaryCore;int saves,starts,opens,cleanups;
+ long eventTickCounter=0L;
+ record Wave7Handoff(long generation,RealitySplitTrialController.NamedTrial trial,long opensAt,long expiresAt){}
+ Wave7Handoff wave7Handoff;
+ boolean refuseActor;
+ boolean isArenaLocation(Location at){return true;}
+ void spawnEventParticle(Location at,Particle p,int count,double x,double y,double z,double speed){}
+ void settleHandoff(){
+  check(wave7Handoff!=null,"next stage must own a handoff");
+  eventTickCounter=wave7Handoff.opensAt();
+  tickWave7Handoff(new World(),new Location());
+ }
  boolean saveStateSync(){saves++;return durable;}void saveStateAsync(){}
  int readInt(Entity e,Object key,int fallback){return fallback;}
  void removeRealitySplitTrialEntity(UUID id,String why){cleanups++;}
@@ -39,13 +54,13 @@ public class Wave7AdvanceAdapterProbe {
  String recoveryReason="";
  Location coreCombatAnchorLocation(){return new Location();}
  UUID parseUuidOrNull(String id){return UUID.fromString(id);}
- Object currentNamedRealitySplitTrial(){return realitySplitTrialController.namedTrial(0).trial();}
- boolean startNamedRealitySplitTrials(World world,Location core){
+ RealitySplitTrialController.NamedTrial currentNamedRealitySplitTrial(){return realitySplitTrialController.namedTrial(0).trial();}
+ boolean ensureNamedRealitySplitTrialRoom(World world,Location core,RealitySplitTrialController.NamedTrialState trial){
   starts++;
   // The real pass only builds actors in the live phase and returns false when
   // it had nothing to present; a probe that always returned true hid a refused
   // Echo start behind a fabricated success.
-  if(phase!=EventPhase.WAVE_7) return false;
+  if(phase!=EventPhase.WAVE_7 || refuseActor) return false;
   return realitySplitTrialController.presentableNamedTrials().size()==1;
  }
  Logger getLogger(){return Logger.getLogger("wave7-advance");}
@@ -101,18 +116,29 @@ public class Wave7AdvanceAdapterProbe {
    var p=new Wave7AdvanceAdapterProbe();p.begin(size);
    p.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);
    check(p.realitySplitTrialController.namedTrial(0).trial()==RealitySplitTrialController.NamedTrial.PERSONAL_ECHO,"route step two is the owner-bound Echo: "+p.realitySplitTrialController.namedTrial(0).trial());
+   check(p.starts==0&&p.wave7Handoff!=null,"do not create Echo inside the Warden death callback");
+   p.settleHandoff();
    check(p.starts==1&&p.opens==0&&!p.realitySplitChamberController.allChambersComplete(7),"no premature chamber completion");
    p.finishNamedRealitySplitTrial(0,"duplicate");check(p.starts==1,"duplicate cannot advance active stage");
    p.defeat(0,RealitySplitTrialController.NamedTrial.PERSONAL_ECHO);
+   p.settleHandoff();
    check(p.phase==EventPhase.WAVE_7&&p.realitySplitTrialController.namedTrial(0)!=null,
      "Echo completion leaves the event live: phase="+p.phase+" start="+p.starts+" open="+p.opens+" why="+p.recoveryReason);
    p.defeat(0,RealitySplitTrialController.NamedTrial.MOBILE_MARKSMAN);
+   p.settleHandoff();
    check(p.realitySplitTrialController.namedTrial(0).trial()==RealitySplitTrialController.NamedTrial.RIFT_ARCHMAGE,"all four trials remain required");
    check(p.starts==3&&p.opens==0&&!p.realitySplitTrialController.allComplete(7),"Archmage cannot be skipped");
   }
   var failed=new Wave7AdvanceAdapterProbe();failed.begin(2);failed.durable=false;
   failed.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);
   check(failed.phase==EventPhase.RECOVERY_REQUIRED&&failed.starts==0&&failed.opens==0,"failed checkpoint blocks access and next actor");
+  var retry=new Wave7AdvanceAdapterProbe();retry.begin(2);
+  retry.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);retry.refuseActor=true;
+  retry.settleHandoff();
+  check(retry.wave7Handoff!=null && retry.phase==EventPhase.WAVE_7,"transient refusal retains the durable stage");
+  retry.refuseActor=false;retry.eventTickCounter+=10;
+  retry.tickWave7Handoff(new World(),new Location());
+  check(retry.wave7Handoff==null && retry.starts==2,"successful retry admits the next actor once");
   for(int size:new int[]{4,5,10,11,20}){
    var p=new Wave7AdvanceAdapterProbe();p.begin(size);
    // One open arena at every party size. A large party changes how many
@@ -122,6 +148,7 @@ public class Wave7AdvanceAdapterProbe {
    check(p.realitySplitTrialController.presentableNamedTrials().size()==1,"one sequential trial is live");
    check(p.opens==0&&p.starts==0,"a fresh arena has neither opened nor advanced");
    p.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);
+   p.settleHandoff();
    check(p.starts==1&&p.opens==0,"the completed stage starts the next actor in the same arena");
    check(p.realitySplitTrialController.presentableNamedTrials().size()==1,"the single room keeps one live trial");
    check(!p.realitySplitTrialController.allComplete(7),"one actor death cannot finish the encounter");

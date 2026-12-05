@@ -769,7 +769,7 @@ try {
     -Pattern 'END_RIFT_NAMED_WAVE7_TRIALS_READY.*route=\[([A-Z_, ]+)\]'
   $wave7LayoutMatch = [Regex]::Match($wave7TrialReady, 'END_RIFT_NAMED_WAVE7_TRIALS_READY.*route=\[([A-Z_, ]+)\]')
   $wave7Layout = if ($wave7LayoutMatch.Success) { @($wave7LayoutMatch.Groups[1].Value -split ', ') } else { @() }
-  $expectedWave7Route = @('WARDEN', 'MOBILE_MARKSMAN', 'RIFT_ARCHMAGE', 'PERSONAL_ECHO')
+  $expectedWave7Route = @('WARDEN', 'PERSONAL_ECHO', 'MOBILE_MARKSMAN', 'RIFT_ARCHMAGE')
   if ($wave7Layout.Count -ne $expectedWave7Route.Count -or
       (Compare-Object -ReferenceObject $expectedWave7Route -DifferenceObject $wave7Layout -SyncWindow 0)) {
     throw "Wave 7 must announce the fixed sequential route $($expectedWave7Route -join '>') on one open arena: $($wave7TrialReady -join ' ')"

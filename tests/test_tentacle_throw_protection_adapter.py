@@ -85,6 +85,7 @@ public class TentacleThrowProtectionProbe {
     void dropHeldTentaclePlayer(UUID id,String reason){safeDrops++;}
     int safeDrops;
     TentacleThrowPolicy.Launch safeTentacleThrowLaunch(ItemDisplay d,Player p,TentacleThrowPolicy.Launch launch){return launch;}
+    void armLastSealThrowFollowup(Player p,TentacleThrowPolicy.Launch launch){}
     boolean isActiveBossParticipant(Player p){return true;}
     final LivingEntity liveBossActor=new LivingEntity();
     boolean isTestBoss(LivingEntity b){return testCombatAiMode;} LivingEntity liveBoss(){return liveBossActor;}

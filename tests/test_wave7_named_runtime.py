@@ -223,8 +223,13 @@ def test_recovery_retry_keeps_permission_to_rebuild_the_actor_it_retries():
     assert "if (phase == EventPhase.RECOVERY_REQUIRED) return false" in start, (
         "a nested recovery must not be reported twice"
     )
-    # The sequential advance must not raise a second, misleading reason.
-    assert "if (phase == EventPhase.RECOVERY_REQUIRED) return;\n                    enterNamedRealitySplitRecovery(\"WAVE7_SEQUENTIAL_NEXT_ACTOR_START_FAILED:" in finish
+    # The saved next stage opens its own bounded admission window.
+    assert finish.index("WAVE7_SEQUENTIAL_ADVANCE_SAVE_FAILED") < finish.index("wave7Handoff = new Wave7Handoff")
+    handoff = extract(source, "boolean tickWave7Handoff(World world, Location core)")
+    assert "handoff.generation() != generation" in handoff
+    assert "ensureNamedRealitySplitTrialRoom(world, core, trial)" in handoff
+    assert "tick >= handoff.expiresAt()" in handoff
+    assert "WAVE7_SEQUENTIAL_NEXT_ACTOR_TIMEOUT" in handoff
 
 
 def test_named_role_actor_runtime_is_checkpointed_scoped_and_death_authoritative():
@@ -278,11 +283,15 @@ def test_wave7_official_and_sandbox_runs_share_the_same_sequential_route():
             "RealitySplitTrialController.sequentialRoute());") in preflight
     assert "ThreadLocalRandom" not in preflight
     assert "preflightNamedEchoDuelRooms(sandbox)" in preflight
-    assert '"unsupported-custom-item-slot-" + slot' in source
+    echo_preflight = extract(source, "boolean preflightNamedEchoDuelRooms(boolean sandbox)")
+    assert "EchoReplicaInventory.capture(" in echo_preflight
+    assert "unsupported-custom-item-slot" not in echo_preflight
+    echo_owner = extract(source, "boolean namedEchoCombatClientReady(Player owner)")
+    assert "ownsDisposableWaveRuntime(7)" in echo_owner and "sandboxWaveRoster.contains" in echo_owner
     runner = (ROOT / "tests" / "RunEndRiftWave6Wave7BoundariesLive.ps1").read_text(encoding="utf-8")
     assert "route=\\[([A-Z_, ]+)\\]" in runner
     assert "Groups[1].Value -split ', '" in runner
-    assert "$expectedWave7Route = @('WARDEN', 'MOBILE_MARKSMAN', 'RIFT_ARCHMAGE', 'PERSONAL_ECHO')" in runner
+    assert "$expectedWave7Route = @('WARDEN', 'PERSONAL_ECHO', 'MOBILE_MARKSMAN', 'RIFT_ARCHMAGE')" in runner
     assert "Compare-Object -ReferenceObject $expectedWave7Route -DifferenceObject $wave7Layout -SyncWindow 0" in runner
     assert "if ($wave7Layout -contains 'WARDEN' -and $damageParts.Count -lt 1)" in runner
     assert "LIVE_WAVE7_PLAYER_DAMAGE_LEDGER_NOT_APPLICABLE" in runner

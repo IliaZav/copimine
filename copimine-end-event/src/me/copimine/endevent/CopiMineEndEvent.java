@@ -1789,6 +1789,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Set<UUID> tentacleContactResolved = new HashSet<>();
     private final Set<UUID> tentacleReleaseResolved = new HashSet<>();
     private final Map<UUID, TentacleThrowPolicy.Launch> tentacleThrowLaunches = new HashMap<>();
+    private record LastSealThrowFollowup(long generation, UUID boss, UUID player,
+                                         Location landing, long expiresAt) {}
+    private LastSealThrowFollowup lastSealThrowFollowup;
     /**
      * display id → player id for every tentacle currently holding a body.
      *
@@ -1954,6 +1957,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final String WAVE7_MARKSMAN_DEFEATS_PREFIX = "marksman-defeats.";
     private boolean namedWave7InitialActorCreation;
     private boolean namedWave7RuntimeRestorePending;
+    private record Wave7Handoff(long generation, RealitySplitTrialController.NamedTrial trial,
+                                long opensAt, long expiresAt) {}
+    private Wave7Handoff wave7Handoff;
     /** ECHO-002: the frozen realm split of the running Echo stage (always ordinary). */
     private me.copimine.endevent.domain.wave7.EchoRealmAssignmentPolicy.Split namedEchoRealmSplit;
     private java.util.Set<UUID> namedEchoRealmSplitOwners;
@@ -27883,15 +27889,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     return refuseNamedEchoDuelPreflight(ownerId, duel.duelId(), "echo-combat-profile-missing");
                 }
                 try {
-                    var replica = me.copimine.endevent.runtime.wave7.EchoReplicaInventory.capture(
+                    // Use the same safe, custom-item-stripping replica as actual admission.
+                    me.copimine.endevent.runtime.wave7.EchoReplicaInventory.capture(
                             owner.getInventory(), parseUuidOrNull(eventId), generation,
                             duel.duelId(), ownerId);
-                    for (int slot = 0; slot < 42; slot++) {
-                        if (replica.state().item(slot).custom()) {
-                            return refuseNamedEchoDuelPreflight(ownerId, duel.duelId(),
-                                    "unsupported-custom-item-slot-" + slot);
-                        }
-                    }
                     AttributeInstance maxHealth = owner.getAttribute(Attribute.GENERIC_MAX_HEALTH);
                     if (maxHealth == null || !Double.isFinite(owner.getHealth())
                             || !Double.isFinite(maxHealth.getValue()) || owner.getHealth() <= 0.0D
@@ -27924,6 +27925,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean isNamedEchoClientReady(Player owner) {
         return owner != null && echoPresentationCapablePlayers.contains(owner.getUniqueId())
                 && endEventBridgeV4 != null && endEventBridgeV4.isReady(owner.getUniqueId());
+    }
+
+    private boolean namedEchoOwnerAdmitted(UUID owner) {
+        return attemptLifecycle.isCombatAdmitted(owner, generation)
+                || ownsDisposableWaveRuntime(7) && sandboxWaveRoster.contains(owner);
+    }
+
+    private boolean namedEchoCombatClientReady(Player owner) {
+        return isNamedEchoClientReady(owner)
+                || owner != null && ownsDisposableWaveRuntime(7) && sandboxWaveRoster.contains(owner.getUniqueId());
     }
 
     private boolean refuseNamedEchoAdmission(me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell cell,
@@ -27961,14 +27972,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean mayCreate = namedWave7InitialActorCreation || namedWave7RuntimeRestorePending;
         if (found == null && !planned && !namedWave7RuntimeRestorePending) return false;
         if (found == null && !mayCreate) return false;
+        if (found != null && !planned && !namedWave7RuntimeRestorePending
+                && namedEchoReplicas.containsKey(found.getUniqueId())
+                && namedEchoCombatPairs.containsKey(found.getUniqueId())) return true;
 
         Player owner = Bukkit.getPlayer(cell.owner());
         if (planned) {
             if (owner == null || !owner.isOnline() || owner.isDead() || owner.getWorld() != world) {
                 return refuseNamedEchoAdmission(cell, "owner-unavailable");
             }
-            if (!isNamedEchoClientReady(owner)) return refuseNamedEchoAdmission(cell, "client-binding-not-ready");
-            if (combatProfiles.echoBehaviorStrategy(cell.owner()) == null) {
+            if (!namedEchoCombatClientReady(owner)) return refuseNamedEchoAdmission(cell, "client-binding-not-ready");
+            if (!ownsDisposableWaveRuntime(7) && combatProfiles.echoBehaviorStrategy(cell.owner()) == null) {
                 return refuseNamedEchoAdmission(cell, "missing-combat-profile");
             }
         }
@@ -27988,6 +28002,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             ownerHealth = owner.getHealth();
             ownerMaximumHealth = maxHealth.getValue();
             strategy = combatProfiles.echoBehaviorStrategy(cell.owner());
+            if (strategy == null && ownsDisposableWaveRuntime(7)) {
+                strategy = new me.copimine.endevent.domain.wave7.EchoBehaviorStrategy(650, 350, 600, 450, 450, 0, 0, false);
+            }
             try {
                 replica = me.copimine.endevent.runtime.wave7.EchoReplicaInventory.capture(
                         owner.getInventory(), duel.eventId(), generation, duel.duelId(), cell.owner());
@@ -28303,7 +28320,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             namedEchoCells.put(actorId, cell);
             return true;
         }
+        var retainedReplica = namedEchoReplicas.get(actorId);
         removeNamedEchoRuntime(actorId, true);
+        if (retainedReplica != null) namedEchoReplicas.put(actorId, retainedReplica);
         // Keep carrier navigation, but remove its vanilla attack goals. The official tick
         // commits bounded actions before applying their native combat side effects.
         Bukkit.getMobGoals().removeAllGoals(carrier);
@@ -28337,15 +28356,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         var cell = namedEchoCells.get(actorId);
         Location core = coreCombatAnchorLocation();
         boolean active = pair.event().equals(parseUuidOrNull(eventId)) && pair.generation() == generation
-                && activeWave == 7 && isRealitySplitTrialRuntimeActive()
+                && wave7Handoff == null && activeWave == 7 && isRealitySplitTrialRuntimeActive()
                 && realitySplitTrialController.ownsNamed(pair.event(), pair.generation())
                 && duel != null && duel.lifecycle() == me.copimine.endevent.runtime.RealitySplitEchoDuelState.Lifecycle.ACTIVE
                 && duel.runtimeGeneration() == pair.epoch()
                 && rawActor instanceof Pillager carrier && carrier.isValid() && !carrier.isDead()
                 && owner != null && me.copimine.endevent.runtime.RealitySplitEchoDuelState.ownerMayResume(
                         owner.isOnline(), !owner.isDead(), owner.getWorld().equals(carrier.getWorld()),
-                        isNamedEchoClientReady(owner),
-                        attemptLifecycle.isCombatAdmitted(pair.owner(), pair.generation()))
+                        namedEchoCombatClientReady(owner), namedEchoOwnerAdmitted(pair.owner()))
                 && cell != null && core != null && core.getWorld() != null
                 // ECHO-003/ECHO-008: the observer only takes part in duels of its
                 // own realm; the other group's fight stays invisible and silent.
@@ -39229,12 +39247,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             namedWave7InitialActorCreation = true;
             if (!"snapshot-recovery".equals(source)) {
+                wave7Handoff = new Wave7Handoff(generation, currentNamedRealitySplitTrial(),
+                        eventTickCounter + 32L, eventTickCounter + 240L);
                 Location core = coreCombatAnchorLocation();
-                if (core == null || core.getWorld() == null
-                        || !startNamedRealitySplitTrials(core.getWorld(), core)) {
-                    if (phase == EventPhase.RECOVERY_REQUIRED) return;
-                    enterNamedRealitySplitRecovery("WAVE7_SEQUENTIAL_NEXT_ACTOR_START_FAILED:" + trial.trial());
-                    return;
+                if (core != null) {
+                    core.getWorld().playSound(core, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE,
+                            SoundCategory.HOSTILE, 1.65F, .58F);
                 }
             }
             getLogger().info("END_RIFT_WAVE7_STAGE_ADVANCED event=" + eventId
@@ -39585,12 +39603,51 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
+    /**
+     * A durable stage advance is already committed when this presentation/admission
+     * window opens. Only the next trial may create actors, and normal AI waits
+     * for the whole roster to be bound.
+     */
+    private boolean tickWave7Handoff(World world, Location core) {
+        Wave7Handoff handoff = wave7Handoff;
+        if (handoff == null) return false;
+        if (handoff.generation() != generation || handoff.trial() != currentNamedRealitySplitTrial()) {
+            wave7Handoff = null;
+            return false;
+        }
+        long tick = eventTickCounter;
+        if (core != null && tick < handoff.opensAt() && (handoff.opensAt() - tick) % 4L == 0L) {
+            double progress = 1D - (handoff.opensAt() - tick) / 32D;
+            for (int segment = 0; segment < 24; segment++) {
+                double angle = segment * Math.PI / 12D + progress;
+                double radius = 4D + progress * 9D;
+                Location point = core.clone().add(Math.cos(angle) * radius,
+                        .25D + progress * (segment % 3), Math.sin(angle) * radius);
+                if (isArenaLocation(point)) spawnEventParticle(point, segment % 3 == 0
+                        ? Particle.END_ROD : Particle.REVERSE_PORTAL, 2, .08D, .12D, .08D, .01D);
+            }
+        }
+        if (tick < handoff.opensAt() || (tick - handoff.opensAt()) % 10L != 0L) return true;
+        var trial = realitySplitTrialController.namedTrial(0);
+        if (trial != null && ensureNamedRealitySplitTrialRoom(world, core, trial)) {
+            wave7Handoff = null;
+            namedWave7InitialActorCreation = false;
+            world.playSound(core, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.HOSTILE, 1.1F, .75F);
+            getLogger().info("END_RIFT_WAVE7_HANDOFF_READY event=" + eventId + " stage=" + handoff.trial());
+        } else if (tick >= handoff.expiresAt()) {
+            wave7Handoff = null;
+            enterNamedRealitySplitRecovery("WAVE7_SEQUENTIAL_NEXT_ACTOR_TIMEOUT:" + handoff.trial());
+        }
+        return true;
+    }
+
     private void tickRealitySplitTrialRuntimes() {
         if (!isRealitySplitTrialRuntimeActive()
                 || !realitySplitTrialController.owns(generation)) return;
         if (realitySplitTrialController.ownsNamed(parseUuidOrNull(eventId), generation)) {
             Location namedCore = coreCombatAnchorLocation();
             World namedWorld = namedCore == null ? null : namedCore.getWorld();
+            if (tickWave7Handoff(namedWorld, namedCore)) return;
             for (RealitySplitTrialController.NamedTrialState trial
                     : presentableNamedRealitySplitTrials()) {
                 if (trial.stage() == RealitySplitTrialController.Stage.COMPLETE) continue;
@@ -39704,8 +39761,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || !isNamedRealitySplitActor(carrier)) return false;
             Player owner = Bukkit.getPlayer(cell.owner());
             boolean ownerReady = owner != null && me.copimine.endevent.runtime.RealitySplitEchoDuelState.ownerMayResume(
-                    owner.isOnline(), !owner.isDead(), owner.getWorld().equals(world), isNamedEchoClientReady(owner),
-                    attemptLifecycle.isCombatAdmitted(cell.owner(), generation));
+                    owner.isOnline(), !owner.isDead(), owner.getWorld().equals(world), namedEchoCombatClientReady(owner),
+                    namedEchoOwnerAdmitted(cell.owner()));
             if (!ownerReady) continue;
             if (duel.lifecycle()
                     == me.copimine.endevent.runtime.RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
@@ -39773,8 +39830,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || !isNamedRealitySplitActor(carrier)) return false;
         Player owner = Bukkit.getPlayer(cell.owner());
         boolean ownerReady = owner != null && me.copimine.endevent.runtime.RealitySplitEchoDuelState.ownerMayResume(
-                owner.isOnline(), !owner.isDead(), owner.getWorld().equals(world), isNamedEchoClientReady(owner),
-                attemptLifecycle.isCombatAdmitted(cell.owner(), generation));
+                owner.isOnline(), !owner.isDead(), owner.getWorld().equals(world), namedEchoCombatClientReady(owner),
+                namedEchoOwnerAdmitted(cell.owner()));
         if (!ownerReady && me.copimine.endevent.runtime.RealitySplitEchoDuelState.ownerReturnDeadlineExpired(
                 duel.lifecycle(), duel.returnDeadlineMillis(), System.currentTimeMillis())) return false;
         if (!ownerReady) {
@@ -40451,8 +40508,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || pair.epoch() != next.runtimeGeneration() || !pair.duel().equals(next.duelId())
                 || !pair.owner().equals(next.ownerUuid()) || !pair.actor().equals(next.actor().actorUuid())
                 || !pair.world().equals(world.getUID())
-                || !attemptLifecycle.isCombatAdmitted(cell.owner(), generation)
-                || !isNamedEchoClientReady(owner)) return false;
+                || !namedEchoOwnerAdmitted(cell.owner())
+                || !namedEchoCombatClientReady(owner)) return false;
         if (!realitySplitTrialController.registerPersonalEchoDuel(next)) return false;
         if (!saveStateSync()) {
             return compensateRejectedNamedEchoCombatAction(cell.owner(), carrier, decision,
@@ -41199,6 +41256,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // bonus attack that interrupts the rotation.
             attack = Wave7NamedTrialActorPolicy.attackFor(trial.trial(), rotationIndex);
             if (trial.trial() == RealitySplitTrialController.NamedTrial.RIFT_ARCHMAGE) {
+                var repulse = Wave7NamedTrialActorPolicy.Attack.ARCHMAGE_REPULSE;
+                long crowd = realitySplitTrialTargets(actor).stream()
+                        .filter(player -> player.getLocation().distanceSquared(actor.getLocation()) <= 16D)
+                        .limit(2).count();
+                if (crowd >= 2 && archmageCastReady(actor, repulse,
+                        checkpoint.generation(), lastStepTick, punishWindow)) attack = repulse;
                 int choices = Wave7NamedTrialActorPolicy.profile(trial.trial()).attacks().size();
                 for (int checked = 0; checked < choices && !archmageCastReady(actor, attack,
                         checkpoint.generation(), lastStepTick, punishWindow); checked++) {
@@ -60095,7 +60158,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             guardianStrikes.put(state.entityId(), new GuardianStrike(attack,
                                     display.getLocation().getYaw(), new HashSet<>()));
                             Sound warning = switch (attack) {
-                                case SWEEP -> Sound.ENTITY_PLAYER_ATTACK_SWEEP;
+                                case SWEEP, SPIN -> Sound.ENTITY_PLAYER_ATTACK_SWEEP;
                                 case HEAVY -> Sound.ENTITY_WARDEN_HEARTBEAT;
                                 default -> Sound.BLOCK_SCULK_CATALYST_BLOOM;
                             };
@@ -60685,22 +60748,37 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
                 || crushingGravityBounds != null || isKaguneRingCastActive() || bossAmbushOwnsMajorCast()
                 || now < bossSpellPauseUntilMillis || permanentGuardianCaptureActive()) return;
-        // The beam owns arbitration first when due, with its own fixed active
-        // window and post-cast cooldown. A refused beam yields this tick.
-        if (tryStartCocoonBeam(boss, pinned)) return;
-        // §12.2: destroying a defender tightens the seal's answer. The share of
-        // the frozen roster already destroyed is passed to the readiness policy;
-        // the cooldown floors and the ring limit still bound the cadence.
-        double pressure = guardianRosterOriginal > 0
-                ? (double) guardianDeaths.destroyedCount() / guardianRosterOriginal
-                : 0.0D;
+        if (lastSealThrowFollowup != null) return;
+        int deaths = guardianDeaths.destroyedCount();
+        var beat = LastSealMajorCastSchedule.SealBeat.fromDeaths(guardianRosterOriginal, deaths);
+        if (beat == null) return;
+        double pressure = (double) deaths / guardianRosterOriginal;
+        var receipts = boss.getPersistentDataContainer();
+        var key = new NamespacedKey(this, "last_seal_beats");
+        int spent = receipts.getOrDefault(key, PersistentDataType.INTEGER, 0);
+        int beatBit = 1 << beat.ordinal();
+        int ambushBit = 1 << 8;
+        if (deaths > 0 && (spent & ambushBit) == 0 && eventTickCounter % 10L == 0L
+                && !hasActiveConstructLane() && castCurrentBossSpell(boss, EndRiftAiPolicy.BossSpell.AMBUSH_GRAB, false)) {
+            receipts.set(key, PersistentDataType.INTEGER, spent | ambushBit);
+            bossBrain.recordAccepted(BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB), generation);
+            return;
+        }
+        if ((spent & beatBit) != 0) {
+            int beamBit = 1 << (4 + beat.ordinal());
+            if (deaths > 0 && (spent & beamBit) == 0 && tryStartCocoonBeam(boss, pinned)) {
+                receipts.set(key, PersistentDataType.INTEGER, spent | beamBit);
+            }
+            return;
+        }
         lastSealMajorCasts.tryStart(generation, boss.getUniqueId(), eventTickCounter, pressure,
-                ready -> rankLastSealCasts(boss, ready),
+                cast -> cast == beat.cast(), ready -> rankLastSealCasts(boss, ready),
                 cast -> {
                     EndRiftAiPolicy.BossSpell spell = lastSealSpellFor(cast);
                     if (spell == null) return false;
                     boolean started = castCurrentBossSpell(boss, spell, false);
                     if (started) {
+                        receipts.set(key, PersistentDataType.INTEGER, spent | beatBit);
                         // The timer path used to bypass the brain entirely, so
                         // LAST_SEAL never accumulated accepted-cast history and
                         // could repeat the same family. Record it exactly like
@@ -60971,6 +61049,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void tickKaguneRingCast(LivingEntity boss) {
+        tickLastSealThrowFollowup(boss);
         if (lastSealRing != null) lastSealRing.tick(boss, eventTickCounter);
         if (lastSealConstructs.isEmpty()) return;
         for (var lane : List.copyOf(lastSealConstructs))
@@ -60980,6 +61059,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void clearKaguneRingCast(String reason) {
+        lastSealThrowFollowup = null;
         if (lastSealRing != null) lastSealRing.cancel(reason);
         for (var lane : List.copyOf(lastSealConstructs))
             lane.cancel(reason);
@@ -61640,7 +61720,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         long age = EndRiftTentacleAnimator.isIdle(wireName)
                 ? eventTickCounter : eventTickCounter - startedTick;
         return PermanentKaguneRig.sample(display.getLocation(), display.getUniqueId(), wireName,
-                age, TentacleAnimationPolicy.durationTicks(animation));
+                age, guardianAttackDuration(display.getUniqueId(), animation));
     }
 
     private LivingEntity spawnPermanentKaguneCarrier(ItemDisplay display,
@@ -62566,8 +62646,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || eventTickCounter < guardianHeavyContactUntil.getOrDefault(target.getUniqueId(),0L)
                 || !ownedBySession(display, eventId, generation)) return false;
         Location origin = display.getLocation();
-        if (!guardianStrikeTouches(display, target)
-                || !hasProjectileBlockLineOfSight(origin.clone().add(0.0D, 1.0D, 0.0D), target.getEyeLocation())) return false;
+        GuardianStrike strike = guardianStrikes.get(display.getUniqueId());
+        boolean lowSpin = strike != null && strike.attack() == KaguneGuardianFightPolicy.Attack.SPIN;
+        Location coverProbe = lowSpin ? target.getLocation().add(0D, .4D, 0D) : target.getEyeLocation();
+        if (!guardianStrikeTouches(display, target) || !hasProjectileBlockLineOfSight(
+                origin.clone().add(0D, lowSpin ? .45D : 1D, 0D), coverProbe)) return false;
         double healthBefore = target.getHealth();
         LivingEntity source = liveBoss();
         UUID carrierId=tentacleHitboxesByDisplay.get(display.getUniqueId());
@@ -62575,7 +62658,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!(raw instanceof LivingEntity carrier) || !carrier.isValid() || carrier.isDead()
                 || !ownedBySession(carrier,eventId,generation)) return false;
         String ownerEvent=eventId; long ownerGeneration=generation; UUID ownerBoss=bossUuid;
-        GuardianStrike strike = guardianStrikes.get(display.getUniqueId());
         var attack = strike == null ? KaguneGuardianFightPolicy.Attack.HEAVY : strike.attack();
         double damage = KaguneGuardianFightPolicy.strikeDamage(eventScalePlayers()) * attack.damageMultiplier();
         boolean accepted = applyBossActorAbilityDamage(source, carrier, target, damage);
@@ -62921,6 +63003,33 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && isActiveBossParticipant(target) ? target : null;
     }
 
+    private int guardianAttackDuration(UUID display, TentacleAnimationPolicy.State state) {
+        GuardianStrike strike = guardianStrikes.get(display);
+        if (strike != null) {
+            if (state == TentacleAnimationPolicy.State.SMALL_WINDUP) return strike.attack().windupTicks();
+            if (strike.attack() == KaguneGuardianFightPolicy.Attack.SPIN) {
+                if (state == TentacleAnimationPolicy.State.SMALL_STRIKE)
+                    return KaguneGuardianFightPolicy.SPIN_ACTIVE_TICKS;
+                if (state == TentacleAnimationPolicy.State.SMALL_RECOVERY)
+                    return KaguneGuardianFightPolicy.SPIN_RECOVERY_TICKS;
+            }
+        }
+        return TentacleAnimationPolicy.durationTicks(state);
+    }
+
+    private void renderPermanentKaguneSpin(ItemDisplay display) {
+        Location root = display.getLocation();
+        var sections = tentacleRigSections.get(display.getUniqueId());
+        if (sections == null || sections.isEmpty()) return;
+        Location tip = sections.getLast().sectionCenter().toLocation(root.getWorld());
+        Vector offset = tip.toVector().subtract(root.toVector());
+        for (double angle : new double[]{-.28D, -.14D, 0D}) {
+            Location edge = root.clone().add(offset.clone().rotateAroundY(angle));
+            if (isArenaLocation(edge) && hasProjectileBlockLineOfSight(root.clone().add(0, .35D, 0), edge))
+                spawnEventParticle(edge, Particle.SOUL_FIRE_FLAME, 3, .14D, .08D, .14D, .01D);
+        }
+    }
+
     private void updateGuardianStrikeFacing(ItemDisplay display, TentacleController.VisualState state) {
         if (state.temporary()) return;
         GuardianStrike strike = guardianStrikes.get(display.getUniqueId());
@@ -62928,9 +63037,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         var animation = state.state();
         boolean windup = animation == TentacleAnimationPolicy.State.SMALL_WINDUP;
         long elapsed = eventTickCounter - state.startedTick();
-        int duration = windup ? strike.attack().windupTicks() : TentacleAnimationPolicy.durationTicks(animation);
+        int duration = guardianAttackDuration(display.getUniqueId(), animation);
         double yaw = 0D;
-        if (strike.attack() == KaguneGuardianFightPolicy.Attack.SWEEP) {
+        if (strike.attack() == KaguneGuardianFightPolicy.Attack.SPIN
+                && animation == TentacleAnimationPolicy.State.SMALL_STRIKE) {
+            yaw = KaguneGuardianFightPolicy.spinYawOffset(elapsed, duration);
+        } else if (strike.attack() == KaguneGuardianFightPolicy.Attack.SWEEP) {
             if (windup || animation == TentacleAnimationPolicy.State.SMALL_STRIKE) {
                 yaw = KaguneGuardianFightPolicy.sweepYawOffset(elapsed, duration, windup);
             } else if (animation == TentacleAnimationPolicy.State.SMALL_RECOVERY) {
@@ -62948,7 +63060,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         UUID displayId = display.getUniqueId();
         GuardianStrike strike = guardianStrikes.get(displayId);
         if (animation == TentacleAnimationPolicy.State.SMALL_STRIKE) {
-            if (strike != null && strike.attack() == KaguneGuardianFightPolicy.Attack.SWEEP) {
+            if (strike != null && (strike.attack() == KaguneGuardianFightPolicy.Attack.SWEEP
+                    || strike.attack() == KaguneGuardianFightPolicy.Attack.SPIN)) {
+                if (strike.attack() == KaguneGuardianFightPolicy.Attack.SPIN && elapsed % 3L == 0L)
+                    renderPermanentKaguneSpin(display);
                 for (Player player : participants) {
                     if (tentacleController.state(displayId) != state) return;
                     if (!strike.contacts().contains(player.getUniqueId())
@@ -62962,8 +63077,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (target != null && strikeTentacleGuardianTarget(display, target)) tentacleContactResolved.add(displayId);
             }
         }
-        int duration = animation == TentacleAnimationPolicy.State.SMALL_WINDUP && strike != null
-                ? strike.attack().windupTicks() : TentacleAnimationPolicy.durationTicks(animation);
+        int duration = guardianAttackDuration(displayId, animation);
         if (elapsed < duration || tentacleController.state(displayId) != state) return;
         switch(animation) {
             case SMALL_WINDUP -> {
@@ -63359,6 +63473,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || !display.isValid() || !ownedBySession(display,releaseEvent,releaseGeneration)
                 || !isBossCombatRuntimeActive(liveBoss()) || !isActiveBossParticipant(target)
                 || !target.isOnline() || target.isDead() || !display.getWorld().equals(target.getWorld())) return;
+        if (role != null && !role.temporary()) armLastSealThrowFollowup(target, launch);
         target.setVelocity(new Vector(launch.x(), launch.y(), launch.z()));
         target.setFallDistance(0.0F);
         // Reuse the world-bound, first-landing lease. Its central tick cleanup
@@ -63371,6 +63486,53 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 + " launch=" + String.format(Locale.ROOT, "%.3f,%.3f,%.3f",
                 launch.x(), launch.y(), launch.z())
                 + " horizontal=" + String.format(Locale.ROOT, "%.3f", launch.horizontalLength()));
+    }
+
+    private void armLastSealThrowFollowup(Player target, TentacleThrowPolicy.Launch launch) {
+        LivingEntity boss = liveBoss();
+        if (boss == null || bossPhase != BossPhase.LAST_SEAL || guardianDeaths.cocoonBroken()
+                || lastSealThrowFollowup != null) return;
+        Location release = target.getLocation();
+        Location[] landing = {null};
+        if (!TentacleThrowPolicy.hasSafeFlight(launch, combatFloorY() + 1D - release.getY(), (x, y, z, last) -> {
+            if (last) landing[0] = release.clone().add(x, y, z);
+            return true;
+        }) || landing[0] == null || !isSafeCombatParticipantLocation(landing[0], target)) return;
+        lastSealThrowFollowup = new LastSealThrowFollowup(generation, boss.getUniqueId(),
+                target.getUniqueId(), landing[0], eventTickCounter + 84L);
+    }
+
+    private void tickLastSealThrowFollowup(LivingEntity boss) {
+        LastSealThrowFollowup combo = lastSealThrowFollowup;
+        if (combo == null) return;
+        Player target = Bukkit.getPlayer(combo.player());
+        if (boss == null || !boss.getUniqueId().equals(combo.boss()) || combo.generation() != generation
+                || bossPhase != BossPhase.LAST_SEAL || guardianDeaths.cocoonBroken()
+                || !isBossCombatRuntimeActive(boss) || eventTickCounter >= combo.expiresAt()
+                || target == null || !target.getWorld().equals(combo.landing().getWorld())
+                || !isActiveBossParticipant(target) || !isLastSealMajorTarget(target)) {
+            lastSealThrowFollowup = null;
+            return;
+        }
+        // Keep the square locked on the predicted landing. A player who changes
+        // their flight path or moves after landing can escape the warned stems.
+        if (eventTickCounter % 4L != 0L || target.getVelocity().getY() > .1D
+                || target.getY() - combo.landing().getY() > 15D
+                || bossHazardReservationId != null || isKaguneRingCastActive()
+                || hasActiveConstructLane() || crushingGravityBounds != null
+                || bossAbilityState != BossAbilityState.NONE) return;
+        var spell = EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION;
+        if (!reserveBossHazard(spell, target)) return;
+        lastSealThrowFollowup = null;
+        if (newConstructLane().start(boss, target, me.copimine.protocol.KaguneSpellFrame.ERUPTION,
+                eventTickCounter, combo.landing())) {
+            bossBrain.recordAccepted(BossAbilityId.fromSpell(spell), generation);
+            sendBossAnimationVisualUpdate(boss, "SPELL_SUMMON");
+            getLogger().info("RIFT_LAST_SEAL_THROW_COMBO event=" + eventId
+                    + " target=" + combo.player() + " landing=" + locationText(combo.landing()));
+        } else {
+            releaseBossHazardReservation("throw-combo-site-refused");
+        }
     }
 
     /**
@@ -71269,7 +71431,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         String instance = entityBindingInstances.computeIfAbsent(entity.getUniqueId(), uuid ->
                 eventId + ":" + generation + ":" + uuid);
         long durationMillis = Math.max(0L,
-                TentacleAnimationPolicy.durationTicks(state) * 50L);
+                guardianAttackDuration(entity.getUniqueId(), state) * 50L);
         String healthState = readString(entity, keyTentacleHealthState);
         if (healthState.isBlank()) {
             healthState = "FULL";

@@ -38,7 +38,8 @@ public class TentacleBindingProbe {
   enum State { READY, SMALL_WINDUP, SMALL_STRIKE, SMALL_RECOVERY } enum Kind { PERMANENT, SMALL, UNDER_PLAYER, TEMPORARY }
   static long durationTicks(State s){return 12;} static String wireName(State s){return s.name();}
  }
- static class TentacleController {
+ long guardianAttackDuration(UUID id,TentacleAnimationPolicy.State state){return TentacleAnimationPolicy.durationTicks(state);}
+  static class TentacleController {
   record VisualState(TentacleAnimationPolicy.Kind kind,long startedTick){}
   VisualState state(UUID id){return new VisualState(TentacleAnimationPolicy.Kind.SMALL,100);}
  }

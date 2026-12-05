@@ -11,7 +11,7 @@ import java.util.UUID;
  */
 public final class KaguneGuardianFightPolicy {
     public enum Attack {
-        THRUST(12, .70D, 2.0D), SWEEP(12, .78D, 3.0D), HEAVY(20, 1.0D, 6.0D), GRAB(0, 0D, 0D);
+        THRUST(12, .70D, 2.0D), SWEEP(12, .78D, 3.0D), HEAVY(20, 1.0D, 6.0D), GRAB(0, 0D, 0D), SPIN(24, .82D, 5.0D);
 
         private final int windupTicks;
         private final double damageMultiplier;
@@ -44,9 +44,26 @@ public final class KaguneGuardianFightPolicy {
         return windup ? -48D * progress : -48D + 96D * progress;
     }
 
+    public static final int SPIN_ACTIVE_TICKS = 36;
+    public static final int SPIN_RECOVERY_TICKS = 18;
+    public static final float SPIN_LOW_PITCH = -58F;
+
+    public static double spinYawOffset(long elapsed, int duration) {
+        return 360D * Math.clamp((double) elapsed / Math.max(1, duration - 1), 0D, 1D);
+    }
+
     /** Pitch in degrees. The windup, contact and recovery share their endpoints. */
     public static float strikePitch(Attack attack, TentacleAnimationPolicy.State phase, long elapsed, int duration) {
         double progress = Math.clamp((double) elapsed / Math.max(1, duration - 1), 0D, 1D);
+        if (attack == Attack.SPIN) {
+            double eased = progress * progress * (3D - 2D * progress);
+            return switch (phase) {
+                case SMALL_WINDUP -> (float) (SPIN_LOW_PITCH * eased);
+                case SMALL_STRIKE -> SPIN_LOW_PITCH;
+                case SMALL_RECOVERY -> (float) (SPIN_LOW_PITCH * (1D - eased));
+                default -> 0F;
+            };
+        }
         double peak = attack == Attack.HEAVY ? -54D : -50D;
         return switch (phase) {
             case SMALL_WINDUP -> (float) (-24D * progress * progress);
@@ -226,6 +243,9 @@ public final class KaguneGuardianFightPolicy {
             double sweep = context.playersNearTarget() >= 2 ? 5.4D
                     : context.targetLateralSpeed() >= 0.22D ? 5.0D : 1.6D;
             rank(ranked, Attack.SWEEP, sweep, context, rotation);
+        }
+        if (reachable && freshTarget && context.playersNearTarget() >= 1 && distance <= 2.4D) {
+            rank(ranked, Attack.SPIN, 7.4D, context, rotation);
         }
         if (context.canGrab() && reachable && freshTarget && distance <= 4.0D) {
             rank(ranked, Attack.GRAB, 4.9D, context, rotation);

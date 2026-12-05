@@ -367,6 +367,10 @@ review fixes and reporting `RiftRamArmorShedPolicyTest: PASS (473 checks)`. The 
 pins were rewritten together: server **3 242 507 B / `de5a31c0…`** (329 history
 asserts) and client **30 914 801 B / `b699002e…`**.
 
+**CI.** Code SHA `0e3e0367` — run `47550103288`: `success` in
+`static-and-contract`, `migration-postgres-contract` and `java-plugins`. The
+pre-review code SHA `55f5ae9f` had also passed in run `47542310054`.
+
 **Review.** CodeRabbit CLI (`0.8.2`, account `IliaZav`) reviewed the committed
 armour change against `1061edcf` and returned three minor findings, all fixed
 before the release commit: debris kept updating after the Ram died instead of

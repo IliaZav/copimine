@@ -1625,7 +1625,7 @@ recovery, 360°, поза ≈ −58°, множитель 0.82, push 5), `SealBe
 | Repin | `repin_20261130.py`: lock `e5f139c0…` → `de5a31c0…` (первая сборка брони была заменена после review-фиксов), 329 history-asserts, inventory; `check_pins.py` совпадает; клиент перепинен в `profile.lock.json`, `README`, `test_minecraft_migration_profile.py` |
 | Diff hygiene | `git -c core.whitespace=cr-at-eol diff --check` clean |
 | Review | CodeRabbit CLI `0.8.2` (аккаунт `IliaZav`) по коммиту `98e7f8c6` против `1061edcf`: 3 minor findings — debris замирал после смерти Тарана, посадка считалась по центру пластины, срыв брал позицию на кадр раньше; все три исправлены, отсоединённые пробы обновлены |
-| CI | Run `47542310054` на `55f5ae9f` — `success`; jobs `static-and-contract` и `migration-postgres-contract` успешны, `java-plugins` завершился успешно |
+| CI | Code SHA `0e3e0367` — run `47550103288`: `success`, jobs `static-and-contract`, `migration-postgres-contract`, `java-plugins` все успешны. Предыдущий прогон `47542310054` на `55f5ae9f` тоже `success` |
 | Deploy | `deploy_visual_20261205.sh de5a31c0…`; remote `sha256sum` совпал; backup `/opt/copimine-game/backups/end-rift-jar-20261205T174458Z`. Новая загрузка проверена отдельно: старт `00:45:17`, `Done (45.006s)` в `00:45:49`, `SEVERE\|ERROR` count **0** после старта, `systemctl is-active` → `active`, установленный sha256 `de5a31c0…` |
 | Client install | `CopiMineClient-0.1.5+26.3.jar` — sha256 `684aa52c…`, 30 914 801 B; скопирован в `ElyPrismLauncher/instances/Copimine/minecraft/mods`. Прежний `1c26acce…` (sha256 `36da066b…`, 30 912 514 B) сохранён как `CopiMineClient-0.1.5+26.3.jar.backup-20261205-2301` |
 | Native | `NATIVE_BLOCKED` — кадры срыва пластины, кувырка и приземления даёт только владелец в своём окне |

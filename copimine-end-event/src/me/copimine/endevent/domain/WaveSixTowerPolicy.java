@@ -77,6 +77,18 @@ public final class WaveSixTowerPolicy {
     /** Largest number of targets one volley may address. */
     public static final int CANNON_MAX_TARGETS = CANNON_COUNT;
 
+    /**
+     * An armed waggle fires on the first update at or after its warning window.
+     *
+     * <p>The Ram's forge rescue skips the tower ticks for up to 48 ticks, so the
+     * exact release tick can be passed. Comparing with {@code >=} keeps the volley
+     * honest: a telegraphed shot must still land once instead of silently
+     * disappearing, and the empty-waggle guard keeps it to exactly one release.</p>
+     */
+    public static boolean cannonReleaseDue(int ageTicks, boolean armed) {
+        return armed && ageTicks >= CANNON_WARNING_TICKS;
+    }
+
     // --- construction yard ---------------------------------------------------
 
     /** Starting number of reserved/standing defensive structures. */

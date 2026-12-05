@@ -1546,7 +1546,16 @@ public final class RiftRamEncounter {
             }
             return;
         }
-        if (age == CANNON_WARNING_TICKS) {
+        // The Ram's forge rescue skips the tower ticks for up to 48 ticks, so the
+        // exact release tick can be passed while the waggle is still armed. Release
+        // once on the first update at or after the warning window and restart the
+        // flight clock, so the telegraphed volley still fires exactly once instead
+        // of vanishing without a core; an uninterrupted volley keeps its release.
+        if (WaveSixTowerPolicy.cannonReleaseDue(age, !cannonWarnings.isEmpty())) {
+            if (age > CANNON_WARNING_TICKS) {
+                cannonVolleyStarted = tick - CANNON_WARNING_TICKS;
+                age = CANNON_WARNING_TICKS;
+            }
             for (CannonWarning warning : cannonWarnings) {
                 try {
                     Location muzzle = cannonMuzzle(warning.cannon());

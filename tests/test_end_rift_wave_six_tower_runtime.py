@@ -65,6 +65,22 @@ def test_the_cannon_deck_is_four_warned_single_volley_shots():
     assert 'clearCannonVolley(false);' in runtime
 
 
+def test_a_warned_volley_fires_even_when_its_release_tick_was_skipped():
+    runtime = RUNTIME.read_text(encoding='utf-8')
+    volley = runtime[runtime.index('private void tickCannonVolley('):
+                     runtime.index('/** A visible, short muzzle kick')]
+    # The Ram's forge rescue returns before the tower ticks for up to 48 ticks,
+    # so the exact release tick can be skipped while the waggle is armed. The
+    # telegraphed shot must still land once instead of vanishing.
+    assert 'WaveSixTowerPolicy.cannonReleaseDue(age, !cannonWarnings.isEmpty())' in volley
+    assert 'cannonVolleyStarted = tick - CANNON_WARNING_TICKS;' in volley
+    # Restarting the flight clock keeps the core visibly in the air, and the
+    # cleared waggle cannot fire a second, duplicate release.
+    release = volley.index('WaveSixTowerPolicy.cannonReleaseDue(')
+    assert volley.index('cannonWarnings.clear();') > release
+    assert 'cannonVolleyStarted = -1;' in volley
+
+
 def test_the_construction_yard_builds_real_blocks_through_the_host():
     runtime = RUNTIME.read_text(encoding='utf-8')
     # §6.5 forbids phantom walls: no BlockDisplay is used as a collider.

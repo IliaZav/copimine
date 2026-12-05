@@ -29,6 +29,7 @@ public final class WaveSixTowerPolicyTest {
         theWallProfileIsInsideTheSpecification();
         theLavaNetworkIsNotADecorativePuddle();
         theFourCannonsPointOutward();
+        aTelegraphedVolleySurvivesASkippedReleaseTick();
         theForgeSurfaceIsOnlyUnderFeetNearTheFloor();
         System.out.println("WaveSixTowerPolicyTest: PASS (" + checks + " checks)");
     }
@@ -156,6 +157,22 @@ public final class WaveSixTowerPolicyTest {
         check("cannons warn before the core is released",
                 WaveSixTowerPolicy.CANNON_WARNING_TICKS > 0
                         && WaveSixTowerPolicy.CANNON_WARNING_TICKS < WaveSixTowerPolicy.CANNON_COOLDOWN_TICKS);
+    }
+
+    private static void aTelegraphedVolleySurvivesASkippedReleaseTick() {
+        int warning = WaveSixTowerPolicy.CANNON_WARNING_TICKS;
+        check("an armed waggle stays silent inside the warning window",
+                !WaveSixTowerPolicy.cannonReleaseDue(warning - 1, true));
+        check("an armed waggle fires on the exact release tick",
+                WaveSixTowerPolicy.cannonReleaseDue(warning, true));
+        // The forge rescue returns before the tower ticks, so a waggle can be
+        // observed one or more ticks late; it must still fire once.
+        check("a late release still fires",
+                WaveSixTowerPolicy.cannonReleaseDue(warning + 1, true)
+                        && WaveSixTowerPolicy.cannonReleaseDue(warning + 48, true));
+        check("a cleared waggle never fires an empty volley",
+                !WaveSixTowerPolicy.cannonReleaseDue(warning, false)
+                        && !WaveSixTowerPolicy.cannonReleaseDue(warning + 48, false));
     }
 
     private static void theForgeSurfaceIsOnlyUnderFeetNearTheFloor() {

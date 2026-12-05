@@ -32,6 +32,24 @@ def test_inferno_floor_is_the_static_80_20_split():
     assert "relocateInfernoSafeCells" not in source
 
 
+def test_inferno_ratio_shortfall_keeps_a_bounded_environment():
+    """V7 §10.4: a discrete 80/20 shortfall may log, but never abandons Inferno.
+
+    A disconnected or partially loaded floor can make the connected safe budget
+    unreachable. The runtime must still burn every cell the policy classifies as
+    hot and leave the routes it did fit, instead of refusing the whole phase-3
+    environment and silently deleting the approved arena transformation.
+    """
+
+    source = _source()
+    start = source.index("if (!surface.meetsApprovedRatio())")
+    end = source.index("}", start)
+    block = source[start:end]
+    assert "BOSS_SPELL_ARENA_INFERNO_RATIO_FALLBACK" in block
+    assert "InfernoSurfacePolicy.describe(surface)" in block
+    assert "return;" not in block
+
+
 def test_phase4_signature_spells_gated_once_per_threshold():
     source = _source()
     assert "import me.copimine.endevent.domain.BossSignatureCastGatePolicy;" in source

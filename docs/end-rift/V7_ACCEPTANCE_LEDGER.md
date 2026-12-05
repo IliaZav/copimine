@@ -1554,3 +1554,37 @@ client mesh while keeping every V7 band (5–7 fissures, 4–6 plates, 20–35 d
 | Deploy | Staged to `/tmp/CopiMineEndEvent-26.3.candidate.jar`, remote `sha256sum` matched `ea7d1f08…`, then `build/tools/deploy_plugin_only.sh`. Installed sha256 verified on the live plugin path; backup `/opt/copimine-game/backups/end-rift-jar-20261204T233724Z` (previous `c555d6d4…` + config). New boot: `Done (46.511s)`, `SEVERE|ERROR` count **0**, `systemctl is-active` → `active`. The pre-restart `RCON … Cannot perform command async` line is a shutdown-window RCON call and is not present after the new boot. |
 | Client install | `CopiMineClient-0.1.5+26.3.jar` (sha256 `69be3efe…`, 30 910 838 B) copied into `ElyPrismLauncher/instances/Copimine/minecraft/mods`; previous jar backed up as `CopiMineClient-0.1.5+26.3.jar.backup-20261205-0639` (sha256 `0c958fcd…`) |
 | Native | `NATIVE_BLOCKED` for this tree until the owner's next controlled window: required frames are the phase-6 ignition, the 24-block seal / 14-block spikes / overhead sigil from the rim, the wider broken seal, and the layered cocoon close-up |
+
+## Release 2026-12-05 — owner wave integration (SPIN, seal scripting, Wave 7) + Overload ratio fallback
+
+Владельческие коммиты `0f7f39aa` (арена Overload и осадный темп), `3c87c8b1`
+(скриптовка Last Seal из смертей Стражей, handoff-ы Wave 7) и `3690e4ae`
+(непрерывность сегментов Kagune, сохранение посадки) интегрированы
+fast-forward; ничего не переписано, `reset` и force-push не применялись. Дерево
+`3690e4ae` сохраняет SPIN постоянного защитника (24 windup / 36 active / 18
+recovery, 360°, поза ≈ −58°, множитель 0.82, push 5), `SealBeat.fromDeaths`,
+`AMBUSH_GRAB`, `LastSealThrowFollowup` и `OverloadArenaScenery`. Поверх них
+добавлено одно поведенческое исправление по V7 §10.4.
+
+| Area | Change | Where |
+|---|---|---|
+| Overload ratio | Дискретная недостача 80/20-бюджета связного safe-маршрута больше не отменяет фазу: каст сохраняет все hot-ячейки и уложившиеся маршруты, пишет `BOSS_SPELL_ARENA_INFERNO_RATIO_FALLBACK` с измеренной поверхностью и продолжает inferno. Прежний `ARENA_INFERNO_REFUSED` молча удалял всю среду Overload. | `CopiMineEndEvent.arenaInferno`, `domain/InfernoSurfacePolicy` |
+| Contract | `test_inferno_ratio_shortfall_keeps_a_bounded_environment` фиксирует fallback и запрещает `return` из ветки недочёта. | `tests/test_phase4_infernal_wiring.py` |
+
+| Artifact | SHA-256 | Size |
+|---|---|---|
+| `CopiMineEndEvent-26.3.jar` | `61c809ce739b7d27c0ab9748e70188258a5cd9ce3b9f63e9e2ce4068820cdc46` | 3 234 920 B |
+| `CopiMineClient-0.1.5+26.3.jar` | `1c26acce85b1ab6c9f5f6789a6b83f0e82f6315d2300742ffd88b5d5ea47da4e3141b4d4f8599b4fe01a92f850af0ac127dd69964de9a086c6fcb99703bdc6fa` | 30 912 514 B |
+
+### Verification on this tree
+
+| Step | Evidence |
+|---|---|
+| Targeted pytest | `149 passed, 3 skipped`: `test_minecraft_migration_server_plugins.py`, `test_phase4_infernal_wiring.py`, `test_phase4_infernal_expansion.py` |
+| Full local gate | `tests/RunEndRiftEventChecks.ps1 -JavaHome <Temurin 25.0.4.1>` → `GATE_EXIT=0`; `156 passed, 2 skipped`, `End Rift current local checks passed`; log `build/tools/gate_final_61c809ce.log` |
+| Repin | `repin_20261130.py` переписал lock, 327 history-asserts и inventory; `check_pins.py` совпадает с диском; `c3badd52…` остаётся в `replaceSha256` как история |
+| Client artifact | `1c26acce…`, 30 912 514 B; `profile.lock.json` и `docs/minecraft-26.3/README.md` совпадают |
+| Full pytest | `python -m pytest tests -q` на этом дереве с подготовленными клиентскими фикстурами (`ClientContractFixtures.ps1 -Action Prepare`) → `3958 passed, 13 skipped, 154 warnings, 2 subtests passed in 839.69s`, exit 0; фикстуры после прогона восстановлены (`-Action Restore`). Локальный PostgreSQL-пробник `test_pg_ctl_start_waits_for_launcher_not_persistent_child` изредка выходит за 5 s под нагрузкой машины, в CI и в изолированных прогонах зелёный — это окружение, не изменение кода |
+| Diff hygiene | `git -c core.whitespace=cr-at-eol diff --check` clean; правки нормализованы в CRLF |
+| CI (owner tree) | run `47496474740` на `3690e4ae` — `success` (51m); финальный коммит этого дерева проверяется отдельным прогоном |
+| Native | `NATIVE_BLOCKED` — реальные кадры SPIN, броска с посадкой и Overload даёт только владелец в своём окне |

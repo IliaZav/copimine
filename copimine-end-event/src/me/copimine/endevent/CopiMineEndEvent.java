@@ -57911,9 +57911,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         var surface = InfernoSurfacePolicy.paint(List.copyOf(eligibleFloor.keySet()), coreX, coreZ, radius);
         if (!surface.meetsApprovedRatio()) {
-            getLogger().warning("BOSS_SPELL_ARENA_INFERNO_REFUSED event=" + eventId
-                    + " reason=no-connected-safe-route " + InfernoSurfacePolicy.describe(surface));
-            return;
+            // V7 §10.4: a discrete shortfall in the connected safe budget must
+            // not abandon the whole phase environment. Keep every cell the
+            // policy classified as hot and the routes it did fit, and record
+            // the bounded deviation instead of refusing the entire Inferno.
+            getLogger().warning("BOSS_SPELL_ARENA_INFERNO_RATIO_FALLBACK event=" + eventId
+                    + " reason=connected-safe-route-shortfall "
+                    + InfernoSurfacePolicy.describe(surface));
         }
         eligibleFloor.forEach((cell, floor) -> {
             if (InfernoSurfacePolicy.isHot(cell, coreX, coreZ, radius, surface)) blocksByCell.put(cell, floor);

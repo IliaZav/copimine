@@ -32,7 +32,7 @@ public class RamRuntimeProbe {
     Location at=new Location(new World());
     Location getLocation(){return at;}
   }
-  static class Vector { double x,z; Vector(double x,double y,double z){this.x=x;this.z=z;} double getX(){return x;} double getZ(){return z;} }
+  static class Vector { double x,y,z; Vector(double x,double y,double z){this.x=x;this.y=y;this.z=z;} double getX(){return x;} double getY(){return y;} double getZ(){return z;} }
   static class Vector3f { Vector3f(float x,float y,float z){} }
   static class World {
     int spawned;
@@ -68,7 +68,7 @@ public class RamRuntimeProbe {
     void setRotation(float yaw,float pitch){} void setGravity(boolean g){}
     void setAI(boolean b){}void setAware(boolean b){}
   }
-  record Piece(BlockDisplay display,int section){}
+  record Piece(BlockDisplay display,Vector offset,int section){}
   record Debris(BlockDisplay display,Location start,Vector velocity,int born,boolean plate){}
   static class Host {
     int removed,changes,failures;
@@ -154,7 +154,10 @@ public class RamRuntimeProbe {
   boolean forgeRestorePending; int forgeRestoreRetryAt;
   void retryPendingForgeRestore() { forgeRestorePending = false; }
   void clearStoneBarrage(){}
-  void createArmor(){armor.clear();for(int i=impacts+1;i<=RiftRamPolicy.ARMOUR_PLATES;i++)armor.add(new Piece(new BlockDisplay(),i));}
+  void createArmor(){armor.clear();for(int i=impacts+1;i<=RiftRamPolicy.ARMOUR_PLATES;i++)armor.add(new Piece(new BlockDisplay(),new Vector(0,2,0),i));}
+  // Probe seam: the detached host has no real joint transform; the plate is
+  // launched from the Ram's accepted position.
+  Location plateWorldLocation(Vector offset,double yaw){return ram.getLocation().clone();}
   int impactsPresented, finalImpactsPresented;
   void presentPillarImpact(Location at,boolean collapsed,boolean finalCollapse){
     impactsPresented++;if(finalCollapse)finalImpactsPresented++;
@@ -179,7 +182,7 @@ public class RamRuntimeProbe {
   public static void main(String[] args){
     int plates=RiftRamPolicy.ARMOUR_PLATES;
     RamRuntimeProbe p=new RamRuntimeProbe(); Set<UUID> receipts=new HashSet<>();
-    for(int i=1;i<=plates;i++)p.armor.add(new Piece(new BlockDisplay(),i));
+    for(int i=1;i<=plates;i++)p.armor.add(new Piece(new BlockDisplay(),new Vector(0,2,0),i));
     // SUPERSEDED: the retired model gave every impact its own pillar. The roster
     // now holds four ordinary one-hit pillars and one final pillar that absorbs
     // three collisions, so the pillar survives impacts MINOR_PILLARS..REQUIRED-1.

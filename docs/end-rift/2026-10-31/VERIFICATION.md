@@ -335,3 +335,56 @@ Gradle metadata happened to leave behind.
 `/opt/copimine-backups/endrift-20261104T013959Z/`, service active,
 `Done (44.177s)!`, 0 SEVERE/ERROR, phase=COLLECTING. The client mod in the Prism
 instance is the CI-matched `13 473 841 B` jar and is the only client mod there.
+
+## 10. Pass of 2026-12-05 (evening): the Wave 6 Ram's shed armour
+
+**Measured cause.** `impact()` deleted the broken plate's `BlockDisplay` and
+spawned three to six generic netherite shards at the middle of the Ram. The
+plate that disappeared from the rig never existed as a body, so the break read
+as a texture swap, the shards did not come from the joint, and the debris moved
+on the old `.012*t²` drop with no floor.
+
+**Fix.** The plate's own display becomes the physical piece. `RiftRamPolicy`
+owns the seven joint sections, the outward kick plus a share of the charge's
+momentum, gravity, the arena floor, landing and decaying skid, the tumble and the
+hard `PLATE_DEBRIS_CAP`; `impact()` keeps the display and `updateDisplays()`
+flies it. The surviving plates take a 12-tick chain shock whose phase and
+amplitude depend on the section and on how many plates are left. The client adds
+`RiftRamArmorAnimationPolicy` and `RiftRamArmorGeometry.animate`: a fresh break
+knocks the survivors, the idle rattle grows with the lost plates, and every pose
+is written absolutely from the authored rest values so frames cannot drift and a
+reconnect resumes at the current stage without replaying a break.
+
+**Verified.** `RiftRamArmorShedPolicyTest` (473 checks, compiled and run by the
+gate) covers the section map, bounded launch, the arc and floor clamp, the
+skidding limit, the tumble bound, the rotated-corner landing clearance and the
+chain shock. Client JUnit is
+**473 tests, 0 failures**, including `RiftRamArmorGeometryTest` (authored pose,
+reaction bounds, no accumulation, settling, reconnect) and
+`RiftRamArmorAnimationPolicyTest`. Targeted pytest is **204 passed, 3 skipped**.
+The End Rift gate is `GATE_EXIT=0` with **156 passed, 2 skipped**, rerun after the
+review fixes and reporting `RiftRamArmorShedPolicyTest: PASS (473 checks)`. The artifact
+pins were rewritten together: server **3 242 507 B / `de5a31c0…`** (329 history
+asserts) and client **30 914 801 B / `b699002e…`**.
+
+**Review.** CodeRabbit CLI (`0.8.2`, account `IliaZav`) reviewed the committed
+armour change against `1061edcf` and returned three minor findings, all fixed
+before the release commit: debris kept updating after the Ram died instead of
+freezing mid-air; the landing height now uses the lowest rotated corner of the
+plate rather than its centre; and a plate now detaches from the socket at the
+accepted charge position instead of one frame behind it. The detached probes
+were updated with the same seams (`plateWorldLocation`, `updateDebris`).
+
+**Deployed.** Server `de5a31c0…` installed on production after the review fixes
+(the first armour build `e5f139c0…` was superseded); backup
+`/opt/copimine-game/backups/end-rift-jar-20261205T174458Z`; new boot `00:45:17`,
+`Done (45.006s)`, `SEVERE|ERROR` count **0** after the new JVM started,
+`systemctl is-active` → `active`. The deploy script's own window includes the
+previous JVM's shutdown-window RCON error, so the new boot was verified
+separately. The client jar `684aa52c…` (30 914 801 B) is installed in the
+owner's Prism instance with the previous `36da066b…` saved as
+`.backup-20261205-2301`.
+
+**Still BLOCKED.** `NATIVE_BLOCKED` for the actual break, tumble and landing
+frames; only the owner can capture them in his window. No visual requirement is
+claimed as passed.

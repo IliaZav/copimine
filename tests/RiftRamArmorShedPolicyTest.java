@@ -27,6 +27,7 @@ public final class RiftRamArmorShedPolicyTest {
         flightArcsAndNeverSinksThroughTheFloor();
         skiddingComesToRest();
         spinTumblesButStaysBounded();
+        aTumblingPlateRestsOnItsCornerNotItsCentre();
         theSurvivingChainAnswersTheBreak();
         System.out.println("RiftRamArmorShedPolicyTest: PASS (" + checks + " checks)");
     }
@@ -170,6 +171,28 @@ public final class RiftRamArmorShedPolicyTest {
         check("a looser chain rattles harder",
                 Math.abs(RiftRamPolicy.plateJolt(1, 0, 0).z())
                         > Math.abs(RiftRamPolicy.plateJolt(1, 0, 7).z()));
+    }
+
+    private static void aTumblingPlateRestsOnItsCornerNotItsCentre() {
+        // Upright: the lowest corner is exactly half the plate's height below
+        // the centre, so the clearance is the half-height.
+        check("an upright plate clears by half its height",
+                Math.abs(RiftRamPolicy.plateRestClearance(.5D, .25D, .75D, 0D, 1D, 0D) - .25D) < 1.0E-9D);
+        // Turned on its side: the half-width now points down and must be used.
+        check("a 90-degree tumble clears by half its width",
+                Math.abs(RiftRamPolicy.plateRestClearance(.5D, .25D, .75D, 1D, 0D, 0D) - .5D) < 1.0E-9D);
+        // Every axis contributes; signs must not cancel.
+        check("clearance sums every axis",
+                Math.abs(RiftRamPolicy.plateRestClearance(.5D, .25D, .75D, .4D, -.6D, .2D)
+                        - (.2D + .15D + .15D)) < 1.0E-9D);
+        check("a flat plate never carries a negative clearance",
+                RiftRamPolicy.plateRestClearance(.5D, .25D, .75D, 0D, 0D, 0D) == 0D);
+        check("bad input degrades to no lift",
+                RiftRamPolicy.plateRestClearance(Double.NaN, .25D, .75D, 1D, 0D, 0D) == 0D);
+        // A real pauldron on its side must rest above the floor, not below it.
+        double clearance = RiftRamPolicy.plateRestClearance(.275D, .875D, 1.175D, 1D, 0D, 0D);
+        check("a pauldron on its side lands on the real corner",
+                clearance >= .275D - 1.0E-9D && clearance <= 1.5D);
     }
 
     private static double magnitude(PlateJolt jolt) {

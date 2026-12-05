@@ -1590,3 +1590,42 @@ recovery, 360°, поза ≈ −58°, множитель 0.82, push 5), `SealBe
 | Deploy | `build/tools/deploy_visual_20261205.sh 61c809ce…`; удалённый `sha256sum` совпал, `deploy_plugin_only.sh` установил jar; backup `/opt/copimine-game/backups/end-rift-jar-20261205T103648Z` (прежний `ea7d1f08…` + config). Скрипт печатает старую строку `Done` из shutdown-окна, поэтому новая загрузка проверена отдельно: старт `17:37:07`, `Done (46.832s)` в `17:37:41`, `SEVERE\|ERROR` count **0**, shutdown-RCON строк **0**, `systemctl is-active` → `active`, установленный sha256 `61c809ce…` |
 | Client install | `CopiMineClient-0.1.5+26.3.jar` — sha256 `36da066b9126b8b93190b24d50fa73239b99fc6a65b8d96d6b2910d82caa3c5e`, sha512 `1c26acce…`, 30 912 514 B; скопирован в `ElyPrismLauncher/instances/Copimine/minecraft/mods`. Прежний `d2885031…` (sha256 `69be3efe…`) сохранён как `CopiMineClient-0.1.5+26.3.jar.backup-20261205-1039` |
 | Native | `NATIVE_BLOCKED` — реальные кадры SPIN, броска с посадкой и Overload даёт только владелец в своём окне |
+
+## Release 2026-12-05b — физика срыва брони Тарана (Wave 6)
+
+Срыв пластины перестал быть подменой: `impact()` больше не удаляет
+`BlockDisplay` пластины и не спавнит общие netherite-осколки в центре Тарана.
+Собственный дисплей пластины становится физическим телом: уходит с сустава с
+внешним толчком и долей импульса рывка, летит по дуге с гравитацией,
+приземляется на пол арены и затухает; соседние пластины отвечают цепным
+толчком. Клиент добавляет реакцию на срыв и дребезг по стадии, а позы пишет
+абсолютно — кадры не накапливают дрейф, реконнект не проигрывает старый срыв.
+
+| Area | Change | Where |
+|---|---|---|
+| Shed plate | Пластина сохраняет свой `BlockDisplay`, получает 7 направлений по суставам, импульс рывка, гравитацию, пол, приземление/скольжение и кувырок; лимит `PLATE_DEBRIS_CAP=48`, жизнь 46 тиков | `RiftRamEncounter.impact/updateDisplays`, `domain/RiftRamPolicy` |
+| Chain | 12-тиковый толчок оставшихся пластин: фаза по секции, амплитуда растёт с числом потерянных | `RiftRamPolicy.plateJolt`, `updateDisplays` |
+| Client | Реакция на срыв и дребезг по стадии поверх авторских поз; видимость по-прежнему у серверного visual id | `RiftRamArmorAnimationPolicy`, `RiftRamArmorGeometry.animate`, `RiftRamModelAnimationMixin` |
+| Contract | 473 проверки физики (включая посадку на реальный повёрнутый угол); клиентские JUnit на позы/границы/реконнект; runtime-проба «один удар — одна реальная пластина» | `tests/RiftRamArmorShedPolicyTest.java`, `RiftRamArmor*Test`, `tests/test_rift_ram_runtime.py` |
+
+| Artifact | SHA-256 | Size |
+|---|---|---|
+| `CopiMineEndEvent-26.3.jar` | `de5a31c095b005d8f3282aab666be8ae72bb22a721d43d9a04f3474dc5453b39` | 3 242 507 B |
+| `CopiMineClient-0.1.5+26.3.jar` | `684aa52caeee3fbd5d2c177b14c3c1d4dbfba699ad75526ba12504b61a8cff1a` (sha512 `b699002e…`) | 30 914 801 B |
+
+### Verification on this tree
+
+| Step | Evidence |
+|---|---|
+| Gate | `tests/RunEndRiftEventChecks.ps1 -JavaHome <Temurin 25.0.4.1>` → `GATE_EXIT=0`; `156 passed, 2 skipped`, `End Rift current local checks passed` |
+| Java contract | `RiftRamArmorShedPolicyTest` — `PASS (473 checks)`; компилируется и запускается гейтом |
+| Client JUnit | `gradle test jar` на Temurin 25 → BUILD SUCCESSFUL, **473 tests, 0 failures**; jar `30 914 801 B / 684aa52c…` |
+| Targeted pytest | **204 passed, 3 skipped** (`test_minecraft_migration_server_plugins`, `test_phase4_infernal_*`, `test_rift_ram_runtime`, `test_rift_ram_visual_admission_runtime`, `test_end_rift_wave6_awakening_staging`, `test_end_rift_wave_six_runtime_contract`, `test_rift_ram_five_pillars`) |
+| Full pytest | 3953 passed, 13 skipped на первом прогоне; единственное падение — устаревший литерал `age >= 30`, исправлен коммитом `55f5ae9f`; три клиентских артефактных теста падали только из-за неподготовленных фикстур и после `ClientContractFixtures.ps1 -Action Prepare` дали `133 passed, 1 skipped`; локальный PostgreSQL-пробник флейкует под нагрузкой (в CI зелёный) |
+| Repin | `repin_20261130.py`: lock `e5f139c0…` → `de5a31c0…` (первая сборка брони была заменена после review-фиксов), 329 history-asserts, inventory; `check_pins.py` совпадает; клиент перепинен в `profile.lock.json`, `README`, `test_minecraft_migration_profile.py` |
+| Diff hygiene | `git -c core.whitespace=cr-at-eol diff --check` clean |
+| Review | CodeRabbit CLI `0.8.2` (аккаунт `IliaZav`) по коммиту `98e7f8c6` против `1061edcf`: 3 minor findings — debris замирал после смерти Тарана, посадка считалась по центру пластины, срыв брал позицию на кадр раньше; все три исправлены, отсоединённые пробы обновлены |
+| CI | Run `47542310054` на `55f5ae9f` — `success`; jobs `static-and-contract` и `migration-postgres-contract` успешны, `java-plugins` завершился успешно |
+| Deploy | `deploy_visual_20261205.sh de5a31c0…`; remote `sha256sum` совпал; backup `/opt/copimine-game/backups/end-rift-jar-20261205T174458Z`. Новая загрузка проверена отдельно: старт `00:45:17`, `Done (45.006s)` в `00:45:49`, `SEVERE\|ERROR` count **0** после старта, `systemctl is-active` → `active`, установленный sha256 `de5a31c0…` |
+| Client install | `CopiMineClient-0.1.5+26.3.jar` — sha256 `684aa52c…`, 30 914 801 B; скопирован в `ElyPrismLauncher/instances/Copimine/minecraft/mods`. Прежний `1c26acce…` (sha256 `36da066b…`, 30 912 514 B) сохранён как `CopiMineClient-0.1.5+26.3.jar.backup-20261205-2301` |
+| Native | `NATIVE_BLOCKED` — кадры срыва пластины, кувырка и приземления даёт только владелец в своём окне |

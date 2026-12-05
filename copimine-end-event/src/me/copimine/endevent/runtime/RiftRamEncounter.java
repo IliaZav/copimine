@@ -971,6 +971,9 @@ public final class RiftRamEncounter {
                 fail("final-skeleton-lost-without-death-receipt"); return;
             }
             tickPillarSkeleton(host.players());
+            // Plates already in the air keep tumbling and expire; the armour
+            // rig and pillar no longer update because the body is gone.
+            updateDebris();
             return;
         }
         // §2.4 staged opening: beats 1–2 run before the Ram exists, so the
@@ -2439,9 +2442,13 @@ public final class RiftRamEncounter {
             Piece p=it.next();
             if(p.section()!=impacts) continue;
             it.remove();
-            Location plateAt=p.display().getLocation().clone();
-            RiftRamPolicy.PlateDirection outward=RiftRamPolicy.plateOutward(p.section());
             double yaw=Math.toRadians(ram.getLocation().getYaw());
+            // The Ram has already stepped into the pillar this tick, while the
+            // bolted displays still show the previous frame. Take the socket
+            // from the accepted position or the plate detaches one step behind
+            // the body.
+            Location plateAt=plateWorldLocation(p.offset(),yaw);
+            RiftRamPolicy.PlateDirection outward=RiftRamPolicy.plateOutward(p.section());
             double outwardX=outward.x()*Math.cos(yaw)-outward.z()*Math.sin(yaw);
             double outwardZ=outward.x()*Math.sin(yaw)+outward.z()*Math.cos(yaw);
             RiftRamPolicy.PlateVelocity shed=RiftRamPolicy.shedPlateVelocity(outwardX,outwardZ,
@@ -2671,13 +2678,10 @@ public final class RiftRamEncounter {
             double yaw=Math.toRadians(ram.getLocation().getYaw());
             int remaining=RiftRamPolicy.remainingPlates(impacts);
             for(Piece piece:armor) {
-                Vector v=piece.offset();
                 RiftRamPolicy.PlateJolt jolt=RiftRamPolicy.plateJolt(
                         piece.section(),tick-plateJoltTick,remaining);
-                Location at=ram.getLocation().clone().add(
-                        v.getX()*Math.cos(yaw)-v.getZ()*Math.sin(yaw)+jolt.x(),
-                        v.getY()+jolt.y(),
-                        v.getX()*Math.sin(yaw)+v.getZ()*Math.cos(yaw)+jolt.z());
+                Location at=plateWorldLocation(piece.offset(),yaw)
+                        .add(jolt.x(),jolt.y(),jolt.z());
                 at.setYaw(ram.getLocation().getYaw()); host.move(piece.display(), at);
             }
         }
@@ -2707,20 +2711,59 @@ public final class RiftRamEncounter {
                 if(!host.move(display,rest.clone())) pillarSettlePending = true;
             }
         }
+        updateDebris();
+    }
+
+    /**
+     * Moves and expires the debris bodies.
+     *
+     * <p>Shed plates keep flying after the Ram dies: they are already in the
+     * air, and dropping their update on death would freeze them mid-tumble.
+     * Called from the normal frame and from the post-defeat branch.</p>
+     */
+    private void updateDebris() {
         for(Iterator<Debris> it=debris.iterator();it.hasNext();) {
             Debris d=it.next(); int age=tick-d.born();
             int lifetime=d.plate()?RiftRamPolicy.PLATE_DEBRIS_LIFETIME_TICKS:30;
             if (age >= lifetime || !d.display().isValid()) { host.remove(d.display()); it.remove(); continue; }
+            float spin=d.plate()?(float)RiftRamPolicy.plateSpin(age,d.born()):age*.18f;
+            Quaternionf rotation=new Quaternionf().rotateXYZ(spin,spin*.65f,spin*.4f);
             RiftRamPolicy.PlateFlight flight=RiftRamPolicy.plateFlight(
                     d.velocity().getX(),d.velocity().getY(),d.velocity().getZ(),
                     age,d.start().getY(),host.floorY()+1D);
             Location at=d.start().clone().add(flight.x(),flight.y(),flight.z());
+            if(d.plate()) {
+                // A block display rotates around its centre. Once the plate is
+                // tumbling on its side, clamping the centre to the floor would
+                // push a corner through the ground, so the real lowest corner
+                // decides the landing height.
+                Vector3f size=d.display().getTransformation().getScale();
+                double clearance=plateRestClearance(size,rotation);
+                double free=d.start().getY()+RiftRamPolicy.plateHeight(d.velocity().getY(),age);
+                at.setY(Math.max(host.floorY()+clearance+.02D,free));
+            }
             host.move(d.display(), at);
             Transformation t=d.display().getTransformation();
-            float spin=d.plate()?(float)RiftRamPolicy.plateSpin(age,d.born()):age*.18f;
             d.display().setTransformation(new Transformation(t.getTranslation(),
-                    new Quaternionf().rotateXYZ(spin,spin*.65f,spin*.4f),t.getScale(),t.getRightRotation()));
+                    rotation,t.getScale(),t.getRightRotation()));
         }
+    }
+
+    /** World position of an authored plate socket for the current Ram pose. */
+    private Location plateWorldLocation(Vector offset,double yaw) {
+        return ram.getLocation().clone().add(
+                offset.getX()*Math.cos(yaw)-offset.getZ()*Math.sin(yaw),
+                offset.getY(),
+                offset.getX()*Math.sin(yaw)+offset.getZ()*Math.cos(yaw));
+    }
+
+    /** Clearance of the lowest rotated corner of a plate above its centre. */
+    private static double plateRestClearance(Vector3f size,Quaternionf rotation) {
+        Vector3f xAxis=rotation.transform(new Vector3f(1F,0F,0F));
+        Vector3f yAxis=rotation.transform(new Vector3f(0F,1F,0F));
+        Vector3f zAxis=rotation.transform(new Vector3f(0F,0F,1F));
+        return RiftRamPolicy.plateRestClearance(size.x*.5D,size.y*.5D,size.z*.5D,
+                xAxis.y,yAxis.y,zAxis.y);
     }
     private boolean hasPendingSwarms() {
         return swarmReleases.values().stream().anyMatch(release -> release.admitted < release.count);

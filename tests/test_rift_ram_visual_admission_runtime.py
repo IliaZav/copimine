@@ -34,6 +34,9 @@ public class RamVisualAdmissionProbe {
     final Map<UUID, ChargeStun> chargeStuns=new HashMap<>();
     boolean forgeRestoreBlocked;
     void retryPendingForgeRestore(){if(forgeRestoreBlocked)suspendForRecovery("forge-terrain-restore-blocked");}
+    // The detached probe has no display host; the post-defeat debris frame is
+    // exercised by the runtime contract tests, not by these admission probes.
+    void updateDebris(){}
     enum Material {NETHERITE_BLOCK, OBSIDIAN, CRYING_OBSIDIAN, MAGMA_BLOCK, DEEPSLATE_TILES,
         POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE, GILDED_BLACKSTONE,
         AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT,

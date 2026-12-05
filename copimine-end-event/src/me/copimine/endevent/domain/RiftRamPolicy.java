@@ -830,6 +830,26 @@ public final class RiftRamPolicy {
         return new PlateFlight(velocityX * travel, height, velocityZ * travel, landed);
     }
 
+    /**
+     * Lowest-corner clearance of a rotated plate above its centre.
+     *
+     * <p>A {@code BlockDisplay} is drawn around its centre and the plate tumbles
+     * on all three axes while it falls. Clamping only the centre to the floor
+     * lets a corner sink through the ground once the plate is on its side, so
+     * the landing height has to use the rotated extents instead. The three
+     * values are the world-Y components of the rotated body axes, which keeps
+     * this arithmetic independent of any quaternion implementation.</p>
+     */
+    public static double plateRestClearance(double halfX, double halfY, double halfZ,
+                                            double axisXY, double axisYY, double axisZY) {
+        if (!Double.isFinite(halfX) || !Double.isFinite(halfY) || !Double.isFinite(halfZ)
+                || !Double.isFinite(axisXY) || !Double.isFinite(axisYY) || !Double.isFinite(axisZY)) {
+            return 0D;
+        }
+        return Math.abs(halfX * axisXY) + Math.abs(halfY * axisYY)
+                + Math.abs(halfZ * axisZY);
+    }
+
     /** Signed tumble of a free plate; the odd sections spin the other way. */
     public static double plateSpin(int age, int section) {
         int ticks = Math.max(0, age);

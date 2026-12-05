@@ -538,6 +538,11 @@ $pureTests = @(
   # gate coverage before this: its rules lived only in python probes, so a
   # regression in the roster could not fail the End Rift gate.
   'RiftRamPillarRosterPolicyTest',
+  # Wave 6 shed armour: the plate torn off at an accepted impact is a real body
+  # with charge momentum, gravity, a floor and a tumble, and the plates still
+  # bolted on take the chain shock. The seven joint sections, the bounded debris
+  # lifetime and every flight guarantee are pure arithmetic.
+  'RiftRamArmorShedPolicyTest',
   'WaveSixPillarSkeletonPolicyTest',
   # V7 §6.4–§6.7: the main tower's four levels, the alternating planner, the
   # six-structure cap and the forge surface. A regression in the stage ladder

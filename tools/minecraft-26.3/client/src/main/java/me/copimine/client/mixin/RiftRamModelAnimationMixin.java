@@ -1,5 +1,6 @@
 package me.copimine.client.mixin;
 
+import me.copimine.client.CopiMineClient;
 import me.copimine.client.EndEventTextureCatalog;
 import me.copimine.client.EndRiftRenderStateAccess;
 import me.copimine.client.RiftRamArmorGeometry;
@@ -13,9 +14,19 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /** Poses the server-bound Ram on the same joints that carry its forged plates. */
 @Mixin(RavagerModel.class)
 public abstract class RiftRamModelAnimationMixin {
+    /**
+     * Last authority stage and the entity age it was first seen at, per Ram.
+     * Bounded and cleared on overflow; a reconnect starts without replaying a
+     * historic chain break.
+     */
+    @Unique
+    private static final Map<String, float[]> copimine$armorStages = new HashMap<>();
     @Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/RavagerRenderState;)V",
             at = @At("TAIL"))
     private void copimine$ramPose(RavagerRenderState state, CallbackInfo ci) {
@@ -31,6 +42,10 @@ public abstract class RiftRamModelAnimationMixin {
             return;
         }
 
+        // The plate chain reacts for a few ticks after the authority raises the
+        // stage. A first sight of a Ram (or a reconnect) carries no history, so
+        // it resumes at the current pose instead of replaying an old break.
+        float sinceBreak = copimine$observeStage(bound.copimine$uuid(), stage, state.ageInTicks);
         RiftRamArmorGeometry.applyStage(root, stage);
         ModelPart neck = root.getChild("neck");
         ModelPart head = neck.getChild("head");
@@ -186,6 +201,42 @@ public abstract class RiftRamModelAnimationMixin {
                 hindLeft.xRot += .09F * weight * pace;
             }
         }
+        // Absolute plate poses: the chain shock and the loosening rattle are
+        // applied after the body pose, so they ride the real joints.
+        RiftRamArmorGeometry.animate(root, stage, sinceBreak,
+                state.walkAnimationPos, state.walkAnimationSpeed);
+    }
+
+    /**
+     * Records the highest authority stage seen for one Ram and returns the ticks
+     * since that stage changed.
+     *
+     * <p>Only a rise is treated as a chain break; a fall means a fresh encounter
+     * and is adopted silently. {@link Float#POSITIVE_INFINITY} means "no break to
+     * react to", which keeps a join or a reconnect still.</p>
+     */
+    @Unique
+    private static float copimine$observeStage(String uuid, int stage, float age) {
+        if (uuid == null || uuid.isBlank() || !Float.isFinite(age)) {
+            return Float.POSITIVE_INFINITY;
+        }
+        if (copimine$armorStages.size() > 64) copimine$armorStages.clear();
+        float[] record = copimine$armorStages.get(uuid);
+        if (record == null) {
+            copimine$armorStages.put(uuid, new float[]{stage, Float.NaN, age});
+            return Float.POSITIVE_INFINITY;
+        }
+        if (stage > record[0]) {
+            record[0] = stage;
+            record[1] = age;
+        } else if (stage < record[0]) {
+            record[0] = stage;
+            record[1] = Float.NaN;
+        }
+        record[2] = age;
+        if (Float.isNaN(record[1])) return Float.POSITIVE_INFINITY;
+        float since = age - record[1];
+        return since < 0F ? Float.POSITIVE_INFINITY : since;
     }
 
     @Unique

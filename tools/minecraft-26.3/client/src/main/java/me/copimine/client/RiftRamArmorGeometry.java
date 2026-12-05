@@ -13,6 +13,15 @@ public final class RiftRamArmorGeometry {
             "left_front_leg", "right_hind_leg", "left_hind_leg"};
     private static final String[] PLATES = {"ram_right_pauldron", "ram_left_pauldron", "ram_dorsal_keel",
             "ram_right_bracer", "ram_left_bracer", "ram_right_greave", "ram_left_greave"};
+    // Authored rest pose of each plate, mirrored from the PartPose values in
+    // layer(). The per-frame animation sets the pose absolutely instead of
+    // accumulating, because a ModelPart keeps its rotations between frames.
+    private static final float[] REST_X = {-7.7F, 7.7F, 0F, -3.5F, 3.5F, -3.5F, 3.5F};
+    private static final float[] REST_Y = {-4.5F, -4.5F, -2.5F, 7F, 7F, 12F, 12F};
+    private static final float[] REST_Z = {5.6F, 5.6F, 13.4F, -1.5F, -1.5F, 1.3F, 1.3F};
+    private static final float[] REST_X_ROT = {-.11F, -.11F, .03F, -.12F, -.12F, .24F, .24F};
+    private static final float[] REST_Y_ROT = {.26F, -.26F, 0F, 0F, 0F, 0F, 0F};
+    private static final float[] REST_Z_ROT = {-.17F, .17F, 0F, -.07F, .07F, -.07F, .07F};
 
     private RiftRamArmorGeometry() {
     }
@@ -82,6 +91,37 @@ public final class RiftRamArmorGeometry {
             if (joint.hasChild(PLATES[i])) {
                 joint.getChild(PLATES[i]).visible = stage >= 0 && i >= stage;
             }
+        }
+    }
+
+    /**
+     * Poses the plates that are still bolted on.
+     *
+     * <p>Visibility stays owned by {@link #applyStage}: the server's visual id is
+     * the single authority for how many plates exist. This method only adds the
+     * local reaction around that stage. Every pose is written absolutely from
+     * the authored rest values, so repeated frames cannot accumulate drift and a
+     * reconnect resumes at the current pose.</p>
+     *
+     * @param sinceBreak ticks since the client observed the last stage increase;
+     *                   {@link Float#POSITIVE_INFINITY} means "no recent break"
+     */
+    public static void animate(ModelPart root, int stage, float sinceBreak,
+                               float walkPosition, float walkSpeed) {
+        int clamped = RiftRamArmorAnimationPolicy.clampStage(stage);
+        for (int i = 0; i < PLATES.length; i++) {
+            var joint = root.getChild(JOINTS[i]);
+            if (!joint.hasChild(PLATES[i])) continue;
+            ModelPart plate = joint.getChild(PLATES[i]);
+            float rotation = RiftRamArmorAnimationPolicy.plateRotation(
+                    i, clamped, sinceBreak, walkPosition, walkSpeed);
+            float drift = RiftRamArmorAnimationPolicy.loosenessOffset(i, clamped);
+            plate.x = REST_X[i] + drift;
+            plate.y = REST_Y[i] - Math.abs(rotation) * .35F;
+            plate.z = REST_Z[i];
+            plate.xRot = REST_X_ROT[i] + rotation * .75F;
+            plate.yRot = REST_Y_ROT[i];
+            plate.zRot = REST_Z_ROT[i] + rotation;
         }
     }
 }

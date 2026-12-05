@@ -688,6 +688,176 @@ public final class RiftRamPolicy {
     }
 
     // ------------------------------------------------------------------
+    // Shed armour: the plate is a real body, not a texture switch
+    // ------------------------------------------------------------------
+
+    /** A plate leaves the body with this share of the charge's momentum. */
+    public static final double PLATE_FORWARD_CARRY = .12D;
+    /** Outward kick of a sheared plate away from the joint, blocks per tick. */
+    public static final double PLATE_OUTWARD_KICK = .21D;
+    /** Upward pop of a sheared plate, blocks per tick. */
+    public static final double PLATE_LIFT = .31D;
+    /** Gravity acting on a free plate, blocks per tick squared. */
+    public static final double PLATE_GRAVITY = .026D;
+    /** A resting plate sits this high above the arena floor. */
+    public static final double PLATE_GROUND_REST = .12D;
+    /** Horizontal momentum one landed plate keeps per tick of skid. */
+    public static final double PLATE_SKID_RETENTION = .82D;
+    /** A shed plate is transient presentation, never permanent decoration. */
+    public static final int PLATE_DEBRIS_LIFETIME_TICKS = 46;
+    /** Hard bound on every debris body one encounter may own at once. */
+    public static final int PLATE_DEBRIS_CAP = 48;
+
+    /** Body-local outward direction of each of the seven forged plates. */
+    public record PlateDirection(double x, double z) {}
+
+    /** Launch velocity of one sheared plate, in blocks per tick. */
+    public record PlateVelocity(double x, double y, double z) {}
+
+    /** Position of a flying plate relative to its launch point. */
+    public record PlateFlight(double x, double y, double z, boolean landed) {}
+
+    /** Short reaction of a plate that is still bolted on after a chain break. */
+    public record PlateJolt(double x, double y, double z, double roll) {}
+
+    private static final PlateJolt NO_PLATE_JOLT = new PlateJolt(0D, 0D, 0D, 0D);
+
+    /**
+     * Where a plate sits on the body, in body-local coordinates.
+     *
+     * <p>The server needs this to know which way a plate should fly when it is
+     * torn off. It mirrors the seven sockets authored in the client rig: two
+     * pauldrons, the dorsal keel, two bracers and two greaves. Sections are the
+     * accepted-impact ordinals, so section {@code n} is the plate lost on hit
+     * {@code n}.</p>
+     */
+    public static PlateDirection plateOutward(int section) {
+        return switch (section) {
+            case 1 -> new PlateDirection(-.92D, -.38D);   // right pauldron
+            case 2 -> new PlateDirection(.92D, -.38D);    // left pauldron
+            case 3 -> new PlateDirection(0D, .18D);       // dorsal keel, upward
+            case 4 -> new PlateDirection(-.86D, -.51D);   // right bracer
+            case 5 -> new PlateDirection(.86D, -.51D);    // left bracer
+            case 6 -> new PlateDirection(-.82D, .57D);    // right greave
+            case 7 -> new PlateDirection(.82D, .57D);     // left greave
+            default -> new PlateDirection(0D, 1D);
+        };
+    }
+
+    /**
+     * Launch velocity of a plate torn off at an accepted collision.
+     *
+     * <p>Two readable directions matter: the plate is pushed away from the
+     * body it was bolted to and it keeps some of the charge's forward
+     * momentum. A Ram that cracks a pillar at speed therefore sprays the plate
+     * forward instead of dropping it straight down. The lift is deliberately
+     * small, because a forged plate should arc and land, not float.</p>
+     */
+    public static PlateVelocity shedPlateVelocity(double outwardX, double outwardZ,
+                                                  double forwardX, double forwardZ,
+                                                  double chargeSpeed) {
+        double[] outward = unit(outwardX, outwardZ, 1D, 0D);
+        double[] forward = unit(forwardX, forwardZ, 0D, 0D);
+        double speed = Double.isFinite(chargeSpeed) ? Math.clamp(chargeSpeed, 0D, 3D) : 0D;
+        double carry = PLATE_FORWARD_CARRY * speed;
+        return new PlateVelocity(outward[0] * PLATE_OUTWARD_KICK + forward[0] * carry,
+                PLATE_LIFT,
+                outward[1] * PLATE_OUTWARD_KICK + forward[1] * carry);
+    }
+
+    private static double[] unit(double x, double z, double fallbackX, double fallbackZ) {
+        if (!Double.isFinite(x) || !Double.isFinite(z)) return new double[]{fallbackX, fallbackZ};
+        double length = Math.hypot(x, z);
+        if (length < 1.0E-9D) return new double[]{fallbackX, fallbackZ};
+        return new double[]{x / length, z / length};
+    }
+
+    /** Height offset of a free plate after {@code age} ticks, before the floor. */
+    public static double plateHeight(double upVelocity, int age) {
+        int ticks = Math.max(0, age);
+        if (!Double.isFinite(upVelocity)) return 0D;
+        return upVelocity * ticks - 0.5D * PLATE_GRAVITY * ticks * ticks;
+    }
+
+    /** First tick on which a plate launched at {@code startY} reaches the floor. */
+    public static int plateLandingAge(double upVelocity, double startY, double floorY) {
+        if (!Double.isFinite(upVelocity) || !Double.isFinite(startY) || !Double.isFinite(floorY)) {
+            return -1;
+        }
+        double rest = floorY + PLATE_GROUND_REST;
+        for (int age = 0; age <= PLATE_DEBRIS_LIFETIME_TICKS; age++) {
+            if (startY + plateHeight(upVelocity, age) <= rest) return age;
+        }
+        return -1;
+    }
+
+    /**
+     * Effective ticks of horizontal travel once a landed plate starts skidding.
+     *
+     * <p>A plate keeps its launch momentum only while it is airborne. After
+     * contact it sheds a fixed share per tick, so the visible piece comes to
+     * rest instead of sliding across the arena for its whole lifetime.</p>
+     */
+    public static double plateTravelTicks(int age, double upVelocity, double startY, double floorY) {
+        int ticks = Math.max(0, age);
+        int landing = plateLandingAge(upVelocity, startY, floorY);
+        if (landing < 0 || ticks <= landing) return ticks;
+        int rolling = ticks - landing;
+        double retained = 1D - Math.pow(PLATE_SKID_RETENTION, rolling);
+        return landing + retained / (1D - PLATE_SKID_RETENTION);
+    }
+
+    /**
+     * Full offset of a free plate relative to its launch point.
+     *
+     * <p>The vertical component is clamped to the real arena floor, so the
+     * display can never sink through the ground. The horizontal component uses
+     * the skid-corrected travel above.</p>
+     */
+    public static PlateFlight plateFlight(double velocityX, double velocityY, double velocityZ,
+                                          int age, double startY, double floorY) {
+        if (!Double.isFinite(velocityX) || !Double.isFinite(velocityY)
+                || !Double.isFinite(velocityZ) || !Double.isFinite(startY)
+                || !Double.isFinite(floorY)) {
+            return new PlateFlight(0D, 0D, 0D, true);
+        }
+        int ticks = Math.max(0, age);
+        double rest = floorY + PLATE_GROUND_REST;
+        double height = plateHeight(velocityY, ticks);
+        boolean landed = startY + height <= rest;
+        if (landed) height = rest - startY;
+        double travel = plateTravelTicks(ticks, velocityY, startY, floorY);
+        return new PlateFlight(velocityX * travel, height, velocityZ * travel, landed);
+    }
+
+    /** Signed tumble of a free plate; the odd sections spin the other way. */
+    public static double plateSpin(int age, int section) {
+        int ticks = Math.max(0, age);
+        double sign = section % 2 == 0 ? -1D : 1D;
+        return sign * ticks * .17D + Math.sin(ticks * .6D + section) * .09D;
+    }
+
+    /**
+     * Reaction of the plates still bolted on after one plate is torn away.
+     *
+     * <p>The seven plates are one chain. If only the lost plate moved, the body
+     * would look like a static prop shedding separate props; the neighbours
+     * must take the shock too. Amplitude decays within a few ticks and the
+     * phase differs per plate, so the chain ripples instead of moving as a
+     * single block.</p>
+     */
+    public static PlateJolt plateJolt(int section, int sinceBreak, int remainingPlates) {
+        int age = Math.max(0, sinceBreak);
+        if (age > 12) return NO_PLATE_JOLT;
+        double decay = 1D - age / 13D;
+        double looseness = 1D - Math.clamp(remainingPlates, 0, ARMOUR_PLATES) / (double) ARMOUR_PLATES;
+        double wave = Math.sin(age * 1.55D + section * 1.9D);
+        double amplitude = .075D * decay * (.45D + looseness);
+        return new PlateJolt(wave * amplitude * .55D, wave * amplitude * .28D,
+                wave * amplitude, wave * amplitude * .8D);
+    }
+
+    // ------------------------------------------------------------------
     // Bounded encounter difficulty, W6-03
     // ------------------------------------------------------------------
 

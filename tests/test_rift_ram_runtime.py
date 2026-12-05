@@ -28,7 +28,10 @@ public class RamRuntimeProbe {
   enum Sound { BLOCK_DEEPSLATE_BREAK, BLOCK_ANVIL_BREAK, BLOCK_DEEPSLATE_HIT, ENTITY_IRON_GOLEM_HURT }
   enum Material { NETHERITE_BLOCK }
   static class Entity { boolean valid=true; boolean isValid(){return valid;}boolean isDead(){return !valid;} }
-  static class BlockDisplay extends Entity {}
+  static class BlockDisplay extends Entity {
+    Location at=new Location(new World());
+    Location getLocation(){return at;}
+  }
   static class Vector { double x,z; Vector(double x,double y,double z){this.x=x;this.z=z;} double getX(){return x;} double getZ(){return z;} }
   static class Vector3f { Vector3f(float x,float y,float z){} }
   static class World {
@@ -43,6 +46,7 @@ public class RamRuntimeProbe {
     Location add(double x,double y,double z){return this;}
     World getWorld(){return world;}
     void setY(double y){} double getX(){return 1;}double getY(){return 65;}double getZ(){return 1;}
+    float getYaw(){return 0F;}
   }
   static class Ravager extends Entity {
     UUID uuid=UUID.randomUUID(); Location at;
@@ -65,7 +69,7 @@ public class RamRuntimeProbe {
     void setAI(boolean b){}void setAware(boolean b){}
   }
   record Piece(BlockDisplay display,int section){}
-  record Debris(BlockDisplay display,Location start,Vector velocity,int born){}
+  record Debris(BlockDisplay display,Location start,Vector velocity,int born,boolean plate){}
   static class Host {
     int removed,changes,failures;
     boolean storageHealthy=true;
@@ -88,7 +92,7 @@ public class RamRuntimeProbe {
   }
   final Host host=new Host(); final World world=new World();
   Ravager ram=new Ravager(world); Action action=Action.CHARGE;
-  int tick,actionTick,impacts,pillarImpacts,lastCharge,lastStomp,nextPillarTick,pillarDisplayFailures;
+  int tick,actionTick,impacts,pillarImpacts,lastCharge,lastStomp,nextPillarTick,pillarDisplayFailures,plateJoltTick;
   void crackPillar(){}
   Skeleton pillarSkeleton; UUID pillarSkeletonId;
   boolean skeletonFallen,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;
@@ -200,6 +204,13 @@ public class RamRuntimeProbe {
         check(!p.pillarDisplays.isEmpty(),"an unfinished pillar keeps its displays");
       }
       check(p.armor.size()==plates-i,"one 3D armor section retired");
+      check(p.debris.stream().filter(Debris::plate).count()==i,
+              "every accepted impact must shed one real plate body");
+      check(p.debris.stream().filter(Debris::plate).allMatch(d->d.display().isValid()),
+              "a shed plate must keep its own display");
+      check(p.armor.stream().allMatch(a->a.display().isValid()),
+              "impact must not invalidate a plate that is still bolted on");
+      check(p.debris.size()<=RiftRamPolicy.PLATE_DEBRIS_CAP,"debris stays inside the hard cap");
       check(p.swarmActors.size()<=RiftRamPolicy.SWARM_CAP,"living elite pack cap");
       p.impact();check(p.impacts==i,"duplicate callback ignored");
       check(p.impactsPresented==i,"impact effect was lost or duplicated");

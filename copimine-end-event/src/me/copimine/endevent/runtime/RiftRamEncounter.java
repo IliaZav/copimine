@@ -115,7 +115,8 @@ public final class RiftRamEncounter {
     private record Piece(BlockDisplay display, Vector offset, Vector3f size, int section) {}
     private record PillarLayer(Material material, double x, double y, double z,
                                Vector3f scale, boolean luminous) {}
-    private record Debris(BlockDisplay display, Location start, Vector velocity, int born) {}
+    /** {@code plate} marks a forged plate torn from the body, not a stone shard. */
+    private record Debris(BlockDisplay display, Location start, Vector velocity, int born, boolean plate) {}
     private record StoneArc(Location origin, Location landing) {
         Location at(double progress) {
             Vector displacement = landing.toVector().subtract(origin.toVector());
@@ -233,6 +234,8 @@ public final class RiftRamEncounter {
     private UUID persistentId;
     private Action action = Action.CHASE;
     private int tick, actionTick, lastCharge, lastStomp, impacts, nextPillarTick;
+    /** Tick of the last chain break; drives the reaction of the remaining plates. */
+    private int plateJoltTick = Integer.MIN_VALUE / 2;
     /**
      * Collisions already absorbed by the pillar that is currently standing.
      *
@@ -1357,7 +1360,7 @@ public final class RiftRamEncounter {
             try {
                 BlockDisplay fragment = block(at, Material.TUFF, new Vector3f(.32F, .24F, .28F));
                 debris.add(new Debris(fragment, at, new Vector(Math.cos(angle) * .14D, .25D,
-                        Math.sin(angle) * .14D), tick));
+                        Math.sin(angle) * .14D), tick, false));
             } catch (RuntimeException unavailable) {
                 break;
             }
@@ -2428,16 +2431,43 @@ public final class RiftRamEncounter {
             struck.getWorld().playSound(struck,Sound.BLOCK_DEEPSLATE_HIT,2,.55f);
             struck.getWorld().playSound(ram.getLocation(),Sound.ENTITY_IRON_GOLEM_HURT,1.8f,.7f);
         }
+        // A shed plate is not deleted: its own body becomes the physical piece.
+        // It inherits the joint's current world position, an outward kick and
+        // the charge's forward momentum, so the armour that disappears from the
+        // rig is exactly the armour that tumbles across the arena.
         for(Iterator<Piece> it=armor.iterator();it.hasNext();) {
-            Piece p=it.next(); if(p.section()==impacts) { host.remove(p.display()); it.remove(); }
+            Piece p=it.next();
+            if(p.section()!=impacts) continue;
+            it.remove();
+            Location plateAt=p.display().getLocation().clone();
+            RiftRamPolicy.PlateDirection outward=RiftRamPolicy.plateOutward(p.section());
+            double yaw=Math.toRadians(ram.getLocation().getYaw());
+            double outwardX=outward.x()*Math.cos(yaw)-outward.z()*Math.sin(yaw);
+            double outwardZ=outward.x()*Math.sin(yaw)+outward.z()*Math.cos(yaw);
+            RiftRamPolicy.PlateVelocity shed=RiftRamPolicy.shedPlateVelocity(outwardX,outwardZ,
+                    direction==null?0:direction.getX(),direction==null?0:direction.getZ(),
+                    RiftRamPolicy.chargeSpeed(impacts-1));
+            if(debris.size()<RiftRamPolicy.PLATE_DEBRIS_CAP) {
+                debris.add(new Debris(p.display(),plateAt,new Vector(shed.x(),shed.y(),shed.z()),tick,true));
+            } else {
+                host.remove(p.display());
+            }
+            plateAt.getWorld().playSound(plateAt,Sound.BLOCK_ANVIL_BREAK,1.7f,.68f);
+            dust(plateAt,14,.3,.25);
         }
+        // One chain shock: every plate still bolted on answers the lost one.
+        plateJoltTick=tick;
         int shards = 3 + (impacts % 3);
         for(int i=0;i<shards;i++) {
             double angle=i*2*Math.PI/shards;
             Location start=ram.getLocation().clone().add(0,2,0);
             try {
                 BlockDisplay shard = block(start, Material.NETHERITE_BLOCK, new Vector3f(.25f, .15f, .4f));
-                debris.add(new Debris(shard, start, new Vector(Math.cos(angle)*.15, .22, Math.sin(angle)*.15), tick));
+                if(debris.size()<RiftRamPolicy.PLATE_DEBRIS_CAP) {
+                    debris.add(new Debris(shard, start, new Vector(Math.cos(angle)*.15, .22, Math.sin(angle)*.15), tick, false));
+                } else {
+                    host.remove(shard);
+                }
             } catch (RuntimeException refusedShard) {
                 // The impact and its release are already committed.
             }
@@ -2639,9 +2669,15 @@ public final class RiftRamEncounter {
         // exists; the armour rig simply has nothing to follow yet.
         if (ram != null && ram.isValid()) {
             double yaw=Math.toRadians(ram.getLocation().getYaw());
+            int remaining=RiftRamPolicy.remainingPlates(impacts);
             for(Piece piece:armor) {
                 Vector v=piece.offset();
-                Location at=ram.getLocation().clone().add(v.getX()*Math.cos(yaw)-v.getZ()*Math.sin(yaw),v.getY(),v.getX()*Math.sin(yaw)+v.getZ()*Math.cos(yaw));
+                RiftRamPolicy.PlateJolt jolt=RiftRamPolicy.plateJolt(
+                        piece.section(),tick-plateJoltTick,remaining);
+                Location at=ram.getLocation().clone().add(
+                        v.getX()*Math.cos(yaw)-v.getZ()*Math.sin(yaw)+jolt.x(),
+                        v.getY()+jolt.y(),
+                        v.getX()*Math.sin(yaw)+v.getZ()*Math.cos(yaw)+jolt.z());
                 at.setYaw(ram.getLocation().getYaw()); host.move(piece.display(), at);
             }
         }
@@ -2673,11 +2709,17 @@ public final class RiftRamEncounter {
         }
         for(Iterator<Debris> it=debris.iterator();it.hasNext();) {
             Debris d=it.next(); int age=tick-d.born();
-            if (age >= 30 || !d.display().isValid()) { host.remove(d.display()); it.remove(); continue; }
-            Location at=d.start().clone().add(d.velocity().clone().multiply(age)).add(0,-.012*age*age,0);
+            int lifetime=d.plate()?RiftRamPolicy.PLATE_DEBRIS_LIFETIME_TICKS:30;
+            if (age >= lifetime || !d.display().isValid()) { host.remove(d.display()); it.remove(); continue; }
+            RiftRamPolicy.PlateFlight flight=RiftRamPolicy.plateFlight(
+                    d.velocity().getX(),d.velocity().getY(),d.velocity().getZ(),
+                    age,d.start().getY(),host.floorY()+1D);
+            Location at=d.start().clone().add(flight.x(),flight.y(),flight.z());
             host.move(d.display(), at);
             Transformation t=d.display().getTransformation();
-            d.display().setTransformation(new Transformation(t.getTranslation(),new Quaternionf().rotateXYZ(age*.18f,age*.12f,age*.09f),t.getScale(),t.getRightRotation()));
+            float spin=d.plate()?(float)RiftRamPolicy.plateSpin(age,d.born()):age*.18f;
+            d.display().setTransformation(new Transformation(t.getTranslation(),
+                    new Quaternionf().rotateXYZ(spin,spin*.65f,spin*.4f),t.getScale(),t.getRightRotation()));
         }
     }
     private boolean hasPendingSwarms() {
@@ -2905,7 +2947,7 @@ public final class RiftRamEncounter {
             Location start=pillar.clone().add(Math.cos(angle)*1.1,1.4,Math.sin(angle)*1.1);
             try {
                 BlockDisplay shard=block(start,Material.OBSIDIAN,new Vector3f(.22f,.18f,.3f));
-                debris.add(new Debris(shard,start,new Vector(Math.cos(angle)*.1,.18,Math.sin(angle)*.1),tick));
+                debris.add(new Debris(shard,start,new Vector(Math.cos(angle)*.1,.18,Math.sin(angle)*.1),tick,false));
             } catch (RuntimeException refusedShard) {
                 // Presentation only: skip the shard, keep the pillar and the wave.
             }
@@ -3613,6 +3655,7 @@ public final class RiftRamEncounter {
         }
         trampleHits.clear(); trampleRoster.clear(); trampleFronts.clear(); chargeHits.clear();
         chargeStuns.clear();
+        plateJoltTick = Integer.MIN_VALUE / 2;
         trampleNextFrontBeat = 0; trampleWarnedBeat = -1;
     }
     public void close() {

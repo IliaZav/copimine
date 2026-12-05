@@ -193,6 +193,7 @@ public class GuardianRespawnRecoveryProbe {
     // The shield-regeneration guard reads the admitted Last Seal guardians.
     boolean lastSealGuardiansAdmitted(){return false;}
     boolean settleLastSealEntry(LivingEntity entity){return true;}
+    void tickLastSealBeatPresentation(LivingEntity entity){}
     boolean isBossCombatRuntimeActive(LivingEntity entity){return entity==boss && entity.valid && !entity.dead
             && (phase==EventPhase.BOSS_ACTIVE || testCombatAiMode);}
     boolean isOfficialEntity(Entity entity){return entity==boss;}

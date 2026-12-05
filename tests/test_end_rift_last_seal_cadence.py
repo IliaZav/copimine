@@ -122,7 +122,8 @@ def test_surviving_seal_pressure_tightens_but_never_spams(tmp_path):
     dispatch = _method(EVENT_SOURCE.read_text(encoding="utf-8"),
                        "private void tickLastSealMajorCast(")
     assert "SealBeat.fromDeaths(guardianRosterOriginal, deaths)" in dispatch
-    assert "cast -> cast == beat.cast()" in dispatch
+    assert "cast -> beat.admits(cast, beatAge)" in dispatch
+    assert "if (beatAge < 30L) return;" in dispatch
     assert "spent | beatBit" in dispatch
     assert "int deaths = guardianDeaths.destroyedCount()" in dispatch and "(double) deaths / guardianRosterOriginal" in dispatch, (
         "pressure must come from the frozen roster, not the live party size"

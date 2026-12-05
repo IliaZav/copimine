@@ -32,6 +32,11 @@ public final class WaveSixForgePolicyTest {
         thePlanIsDeterministic();
         theLakesOnlyAppearAtTheFinalWorkingStage();
         theCarvedBudgetFitsOneDurableBatch();
+        check("top cell", WaveSixForgePolicy.ownsFloorDepth(71, 71));
+        check("shallow trench", WaveSixForgePolicy.ownsFloorDepth(71, 70));
+        check("deep trench below arena bounds", WaveSixForgePolicy.ownsFloorDepth(71, 69));
+        check("foundation is deeper than the mutation", !WaveSixForgePolicy.ownsFloorDepth(71, 68));
+        check("cannot carve above the floor", !WaveSixForgePolicy.ownsFloorDepth(71, 72));
         System.out.println("WaveSixForgePolicyTest: PASS (" + checks + " checks)");
     }
 

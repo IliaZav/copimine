@@ -28,14 +28,21 @@ public final class LastSealMajorCastSchedule {
     }
 
     public enum SealBeat {
-        GUARDED(Cast.SCATTERED_STRIKE),
-        CRACKED(Cast.ERUPTION),
-        FRACTURED(Cast.RING),
-        LAST_DEFENDER(Cast.SCATTERED_STRIKE);
+        GUARDED(Cast.SCATTERED_STRIKE, null),
+        CRACKED(Cast.ERUPTION, Cast.SCATTERED_STRIKE),
+        FRACTURED(Cast.RING, Cast.ERUPTION),
+        LAST_DEFENDER(Cast.SCATTERED_STRIKE, Cast.ERUPTION);
 
         private final Cast cast;
-        SealBeat(Cast cast) { this.cast = cast; }
+        private final Cast fallback;
+        SealBeat(Cast cast, Cast fallback) {
+            this.cast = cast;
+            this.fallback = fallback;
+        }
         public Cast cast() { return cast; }
+        public boolean admits(Cast requested, long age) {
+            return requested != null && (requested == cast || age >= 140L && requested == fallback);
+        }
 
         public static SealBeat fromDeaths(int roster, int destroyed) {
             if (roster < 1 || destroyed >= roster) return null;

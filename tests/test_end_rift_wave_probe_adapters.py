@@ -205,6 +205,7 @@ public final class WaveProbeAdapterHarness {
     Location coreCombatAnchorLocation() { return new Location(Bukkit.world, true); }
     boolean isArenaLocation(Location location) { return location.inArena; }
     boolean isInsideOwnedPrisonerAnchor(Player player) { return false; }
+    boolean isInsideOwnedWaveSixForge(Location feet) { return false; }
     // Production admission excludes the permanent rest area (the protected safe
     // zone). This fixture has no configured safe zone, so no probe seat is one.
     boolean isPermanentRestArea(Location location) { return false; }

@@ -1792,6 +1792,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private record LastSealThrowFollowup(long generation, UUID boss, UUID player,
                                          Location landing, long expiresAt) {}
     private LastSealThrowFollowup lastSealThrowFollowup;
+    private record LastSealScriptBeat(long generation, UUID boss, LastSealMajorCastSchedule.SealBeat beat,
+                                      long startedTick) {}
+    private LastSealScriptBeat lastSealScriptBeat;
     /**
      * display id → player id for every tentacle currently holding a body.
      *
@@ -13360,9 +13363,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onArenaIgnite(BlockIgniteEvent event) {
-        if (isProtectedEventLocation(event.getBlock().getLocation())) {
+        Block igniter = event.getIgnitingBlock();
+        if (isProtectedEventLocation(event.getBlock().getLocation())
+                || igniter != null && isInsideOwnedWaveSixForge(igniter.getLocation())) {
             event.setCancelled(true);
         }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onForgeLavaForm(org.bukkit.event.block.BlockFormEvent event) {
+        if (isInsideOwnedWaveSixForge(event.getBlock().getLocation())
+                && event.getBlock().getType() == Material.LAVA) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -17147,7 +17158,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return phase != EventPhase.UNLOCKED
                 && (isArenaLocation(location) || isGateLocation(location)
                 || isRealitySplitBarrierPlacementLocation(location)
-                || isWave4ObeliskObeliskCell(location));
+                || isWave4ObeliskObeliskCell(location)
+                || isInsideOwnedWaveSixForge(location));
     }
 
     private boolean isProtectedInventory(Inventory inventory) {
@@ -25384,7 +25396,32 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && (player.getGameMode() != GameMode.CREATIVE || captureTestRoster) && player.getWorld() != null
                 && player.getWorld().getName().equals(worldName)
                 && !isPermanentRestArea(player.getLocation())
-                && (isArenaLocation(player.getLocation()) || isInsideOwnedPrisonerAnchor(player));
+                && (isArenaLocation(player.getLocation()) || isInsideOwnedPrisonerAnchor(player)
+                || isInsideOwnedWaveSixForge(player.getLocation()));
+    }
+
+    private boolean isInsideOwnedWaveSixForge(Location feet) {
+        if (feet == null || activeWave != 6 || waveSixStructures.isEmpty()
+                || feet.getBlockY() < arenaMinY - WaveSixForgePolicy.MAX_DEPTH
+                || feet.getBlockY() >= arenaMinY) return false;
+        World world = feet.getWorld();
+        int x = feet.getBlockX(), z = feet.getBlockZ();
+        if (world == null || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        int floor = combatFloorY();
+        if (!WaveSixForgePolicy.ownsFloorDepth(floor, feet.getBlockY())
+                || !isArenaLocation(new Location(world, feet.getX(), floor, feet.getZ()))
+                || !world.getBlockAt(x, floor, z).getType().isAir()) return false;
+        for (WaveSixStructureBatch batch : waveSixStructures.values()) {
+            if (batch.world() != world || batch.generation() != generation || !Objects.equals(eventId, batch.eventId())
+                    || !"minecraft:air".equals(batch.authored().get(x + ":" + floor + ":" + z))) continue;
+            for (int depth = 1; depth <= WaveSixForgePolicy.MAX_DEPTH; depth++) {
+                int bottom = floor - depth;
+                String lava = batch.authored().get(x + ":" + bottom + ":" + z);
+                if (lava != null && lava.startsWith("minecraft:lava[") && feet.getY() >= bottom
+                        && world.getBlockAt(x, bottom, z).getBlockData().getAsString().equals(lava)) return true;
+            }
+        }
+        return false;
     }
 
     private boolean isInsideOwnedPrisonerAnchor(Player player) {
@@ -30983,6 +31020,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private int placeWaveSixBlocks(String ownerEvent, long ownerGeneration,
                                    List<int[]> cells, List<String> materials, boolean terrain) {
+        if (ownerGeneration != generation || !Objects.equals(ownerEvent, eventId)
+                || activeWave != 6 || !canOwnWaveObjective(6)) return -1;
         String mutation = terrain ? "RIFT_FORGE" : "RIFT_STRUCTURE";
         int cellLimit = terrain ? 4096 : 512;
         if (cells == null || materials == null || cells.isEmpty()
@@ -31015,12 +31054,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<Block> admitted = new ArrayList<>(cells.size());
         List<String> admittedMaterials = new ArrayList<>(cells.size());
         Set<Column> refusedColumns = new HashSet<>();
+        int trenchFloor = terrain ? combatFloorY() : 0;
+        var protectedCell = lastSealProtectedCells();
         for (int index = 0; index < cells.size(); index++) {
             int[] cell = cells.get(index);
             if (cell == null || cell.length != 3) return -1;
             int x = cell[0], y = cell[1], z = cell[2];
             Location at = new Location(world, x + .5D, y, z + .5D);
-            if (!isArenaLocation(at) || y < world.getMinHeight() || y >= world.getMaxHeight()
+            // The authorized square begins at its visible floor on the live
+            // layout. Journal only the two approved sub-floor levels beneath
+            // that square, with protected cells checked at both elevations.
+            Location surface = terrain ? new Location(world, at.getX(), trenchFloor, at.getZ()) : at;
+            boolean legalDepth = !terrain || WaveSixForgePolicy.ownsFloorDepth(trenchFloor, y);
+            if (!legalDepth || !isArenaLocation(surface) || protectedCell.test(surface) || protectedCell.test(at)
+                    || y < world.getMinHeight() || y >= world.getMaxHeight()
                     || !world.isChunkLoaded(x >> 4, z >> 4)
                     || !world.getWorldBorder().isInside(at)) {
                 if (terrain) { refusedColumns.add(new Column(x, z)); continue; }
@@ -31045,7 +31092,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             String wanted;
             try {
-                wanted = Bukkit.createBlockData(materials.get(index)).getAsString();
+                BlockData desired = Bukkit.createBlockData(materials.get(index));
+                if (terrain && desired.getMaterial() != Material.AIR && desired.getMaterial() != Material.LAVA) return -1;
+                if (terrain && desired.getMaterial() == Material.LAVA
+                        && (y == trenchFloor || !stableForgeFoundation(world, x, y - 1, z))) {
+                    refusedColumns.add(new Column(x, z));
+                    continue;
+                }
+                wanted = desired.getAsString();
             } catch (IllegalArgumentException invalid) {
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=invalid-material "
                         + materials.get(index));
@@ -31161,6 +31215,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return slot;
     }
 
+    private boolean stableForgeFoundation(World world, int x, int y, int z) {
+        if (y < world.getMinHeight() || y >= world.getMaxHeight() || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        Block below = world.getBlockAt(x, y, z);
+        return below.getType().isSolid() && !below.isLiquid()
+                && !(below.getState(false) instanceof org.bukkit.block.TileState);
+    }
+
     private RiftRamEncounter.ForgeProgress advanceWaveSixForge(int id, String ownerEvent, long ownerGeneration) {
         var carve = waveSixForgeCarves.get(id);
         var batch = waveSixStructures.get(id);
@@ -31190,7 +31251,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 int bottom = carve.cells.get(end - 1).floorY();
                 var column = new BoundingBox(first.x(), bottom, first.z(),
                         first.x() + 1D, first.floorY() + 2.2D, first.z() + 1D);
-                if (!world.getNearbyEntities(column, actor -> (actor instanceof Player || actor instanceof Ravager)
+                if (!stableForgeFoundation(world, first.x(), bottom - 1, first.z())
+                        || !world.getNearbyEntities(column, actor -> (actor instanceof Player || actor instanceof Ravager)
                         && actor.isValid() && !actor.isDead()).isEmpty()) {
                     carve.next = end;
                     carve.skippedColumns++;
@@ -60122,6 +60184,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         reconcileGuardianShieldOrbit(boss, !damageWindowOpen && tentacleGuardianShielded());
         if (!settleLastSealEntry(boss)) return;
+        tickLastSealBeatPresentation(boss);
         // Regeneration is possible only after the roster has been physically admitted.
         if (lastSealGuardiansAdmitted()) tickGuardianProtectedRegeneration(boss);
         if (permanentTarget <= 0) {
@@ -60747,6 +60810,39 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return lastSealRing;
     }
 
+    private void tickLastSealBeatPresentation(LivingEntity boss) {
+        var beat = LastSealMajorCastSchedule.SealBeat.fromDeaths(guardianRosterOriginal, guardianDeaths.destroyedCount());
+        if (beat == null || guardianDeaths.cocoonBroken()) {
+            lastSealScriptBeat = null;
+            return;
+        }
+        if (lastSealScriptBeat == null || lastSealScriptBeat.generation() != generation
+                || !boss.getUniqueId().equals(lastSealScriptBeat.boss()) || lastSealScriptBeat.beat() != beat) {
+            lastSealScriptBeat = new LastSealScriptBeat(generation, boss.getUniqueId(), beat, eventTickCounter);
+            boss.getWorld().playSound(boss.getLocation(), Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE,
+                    SoundCategory.HOSTILE, 1.15F, .70F - beat.ordinal() * .075F);
+        }
+        long age = eventTickCounter - lastSealScriptBeat.startedTick();
+        if (age >= 30L || age % 6L != 0L) return;
+        Location centre = coreCombatAnchorLocation();
+        if (centre == null || centre.getWorld() != boss.getWorld()) return;
+        double progress = (age + 6D) / 30D;
+        double radius = 4D + progress * (7D + beat.ordinal() * 4D);
+        var dust = new Particle.DustOptions(Color.fromRGB(177 + 22 * beat.ordinal(), 83, 246), 1.35F);
+        for (int index = 0; index < 24; index++) {
+            double angle = index * Math.PI / 12D + progress * .45D;
+            Location lip = centre.clone().add(Math.cos(angle) * radius, .18D, Math.sin(angle) * radius);
+            if (!isArenaLocation(lip)) continue;
+            spawnEventParticle(lip, Particle.DUST, 2, .12D, .08D, .12D, 0D, dust);
+            if (index % 4 == 0) {
+                Location flare = lip.clone().add(0D, .8D + beat.ordinal() * .65D, 0D);
+                if (isArenaLocation(flare) && flare.getBlock().isPassable()) {
+                    spawnEventParticle(flare, Particle.SOUL_FIRE_FLAME, 2, .14D, .22D, .14D, .015D);
+                }
+            }
+        }
+    }
+
     private void tickLastSealMajorCast(LivingEntity boss, boolean pinned, long now) {
         if (!canOwnCocoonBeam(boss, pinned) || !lastSealGuardiansAdmitted()
                 || bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
@@ -60755,7 +60851,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (lastSealThrowFollowup != null) return;
         int deaths = guardianDeaths.destroyedCount();
         var beat = LastSealMajorCastSchedule.SealBeat.fromDeaths(guardianRosterOriginal, deaths);
-        if (beat == null) return;
+        if (beat == null || lastSealScriptBeat == null || lastSealScriptBeat.beat() != beat
+                || lastSealScriptBeat.generation() != generation || !lastSealScriptBeat.boss().equals(boss.getUniqueId())) return;
+        long beatAge = eventTickCounter - lastSealScriptBeat.startedTick();
+        if (beatAge < 30L) return;
         double pressure = (double) deaths / guardianRosterOriginal;
         var receipts = boss.getPersistentDataContainer();
         var key = new NamespacedKey(this, "last_seal_beats");
@@ -60776,7 +60875,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         lastSealMajorCasts.tryStart(generation, boss.getUniqueId(), eventTickCounter, pressure,
-                cast -> cast == beat.cast(), ready -> rankLastSealCasts(boss, ready),
+                cast -> beat.admits(cast, beatAge), ready -> rankLastSealCasts(boss, ready),
                 cast -> {
                     EndRiftAiPolicy.BossSpell spell = lastSealSpellFor(cast);
                     if (spell == null) return false;
@@ -61064,6 +61163,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void clearKaguneRingCast(String reason) {
         lastSealThrowFollowup = null;
+        lastSealScriptBeat = null;
         if (lastSealRing != null) lastSealRing.cancel(reason);
         for (var lane : List.copyOf(lastSealConstructs))
             lane.cancel(reason);
@@ -62531,6 +62631,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         clusteredPlayersNear(participants, target, 3.0D),
                         eventTickCounter < guardianHeavyContactUntil
                                 .getOrDefault(target.getUniqueId(), 0L)));
+        if (choice == KaguneGuardianFightPolicy.Attack.SPIN && (bossHazardReservationId != null
+                || lastSealThrowFollowup != null || guardianStrikes.values().stream()
+                .anyMatch(strike -> strike.attack() == KaguneGuardianFightPolicy.Attack.SPIN))) {
+            choice = KaguneGuardianFightPolicy.Attack.SWEEP;
+        }
         guardianLastAttack.put(display.getUniqueId(), choice);
         return choice;
     }

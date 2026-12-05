@@ -65,6 +65,12 @@ public final class WaveSixForgePolicy {
     public static final double MAX_RADIUS = 30.0D;
     /** Deepest planned excavation (§6.6: 1–2 blocks). */
     public static final int MAX_DEPTH = 2;
+
+    /** Inclusive authored depth of a journaled forge column. */
+    public static boolean ownsFloorDepth(int floor, int blockY) {
+        long depth = (long) floor - blockY;
+        return depth >= 0L && depth <= MAX_DEPTH;
+    }
     /** Main channels of the network (§6.6: 4–5). */
     public static final int MAIN_CHANNELS = WaveSixTowerPolicy.FORGE_CHANNELS;
     /** Branches off those channels (§6.6: 8–12). */

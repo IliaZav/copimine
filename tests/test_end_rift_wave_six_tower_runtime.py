@@ -129,6 +129,9 @@ def test_forge_applies_and_restores_columns_before_releasing_progress():
     server = SERVER.read_text(encoding='utf-8')
     prepare = server[server.index('private int placeWaveSixBlocks('):
                      server.index('private RiftRamEncounter.ForgeProgress advanceWaveSixForge(')]
+    assert 'WaveSixForgePolicy.ownsFloorDepth(trenchFloor, y)' in prepare
+    assert 'isArenaLocation(surface)' in prepare
+    assert 'stableForgeFoundation(world, x, y - 1, z)' in prepare
     assert prepare.index('journal.prepare(') < prepare.index('waveSixForgeCarves.put(')
     apply = server[server.index('private RiftRamEncounter.ForgeProgress advanceWaveSixForge('):
                    server.index('private RiftRamEncounter.ForgeProgress coolWaveSixForge(')]
@@ -137,6 +140,7 @@ def test_forge_applies_and_restores_columns_before_releasing_progress():
     for method in (apply, restore):
         assert 'WAVE_SIX_FORGE_BLOCKS_PER_TICK' in method
         assert 'world.getNearbyEntities(' in method
+    assert apply.index('stableForgeFoundation(world, first.x(), bottom - 1, first.z())') < apply.index('block.setBlockData(')
     assert apply.index('cell.floorOriginal().equals(') < apply.index('block.setBlockData(')
     assert restore.index('live.equals(cell.webOriginal())') < restore.index('restoreBlock(')
     assert restore.index('cooling.columns.isEmpty()') < restore.index('journal().markRestored()')
@@ -170,8 +174,10 @@ def test_the_forge_is_a_real_journaled_lava_network():
     # A real two-block trench traps a ground walker. The Ram is invulnerable, so
     # this is a progression stall, not damage: it is nudged back to the dry disc
     # inside CHANNEL_START instead of standing in its own lava.
-    assert 'private void rescueRamFromForge()' in runtime
-    assert 'WaveSixForgePolicy.depthAt(forgeInstalledPhase, dx, dz) <= 0' in runtime
+    assert 'private boolean rescueRamFromForge()' in runtime
+    assert runtime.index('if (rescueRamFromForge())') < runtime.index('fail("ravager-outside-arena")')
+    assert 'isCarvedForgeColumn(at, forgeInstalledPhase)' in runtime
+    assert 'world.getBlockAt(x, y - depth, z).getType() == Material.LAVA' in runtime
     assert 'rescueRamFromForge();' in runtime
     assert 'WaveSixForgePolicy.burns(' in runtime
     assert 'WaveSixForgePolicy.CARVE_WARNING_TICKS' in runtime

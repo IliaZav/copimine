@@ -185,6 +185,7 @@ public final class RiftRamEncounter {
      * is still in the floor, and a new mask would burn a dry surface.</p>
      */
     private WaveSixTowerPolicy.Phase forgeInstalledPhase;
+    private int forgeEscapeStarted = -1;
     private WaveSixTowerPolicy.Phase forgeApplyingPhase;
     /** Host batch owning the real lava blocks; negative while nothing is carved. */
     private int forgeBatchId = -1;
@@ -985,7 +986,15 @@ public final class RiftRamEncounter {
             return;
         }
         if (ram==null || !ram.isValid() || ram.isDead()) { fail("ravager-lost-without-death-receipt"); return; }
-        if (!host.inArena(ram.getLocation())) { fail("ravager-outside-arena"); return; }
+        if (!host.inArena(ram.getLocation())) {
+            if (rescueRamFromForge()) {
+                if (forgeEscapeStarted < 0) forgeEscapeStarted = tick;
+                if (tick - forgeEscapeStarted < 48) return;
+            }
+            fail("ravager-outside-arena");
+            return;
+        }
+        forgeEscapeStarted = -1;
         if (tick % 20 == 0) refreshMissingDisplays();
         if (closed) return;
         tickPillarSkeleton(players);
@@ -1036,19 +1045,26 @@ public final class RiftRamEncounter {
                     avoidPillar();
                     return;
                 }
-                if(focus==null) return;
-                // A stomp is refused during a charge, a stun, the spawn frame and
-                // the completion transition: firing it there would either cancel a
-                // committed charge or hit a party still reading the charge line.
-                if(RiftRamPolicy.mayStartStomp(RiftRamPolicy.State.CHASING, (long)tick*50L,
-                        (long)lastStomp*50L, RiftRamPolicy.stompCooldownTicks(players.size()))) {
-                    begin(Action.TRAMPLE_WARN); hold();
-                    ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_STUNNED,1.6f,.6f);
-                } else if(pillarId!=null && tick-nextPillarTick>=20
-                        && tick-lastCharge>=RiftRamPolicy.chargeCooldownTicks(players.size())) {
-                    target=focus.getUniqueId(); chargeAim=focus.getLocation().clone();
-                    face(chargeAim); begin(Action.CHARGE_WARNING); hold();
-                    ram.getWorld().playSound(ram.getLocation(),Sound.ENTITY_RAVAGER_ROAR,1.7f,.8f);
+                if (focus == null) return;
+                if (cannonVolleyStarted >= 0) {
+                    avoidPillar();
+                    return;
+                }
+                // The players' charge into the live tower advances the siege.
+                // Give that window priority when both signature moves are ready.
+                if (pillarId != null && !pillarColliderPending && tick - nextPillarTick >= 20
+                        && tick - lastCharge >= RiftRamPolicy.chargeCooldownTicks(players.size())) {
+                    target = focus.getUniqueId();
+                    chargeAim = focus.getLocation().clone();
+                    face(chargeAim);
+                    begin(Action.CHARGE_WARNING);
+                    hold();
+                    ram.getWorld().playSound(ram.getLocation(), Sound.ENTITY_RAVAGER_ROAR, 1.7F, .8F);
+                } else if (RiftRamPolicy.mayStartStomp(RiftRamPolicy.State.CHASING, (long) tick * 50L,
+                        (long) lastStomp * 50L, RiftRamPolicy.stompCooldownTicks(players.size()))) {
+                    begin(Action.TRAMPLE_WARN);
+                    hold();
+                    ram.getWorld().playSound(ram.getLocation(), Sound.ENTITY_RAVAGER_STUNNED, 1.6F, .6F);
                 } else {
                     tryStartStoneBarrage(focus, players);
                     avoidPillar();
@@ -2032,16 +2048,13 @@ public final class RiftRamEncounter {
      * with a bounded upward impulse. The nudge is deliberately small and only
      * fires while the feet are actually below the dry floor.</p>
      */
-    private void rescueRamFromForge() {
-        if (!forgeLive() || ram == null || !ram.isValid() || ram.isDead()
-                || pillar == null) {
-            return;
-        }
+    private boolean rescueRamFromForge() {
+        if (!forgeLive() || ram == null || !ram.isValid() || ram.isDead() || pillar == null) return false;
         Location at = ram.getLocation();
-        if (at.getY() > host.floorY() + 0.75D) return;
+        if (at.getY() > host.floorY() + .75D || at.getY() < host.floorY() - WaveSixForgePolicy.MAX_DEPTH
+                || !isCarvedForgeColumn(at, forgeInstalledPhase)) return false;
         double dx = at.getX() - pillar.getX();
         double dz = at.getZ() - pillar.getZ();
-        if (WaveSixForgePolicy.depthAt(forgeInstalledPhase, dx, dz) <= 0) return;
         Vector inward = new Vector(-dx, 0.0D, -dz);
         if (inward.lengthSquared() < 0.25D) {
             inward = direction == null ? new Vector(1.0D, 0.0D, 0.0D)
@@ -2050,6 +2063,7 @@ public final class RiftRamEncounter {
         inward.normalize().multiply(0.34D).setY(0.45D);
         ram.setVelocity(inward);
         ram.setFireTicks(0);
+        return true;
     }
 
     /** Drive the announced carve; called every tick while the tower stands. */
@@ -2281,14 +2295,18 @@ public final class RiftRamEncounter {
         if (!WaveSixForgePolicy.burns(phase, dx, dz, at.getY() - (host.floorY() + 1.0D))) {
             return false;
         }
-        int x = pillar.getBlockX() + (int) Math.round(dx);
-        int z = pillar.getBlockZ() + (int) Math.round(dz);
-        World world = pillar.getWorld();
-        if (world == null || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
-        int y = host.floorY();
-        if (y < world.getMinHeight() || y >= world.getMaxHeight()) return false;
-        // Carved cells removed the top support; an untouched cell is still solid.
-        return !world.getBlockAt(x, y, z).getType().isSolid();
+        return isCarvedForgeColumn(at, phase);
+    }
+
+    private boolean isCarvedForgeColumn(Location at, WaveSixTowerPolicy.Phase phase) {
+        World world = at.getWorld();
+        if (!world.equals(pillar.getWorld())) return false;
+        int x = at.getBlockX(), z = at.getBlockZ(), y = host.floorY();
+        int depth = WaveSixForgePolicy.depthAt(phase, x - pillar.getBlockX(), z - pillar.getBlockZ());
+        if (depth <= 0 || y - depth < world.getMinHeight() || y >= world.getMaxHeight()
+                || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        return world.getBlockAt(x, y, z).isPassable()
+                && world.getBlockAt(x, y - depth, z).getType() == Material.LAVA;
     }
 
     /**

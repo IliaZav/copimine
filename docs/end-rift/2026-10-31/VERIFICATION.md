@@ -401,3 +401,43 @@ owner's Prism instance with the previous `36da066b…` saved as
 **Still BLOCKED.** `NATIVE_BLOCKED` for the actual break, tumble and landing
 frames; only the owner can capture them in his window. No visual requirement is
 claimed as passed.
+
+## 11. Pass of 2026-12-06: a telegraphed cannon volley could vanish
+
+**Measured cause.** `RiftRamEncounter.advance()` returns early while the forge
+rescue pulls the Ram out of a lava trench (`tick - forgeEscapeStarted < 48`)
+before it reaches `tickTowerMechanisms()`. The global tick counter still
+advances, so a cannon volley released inside that window skipped the exact
+`age == CANNON_WARNING_TICKS` branch: the arming ring and smoke rendered, the
+warnings were never released, no core was spawned and the volley reset silently.
+A player saw a telegraph that could not hit.
+
+**Fix.** Release is now a pure predicate, `WaveSixTowerPolicy.cannonReleaseDue(
+age, armed)` (`armed && age >= CANNON_WARNING_TICKS`), and the runtime restarts
+the flight clock (`cannonVolleyStarted = tick - CANNON_WARNING_TICKS`) when the
+release is late. The core still flies its arc instead of landing invisibly, the
+cleared waggle cannot fire twice, and an uninterrupted volley keeps its original
+release tick.
+
+**Verified.** `WaveSixTowerPolicyTest` is `PASS (56 checks)` with the new
+predicate cases (inside the window, exact tick, `+1`/`+48` late, cleared waggle).
+`test_end_rift_wave_six_tower_runtime.py` — **12 passed**, including a probe that
+pins the late-release path and the flight-clock restart. The server-plugin
+contract (`test_minecraft_migration_server_plugins.py`) is
+**138 passed, 3 skipped**. The End Rift gate is `GATE_EXIT=0` with
+**156 passed, 2 skipped** and `End Rift current local checks passed`. The jar
+rebuilt from this tree contains `cannonReleaseDue` and its call site (`javap`),
+and the pin was rewritten to **3 245 787 B / `357b6953…`** (331 history
+asserts); `check_pins.py` matches on disk.
+
+**Deployed.** `deploy_visual_20261205.sh 357b6953…`: local and staged hashes
+matched, the previous `9f0342be…` jar was backed up as
+`/opt/copimine-game/backups/end-rift-jar-20261205T231353Z`. The new JVM started
+at `06:14:12` (server time), `Done (46.785s)` at `06:14:46`, installed
+`sha256` is `357b6953…`, `SEVERE|ERROR` count **0** in the new log and
+`systemctl is-active` → `active`. The deploy script's own window still prints the
+previous JVM's shutdown `Done` and its RCON main-thread error, so the new boot was
+verified separately from `logs/latest.log`.
+
+**Still BLOCKED.** The cannon core's flight frames remain `NATIVE_BLOCKED`: they
+need the owner's window. Nothing here claims a visual pass.

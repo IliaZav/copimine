@@ -1632,3 +1632,28 @@ recovery, 360°, поза ≈ −58°, множитель 0.82, push 5), `SealBe
 | Deploy | `deploy_visual_20261205.sh de5a31c0…`; remote `sha256sum` совпал; backup `/opt/copimine-game/backups/end-rift-jar-20261205T174458Z`. Новая загрузка проверена отдельно: старт `00:45:17`, `Done (45.006s)` в `00:45:49`, `SEVERE\|ERROR` count **0** после старта, `systemctl is-active` → `active`, установленный sha256 `de5a31c0…`. Затем владелец установил свой кандидат `9f0342be…`: старт `01:02:18`, `Done (46.480s)`, `SEVERE\|ERROR` count **0**, сервис `active` |
 | Client install | `CopiMineClient-0.1.5+26.3.jar` — sha256 `684aa52c…`, 30 914 801 B; скопирован в `ElyPrismLauncher/instances/Copimine/minecraft/mods`. Прежний `1c26acce…` (sha256 `36da066b…`, 30 912 514 B) сохранён как `CopiMineClient-0.1.5+26.3.jar.backup-20261205-2301` |
 | Native | `NATIVE_BLOCKED` — кадры срыва пластины, кувырка и приземления даёт только владелец в своём окне |
+
+### 2026-12-06 — потерянный выпуск пушки (CodeRabbit, раунд 2)
+
+CodeRabbit по коммитам владельца (`e49f3110`/`3d952266`/`98af0c91`) вернул один
+`minor`: при раннем выходе из forge-rescue `advance()` не доходит до
+`tickTowerMechanisms()`, глобальный тик идёт дальше, и выпуск пушки с
+`age == CANNON_WARNING_TICKS` пропускался. Предупреждение (кольцо и дым) уже
+нарисовано, но ядро не появлялось: телеграф без урона.
+
+| Area | Change | Where |
+|---|---|---|
+| Predicate | `cannonReleaseDue(age, armed)` — выпуск на первом обновлении не раньше окна предупреждения | `domain/WaveSixTowerPolicy` |
+| Runtime | Поздний выпуск перезапускает часы полёта (`cannonVolleyStarted = tick - CANNON_WARNING_TICKS`), ядро всё ещё летит по дуге; очищенный waggle не стреляет второй раз | `RiftRamEncounter.tickCannonVolley` |
+| Contracts | 8 новых проверок предиката (окно, точный тик, `+1`/`+48`, пустой waggle); runtime-проба на поздний выпуск и перезапуск часов | `tests/WaveSixTowerPolicyTest.java`, `tests/test_end_rift_wave_six_tower_runtime.py` |
+
+| Step | Evidence |
+|---|---|
+| Unit | `WaveSixTowerPolicyTest: PASS (56 checks)` (JDK 25) |
+| pytest | `test_end_rift_wave_six_tower_runtime.py` — 12 passed; `test_minecraft_migration_server_plugins.py` — 138 passed, 3 skipped |
+| Gate | `RunEndRiftEventChecks.ps1 -JavaHome Temurin 25.0.4.1` → `GATE_EXIT=0`, `156 passed, 2 skipped`, `End Rift current local checks passed` |
+| Artifact | `CopiMineEndEvent-26.3.jar` — sha256 `357b6953337402a4371ab926526a2619246570521b335af77a5229c413b0d4d6`, sha512 `36232231…`, 3 245 787 B; `javap` видит `cannonReleaseDue` и вызов в `RiftRamEncounter` |
+| Repin | `repin_20261130.py`: lock `9f0342be…` → `357b6953…`, 331 history-assert, inventory; `check_pins.py` совпадает по диску |
+| Commit/CI | `f71c4ac3` (код), затем `docs`-коммит; CI — см. финальный SHA ниже |
+| Deploy | `deploy_visual_20261205.sh 357b6953…`: staged и remote sha совпали, backup `/opt/copimine-game/backups/end-rift-jar-20261205T231353Z`; новый JVM стартовал `06:14:12`, `Done (46.785s)` в `06:14:46`, `SEVERE\|ERROR` count **0**, установленный sha256 `357b6953…`, сервис `active` |
+| Native | `NATIVE_BLOCKED` — кадры полёта ядра даёт только владелец в своём окне |

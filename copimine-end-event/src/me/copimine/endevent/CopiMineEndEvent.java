@@ -63510,12 +63510,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || bossPhase != BossPhase.LAST_SEAL || guardianDeaths.cocoonBroken()
                 || !isBossCombatRuntimeActive(boss) || eventTickCounter >= combo.expiresAt()
                 || target == null || !target.getWorld().equals(combo.landing().getWorld())
-                || !isActiveBossParticipant(target) || !isLastSealMajorTarget(target)) {
+                || !isActiveBossParticipant(target) || isPlayerUnderTentacleControl(target)) {
             lastSealThrowFollowup = null;
             return;
         }
-        // Keep the square locked on the predicted landing. A player who changes
-        // their flight path or moves after landing can escape the warned stems.
+        // The fall lease excludes this player from ordinary Last Seal targeting
+        // while airborne. This already committed square must keep its own lock.
         if (eventTickCounter % 4L != 0L || target.getVelocity().getY() > .1D
                 || target.getY() - combo.landing().getY() > 15D
                 || bossHazardReservationId != null || isKaguneRingCastActive()

@@ -307,6 +307,8 @@ public final class KaguneModelImporter {
                     from.z + (to.z - from.z) * t);
         }
 
+        public float[] coordinates() { return new float[]{x, y, z}; }
+
         public Vec3 subtract(Vec3 other) {
             return new Vec3(x - other.x, y - other.y, z - other.z);
         }

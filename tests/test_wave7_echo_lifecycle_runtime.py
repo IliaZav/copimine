@@ -25,9 +25,12 @@ def test_echo_resume_requires_wave7_return_admission_in_tick_and_combat_context(
     combat = method_body(source, "private EchoCombatAdmission.Context currentNamedEchoCombatContext(")
 
     assert "RealitySplitEchoDuelState.ownerMayResume(" in tick
-    assert "attemptLifecycle.isCombatAdmitted(cell.owner(), generation)" in tick
+    assert "namedEchoOwnerAdmitted(cell.owner())" in tick
     assert "RealitySplitEchoDuelState.ownerMayResume(" in combat
-    assert "attemptLifecycle.isCombatAdmitted(pair.owner(), pair.generation())" in combat
+    assert "namedEchoOwnerAdmitted(pair.owner())" in combat
+    admitted = method_body(source, "private boolean namedEchoOwnerAdmitted(")
+    assert "attemptLifecycle.isCombatAdmitted(owner, generation)" in admitted
+    assert "ownsDisposableWaveRuntime(7) && sandboxWaveRoster.contains(owner)" in admitted
 
 
 def test_echo_repeated_disconnect_reuses_persisted_deadline_in_tick():

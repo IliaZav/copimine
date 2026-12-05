@@ -64,6 +64,15 @@ public final class PermanentKaguneRig {
                             cuboid.origin().subtract(bone.origin()), cuboid.rotation()));
             Vec3 min = cuboid.from().subtract(cuboid.origin());
             Vec3 max = cuboid.to().subtract(cuboid.origin());
+            if (!sections.isEmpty()) {
+                Section previous = sections.getLast();
+                double[] joint = TentacleRigTransformPolicy.jointOffset(previous.transform().get(new float[16]),
+                        previous.min().coordinates(), previous.max().coordinates(),
+                        matrix.get(new float[16]), min.coordinates(), max.coordinates());
+                matrix.m30(matrix.m30() + (float) joint[0]);
+                matrix.m31(matrix.m31() + (float) joint[1]);
+                matrix.m32(matrix.m32() + (float) joint[2]);
+            }
             BoundingBox broad = worldAlignedBounds(root, matrix, min, max).expand(PICK_MARGIN);
             sections.add(new Section(GROUPS.indexOf(bone.name()), root.toVector(), matrix, min, max, broad));
         }

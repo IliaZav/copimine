@@ -23,7 +23,8 @@ def test_named_trial_completion_sound_fires_only_on_first_completion() -> None:
     assert "for (UUID owner : trial.owners())" in body
     assert "player.playSound(player.getLocation(), Sound.BLOCK_BEACON_ACTIVATE" in body
     assert "SoundCategory.PLAYERS, 0.7F, 1.2F" in body
-    assert body.count("playSound(") == 1
+    assert body.count("Sound.BLOCK_BEACON_ACTIVATE") == 1
+    assert body.index("WAVE7_SEQUENTIAL_ADVANCE_SAVE_FAILED") < body.index("Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE")
 
 
 def test_sound_matrix_matches_the_named_trial_completion_cue() -> None:

@@ -9,6 +9,8 @@ import me.copimine.endevent.runtime.PermanentKaguneRig.Section;
 import org.bukkit.Location;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,6 +65,38 @@ class PermanentKaguneRigTest {
         assertFalse(strikeTouches(contact, jumped));
         assertFalse(strikeTouches(contact, side));
         assertFalse(strikeTouches(contact, behind));
+    }
+
+    @Test void spinKeepsEveryJointVisibleAndInsideBothAdjacentSegments() {
+        var attack = KaguneGuardianFightPolicy.Attack.SPIN;
+        var states = List.of(TentacleAnimationPolicy.State.SMALL_WINDUP,
+                TentacleAnimationPolicy.State.SMALL_STRIKE, TentacleAnimationPolicy.State.SMALL_RECOVERY);
+        var durations = List.of(attack.windupTicks(), KaguneGuardianFightPolicy.SPIN_ACTIVE_TICKS,
+                KaguneGuardianFightPolicy.SPIN_RECOVERY_TICKS);
+        for (int phase = 0; phase < states.size(); phase++) {
+            var state = states.get(phase);
+            int length = durations.get(phase);
+            for (int tick = 0; tick < length; tick++) {
+                float yaw = 180F + (phase == 1 ? (float) KaguneGuardianFightPolicy.spinYawOffset(tick, length) : 0F);
+                float pitch = KaguneGuardianFightPolicy.strikePitch(attack, state, tick, length);
+                var sections = PermanentKaguneRig.sample(new Location(null, 0D, 0D, 0D, yaw, pitch),
+                        ID, TentacleAnimationPolicy.wireName(state), tick, length);
+                for (int i = 1; i < sections.size(); i++) {
+                    var previous = sections.get(i - 1);
+                    var next = sections.get(i);
+                    var low = previous.min();
+                    var high = previous.max();
+                    var joint = previous.transform().transformPosition(new Vector3f(
+                            (low.x() + high.x()) * .5F, high.y() - (high.y() - low.y()) * .14F,
+                            (low.z() + high.z()) * .5F));
+                    assertTrue(joint.y() > 0F, "joint hidden by floor");
+                    var local = new Matrix4f(next.transform()).invert().transformPosition(joint);
+                    assertTrue(local.x() > next.min().x() && local.x() < next.max().x()
+                            && local.y() > next.min().y() && local.y() < next.max().y()
+                            && local.z() > next.min().z() && local.z() < next.max().z(), "open joint");
+                }
+            }
+        }
     }
 
     private static boolean strikeTouches(List<Section> sections, BoundingBox body) {

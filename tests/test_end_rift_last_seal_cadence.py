@@ -191,3 +191,13 @@ public class PressureProbe {
         ["java", "-cp", str(tmp_path), "PressureProbe"], capture_output=True, text=True
     )
     assert executed.returncode == 0, executed.stdout + executed.stderr
+
+
+def test_followup_keeps_the_landing_lock_through_fall_protection():
+    source = EVENT_SOURCE.read_text(encoding="utf-8")
+    combo = _method(source, "private void tickLastSealThrowFollowup(")
+    assert "isLastSealMajorTarget(target)" not in combo
+    assert "isPlayerUnderTentacleControl(target)" in combo
+    assert "target.getVelocity().getY() > .1D" in combo
+    assert "eventTickCounter, combo.landing()" in combo
+    assert "lastSealThrowFollowup = null;" in combo

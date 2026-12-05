@@ -174,7 +174,7 @@ public final class EndRiftTentacleRenderer {
                 int packedLight = net.minecraft.util.LightCoordsUtil.getLightCoords(world, entity.blockPosition());
                 RIG.render(matrices, buffer, pose, packedLight,
                         OverlayTexture.pack(0.0F, hurtFlash), tintForRole(
-                                ClientBridgeProtocol.endEventState().tentacleRoleForEntity(uuid), hurtFlash));
+                                ClientBridgeProtocol.endEventState().tentacleRoleForEntity(uuid), hurtFlash), permanent);
                 matrices.popPose();
             }
         });

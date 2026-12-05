@@ -382,11 +382,11 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # vertices, so the merged client moved to 30 910 838 B. Repinned from two
     # cold `gradle test jar` builds on the pinned Temurin 25 toolchain that
     # agreed byte for byte.
-    assert artifact['size'] == 30_910_838
+    assert artifact['size'] == 30_912_514
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'd2885031041871c8278cbb98f4e89b53993619c3275f55145b4898168245bf9c7d32eb850c673d3d47d4be69970a06339f2f80319d931efca2757ae38eefc6b3'
+        '1c26acce85b1ab6c9f5f6789a6b83f0e82f6315d2300742ffd88b5d5ea47da4e3141b4d4f8599b4fe01a92f850af0ac127dd69964de9a086c6fcb99703bdc6fa'
     )
 
 

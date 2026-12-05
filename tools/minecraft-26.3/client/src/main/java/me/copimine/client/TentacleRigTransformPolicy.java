@@ -90,6 +90,20 @@ public final class TentacleRigTransformPolicy {
                 matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14]};
     }
 
+    /**
+     * Place the next segment's proximal core inside the previous segment's tip.
+     * The imported tracks animate independent groups; their authored bends and
+     * UVs stay intact while the two solid volumes share the same interior point.
+     */
+    public static double[] jointOffset(float[] previous, float[] lower, float[] upper,
+                                       float[] next, float[] nextLower, float[] nextUpper) {
+        double[] end = transformPoint(previous, (lower[0] + upper[0]) * .5D,
+                upper[1] - (upper[1] - lower[1]) * .14D, (lower[2] + upper[2]) * .5D);
+        double[] start = transformPoint(next, (nextLower[0] + nextUpper[0]) * .5D,
+                nextLower[1] + (nextUpper[1] - nextLower[1]) * .14D, (nextLower[2] + nextUpper[2]) * .5D);
+        return new double[]{end[0] - start[0], end[1] - start[1], end[2] - start[2]};
+    }
+
     /** Maximum distance between two 4x4 matrices, used by pose-continuity checks. */
     public static double distance(float[] left, float[] right) {
         double max = 0.0D;

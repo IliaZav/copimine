@@ -83,6 +83,7 @@ public final class EndRiftTentacleRig {
     }
 
     public static final class RenderRig {
+        private record Joint(Matrix4f matrix, KaguneModelImporter.Vec3 min, KaguneModelImporter.Vec3 max) {}
         private static final Vector3f ZERO = new Vector3f();
         private final KaguneModelImporter.ImportedModel model;
         private final Map<String, List<KaguneModelImporter.Cuboid>> cuboidsByBone;
@@ -114,6 +115,12 @@ public final class EndRiftTentacleRig {
         public void render(PoseStack matrices, VertexConsumer buffer,
                            EndRiftTentaclePose.TentaclePose pose, int light, int overlay,
                            int color) {
+            render(matrices, buffer, pose, light, overlay, color, false);
+        }
+
+        public void render(PoseStack matrices, VertexConsumer buffer,
+                           EndRiftTentaclePose.TentaclePose pose, int light, int overlay,
+                           int color, boolean joined) {
             EndRiftTentaclePose.TentaclePose safePose = pose == null
                     ? EndRiftTentaclePose.TentaclePose.identity() : pose;
             EndRiftTentaclePose.BoneTransform rootDelta = safePose.root();
@@ -122,8 +129,9 @@ public final class EndRiftTentacleRig {
                     rootDelta.pitch(), rootDelta.yaw(), rootDelta.roll(), 1.0D))
                     .scale(rootDelta.scaleX(), rootDelta.scaleY(), rootDelta.scaleZ());
             List<RenderedVertex> vertices = new ArrayList<>(model.elements().size() * 24);
+            Joint[] chain = joined ? new Joint[1] : null;
             for (KaguneModelImporter.Bone root : roots) {
-                appendBone(root, KaguneModelImporter.Vec3.ZERO, rootMatrix, safePose, vertices);
+                appendBone(root, KaguneModelImporter.Vec3.ZERO, rootMatrix, safePose, vertices, chain);
             }
             PoseStack.Pose entry = matrices.last();
             float inverseUvWidth = 1.0F / model.textureUvWidth();
@@ -142,22 +150,22 @@ public final class EndRiftTentacleRig {
                                 KaguneModelImporter.Vec3 parentOrigin,
                                 Matrix4f parentMatrix,
                                 EndRiftTentaclePose.TentaclePose pose,
-                                List<RenderedVertex> output) {
+                                List<RenderedVertex> output, Joint[] chain) {
             EndRiftTentaclePose.BoneTransform delta = transformForGroup(pose, bone.name());
             Matrix4f boneMatrix = applyDelta(parentMatrix, bone.origin(), parentOrigin,
                     bone.rotation(), delta);
             for (KaguneModelImporter.Cuboid cuboid : cuboidsByBone.getOrDefault(bone.name(), List.of())) {
-                appendCuboid(cuboid, bone, boneMatrix, output);
+                appendCuboid(cuboid, bone, boneMatrix, output, chain);
             }
             for (KaguneModelImporter.Bone child : childrenByBone.getOrDefault(bone.name(), List.of())) {
-                appendBone(child, bone.origin(), boneMatrix, pose, output);
+                appendBone(child, bone.origin(), boneMatrix, pose, output, chain);
             }
         }
 
         private void appendCuboid(KaguneModelImporter.Cuboid cuboid,
                                   KaguneModelImporter.Bone bone,
                                   Matrix4f boneMatrix,
-                                  List<RenderedVertex> output) {
+                                  List<RenderedVertex> output, Joint[] chain) {
             KaguneModelImporter.Vec3 elementLocalOrigin = cuboid.origin().subtract(bone.origin());
             Matrix4f cuboidMatrix = new Matrix4f(boneMatrix)
                     .mul(new Matrix4f(TentacleRigTransformPolicy.local(
@@ -165,13 +173,23 @@ public final class EndRiftTentacleRig {
                             (float) Math.toRadians(cuboid.rotation().x()),
                             (float) Math.toRadians(cuboid.rotation().y()),
                             (float) Math.toRadians(cuboid.rotation().z()), 1.0D)));
+            var min = cuboid.from().subtract(cuboid.origin());
+            var max = cuboid.to().subtract(cuboid.origin());
+            if (chain != null) {
+                Joint previous = chain[0];
+                if (previous != null) {
+                    double[] joint = TentacleRigTransformPolicy.jointOffset(previous.matrix().get(new float[16]),
+                            previous.min().coordinates(), previous.max().coordinates(),
+                            cuboidMatrix.get(new float[16]), min.coordinates(), max.coordinates());
+                    cuboidMatrix.m30(cuboidMatrix.m30() + (float) joint[0]);
+                    cuboidMatrix.m31(cuboidMatrix.m31() + (float) joint[1]);
+                    cuboidMatrix.m32(cuboidMatrix.m32() + (float) joint[2]);
+                }
+                chain[0] = new Joint(cuboidMatrix, min, max);
+            }
             Matrix3f normalMatrix = new Matrix3f(cuboidMatrix);
-            float x0 = cuboid.from().x() - cuboid.origin().x();
-            float y0 = cuboid.from().y() - cuboid.origin().y();
-            float z0 = cuboid.from().z() - cuboid.origin().z();
-            float x1 = cuboid.to().x() - cuboid.origin().x();
-            float y1 = cuboid.to().y() - cuboid.origin().y();
-            float z1 = cuboid.to().z() - cuboid.origin().z();
+            float x0 = min.x(), y0 = min.y(), z0 = min.z();
+            float x1 = max.x(), y1 = max.y(), z1 = max.z();
 
             appendFace(cuboid, cuboidMatrix, normalMatrix, "north", new float[][]{
                     {x0, y1, z0}, {x1, y1, z0}, {x1, y0, z0}, {x0, y0, z0}},

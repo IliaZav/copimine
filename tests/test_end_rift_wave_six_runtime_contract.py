@@ -97,8 +97,10 @@ def test_armour_fragments_are_temporary_and_lootless():
     text = RUNTIME.read_text(encoding="utf-8")
     assert "entity.setPersistent(false);" in text
     assert "dropItem" not in text and "FallingBlock" not in text
-    # The display-expiry branch needs no braces in the current source.
-    assert "if (age >= 30 || !d.display().isValid()) { host.remove(d.display());" in text
+    # Stone shards expire at 30 ticks; a torn plate is presentation too, so it
+    # lives exactly as long as the policy allows and is removed, never dropped.
+    assert "int lifetime=d.plate()?RiftRamPolicy.PLATE_DEBRIS_LIFETIME_TICKS:30;" in text
+    assert "if (age >= lifetime || !d.display().isValid()) { host.remove(d.display());" in text
 
 
 def test_the_core_is_untouched_when_the_ram_finishes():

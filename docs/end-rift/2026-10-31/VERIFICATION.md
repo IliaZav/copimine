@@ -370,9 +370,13 @@ added `e49f3110` (terrain/beats), `3d952266` (pin) and `98af0c91` (detached Ram
 checks); their candidate is **3 245 623 B / `9f0342be…`** and the local pin now
 matches it.
 
-**CI.** Code SHA `0e3e0367` — run `47550103288`: `success` in
+**CI.** Head `d70fe633` — run `47557190001`: `success` in
 `static-and-contract`, `migration-postgres-contract` and `java-plugins`. The
-pre-review code SHA `55f5ae9f` had also passed in run `47542310054`.
+owner's code SHA `98af0c91` passed in run `47551717655`, and the pre-review code
+SHA `55f5ae9f` in run `47542310054`. The full End Rift gate also passed on the
+merged owner tree (`GATE_EXIT=0`, `156 passed, 2 skipped`, 473 shed-policy
+checks), and a clean rebuild reproduced the owner-pinned `9f0342be…` /
+3 245 623 B byte for byte.
 
 **Review.** CodeRabbit CLI (`0.8.2`, account `IliaZav`) reviewed the committed
 armour change against `1061edcf` and returned three minor findings, all fixed

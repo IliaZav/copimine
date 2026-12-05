@@ -3648,8 +3648,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('de5a31c095b005d8f3282aab666be8ae72bb22a721d43d9a04f3474dc5453b39',
-                            '7804bab19fc19f838ea713047f899080ccdebce98074f7815539a3d4a3945ac1d6c1eec64660fe480a9b3c3ef2c4d56469bac63dd76b8b8d2f26a1cb11e89d0d',3242507),
+        'CopiMineEndEvent':('9f0342beaa174e4cb8b332f9e78f8056d404a3856f69e3a508f13e4383240d27',
+                            '4b73a8e4f6985b7de41fc98dbb8b762fa9bb38b5dfe76836fcbb8ce69cfecf6bedc79fd62afe57b37e8941572790c14fb2ac46658f66667b54ac1070d91b1ec9',3245623),
         'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
                              '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }

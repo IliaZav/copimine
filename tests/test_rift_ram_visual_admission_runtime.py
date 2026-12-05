@@ -33,6 +33,8 @@ public class RamVisualAdmissionProbe {
     record ChargeStun(int endsAt) {}
     final Map<UUID, ChargeStun> chargeStuns=new HashMap<>();
     boolean forgeRestoreBlocked;
+    int forgeEscapeStarted = -1;
+    boolean rescueRamFromForge(){return false;}
     void retryPendingForgeRestore(){if(forgeRestoreBlocked)suspendForRecovery("forge-terrain-restore-blocked");}
     // The detached probe has no display host; the post-defeat debris frame is
     // exercised by the runtime contract tests, not by these admission probes.

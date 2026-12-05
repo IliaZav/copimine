@@ -111,6 +111,8 @@ public final class InfernoFrontProbe {
     final int coreZ = 0;
     final int combatY = 100;
     final int arenaRadius = 12;
+    final int arenaMinX = -arenaRadius, arenaMaxX = arenaRadius;
+    final int arenaMinZ = -arenaRadius, arenaMaxZ = arenaRadius;
 
     final Map<HazardPlanner.Point, Block> blocks = new LinkedHashMap<>();
     final Set<HazardPlanner.Point> safeCells = new LinkedHashSet<>();
@@ -140,14 +142,13 @@ public final class InfernoFrontProbe {
     // @@PRODUCTION_HELPERS@@
 
     /**
-     * The whole allowed disc exists as terrain, but the mutated set is only the
+     * The whole allowed square exists as terrain, but the mutated set is only the
      * non-safe cells - exactly what {@code arenaInferno(...)} journals today.
      * Feeding the ticker the safe cells too would measure a sweep nobody ships.
      */
     void seedArena() {
         for (int x = -arenaRadius; x <= arenaRadius; x++) {
             for (int z = -arenaRadius; z <= arenaRadius; z++) {
-                if ((long) x * x + (long) z * z > (long) arenaRadius * arenaRadius) continue;
                 blocks.put(new HazardPlanner.Point(x, z), new Block(x, combatY - 1, z, "org.bukkit.Material.STONE"));
                 arenaInfernoOriginalBlocks.put(new HazardPlanner.Point(x, z), "org.bukkit.Material.STONE");
             }
@@ -195,7 +196,7 @@ public final class InfernoFrontProbe {
         double worst = 0;
         for (Block b : blocks.values()) {
             if (!b.burning()) continue;
-            double r = Math.sqrt((double) b.x * b.x + (double) b.z * b.z) / arenaRadius;
+            double r = Math.max(Math.abs(b.x), Math.abs(b.z)) / (double) arenaRadius;
             if (r > worst) worst = r;
         }
         return worst;
@@ -245,12 +246,18 @@ public final class InfernoFrontProbe {
         check(afterCentre < total,
                 "a progress of 0.0 must NOT burn the whole arena, burned " + afterCentre + "/" + total);
         check(maxRadiusBurning() <= 0.15D,
-                "only the inner disc may burn at progress 0.0, reached radius " + maxRadiusBurning());
+                "only the inner arena may burn at progress 0.0, reached radius " + maxRadiusBurning());
 
         int previous = afterCentre;
-        int[] steps = {20, 40, 60, 80, 100};
-        for (int step : steps) {
-            heatPass(mutated, step / 100.0D);
+        var stage = new InfernoArenaLifecyclePolicy.Stage(400, 20, 60, 320);
+        check(stage.frontProgress(19) == 0D, "preparation has no moving front");
+        check(stage.frontProgress(20) == 0D, "preparation does not instantly ignite the outer arena");
+        check(stage.frontProgress(50) == .5D, "the middle of the heat window is halfway across");
+        check(stage.frontProgress(80) == 1D, "front arrives by the end of the heat window");
+        for (int tick = 20; tick <= 80; tick += 5) {
+            heatPass(mutated, stage.frontProgress(tick));
+            if (tick < 80) check(blocks.get(new HazardPlanner.Point(arenaRadius, arenaRadius)).cold(),
+                    "a square corner must not ignite prematurely");
             int now = burningCount();
             check(now >= previous, "the front must never shrink: " + previous + " -> " + now);
             previous = now;
@@ -284,6 +291,7 @@ def build_probe():
     helpers = "\n\n".join([
         method("private List<InfernoArenaLifecyclePolicy.Cell> heatedInfernoCells("),
         method("private double infernoNormalisedRadius("),
+        method("private int infernoSquareRadius("),
         method("private boolean applyInfernoBurningBlock("),
         method("private static Material infernoSurface("),
     ])

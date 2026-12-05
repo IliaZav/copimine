@@ -43,7 +43,7 @@ def test_phase_four_drives_the_contract_policy():
     assert "InfernoSurfacePolicy.paint(" in ingest, (
         "the arena surface must come from the static 80/20 policy"
     )
-    assert "paintInfernoSafeNetwork(radius);" in ingest
+    assert "paintInfernoSafeNetwork(eligibleFloor, radius, surface);" in ingest
     assert "InfernoArenaLifecyclePolicy.durationTicks(" in ingest
 
 

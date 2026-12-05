@@ -262,6 +262,7 @@ public final class RiftRamEncounter {
     private Location awakenSite;
     /** Next age (ticks since the opening began) that a refused pillar may retry at. */
     private int awakenRetryAt = AWAKENING_PILLAR_TICK;
+    private int nextRamEmergenceAge;
     private final List<BlockDisplay> pillarDisplays = new ArrayList<>();
     private final Map<UUID,Location> pillarRestPositions = new HashMap<>();
     private final List<Piece> armor = new ArrayList<>();
@@ -447,17 +448,30 @@ public final class RiftRamEncounter {
                     + towerSite.getBlockY() + "," + towerSite.getBlockZ());
             return;
         }
-        if (awakenBeat == 2 && age >= Math.max(AWAKENING_RAM_TICK, awakenRetryAt + 20)) {
-            awakenBeat = 3;
+        if (awakenBeat == 2 && age >= Math.max(nextRamEmergenceAge,
+                Math.max(AWAKENING_RAM_TICK, awakenRetryAt + 20))) {
             if (awakenSite == null) { fail("no-safe-ravager-site"); return; }
+            if (!pillarSiteSafe(awakenSite, 0)) {
+                Location alternate = findSite(0, pillar);
+                nextRamEmergenceAge = age + 10;
+                if (alternate != null) {
+                    awakenSite = alternate;
+                    shakeDust(awakenSite, 55, 2.4D, .35D);
+                }
+                return;
+            }
+            awakenBeat = 3;
             if (!spawnRam(awakenSite)) return;
             createArmor();
             Location at = ram.getLocation();
             shakeDust(at, 70, 2.6D, .45D);
             at.getWorld().playSound(at, Sound.ENTITY_RAVAGER_ROAR, 2.6f, .55f);
             at.getWorld().playSound(at, Sound.ENTITY_RAVAGER_STEP, 2.4f, .5f);
-            lastCharge = 0;
-            lastStomp = 0;
+            lastCharge = tick;
+            lastStomp = tick;
+            nextStoneBarrageTick = Math.max(nextStoneBarrageTick, tick + 60);
+            nextCannonTick = Math.max(nextCannonTick, tick + 35);
+            nextBuildTick = Math.max(nextBuildTick, tick + 45);
             // Leave the opening state before writing the checkpoint: a snapshot
             // that says "awakening" must never also contain a live Ram.
             begin(Action.CHASE);

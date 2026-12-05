@@ -39,7 +39,7 @@ def compile_and_run(tmp_path, name, body):
     return executed.stdout
 
 
-def test_static_80_20_surface_of_the_whole_allowed_disc(tmp_path):
+def test_static_80_20_surface_of_the_whole_allowed_square(tmp_path):
     """V7 §10.3/§10.4: 80% of the allowed floor hot, 20% static safe routes."""
     output = compile_and_run(
         tmp_path,
@@ -56,12 +56,13 @@ public class InfernoSurfaceProbe {
         if (!value) throw new AssertionError(message);
     }
 
-    static List<Cell> disc(int radius) {
+    static List<Cell> square(int radius) {
         List<Cell> cells = new ArrayList<>();
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
-                if ((long) x * x + (long) z * z > (long) radius * radius) continue;
-                cells.add(new Cell(x, z));
+                if (x == 0 && z == 0) cells.add(new Cell(x,z,true,false,true,false,true));
+                else if (x == 1 && z == 1) cells.add(new Cell(x,z,true,false,true,false,false));
+                else if (x != radius / 2 || z != 0) cells.add(new Cell(x, z));
             }
         }
         return cells;
@@ -69,9 +70,28 @@ public class InfernoSurfaceProbe {
 
     public static void main(String[] args) {
         for (int radius : new int[] { 10, 20, 40, 57 }) {
-            List<Cell> cells = disc(radius);
+            List<Cell> cells = square(radius);
             InfernoSurfacePolicy.Surface surface = InfernoSurfacePolicy.paint(cells, 0, 0, radius);
-            require(surface.allowed() == cells.size(), "the whole disc is the allowed surface");
+            require(surface.allowed() == cells.size() - 2, "the square minus the protected cells is the allowed surface");
+            require(Math.abs(surface.hot() - .8D * surface.allowed()) <= .5D,
+                    "the full square is painted within discrete rounding");
+            require(surface.hotCells().contains(new Cell(radius,radius)), "corners take part in the square");
+            Set<String> free = new HashSet<>();
+            for (Cell cell : cells) {
+                if (!cell.core() && !surface.hotCells().contains(cell)) free.add(cell.x()+","+cell.z());
+            }
+            ArrayDeque<int[]> next = new ArrayDeque<>();
+            next.add(new int[]{0, 1});
+            while (!next.isEmpty()) {
+                int[] point = next.remove();
+                int x = point[0], z = point[1];
+                if (!free.remove(x+","+z)) continue;
+                next.add(new int[]{x-1,z});
+                next.add(new int[]{x+1,z});
+                next.add(new int[]{x,z-1});
+                next.add(new int[]{x,z+1});
+            }
+            require(free.isEmpty(), "walkable safe cells remain connected around the Core and obstacles");
             require(surface.meetsApprovedRatio(),
                     "radius " + radius + " hot share " + surface.hotShare());
             // The route network is static: two paints agree exactly.
@@ -98,9 +118,14 @@ public class InfernoSurfaceProbe {
                             "a protected pad is never hot");
             }
         }
-        // The hot share survives the discrete rounding at small discs too.
-        InfernoSurfacePolicy.Surface tiny = InfernoSurfacePolicy.paint(disc(4), 0, 0, 4);
+        // The hot share survives the discrete rounding at small squares too.
+        InfernoSurfacePolicy.Surface tiny = InfernoSurfacePolicy.paint(square(4), 0, 0, 4);
         require(tiny.allowed() > 0 && tiny.hot() >= 0, "a tiny arena still classifies");
+        List<Cell> disconnected = new ArrayList<>();
+        disconnected.add(new Cell(-1, 0));
+        for (int x = 10; x < 20; x++) disconnected.add(new Cell(x, 0));
+        require(!InfernoSurfacePolicy.paint(disconnected, 0, 0, 20).meetsApprovedRatio(),
+                "a disconnected floor cannot silently approve a route shortfall");
         System.out.println("PASS inferno surface kept " + checks + " checks");
     }
 }

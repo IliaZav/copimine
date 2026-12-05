@@ -1040,23 +1040,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Set<Block> arenaInfernoBlocks = new LinkedHashSet<>();
     /** 14.3: the cold patches of the live cast, by floor column. */
     private final Map<HazardPlanner.Point, Block> arenaInfernoSafeBlocks = new LinkedHashMap<>();
-    /** V7 §10.3: the static safe-route network; it never changes during the phase. */
-    private final Map<HazardPlanner.Point, Block> arenaInfernoPermanentSafeBlocks = new LinkedHashMap<>();
-    /** Every allowed floor cell of the disc, handed to {@code InfernoSurfacePolicy}. */
-    private List<InfernoArenaLifecyclePolicy.Cell> arenaInfernoDecayCandidates = List.of();
-    /** The static 80/20 classification of the current Overload floor. */
-    private InfernoSurfacePolicy.Surface arenaInfernoSurface;
     /** The authored cast stage, so the ticker asks the policy, never itself. */
     private InfernoArenaLifecyclePolicy.Stage arenaInfernoStage;
+    private final OverloadArenaScenery overloadScenery = new OverloadArenaScenery();
+    private boolean overloadSceneryFailed;
+    private long overloadHeatingUntilTick;
     /** Per-player last damage tick: the ledger that makes a hit single. */
     private final Map<UUID, Long> arenaInfernoLastDamageTick = new HashMap<>();
     private int arenaInfernoArmorWear;
     private List<Location> arenaInfernoVentRoots = List.of();
-    /**
-     * Owner request: the longer the Phase 4 fight drags (the lower the Guardian's
-     * health), the more often the cold patches go out and come back. The stage
-     * policy owns the cadence; these fields only remember it between ticks.
-     */
     /**
      * Owner request: the Phase 4 signature spells (Rift Fire Ring, Infernal
      * Forge) fire at most once per configured HP threshold. Each set records the
@@ -8747,6 +8739,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private Location lastSealAscentOrigin;
     private Location lastSealAscentTeleportDestination;
     private BukkitTask lastSealDemoTask;
+    private UUID lastSealDemoOwner;
 
     private LastSealArenaReveal.Square lastSealSquare() {
         return new LastSealArenaReveal.Square(arenaMinX, arenaMinY, arenaMinZ, arenaMaxX, arenaMaxY, arenaMaxZ);
@@ -9318,6 +9311,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             message(sender, "&cКарта площадки не прошла проверку. Проверь /cmend arena reveal-preview.");
             return;
         }
+        lastSealDemoOwner = boss.getUniqueId();
         long demoGeneration = generation, start = eventTickCounter;
         sendCurrentBossPhaseVisualUpdate(boss, bossPhase,
                 BossPhaseTransitionCinematicPolicy.forPhase(bossPhase).poseAnimation());
@@ -9337,12 +9331,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         message(sender, "&aДемо Last Seal запущено. Площадка восстановится автоматически. /cmend arena reveal-stop");
     }
 
-    private void stopLastSealDemo() {
-        if (lastSealDemoTask == null) return;
-        lastSealDemoTask.cancel();
-        lastSealDemoTask = null;
+    private boolean stopLastSealDemo() {
+        if (lastSealDemoTask != null) {
+            lastSealDemoTask.cancel();
+            lastSealDemoTask = null;
+        }
+        if (lastSealDemoOwner == null) return true;
+        if (isOfficialAttemptActive() || !restoreLastSealArena()) return false;
         LivingEntity demoBoss = liveBoss();
-        if (restoreLastSealArena() && demoBoss != null && isTestBoss(demoBoss)) clearBossOnly();
+        if (demoBoss != null && lastSealDemoOwner.equals(demoBoss.getUniqueId()) && isTestBoss(demoBoss)) {
+            clearBossOnly();
+        }
+        lastSealDemoOwner = null;
+        return true;
     }
 
     private void handleLayout(CommandSender sender, String group, String[] args) {
@@ -9351,8 +9352,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         if ("arena".equals(group) && args.length > 1 && "reveal-stop".equalsIgnoreCase(args[1])) {
-            stopLastSealDemo();
-            message(sender, "&7Тестовое раскрытие остановлено.");
+            boolean restored = stopLastSealDemo();
+            message(sender, restored ? "&7Тестовое раскрытие остановлено."
+                    : "&cДемо остановлено. Восстановление арены ещё не завершено. Повтори /cmend arena reveal-stop.");
             return;
         }
         if ("arena".equals(group) && args.length > 1 && "survey".equalsIgnoreCase(args[1])) {
@@ -24392,7 +24394,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         0.0D, 0.0D, 0.0D, 0.0D, dust, force);
             } else if (force && particle.getDataType() == Void.class) {
                 player.spawnParticle(particle, ringPoint, 1,
-                        0.0D, 0.0D, 0.0D, 0.0D, true);
+                        0.0D, 0.0D, 0.0D, 0.0D, null, true);
             } else {
                 spawnTypedParticle(player, particle, ringPoint, 1,
                         0.0D, 0.0D, 0.0D, 0.0D);
@@ -24434,7 +24436,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         Float.valueOf(0.0F));
             } else if (force && particle.getDataType() == Void.class) {
                 player.spawnParticle(particle, linePoint, 1,
-                        0.0D, 0.0D, 0.0D, 0.0D, true);
+                        0.0D, 0.0D, 0.0D, 0.0D, null, true);
             } else {
                 spawnTypedParticle(player, particle, linePoint, 1,
                         0.0D, 0.0D, 0.0D, 0.0D);
@@ -31056,7 +31058,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             box.getMaxX(), box.getMaxY(), box.getMaxZ()));
                 }
             }
-            for (Entity entity : world.getNearbyEntities(volume)) {
+            for (Entity entity : world.getNearbyEntities(volume.clone().expand(BlockFace.UP, 1.2D))) {
                 if (entity instanceof Ravager && entity.isValid() && !entity.isDead()) {
                     BoundingBox box = entity.getBoundingBox();
                     bodies.add(new BoundingBox(box.getMinX(), box.getMinY() - 1.2D, box.getMinZ(),
@@ -31586,6 +31588,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (previous == Wave7MinibossPosePolicy.Pose.DEATH) return;
         if ((previous == Wave7MinibossPosePolicy.Pose.HIT || previous == Wave7MinibossPosePolicy.Pose.RELEASE)
                 && target != Wave7MinibossPosePolicy.Pose.DEATH && target != Wave7MinibossPosePolicy.Pose.HIT
+                && target != Wave7MinibossPosePolicy.Pose.RELEASE
                 && now < wave7PoseLeaseEnds.getOrDefault(actorId, 0L)) return;
         // RELEASE is emitted only by the accepted execution path, never inferred
         // from WINDUP -> RECOVER (which is also the cancellation path).
@@ -42249,7 +42252,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void emitTrialParticle(Entity actor, Location at, Particle particle, int count,
             double x, double y, double z, double speed) {
         for (Player viewer : eventAudience()) if (isTrialViewer(actor,viewer,at))
-            viewer.spawnParticle(particle,at,count,x,y,z,speed);
+            spawnTypedParticle(viewer, particle, at, count, x, y, z, speed);
     }
 
     private void renderNamedTrialAim(Entity actor, Location origin, Vector direction,
@@ -56998,7 +57001,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // exercise: the shot must own a legal center stand and must not be staged
         // into an already-lethal full-arena firefront, which would overlap the aim
         // window into unavoidable damage (sections 7.1.1 and 9E.02).
-        boolean lethalFirefront = arenaInfernoTask != null && !arenaInfernoTask.isCancelled();
+        boolean lethalFirefront = eventTickCounter < overloadHeatingUntilTick;
         if (!ChestBeamPolicy.mayCast(stand != null, lethalFirefront)) {
             getLogger().info("BOSS_CHEST_BEAM_CORE_STAGE_REFUSED event=" + eventId
                     + " boss=" + boss.getUniqueId() + " reason="
@@ -57817,53 +57820,41 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         World world = boss.getWorld();
-        // 14.3: the floor is the same disc the other Phase hazards mutate, and
-        // the rune pads / Core are handed to the policy as protected cells.
-        int radius = (int) Math.floor(Math.max(2.0D, Math.min(config.arenaRadius(),
-                boundedCombatRadius(config.arenaRadius()))));
+        // Overload covers the whole authorized arena square. Other hazards
+        // retain their own per-ability radii.
+        int radius = infernoSquareRadius();
         int fireY = combatLevelY();
         int players = Math.max(1, activeLivingPlayers().size());
         arenaInfernoSafeBlocks.clear();
-        arenaInfernoPermanentSafeBlocks.clear();
         Map<InfernoArenaLifecyclePolicy.Cell, Block> blocksByCell = new LinkedHashMap<>();
-        List<InfernoArenaLifecyclePolicy.Cell> decayCandidates = new ArrayList<>();
-        Map<InfernoArenaLifecyclePolicy.Cell, String> originalsByCell = new LinkedHashMap<>();
-        for (int x = coreX - radius; x <= coreX + radius; x++) {
-            for (int z = coreZ - radius; z <= coreZ + radius; z++) {
-                if ((long) (x - coreX) * (x - coreX) + (long) (z - coreZ) * (z - coreZ)
-                        > (long) radius * radius) {
-                    continue;
-                }
+        Map<InfernoArenaLifecyclePolicy.Cell, Block> eligibleFloor = new LinkedHashMap<>();
+        for (int x = arenaMinX; x <= arenaMaxX; x++) {
+            for (int z = arenaMinZ; z <= arenaMaxZ; z++) {
                 if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
                 Block floor = world.getBlockAt(x, fireY - 1, z);
-                boolean solid = floor.getType().isSolid();
-                boolean liquid = floor.isLiquid();
-                // V7 §10.3/§10.4: EVERY allowed floor cell takes part in the
-                // 80/20 split. Protected pads are classified too; the surface
-                // policy forces them safe instead of excluding them from the
-                // allowed area, so the ratio is measured over the real arena.
-                boolean protectedPad = isProtectedInfernoCell(x, z)
-                        || isGateLocation(floor.getLocation())
-                        || isCoreBlockPosition(floor.getLocation());
-                InfernoArenaLifecyclePolicy.Cell cell = new InfernoArenaLifecyclePolicy.Cell(
-                        x, z, solid, liquid, protectedPad, false, x == coreX && z == coreZ);
-                if (!solid || liquid || !isArenaLocation(floor.getLocation())
+                if (!floor.getType().isSolid() || floor.isLiquid() || !isArenaLocation(floor.getLocation())
                         || floor.getState(false) instanceof org.bukkit.block.TileState
-                        || floor.getType() == Material.MAGMA_BLOCK) {
+                        || floor.getType() == Material.MAGMA_BLOCK) continue;
+                boolean core = x == coreX && z == coreZ;
+                Block feet = world.getBlockAt(x, fireY, z);
+                Block head = world.getBlockAt(x, fireY + 1, z);
+                if (!core && (!feet.isPassable() || feet.isLiquid() || !head.isPassable() || head.isLiquid()))
                     continue;
-                }
-                decayCandidates.add(cell);
-                // A protected pad is never journaled for mutation; it is part
-                // of the allowed surface only for the ratio.
-                if (protectedPad || InfernoArenaLifecyclePolicy.traversalLane(
-                        x - coreX, z - coreZ, radius)) {
-                    continue;
-                }
-                blocksByCell.put(cell, floor);
-                originalsByCell.put(cell, floor.getBlockData().getAsString());
+                boolean protectedPad = isProtectedInfernoCell(x, z)
+                        || isGateLocation(floor.getLocation()) || isCoreBlockPosition(floor.getLocation());
+                eligibleFloor.put(new InfernoArenaLifecyclePolicy.Cell(
+                        x, z, true, false, protectedPad, false, core), floor);
             }
         }
-        // Authored floor is retained along the connected traversal lanes.
+        var surface = InfernoSurfacePolicy.paint(List.copyOf(eligibleFloor.keySet()), coreX, coreZ, radius);
+        if (!surface.meetsApprovedRatio()) {
+            getLogger().warning("BOSS_SPELL_ARENA_INFERNO_REFUSED event=" + eventId
+                    + " reason=no-connected-safe-route " + InfernoSurfacePolicy.describe(surface));
+            return;
+        }
+        eligibleFloor.forEach((cell, floor) -> {
+            if (InfernoSurfacePolicy.isHot(cell, coreX, coreZ, radius, surface)) blocksByCell.put(cell, floor);
+        });
         if (blocksByCell.isEmpty()) {
             arenaInfernoSafeBlocks.clear();
             return;
@@ -57882,7 +57873,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<HazardMutationJournal.Entry> journalEntries = new ArrayList<>();
         for (Map.Entry<InfernoArenaLifecyclePolicy.Cell, Block> entry : blocksByCell.entrySet()) {
             InfernoArenaLifecyclePolicy.Cell cell = entry.getKey();
-            String original = originalsByCell.get(cell);
+            String original = entry.getValue().getBlockData().getAsString();
             HazardPlanner.Point point = new HazardPlanner.Point(cell.x(), cell.z());
             arenaInfernoOriginalBlocks.put(point, original);
             journalEntries.add(new HazardMutationJournal.Entry(
@@ -57935,8 +57926,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // V7 §10.3/§10.4: the safe-route network is authored once for the whole
         // phase as the static 20% of the allowed floor. It never moves and never
         // shrinks with health; the former decaying cold islands are retired.
-        arenaInfernoDecayCandidates = List.copyOf(decayCandidates);
-        paintInfernoSafeNetwork(radius);
+        paintInfernoSafeNetwork(eligibleFloor, radius, surface);
+        overloadHeatingUntilTick = eventTickCounter + INFERNO_PREPARE_TICKS
+                + InfernoArenaLifecyclePolicy.DEFAULT_HEATING_TICKS;
         Location center = coreCombatAnchorLocation().add(0.0D, 0.8D, 0.0D);
         world.playSound(center, Sound.ENTITY_ENDERMAN_SCREAM, 1.0F, 0.5F);
         // Master V7 §22.3: the inferno is the OVERLOAD environment, not a single
@@ -58001,16 +57993,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return heated;
     }
 
-    /** Distance from the Core, normalised to the mutated disc. */
+    private int infernoSquareRadius() {
+        return Math.max(1, Math.max(Math.max(coreX - arenaMinX, arenaMaxX - coreX),
+                Math.max(coreZ - arenaMinZ, arenaMaxZ - coreZ)));
+    }
+
+    /** A square front, reaching the four corners on the same frontier as the walls. */
     private double infernoNormalisedRadius(InfernoArenaLifecyclePolicy.Cell cell) {
         if (cell == null) {
             return 1.0D;
         }
-        int radius = (int) Math.floor(Math.max(2.0D, Math.min(config.arenaRadius(),
-                boundedCombatRadius(config.arenaRadius()))));
-        double dx = cell.x() - coreX;
-        double dz = cell.z() - coreZ;
-        return Math.min(1.0D, Math.sqrt(dx * dx + dz * dz) / Math.max(1, radius));
+        return Math.min(1.0D, Math.max(Math.abs(cell.x() - coreX),
+                Math.abs(cell.z() - coreZ)) / (double) infernoSquareRadius());
     }
 
     /**
@@ -58048,33 +58042,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * arithmetic lives in {@link InfernoSurfacePolicy}; this method only marks
      * each cell as safe or heatable and logs the measured ratio.</p>
      */
-    private void paintInfernoSafeNetwork(int radius) {
-        arenaInfernoSafeBlocks.clear();
-        World world = liveBoss() != null ? liveBoss().getWorld() : null;
-        if (world == null || arenaInfernoDecayCandidates.isEmpty()) {
-            return;
-        }
-        int fireY = combatLevelY();
-        InfernoSurfacePolicy.Surface surface = InfernoSurfacePolicy.paint(
-                arenaInfernoDecayCandidates, coreX, coreZ, radius);
-        arenaInfernoSurface = surface;
-        int safeCells = 0;
-        for (InfernoArenaLifecyclePolicy.Cell cell : arenaInfernoDecayCandidates) {
-            if (InfernoSurfacePolicy.isHot(cell, coreX, coreZ, radius, surface)) {
-                continue;
+    private void paintInfernoSafeNetwork(Map<InfernoArenaLifecyclePolicy.Cell, Block> eligibleFloor,
+                                         int radius, InfernoSurfacePolicy.Surface surface) {
+        eligibleFloor.forEach((cell, floor) -> {
+            if (!InfernoSurfacePolicy.isHot(cell, coreX, coreZ, radius, surface)) {
+                HazardPlanner.Point point = new HazardPlanner.Point(cell.x(), cell.z());
+                arenaInfernoSafeBlocks.put(point, floor);
             }
-            Block floor = world.getBlockAt(cell.x(), fireY - 1, cell.z());
-            if (!floor.getType().isSolid() || floor.isLiquid()) {
-                continue;
-            }
-            HazardPlanner.Point point = new HazardPlanner.Point(cell.x(), cell.z());
-            arenaInfernoSafeBlocks.put(point, floor);
-            arenaInfernoPermanentSafeBlocks.put(point, floor);
-            safeCells++;
-        }
+        });
         getLogger().info("BOSS_INFERNO_SURFACE event=" + eventId
                 + " " + InfernoSurfacePolicy.describe(surface)
-                + " route_cells=" + safeCells + " radius=" + radius);
+                + " route_cells=" + arenaInfernoSafeBlocks.size() + " radius=" + radius);
     }
 
     private void startArenaInfernoTicker(int durationTicks) {
@@ -58128,9 +58106,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         // 14.2: the flame front moves outward once per authored heat step; a
         // cell joins the fire only after the wave reaches it.
-        int heatingTicks = Math.max(1, InfernoArenaLifecyclePolicy.DEFAULT_HEATING_TICKS);
-        if (castTick % INFERNO_HEAT_STEP_TICKS == 0) {
-            double progress = stage.heatProgress(0.0D, castTick, heatingTicks);
+        if (castTick % INFERNO_HEAT_STEP_TICKS == 0
+                && stage.frontProgress(castTick - INFERNO_HEAT_STEP_TICKS) < 1D) {
+            double progress = stage.frontProgress(castTick);
+            advanceOverloadScenery(boss, progress);
             for (InfernoArenaLifecyclePolicy.Cell cell : heatedInfernoCells(
                     new LinkedHashSet<>(blocksByCellSnapshot()), progress)) {
                 Block block = infernoBlockFor(cell);
@@ -58138,6 +58117,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     if (applyInfernoBurningBlock(block)) arenaInfernoBlocks.add(block);
                 }
             }
+        }
+        if (castTick % INFERNO_HEAT_STEP_TICKS == 0) {
+            publishInfernoFront(coreCombatAnchorLocation(), castTick);
         }
         if (castTick % 20 == 0) {
             arenaInfernoBlocks.removeIf(block -> block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)
@@ -58151,6 +58133,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // this one cast. The pack is fail-closed by its own window policy, so a
         // phase change retires every body on the very next tick.
         tickInfernoPack(boss, castTick);
+    }
+
+    private void advanceOverloadScenery(LivingEntity boss, double progress) {
+        if (overloadSceneryFailed || progress < .30D) return;
+        try {
+            overloadScenery.advance(boss.getWorld(), lastSealSquare(), combatLevelY(), progress,
+                    this::isArenaLocation);
+        } catch (RuntimeException error) {
+            overloadSceneryFailed = true;
+            overloadScenery.clear();
+            getLogger().log(Level.WARNING, "OVERLOAD_SCENERY_FAILED event=" + eventId, error);
+        }
     }
 
     /**
@@ -58209,10 +58203,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (castTick < InfernoMobWindowPolicy.SPAWN_BREACH_TICKS) {
             // The authored 3D breach tell: the party can see where the pack is
             // about to land before a single body exists.
-            renderInfernoBreach(boss, castTick);
+            if (castTick % 3 == 0) renderInfernoBreach(boss, castTick);
             return;
         }
-        if (infernoElites.size() < InfernoMobWindowPolicy.capFor(living)) {
+        if (eventTickCounter >= overloadHeatingUntilTick
+                && bossAbilityState == BossAbilityState.NONE && bossHazardReservationId == null
+                && infernoElites.size() < InfernoMobWindowPolicy.capFor(living)) {
             maybeSpawnInfernoElite(boss, castTick, living);
         }
         for (InfernoElite elite : new ArrayList<>(infernoElites.values())) {
@@ -58225,18 +58221,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (eventTickCounter < infernoPackRetryTick) {
             return;
         }
+        var receipt = boss.getPersistentDataContainer();
+        NamespacedKey key = new NamespacedKey(this, "overload_pack_spawned");
+        int spent = receipt.getOrDefault(key, PersistentDataType.INTEGER, 0);
         InfernoMobWindowPolicy.Role wanted = null;
+        int fewestReleased = Integer.MAX_VALUE;
         for (InfernoMobWindowPolicy.Role role : InfernoMobWindowPolicy.Role.values()) {
-            int budget = InfernoMobWindowPolicy.roleBudget(living, role);
-            long owned = infernoElites.values().stream().filter(e -> e.role == role).count();
-            if (owned < budget) {
+            int released = (spent >>> (role.ordinal() * 4)) & 15;
+            if (released < InfernoMobWindowPolicy.roleBudget(living, role) && released < fewestReleased) {
                 wanted = role;
-                break;
+                fewestReleased = released;
             }
         }
-        if (wanted == null) {
-            return;
-        }
+        if (wanted == null) return;
         if (!InfernoMobWindowPolicy.maySpawn(bossPhase, wanted, living, infernoElites.size(),
                 false, true)) {
             infernoPackRetryTick = eventTickCounter + InfernoMobWindowPolicy.SPAWN_RETRY_TICKS;
@@ -58248,8 +58245,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             infernoPackRetryTick = eventTickCounter + InfernoMobWindowPolicy.SPAWN_RETRY_TICKS;
             return;
         }
+        receipt.set(key, PersistentDataType.INTEGER, spent + (1 << (wanted.ordinal() * 4)));
+        infernoPackRetryTick = eventTickCounter + 12L;
         infernoElites.put(body.getUniqueId(),
                 new InfernoElite(body.getUniqueId(), wanted, arenaInfernoSequence));
+        publishSpellContact("inferno_vent_contact", boss, body.getUniqueId(), spot,
+                new Vector(0, 1, 0), 1.4D, 4.25D, 12);
+        spot.getWorld().playSound(spot, Sound.BLOCK_LAVA_POP, SoundCategory.HOSTILE, 1F, .66F);
         getLogger().info("BOSS_INFERNO_SPAWN event=" + eventId + " role=" + wanted
                 + " alive=" + infernoElites.size() + " cap="
                 + InfernoMobWindowPolicy.capFor(living));
@@ -58272,18 +58274,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (isProtectedInfernoCell(x, z)) {
                 continue;
             }
-            if (arenaInfernoBlocks.stream().anyMatch(block -> block.getX() == x && block.getZ() == z)) {
-                continue;
-            }
+            if (!world.isChunkLoaded(x >> 4, z >> 4)
+                    || !arenaInfernoBlocks.contains(world.getBlockAt(x, combatLevelY() - 1, z))) continue;
             Location candidate = new Location(world, x + 0.5D, combatLevelY(), z + 0.5D);
             if (!isArenaLocation(candidate)) {
                 continue;
             }
             Block feet = candidate.getBlock();
             if (!feet.isPassable() || !feet.getRelative(BlockFace.UP).isPassable()
-                    || !feet.getRelative(BlockFace.DOWN).getType().isSolid()) {
-                continue;
-            }
+                    || !feet.getRelative(BlockFace.DOWN).getType().isSolid()
+                    || activeLivingPlayers().stream().anyMatch(player -> player.getWorld().equals(world)
+                    && player.getLocation().distanceSquared(candidate) < 9D)
+                    || !world.getNearbyLivingEntities(candidate, 1.5D, 2D, 1.5D).isEmpty()) continue;
             return candidate;
         }
         return null;
@@ -58611,6 +58613,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             retireInfernoElite(id, reason);
         }
         infernoElites.clear();
+        infernoPackRetryTick = Long.MIN_VALUE;
     }
 
     /** The Inferno opens with a low fissure followed by inward-curling flame columns. */
@@ -58647,8 +58650,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 emitted++;
             }
         }
-        if (castTick < 5 || castTick >= InfernoMobWindowPolicy.SPAWN_BREACH_TICKS - 5) {
-            boolean release = castTick >= 5;
+        if (castTick == 0 || castTick == InfernoMobWindowPolicy.SPAWN_BREACH_TICKS - 3) {
+            boolean release = castTick > 0;
             for (Player viewer : viewers) {
                 viewer.playSound(anchor, release ? Sound.ENTITY_BLAZE_SHOOT : Sound.BLOCK_FIRE_AMBIENT,
                         SoundCategory.HOSTILE, release ? 0.95F : 0.8F, release ? 0.68F : 0.56F);
@@ -58689,10 +58692,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void publishInfernoFront(Location anchor, int castTick) {
         var stage = arenaInfernoStage;
-        if (stage == null || arenaInfernoBlocks.isEmpty()) return;
-        int heating = InfernoArenaLifecyclePolicy.DEFAULT_HEATING_TICKS;
-        double behind = stage.heatProgress(0D, castTick - INFERNO_HEAT_STEP_TICKS, heating);
-        double edge = stage.heatProgress(0D, castTick, heating);
+        if (stage == null || anchor == null || arenaInfernoBlocks.isEmpty()) return;
+        double behind = stage.frontProgress(castTick - INFERNO_HEAT_STEP_TICKS);
+        double edge = stage.frontProgress(castTick);
         double ceiling = arenaMaxY - combatLevelY();
         if (edge <= behind || ceiling < 2D) return;
         var laneBySector = new me.copimine.endevent.domain.SpellCastPacket.Lane[12];
@@ -58727,8 +58729,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         if (castTick >= 40 && (castTick - 40) % 80 == 0) publishInfernoVortex(boss);
-        if (castTick > 0 && castTick % INFERNO_HEAT_STEP_TICKS == 0)
-            publishInfernoFront(anchor, castTick);
         InfernoSceneryPolicy.Layer[] layers = InfernoSceneryPolicy.Layer.values();
         InfernoSceneryPolicy.Layer layer = layers[Math.floorMod(castTick / 4, layers.length)];
         List<Player> viewers = eventAudience().stream().filter(viewer -> isEventParticleViewer(viewer, anchor)).toList();
@@ -58901,6 +58901,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private void tickOverloadSignatureCasts(LivingEntity boss) {
         if (boss == null || bossPhase != BossPhase.OVERLOAD || bossDefeatCinematicStarted
+                || arenaInfernoTask == null || eventTickCounter < overloadHeatingUntilTick
+                || crushingGravityBounds != null || !tentacleHeldPlayers.isEmpty()
                 || bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
                 || bossAmbushOwnsMajorCast() || isKaguneRingCastActive()) {
             return;
@@ -58943,7 +58945,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     /** Owner request: the rotating Rift Fire Ring signature. */
     private boolean startRiftFireRing(LivingEntity boss) {
-        Location origin = boss.getLocation().add(0.0D, 1.55D, 0.0D);
+        Location origin = boss.getLocation().add(0.0D, 2.2D, 0.0D);
         World world = origin.getWorld();
         Player target = activeBossParticipants().stream()
                 .filter(player -> player.getWorld().equals(world))
@@ -58954,7 +58956,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (heading.lengthSquared() < 1.0E-4D) heading = origin.getDirection().setY(0.0D);
         if (heading.lengthSquared() < 1.0E-4D) return false;
         Vector direction = heading.normalize();
-        if (fireRingShell(origin, direction).stream().anyMatch(this::fireRingCellBlocked)) return false;
+        // Admit the opening of the flight as well as the stationary gather.
+        // Follow the same shell through the first twelve ticks of travel.
+        for (int step = 0; step <= 12; step += 3) {
+            Location next = origin.clone().add(direction.clone().multiply(step * RiftFireRingPolicy.travelPerTick()));
+            if (fireRingShell(next, direction).stream().anyMatch(this::fireRingCellBlocked)) return false;
+        }
         String castEvent = eventId;
         long castGeneration = generation;
         bossAbilityState = BossAbilityState.EXECUTING;
@@ -58966,6 +58973,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         BukkitTask task = new BukkitRunnable() {
             private int age;
             private Location centre = origin;
+            private final Set<UUID> connected = new HashSet<>();
 
             @Override public void run() {
                 if (!Objects.equals(eventId, castEvent) || generation != castGeneration
@@ -58993,13 +59001,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     return;
                 }
                 if (age % 2 == 0) renderRiftFireRing(shell, age, gathering);
-                if (!gathering && resolveFireRingContact(boss, shell, centre, next)) {
-                    world.playSound(next, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, 1.15F, .78F);
-                    spawnEventParticle(next, Particle.SOUL_FIRE_FLAME, 32, 1.4D, .55D, 1.4D, .035D);
-                    overloadFireRingTask = null;
-                    finishSignatureCast(boss);
-                    cancel();
-                }
+                if (!gathering) resolveFireRingContact(boss, shell, centre, next, connected);
                 centre = next;
             }
         }.runTaskTimer(this, 1L, 1L);
@@ -59027,23 +59029,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || !point.clone().add(0, radius, 0).getBlock().isPassable();
     }
 
-    private void renderRiftFireRing(LivingEntity owner, Location centre, double spin) {
-        World world = owner.getWorld();
-        if (world == null) {
-            return;
-        }
-        // V7 §1.1 — the ring is almost horizontal but slightly tilted, so the
-        // far edge rides a little higher than the near edge.
-        double tiltRadians = Math.toRadians(RiftFireRingPolicy.tiltDegrees());
-        double tiltSlope = Math.tan(tiltRadians);
-        for (int index = 0; index < RiftFireRingPolicy.SEGMENTS; index++) {
-            double[] offset = RiftFireRingPolicy.segmentOffset(index, spin);
-            double tiltY = 0.35D + offset[1] * tiltSlope;
-            Location point = centre.clone().add(offset[0], tiltY, offset[1]);
-            spawnEventParticle(point, Particle.FLAME, 3, 0.05D, 0.05D, 0.05D, 0.0D);
-        }
-    }
-
     private void renderRiftFireRing(List<Location> shell, int age, boolean gathering) {
         for (int i = 0; i < shell.size(); i++) {
             Location point = shell.get(i);
@@ -59059,13 +59044,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
-    private boolean resolveFireRingContact(LivingEntity boss, List<Location> shell, Location from, Location to) {
-        boolean hitAny = false;
+    private void resolveFireRingContact(LivingEntity boss, List<Location> shell, Location from,
+                                        Location to, Set<UUID> connected) {
         double radius = RiftFireRingPolicy.TUBE_RADIUS;
         Vector step = to.toVector().subtract(from.toVector());
         for (Player player : activeBossParticipants()) {
-            if (player.getWorld() != to.getWorld() || !isArenaLocation(player.getLocation())
-                    || protectedLastSealCell(player.getLocation())) continue;
+            if (connected.contains(player.getUniqueId()) || player.getWorld() != to.getWorld()
+                    || !isArenaLocation(player.getLocation()) || protectedLastSealCell(player.getLocation())) continue;
             var body = player.getBoundingBox();
             Vector middle = body.getCenter();
             double bodyRadius = Math.hypot(body.getWidthX(), body.getWidthZ()) * .5D;
@@ -59080,12 +59065,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         || !hasProjectileBlockLineOfSight(sample, player.getEyeLocation())) continue;
                 if (applyBossAbilityDamage(boss, player, RiftFireRingPolicy.CONTACT_DAMAGE)) {
                     player.setFireTicks(Math.max(player.getFireTicks(), RiftFireRingPolicy.IGNITE_TICKS));
-                    hitAny = true;
+                    connected.add(player.getUniqueId());
+                    spawnEventParticle(sample, Particle.SOUL_FIRE_FLAME, 12, .5D, .35D, .5D, .03D);
+                    sample.getWorld().playSound(sample, Sound.BLOCK_FIRE_EXTINGUISH, SoundCategory.HOSTILE, .7F, .75F);
                 }
                 break;
             }
         }
-        return hitAny;
     }
 
     /** Owner request: the Infernal Forge ("Адская кузня") signature. */
@@ -59103,6 +59089,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         world.playSound(boss.getLocation(), Sound.ENTITY_BLAZE_AMBIENT, SoundCategory.HOSTILE, 1.4F, 0.5F);
         getLogger().info("BOSS_SPELL_INFERNAL_FORGE event=" + eventId + " " + InfernalForgePolicy.describe());
         final int[] elapsed = {0};
+        final Vector[] heading = {contactFacing(owner.getLocation())};
         BukkitTask[] holder = new BukkitTask[1];
         holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
             if (!Objects.equals(eventId, callbackEvent) || generation != callbackGeneration
@@ -59115,18 +59102,34 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             switch (InfernalForgePolicy.phaseFor(tick)) {
                 case GATHER -> renderInfernalForgeGather(owner, tick);
                 case OVERHEAT -> {
-                    playBossSpellModel(owner, "infernal_surge", owner.getLocation(), 18, false);
-                    renderInfernalForgeOverheat(owner);
+                    if (tick % 4 == 0) renderInfernalForgeOverheat(owner);
                     for (int index = 0; index < InfernalForgePolicy.STRIKE_COUNT; index++) {
-                        if (tick == (int) InfernalForgePolicy.impulseTick(index)) {
-                            fireForgeImpulse(owner);
+                        long windup = InfernalForgePolicy.strikeTick(index);
+                        if (tick == windup) {
+                            Location origin = owner.getLocation().add(0D, 1D, 0D);
+                            Player target = activeBossParticipants().stream()
+                                    .filter(player -> player.getWorld() == world && !isProtectedInfernoPlayer(player))
+                                    .min(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(origin)))
+                                    .orElse(null);
+                            heading[0] = target == null ? contactFacing(owner.getLocation())
+                                    : contactFacing(origin.setDirection(target.getLocation().toVector()
+                                    .subtract(origin.toVector())));
+                            sendBossAnimationVisualUpdate(owner, BossAnimationId.CAST_CHARGE.wireId());
+                            playBossSpellModel(owner, "infernal_surge", owner.getLocation(), 12, false);
                         }
+                        if (tick >= windup && tick < InfernalForgePolicy.impulseTick(index)
+                                && (tick - windup) % 4 == 0) renderForgeCone(owner, heading[0], false);
+                        if (tick == InfernalForgePolicy.impulseTick(index)) fireForgeImpulse(owner, heading[0]);
                     }
                 }
                 case SLAM -> {
-                    if (tick == (int) InfernalForgePolicy.slamImpactTick()) {
-                        forgeGroundSlam(owner);
+                    if (tick == InfernalForgePolicy.slamWindupTick()) {
+                        sendBossAnimationVisualUpdate(owner, BossAnimationId.CAST_CHARGE.wireId());
                     }
+                    if (tick < InfernalForgePolicy.slamImpactTick() && tick % 5 == 0) {
+                        renderForgeSlamEdge(owner.getLocation(), Particle.SMALL_FLAME);
+                    }
+                    if (tick == InfernalForgePolicy.slamImpactTick()) forgeGroundSlam(owner);
                 }
                 case VULNERABLE -> {
                     if (tick == InfernalForgePolicy.vulnerableStartTick()) {
@@ -59171,21 +59174,28 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         spawnEventParticle(core, Particle.END_ROD, 12, 0.5D, 0.6D, 0.5D, 0.02D);
     }
 
-    private void fireForgeImpulse(LivingEntity owner) {
-        World world = owner.getWorld();
-        if (world == null) {
-            return;
+    private void renderForgeCone(LivingEntity owner, Vector facing, boolean impact) {
+        Location origin = owner.getLocation().add(0D, 1D, 0D);
+        Particle kind = impact ? Particle.FLAME : Particle.SMALL_FLAME;
+        for (int branch = -2; branch <= 2; branch++) {
+            double angle = Math.toRadians(branch * InfernalForgePolicy.IMPULSE_HALF_ANGLE_DEGREES / 2D);
+            Vector ray = facing.clone().rotateAroundY(angle);
+            for (int step = 2; step <= InfernalForgePolicy.IMPULSE_REACH_BLOCKS; step += 2) {
+                Location point = origin.clone().add(ray.clone().multiply(step));
+                if (!isArenaLocation(point) || !hasProjectileBlockLineOfSight(origin, point)) break;
+                spawnEventParticle(point, kind, impact ? 4 : 1, .14D, impact ? .5D : .06D, .14D, .01D);
+            }
         }
-        Vector facing = contactFacing(owner.getLocation());
+    }
+
+    private void fireForgeImpulse(LivingEntity owner, Vector facing) {
+        World world = owner.getWorld();
         Location origin = owner.getLocation().add(0.0D, 1.0D, 0.0D);
         world.playSound(origin, Sound.ENTITY_BLAZE_SHOOT, SoundCategory.HOSTILE, 1.0F, 1.1F);
-        int steps = (int) Math.round(InfernalForgePolicy.IMPULSE_REACH_BLOCKS);
-        for (int step = 1; step <= steps; step++) {
-            Location point = origin.clone().add(facing.clone().multiply(step));
-            spawnEventParticle(point, Particle.FLAME, 4, 0.2D, 0.2D, 0.2D, 0.01D);
-        }
+        renderForgeCone(owner, facing, true);
         for (Player player : activeBossParticipants()) {
-            if (player == null || !player.getWorld().equals(world)) {
+            if (player == null || !player.getWorld().equals(world)
+                    || !isArenaLocation(player.getLocation()) || isProtectedInfernoPlayer(player)) {
                 continue;
             }
             Vector to = player.getLocation().toVector().subtract(origin.toVector());
@@ -59193,11 +59203,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             double forward = facing.getX() * to.getX() + facing.getZ() * to.getZ();
             double angle = distance < 1.0E-4D ? 0.0D
                     : Math.toDegrees(Math.acos(Math.max(-1.0D, Math.min(1.0D, forward / distance))));
-            if (InfernalForgePolicy.impulseConnects(distance, angle)
+            if (Math.abs(to.getY()) <= 2D && InfernalForgePolicy.impulseConnects(distance, angle)
                     && hasProjectileBlockLineOfSight(origin, player.getEyeLocation())
                     && applyBossAbilityDamage(owner, player, InfernalForgePolicy.IMPULSE_DAMAGE)) {
                 player.setFireTicks(Math.max(player.getFireTicks(), RiftFireRingPolicy.IGNITE_TICKS));
             }
+        }
+    }
+
+    private void renderForgeSlamEdge(Location centre, Particle particle) {
+        for (int index = 0; index < 32; index++) {
+            double angle = index * Math.PI / 16D;
+            Location edge = centre.clone().add(Math.cos(angle) * InfernalForgePolicy.SLAM_RADIUS, .12D,
+                    Math.sin(angle) * InfernalForgePolicy.SLAM_RADIUS);
+            if (isArenaLocation(edge) && hasProjectileBlockLineOfSight(centre, edge))
+                spawnEventParticle(edge, particle, 2, .14D, .18D, .14D, .02D);
         }
     }
 
@@ -59208,14 +59228,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         Location centre = owner.getLocation();
         world.playSound(centre, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, 1.6F, 0.6F);
-        spawnEventParticle(centre, Particle.LAVA, 60,
-                InfernalForgePolicy.SLAM_RADIUS, 0.5D, InfernalForgePolicy.SLAM_RADIUS, 0.12D);
+        renderForgeSlamEdge(centre, Particle.LAVA);
+        spawnEventParticle(centre, Particle.LARGE_SMOKE, 20, .8D, .55D, .8D, .05D);
         for (Player player : activeBossParticipants()) {
-            if (player == null || !player.getWorld().equals(world)) {
+            if (player == null || !player.getWorld().equals(world)
+                    || !isArenaLocation(player.getLocation()) || isProtectedInfernoPlayer(player)) {
                 continue;
             }
             double distance = Math.sqrt(centre.distanceSquared(player.getLocation()));
             if (InfernalForgePolicy.slamConnects(distance)
+                    && hasProjectileBlockLineOfSight(centre.clone().add(0, .35D, 0), player.getEyeLocation())
                     && applyBossAbilityDamage(owner, player, InfernalForgePolicy.SLAM_DAMAGE)) {
                 Vector push = player.getLocation().toVector().subtract(centre.toVector());
                 push.setY(0.0D);
@@ -59441,6 +59463,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * forgets the cast once the exact originals are back.
      */
     private boolean clearArenaInferno() {
+        overloadScenery.clear();
+        overloadSceneryFailed = false;
+        overloadHeatingUntilTick = 0L;
         clearSpellVisualCue("inferno_vortex", arenaInfernoSequence);
         for (int group = 0; group < 4; group++)
             clearSpellVisualCue("inferno_front", arenaInfernoSequence * 4 + group);
@@ -59459,9 +59484,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (restored) {
             arenaInfernoBlocks.clear();
             arenaInfernoSafeBlocks.clear();
-            arenaInfernoPermanentSafeBlocks.clear();
-            arenaInfernoDecayCandidates = List.of();
-            arenaInfernoSurface = null;
         }
         // Damage stops, but recovery retains the originals/journal on failure.
         arenaInfernoStage = null;

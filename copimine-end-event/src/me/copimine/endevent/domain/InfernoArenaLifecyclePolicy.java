@@ -341,6 +341,11 @@ public final class InfernoArenaLifecyclePolicy {
         }
 
         /** Heating progress for a cell at the given normalised radius. */
+        /** Position of the whole front, independent of how hot any one cell already is. */
+        public double frontProgress(long tick) {
+            return Math.clamp((tick - prepareTicks) / (double) Math.max(1, heatingTicks), 0D, 1D);
+        }
+
         public double heatProgress(double normalisedRadius, long tick, int heatingTicks) {
             if (tick < prepareTicks) {
                 return 0.0D;

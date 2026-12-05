@@ -134,6 +134,9 @@ public class InfernoRuntimeCadenceProbe {
     // InfernoSceneryPolicyTest; this probe pins ONLY the vent cadence, so the
     // pack tick is a no-op here and cannot alter the eruption receipts below.
     void tickInfernoPack(LivingEntity boss,int castTick){ }
+    void advanceOverloadScenery(LivingEntity boss,double heat){ }
+    void publishInfernoFront(Location at,int castTick){ }
+    Location coreCombatAnchorLocation(){return new Location();}
     // Owner request (V6 Phase 4): the cold patches relocate on the decay
     // policy's hp-scaled cadence. This probe pins ONLY the vent cadence, so the
     // relocation seam is declared with the real field shape but stays a no-op

@@ -21,11 +21,11 @@ def _source() -> str:
 def test_inferno_floor_is_the_static_80_20_split():
     source = _source()
     assert "import me.copimine.endevent.domain.InfernoSurfacePolicy;" in source
-    # The cast paints one static network over the whole allowed disc.
+    # The cast paints one static network over the whole allowed square.
     assert "InfernoSurfacePolicy.paint(" in source
     assert "InfernoSurfacePolicy.isHot(" in source
-    assert "private void paintInfernoSafeNetwork(int radius)" in source
-    assert "paintInfernoSafeNetwork(radius);" in source
+    assert "private void paintInfernoSafeNetwork(Map<InfernoArenaLifecyclePolicy.Cell, Block> eligibleFloor," in source
+    assert "paintInfernoSafeNetwork(eligibleFloor, radius, surface);" in source
     # The retired decaying cold islands must not come back.
     assert "InfernoDecayPolicy" not in source
     assert "arenaInfernoLastRelocateTick" not in source

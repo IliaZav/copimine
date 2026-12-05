@@ -111,3 +111,13 @@ def test_the_policy_stays_a_bounded_pure_domain_class():
                 "ASCENSION_RING_COUNT = 4"):
         assert pin in policy, f"the arena ritual lost its authored scale: {pin}"
     assert "ascensionRingRadius(" in policy and "ascensionPoints()" in policy
+
+
+def test_last_seal_long_range_particles_pass_the_force_flag_as_a_flag():
+    source = MONOLITH.read_text("utf-8")
+    ring_and_segment = source[source.index("private void spawnPatternRing("):
+                              source.index("private void spawnPatternSegment(", source.index("private void spawnPatternSegment(") + 1)]
+    segment_end = source.index("0.0D, 0.0D, 0.0D, 0.0D, null, true);",
+                               source.index("private void spawnPatternSegment(", source.index("private void spawnPatternSegment(") + 1))
+    assert "0.0D, 0.0D, 0.0D, 0.0D, null, true);" in ring_and_segment
+    assert segment_end > 0

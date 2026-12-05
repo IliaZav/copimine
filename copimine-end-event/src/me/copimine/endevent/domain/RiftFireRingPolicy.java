@@ -21,7 +21,7 @@ package me.copimine.endevent.domain;
  */
 public final class RiftFireRingPolicy {
     /** Segments drawn around the ring; the hit volume matches this ring. */
-    public static final int SEGMENTS = 40;
+    public static final int SEGMENTS = 48;
     /** The visible gather tell before the ring leaves the Guardian. */
     public static final int GATHER_TICKS = 30;
     /** Hard ceiling on the flight so a ring can never live forever. */
@@ -29,7 +29,7 @@ public final class RiftFireRingPolicy {
     /** How long the detonation remains a damaging volume. */
     public static final int BURST_TICKS = 6;
     /** Ring geometry in world blocks. */
-    public static final double RING_RADIUS = 5.0D;
+    public static final double RING_RADIUS = 7.0D;
     /** The swept tube that owns the real damage test. */
     public static final double TUBE_RADIUS = 0.50D;
     /** Per-segment visual bead radius (presentation-only). */

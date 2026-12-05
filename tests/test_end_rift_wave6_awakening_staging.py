@@ -50,6 +50,10 @@ def test_the_opening_is_bounded_and_moves_the_tower_then_the_ram():
     # Beat 3 bolts the armour on and only then commits a checkpoint.
     assert 'spawnRam(awakenSite)' in body
     assert 'createArmor()' in body
+    assert body.index('if (!pillarSiteSafe(awakenSite, 0))') < body.index('spawnRam(awakenSite)')
+    assert 'findSite(0, pillar)' in body
+    assert 'nextRamEmergenceAge = age + 10;' in body
+    assert 'nextCannonTick = Math.max(nextCannonTick, tick + 35);' in body
     assert body.index('begin(Action.CHASE)') < body.index('host.checkpoint()')
 
 

@@ -143,8 +143,8 @@ def test_the_beam_refuses_a_lethal_full_arena_firefront():
     source = EVENT.read_text(encoding="utf-8")
     start = source.index("private boolean stageBossForChestBeam(")
     body = source[start:source.index("private boolean lockChestBeamAims(", start)]
-    assert "arenaInfernoTask != null && !arenaInfernoTask.isCancelled()" in body, (
-        "the admission must read the real live inferno, not a constant false"
+    assert "eventTickCounter < overloadHeatingUntilTick" in body, (
+        "only the opening heat front may block the beam; the persistent floor may not"
     )
     assert "ChestBeamPolicy.mayCast(stand != null, lethalFirefront)" in body, (
         "the refusal must go through the pure admission rule"

@@ -1736,10 +1736,11 @@ OPEN, а не «исправлено».
 |---|---|---|
 | Срыв пластины: кувырок, полёт, приземление | `NATIVE_BLOCKED` | нужен вид сбоку в момент удара; в кадрах виден только счётчик и маркеры |
 | Forge: лавовые траншеи, мосты, три стадии рельефа (V7-57) | `BLOCKED` | на голом полу sandbox runtime честно отказал: `RIFT_FORGE_REFUSED wave6 stage=INTACT reason=no-charge-route` |
-| Пушка: телеграф, полёт ядра, взрыв | `NATIVE_BLOCKED` | окно ~48 тиков, нужен непрерывный захват окна владельцем |
+| Wave 6: башни, укрепления, кузня, залп 4 пушек | `PARTIAL` | **Подтверждено нативно** (ниже): 5 структур поставлены блоками, `RIFT_FORGE_TELEGRAPH cells=458`, `RIFT_RAM_CANNON_VOLLEY impacts=4 muzzles=4`, коллайдеры 176/612 восстановлены, HUD `опора Треснула 0/3` |
+| Пушка: покадровый телеграф, полёт ядра, взрыв | `NATIVE_BLOCKED` | окно ~48 тиков, нужен непрерывный захват окна владельцем; сам залп подтверждён логом `muzzles=4 → impacts=4` |
 | Guardian OVERLOAD / LAST_SEAL, гейзеры, огненное кольцо, Forge | `PARTIAL` | **Inferno подтверждён нативно** (ниже): реальный magma-пол, пар и полный restore журнала. Остаются гейзеры с уроном, огненное кольцо, Forge и LAST_SEAL-сцена |
 | Last Seal: раскрытие арены, Kagune, кокон, кольца, финальный бой | `BLOCKED` | `startLastSealArenaReveal` требует `last-seal-arena.tsv` и approved digest физической арены; в sandbox арены нет → корректный `LAST_SEAL_REVEAL_REQUIRED` → `RECOVERY_REQUIRED` |
-| Echo / Archmage | `NATIVE_BLOCKED` | трибуналы переходят только на `Stage.COMPLETE` из реальной игры; тест-хука на выбор трибунала нет |
+| Echo / Archmage | `NATIVE_BLOCKED` | **WARDEN → PERSONAL_ECHO подтверждён нативно** смертью WARDEN (`END_RIFT_WAVE7_STAGE_ADVANCED next=PERSONAL_ECHO`); сама Echo-комната требует named-duel комнаты/V4-моста, которых в disposable-арене нет |
 | Нагрузка 2/5/10/11/20, субъективная читаемость | `BLOCKED` | один клиент, нет второго игрока |
 
 Прод в этом прогоне не менялся: `CopiMineEndEvent.jar` = `357b6953…`,
@@ -1810,3 +1811,70 @@ HAZARD_DIAGNOSTICS ... inferno=0 realFire=0 infernoMagma=0
 
 Финальная очистка sandbox: `inferno=0`, журнал `RESTORED`, босс снят
 (`cmend boss kill cleanup`), прод не затрагивался.
+
+### Wave 6 siege — нативно в sandbox (2026-12-06, второй заход)
+
+`cmend test wave 6 combat` + `cmend test ram 0` поднимают настоящую осаду
+(production-путь `RiftRamEncounter`, не отдельная заглушка). Логи прогона:
+
+```
+WAVE_TEST_STARTED ... wave=6 objective=RIFT_RAM ... mode=combat
+RIFT_RAM_AWAKENING beat=1 site=43,81,57
+RIFT_RAM_AWAKENING beat=2 tower=37,81,55
+RIFT_RAM_AWAKENING beat=3 ram=<uuid> health=191/191
+WAVE_SIX_STRUCTURE_PLACED centre=65,81,45 cells=15
+WAVE_SIX_STRUCTURE_PLACED centre=60,81,52 cells=13
+WAVE_SIX_STRUCTURE_PLACED centre=51,81,42 cells=13
+WAVE_SIX_STRUCTURE_PLACED centre=55,81,37 cells=15
+WAVE_SIX_STRUCTURE_PLACED centre=64,81,40 cells=13
+RIFT_FORGE_TELEGRAPH wave6 stage=INTACT cells=458 radius=30.0
+RIFT_FORGE_DRY_CROSSINGS stage=INTACT columns=67
+RIFT_RAM_CANNON_VOLLEY impacts=4 muzzles=4 tick=272
+RIFT_RAM_CANNON_VOLLEY impacts=4 muzzles=4 tick=602
+END_RIFT_RAM_PILLAR_COLLIDER_CLEARED reason=pillar-retired restored=176
+END_RIFT_RAM_PILLAR_COLLIDER_CLEARED reason=pillar-retired restored=612
+WAVE_MOB_DAMAGE attacker=RAVAGER:<uuid> wave=6 victim=<player>
+```
+
+Что это доказывает нативно:
+
+- четыре обычные башни и укрепления действительно ставятся блоками (13–15 клеток
+  на центр), кузня готовится (458 клеток) и мосты-переходы прокладываются
+  (`columns=67`);
+- пушки дают полный залп: `muzzles=4 → impacts=4` (все четыре ствола), дважды за
+  прогон;
+- коллайдер главной башни — 612 блоков, обычной — 176, и оба восстановлены
+  (`restored=...`), т.е. journal реально вернул рельеф;
+- Таран наносит урон игроку (`WAVE_MOB_DAMAGE attacker=RAVAGER`), бой настоящий;
+- HUD «Тарн Разлома — опора Треснула 0/3» отражает 3 контакта главной башни
+  (4 обычные по 1 + главная 3), как в V7.
+
+Ограничение: один `WAVE_SIX_STRUCTURE_REFUSED reason=unsafe-site cell=53,81,50` —
+сайт не поставлен, потому что клетка занята. Это fail-closed по безопасности, а не
+потеря башни: остальные пять структур поставлены.
+
+| Файл | SHA-256 | Что доказывает |
+|---|---|---|
+| `21-wave6-arena-target-beams.png` | `37ef6cb3…` | арена с высоты: маркеры целей/пластин и вертикальные лучи; F3-координаты |
+| `22-wave6-main-tower-bossbar.png` | `ffce1322…` | каменная главная башня и boss bar «опора Треснула 0/3» |
+| `23-wave6-structure-nohud.png` | `7562f11e…` | та же сцена с F1: HUD-панель N-07 убрана; крупный план конструкции (авторский меш не заявляется — V4-моста нет) |
+
+### Wave 7 — реальное продвижение трибунала (2026-12-06)
+
+`cmend test wave 7` поднимает маршрут
+`[WARDEN, PERSONAL_ECHO, MOBILE_MARKSMAN, RIFT_ARCHMAGE]`. Урон
+`damage @e[type=minecraft:warden]` (настоящая смерть WARDEN) дал:
+
+```
+END_RIFT_WAVE7_STAGE_ADVANCED ... completed=WARDEN next=PERSONAL_ECHO
+```
+
+Это доказывает, что переход между трибуналами идёт через реальную смерть
+противника, а не через тест-хук выбора трибунала. Дальше PERSONAL_ECHO в этом
+sandbox не спавнился: следующая комната named-duel требует
+`ensureNamedRealitySplitTrialRoom` и V4-моста/duel-комнаты, которых в
+disposable-арене нет. Поэтому Echo/Archmage остаются `NATIVE_BLOCKED` — ровно как
+и было записано ранее, без выдачи этого за pass.
+
+Прод в этом заходе не менялся: `CopiMineEndEvent.jar` = `357b6953…`,
+`systemctl is-active` → `active`.

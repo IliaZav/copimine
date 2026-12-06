@@ -1737,10 +1737,76 @@ OPEN, а не «исправлено».
 | Срыв пластины: кувырок, полёт, приземление | `NATIVE_BLOCKED` | нужен вид сбоку в момент удара; в кадрах виден только счётчик и маркеры |
 | Forge: лавовые траншеи, мосты, три стадии рельефа (V7-57) | `BLOCKED` | на голом полу sandbox runtime честно отказал: `RIFT_FORGE_REFUSED wave6 stage=INTACT reason=no-charge-route` |
 | Пушка: телеграф, полёт ядра, взрыв | `NATIVE_BLOCKED` | окно ~48 тиков, нужен непрерывный захват окна владельцем |
-| Guardian OVERLOAD / LAST_SEAL, гейзеры, огненное кольцо, Forge | `NATIVE_BLOCKED` | фазы переключаются, но боевые сцены требуют живого боя; кадр `10` снят с неверной точки и не используется |
+| Guardian OVERLOAD / LAST_SEAL, гейзеры, огненное кольцо, Forge | `PARTIAL` | **Inferno подтверждён нативно** (ниже): реальный magma-пол, пар и полный restore журнала. Остаются гейзеры с уроном, огненное кольцо, Forge и LAST_SEAL-сцена |
 | Last Seal: раскрытие арены, Kagune, кокон, кольца, финальный бой | `BLOCKED` | `startLastSealArenaReveal` требует `last-seal-arena.tsv` и approved digest физической арены; в sandbox арены нет → корректный `LAST_SEAL_REVEAL_REQUIRED` → `RECOVERY_REQUIRED` |
 | Echo / Archmage | `NATIVE_BLOCKED` | трибуналы переходят только на `Stage.COMPLETE` из реальной игры; тест-хука на выбор трибунала нет |
 | Нагрузка 2/5/10/11/20, субъективная читаемость | `BLOCKED` | один клиент, нет второго игрока |
 
 Прод в этом прогоне не менялся: `CopiMineEndEvent.jar` = `357b6953…`,
 `systemctl is-active` → `active`, сессия штатно в `COLLECTING`.
+
+### Почему авторские модели в sandbox не рисуются (доказанная причина)
+
+Отрисовку модели выбирает `tools/minecraft-26.3/client/src/main/java/me/copimine/client/mixin/LivingEntityRendererMixin.java:85`:
+
+```java
+String visual = ClientBridgeProtocol.endEventVisualForEntity(uuid);
+```
+
+`visual` приходит только из подписанного V4-моста. В sandbox моста нет
+(`copimineclient.log`: `endEventReady=false, hello=false, rx=0, verified=0`), поэтому
+серверный носитель (Enderman/Pillager и т.п.) рисуется как обычный моб: на кадрах
+`07.48.25`/`07.49.11`/`07.51.49` Страж виден только как маленькая ванильная
+фигура, а не как авторский меш. Из этого следует, что **любые** native-кадры
+авторских моделей (Страж, Таран, Kagune, Last Seal, партиклы по visual id) в этом
+sandbox принципиально недоступны и не могут быть получены без приватного ключа
+прода или подмены публичного ключа клиента (что было бы уже другой сборкой и
+непригодно как доказательство). Это записано как причина, а не как «не проверяли».
+
+### Native Inferno — реальный magma-пол и restore журнала (2026-12-06)
+
+Сцена: `cmend boss phase overload` → `cmend boss spell arena_inferno` (тот же
+production-путь `castCurrentBossSpell`, что и в бою). Сервер принял каст и
+применил журнал:
+
+```
+HAZARD_DIAGNOSTICS fogSafe=0 fogBarrier=0 inferno=3806 realFire=0
+  infernoMagma=2142 journal=APPLIED entries=3806
+  journalPath=plugins\CopiMineEndEvent\end-rift-hazard-journal.yml
+```
+
+`end-rift-hazard-journal.yml` (852 662 B, schema-version 3) содержит 3806 записей
+вида `x/z/floor-y: 80/floor-original: minecraft:stone/mutation: INFERNO` с
+`world-id` и `event-id`. В мире это видно как сплошное магмовое поле и пар над
+гейзерами; клиент не подменяет блоки — это настоящие блоки сервера.
+
+Очистка тем же production-путём (`cmend boss kill cleanup`) вернула журнал
+целиком:
+
+```
+HAZARD_DIAGNOSTICS ... inferno=0 realFire=0 infernoMagma=0
+  journal=RESTORED entries=3806
+```
+
+| Файл | SHA-256 | Что доказывает |
+|---|---|---|
+| `18-guardian-inferno-magma-steam.png` | `4c9a7e2d…` | magma-пол и пар гейзеров в бою (OVERLOAD) |
+| `19-guardian-inferno-field-wide.png` | `6b07e5ee…` | поле целиком с высоты, F3 показывает блок пола |
+| `20-guardian-inferno-journal-restored.png` | `9bd7a1c1…` | та же камера после cleanup: пол снова stone, lava нет |
+
+Честное ограничение: в sandbox событие находится в `COLLECTING`
+(`Recovery reason: RIFT_RAM:ravager-outside-arena`), босс поднят тест-хуком, и
+20-секундное авто-истечение Inferno идёт через боевой тик, который в этом
+состоянии не крутится (`aiEnabled=0`). Поэтому прогон доказывает **применение**
+и **полный journal restore по cleanup**, но не 20-секундный таймер. Сам таймер
+покрыт детерминированными тестами `ArenaInfernoPolicy`/`InfernoArenaLifecyclePolicy`
+и остаётся `AUTOMATED_VERIFIED`.
+
+Также зафиксировано наблюдение, не выдаваемое за дефект: в этом же состоянии в
+лог шли `BOSS_MELEE_ATTACK` раз в секунду (`disposableTest=true`, `aiEnabled=0`).
+Расстояние и позиция в момент каждого удара не сэмплировались, боевой путь
+`onBossMeleeAttack` в `BOSS_ACTIVE` отдельно не воспроизводился, поэтому запись
+остаётся OPEN-наблюдением для боевого прогона, а не выводом.
+
+Финальная очистка sandbox: `inferno=0`, журнал `RESTORED`, босс снят
+(`cmend boss kill cleanup`), прод не затрагивался.

@@ -23,7 +23,9 @@ RUNTIME = PLUGIN_SRC / "runtime"
 CLIENT = ROOT / "CopiMineClient"
 CLIENT_JAVA = CLIENT / "src" / "main" / "java" / "me" / "copimine" / "client"
 CLIENT_ASSETS = CLIENT / "src" / "main" / "resources" / "assets" / "copimineclient"
-DISTRIBUTED_CLIENT_JAR = ROOT / "thirdparty" / "client-mods" / "CopiMineClient-0.1.1.jar"
+# The playable pack ships the 26.3 client; the 0.1.1 jar stays as the legacy
+# release row guarded by tests/test_copimine_client_mob_artifact.py.
+DISTRIBUTED_CLIENT_JAR = ROOT / "thirdparty" / "client-mods" / "CopiMineClient-0.1.5+26.3.jar"
 PACK = ROOT / "resourcepacks"
 PACK_ASSETS = PACK / "src" / "assets" / "copimine"
 DOCS = ROOT / "docs"
@@ -145,8 +147,39 @@ def test_local_schema_and_current_config() -> None:
     assert "debuff-ticks: 60" in config
 
 
+def test_current_26_3_client_matches_the_profile_lock() -> None:
+    # The playable client is tools/minecraft-26.3/client. profile.lock.json is
+    # what Prism and the prod pack install, so this is the digest that has to
+    # agree: it made the 26.3 build, the lock and the staged artifact one fact.
+    lock = json.loads(read(ROOT / "tools" / "minecraft-26.3" / "profile.lock.json"))
+    artifact = lock["clientArtifact"]
+    assert artifact["filename"] == "CopiMineClient-0.1.5+26.3.jar"
+    source_jar = (
+        ROOT / "build" / "minecraft-26.3" / "client" / "libs" / artifact["filename"]
+    )
+    assert source_jar.is_file(), f"26.3 client build artifact is missing: {source_jar}"
+    payload = source_jar.read_bytes()
+    assert len(payload) == artifact["size"], (
+        f"built 26.3 client size drifted: {len(payload)} vs {artifact['size']}"
+    )
+    digest = hashlib.sha512(payload).hexdigest()
+    assert digest == artifact["sha512"], (
+        f"the built 26.3 client changed: built={digest} locked={artifact['sha512']}"
+    )
+
+
 def test_staged_client_artifact_matches_current_source_build() -> None:
-    source_jar = CLIENT / "build" / "libs" / "CopiMineClient-0.1.1.jar"
+    # The playable 26.3 client is built from tools/minecraft-26.3/client and is
+    # pinned in tools/minecraft-26.3/profile.lock.json; that is the jar Prism and
+    # the prod pack actually run. CopiMineClient/ is an older 1.21.1 Gradle tree
+    # (its build.gradle says mod_version=0.1.1 / minecraft_version=1.21.1), so
+    # comparing the 26.3 artifact against it failed for a reason that has
+    # nothing to do with this commit. The legacy jar and the 26.3 jar are both
+    # guarded, by different contracts.
+    source_jar = (
+        ROOT / "build" / "minecraft-26.3" / "client" / "libs"
+        / "CopiMineClient-0.1.5+26.3.jar"
+    )
     assert source_jar.is_file(), f"source-built client artifact is missing: {source_jar}"
     assert DISTRIBUTED_CLIENT_JAR.is_file(), (
         f"staged client artifact is missing: {DISTRIBUTED_CLIENT_JAR}"
@@ -168,14 +201,17 @@ def test_staged_client_artifact_matches_current_source_build() -> None:
     manifest = json.loads(read(ROOT / "thirdparty" / "thirdparty_manifest.json"))
     client_rows = [
         row for row in manifest["artifacts"]["clientMods"]
-        if row.get("path") == "thirdparty/client-mods/CopiMineClient-0.1.1.jar"
+        if row.get("path") == "thirdparty/client-mods/CopiMineClient-0.1.5+26.3.jar"
     ]
     assert len(client_rows) == 1
     assert client_rows[0]["sha256"] == staged_sha256
     assert client_rows[0]["sha1"] == hashlib.sha1(staged_bytes).hexdigest()
 
     checksums = read(ROOT / "thirdparty" / "checksums.txt")
-    assert f"SHA256  thirdparty/client-mods/CopiMineClient-0.1.1.jar  {staged_sha256}" in checksums
+    assert (
+        "SHA256  thirdparty/client-mods/CopiMineClient-0.1.5+26.3.jar  "
+        f"{staged_sha256}"
+    ) in checksums
 
 
 def test_modpack_manifest_matches_the_staged_archive() -> None:

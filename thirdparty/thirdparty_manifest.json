@@ -12,7 +12,15 @@
                          ],
     "artifacts":  {
                       "clientMods":  [
-                                         {
+                                                                                  {
+                                             "name":  "CopiMineClient",
+                                             "version":  "0.1.5+26.3",
+                                             "path":  "thirdparty/client-mods/CopiMineClient-0.1.5+26.3.jar",
+                                             "sha1":  "d34651070803f738272ef75b9dc90ea8146691a5",
+                                             "license":  "Proprietary",
+                                             "sha256":  "684aa52caeee3fbd5d2c177b14c3c1d4dbfba699ad75526ba12504b61a8cff1a"
+                                         },
+{
                                              "name":  "CopiMineClient",
                                              "version":  "0.1.1",
                                              "path":  "thirdparty/client-mods/CopiMineClient-0.1.1.jar",

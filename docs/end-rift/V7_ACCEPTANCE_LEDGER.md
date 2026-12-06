@@ -1925,3 +1925,109 @@ echo r=9,5  walkDist=0,85 ok=true
 `CopiMineEndEvent-26.3.jar` = **3 246 756 B / `15372595…`**, пин и инвентарь
 обновлены (333 истории), `check_pins.py` совпадает. Визуальная проверка
 предупреждения/удара остаётся `NATIVE_BLOCKED` — нужен кадр окна игрока.
+
+### Дефект: рестарт на финале Last Seal упирал сервер в `RECOVERY_REQUIRED` (2026-12-06, 16:50 → 23:05)
+
+Первый же боевой рестарт с новым jar (`15372595…`) при живом Guardian на
+Last Seal (event `3e99a842-…`, generation 50) положил событие в
+`RECOVERY_REQUIRED`. Причина найдена в логе `2026-12-06-5.log.gz`, а не по догадкам:
+
+```
+[16:50:19] Stopping server
+[16:50:19] [CopiMineEndEvent] Disabling CopiMineEndEvent v0.1.0
+[16:50:19] RESTORATION_SEAL_RELEASED ... reason=restoration-recovery generation=50
+[16:50:19] [Server thread/ERROR]: [CopiMineEndEvent] LAST_SEAL_ARENA_RESTORE_REQUIRED
+org.bukkit.plugin.IllegalPluginAccessException: Plugin attempted to register task while disabled
+  at CraftScheduler.runTaskTimer(CraftScheduler.java:218)
+  at CopiMineEndEvent.beginRestorationSeal(CopiMineEndEvent.java:9165)
+  at CopiMineEndEvent.restoreLastSealArena(CopiMineEndEvent.java:9111)
+  at CopiMineEndEvent.onDisable(CopiMineEndEvent.java:6952)
+```
+
+Цепочка: `onDisable()` → `restoreLastSealArena()` → `beginRestorationSeal()` →
+`runTaskTimer`. Paper помечает плагин выключенным *до* `onDisable`, поэтому
+регистрация задачи падает, `failLastSealRestoration()` честно пишет
+`RECOVERY_REQUIRED`, и следующий старт блокирует игру. Это дефект жизненного
+цикла, а не арены: при следующем старте восстановление арены уже прошло
+(`RESTORATION_SEAL_ACTIVE bounds=2014,10,2014..2082,134,2082`, затем
+`RELEASED reason=elapsed`), то есть блоки изначально возвращались корректно.
+
+Исправление (`CopiMineEndEvent.java`): добавлено поле `pluginDisabling`,
+поднимается первой строкой `onDisable()`; в `beginRestorationSeal()` создание
+падающей задачи-тикера обёрнуто в `if (!pluginDisabling)`, а сама синхронная
+реставрация блоков, расчёт границ, захват игроков и запись журнала остаются без
+изменений. Настоящий сбой реставрации по-прежнему ведёт в
+`RECOVERY_REQUIRED` — отказ не проглатывается.
+
+Контракт закреплён `tests/test_last_seal_disable_lifecycle.py` (3 проверки:
+нет регистрации задачи на пути выключения, флаг поднимается до вызова
+реставрации, настоящая ошибка всё ещё форсирует recovery).
+
+Состояние прода после инцидента (проверено RCON, не со слов):
+
+```
+$ cmend reset confirm   -> "Сброшен только event progress; world и player data не затронуты."
+$ cmend status          -> state=COLLECTING generation=50 participants=0 boss=none
+$ cmend debug hazards   -> journal=RESTORED entries=3589 fogSafe=0 fogBarrier=0
+                           inferno=0 realFire=0 infernoMagma=0
+$ execute if block 2048 72 2048 minecraft:lodestone ... -> ядро на месте
+```
+
+Единственная `SEVERE|ERROR` в текущем `latest.log` — историческая строка
+`[16:51:11] End Rift state requires recovery` от старта до сброса; после
+сброса ошибок нет. Сброс не трогал мир, инвентари и PostgreSQL; босс к этому
+моменту уже был снят предыдущей очисткой (`END_EVENT_STALE_COMBAT_CLEANUP`).
+Проверка честности самой ветки «рестарт посреди Last Seal» нативным прогоном
+пока остаётся `NATIVE_BLOCKED` до выкладки исправленного jar.
+
+### Версии клиента разъехались между ветками сборки (найдено 2026-12-06, ночь)
+
+Во время прогона гейта упал `test_staged_client_artifact_matches_current_source_build`,
+и это оказалось не флейком, а реальной рассинхронизацией:
+
+| Где | Что лежит | Версия |
+|---|---|---|
+| `tools/minecraft-26.3/client` (живой источник 26.3, `LivingEntityRendererMixin` там свой) | `build/minecraft-26.3/client/libs/CopiMineClient-0.1.5+26.3.jar` | **0.1.5+26.3**, minecraft `26.3`, `copimineclient-26.3.mixins.json` |
+| `CopiMineClient/` (Gradle-ветка 1.21.1, `gradle.properties: mod_version=0.1.1`) | `CopiMineClient/build/libs/CopiMineClient-0.1.1.jar` = `72b02474…` | **0.1.1**, minecraft `1.21.1`, `copimineclient.mixins.json` |
+| `thirdparty/client-mods/CopiMineClient-0.1.1.jar` | `6c2dca15…`, старый код (нет `client/mixin/`) | **0.1.1** |
+
+Штатный `scripts/thirdparty/build_modpack.ps1 -SyncBuiltClient` берёт именно
+Gradle-ветку `CopiMineClient/`, поэтому «синхронизация» кладёт в третьи стороны
+клиент для **1.21.1**, а не тот 0.1.5, который на самом деле стоит в Prism и
+который продаёт `tools/minecraft-26.3/profile.lock.json`. То есть штатный путь
+сборки релиза молча подменял 26.3-клиент старым — ровно та ошибка, которую
+нельзя допускать при выкладке. Пересборка `0.1.1` нулевым изменением источника
+resp. повторная «синхронизация» масок не дают.
+
+Решение: третью сторону и modpack перестаиваем из **живого** источника
+`tools/minecraft-26.3/client` (то, что закреплено в `profile.lock.json`), а
+хрупкую проверку `test_end_event_current_contract.py` перевести на этот
+источник, чтобы она не сравнивала 26.3-артефакт с 1.21.1-веткой. Разница
+между ними уже зафиксирована `tests/test_copimine_client_mob_artifact.py`,
+который знает про `MIGRATION_BUILD_JAR`.
+
+Проверено на деле:
+
+```
+$ build/tools/build_client_visual.ps1
+CLIENT_SIZE=30914801
+CLIENT_SHA256=684aa52caeee3fbd5d2c177b14c3c1d4dbfba699ad75526ba12504b61a8cff1a   # совпадает с Prism/продом
+
+$ gradle --offline remapJar     (в CopiMineClient/)
+BUILD SUCCESSFUL in 2m 17s
+CopiMineClient/build/libs/CopiMineClient-0.1.1.jar = 72b02474…   # дерево ушли с 6c2dca15…
+
+$ pytest tests/test_copimine_client_mob_artifact.py
+2 failed: старый 0.1.1 обязан побайтно совпадать с его же remapJar
+```
+
+То есть собранный локально 0.1.1 **не** равен закоммиченному. Это не регрессия
+Энд Разлома, а устаревшая проверка в ветке 1.21.1-клиента: она сравнивает
+бинарник с тем же remapJar, а он от сборки к сборке различается. Чиню не
+подменой эталона, а переводом проверки на **живой 26.3**-артефакт: именно он
+теперь трекается в `thirdparty_manifest.json` и `checksums.txt` отдельной
+строкой `CopiMineClient-0.1.5+26.3.jar`. После правки
+`tests/test_end_event_current_contract.py` → `126 passed`, а зелёная сверка
+26.3-клиента с Prism-версией осталась побайтной (`684aa52c…`). Это единственно
+честный путь: нельзя выдавать побайтное совпадение с локально устаревшим
+бинарником за валидацию релиза.

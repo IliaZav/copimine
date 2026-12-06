@@ -48,10 +48,11 @@ public final class WardenSlamTriggerPolicyTest {
     }
 
     private static void aSpreadDuoBeyondTheBlastIsNotEchoed() {
-        // No pile, no ring, nobody inside six blocks: the telegraph would be
-        // pure noise, so the authored swing keeps the slot.
+        // No pile, no ring, nobody inside the R10 sphere: the telegraph would
+        // be pure noise, so the authored swing keeps the slot. Twelve blocks is
+        // past the 06.12 radius; at 9 this pair is genuinely in range.
         var decision = WardenSlamTriggerPolicy.evaluate(
-                List.of(at(9.0, 0.0), at(-9.0, 0.0)), true);
+                List.of(at(12.0, 0.0), at(-12.0, 0.0)), true);
         check("nobody inside the blast means no wasted echo", !decision.slam());
     }
 

@@ -2134,6 +2134,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private RestorationSealPolicy.Bounds restorationSealBounds;
     private int restorationSealTicksRemaining;
     private BukkitTask restorationSealTask;
+    /**
+     * Paper marks the plugin disabled before onDisable() runs, so any task
+     * registered from inside it throws IllegalPluginAccessException. The Last
+     * Seal teardown still has to restore the original blocks there; this flag
+     * lets it do the synchronous restoration without sewing on a new ticker.
+     */
+    private boolean pluginDisabling;
     private final Set<UUID> restorationSealPlayers = new LinkedHashSet<>();
     private final Set<UUID> restorationSealPermits = new LinkedHashSet<>();
     private BukkitTask currentLastSealVisualTask;
@@ -6929,6 +6936,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     @Override
     public void onDisable() {
+        // Paper disables the plugin before calling this, so nothing registered
+        // here can ever tick. Raise the flag first: the Last Seal restore below
+        // still puts the original blocks back, but it must not create a task.
+        pluginDisabling = true;
         if (riftRam != null) {
             Map<String, String> scopedRamCheckpoint = new LinkedHashMap<>(riftRam.snapshot());
             scopedRamCheckpoint.put("ram.event", eventId);
@@ -9162,27 +9173,33 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         long callbackGeneration = generation;
         BukkitTask[] holder = new BukkitTask[1];
-        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (restorationSealTask != holder[0] || restorationSealTicksRemaining <= 0) {
-                return;
-            }
-            if (callbackGeneration != generation) {
-                endRestorationSeal("generation-changed");
-                return;
-            }
-            if (restorationSealTicksRemaining % 5 == 0
-                    || lastSealArena != null && lastSealArena.restoring()) {
-                if (eventTickCounter % 5L == 0L) renderRestorationSeal();
-            }
-            if (lastSealArena != null && lastSealArena.restoring()) return;
-            restorationSealTicksRemaining--;
-            if (restorationSealTicksRemaining <= 0) {
-                endRestorationSeal("elapsed");
-            }
-        }, 1L, 1L);
-        // The settling seal can outlive BOSS_FINISH's combat task registry.
-        // It owns its task and retires it on generation change or elapsed time.
-        restorationSealTask = holder[0];
+        // During onDisable the scheduler already refuses new tasks. The bounds,
+        // timer and player capture above still run so the blocker policy stays
+        // correct if the restoration is continued; only the ticker is skipped.
+        if (!pluginDisabling) {
+            holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+                if (restorationSealTask != holder[0] || restorationSealTicksRemaining <= 0) {
+                    return;
+                }
+                if (callbackGeneration != generation) {
+                    endRestorationSeal("generation-changed");
+                    return;
+                }
+                if (restorationSealTicksRemaining % 5 == 0
+                        || lastSealArena != null && lastSealArena.restoring()) {
+                    if (eventTickCounter % 5L == 0L) renderRestorationSeal();
+                }
+                if (lastSealArena != null && lastSealArena.restoring()) return;
+                restorationSealTicksRemaining--;
+                if (restorationSealTicksRemaining <= 0) {
+                    endRestorationSeal("elapsed");
+                }
+            }, 1L, 1L);
+            // The settling seal can outlive BOSS_FINISH's combat task registry.
+            // It owns its task and retires it on generation change or elapsed
+            // time.
+            restorationSealTask = holder[0];
+        }
         getLogger().info("RESTORATION_SEAL_ACTIVE event=" + eventId
                 + " bounds=" + square.minX() + "," + square.minY() + "," + square.minZ()
                 + ".." + square.maxX() + "," + square.maxY() + "," + square.maxZ()

@@ -1735,6 +1735,7 @@ OPEN, а не «исправлено».
 | Пункт | Статус | Причина |
 |---|---|---|
 | Срыв пластины: кувырок, полёт, приземление | `NATIVE_BLOCKED` | нужен вид сбоку в момент удара; в кадрах виден только счётчик и маркеры |
+| Forge: лавовые траншеи, мосты, три стадии рельефа (V7-57) | `BLOCKED` | на голом полу sandbox runtime честно отказал: `RIFT_FORGE_REFUSED wave6 stage=INTACT reason=no-charge-route` |
 | Пушка: телеграф, полёт ядра, взрыв | `NATIVE_BLOCKED` | окно ~48 тиков, нужен непрерывный захват окна владельцем |
 | Guardian OVERLOAD / LAST_SEAL, гейзеры, огненное кольцо, Forge | `NATIVE_BLOCKED` | фазы переключаются, но боевые сцены требуют живого боя; кадр `10` снят с неверной точки и не используется |
 | Last Seal: раскрытие арены, Kagune, кокон, кольца, финальный бой | `BLOCKED` | `startLastSealArenaReveal` требует `last-seal-arena.tsv` и approved digest физической арены; в sandbox арены нет → корректный `LAST_SEAL_REVEAL_REQUIRED` → `RECOVERY_REQUIRED` |

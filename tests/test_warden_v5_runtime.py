@@ -175,10 +175,10 @@ public class WardenV5RuntimeProbe {
         RealitySplitTrialRuntimeState state=new RealitySplitTrialRuntimeState();
         state.direction=new Vector(0,0,1);state.castOrigin=warden.getLocation();
         Player front=player(0,70,3);
-        Player edge=player(5.2,70,2);
-        Player deep=player(0,70,7.8);
-        Player past=player(0,70,8.4);
-        Player wide=player(5.4,70,2);
+        Player edge=player(6.2,70,2);
+        Player deep=player(0,70,9.8);
+        Player past=player(0,70,10.4);
+        Player wide=player(6.4,70,2);
         Player behind=player(0,70,-2);
         Player high=player(0,72.5,2);
         Player cover=player(1,70,3);cover.covered=true;
@@ -189,11 +189,11 @@ public class WardenV5RuntimeProbe {
             for(Player p:targets) require(!wardenControls.containsKey(p.id),"an immune sweep must apply no effect");
             return;
         }
-        require(state.hitPlayers.size()==3,"the committed 10x8 volume catches the near pair plus the deep edge, got "+state.hitPlayers.size());
+        require(state.hitPlayers.size()==3,"the committed 12x10 volume catches the near pair plus the deep edge, got "+state.hitPlayers.size());
         require(state.hitPlayers.contains(front.getUniqueId()),"a straight-ahead target is inside the sweep");
         require(state.hitPlayers.contains(edge.getUniqueId()),"the body overlaps the lateral edge even if its center does not");
-        require(state.hitPlayers.contains(deep.getUniqueId()),"the 7.8-block deep edge is inside the sweep");
-        require(!state.hitPlayers.contains(past.getUniqueId()),"past eight blocks is a range dodge");
+        require(state.hitPlayers.contains(deep.getUniqueId()),"the 9.8-block deep edge is inside the sweep");
+        require(!state.hitPlayers.contains(past.getUniqueId()),"past ten blocks is a range dodge");
         require(!state.hitPlayers.contains(wide.getUniqueId()),"a body clear of the lateral edge dodges");
         require(!state.hitPlayers.contains(behind.getUniqueId()),"behind the committed heading is never hit");
         require(!state.hitPlayers.contains(high.getUniqueId()),"2.5 blocks up is a vertical dodge");
@@ -228,9 +228,9 @@ public class WardenV5RuntimeProbe {
         RealitySplitTrialRuntimeState state=new RealitySplitTrialRuntimeState();
         state.direction=new Vector(0,0,1);state.castOrigin=warden.getLocation();
         Player inside=player(0,70,0);
-        Player wall=player(7.9,70,0);
-        Player outside=player(8.2,70,0);
-        Player high=player(0,78.5,0);
+        Player wall=player(9.9,70,0);
+        Player outside=player(10.2,70,0);
+        Player high=player(0,80.5,0);
         Player already=player(0,70,1);
         state.hitPlayers.add(already.getUniqueId());
         finishWardenSlam(warden,state);
@@ -241,9 +241,9 @@ public class WardenV5RuntimeProbe {
             return;
         }
         require(state.hitPlayers.contains(inside.getUniqueId()),"a target on the centre is caught");
-        require(state.hitPlayers.contains(wall.getUniqueId()),"7.9 blocks through cover is still inside the sphere");
-        require(!state.hitPlayers.contains(outside.getUniqueId()),"past the 8-block sphere is a real dodge");
-        require(!state.hitPlayers.contains(high.getUniqueId()),"8.5 blocks above the centre is a real dodge");
+        require(state.hitPlayers.contains(wall.getUniqueId()),"9.9 blocks through cover is still inside the R10 sphere");
+        require(!state.hitPlayers.contains(outside.getUniqueId()),"past the 10-block sphere is a real dodge");
+        require(!state.hitPlayers.contains(high.getUniqueId()),"10.5 blocks above the centre is a real dodge");
         require(state.hitPlayers.contains(already.getUniqueId())&&!wardenControls.containsKey(already.id),
                 "a target already hit this cast is not hit twice");
         require(inside.getVelocity().lengthSquared()>0.0,"a caught target is shoved");
@@ -260,7 +260,7 @@ public class WardenV5RuntimeProbe {
             case "echo-dodged" -> p.echo(false);
             default -> throw new AssertionError("unknown scenario "+args[0]);
         }
-        System.out.println("PASS Warden V5.1: committed 10x8 sweep, gated stun+slow, wall-piercing radius-6 echo");
+        System.out.println("PASS Warden 06.12: committed 12x10 sweep, gated stun+slow, wall-piercing R10 echo");
     }
 }
 """

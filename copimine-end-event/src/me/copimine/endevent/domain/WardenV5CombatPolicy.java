@@ -50,18 +50,25 @@ public final class WardenV5CombatPolicy {
     }
 
     // ------------------------------------------------------------------
-    // 10 x 8 Frontal Crushing Sweep
+    // 12 x 10 Frontal Crushing Sweep (V7 06.12 working profile)
     // ------------------------------------------------------------------
 
     /**
-     * Ten blocks across, measured along the fixed heading shared by the warning and contact.
+     * Twelve blocks across, measured along the fixed heading shared by the
+     * warning and contact. The 06.12 audit found the previous 10 x 8 volume in
+     * the shipped code and server log; the owner authorised the larger volume.
      */
-    public static final double SWEEP_WIDTH_BLOCKS = 10.0D;
+    public static final double SWEEP_WIDTH_BLOCKS = 12.0D;
     public static final double SWEEP_HALF_WIDTH_BLOCKS = SWEEP_WIDTH_BLOCKS / 2.0D;
-    /** Eight blocks forward. */
-    public static final double SWEEP_FORWARD_BLOCKS = 8.0D;
-    /** 1.0..1.2 s of full-body preparation. */
-    public static final int SWEEP_PREP_TICKS = 22;
+    /** Ten blocks forward. */
+    public static final double SWEEP_FORWARD_BLOCKS = 10.0D;
+    /**
+     * 30 ticks (1.5 s) of full-body preparation. A player standing on the far
+     * side edge has to cover 5 + half-width + half-depth of ground; the escape
+     * audit is {@link #sweepEscapeTicks(double, double, double)} and
+     * {@link WardenSweepEscapeAudit}. Damage and control stay unchanged.
+     */
+    public static final int SWEEP_PREP_TICKS = 30;
     /** Player hitbox vertical tolerance; a legal player hitbox must intersect. */
     public static final double SWEEP_VERTICAL_BLOCKS = 2.0D;
     /** Movement stun, owned and expiring. */
@@ -125,6 +132,102 @@ public final class WardenV5CombatPolicy {
         return Math.clamp(72 - partySize * 2, 50, 70);
     }
 
+    // ------------------------------------------------------------------
+    // Escape audit (V7 06.12: prove the warning covers ordinary movement)
+    // ------------------------------------------------------------------
+
+    /** Ordinary Minecraft walking speed, blocks per tick. */
+    public static final double WALK_PER_TICK = 0.2155D;
+    /** Sprinting into a 45-degree strafe, the fastest legal lateral exit. */
+    public static final double SPRINT_PER_TICK = 0.3197D;
+    /** Network jitter allowance applied to the effect of latency. */
+    public static final int LATENCY_ALLOWANCE_TICKS = 4;
+
+    /**
+     * Shortest ground a player must cover to leave the sweep rectangle.
+     *
+     * <p>The rectangle is {@link #SWEEP_FORWARD_BLOCKS} long and
+     * {@link #SWEEP_WIDTH_BLOCKS} wide, its near edge on the Warden. A player
+     * standing (<em>forward</em>, <em>lateral</em>) is inside it; the exit
+     * distance is the nearest of: backs out of the near edge, passes the far
+     * edge, crosses either side line, or clears the rectangle diagonally. That
+     * is planar geometry, not a guess, and it is what the warning has to beat.</p>
+     */
+    public static double sweepEscapeDistance(double forward, double lateral) {
+        if (!Double.isFinite(forward) || !Double.isFinite(lateral)) return Double.POSITIVE_INFINITY;
+        if (forward < 0.0D || forward > SWEEP_FORWARD_BLOCKS
+                || Math.abs(lateral) > SWEEP_HALF_WIDTH_BLOCKS) {
+            return 0.0D;
+        }
+        double back = forward + playerReach();
+        double past = SWEEP_FORWARD_BLOCKS - forward + playerReach();
+        double side = SWEEP_HALF_WIDTH_BLOCKS - Math.abs(lateral) + playerReach();
+        return Math.max(0.0D, Math.min(back, Math.min(past, side)));
+    }
+
+    /** Effective player half-extent: the hitbox plus a one-pixel tolerance. */
+    private static double playerReach() {
+        return 0.35D;
+    }
+
+    /** Ticks an ordinary walker needs to leave the rectangle from this spot. */
+    public static int sweepEscapeTicks(double forward, double lateral) {
+        double distance = sweepEscapeDistance(forward, lateral);
+        if (!Double.isFinite(distance)) return Integer.MAX_VALUE;
+        return (int) Math.ceil(distance / WALK_PER_TICK);
+    }
+
+    /** Ticks a sprinting strafer needs to leave the rectangle from this spot. */
+    public static int sweepSprintEscapeTicks(double forward, double lateral) {
+        double distance = sweepEscapeDistance(forward, lateral);
+        if (!Double.isFinite(distance)) return Integer.MAX_VALUE;
+        return (int) Math.ceil(distance / SPRINT_PER_TICK);
+    }
+
+    /**
+     * Does the committed warning outlast a walking exit from this spot?
+     *
+     * <p>The strict reading: the warning plus the latency allowance must exceed
+     * the walking exit with at least one tick of reaction time. "Close, middle
+     * and far edge" spots are part of the test, not the only case.</p>
+     */
+    public static boolean sweepWarningAllowsEscape(double forward, double lateral) {
+        return SWEEP_PREP_TICKS >= sweepEscapeTicks(forward, lateral) + 1 + LATENCY_ALLOWANCE_TICKS;
+    }
+
+    /**
+     * Shortest ground a player must cover to leave the radial echo sphere.
+     *
+     * <p>The burst is centred on the Warden, so any spot inside the radius has
+     * to be passed outward before contact. Cover does not help: the sphere is
+     * deliberately wall-piercing.</p>
+     */
+    public static double echoEscapeDistance(double dx, double dy, double dz) {
+        if (!Double.isFinite(dx) || !Double.isFinite(dy) || !Double.isFinite(dz)) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return Math.max(0.0D, ECHO_RADIUS_BLOCKS - distance + playerReach());
+    }
+
+    /** Does the radial warning outlast a walking exit from this spot? */
+    public static boolean echoWarningAllowsEscape(double dx, double dy, double dz) {
+        double distance = echoEscapeDistance(dx, dy, dz);
+        if (!Double.isFinite(distance)) return false;
+        int ticks = (int) Math.ceil(distance / WALK_PER_TICK);
+        return ECHO_WARNING_TICKS >= ticks + 1 + LATENCY_ALLOWANCE_TICKS;
+    }
+
+    /**
+     * A stunned player is still slowed, so the shared recovery must leave time
+     * for one more reaction before the next special. This is an upper bound on
+     * ordinary escape at the stunned walking speed (one level of Slowness is
+     * modelled at half speed), not a guarantee inside the stun itself.
+     */
+    public static double stunSlowedWalkPerTick() {
+        return WALK_PER_TICK * 0.5D;
+    }
+
     /** The sweep volume as an explicit diagnostic description. */
     public static String sweepVolume() {
         return String.format(java.util.Locale.ROOT, "%.0fx%.0fx%.1f",
@@ -135,10 +238,14 @@ public final class WardenV5CombatPolicy {
     // Echo Space Explosion
     // ------------------------------------------------------------------
 
-    /** Self-centred sphere radius. */
-    public static final double ECHO_RADIUS_BLOCKS = 8.0D;
-    /** 1.5..2.0 s warning; 1.7 s is audible on both sides of a wall. */
-    public static final int ECHO_WARNING_TICKS = 34;
+    /** Self-centred sphere radius. V7 06.12 working profile: radius 10. */
+    public static final double ECHO_RADIUS_BLOCKS = 10.0D;
+    /**
+     * 2.5 s warning. The previous 34-tick warning was proven too short for a
+     * player starting on the new ten-block edge: walking at 0.2155 b/t needs
+     * 51 ticks, so the warning is the spec's 50 ticks plus one tick of slack.
+     */
+    public static final int ECHO_WARNING_TICKS = 51;
     public static final double ECHO_DAMAGE = 10.0D;
     /** Vertical reach is the same sphere, not a cylinder. */
     public static final int ECHO_COOLDOWN_MIN_TICKS = 440;

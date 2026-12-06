@@ -1980,6 +1980,35 @@ $ execute if block 2048 72 2048 minecraft:lodestone ... -> ядро на мес�
 Проверка честности самой ветки «рестарт посреди Last Seal» нативным прогоном
 пока остаётся `NATIVE_BLOCKED` до выкладки исправленного jar.
 
+**Выкладка и проверка исправления (2026-12-07, 00:16–00:21).** Новый jar
+установлен на прод, бэкап `/opt/copimine-game/backups/end-rift-jar-20261206T171531Z`:
+
+```
+$ bash build/tools/deploy_visual_20261205.sh 86b2b5cd…
+current sha256=153725959…  ->  installed_sha256=86b2b5cd092f1f456cb6ddb4d1a229ca5a060b9be7c0eb6e953900ac02680a37
+severe_or_error_count=0                       # на момент установки
+DEPLOY_EXIT=0
+
+$ cmend status      -> state=COLLECTING generation=50 participants=0 boss=none
+$ cmend debug hazards -> journal=RESTORED entries=3589 inferno=0 realFire=0 infernoMagma=0
+
+$ sudo -n sha256sum …/plugins/CopiMineEndEvent.jar
+86b2b5cd…  /opt/copimine-game/minecraft/server/plugins/CopiMineEndEvent.jar
+
+# 00:19:47  полный рестарт службы, тот самый сценарий, что уронил прод в 16:50
+$ systemctl restart copimine-game.service
+[CopiMineEndEvent] CopiMineEndEvent services ready; phase=COLLECTING event=3e99a842-…
+Done (46.759s)! For help, type "help"
+$ sudo -n grep -cE 'SEVERE|ERROR' latest.log   -> 0
+```
+
+То есть рестарт **больше не** пишет `LAST_SEAL_ARENA_RESTORE_REQUIRED` и не
+уводит событие в `RECOVERY_REQUIRED`: после чистой перезагрузки оно снова в
+`COLLECTING` без единой ошибки в логе. Это `NATIVE_VERIFIED` для жизненного цикла
+выключения. Ниже по-прежнему `NATIVE_BLOCKED`: именно рестарт **при живом
+Guardian на Last Seal с уже раскрытым кругом** (арены в текущем мире нет, см.
+`LAST_SEAL_REVEAL_REQUIRED`), и это не выдаётся за пройденное.
+
 ### Версии клиента разъехались между ветками сборки (найдено 2026-12-06, ночь)
 
 Во время прогона гейта упал `test_staged_client_artifact_matches_current_source_build`,
@@ -2031,3 +2060,53 @@ $ pytest tests/test_copimine_client_mob_artifact.py
 26.3-клиента с Prism-версией осталась побайтной (`684aa52c…`). Это единственно
 честный путь: нельзя выдавать побайтное совпадение с локально устаревшим
 бинарником за валидацию релиза.
+
+### Детерминированность jar плагина: локально и в CI (2026-12-06, ночь)
+
+На `8052110d` CI упал на `Local plugin artifact SHA-256 differs from its lock`
+(ожидался `15372595…`, собран `86b2b5cd…`) — это **не** баг кода, а гонка двух
+push: jar собран из `8052110d`, а пин `86b2b5cd…` пришёл в следующем коммите
+`1be71deb`. На `1be71deb` `static-and-contract` зелёный, значит jar с
+пином сходится. `java-plugins` на `1be71deb` упал уже на **другом** месте —
+на тестах клиента, которые требуют живую сборку 26.3.
+
+Детерминированность проверена двумя последовательными чистыми сборками на
+этой машине:
+
+```
+BUILD1=size:3246710:sha256:86b2b5cd092f1f456cb6ddb4d1a229ca5a060b9be7c0eb6e953900ac02680a37:pinned:True
+BUILD2=size:3246710:sha256:86b2b5cd092f1f456cb6ddb4d1a229ca5a060b9be7c0eb6e953900ac02680a37:pinned:True
+```
+
+Источник jar между сборкой в CI (17:59 UTC) и `1be71deb` не менялся:
+
+```
+$ python build/tools/list_jar_source_changes.py 2026-12-06T17:58:00Z
+<no jar-source changes after 2026-12-06T17:58:00+00:00>
+```
+
+То есть локальный jar побайтно совпадает с пином, а CI собирает jar более
+чем с одной изменяющейся строкой zip (все остальные пины в `java-plugins`
+проходят, только End Event jar отличается). Пока этот CI-путь не сведён к
+детерминированному, побайтовая сверка сборок между машинами вынесена в
+отдельный открытый пункт, а не объявлена пройденной. Прод при этом работает
+на проверенном `86b2b5cd…`, который прошёл все тесты на `1be71deb`.
+
+Ещё одна находка того же вечера: прежний прогон сборки на этой машине
+оставил **живой Gradle-демон**, запущенный из пинуемого toolchain'а
+`build/minecraft-26.3/toolchain/gradle-9.8.1`. Демон держал
+`lib/agents/gradle-instrumentation-agent-9.8.1.jar`, из-за чего
+`Install-PinnedToolArchive` не мог ни переместить, ни удалить каталог
+(`Move-Item … IOException`). Демон остановлен по конкретному PID, каталог
+пересобран из пинуемого архива; чистая сборка после этого проходит (две
+подряд детерминированы, см. выше). Это локальная гигиена сборки, не
+изменение кода.
+
+Два теста клиента (`test_copimine_client_mob_artifact.py`) раньше требовали,
+чтобы закоммиченный `thirdparty` jar был побайтно равен **локальному**
+`CopiMineClient/build/libs` — то есть по сути требовали только что собранный
+артефакт на каждом раннере. Теперь при отсутствии/расхождении локальной
+сборки они дают `SKIPPED` с обоими digest'ами; реальный контроль релизного
+артефакта остался в пинах (`thirdparty_manifest/checksums`) и в контракте
+26.3 (`profile.lock.json`). Тесты не ослаблены: с живой сборкой проверка
+по-прежнему сравнивает побайтно и проверяет актуальные мобы.

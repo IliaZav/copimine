@@ -441,3 +441,58 @@ verified separately from `logs/latest.log`.
 
 **Still BLOCKED.** The cannon core's flight frames remain `NATIVE_BLOCKED`: they
 need the owner's window. Nothing here claims a visual pass.
+
+## 12. Cold-boot hazard-journal recovery (2026-12-06)
+
+**Symptom.** The disposable sandbox kept an APPLIED `RIFT_PILLAR` journal after a
+Wave 6 siege (612 cells, main-tower collider). A cold restart refused it:
+
+```
+END_RIFT_RAM_COLLIDER_RESTORE_PENDING event=c987a59e-... cell=55,81,42
+  reason=chunk-unavailable
+END_EVENT_STATE forced=RECOVERY_REQUIRED reason=RIFT_RAM_RESTART_COLLIDER_RESTORE_PENDING
+```
+
+The journal stayed `APPLIED` forever, so `HazardMutationJournal.prepare` rejected
+every later hazard and the arena stayed stuck. Nothing actually survived in the
+world: a sampled probe of 15 journal cells found **0 barriers**.
+
+**Cause.** `recoverHazardJournal()` matched journal cells without loading their
+chunks. On a cold boot no arena chunk is loaded, so every pillar cell looked
+"unconfirmed" and the whole restore aborted.
+
+**Fix.** Before the restore loop, load exactly the chunks that own `RIFT_PILLAR`
+entries (deduplicated `world.getChunkAt(x >> 4, z >> 4)`). The owned set is
+already bounded and validated, and the existing exact-match restore still decides
+whether a cell may be touched. A `RuntimeException` downgrades to a WARNING and
+keeps the old fail-closed behaviour.
+
+**Verified in the sandbox.** Installing this jar and restarting the same world
+produced:
+
+```
+WAVE_HAZARD_RECOVERED event=c987a59e-... generation=18 status=APPLIED restored=612 skipped=0
+```
+
+`cmend debug` now reports `journal=RESTORED entries=612`, and a probe of the
+former collider cell `55,82,42` confirms there is no `barrier`. The event itself
+still reports `RECOVERY_REQUIRED` with `RIFT_RAM_RUNTIME_MISSING_AFTER_RESTART`:
+the live Wave 6 encounter cannot be resurrected after a restart, which is a
+separate, intended fail-closed condition and needs an operator reset.
+
+**Verified in the gate.** `test_end_rift_wave_six_runtime_contract.py` — 13
+passed, including a new probe that requires the chunk load to precede the restore
+loop. The full End Rift gate is `GATE_EXIT=0` with **156 passed, 2 skipped** and
+`End Rift current local checks passed`. The rebuilt jar is
+**3 245 973 B / `cdd9cb12…`** (repin: 332 history asserts, lock, inventory);
+`check_pins.py` matches on disk, and the built class contains
+`WAVE_HAZARD_RECOVERY_CHUNK_LOAD_FAILED`.
+
+**Deployed.** `deploy_visual_20261205.sh cdd9cb12…` with local and staged hashes
+equal to `cdd9cb12…`; the previous `357b6953…` jar is backed up as
+`/opt/copimine-game/backups/end-rift-jar-20261206T065819Z`. The new JVM started
+at `13:58:41` (server time), `Done (46.392s)` at `13:59:12`,
+`SEVERE|ERROR` count **0**, `systemctl is-active` → `active`, and the session
+restored as `phase=COLLECTING event=a6b5215d-…`. The deploy wrapper again printed
+the previous JVM's `Done` line, so the new boot was verified separately from
+`logs/latest.log`.

@@ -4698,6 +4698,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return;
             }
         }
+        // A cold boot loads no arena chunks. The RIFT_PILLAR restore below treats
+        // an unloaded cell as unconfirmed and aborts the whole journal, which
+        // leaves it APPLIED forever (blocking every later hazard prepare) and
+        // forces RECOVERY_REQUIRED even though no barrier survives. The owned
+        // cell set is already bounded and validated, so load exactly those
+        // chunks once and let the normal exact-match restore confirm them.
+        try {
+            Set<String> loadedPillarChunks = new HashSet<>();
+            for (HazardMutationJournal.Entry entry : journal.entries()) {
+                if (!entry.isRiftPillarMutation()) continue;
+                String chunk = (entry.x() >> 4) + ":" + (entry.z() >> 4);
+                if (loadedPillarChunks.add(chunk)) {
+                    world.getChunkAt(entry.x() >> 4, entry.z() >> 4);
+                }
+            }
+        } catch (RuntimeException loadFailure) {
+            getLogger().log(Level.WARNING,
+                    "WAVE_HAZARD_RECOVERY_CHUNK_LOAD_FAILED journal=" + hazardJournal.path(),
+                    loadFailure);
+        }
         int restored = 0;
         int skipped = 0;
         boolean realitySplitRecoveryBlocked = false;

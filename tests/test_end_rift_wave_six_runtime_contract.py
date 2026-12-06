@@ -154,6 +154,22 @@ def test_the_pillar_collider_is_real_solid_and_host_journaled():
     assert "hazardJournal.markRestored()" in host
 
 
+def test_cold_boot_restore_loads_owned_pillar_chunks_before_restoring():
+    # After a restart no arena chunk is loaded. The RIFT_PILLAR restore treats
+    # an unloaded cell as unconfirmed and aborts the whole journal, which leaves
+    # it APPLIED forever (blocking every later hazard prepare) and forces
+    # RECOVERY_REQUIRED even though no barrier survives. Recovery must therefore
+    # load exactly the owned pillar chunks before it starts matching cells.
+    text = SOURCE.read_text(encoding="utf-8")
+    start = text.index("private void recoverHazardJournal()")
+    recovery = text[start:text.index("private void applySnapshot(", start)]
+    load = recovery.index("world.getChunkAt(entry.x() >> 4, entry.z() >> 4)")
+    assert load < recovery.index("int restored = 0;"), (
+        "the owned pillar chunks must be loaded before the restore loop")
+    assert "entry.isRiftPillarMutation()" in recovery[:load]
+    assert "WAVE_HAZARD_RECOVERY_CHUNK_LOAD_FAILED" in recovery
+
+
 def test_the_charge_checks_real_ground_up_to_the_first_impact():
     charge = runtime_body("private void charge(", "private void impact()")
     assert charge.index("firstChargeContact(") < charge.index("walkLineOpen(from, travelled")

@@ -35,15 +35,27 @@ public class Wave7AdvanceAdapterProbe {
  EventPhase phase=EventPhase.WAVE_7;boolean durable=true,namedWave7InitialActorCreation;
  Location namedEchoOrdinaryCore;int saves,starts,opens,cleanups;
  long eventTickCounter=0L;
- record Wave7Handoff(long generation,RealitySplitTrialController.NamedTrial trial,long opensAt,long expiresAt){}
+ record Wave7Handoff(long generation,RealitySplitTrialController.NamedTrial trial,long opensAt,long expiresAt,long nextAttemptAt){}
  Wave7Handoff wave7Handoff;
  boolean refuseActor;
+ int handoffAttempts;
+ /** Open the Warden handoff through the real receipt path and drive the live clock. */
+ long openWardenHandoff(){
+  defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);
+  check(wave7Handoff!=null,"a durable advance opens one handoff");
+  long opened=wave7Handoff.opensAt();
+  for(int i=0;i<400&&wave7Handoff!=null;i++){eventTickCounter+=5L;tickWave7Handoff(new World(),new Location());}
+  return opened;
+ }
  boolean isArenaLocation(Location at){return true;}
  void spawnEventParticle(Location at,Particle p,int count,double x,double y,double z,double speed){}
+ /** Advance the real encounter clock in its live steps of five until the deadline. */
+ void driveLiveClock(int maxTicks){
+  for(int i=0;i<maxTicks&&wave7Handoff!=null;i++){eventTickCounter+=5L;tickWave7Handoff(new World(),new Location());}
+ }
  void settleHandoff(){
   check(wave7Handoff!=null,"next stage must own a handoff");
-  eventTickCounter=wave7Handoff.opensAt();
-  tickWave7Handoff(new World(),new Location());
+  driveLiveClock(64);
  }
  boolean saveStateSync(){saves++;return durable;}void saveStateAsync(){}
  int readInt(Entity e,Object key,int fallback){return fallback;}
@@ -111,7 +123,29 @@ public class Wave7AdvanceAdapterProbe {
   return realitySplitTrialController.receiptForConfirmedActorDeath(
     UUID.fromString(eventId),generation,room,owner,actor.actorUuid());
  }
+ /**
+  * V7-79: the live clock steps by five and real ticks are irregular, so the due
+  * time is only reachable as an overshoot. The old modulo guard never fired.
+  */
+ static void liveClockCases(){
+  for(long[] steps:new long[][]{{5L},{7L,3L,11L},{20L,5L,1L,5L}}){
+   var probe=new Wave7AdvanceAdapterProbe();probe.begin(2);
+   long opened=probe.openWardenHandoff();
+   check(probe.wave7Handoff==null,"the due admission closed the handoff");
+   check(probe.starts>=1,"the due admission created the next actor: starts="+probe.starts);
+   check(probe.phase==EventPhase.WAVE_7,"a due admission is not a timeout: "+probe.recoveryReason);
+   check(probe.eventTickCounter>=opened,"the clock really reached the due time");
+  }
+  var timeout=new Wave7AdvanceAdapterProbe();timeout.begin(2);
+  timeout.refuseActor=true;
+  long deadline=timeout.openWardenHandoff();
+  timeout.driveLiveClock(400);
+  check(timeout.wave7Handoff==null&&timeout.phase==EventPhase.RECOVERY_REQUIRED,
+    "unreachable site reaches its deadline: clock="+timeout.eventTickCounter+" deadline="+deadline);
+  check(timeout.recoveryReason.startsWith("WAVE7_SEQUENTIAL_NEXT_ACTOR_TIMEOUT"),timeout.recoveryReason);
+ }
  public static void main(String[] args){
+  liveClockCases();
   for(int size:new int[]{2,3}){
    var p=new Wave7AdvanceAdapterProbe();p.begin(size);
    p.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);
@@ -134,11 +168,13 @@ public class Wave7AdvanceAdapterProbe {
   check(failed.phase==EventPhase.RECOVERY_REQUIRED&&failed.starts==0&&failed.opens==0,"failed checkpoint blocks access and next actor");
   var retry=new Wave7AdvanceAdapterProbe();retry.begin(2);
   retry.defeat(0,RealitySplitTrialController.NamedTrial.WARDEN);retry.refuseActor=true;
-  retry.settleHandoff();
-  check(retry.wave7Handoff!=null && retry.phase==EventPhase.WAVE_7,"transient refusal retains the durable stage");
-  retry.refuseActor=false;retry.eventTickCounter+=10;
-  retry.tickWave7Handoff(new World(),new Location());
-  check(retry.wave7Handoff==null && retry.starts==2,"successful retry admits the next actor once");
+  retry.driveLiveClock(16);
+  check(retry.wave7Handoff!=null && retry.phase==EventPhase.WAVE_7&&retry.starts>=2,
+    "transient refusal retains the durable stage: starts="+retry.starts+" why="+retry.recoveryReason);
+  retry.refuseActor=false;
+  retry.driveLiveClock(8);
+  check(retry.wave7Handoff==null && retry.starts>=3&&retry.phase==EventPhase.WAVE_7,
+    "successful retry admits the next actor once: starts="+retry.starts+" why="+retry.recoveryReason);
   for(int size:new int[]{4,5,10,11,20}){
    var p=new Wave7AdvanceAdapterProbe();p.begin(size);
    // One open arena at every party size. A large party changes how many

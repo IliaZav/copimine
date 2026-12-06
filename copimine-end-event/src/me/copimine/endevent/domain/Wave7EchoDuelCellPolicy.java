@@ -20,6 +20,20 @@ import java.util.UUID;
 public final class Wave7EchoDuelCellPolicy {
     public static final int MAX_OWNERS = 20;
     private static final double CHAMBER_EDGE_BUFFER_RADIANS = Math.toRadians(8.0D);
+    /**
+     * V7-79 (audit A13): tolerance on a squared ring radius. Both authored radii
+     * are exact and both edges are owned; 1e-12 is a thousandth of a micrometre
+     * at the inner ring, so no body is ever moved by it.
+     */
+    static final double RADIUS_NOISE_BLOCKS = 1.0E-12D;
+    /** Absolute half of the ring tolerance, 0.3 micrometre. */
+    static final double RADIUS_NOISE_ABSOLUTE = 1.0E-9D;
+    /**
+     * V7-79 (audit A13): tie on a sector edge. One ulp of pi is 4.4e-16 rad; at
+     * the 18-block outer ring with twenty owners a lane spans 5.6e-2 rad, so
+     * 1e-9 rad cannot reclassify a point that is genuinely another lane's.
+     */
+    static final double ANGULAR_NOISE_RADIANS = 1.0E-9D;
 
     private Wave7EchoDuelCellPolicy() { }
 
@@ -35,7 +49,7 @@ public final class Wave7EchoDuelCellPolicy {
         public double length() { return Math.hypot(outerX - innerX, outerZ - innerZ); }
     }
 
-    /** Ordered owner lane with exclusive angular bounds inside its parent chamber. */
+    /** Ordered owner lane with closed angular bounds inside its parent chamber. */
     public record Cell(int chamber, UUID owner, int ordinal, int ownerCount,
                        double centerAngleRadians, double halfWidthRadians,
                        double innerRadius, double outerRadius) {
@@ -52,13 +66,8 @@ public final class Wave7EchoDuelCellPolicy {
 
         /** Coordinates are arena-relative offsets from the chamber center. */
         public boolean contains(double xOffset, double zOffset) {
-            if (!Double.isFinite(xOffset) || !Double.isFinite(zOffset)) return false;
-            double radius = Math.hypot(xOffset, zOffset);
-            if (radius < innerRadius || radius > outerRadius) return false;
-            double angle = Math.atan2(zOffset, xOffset);
-            double delta = Math.atan2(Math.sin(angle - centerAngleRadians),
-                    Math.cos(angle - centerAngleRadians));
-            return Math.abs(delta) + 1.0E-12D < halfWidthRadians;
+            // V7-79: coreOwns() is the one implementation of the ownership test.
+            return coreOwns(this, xOffset, zOffset);
         }
 
         public boolean allowsOwner(UUID candidate) { return owner.equals(candidate); }
@@ -70,6 +79,37 @@ public final class Wave7EchoDuelCellPolicy {
             return new Boundary(innerRadius * Math.cos(angle), innerRadius * Math.sin(angle),
                     outerRadius * Math.cos(angle), outerRadius * Math.sin(angle));
         }
+    }
+
+    /**
+     * Whether {@code lane} owns the point; {@link Cell#contains} is this test.
+     *
+     * <p>V7-79 (audit A13): the authored ring edges and the lane edges are all
+     * owned. {@code hypot()} can round an exact inner edge outwards, so the
+     * radius is compared squared, which is monotone and cannot round the edge
+     * the wrong way. The sector is closed on both sides: adjacent lanes share
+     * exactly one authored edge, so their union is the ring rather than a set
+     * of pencils with hairlines of unowned space between them. The angular
+     * slack only covers the few ulp that rebuilding a point's angle from
+     * {@code (cos, sin)} can cost.</p>
+     */
+    static boolean coreOwns(Cell lane, double xOffset, double zOffset) {
+        if (lane == null || !Double.isFinite(xOffset) || !Double.isFinite(zOffset)) return false;
+        double squared = xOffset * xOffset + zOffset * zOffset;
+        double innerBoundary = lane.innerRadius() * lane.innerRadius();
+        if (squared < innerBoundary - (RADIUS_NOISE_BLOCKS * innerBoundary + RADIUS_NOISE_ABSOLUTE)) {
+            return false;
+        }
+        double outerBoundary = lane.outerRadius() * lane.outerRadius();
+        if (squared > outerBoundary + (RADIUS_NOISE_BLOCKS * outerBoundary + RADIUS_NOISE_ABSOLUTE)) {
+            return false;
+        }
+        double angle = Math.atan2(zOffset, xOffset);
+        double delta = Math.atan2(Math.sin(angle - lane.centerAngleRadians()),
+                Math.cos(angle - lane.centerAngleRadians()));
+        double tie = Math.max(1.0E-12D, ANGULAR_NOISE_RADIANS) * Math.max(1.0D,
+                Math.abs(angle) + Math.abs(lane.centerAngleRadians()) + Math.abs(lane.halfWidthRadians()));
+        return Math.abs(delta) <= lane.halfWidthRadians() + tie;
     }
 
     /**

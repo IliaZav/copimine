@@ -13,6 +13,7 @@ public final class WardenSlamTriggerPolicyTest {
         aLonePlayerInsideTheBlastIsEchoed();
         aNearDuoIsEchoedWithoutAPile();
         aSpreadDuoBeyondTheBlastIsNotEchoed();
+        aSpreadDuoWithoutAPileInsideTheBlastIsEchoed();
         anEncirclementIsSlammed();
         aPartySwingingFromOneSideIsNotAnEncirclement();
         aCoolingWardenIgnoresAPile();
@@ -49,11 +50,22 @@ public final class WardenSlamTriggerPolicyTest {
 
     private static void aSpreadDuoBeyondTheBlastIsNotEchoed() {
         // No pile, no ring, nobody inside the R10 sphere: the telegraph would
-        // be pure noise, so the authored swing keeps the slot. Twelve blocks is
-        // past the 06.12 radius; at 9 this pair is genuinely in range.
+        // be pure noise, so the authored swing keeps the slot. The 06.12 echo
+        // sphere is ten blocks; this pair is genuinely out of it.
         var decision = WardenSlamTriggerPolicy.evaluate(
                 List.of(at(12.0, 0.0), at(-12.0, 0.0)), true);
         check("nobody inside the blast means no wasted echo", !decision.slam());
+    }
+
+    private static void aSpreadDuoWithoutAPileInsideTheBlastIsEchoed() {
+        // The same two players, but inside the sphere. They form neither a pile
+        // (eighteen blocks apart) nor a ring, so only the solo reach rule can
+        // justify the cast -- and it must, because the blast would catch both.
+        var decision = WardenSlamTriggerPolicy.evaluate(
+                List.of(at(9.0, 0.0), at(-9.0, 0.0)), true);
+        check("a duo inside the R10 sphere is echoed", decision.slam());
+        check("inside-the-sphere reason", decision.reason() == WardenSlamTriggerPolicy.Reason.SOLO);
+        check("inside-the-sphere pile", decision.pileSize() < WardenSlamTriggerPolicy.CLUSTER_MIN_PLAYERS);
     }
 
     private static void anEncirclementIsSlammed() {

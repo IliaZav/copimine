@@ -1961,7 +1961,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean namedWave7InitialActorCreation;
     private boolean namedWave7RuntimeRestorePending;
     private record Wave7Handoff(long generation, RealitySplitTrialController.NamedTrial trial,
-                                long opensAt, long expiresAt) {}
+                                long opensAt, long expiresAt, long nextAttemptAt) {}
     private Wave7Handoff wave7Handoff;
     /** ECHO-002: the frozen realm split of the running Echo stage (always ordinary). */
     private me.copimine.endevent.domain.wave7.EchoRealmAssignmentPolicy.Split namedEchoRealmSplit;
@@ -39347,7 +39347,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             namedWave7InitialActorCreation = true;
             if (!"snapshot-recovery".equals(source)) {
                 wave7Handoff = new Wave7Handoff(generation, currentNamedRealitySplitTrial(),
-                        eventTickCounter + 32L, eventTickCounter + 240L);
+                        eventTickCounter + 32L, eventTickCounter + 240L, eventTickCounter + 32L);
                 Location core = coreCombatAnchorLocation();
                 if (core != null) {
                     core.getWorld().playSound(core, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE,
@@ -39726,7 +39726,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         ? Particle.END_ROD : Particle.REVERSE_PORTAL, 2, .08D, .12D, .08D, .01D);
             }
         }
-        if (tick < handoff.opensAt() || (tick - handoff.opensAt()) % 10L != 0L) return true;
+        // Due-time contract: eventTickCounter advances in steps of five and real
+        // ticks are irregular, so a modulo guard can never observe the exact open
+        // tick. Every due attempt runs; the retry interval is the next attempt time.
+        if (tick < handoff.nextAttemptAt()) return true;
         var trial = realitySplitTrialController.namedTrial(0);
         if (trial != null && ensureNamedRealitySplitTrialRoom(world, core, trial)) {
             wave7Handoff = null;
@@ -39736,6 +39739,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         } else if (tick >= handoff.expiresAt()) {
             wave7Handoff = null;
             enterNamedRealitySplitRecovery("WAVE7_SEQUENTIAL_NEXT_ACTOR_TIMEOUT:" + handoff.trial());
+        } else {
+            wave7Handoff = new Wave7Handoff(handoff.generation(), handoff.trial(),
+                    handoff.opensAt(), handoff.expiresAt(), tick + 10L);
         }
         return true;
     }

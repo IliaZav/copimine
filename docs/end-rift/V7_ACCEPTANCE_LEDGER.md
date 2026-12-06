@@ -1654,6 +1654,6 @@ CodeRabbit по коммитам владельца (`e49f3110`/`3d952266`/`98af
 | Gate | `RunEndRiftEventChecks.ps1 -JavaHome Temurin 25.0.4.1` → `GATE_EXIT=0`, `156 passed, 2 skipped`, `End Rift current local checks passed` |
 | Artifact | `CopiMineEndEvent-26.3.jar` — sha256 `357b6953337402a4371ab926526a2619246570521b335af77a5229c413b0d4d6`, sha512 `36232231…`, 3 245 787 B; `javap` видит `cannonReleaseDue` и вызов в `RiftRamEncounter` |
 | Repin | `repin_20261130.py`: lock `9f0342be…` → `357b6953…`, 331 history-assert, inventory; `check_pins.py` совпадает по диску |
-| Commit/CI | `f71c4ac3` (код), затем `docs`-коммит; CI — см. финальный SHA ниже |
+| Commit/CI | `f71c4ac3` (код) + `9cf2bc00` (эта запись); CI на `9cf2bc00` — run `47581628129`: `success` во всех трёх job (`static-and-contract` 25m51s, `migration-postgres-contract` 41s, `java-plugins`, включая shared release gate) |
 | Deploy | `deploy_visual_20261205.sh 357b6953…`: staged и remote sha совпали, backup `/opt/copimine-game/backups/end-rift-jar-20261205T231353Z`; новый JVM стартовал `06:14:12`, `Done (46.785s)` в `06:14:46`, `SEVERE\|ERROR` count **0**, установленный sha256 `357b6953…`, сервис `active` |
 | Native | `NATIVE_BLOCKED` — кадры полёта ядра даёт только владелец в своём окне |

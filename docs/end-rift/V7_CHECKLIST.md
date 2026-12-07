@@ -88,3 +88,28 @@
 | V7-78 | Actual four-phase survival completion without force-phase or admin gear at 2/5/10/11/20 (solo diagnostic separate), ~6–9 min at five players, DPS/frame-time/MSPT/packet/entity measurements, stop/all-dead/restart per substage, all independent W1–W7 and victory contracts preserved | BLOCKED — needs the owner's survival playtest through `D:\Desktop\connect_server.bat` | whole event runtime |
 
 Всего ID: 78. Без строки в матрице: 0.
+
+## Чеклист аудита §24: V7-79…V7-92 (мастер 2026-12-06)
+
+Те же правила: статус повторяет матрицу (§H.1) и ledger, доказательства —
+в `V7_ACCEPTANCE_LEDGER.md` (раздел «Аудит §24»), проверки — в тестах.
+
+| ID | Требование (кратко) | Статус | Доказательство / где |
+|---|---|---|---|
+| V7-79 / A01 | Продвижение стадий Wave 7 не застревает | AUTOMATED (живые углы BLOCKED) | `tests/test_wave7_stage_advance_adapter.py` |
+| V7-79 / A13 | Полуоткрытые границы сектора W7 | AUTOMATED (живо BLOCKED) | `Wave7EchoDuelCellPolicy.coreOwns`, `tests/test_wave7_stage_advance_adapter.py` |
+| V7-80 / A02 | Мост объявляет один фиксированный объём на generation | AUTOMATED (реконнект BLOCKED) | `EndEventTransferVolumePolicyTest`, `tests/test_end_event_bridge_transfer_volume.py`, `tests/test_end_rift_bridge_reassertion_contract.py` |
+| V7-81 / A05 | Захват коконом реально выбирается в финале | AUTOMATED (живой захват BLOCKED) | `tests/test_end_rift_last_seal_grab_admission.py`, `BossPhaseGatingTest` |
+| V7-82 / A04 | Кузня только на главной башне W6 | AUTOMATED | `tests/test_end_rift_forge_main_tower_admission.py` |
+| V7-83 / A03 | Луч кокона — одна временная линия | AUTOMATED (restart BLOCKED) | `ChestBeamPolicyTest` (527), `tests/test_end_rift_chest_beam_timeline.py` |
+| V7-84 / A06 | У лучника один владелец движения после restore | AUTOMATED (живой restart BLOCKED) | `tests/test_end_rift_pillar_skeleton_modes.py` |
+| V7-85 / A07 | Из лавы кузни есть проходимый выход | AUTOMATED (побег в survival BLOCKED) | `WaveSixForgePolicyTest` (69), `tests/test_end_rift_forge_escape.py` |
+| V7-86 / A08 | Гвард AI волны 6 не трогает чужие сущности | AUTOMATED | `tests/test_wave6_converted_arrow_runtime.py`, `tests/test_wave_coordinator_fog_lifecycle.py` |
+| V7-87 / A09 | У брони Тарана один видимый владелец | AUTOMATED (7 стадий живо BLOCKED) | `tests/test_end_rift_ram_armor_single_owner.py` |
+| V7-88 / A10 | Руны Seal не рисуются над песочной волной | AUTOMATED | `tests/test_end_rift_pad_sandbox_fence.py` |
+| V7-89 / A11 | Бросок Kagune — от тела босса, не от центра | AUTOMATED (живой бросок BLOCKED) | `tests/test_end_rift_tentacle_throw_direction.py` |
+| V7-90 / A12 | Кольцо Parabellum срабатывает в OVERLOAD | AUTOMATED (живое кольцо BLOCKED) | `tests/test_boss_edge_volley_runtime.py`, `tests/test_phase4_infernal_wiring.py` |
+| V7-91 / A12 | Кузня босса заводится по времени фазы | AUTOMATED (живое BLOCKED) | `tests/test_end_rift_overload_forge_event.py`, `tests/test_phase4_infernal_wiring.py` |
+| V7-92 / A12 | Кузня Тарана и кузня босса — разные события | AUTOMATED | `WaveSixForgePolicyTest`, `tests/test_end_rift_overload_forge_event.py` |
+
+Всего ID аудита: 14 (V7-79 встречается дважды — A01 и A13).

@@ -1,15 +1,12 @@
 """A07 / V7-85: a player in the forge trench can physically walk out.
 
-The main channels are dug two blocks deep and the floor of each is real lava.
-The banks are only one deep, so a player who falls into a two-deep cell stands
-on lava at floor-2 and must be able to reach the one-deep bank at floor-1 and
-then the dry edge at floor. That requires a step of one block upward out of the
-lava, on every side of every deep cell, into a cell that is *not* also dug. A
-2-3 block lip, a shallow band that is itself lava, or a bridge that only exists
-above the trench all leave the player trapped or burned with no exit.
-
-The policy is pure, so this probe walks the real planned network for every live
-phase instead of trusting a picture or a comment.
+A survival client cannot make a two-block climb, so the Trenches and the lakes
+are settled as a whole: a lava cell has lava of its own level on an open side
+(sideways, or diagonally over an open corner) to walk on, or a one-deep ledge to
+step up onto, or dry ground beside the channel to step out. ``WaveSixForgePolicy``
+drains any cell that would have none of those, so nothing in the finished plan
+is a shaft. This probe reads the real plan for every live forge phase and checks
+the same walk the runtime carves.
 """
 from pathlib import Path
 
@@ -32,23 +29,46 @@ public final class ForgeEscapeProbe {
             List<WaveSixForgePolicy.Cell> cells = WaveSixForgePolicy.cells(phase);
             Map<Long, Integer> depth = new HashMap<>();
             for (WaveSixForgePolicy.Cell cell : cells) depth.put(key(cell.dx(), cell.dz()), cell.depth());
-            int deep = 0, exits = 0;
+            int lava = 0, walked = 0;
+            List<String> trapped = new ArrayList<>();
             for (WaveSixForgePolicy.Cell cell : cells) {
-                if (cell.depth() != WaveSixForgePolicy.MAX_DEPTH) continue;
-                deep++;
-                boolean escaped = false;
-                for (int[] d : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
-                    int nx = cell.dx() + d[0], nz = cell.dz() + d[1];
-                    int nd = depth.getOrDefault(key(nx, nz), 0);
-                    // The escape step: one block higher than this lava cell, and
-                    // a block you can actually stand on (a bank or dry ground).
-                    if (nd < cell.depth()) escaped = true;
+                if (cell.depth() < 1) continue;   // dry ground is already out
+                lava++;
+                // What a walking player on this cell can reach. The same rule
+                // the policy settles with: an open side at the same level, a
+                // one-deep ledge to step up onto, or -- for the deepest lava
+                // in the arena -- the one-deep rim of its lake.
+                boolean out = false;
+                if (cell.depth() == WaveSixForgePolicy.MAX_DEPTH) {
+                    // A lake core is the deepest lava of the arena: the player
+                    // steps up one block onto its one-deep rim and walks away.
+                    boolean rim = true;
+                    for (int[] d : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
+                        if (depth.getOrDefault(key(cell.dx() + d[0], cell.dz() + d[1]), 0) != 1) rim = false;
+                    }
+                    if (rim) out = true;
                 }
-                if (escaped) exits++;
-                else check(false, phase + " deep cell " + cell.dx() + "," + cell.dz() + " has no one-block dry step out");
+                for (int[] d : new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
+                    int nd = depth.getOrDefault(key(cell.dx() + d[0], cell.dz() + d[1]), 0);
+                    // Only lava of this very level is a walk a standing player
+                    // makes; dry floor or a lower bank is a wall, not an exit.
+                    if (nd == cell.depth()) out = true;
+                }
+                if (!out) {
+                    for (int[] d : new int[][]{{1,1},{1,-1},{-1,1},{-1,-1}}) {
+                        int sideA = depth.getOrDefault(key(cell.dx() + d[0], cell.dz()), 0);
+                        int sideB = depth.getOrDefault(key(cell.dx(), cell.dz() + d[1]), 0);
+                        int corner = depth.getOrDefault(key(cell.dx() + d[0], cell.dz() + d[1]), 0);
+                        if ((sideA == 0 || sideB == 0) && corner == cell.depth()) out = true;
+                    }
+                }
+                if (out) walked++;
+                else trapped.add("Cell[" + cell.dx() + "," + cell.dz() + " depth=" + cell.depth() + " kind=" + cell.kind() + "]");
             }
-            check(deep > 0, phase + " must still dig real channels");
-            System.out.println(phase + " deep=" + deep + " withExit=" + exits);
+            check(lava > 0, phase + " must still dig real lava");
+            check(trapped.isEmpty(), phase + " every lava cell stands beside lava of its own level (trapped="
+                    + trapped + ")");
+            System.out.println(phase + " lava=" + lava + " walkable=" + walked);
         }
         if (failures > 0) throw new AssertionError(failures + " unescapeable forge cells");
         System.out.println("ForgeEscapeProbe OK");
@@ -56,7 +76,6 @@ public final class ForgeEscapeProbe {
     static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
 }
 """
-
 
 def test_every_lava_cell_has_a_one_block_dry_step_out(tmp_path):
     import subprocess

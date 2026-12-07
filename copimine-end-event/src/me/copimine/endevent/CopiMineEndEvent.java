@@ -63964,15 +63964,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private TentacleThrowPolicy.Launch safeTentacleThrowLaunch(
             ItemDisplay display, Player target, TentacleThrowPolicy.Launch launch) {
-        if (display == null || launch == null || !launch.isFinite()) {
+        if (display == null || target == null || launch == null || !launch.isFinite()) {
             return null;
         }
-        // Search both low and high arcs against the playable volume. The high
-        // arc is the authored §12.2 throw (powerful, high, far toward the outer
-        // rim); flatter candidates remain as fallbacks for a low ceiling. Score
-        // the actual landing distance AND the arc height, so an obstructed lane
-        // can never beat a clear high throw to the perimeter.
-        double[] headings = {0D, .45D, -.45D, .90D, -.90D, 1.57D, -1.57D, Math.PI};
+        // A11/V7-89: the boss moves, so a throw is judged against its real body,
+        // not the arena centre. A landing must carry the target away from the
+        // boss; the old search accepted headings up to 180 degrees off and any
+        // landing six blocks from the origin, which could be a short or a
+        // reversed throw that reads as a drop.
+        Location release = target.getLocation();
+        Location bossAt = display.getLocation();
+        boolean judged = bossAt != null && bossAt.getWorld() != null
+                && bossAt.getWorld().equals(release.getWorld());
+        double[] headings = {0D, .45D, -.45D, .90D, -.90D, 1.57D, -1.57D};
         double[] heights = {launch.y(), .92D, .82D, .70D, .54D, .38D};
         TentacleThrowPolicy.Launch best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
@@ -63984,11 +63988,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         launch.x() * sin + launch.z() * cos);
                 double heightShare = launch.y() > 1.0E-6D
                         ? Math.max(0D, Math.min(1D, height / launch.y())) : 1D;
+                // The short scales are only safe-stage fallbacks for a low ceiling.
                 for (double scale : new double[]{1D, .82D, .64D, .46D}) {
                     var candidate = aim.withHorizontalScale(scale);
-                    double distance = tentacleThrowLandingDistance(display, target, candidate);
+                    double distance = tentacleThrowLandingDistance(display, target, candidate, judged);
+                    if (distance < TentacleThrowPolicy.MIN_THROW_DISTANCE) continue;
                     double score = distance + heightShare * 5.0D - Math.abs(heading) * .45D;
-                    if (distance >= 6D && score > bestScore) {
+                    if (score > bestScore) {
                         bestScore = score;
                         best = candidate;
                     }
@@ -63999,7 +64005,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private double tentacleThrowLandingDistance(ItemDisplay display, Player target,
-                                                 TentacleThrowPolicy.Launch launch) {
+                                                 TentacleThrowPolicy.Launch launch,
+                                                 boolean carriesAway) {
         if (display == null || target == null || launch == null || !launch.isFinite()) return -1D;
         Location origin = target.getLocation();
         double floorOffset = combatFloorY() + 1D - origin.getY();
@@ -64011,6 +64018,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || !at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return false;
             if (!landing) return isSafeTentacleHoldLocation(at, target);
             if (!isSafeCombatParticipantLocation(at, target)) return false;
+            // A11/V7-89: a short or reversed landing is not a throw. The
+            // search only accepts a real carrier away from the boss body.
+            if (carriesAway && !TentacleThrowPolicy.carriesTargetAway(
+                    display.getLocation().getX(), display.getLocation().getZ(),
+                    origin.getX(), origin.getZ(), at.getX(), at.getZ())) return false;
             distance[0] = Math.hypot(x, z);
             return true;
         });

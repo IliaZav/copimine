@@ -65,6 +65,49 @@ public final class TentacleThrowPolicy {
         return launchAlong(dx, dz);
     }
 
+    /**
+     * A11/V7-89: how much a committed throw must carry the target away from the
+     * boss, in blocks. A throw is a shot, not a nudge: a landing that barely
+     * clears the body is a miss for the player, however legal its lane.
+     */
+    public static final double MIN_THROW_DISTANCE = 6.0D;
+    /**
+     * A11/V7-89: sideways deviation allowed from the boss-to-target heading.
+     * A 180-degree reversal looks like the gag is grabbing the player *to* the
+     * boss, and a short throw reads as a drop, so the correction search is
+     * bounded by angle and by an honest distance gain.
+     */
+    public static final double MAX_DIRECTION_DEVIATION = Math.PI / 2D;
+
+    /**
+     * A11/V7-89: does this landing really carry the target away?
+     *
+     * <p>The boss is not a fixed turret, so "away" is measured from the boss to
+     * the player at release, not from the arena centre. A landing must keep
+     * that heading to within {@link #MAX_DIRECTION_DEVIATION} and must end
+     * farther from the boss than the target stands now (plus the minimum throw
+     * distance once there is room for it). Zero vectors and non-finite input are
+     * rejected instead of guessed.</p>
+     */
+    public static boolean carriesTargetAway(double bossX, double bossZ,
+                                            double targetX, double targetZ,
+                                            double landingX, double landingZ) {
+        if (!Double.isFinite(bossX) || !Double.isFinite(bossZ) || !Double.isFinite(targetX)
+                || !Double.isFinite(targetZ) || !Double.isFinite(landingX)
+                || !Double.isFinite(landingZ)) return false;
+        double awayX = targetX - bossX, awayZ = targetZ - bossZ;
+        double away = Math.hypot(awayX, awayZ);
+        if (away < MIN_DIRECTION_LENGTH) return false;
+        double flyX = landingX - targetX, flyZ = landingZ - targetZ;
+        double fly = Math.hypot(flyX, flyZ);
+        if (fly < MIN_DIRECTION_LENGTH) return false;
+        double cos = (awayX * flyX + awayZ * flyZ) / (away * fly);
+        if (cos < Math.cos(MAX_DIRECTION_DEVIATION)) return false;
+        double landed = Math.hypot(landingX - bossX, landingZ - bossZ);
+        // Always farther from the boss, and on a real throw an honest push.
+        return landed > away && landed - away >= MIN_THROW_DISTANCE;
+    }
+
     private static Launch launchAlong(double dx, double dz) {
         double length = Math.hypot(dx, dz);
         if (!Double.isFinite(length) || length < MIN_DIRECTION_LENGTH) {

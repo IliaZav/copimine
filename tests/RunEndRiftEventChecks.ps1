@@ -570,6 +570,10 @@ $pureTests = @(
   # capsule hit test, single damage window and the refuse rules are all pure, so
   # a regression in the center-core chest beam must fail here without a server.
   'ChestBeamPolicyTest',
+  # V7-80 (audit A02): the bridge announces one fixed transfer volume per
+  # generation, covering the square and every radius the present plan can take,
+  # so the hall reveal never re-binds the same generation with new bounds.
+  'EndEventTransferVolumePolicyTest',
   # V7 Phase 6 cocoon beam and the Phase 3 sequential 3x3 geyser wave. Both are
   # pure policies with their own executable tests; registering them keeps the
   # lockstep cadence and the beam's single-target contract under the gate.

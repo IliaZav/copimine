@@ -258,6 +258,12 @@ final class LastSealArenaReveal {
                 || tick - ascentStartTick <= ASCENT_TICKS || tick - startTick < DURATION_TICKS);
     }
     Plan opened(long generation) { return active(generation) && open ? plan : null; }
+    /**
+     * The authored plan the attempt is running with, whether or not the hall
+     * has been revealed yet. V7-80 needs the final hall radius before the
+     * reveal to announce the whole transfer volume at bind time.
+     */
+    Plan plan() { return plan; }
     boolean sceneReady(long generation) { return active(generation) && environmentStarted; }
     boolean ascensionStarted(long generation) {
         return active(generation) && ascentStartTick != Long.MIN_VALUE;

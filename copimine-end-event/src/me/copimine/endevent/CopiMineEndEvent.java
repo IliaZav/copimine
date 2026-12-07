@@ -71,6 +71,7 @@ import me.copimine.endevent.domain.BossAbilityState;
 import me.copimine.endevent.domain.BossAbilityId;
 import me.copimine.endevent.domain.BossCastAvailabilityPolicy;
 import me.copimine.endevent.domain.BossCastTimelinePolicy;
+import me.copimine.endevent.domain.EndEventTransferVolumePolicy;
 import me.copimine.endevent.domain.SmallKagunePolicy;
 import me.copimine.endevent.domain.GuardianDeathLedger;
 import me.copimine.endevent.domain.KaguneCocoonGuardianPolicy;
@@ -2360,6 +2361,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private long nextBossTacticMillis;
     private long nextClientBindingRefreshMillis;
     private long nextClientBindingFullRefreshTick;
+    /**
+     * V7-80 (audit A02): the bridge transfer volume is pinned for the whole
+     * generation, so a hall reveal can never re-bind the same generation with
+     * different bounds.
+     */
+    private final Map<Long, EndEventBridgeV4Access.EventContext> boundEndEventBridgeContext =
+            new java.util.HashMap<>();
     private EndRiftAiPolicy.BossSpell previousBossSpell;
     /** Current group-combat brain state; all inputs are rebuilt from event-local players only. */
     private final BossBrain bossBrain = new BossBrain();
@@ -6672,6 +6680,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossBindingSignatures.clear();
         nextClientBindingRefreshMillis = 0L;
         nextClientBindingFullRefreshTick = 0L;
+        // A finished attempt releases the pinned transfer volume; the next
+        // generation computes its own from its own layout.
+        synchronized (boundEndEventBridgeContext) {
+            boundEndEventBridgeContext.clear();
+        }
         if (!bossBindingInstanceId.isBlank()) {
             for (Player player : Bukkit.getOnlinePlayers()) {
                 sendClientPacket(player, "END_BOSS_UNBIND", bossBindingInstanceId, 0L, "");
@@ -71520,16 +71533,35 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || arenaMinZ > arenaMaxZ) {
             return null;
         }
-        var activeHall = lastSealArena == null ? null : lastSealArena.opened(generation);
-        if (activeHall != null) {
-            return new EndEventBridgeV4Access.EventContext(eventUuid, generation, dimension,
-                    Math.min(arenaMinX, activeHall.x() - activeHall.radius()), Math.min(arenaMinY, activeHall.rescueY()),
-                    Math.min(arenaMinZ, activeHall.z() - activeHall.radius()),
-                    Math.max(arenaMaxX, activeHall.x() + activeHall.radius()), arenaMaxY,
-                    Math.max(arenaMaxZ, activeHall.z() + activeHall.radius()));
+        // V7-80 (audit A02): the transfer volume is the square plus every
+        // radius the present plan will ever take, so it is fixed for the whole
+        // generation. It previously followed lastSealArena.opened(), which
+        // silently changed the bounds of the same generation when the hall
+        // opened; the client rightly rejected that as a re-bind conflict and
+        // stopped applying data. The volume is pinned once and reused.
+        synchronized (boundEndEventBridgeContext) {
+            EndEventBridgeV4Access.EventContext pinned = boundEndEventBridgeContext.get(generation);
+            if (pinned != null) {
+                return pinned;
+            }
+            EndEventBridgeV4Access.EventContext volume = transferVolumeContext(eventUuid, generation,
+                    dimension);
+            boundEndEventBridgeContext.put(generation, volume);
+            return volume;
         }
+    }
+
+    private EndEventBridgeV4Access.EventContext transferVolumeContext(UUID eventUuid, long generation,
+                                                                     String dimension) {
+        var plan = lastSealArena == null ? null : lastSealArena.plan();
+        EndEventTransferVolumePolicy.Hall hall = plan == null ? null
+                : new EndEventTransferVolumePolicy.Hall(plan.x(), plan.z(), plan.radius(),
+                        plan.floor(), plan.rescueY());
+        EndEventTransferVolumePolicy.Volume volume = EndEventTransferVolumePolicy.of(
+                arenaMinX, arenaMinY, arenaMinZ, arenaMaxX, arenaMaxY, arenaMaxZ, hall);
         return new EndEventBridgeV4Access.EventContext(eventUuid, generation, dimension,
-                arenaMinX, arenaMinY, arenaMinZ, arenaMaxX, arenaMaxY, arenaMaxZ);
+                volume.minX(), volume.minY(), volume.minZ(),
+                volume.maxX(), volume.maxY(), volume.maxZ());
     }
 
     void onEndEventBridgeReady(UUID playerUuid) {

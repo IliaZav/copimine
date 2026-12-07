@@ -43,11 +43,24 @@ public class RamVisualAdmissionProbe {
         POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE, GILDED_BLACKSTONE,
         AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT,
         DARK_OAK_PLANKS, CRACKED_POLISHED_BLACKSTONE_BRICKS}
-    static class Display {record Brightness(int blockLight, int skyLight) {}}
+    static class Display {record Brightness(int blockLight, int skyLight) {}
+        Transformation transformation;
+        void setTransformation(Transformation value){transformation=value;}}
+    record Transformation(Vector3f translation, Quaternionf leftRotation, Vector3f scale, Quaternionf rightRotation){}
+    static class Quaternionf {
+        float angle;
+        Quaternionf(){}
+        Quaternionf rotateXYZ(float x, float y, float z){angle=x+y+z;return this;}
+        public String toString(){return "Quaternionf(" + angle + ")";}
+    }
     record PillarLayer(Material material,double x,double y,double z,Vector3f scale,boolean luminous){}
     enum Sound {BLOCK_DEEPSLATE_PLACE}
     record Vector(double x,double y,double z){}
-    record Vector3f(float x,float y,float z){}
+    record Vector3f(float x,float y,float z){
+        Vector3f(){this(0,0,0);}
+        Vector3f mul(float factor){return new Vector3f(x*factor,y*factor,z*factor);}
+        Vector3f transform(Quaternionf q){return this;}
+    }
     record Piece(BlockDisplay display,Vector offset,Vector3f size,int section){}
     static class World {void playSound(Location l,Sound s,float v,float p){}}
     static class Location {
@@ -63,6 +76,7 @@ public class RamVisualAdmissionProbe {
         UUID getUniqueId(){return id;}Location getLocation(){return at.clone();}
         boolean isValid(){return valid;}
         void setBrightness(Display.Brightness brightness){}
+        void setTransformation(Transformation value){}
     }
     static class Ravager {Location at;Ravager(World w){at=new Location(w);}
         boolean isValid(){return true;}boolean isDead(){return false;}
@@ -76,6 +90,10 @@ public class RamVisualAdmissionProbe {
         boolean placePillarCollider(Location centre,int halfWidth,int height){colliderPlacements++;return true;}
         void remove(BlockDisplay display){display.valid=false;}}
     final Host host=new Host();final World world=new World();
+    // A09/V7-87: the bolted-armour owner lives in the encounter. These probes
+    // never bind a viewer, so the authored plates are drawn and the server
+    // panels stay collapsed; the probe copies that switch like a real field.
+    boolean serverArmorPanels;
     Ravager ram=new Ravager(world);int tick,impacts,pillarImpacts,nextPillarTick,skeletonSpawns,pillarDisplayFailures;
     UUID pillarId=UUID.randomUUID();Location pillar=new Location(world);
     final List<Piece> armor=new ArrayList<>();final List<BlockDisplay> pillarDisplays=new ArrayList<>();

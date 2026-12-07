@@ -68,7 +68,9 @@ resourcepacks/src/assets/copimine/sounds.json text eol=lf
 # grows by exactly 62 bytes, so the line endings are stated explicitly.
 tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/sounds.json text eol=lf
 # The standalone 0.1.5+26.3 client jar is pinned by sha512 (b699002e…) and built on
-# the authoring host, so every packaged client resource must keep LF here too.
-# Without this, `core.autocrlf=true` rewrote the shader programs, fabric.mod.json
-# and the bundled shader zips, and the rebuilt jar differed from the pin by CRs.
-CopiMineClient/src/main/resources/** -text
+# the authoring host, so packaged client bytes must not be rewritten by
+# `core.autocrlf`. The shader programs are kept exactly as the pinned jar holds
+# them (CRLF, committed binary); everything else packaged is LF.
+CopiMineClient/src/main/resources/assets/copimineclient/shaders/program/*.fsh -text
+CopiMineClient/src/main/resources/assets/copimineclient/shaders/program/*.json -text
+CopiMineClient/src/main/resources -text

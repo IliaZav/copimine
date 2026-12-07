@@ -25418,20 +25418,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (EVENT_KIND_REALITY_SPLIT_TRIAL.equals(readString(entity, keyKind))) {
             return false;
         }
-        // A08/V7-86: the tower marksman has its own three-mode motion contract
-        // (platform patrol by host.move, gravity-only fall, ordinary AI after
-        // landing). The generic wave path/target controller extends the actor's
-        // pitch limit to ±3 blocks above the floor and would fight the patrol,
-        // so it never owns the actor while it is still up on the platform.
-        if (isPillarMarksmanOnPlatform(entity)) {
-            return false;
-        }
         if (isOfficialNumberedWaveMob(entity)
                 && !ownedBySession(entity, eventId, generation)) {
             return false;
         }
         if (isWaveAiCombatPhase(readInt(entity, keyWave, 0))) {
-            return true;
+            // A08/V7-86: the Wave 6 tower marksman owns a three-mode motion
+            // contract (platform patrol by host.move, gravity-only fall, then
+            // an ordinary mob). The generic wave path/target controller would
+            // fight the patrol, so it never owns the actor while it is still up
+            // on the platform. The gate lives in the real branch, which already
+            // requires a Wave 6 combat kind.
+            return !isPillarMarksmanOnPlatform(entity);
         }
         // Disposable `/cmend test wave` entities intentionally live while
         // the official state machine is READY_FOR_PLAYERS.  They are still

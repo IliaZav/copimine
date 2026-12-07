@@ -189,6 +189,8 @@ public class ConvertedArrowProbe {
     boolean isLiveOwnedEntity(UUID id){Entity e=ownedEntities.get(id);return e!=null&&e.valid&&!e.dead;}
     boolean ownedBySession(Entity e,String id,long gen){return e!=null&&e.event.equals(id)&&e.generation==gen;}
     boolean isOfficialEntity(Entity e){return e.official;}
+    // A08/V7-86: no Ram exists in this probe, so no actor is on the platform.
+    boolean isPillarMarksmanOnPlatform(Entity e){return false;}
     boolean isOfficialNumberedWaveMob(Entity e){return e.official&&e.wave>0&&e.wave<=7;}
     boolean isWaveCombatKind(String s){return s.equals("wave_mob")||s.equals(EVENT_KIND_RITUAL_GUARD);}
     boolean isEventSkeleton(Entity e){return e instanceof Skeleton&&isWaveCombatKind(e.kind);}

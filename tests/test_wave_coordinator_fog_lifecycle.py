@@ -134,6 +134,9 @@ public class WaveFogLifecycleProbe {
  boolean ownedBySession(Entity e,String id,long gen){return e.gen==gen&&e.session.equals(id);}
  boolean ownedByEvent(Entity e,String id){return e!=null&&e.session.equals(id);}long readEntityGeneration(Entity e){return e.gen;}
  boolean isWaveCombatKind(String kind){return true;}boolean isOfficialEntity(Entity e){return e.official;}
+ // A08/V7-86: the Wave 6 tower marksman is the one numbered-wave actor owned by
+ // the encounter while it stands on the platform (the real probe has no Ram).
+ boolean isPillarMarksmanOnPlatform(Entity e){return false;}
  enum BossPhase {LAST_SEAL} enum BossAbilityState {NONE}
  BossAbilityState bossAbilityState=BossAbilityState.NONE;
  boolean isCurrentBossCarrier(Entity e){return false;}

@@ -2110,3 +2110,39 @@ $ python build/tools/list_jar_source_changes.py 2026-12-06T17:58:00Z
 артефакта остался в пинах (`thirdparty_manifest/checksums`) и в контракте
 26.3 (`profile.lock.json`). Тесты не ослаблены: с живой сборкой проверка
 по-прежнему сравнивает побайтно и проверяет актуальные мобы.
+
+## Аудит §24 (редакция мастера 2026-12-06) — точечные регрессии
+
+Мастер-спека (`D:\Downloads\CopiMine_End_Rift_Master_V7_2026-11-26.md`,
+SHA-256 `c2d284cb2889e8ebfcc67fa047409ae25118f7b580f12773837cacaec5542a7e`,
+392550 байт, 06.12) в §24.2 перечисляет A01–A13, в §24.4 — проверки
+V7-79…V7-92. Строки ниже — реестр этих пунктов; они **не отменяют**
+V7-01…V7-78. Обе канонические V5.1-файла перечитаны и перехешированы в этой
+сессии (см. таблицу выше, хеши не изменились).
+
+| ID | Статус | Доказательство | Что ещё НЕ доказано |
+|---|---|---|---|
+| V7-79 / A01 | `UNIT_PASS` | `tests/test_wave7_stage_advance_adapter.py` (часы с шагом 5 и нерегулярным overshoot, первый отказ → успех, постоянный отказ → достижимый deadline, повтор смерти, restart после save, частичный spawn, quit). На `HEAD` тест красный, на новом коде зелёный. | Четыре испытания и пересечение точных угловых границ — в живом бою (`OWNER_TEST_REQUIRED`). |
+| V7-83 / A03 | `UNIT_PASS` (ядро временной линии) | Луч исполняет ровно одну подготовку 50t, 160t опасного действия, 30t спада, CD 2400 от конца опасного участка. `dispatcherTelegraph=0` для self-staged спелла (`ownsResolvedTimeline(CHEST_BEAM)`), `ChestBeamPolicy.releasesAt` — единственный scripted переход, `releasesCount==1`, `BOSS_CHEST_BEAM_FIRE` пишется на релизе внутри окна, урон периодический (`DAMAGE_INTERVAL_TICKS=20`, 8 периодов), CD и срок считаются `BossCastTimelinePolicy.cooldownFrom/deadlineMillis`. `ChestBeamPolicyTest: PASS (527 checks)`; `tests/test_end_rift_chest_beam_timeline.py` (новое) на `HEAD` красный; `tests/test_boss_telegraph_runtime.py` и `tests/test_end_rift_chest_beam_admission_ledger.py` обновлены. `eventTickCounter` (+5 в `tick()`) не сбрасывается сменой фазы или подключением игрока (`resetEventState` его не трогает), поэтому фазе/реконнекту срок не «обнуляется» по состоянию; повторный resolve того пятака отклоняется `BossCastTimelinePolicy.admission → AGAIN`. | **Не доказано:** смена фазы/restart — native прогон; `System.currentTimeMillis`-deadline при долгом стопе сервера; движение оси и укрытие после A03, частые повторные запуски раз в 40–54 с из §24.3 — `OWNER_TEST_REQUIRED`. |
+| V7-79 / A13 | `UNIT_PASS` | `Wave7EchoDuelCellPolicy.coreOwns` (квадрат радиуса, закрытый сектор и tie-допуски), `closedSectorOf`, `allowsSharedRegionAccess` по объёму попытки, а не по отдельным лейнам. `SeamProbe OK` на новом коде (`FAIL failures=1145` на `HEAD`); регрессия `Wave7EchoDuelCellPolicyTest.everyPointOfTheAuthoredRingIsOwned` зелёная, на `HEAD` красная. | Пересечение точных угловых границ в живом W7 (`OWNER_TEST_REQUIRED`). |
+
+Также в этой сессии: `static-and-contract` CI исправлен не подменой эталона, а
+диагнозом реального дефекта луча артефакта. Аудит микроструктуры jar
+(`.opencode/tmp/jarscan.py`) показал, что классы, попавшие в «26-классный»
+список, содержат ссылки на `blackfog-ai`; `javac 21` против `javac 25` (оба
+release 25) инлайнит константы bootstrap-путей по-разному, поэтому байткод 26
+классов плавает между компиляторами. Это подтверждает вывод из раздела о
+детерминированности: побайтовое совпадение между машинами с разными javac не
+гарантируется — **открытый пункт**, а не «исправлено подменой хеша».
+
+Отдельная находка по сборке (A03-сессия): `scripts/minecraft/BuildMigrationPlugins.ps1`
+после `Reset-GeneratedDirectory` пересоздаёт `build/minecraft-26.3/plugins/jars`,
+и Gradle пишет jar в **свой** экземпляр этой же директории; `Get-ChildItem`
+на только что пересозданном пути на этой машине стабильно давал `0` файлов
+при том, что .NET `DirectoryInfo` видел все 9. Поэтому старый шаг проверки
+кандидата (`PrepareMigrationCandidates.ps1`) читал `0` и падал
+`Local plugin … differs from its lock` в CI. Guard переписан на обход от
+родительского каталога с фильтром по точному `plugins/jars`; добавлен
+`tests/test_migration_plugin_staging_guard.py` (на старом коде красный),
+который требует считать реальные файлы против пина. После него `BUILD
+SUCCESSFUL`, 9/9 кандидатов, повтор стабилен.

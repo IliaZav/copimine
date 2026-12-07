@@ -1,5 +1,6 @@
 import java.util.HashSet;
 import java.util.Set;
+import me.copimine.endevent.domain.BossCastTimelinePolicy;
 import me.copimine.endevent.domain.ChestBeamPolicy;
 
 /**
@@ -7,6 +8,14 @@ import me.copimine.endevent.domain.ChestBeamPolicy;
  * real, dodgeable group mechanic, not a spherical area-of-effect. This probe
  * pins the geometry, the roster-bounded lane budget, the single damage window
  * and the refuse rules that keep the mechanic fair on a live server.
+ *
+ * <p>V7-83 (audit A03): it also pins the exactly-once authored timeline. The
+ * ultimate used to run two charges (the common dispatcher's and the resolve
+ * stage's own), write its FIRE receipt one charge before the dangerous part,
+ * and start its cooldown while it was still firing. The owner authored one
+ * 50-tick preparation, a 160-tick dangerous action, a 30-tick safe decay and a
+ * 2400-tick cooldown measured from the end of the dangerous part, with damage
+ * resolving periodically inside that window.</p>
  */
 public final class ChestBeamPolicyTest {
     private static int checks;
@@ -20,6 +29,9 @@ public final class ChestBeamPolicyTest {
         theRayIsFiniteAndDirectional();
         hitTestIsASweptCapsule();
         theDamageWindowIsSingleAndOrdered();
+        theAuthoredTimelineRunsExactlyOnce();
+        damageResolvesPeriodicallyInsideTheWindow();
+        theCooldownStartsAfterTheDangerousEnd();
         castIsRefusedWithoutAFairStage();
         theCooldownIsHonest();
         aimIsAlwaysNormalised();
@@ -120,6 +132,100 @@ public final class ChestBeamPolicyTest {
                 "the total is the sum of its stages");
         check(ChestBeamPolicy.damagesAt(charge) && !ChestBeamPolicy.damagesAt(charge + fire),
                 "the damage window is a single finite interval, not the whole cast");
+    }
+
+    /**
+     * V7-83: one preparation of 50 ticks, the 160-tick dangerous action and the
+     * 30-tick safe decay. The dispatcher must not stage a second charge for a
+     * spell that owns its resolve timeline, so the path a player sees is the
+     * authored one and not the old 430-tick double charge.
+     */
+    private static void theAuthoredTimelineRunsExactlyOnce() {
+        check(ChestBeamPolicy.CHARGE_TICKS == 50, "the single preparation is 50 ticks");
+        check(ChestBeamPolicy.FIRE_TICKS == 160, "the dangerous action is 160 ticks");
+        check(ChestBeamPolicy.AFTERMATH_TICKS == 30, "the safe decay is 30 ticks");
+        check(ChestBeamPolicy.COOLDOWN_TICKS == 2400, "the cooldown is 2400 ticks");
+        check(ChestBeamPolicy.TOTAL_TICKS == 240, "the whole authored ultimate is 240 ticks");
+
+        // The beam stages itself: the dispatcher charge must be zero, so the
+        // total time to the dangerous part is exactly the authored 50 ticks.
+        check(BossCastTimelinePolicy.dispatcherTelegraph(true, ChestBeamPolicy.CHARGE_TICKS) == 0,
+                "a self-staged spell never takes a dispatcher charge");
+        check(BossCastTimelinePolicy.dispatcherTelegraph(false, 30) == 30,
+                "an ordinary spell still runs its own telegraph");
+        check(BossCastTimelinePolicy.admission(true, 0, ChestBeamPolicy.CHARGE_TICKS)
+                        == BossCastTimelinePolicy.Admission.OPEN,
+                "the first resolve of a self-staged spell opens its timeline");
+        check(BossCastTimelinePolicy.admission(true, 1, ChestBeamPolicy.CHARGE_TICKS)
+                        == BossCastTimelinePolicy.Admission.AGAIN,
+                "a re-entered resolve tick is not a second charge");
+        check(BossCastTimelinePolicy.admission(true, ChestBeamPolicy.CHARGE_TICKS,
+                        ChestBeamPolicy.CHARGE_TICKS) == BossCastTimelinePolicy.Admission.AGAIN,
+                "the dangerous part cannot be charged over");
+        check(BossCastTimelinePolicy.admission(false, 5, 30) == BossCastTimelinePolicy.Admission.OPEN,
+                "an ordinary spell is never refused by the self-staged rule");
+        check(BossCastTimelinePolicy.admission(true, 0, 0) == BossCastTimelinePolicy.Admission.REFUSED,
+                "a zero telegraph cannot become a free cast");
+
+        // The release is a single scripted transition, so it happens once and
+        // it is inside the dangerous window.
+        check(ChestBeamPolicy.releasesAt(ChestBeamPolicy.CHARGE_TICKS),
+                "the beam releases on the charge boundary");
+        int releases = 0;
+        for (int tick = 0; tick < ChestBeamPolicy.TOTAL_TICKS; tick++) {
+            if (ChestBeamPolicy.releasesAt(tick)) releases++;
+        }
+        check(releases == 1, "the beam releases exactly once per cast");
+        check(ChestBeamPolicy.damagesAt(ChestBeamPolicy.CHARGE_TICKS),
+                "the release tick is already inside the dangerous window");
+
+        // A phase change or a reconnect re-reads the same clock: the answers
+        // for an absolute tick never change, and the deadline covers every
+        // stage so a reconnected cast is not cut short.
+        int probe = ChestBeamPolicy.CHARGE_TICKS + 40;
+        check(ChestBeamPolicy.damagesAt(probe) == ChestBeamPolicy.damagesAt(probe),
+                "the window for one tick is stable");
+        long deadline = BossCastTimelinePolicy.deadlineMillis(ChestBeamPolicy.CHARGE_TICKS,
+                ChestBeamPolicy.FIRE_TICKS, ChestBeamPolicy.AFTERMATH_TICKS);
+        check(deadline == ChestBeamPolicy.TOTAL_TICKS * 50L,
+                "the cast deadline covers the whole authored timeline");
+    }
+
+    /** V7-83: damage resolves periodically per the authored profile. */
+    private static void damageResolvesPeriodicallyInsideTheWindow() {
+        long release = BossCastTimelinePolicy.releaseTick(ChestBeamPolicy.CHARGE_TICKS);
+        int periods = 0;
+        for (int tick = 0; tick < ChestBeamPolicy.TOTAL_TICKS; tick++) {
+            boolean on = ChestBeamPolicy.damagesOn(tick);
+            if (!on) continue;
+            periods++;
+            check(ChestBeamPolicy.damagesAt(tick), "a damage period is inside the dangerous window");
+            check(Math.floorMod(tick - release, ChestBeamPolicy.DAMAGE_INTERVAL_TICKS) == 0,
+                    "damage periods are anchored to the release");
+        }
+        int expected = ChestBeamPolicy.FIRE_TICKS / ChestBeamPolicy.DAMAGE_INTERVAL_TICKS;
+        check(periods == expected, "the dangerous window resolves damage on every authored period");
+        check(periods > 1, "damage is periodic, not one hit for the whole cast");
+        check(!ChestBeamPolicy.damagesOn(ChestBeamPolicy.CHARGE_TICKS - 1),
+                "the charge never resolves damage");
+        check(!ChestBeamPolicy.damagesOn(ChestBeamPolicy.CHARGE_TICKS + ChestBeamPolicy.FIRE_TICKS),
+                "the safe decay never resolves damage");
+        check(!ChestBeamPolicy.damagesOn(ChestBeamPolicy.CHARGE_TICKS + 1),
+                "a tick between two periods does not resolve damage");
+    }
+
+    /** V7-83: the cooldown starts at the end of the dangerous part. */
+    private static void theCooldownStartsAfterTheDangerousEnd() {
+        long castStart = 1_000L;
+        long ends = ChestBeamPolicy.cooldownEndsAt(castStart);
+        long dangerousEnd = castStart + BossCastTimelinePolicy.cooldownFrom(
+                ChestBeamPolicy.CHARGE_TICKS, ChestBeamPolicy.FIRE_TICKS);
+        check(ends == dangerousEnd + ChestBeamPolicy.COOLDOWN_TICKS,
+                "the cooldown is measured from the dangerous end, not from the cast start");
+        check(ChestBeamPolicy.onCooldown(dangerousEnd, ends),
+                "the ultimate is still cooling down right after it stopped firing");
+        check(ChestBeamPolicy.onCooldown(ends - 1, ends), "the last cooled-down tick is unavailable");
+        check(!ChestBeamPolicy.onCooldown(ends, ends), "the cooldown expires on its boundary tick");
     }
 
     private static void castIsRefusedWithoutAFairStage() {

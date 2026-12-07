@@ -14,6 +14,15 @@ import java.util.List;
  * exact lanes, and only then staggers into recovery. A player who steps out of
  * an announced lane is safe; a player who stands in it is hit once.</p>
  *
+ * <p>V7-83 (audit A03): the ultimate has exactly one charge. The common
+ * dispatcher used to charge the chest beam for {@link #CHARGE_TICKS} and then
+ * hand it to a resolve stage that charged for {@link #CHARGE_TICKS} again, so
+ * the real path was 430 ticks, the FIRE receipt was written one charge before
+ * the dangerous part and the cooldown began before the beam stopped damaging.
+ * The beam now owns this whole timeline from the single accepted cast, damage
+ * is periodic per the authored profile, and the cooldown is anchored to the
+ * true end of the dangerous window.</p>
+ *
  * <p>Pure by design: doubles and index ranges in, resolved {@link Aim} lanes
  * and hit tests out. Bukkit is not imported here, so the geometry, the lane
  * budget and the damage window are all exercised by plain Java tests.</p>
@@ -32,20 +41,25 @@ public final class ChestBeamPolicy {
     /** Swept capsule radius; a player outside it is safely clear of the lane. */
     public static final double BEAM_RADIUS = 1.7D;
 
-    /** Charging silhouette: plates open, core exposed, aim locks. About 2.5 s. */
-    public static final int CHARGE_TICKS = 100;
-    /** The core fires. Damage is applied only inside this window. */
-    public static final int FIRE_TICKS = 200;
-    /** Aftermath: ribbons/shards decay, the Guardian staggers. */
+    /** The only preparation: plates open, core exposed, aim locks. 50 ticks. */
+    public static final int CHARGE_TICKS = 50;
+    /** The core fires: the dangerous part of the ultimate. 160 ticks. */
+    public static final int FIRE_TICKS = 160;
+    /** Aftermath: ribbons/shards decay, the Guardian staggers. 30 ticks. */
     public static final int AFTERMATH_TICKS = 30;
     /** Whole authored ultimate, from charge start to control restored. */
     public static final int TOTAL_TICKS = CHARGE_TICKS + FIRE_TICKS + AFTERMATH_TICKS;
-    /** Phase availability / noticeable cooldown so the ultimate cannot spam. */
-    public static final int COOLDOWN_TICKS = 600;
+    /**
+     * V7-83: measured from the end of the dangerous window, so the ultimate can
+     * never become available again while it is still firing.
+     */
+    public static final int COOLDOWN_TICKS = 2400;
 
     public static final double DAMAGE = 6.0D;
     public static final double KNOCKBACK = 0.85D;
     public static final double LIFT = 0.22D;
+    /** Damage resolves once in this many ticks, for the whole dangerous window. */
+    public static final int DAMAGE_INTERVAL_TICKS = 20;
 
     /**
      * §10.1: aim-lock tracking is charge-only.
@@ -282,12 +296,25 @@ public final class ChestBeamPolicy {
     }
 
     /**
-     * True only during the firing window. The beam deals its single hit here,
-     * so a lane stepped into after the window is harmless and a lane stepped
-     * out of during the window is safe.
+     * True only during the firing window. Damage resolves periodically inside
+     * it, so a lane stepped into during the window is hit on the next period
+     * and a lane stepped out of is safe from then on.
      */
     public static boolean damagesAt(int elapsedTicks) {
-        return elapsedTicks >= CHARGE_TICKS && elapsedTicks < CHARGE_TICKS + FIRE_TICKS;
+        return BossCastTimelinePolicy.dangerousAt(elapsedTicks, CHARGE_TICKS, FIRE_TICKS);
+    }
+
+    /**
+     * True on the period ticks of the dangerous window where damage resolves.
+     * The period is anchored to the release inside this cast, so a phase change
+     * or a reconnect cannot shift it; nothing fires outside the window.
+     */
+    public static boolean damagesOn(int elapsedTicks) {
+        if (!damagesAt(elapsedTicks)) {
+            return false;
+        }
+        long release = BossCastTimelinePolicy.releaseTick(CHARGE_TICKS);
+        return Math.floorMod(elapsedTicks - release, DAMAGE_INTERVAL_TICKS) == 0;
     }
 
     /** True during the decaying aftermath, when the Guardian staggers. */
@@ -301,6 +328,17 @@ public final class ChestBeamPolicy {
             return 0;
         }
         return elapsedTicks < CHARGE_TICKS + FIRE_TICKS ? 1 : 2;
+    }
+
+    /** The release of the beam: one scripted transition per cast. */
+    public static boolean releasesAt(int elapsedTicks) {
+        return BossCastTimelinePolicy.releasesAt(elapsedTicks, CHARGE_TICKS);
+    }
+
+    /** Absolute tick from which the ultimate is available again. */
+    public static long cooldownEndsAt(long castStartTick) {
+        return castStartTick + BossCastTimelinePolicy.cooldownFrom(CHARGE_TICKS, FIRE_TICKS)
+                + COOLDOWN_TICKS;
     }
 
     /**

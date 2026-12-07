@@ -106,11 +106,20 @@ def test_the_resolve_ledger_separates_attempted_from_accepted():
     )
     ledger = body[body.index("BOSS_CHEST_BEAM_RESOLVE"):]
     ledger = ledger[:ledger.index(");") + 2]
-    assert "attempted=" in ledger and "accepted=" in ledger, (
-        "the receipt must separate attempts from accepted hits"
+    # V7-83: damage now resolves on every authored period of the dangerous
+    # window, so the receipt reports accepted hits together with the number of
+    # damage ticks that produced them; one resolved tick is no longer the whole
+    # story. The FIRE receipt carries the window itself.
+    assert "damage_ticks=" in ledger and "accepted=" in ledger, (
+        "the receipt must separate the damage periods from accepted hits"
     )
     assert "hits[0]" in ledger, (
-        "accepted must be the accepted-damage counter, not the attempt count"
+        "accepted must be the accepted-damage counter, not the period count"
+    )
+    fire = body[body.index("BOSS_CHEST_BEAM_FIRE"):]
+    fire = fire[:fire.index(");") + 2]
+    assert "damage_from=" in fire and "damage_to=" in fire, (
+        "the FIRE receipt must state the real dangerous window"
     )
 
 

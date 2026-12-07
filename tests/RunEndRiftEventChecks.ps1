@@ -1103,6 +1103,8 @@ Invoke-GateStep 'Boss accepted hits, cast ownership and Kagune recovery' {
     & python -m pytest -q 'tests/test_boss_attack_damage_admission.py' `
       'tests/test_boss_edge_volley_runtime.py' 'tests/test_boss_cast_position_adapter.py' `
       'tests/test_boss_telegraph_runtime.py' `
+      'tests/test_end_rift_chest_beam_timeline.py' `
+      'tests/test_end_rift_chest_beam_admission_ledger.py' `
       'tests/test_boss_target_roster_adapter.py' `
       'tests/test_inferno_runtime_cadence.py' 'tests/test_guardian_respawn_recovery_adapter.py' `
       'tests/test_phase4_infernal_wiring.py' 'tests/test_phase4_infernal_expansion.py' `

@@ -70,6 +70,7 @@ import me.copimine.endevent.domain.CrushingGravityPolicy;
 import me.copimine.endevent.domain.BossAbilityState;
 import me.copimine.endevent.domain.BossAbilityId;
 import me.copimine.endevent.domain.BossCastAvailabilityPolicy;
+import me.copimine.endevent.domain.BossCastTimelinePolicy;
 import me.copimine.endevent.domain.SmallKagunePolicy;
 import me.copimine.endevent.domain.GuardianDeathLedger;
 import me.copimine.endevent.domain.KaguneCocoonGuardianPolicy;
@@ -2092,6 +2093,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private boolean bossChestBeamActive;
     private long bossChestBeamSequence;
+    /**
+     * V7-83: how many resolve stages this cast has admitted. The beam owns its
+     * whole authored timeline, so a re-entered resolve must not start a second
+     * charge; the counter resets with every new accepted cast.
+     */
+    private int bossChestBeamResolveCount;
     private long bossChestBeamCooldownUntilTick = -1L;
     /**
      * The ultimate's lanes, frozen at aim-lock (specification 7.1.3 and 9H.02
@@ -55615,7 +55622,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         final Location castMark = resolvedMark;
         aimBossCastAt(boss, castMark);
-        int telegraphTicks = spellTelegraphTicks(spell);
+        int telegraphTicks = dispatcherTelegraphTicks(spell);
         boolean physicalDelivery = me.copimine.endevent.domain.BossSpellDeliveryPolicy.physicalProjectile(spell);
         int projectileLockTick = me.copimine.endevent.domain.BossSpellDeliveryPolicy.projectileAimLockTick(telegraphTicks);
         Location[] projectileAim = {null};
@@ -55734,6 +55741,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (bossCastTask == holder[0]) {
                     bossCastTask = null;
                 }
+                // V7-83: a spell that owns its resolve timeline leaves the chest
+                // here, so the charge is followed by battle and not by a stand.
+                if (ownsResolvedTimeline(spell)) {
+                    releaseBossCastMobility(boss, "cast-ready-to-resolve");
+                }
                 Location deliveryMark = physicalDelivery ? projectileAim[0] : castMark;
                 if (deliveryMark == null) {
                     releaseBossHazardReservation("projectile-target-lost-before-aim-lock");
@@ -55828,6 +55840,25 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             case CHEST_BEAM -> ChestBeamPolicy.CHARGE_TICKS;
             default -> Math.max(1, configured);
         };
+    }
+
+    /**
+     * V7-83 (audit A03): the chest beam owns its whole authored timeline from
+     * the single accepted cast — one charge, the dangerous window, the decay.
+     * The common dispatcher therefore must not stage a charge of its own before
+     * handing execution to {@link #startChestBeam}, otherwise the party waits
+     * 430 ticks for a 50/160/30 ultimate and every receipt moves one charge
+     * early. Only spells whose resolve stage does not stage themselves take
+     * the dispatcher charge.
+     */
+    private static boolean ownsResolvedTimeline(EndRiftAiPolicy.BossSpell spell) {
+        return spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM;
+    }
+
+    /** Charge ticks the dispatcher runs for a spell (zero when it stages itself). */
+    private int dispatcherTelegraphTicks(EndRiftAiPolicy.BossSpell spell) {
+        return BossCastTimelinePolicy.dispatcherTelegraph(
+                ownsResolvedTimeline(spell), spellTelegraphTicks(spell));
     }
 
     /** Wire animation that plays for the whole windup of the chosen ability. */
@@ -57302,6 +57333,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location chest = bossChestBeamLockedChest.clone();
         List<ChestBeamPolicy.Aim> aims = new ArrayList<>(bossChestBeamLockedAims);
         List<UUID> trackedTargets = new ArrayList<>(bossChestBeamLockedTargets);
+        // V7-83: exactly one charge. The common dispatcher already gave this
+        // spell a zero-tick charge, because the beam owns this whole timeline.
+        // If this stage is ever re-entered for the same cast it must not begin
+        // a second preparation over the one the party is already watching.
+        if (bossChestBeamActive
+                || BossCastTimelinePolicy.admission(true, bossChestBeamResolveCount,
+                        ChestBeamPolicy.CHARGE_TICKS) != BossCastTimelinePolicy.Admission.OPEN) {
+            getLogger().info("BOSS_CHEST_BEAM_TIMELINE_AGAIN event=" + eventId
+                    + " boss=" + boss.getUniqueId() + " generation=" + callbackGeneration
+                    + " resolve_count=" + bossChestBeamResolveCount);
+            return;
+        }
+        bossChestBeamResolveCount++;
         long castSequence = ++bossChestBeamSequence;
         String callbackEvent = eventId;
         UUID bossId = boss.getUniqueId();
@@ -57311,22 +57355,39 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 1_000_000_000L);
         bossChestBeamActive = true;
         bossAbilityState = BossAbilityState.EXECUTING;
-        bossChestBeamCooldownUntilTick = eventTickCounter + ChestBeamPolicy.COOLDOWN_TICKS;
-        bossCastDeadlineMillis = System.currentTimeMillis() + ChestBeamPolicy.TOTAL_TICKS * 50L;
+        // V7-83: the cooldown is anchored to the true end of the dangerous
+        // window, so the ultimate can never be re-chosen while it still fires.
+        bossChestBeamCooldownUntilTick = eventTickCounter
+                + BossCastTimelinePolicy.cooldownFrom(ChestBeamPolicy.CHARGE_TICKS,
+                        ChestBeamPolicy.FIRE_TICKS) + ChestBeamPolicy.COOLDOWN_TICKS;
+        bossCastDeadlineMillis = System.currentTimeMillis() + BossCastTimelinePolicy.deadlineMillis(
+                ChestBeamPolicy.CHARGE_TICKS, ChestBeamPolicy.FIRE_TICKS,
+                ChestBeamPolicy.AFTERMATH_TICKS);
         bossSpellPauseUntilMillis = bossCastDeadlineMillis;
         sendBossAnimationVisualUpdate(boss, BossAnimationId.CAST_CHARGE.wireId());
         world.playSound(chest, Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, SoundCategory.HOSTILE, 1.3F, .54F);
         playBossSpellModel(boss, EndRiftAiPolicy.BossSpell.CHEST_BEAM.id(), chest,
-                ChestBeamPolicy.CHARGE_TICKS, true);
-        getLogger().info("BOSS_CHEST_BEAM_FIRE event=" + eventId + " boss=" + bossId
+                Math.min(60, ChestBeamPolicy.CHARGE_TICKS), true);
+        // The visible lock is the warning: the lanes were frozen with the chest
+        // before this timeline, so the rails appear with the charge, not after it.
+        renderChestBeamCharge(chest, aims, 0);
+        getLogger().info("BOSS_CHEST_BEAM_CHARGE event=" + eventId + " boss=" + bossId
                 + " lanes=" + aims.size() + " targets=" + participants.size()
-                + " phase=" + bossPhase + " generation=" + callbackGeneration);
+                + " phase=" + bossPhase + " generation=" + callbackGeneration
+                + " charge=" + ChestBeamPolicy.CHARGE_TICKS
+                + " fire=" + ChestBeamPolicy.FIRE_TICKS
+                + " decay=" + ChestBeamPolicy.AFTERMATH_TICKS
+                + " cooldown=" + ChestBeamPolicy.COOLDOWN_TICKS);
         // N23-P1-04: "attempted" remembers every body the beam resolved against
-        // (so a refused damage event cannot re-roll the player every tick), while
-        // "hits" counts only accepted damage. A protection-cancelled event is an
-        // attempt, never a hit.
+        // during the current damage period (so a refused damage event cannot
+        // re-roll the player every tick), while "hits" counts only accepted
+        // damage. A protection-cancelled event is an attempt, never a hit.
+        // V7-83: damage resolves periodically per the authored profile instead
+        // of a single hit per whole cast, so a body that steps into the still
+        // live lane is hit on the next period and a body that leaves is safe.
         final Set<UUID> attempted = new HashSet<>();
         final int[] hits = {0};
+        final int[] damageTicks = {0};
         final int[] elapsed = {0};
         final BukkitTask[] holder = new BukkitTask[1];
         holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
@@ -57374,7 +57435,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             // Shot 4/5 beats: the crown detonates at the real collision end of
             // every locked lane, then the fracturing shell spits its recoil.
-            if (tick == ChestBeamPolicy.CHARGE_TICKS) {
+            // V7-83: the FIRE receipt is written exactly once, on the release
+            // tick inside the dangerous window — never during the charge.
+            if (ChestBeamPolicy.releasesAt(tick)) {
                 sendBossAnimationVisualUpdate(boss, BossVisualCuePolicy.releaseAnimation(
                         EndRiftAiPolicy.BossSpell.CHEST_BEAM.id()));
                 playBossVisualCue(boss, bossCueId(EndRiftAiPolicy.BossSpell.CHEST_BEAM.id(),
@@ -57382,6 +57445,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 world.playSound(chest, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.HOSTILE, 1.7F, .68F);
                 playBossSpellModel(boss, EndRiftAiPolicy.BossSpell.CHEST_BEAM.id(), chest,
                         ChestBeamPolicy.FIRE_TICKS + ChestBeamPolicy.AFTERMATH_TICKS, false);
+                attempted.clear();
+                getLogger().info("BOSS_CHEST_BEAM_FIRE event=" + eventId + " boss=" + bossId
+                        + " lanes=" + aims.size() + " targets=" + trackedTargets.size()
+                        + " phase=" + bossPhase + " generation=" + callbackGeneration
+                        + " damage_from=" + BossCastTimelinePolicy.releaseTick(ChestBeamPolicy.CHARGE_TICKS)
+                        + " damage_to=" + BossCastTimelinePolicy.cooldownFrom(ChestBeamPolicy.CHARGE_TICKS,
+                                ChestBeamPolicy.FIRE_TICKS));
                 for (ChestBeamPolicy.Aim aim : aims) {
                     Vector direction = new Vector(aim.dx(), aim.dy(), aim.dz());
                     Location tip = new Location(world, aim.tipX(), aim.tipY(), aim.tipZ());
@@ -57405,10 +57475,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (ChestBeamPolicy.chargingAt(tick)) {
                 renderChestBeamCharge(chest, aims, tick);
             } else if (ChestBeamPolicy.damagesAt(tick)) {
-                if ((tick - ChestBeamPolicy.CHARGE_TICKS) % 20 == 0) attempted.clear();
+                // Damage resolves periodically on absolute cast ticks, anchored
+                // to the release. Between periods the beam still renders and
+                // pulls, but never resolves a second hit for the same period.
+                boolean damagePeriod = ChestBeamPolicy.damagesOn(tick);
+                if (damagePeriod) {
+                    attempted.clear();
+                    damageTicks[0]++;
+                }
                 renderChestBeamStage(chest, aims, tick, true);
                 applyChestBeamPull(chest, aims, world);
-                for (Player player : activeLivingPlayers()) {
+                if (damagePeriod) for (Player player : activeLivingPlayers()) {
                     if (player == null || !world.equals(player.getWorld())) {
                         continue;
                     }
@@ -57458,11 +57535,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             elapsed[0]++;
             if (elapsed[0] >= ChestBeamPolicy.TOTAL_TICKS) {
                 if (holder[0] != null) holder[0].cancel();
-                // N23-P1-04: the honest ledger. A refused (protected/cancelled)
-                // damage event shows up as an attempt without a matching hit, so a
-                // failed resolution can never be read as a successful one.
+                // V7-83: with a periodic damage profile one resolved tick is no
+                // longer the whole story, so the receipt counts damage ticks and
+                // accepted hits side by side instead of one per-cast attempt set.
                 getLogger().info("BOSS_CHEST_BEAM_RESOLVE event=" + eventId
-                        + " attempted=" + attempted.size() + " accepted=" + hits[0]
+                        + " accepted=" + hits[0] + " damage_ticks=" + damageTicks[0]
                         + " lanes=" + aims.size() + " generation=" + callbackGeneration);
                 finishChestBeam(boss, bossId, aims, hits[0], castSequence, callbackEvent,
                         callbackGeneration);

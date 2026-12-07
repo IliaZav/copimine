@@ -13,6 +13,11 @@ def telegraph_probe(tmp_path_factory):
     source = (ROOT / "copimine-end-event/src/me/copimine/endevent/CopiMineEndEvent.java").read_text(encoding="utf-8")
     methods = "\n".join(extract(source, sig) for sig in ["boolean telegraphBossSpell(",
                                              "int spellTelegraphTicks(",
+                                             # V7-83: the beam owns its timeline, so the
+                                             # dispatcher charge comes from the shared policy
+                                             # and the resolve stage is marked as self-staged.
+                                             "static boolean ownsResolvedTimeline(",
+                                             "int dispatcherTelegraphTicks(",
                                              # The authored boss signature is spliced in with the
                                              # telegraph it belongs to, so the probe exercises the
                                              # real code path and not a stand-in.

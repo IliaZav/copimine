@@ -261,6 +261,45 @@ Full owner-facing list: `docs/end-rift/V7_OWNER_DECISIONS_AND_ASSETS_RU.md`.
 Playtest entry: run `D:\Desktop\connect_server.bat`, then follow
 `docs/end-rift/V7_OWNER_ACCEPTANCE_GUIDE_RU.md` §12/§13.
 
+## H.1 V7-79 … V7-92 (master §24.4 audit of 2026-12-06)
+
+The master revision of 2026-12-06 (SHA-256 `c2d284cb…542a7e`, 392 550 B) adds
+the audit A01–A13 and its checks V7-79…V7-92. They refine V7-01…V7-78, they do
+not replace them. The evidence registry is in
+`V7_ACCEPTANCE_LEDGER.md`, section “Аудит §24”; this table only maps each
+identifier to its owner code and probe.
+
+| ID | Audit | Owner code | Automated evidence | Status |
+|---|---|---|---|---|
+| V7-79 | A01 — W7 stage advance does not advance | `Wave7StageAdvance` adapter, `runtime/RealitySplitTrialController` | `tests/test_wave7_stage_advance_adapter.py` | `UNIT_PASS`; live corners `OWNER_TEST_REQUIRED` |
+| V7-79 | A13 — W7 sector bounds are half-open | `Wave7EchoDuelCellPolicy.coreOwns` / `closedSectorOf` / `allowsSharedRegionAccess` | `Wave7EchoDuelCellPolicyTest`, `tests/test_wave7_stage_advance_adapter.py` | `UNIT_PASS`; live corner `OWNER_TEST_REQUIRED` |
+| V7-80 | A02 — the bridge re-announces a bigger region after the hall opens | `domain/EndEventTransferVolumePolicy`, `LastSealArenaReveal` | `EndEventTransferVolumePolicyTest` (18), `tests/test_end_event_bridge_transfer_volume.py`, `tests/test_end_rift_bridge_reassertion_contract.py` | `UNIT_PASS`; reconnect `OWNER_TEST_REQUIRED` |
+| V7-81 | A05 — the cocoon grab never fires | `domain/BossPhasePolicy` pool + `bossActionAvailable` admission | `tests/test_end_rift_last_seal_grab_admission.py`, `BossPhaseGatingTest`, `tests/test_boss_ai_polish.py` | `UNIT_PASS`; live grab `OWNER_TEST_REQUIRED` |
+| V7-82 | A04 — the forge opens outside the main tower | `runtime/RiftRamEncounter` forge refresh | `tests/test_end_rift_forge_main_tower_admission.py` | `UNIT_PASS` |
+| V7-83 | A03 — the chest beam runs twice | `domain/BossCastTimelinePolicy`, `domain/ChestBeamPolicy`, `CopiMineEndEvent.ownsResolvedTimeline` | `ChestBeamPolicyTest` (527), `tests/test_end_rift_chest_beam_timeline.py`, `tests/test_end_rift_chest_beam_admission_ledger.py` | `UNIT_PASS` (timeline core); restart `OWNER_TEST_REQUIRED` |
+| V7-84 | A06 — the marksman has three movement owners | `domain/WaveSixPillarSkeletonPolicy`, `runtime/RiftRamEncounter` restore | `tests/test_end_rift_pillar_skeleton_modes.py` | `UNIT_PASS`; live restart `OWNER_TEST_REQUIRED` |
+| V7-85 | A07 — lava leaves no way out | `domain/WaveSixForgePolicy.settle/cells/depthAt` | `WaveSixForgePolicyTest` (69), `tests/test_end_rift_forge_escape.py` | `UNIT_PASS`; survival escape `OWNER_TEST_REQUIRED` |
+| V7-86 | A08 — the W6 AI guard runs for every entity | `CopiMineEndEvent.isWaveAiCombatEntity` inside the numbered-wave branch | `tests/test_wave6_converted_arrow_runtime.py`, `tests/test_wave_coordinator_fog_lifecycle.py` | `UNIT_PASS` |
+| V7-87 | A09 — the Ram's armour is drawn twice | `CopiMineEndEvent.syncRiftRamArmorOwner`, `runtime/RiftRamEncounter` panels | `tests/test_end_rift_ram_armor_single_owner.py` | `UNIT_PASS`; seven stages live `OWNER_TEST_REQUIRED` |
+| V7-88 | A10 — seal runes appear over a sandbox wave | `CopiMineEndEvent.maintainRitualVisuals` gate | `tests/test_end_rift_pad_sandbox_fence.py` | `UNIT_PASS` |
+| V7-89 | A11 — the Kagune throw lands short or toward the boss | `domain/TentacleThrowPolicy.carriesTargetAway` | `tests/test_end_rift_tentacle_throw_direction.py` | `UNIT_PASS`; live throw `OWNER_TEST_REQUIRED` |
+| V7-90 | A12 — the Parabellum overload ring does not fire | `CopiMineEndEvent.tickOverloadSignatureCasts` (fire-ring signature + forge ledger), `domain/BossSignatureCastGatePolicy`, `domain/RiftFireRingPolicy` | `tests/test_boss_edge_volley_runtime.py`, `tests/test_phase4_infernal_wiring.py` | `UNIT_PASS` (ledger); the live ring now runs on 240 t cooldown, twice at most (`OWNER_TEST_REQUIRED`) |
+| V7-91 | A12 — the boss forge never arms | `CopiMineEndEvent` overload forge ledger (`OVERLOAD_FORGE_FIRST_REQUEST_TICKS=480`, max 2 casts) | `tests/test_end_rift_overload_forge_event.py` | `UNIT_PASS`; live forge `OWNER_TEST_REQUIRED` |
+| V7-92 | A12 — the Ram forge and the boss forge are different events | `domain/WaveSixForgePolicy` (W6) vs `CopiMineEndEvent` overload forge | `WaveSixForgePolicyTest`, `tests/test_end_rift_overload_forge_event.py` | `UNIT_PASS` (they share only the name) |
+
+Also in the §24 revision: the specification table in §0 of this document now
+names the 2026-12-06 master (`c2d284cb…542a7e`, 392 550 B); the 2026-11-26 row
+stays for history. `V7_CHECKLIST.md` carries the same identifiers; it is the
+short checklist, the evidence lives in the ledger.
+
+The two ledgers really are separate code: the ring spends one receipt bit per
+`OVERLOAD_FIRE_RING_THRESHOLDS` entry (two) behind `RiftFireRingPolicy.mayCast`,
+the forge keeps `infernalForgeCasts` against `OVERLOAD_FORGE_FIRST_REQUEST_TICKS`
+and logs `BOSS_SPELL_INFERNAL_FORGE`, and the Wave 6 Ram forge is
+`WaveSixForgePolicy` alone. `tests/test_phase4_infernal_wiring.py` pins the
+budgets (480 / 2 / two ring events) and `tests/test_end_rift_overload_forge_event.py`
+drives the forge clock.
+
 ## H. V7-53 … V7-78 (previously missing identifiers)
 
 The master's §18.6 summary table carries **78** identifiers. Earlier revisions of

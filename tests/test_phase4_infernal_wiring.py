@@ -120,6 +120,22 @@ def test_signature_thresholds_are_inside_the_overload_band():
     assert "OVERLOAD_FORGE_MAX_CASTS = 2" in source
 
 
+def test_the_solved_ring_and_forge_budgets_stay_at_the_approved_values():
+    """A12 / V7-91, owner decision 2026-12-07 (master §24.3).
+
+    A phase-long OVERLOAD keeps two ring events and two forge events. The forge
+    is armed by time in the phase (480 ticks in), never by HP thresholds, and
+    the ring ledger has one spent bit per ring event, so the count cannot grow
+    behind the owner's back.
+    """
+
+    source = _source()
+    assert "OVERLOAD_FORGE_FIRST_REQUEST_TICKS = 480" in source
+    assert "OVERLOAD_FORGE_MAX_CASTS = 2" in source
+    ring = _signature_thresholds(source, "OVERLOAD_FIRE_RING_THRESHOLDS")
+    assert len(ring) == 2, ring
+
+
 def test_the_burning_floor_never_blocks_the_ring_or_forge_forever():
     """V7 §10.3.3/§10.4: the Inferno is background, not a heavy-attack slot.
 

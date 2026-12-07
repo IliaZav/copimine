@@ -19027,8 +19027,31 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return occupants;
     }
 
+    /**
+     * A10/V7-88: seal pads belong to an attempt, not to a test sandbox.
+     *
+     * <p>A disposable wave spawn leaves the official state machine in
+     * READY_FOR_PLAYERS while a test wave is active, and the persisted-visual
+     * repair rebuilt the rune overlays from the saved pad roster regardless of
+     * that mismatch. The pad floor, the Core and combat telegraphs are kept;
+     * only the attempt-bound rune layer is fenced.</p>
+     */
+    private boolean ritualPadsVisible() {
+        return isCombatPhase() || phase == EventPhase.READY_FOR_PLAYERS;
+    }
+
+    /** A10/V7-88: whether the saved rune belongs in the current phase. */
+    private boolean padRuneVisible() {
+        return ritualPadsVisible() && (coreCharged || activeWave > 0 || liveBoss() != null);
+    }
+
     private void maintainRitualVisuals() {
         if (!bootstrapped || !isConfigured() || phase == EventPhase.UNLOCKED || pads.isEmpty()) {
+            return;
+        }
+        // A10/V7-88: an active disposable test wave sits in READY_FOR_PLAYERS,
+        // so the rune layer must follow the same gate before it repairs itself.
+        if (!padRuneVisible()) {
             return;
         }
         World world = Bukkit.getWorld(worldName);

@@ -1401,8 +1401,8 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     # publish over this pin. The replaced candidates stay at the front of
     # replaceSha256, newest first, which is the documented prepend convention,
     # so an already-staged older candidate is still accepted.
-    assert candidate['size']==3246710
-    assert candidate['sha256']=='86b2b5cd092f1f456cb6ddb4d1a229ca5a060b9be7c0eb6e953900ac02680a37'
+    assert candidate['size']==3254049
+    assert candidate['sha256']=='8d51d0ecd4498fed697c82779a671825fff779d2d98f11f314def2a07ed549bf'
     assert candidate['sha512']=='5300f76a285725b36aa1914fba7886a2978a225ba70db07815df2f2146da1b968fad26712f893f18d46d6ed4100bb61fd4fb8519beabae921e65b8ce8c705237'
     assert candidate['replaceSha256'][0]=='153725959cc8426bde5f7d2c6b765ce2f0ec06d387396e8cb7cf2aa3f9dc4cbe'
     assert candidate['replaceSha256'][1]=='cdd9cb12b86979542b70ff3e9a3cdc50d522607889365689c7f003936c65d2bb'
@@ -3656,8 +3656,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('86b2b5cd092f1f456cb6ddb4d1a229ca5a060b9be7c0eb6e953900ac02680a37',
-                            '5300f76a285725b36aa1914fba7886a2978a225ba70db07815df2f2146da1b968fad26712f893f18d46d6ed4100bb61fd4fb8519beabae921e65b8ce8c705237',3246710),
+        'CopiMineEndEvent':('8d51d0ecd4498fed697c82779a671825fff779d2d98f11f314def2a07ed549bf',
+                            '5300f76a285725b36aa1914fba7886a2978a225ba70db07815df2f2146da1b968fad26712f893f18d46d6ed4100bb61fd4fb8519beabae921e65b8ce8c705237',3254049),
         'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
                              '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }

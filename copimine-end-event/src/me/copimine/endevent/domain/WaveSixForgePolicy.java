@@ -127,12 +127,11 @@ public final class WaveSixForgePolicy {
         int limit = (int) Math.ceil(MAX_RADIUS);
         for (int dx = -limit; dx <= limit; dx++) {
             for (int dz = -limit; dz <= limit; dz++) {
-                Cell cell = cellAt(dx, dz, branches, pools);
-                if (cell == null) continue;
-                int depth = deepDepth(dx, dz, branches, pools);
-                if (depth == DRAINED) continue;
-                result.add(depth == cell.depth() ? cell
-                        : new Cell(cell.dx(), cell.dz(), depth, cell.kind()));
+                // A07/V7-85: the runtime carves this settled relief and beds
+                // the lava in it, so a drained cell is absent here exactly as
+                // the server restores the floor block on it.
+                Cell cell = settledCellAt(dx, dz, branches, pools);
+                if (cell != null) result.add(cell);
             }
         }
         return List.copyOf(result);
@@ -155,13 +154,10 @@ public final class WaveSixForgePolicy {
                 || !Double.isFinite(dx) || !Double.isFinite(dz)) {
             return 0;
         }
-        Cell cell = cellAt(dx, dz, branchBudget(phase),
-                phase == WaveSixTowerPolicy.Phase.WORKS_DOWN);
-        if (cell == null) return 0;
-        int depth = deepDepth(dx, dz, branchBudget(phase),
-                phase == WaveSixTowerPolicy.Phase.WORKS_DOWN);
+        Integer depth = settledDepths(branchBudget(phase),
+                phase == WaveSixTowerPolicy.Phase.WORKS_DOWN).get(key(dx, dz));
         // A drained cell is dry ground: the runtime restores the floor block.
-        return depth == DRAINED ? 0 : depth;
+        return depth == null ? 0 : depth;
     }
 
     /**
@@ -300,16 +296,13 @@ public final class WaveSixForgePolicy {
         return null;
     }
 
-    /**
-     * A07/V7-85: settled depth of a dug cell from the whole-plan pass.
-     *
-     * <p>The pass may lower a cell to the one-deep bank or drain it to dry
-     * ground; see {@link #settle}. A cell absent from the settled map is not
-     * part of the plan at all.</p>
-     */
-    private static int deepDepth(double dx, double dz, int branches, boolean pools) {
+    /** A settled cell of the plan, or {@code null} for ground left dry. */
+    private static Cell settledCellAt(double dx, double dz, int branches, boolean pools) {
         Integer depth = settledDepths(branches, pools).get(key(dx, dz));
-        return depth == null ? DRAINED : depth;
+        if (depth == null || depth == DRAINED) return null;
+        Cell design = cellAt(dx, dz, branches, pools);
+        Kind kind = design == null ? Kind.CHANNEL : design.kind();
+        return new Cell((int) Math.round(dx), (int) Math.round(dz), depth, kind);
     }
 
     private static final int[][] NEIGHBOURS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};

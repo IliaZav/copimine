@@ -98,8 +98,14 @@ public final class BossPhaseGatingTest {
             require(!lastSeal.contains(old),
                     "an old Last Seal cast returned as an extra cocoon spell: " + old);
         }
-        require(lastSeal.size() == 3,
-                "the cocoon pool must hold exactly the three pooled cocoon casts");
+        // A05/V7-81 (owner decision 2026-12-07): the cocoon ambush grab is back
+        // in the pool. It is not a fourth spell the brain schedules freely: it
+        // is admitted only while the cocoon is intact and the hazard and ring
+        // slots are free, once per attempt.
+        require(lastSeal.contains(BossSpell.AMBUSH_GRAB),
+                "the Last Seal must offer the ambush grab again");
+        require(lastSeal.size() == 4,
+                "the cocoon pool must hold the three cocoon casts and the grab");
         for (BossSpell kagune : new BossSpell[]{BossSpell.KAGUNE_STAB,
                 BossSpell.KAGUNE_ERUPTION, BossSpell.SMALL_KAGUNE}) {
             require(!overload.contains(kagune) && !rift.contains(kagune),

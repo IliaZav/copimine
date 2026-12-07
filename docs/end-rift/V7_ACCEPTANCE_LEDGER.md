@@ -2212,3 +2212,69 @@ class file major version 69 (Java 25): me/copimine/endevent/domain/WaveSixForgeP
 усиления пробы (сосед, в который можно только «упасть», выходом не считается)
 падает на старом плане и проходит на новом.
 
+### Нативный прогон стенда без клиента (2026-12-07, вечер)
+
+Владелец выбрал «только стенд, без клиента», поэтому Minecraft-клиент не
+запускался. Вместо этого стенд управлялся через собственный stdin Paper:
+`.opencode/tmp/pipe_worker.py` поднимает JVM с `subprocess.PIPE`, ретранслирует
+файловый mailbox в stdin, вывод пишет в `.opencode/tmp/sandbox-console-probe.log`.
+Это открыло `/cmend` на живом сервере (`Paper 26.3-205`, `CopiMineEndEvent`
+enabled, `services ready; phase=UNCONFIGURED`).
+
+**`NATIVE_VERIFIED` на этом прогоне:**
+
+| Что | Доказательство в логе |
+|---|---|
+| Командный контур `/cmend` | `cmend status`/`cmend debug` отвечают строками `End Rift Event`, `OBJECTIVE_DIAGNOSTICS`, `AI_PROFILE` |
+| Привязка Core с консоли | `cmend core setat 0 64 0 2` → `WAVE_TWO_CLEANUP_FENCE_COMMITTED reason=configure-core`, `core=world 0,64,0 requiredPlayers=2`, арена `[-20,61,-20]..[20,67,20] volume=11767` |
+| Реальный HP Стража | `BOSS_STATS … vanilla_base=7.0 configured_bonus=11.0 total_attack=18.0 hp=6000`, `cmend boss info` → `hp=6000/6000 physical=6000/6000` |
+| Переходы фаз | `TEST_BOSS_STAGE_TRANSITION from=RIFT to=OVERLOAD health=2940.0`, `from=OVERLOAD to=LAST_SEAL health=1740.0`, `BOSS_PHASE_CINEMATIC phase=RIFT/OVERLOAD/LAST_SEAL` |
+| Музыка фаз | `END_EVENT_MUSIC track=copimine:end_rift/boss_overload`, `boss_last_seal` |
+| Раскрытие Last Seal стартует | `BOSS_ARENA_MERGE_STARTED radius=20.0 total_ms=14000`, `SEAL_CORE_PIN location=world 0,67,0` |
+| План Last Seal принимается | `LAST_SEAL_REVEAL_BEGIN`, затем `SEAL_SCENE planned=54 accepted=7 … signed_batches=7`, `SEAL_ACTIVE bounds=-20,61,-20..20,67,20 ticks=…`, `SEAL_RELEASED reason=elapsed` |
+
+**Отказы, которые плагин сделал корректно** (это и есть проверенные
+инварианты, а не дефекты):
+
+| Отказ | Причина |
+|---|---|
+| `WAVE_TEST_START_REFUSED … reason=empty-sandbox-roster` | волны и бой требуют физически допущенного участника; на стенде без клиента их нет |
+| `LAST_SEAL_REVEAL_REQUIRED:missing-or-invalid-approved-plan` | без `last-seal-arena.tsv` и совпадающего `approved-plan-sha256` раскрытие запрещено |
+| `LAST_SEAL_SCENE_INCOMPLETE islands=0/3 …` | сцена требует 18.5+ блоков над полом, а стендовая арена была высотой 7 |
+
+**Полное принятие сцены (тот же вечер, позже).** После чистки объёма сцены
+(41 слой воздуха `-32..32` по X/Z, `Y=60..100`) раскрытие прошло целиком:
+
+```
+LAST_SEAL_REVEAL_BEGIN generation=8 plan=c2007789…
+SEAL_SCENE plan=ecfc031d530ae2b7 planned=50 accepted=49 rejected=1
+           islands=4 debris=25 ribs=7 fractures=5 seal_sectors=8 signed_batches=31
+LAST_SEAL_FALLBACK rendered_entities=8 planned=8
+LAST_SEAL_COCOON_ADMITTED generation=8 radius=10.25
+LAST_SEAL_ASCENSION / BOSS_LAST_SEAL_ASCENSION / BOSS_LAST_SEAL_VISUALS_STARTED
+```
+
+То есть: план принят, сцена собрана из 4 островов, 25 обломков, 7 рёбер,
+5 трещин и 8 секторов печати, кокон допущен радиусом 10.25, Страж вознёсся,
+визуалы Last Seal запущены, `hp=1740/6000`, `bossPhase=LAST_SEAL`. Это
+`NATIVE_VERIFIED` для серверной половины Last Seal.
+
+Четыре причины отказов, найденные только нативными прогонами (все — свойства
+стенда, не дефекты плагина): `rescueY < floor`; радиус плана ≥ диагонали
+квадрата арены (иначе отказ «must enclose the four square corners»);
+`fissure` только **вне** квадрата арены, `wall` только на его границе выше пола;
+сцена требует свободного (`isPassable`) объёма до Y≈100 и чистой зоны вне
+4-блочной сферы вокруг Core и вне `protected-safe-zone`. Высота арены задаётся
+`arena.vertical-radius` (для стенда 45).
+
+Планы раскрытия для стенда авторятся `.opencode/tmp/stand_last_seal_plan2.py`;
+пришлось отдельно доказать три неочевидных требования плагина: `rescueY < floor`,
+радиус ≥ диагонали квадрата (иначе «must enclose the four square corners»),
+`fissure` только **вне** квадрата арены, а `wall` — только на его границе выше
+пола. Digest считается по точным байтам файла: CRLF-запись даёт другой хэш, чем
+`\n` (`.opencode/tmp/verify_digest.py` подтверждает совпадение).
+
+`NATIVE_BLOCKED` по-прежнему: рендер авторских моделей, Kagune, визуал волн и
+босса — без клиента и кадра смотреть нечем. `OWNER_TEST_REQUIRED` остаётся
+списком из более ранних разделов.
+

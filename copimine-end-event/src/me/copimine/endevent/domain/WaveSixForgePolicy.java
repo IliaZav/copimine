@@ -65,6 +65,11 @@ public final class WaveSixForgePolicy {
     public static final double MAX_RADIUS = 30.0D;
     /** Deepest planned excavation (§6.6: 1–2 blocks). */
     public static final int MAX_DEPTH = 2;
+    /**
+     * A07/V7-85: a dug cell the settled pass drained to dry ground. It is a
+     * real step out beside the lava it borders and is never carved with lava.
+     */
+    public static final int DRAINED = 0;
 
     /**
      * A07/V7-85: fraction of a channel half-width that is dug two deep. The
@@ -102,6 +107,10 @@ public final class WaveSixForgePolicy {
     /** Lakes sit at the far end of these channels and are the deepest cells. */
     private static final int[] POOL_CHANNELS = {1, 2, 4};
     private static final double POOL_RADIUS = 2.8D;
+    /** A07/V7-85: one-deep step around every lake's deep disc. */
+    private static final double POOL_RIM = 1.0D;
+    /** A07/V7-85: centre of a lake that stays deep where the channel is cut. */
+    private static final double POOL_RECESS = 1.45D;
     /** Bridge anchors: channel index, distance along the channel. */
     private static final int[] BRIDGE_CHANNEL = {0, 3, 4};
     private static final double[] BRIDGE_DISTANCE = {13.5D, 17.0D, 11.5D};
@@ -119,7 +128,11 @@ public final class WaveSixForgePolicy {
         for (int dx = -limit; dx <= limit; dx++) {
             for (int dz = -limit; dz <= limit; dz++) {
                 Cell cell = cellAt(dx, dz, branches, pools);
-                if (cell != null) result.add(cell);
+                if (cell == null) continue;
+                int depth = deepDepth(dx, dz, branches, pools);
+                if (depth == DRAINED) continue;
+                result.add(depth == cell.depth() ? cell
+                        : new Cell(cell.dx(), cell.dz(), depth, cell.kind()));
             }
         }
         return List.copyOf(result);
@@ -144,7 +157,11 @@ public final class WaveSixForgePolicy {
         }
         Cell cell = cellAt(dx, dz, branchBudget(phase),
                 phase == WaveSixTowerPolicy.Phase.WORKS_DOWN);
-        return cell == null ? 0 : cell.depth();
+        if (cell == null) return 0;
+        int depth = deepDepth(dx, dz, branchBudget(phase),
+                phase == WaveSixTowerPolicy.Phase.WORKS_DOWN);
+        // A drained cell is dry ground: the runtime restores the floor block.
+        return depth == DRAINED ? 0 : depth;
     }
 
     /**
@@ -219,6 +236,22 @@ public final class WaveSixForgePolicy {
 
     // --- geometry -----------------------------------------------------------
 
+    /** Walk the plan geometry once, with the provisional depth of each cell. */
+    private static List<Cell> planCells(WaveSixTowerPolicy.Phase phase) {
+        if (!WaveSixTowerPolicy.forgeActive(phase)) return List.of();
+        int branches = branchBudget(phase);
+        boolean pools = phase == WaveSixTowerPolicy.Phase.WORKS_DOWN;
+        List<Cell> result = new ArrayList<>(1200);
+        int limit = (int) Math.ceil(MAX_RADIUS);
+        for (int dx = -limit; dx <= limit; dx++) {
+            for (int dz = -limit; dz <= limit; dz++) {
+                Cell cell = cellAt(dx, dz, branches, pools);
+                if (cell != null) result.add(cell);
+            }
+        }
+        return result;
+    }
+
     private static Cell cellAt(double dx, double dz, int branches, boolean pools) {
         double radius = Math.hypot(dx, dz);
         if (radius < CHANNEL_START || radius > MAX_RADIUS) return null;
@@ -239,7 +272,7 @@ public final class WaveSixForgePolicy {
         }
         if (deepest > 0) {
             return new Cell((int) Math.round(dx), (int) Math.round(dz),
-                    deepDepth(dx, dz, branches, pools), Kind.CHANNEL);
+                    MAX_DEPTH, Kind.CHANNEL);
         }
         if (banked > 0) {
             return new Cell((int) Math.round(dx), (int) Math.round(dz), 1, Kind.CHANNEL);
@@ -248,8 +281,9 @@ public final class WaveSixForgePolicy {
             for (int pool : POOL_CHANNELS) {
                 double[] end = channelEnd(pool);
                 if (Math.hypot(dx - end[0], dz - end[1]) <= POOL_RADIUS) {
+                    // A07/V7-85: a lake is a deep disc inside a one-deep rim.
                     return new Cell((int) Math.round(dx), (int) Math.round(dz),
-                            deepDepth(dx, dz, branches, pools), Kind.POOL);
+                            poolIsDeep(dx, dz) ? MAX_DEPTH : 1, Kind.POOL);
                 }
             }
         }
@@ -267,40 +301,227 @@ public final class WaveSixForgePolicy {
     }
 
     /**
-     * A07/V7-85: depth of a lava cell that keeps a physically working exit.
+     * A07/V7-85: settled depth of a dug cell from the whole-plan pass.
      *
-     * <p>A two-deep cell is lava at floor-2. The escape is a one-block step
-     * onto a one-deep bank; a two-block climb is not something a walking
-     * player can make. If the cell and every neighbour are dug two deep (a
-     * closed group -- the crossing of a diagonal channel with a dry bridge
-     * leaves exactly that), every side is a lava wall. Such a cell is kept one
-     * deep instead: the trench is still dug, but nobody is burned in a pit
-     * with no step. Because the cell is shallower than its spilled
-     * neighbours, a player in the adjacent deep group can also step into it.
-     * </p>
+     * <p>The pass may lower a cell to the one-deep bank or drain it to dry
+     * ground; see {@link #settle}. A cell absent from the settled map is not
+     * part of the plan at all.</p>
      */
     private static int deepDepth(double dx, double dz, int branches, boolean pools) {
-        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-            // A dry neighbour is already a one-block step out.
-            if (!networkCell(dx + d[0], dz + d[1], branches, pools)) return MAX_DEPTH;
-            // A neighbour that is dug but shallower is also a one-block step.
-            if (!isDeep(dx + d[0], dz + d[1], branches, pools)) return MAX_DEPTH;
-        }
-        return 1;
+        Integer depth = settledDepths(branches, pools).get(key(dx, dz));
+        return depth == null ? DRAINED : depth;
     }
+
+    private static final int[][] NEIGHBOURS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    /**
+     * A07/V7-85: the eight sides a player can walk on. A player also walks
+     * diagonally when at least one of the two cells of the corner is open,
+     * which is exactly the case beside a lake, so a lava cell may keep a free
+     * diagonal instead of an orthogonal side.
+     */
+    private static final int[][] NEIGHBOUR_RING = {
+            {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+    };
+
+    private static String key(double dx, double dz) {
+        return Math.round(dx) + ":" + Math.round(dz);
+    }
+
+    private static final String SETTLED_KEY = "forge.settled.";
+
+    /**
+     * A07/V7-85: give every lava cell a way out a walking player can take.
+     *
+     * <p>A two-deep cell is lava at floor-2. The banks give most cells a
+     * one-deep side, but a cell whose four sides are still lava is a pit, so
+     * it is lowered to the one-deep bank. Lowering can expose the next cell,
+     * and the pass repeats, so the design stays the same while the depth is
+     * settled against the whole plan.</p>
+     *
+     * <p>What a settled cell must keep is the way out, not a depth. A player
+     * walks from lava onto lava of the same level over an open side, and a
+     * lake core is the deepest lava of the arena with its one-deep rim as the
+     * step out. Any other cell with no lava of its level to walk on, and every
+     * cell between four walls, is a pit that only a climb gets out of, and a
+     * two-block climb is not a way out. Those are drained to dry ground, never
+     * carved, so every cell left in the plan has a walk a survival client can
+     * really make.</p>
+     */
+    private static java.util.Map<String, Integer> settle(java.util.Map<String, Integer> planned,
+                                                         java.util.Set<String> lowers) {
+        java.util.Map<String, Integer> depth = new java.util.HashMap<>(planned);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (java.util.Map.Entry<String, Integer> entry : planned.entrySet()) {
+                String at = entry.getKey();
+                // The lake relief is part of the plan and is settled with it.
+                Integer value = depth.get(at);
+                if (value == null || value != MAX_DEPTH) continue;
+                int[] parts = splitKey(at);
+                boolean closed = true;
+                for (int[] d : NEIGHBOURS) {
+                    Integer other = depth.get(key(parts[0] + d[0], parts[1] + d[1]));
+                    if (other == null || other < MAX_DEPTH) {
+                        closed = false;
+                        break;
+                    }
+                }
+                if (closed) {
+                    depth.put(at, 1);
+                    changed = true;
+                }
+            }
+        }
+        // A cell left without lava of its own level is a pit that only a climb
+        // gets out of. It is drained, which is dry ground beside the lava still
+        // around it and a real step out for the cells that stay.
+        boolean pit = true;
+        while (pit) {
+            pit = false;
+            for (java.util.Map.Entry<String, Integer> entry : planned.entrySet()) {
+                String at = entry.getKey();
+                Integer value = depth.get(at);
+                if (value == null || value < 1) continue;
+                if (walkable(depth, at, value)) continue;
+                depth.put(at, DRAINED);
+                pit = true;
+            }
+        }
+        return depth;
+    }
+
+    /**
+     * Whether a standing player on this lava cell has a cell to walk onto.
+     *
+     * <p>A player walks sideways, or diagonally when at least one of the two
+     * cells of the corner is open. The neighbour must be lava of the same
+     * level: a deeper cell cannot be walked onto without climbing. The one
+     * exception is a lake core, which is the deepest lava of the arena and is
+     * left by stepping up onto its one-deep rim.</p>
+     */
+    private static boolean walkable(java.util.Map<String, Integer> depth, String at, int value) {
+        int[] parts = splitKey(at);
+        if (value == MAX_DEPTH && isLakeRimRound(depth, at)) return true;
+        for (int[] d : NEIGHBOUR_RING) {
+            if (d[0] != 0 && d[1] != 0
+                    && depth.containsKey(key(parts[0] + d[0], parts[1]))
+                    && depth.containsKey(key(parts[0], parts[1] + d[1]))) {
+                continue;
+            }
+            Integer other = depth.get(key(parts[0] + d[0], parts[1] + d[1]));
+            if (other != null && other == value) return true;
+        }
+        return false;
+    }
+
+    /** Whether every side of a cell is the one-deep rim of its lake. */
+    private static boolean isLakeRimRound(java.util.Map<String, Integer> depth, String at) {
+        int[] parts = splitKey(at);
+        for (int[] d : NEIGHBOURS) {
+            Integer other = depth.get(key(parts[0] + d[0], parts[1] + d[1]));
+            if (other == null || other != 1) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Settle the current plan once and reuse it: the plan is deterministic
+     * for a phase, so the integers and their depths never change.
+     *
+     * <p>A07/V7-85: the stages only ever add trench, so the second hit keeps
+     * every cell of the first. A cell the first hit drained is dry ground for
+     * good: a later stage never refills a well it opened.</p>
+     */
+    private static java.util.Map<String, Integer> settledDepths(int branches, boolean pools) {
+        String key = SETTLED_KEY + branches + (pools ? ".deep" : ".open");
+        java.util.Map<String, Integer> settled = SETTLED.get(key);
+        if (settled != null) return settled;
+        java.util.Map<String, Integer> planned = new java.util.HashMap<>();
+        java.util.Set<String> lowers = new java.util.HashSet<>();
+        for (Cell cell : planCells(forgePhaseOf(branches, pools))) {
+            String at = key(cell.dx(), cell.dz());
+            planned.put(at, cell.depth());
+            if (cell.kind() != Kind.POOL) lowers.add(at);
+        }
+        java.util.Map<String, Integer> earlier = earlierStages(branches, pools);
+        for (java.util.Map.Entry<String, Integer> entry : earlier.entrySet()) {
+            if (entry.getValue() == DRAINED && planned.containsKey(entry.getKey())) {
+                planned.put(entry.getKey(), DRAINED);
+            }
+        }
+        settled = settle(planned, lowers);
+        for (java.util.Map.Entry<String, Integer> entry : earlier.entrySet()) {
+            String at = entry.getKey();
+            if (planned.containsKey(at)) {
+                if (entry.getValue() == DRAINED) settled.put(at, DRAINED);
+                else if (!settled.containsKey(at)) settled.put(at, Math.max(1, planned.get(at)));
+            } else {
+                settled.put(at, DRAINED);
+            }
+        }
+        SETTLED.put(key, settled);
+        return settled;
+    }
+
+    /** The settled maps of the damage stages that come before this one. */
+    private static java.util.Map<String, Integer> earlierStages(int branches, boolean pools) {
+        java.util.Map<String, Integer> merged = new java.util.HashMap<>();
+        for (WaveSixTowerPolicy.Phase phase : WaveSixTowerPolicy.Phase.values()) {
+            if (!WaveSixTowerPolicy.forgeActive(phase)) continue;
+            int budget = branchBudget(phase);
+            boolean stagePools = phase == WaveSixTowerPolicy.Phase.WORKS_DOWN;
+            if (budget > branches || (stagePools && !pools)) continue;
+            if (budget == branches && stagePools == pools) continue;
+            for (java.util.Map.Entry<String, Integer> entry : settledDepths(budget, stagePools).entrySet()) {
+                if (entry.getValue() == DRAINED) {
+                    merged.put(entry.getKey(), DRAINED);
+                } else {
+                    merged.putIfAbsent(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        return merged;
+    }
+
+    private static final java.util.Map<String, java.util.Map<String, Integer>> SETTLED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The phase that produces {@code branches} branches and the given lakes. */
+    private static WaveSixTowerPolicy.Phase forgePhaseOf(int branches, boolean pools) {
+        for (WaveSixTowerPolicy.Phase phase : WaveSixTowerPolicy.Phase.values()) {
+            if (!WaveSixTowerPolicy.forgeActive(phase)) continue;
+            if (branchBudget(phase) == branches && (phase == WaveSixTowerPolicy.Phase.WORKS_DOWN) == pools) {
+                return phase;
+            }
+        }
+        return WaveSixTowerPolicy.Phase.WORKS_DOWN;
+    }
+
+private static int[] splitKey(String key) {
+        int colon = key.indexOf(':');
+        return new int[]{Integer.parseInt(key.substring(0, colon)),
+                Integer.parseInt(key.substring(colon + 1))};
+    }
+
 
     /** Whether a deep neighbour would itself be dug two deep. */
     private static boolean isDeep(double dx, double dz, int branches, boolean pools) {
+        if (isDeepBody(dx, dz, pools)) return true;
+        // A07/V7-85: a lake is a deep disc with a one-deep rim on every side,
+        // and {@code settle} checks that the core never ends between trench
+        // walls, so the rim really is the step out.
+        return pools && poolIsDeep(dx, dz);
+    }
+
+    /** Whether an offset is the two-deep body of a channel. */
+    private static boolean isDeepBody(double dx, double dz, boolean pools) {
         double radius = Math.hypot(dx, dz);
         if (radius < CHANNEL_START || radius > MAX_RADIUS || onBridge(dx, dz)) return false;
         for (int channel = 0; channel < MAIN_CHANNELS; channel++) {
             Double lateral = channelLateral(channel, dx, dz);
-            if (lateral != null && lateral < DEEP_BODY_FRACTION * CHANNEL_HALF_WIDTH[channel]) return true;
-        }
-        if (pools) {
-            for (int pool : POOL_CHANNELS) {
-                double[] end = channelEnd(pool);
-                if (Math.hypot(dx - end[0], dz - end[1]) <= POOL_RADIUS) return true;
+            if (lateral != null && lateral < DEEP_BODY_FRACTION * CHANNEL_HALF_WIDTH[channel]) {
+                return true;
             }
         }
         return false;
@@ -311,6 +532,27 @@ public final class WaveSixForgePolicy {
         return isDeep(dx, dz, branches, pools) || isBankOrBranch(dx, dz, branches, pools);
     }
 
+    /**
+     * A07/V7-85: the lava disc of a lake, strictly inside its one-deep rim.
+     *
+     * <p>The safety clip truncates the bulb on one side, and the channel narrows
+     * to its centreline there, so a fixed circle would not keep a rim on every
+     * side: the last cells end up between two-deep neighbours. The disc
+     * therefore follows the real dug shape of the lake and keeps every cell
+     * strictly inside the arena bound; {@code settle} then drains the cells of
+     * the core that would end between trench walls.</p>
+     */
+    private static boolean poolIsDeep(double dx, double dz) {
+        if (Math.hypot(dx, dz) > MAX_RADIUS - POOL_RIM) return false;
+        for (int pool : POOL_CHANNELS) {
+            double[] end = channelEnd(pool);
+            double toCentre = Math.hypot(dx - end[0], dz - end[1]);
+            if (toCentre > POOL_RADIUS - POOL_RIM) continue;
+            if (channelLateral(pool, dx, dz) == null || toCentre <= POOL_RECESS) return true;
+        }
+        return false;
+    }
+
     /** Whether an offset is a one-deep bank, pool rim or branch. */
     private static boolean isBankOrBranch(double dx, double dz, int branches, boolean pools) {
         double radius = Math.hypot(dx, dz);
@@ -319,6 +561,7 @@ public final class WaveSixForgePolicy {
             if (channelLateral(channel, dx, dz) != null) return true;
         }
         if (pools) {
+            // A07/V7-85: the whole bulb is dug; only the inner disc is deep.
             for (int pool : POOL_CHANNELS) {
                 double[] end = channelEnd(pool);
                 if (Math.hypot(dx - end[0], dz - end[1]) <= POOL_RADIUS) return true;

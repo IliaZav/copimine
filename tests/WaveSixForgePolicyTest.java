@@ -241,13 +241,73 @@ public final class WaveSixForgePolicyTest {
                         && WaveSixForgePolicy.maxRadius(Phase.WORKS_DOWN)
                         <= WaveSixForgePolicy.MAX_RADIUS);
         check("the lakes are a real dug area, not a token puddle", lakes >= 20);
-        boolean deepest = true;
+        // A07/V7-85: a lake still has to be escapable. The escape rule keeps
+        // every closed deep group one block shallow, and a lake mouth that a dry
+        // bridge closes is exactly such a group, so the invariant is now
+        // "deepest or a one-block step out" instead of a blind two-deep copy.
+        // A07/V7-85: a run of one-deep lava is a way out only while it reaches
+        // dry ground. A ring of lava that walls itself in -- every cell of the
+        // run bordered by deeper lava -- is a trap even though each single cell
+        // still stands beside a wall a player walks along. The test is on the
+        // open area of every lava level, so a well one cell wide fails it and a
+        // ring of shallow cells fails it too.
+        java.util.Map<String, Integer> depths = new java.util.HashMap<>();
         for (Cell cell : WaveSixForgePolicy.cells(Phase.WORKS_DOWN)) {
-            if (cell.kind() == Kind.POOL && cell.depth() != WaveSixForgePolicy.MAX_DEPTH) {
-                deepest = false;
+            depths.put(cell.dx() + ":" + cell.dz(), cell.depth());
+        }
+        StringBuilder trapped = new StringBuilder();
+        for (Cell cell : WaveSixForgePolicy.cells(Phase.WORKS_DOWN)) {
+            int open = openSquares(depths, cell.dx(), cell.dz(), cell.depth());
+            if (open < 1) trapped.append(cell).append(' ');
+        }
+        check("every lava cell stands beside lava of its own level (trapped="
+                + trapped.toString().trim() + ")", trapped.length() == 0);
+        // A07/V7-85: a two-deep cell has a one-block ledge beside it, so the
+        // trench still asks for a step and not only a walk along the floor.
+        boolean ledge = false;
+        for (Cell cell : WaveSixForgePolicy.cells(Phase.WORKS_DOWN)) {
+            if (cell.depth() != WaveSixForgePolicy.MAX_DEPTH) continue;
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                Integer at = depths.get((cell.dx() + d[0]) + ":" + (cell.dz() + d[1]));
+                if (at != null && at == 1) ledge = true;
             }
         }
-        check("a lake is always the deepest relief", deepest);
+        check("a two-deep cell can step up onto a one-deep ledge", ledge);
+    }
+
+
+    /**
+     * A07/V7-85: how many squares of the same lava level touch this one.
+     *
+     * <p>A lava cell a player can leave stands beside at least one other square
+     * of its own level, reached sideways or diagonally when the corner is open.
+     * A cell with none is a shaft: deeper lava on every side, so it can only
+     * be climbed. That is exactly the pit the old plan left in a lake and in a
+     * wide channel, and the settled plan must not contain it.</p>
+     */
+    private static int openSquares(java.util.Map<String, Integer> depths, int dx, int dz,
+                                   int level) {
+        int count = 0;
+        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1},
+                {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) {
+            boolean corner = d[0] == 0 || d[1] == 0
+                    || !depths.containsKey((dx + d[0]) + ":" + dz)
+                    || !depths.containsKey(dx + ":" + (dz + d[1]));
+            if (!corner) continue;
+            Integer other = depths.get((dx + d[0]) + ":" + (dz + d[1]));
+            if (other != null && other == level) count++;
+        }
+        if (count == 0 && level == WaveSixForgePolicy.MAX_DEPTH) {
+            // A lake core is the deepest lava of the arena: the player climbs
+            // one block onto its rim, and the rim is the step out.
+            boolean rim = true;
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                Integer other = depths.get((dx + d[0]) + ":" + (dz + d[1]));
+                if (other == null || other != 1) rim = false;
+            }
+            if (rim) count = 1;
+        }
+        return count;
     }
 
     private static Set<String> keys(Phase phase) {

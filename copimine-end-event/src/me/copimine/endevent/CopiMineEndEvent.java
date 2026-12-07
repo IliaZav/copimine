@@ -30796,6 +30796,49 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (!clearRiftRamRestartPresentation()) return;
             riftRam.restore(riftRamCheckpoint);
         } else riftRam.start(currentWaveScalePlayers);
+        // A09/V7-87: the authored client plates own the bolted armour. The
+        // encounter starts with its panels hidden and only the host can see
+        // bindings, so the fallback is shown here for a viewer that cannot
+        // draw the signed plate. This runs again on every binding refresh.
+        syncRiftRamArmorOwner();
+    }
+
+    /**
+     * A09/V7-87: exactly one viewer-visible owner of the Ram's bolted armour.
+     *
+     * <p>A bound client that reports the signed visual as applied draws the
+     * authored plates, and then the server panels must be hidden. If any
+     * living viewer cannot draw them -- an older client, a refused texture or
+     * an unbound binding -- the panels become the fallback again, so the Ram
+     * is never left unarmoured. The collision volume never depends on this.
+     */
+    private void syncRiftRamArmorOwner() {
+        if (riftRam == null || !riftRam.ready()) return;
+        boolean fallback = !viewersDrawAuthoredPlates();
+        if (riftRam.serverArmorPanels() == fallback) return;
+        getLogger().info("ARENA_RAM_ARMOR_OWNER event=" + eventId
+                + " generation=" + generation + " owner=" + (fallback ? "server-fallback" : "client-plates"));
+        riftRam.setServerArmorPanels(fallback);
+    }
+
+    /**
+     * A09/V7-87: whether every living viewer of the Reborn Ram can draw the
+     * authored plate. Only a bound client whose binding is ready can render the
+     * signed visual, so an absent, dead or unbound viewer keeps the server
+     * fallback alive instead of leaving a bare Ravager.
+     */
+    private boolean viewersDrawAuthoredPlates() {
+        boolean any = false;
+        for (Player viewer : Bukkit.getOnlinePlayers()) {
+            if (!isEventVisualViewer(viewer)) continue;
+            any = true;
+            if (!clientBindingReadyPlayers.contains(viewer.getUniqueId())
+                    || endEventBridgeV4 == null || !endEventBridgeV4.isReady(viewer.getUniqueId())) {
+                return false;
+            }
+        }
+        // No living viewer: nothing to draw, so the fallback is the safe owner.
+        return any;
     }
 
     /**
@@ -71500,6 +71543,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 refreshClientBindingsForPlayer(player);
             }
         }
+        // A09/V7-87: a viewer bound later can also retract the fallback panels.
+        syncRiftRamArmorOwner();
     }
 
     private void refreshClientBindingsForPlayer(Player player) {

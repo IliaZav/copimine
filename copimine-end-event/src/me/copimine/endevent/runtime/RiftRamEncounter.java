@@ -329,6 +329,13 @@ public final class RiftRamEncounter {
     private final List<RuptureBolt> ruptureBolts = new ArrayList<>(2);
     private SpireCast skeletonCast;
     private boolean skeletonFallen, skeletonFalling, pillarSkeletonSpawned, pillarSkeletonDefeated, ramDefeated;
+    // A09/V7-87: the bolted armour has exactly one visible owner. The authored
+    // client plates own it; these server panels are the collider-sized fallback
+    // for a viewer that cannot draw the signed plate texture. They start hidden
+    // and are only shown again when a viewer proves the authored plates are not
+    // drawn for it; the collider does not depend on this switch.
+    private boolean serverArmorPanels;
+
     private int skeletonFallStart;
     /** Consecutive {@link #raisePillar()} refusals; bounds the no-site deferral. */
     private int pillarRaiseFailures;
@@ -345,6 +352,30 @@ public final class RiftRamEncounter {
 
     /** A08/V7-86: the tower marksman UUID, so the host can tell its modes apart. */
     public UUID marksmanId() { return pillarSkeletonId; }
+
+    /**
+     * A09/V7-87: make the server panels the visible fallback owner.
+     *
+     * <p>True keeps a hard panel visible for a viewer that cannot draw the
+     * authored plate; false leaves the authored plates as the only visible
+     * armour. The collider is unaffected, so the experiment is unchanged.</p>
+     */
+    public void setServerArmorPanels(boolean fallback) {
+        if (serverArmorPanels == fallback) return;
+        serverArmorPanels = fallback;
+        for (Piece piece : armor) {
+            try {
+                // A09/V7-87: hide by taking the panel out of renders, keep it
+                // registered so the fallback can be shown again without a respawn.
+                piece.display().setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
+                        fallback ? piece.size() : new Vector3f(), new Quaternionf()));
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
+    /** A09/V7-87: whether the collider-sized panels are the visible armour. */
+    public boolean serverArmorPanels() { return serverArmorPanels; }
+
 
     /**
      * A08/V7-86: whether the marksman is still on the platform. On the platform
@@ -547,6 +578,12 @@ public final class RiftRamEncounter {
      *
      * <p>Sections already shed are skipped, so a restored encounter rebuilds
      * exactly the plates its checkpoint says are still bolted on.</p>
+     *
+     * <p>A09/V7-87: the authored client plates are the visible owner of the
+     * bolted armour. These display panels are the fallback for a viewer that
+     * cannot draw them, so they start hidden and the host only shows them
+     * when a viewer proves it cannot draw the signed plate. Drawing both made
+     * a hard Netherite cube sit on top of a textured plate.</p>
      */
     private void createArmor() {
             addArmor(-1.35,1.35,-.85, .55f,1.75f,2.35f, 1);
@@ -786,7 +823,16 @@ public final class RiftRamEncounter {
         if (armor.stream().anyMatch(piece -> piece.section() == section)) return;
         try {
             BlockDisplay display = block(ram.getLocation(), Material.NETHERITE_BLOCK, size);
+            // A09/V7-87: the panel is only the fallback owner, so it is created
+            // hidden (zero scale) until a viewer proves it cannot draw the
+            // authored plate.
+            if (!serverArmorPanels) {
+                display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
+                        new Vector3f(), new Quaternionf()));
+            }
             armor.add(new Piece(display, offset, size, section));
+            // A09/V7-87: while hidden, updateDisplays() keeps a panel on the body,
+            // so a viewer that needs the fallback never sees it at a stale spot.
         } catch (RuntimeException refusedDisplay) {
             // The armour stage is owned by impacts. The next visual refresh retries this section.
         }

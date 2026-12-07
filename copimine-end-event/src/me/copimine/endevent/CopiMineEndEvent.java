@@ -25381,6 +25381,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (EVENT_KIND_REALITY_SPLIT_TRIAL.equals(readString(entity, keyKind))) {
             return false;
         }
+        // A08/V7-86: the tower marksman has its own three-mode motion contract
+        // (platform patrol by host.move, gravity-only fall, ordinary AI after
+        // landing). The generic wave path/target controller extends the actor's
+        // pitch limit to ±3 blocks above the floor and would fight the patrol,
+        // so it never owns the actor while it is still up on the platform.
+        if (isPillarMarksmanOnPlatform(entity)) {
+            return false;
+        }
         if (isOfficialNumberedWaveMob(entity)
                 && !ownedBySession(entity, eventId, generation)) {
             return false;
@@ -25399,6 +25407,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         return spellServants.contains(entity.getUniqueId())
                 && (phase == EventPhase.BOSS_ACTIVE || testCombatAiMode);
+    }
+
+    /**
+     * A08/V7-86: the Wave 6 tower marksman while it is still up on the platform.
+     *
+     * <p>Its position is the patrol's, written by the encounter host, so the
+     * generic wave AI must not re-path or clamp it. Once the platform is gone
+     * and the actor has really landed it is an ordinary mob again and the gate
+     * returns false. The role is identified by the event-owned mark the ram
+     * host sets on the actor, not by its vanilla entity type.</p>
+     */
+    private boolean isPillarMarksmanOnPlatform(Entity entity) {
+        if (!(entity instanceof Skeleton) || readInt(entity, keyWave, 0) != 6) return false;
+        if (!ownedBySession(entity, eventId, generation)) return false;
+        if (!EVENT_KIND_ELITE.equals(readString(entity, keyKind))) return false;
+        return riftRam != null && entity.getUniqueId().equals(riftRam.marksmanId())
+                && riftRam.marksmanOnPlatform();
     }
 
     private boolean isMiniBossCombatPhase() {

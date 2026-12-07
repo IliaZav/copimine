@@ -342,6 +342,18 @@ public final class RiftRamEncounter {
 
     public RiftRamEncounter(Host host) { this.host = host; }
     public UUID id() { return ram == null ? persistentId : ram.getUniqueId(); }
+
+    /** A08/V7-86: the tower marksman UUID, so the host can tell its modes apart. */
+    public UUID marksmanId() { return pillarSkeletonId; }
+
+    /**
+     * A08/V7-86: whether the marksman is still on the platform. On the platform
+     * the host owns its position (patrol); the generic wave AI must not path it.
+     */
+    public boolean marksmanOnPlatform() {
+        return pillarSkeleton != null && pillarSkeletonSpawned && !pillarSkeletonDefeated
+                && !skeletonFallen && !skeletonFalling;
+    }
     public boolean isSpireHarbinger(UUID actor) { return actor != null && actor.equals(pillarSkeletonId); }
     public int impacts() { return impacts; }
     public boolean complete() { return completed; }
@@ -3869,15 +3881,20 @@ public final class RiftRamEncounter {
                     // ceiling. Validate their footprint and bounded role height,
                     // without expanding the arena used for player eligibility.
                     if (!host.inArena(floorProjection)
-                            || !Double.isFinite(savedAt.getY())
-                            || savedAt.getY() < host.floorY() + .5D
-                            || savedAt.getY() > host.floorY() + 3.0D + WaveSixPillarSkeletonPolicy.PLATFORM_HEIGHT)
+                            || !WaveSixPillarSkeletonPolicy.savedHeightPlausible(savedAt.getY(), host.floorY()))
                         throw new IllegalArgumentException("saved-skeleton-outside-role-volume");
                     pillarSkeleton = marksman;
+                    // A08/V7-86: restore the mode the checkpoint recorded. A
+                    // landed actor keeps AI and physics; only a platform actor
+                    // resumes the host-owned patrol.
                     if (!skeletonFallen) {
                         // A restored platform marksman is positioned by the patrol
                         // moves, exactly like a freshly spawned one.
                         marksman.setGravity(false);
+                        marksman.setAI(true);
+                    } else {
+                        marksman.setGravity(true);
+                        marksman.setAI(true);
                     }
                 }
             }

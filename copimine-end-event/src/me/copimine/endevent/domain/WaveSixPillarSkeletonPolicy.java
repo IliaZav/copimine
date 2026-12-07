@@ -279,6 +279,26 @@ public final class WaveSixPillarSkeletonPolicy {
         return out;
     }
 
+    /**
+     * Everything above the arena floor the marksman can legitimately occupy:
+     * the floor itself and the whole platform, including the patrol and its
+     * pose. A08/V7-86: this is the one restore contract. A hard-coded three
+     * blocks rejected a real platform actor and a legitimately landed one.
+     */
+    public static final double ROLE_VOLUME_ABOVE_FLOOR = 3.0D + PLATFORM_HEIGHT + 1.0D;
+
+    /**
+     * A08/V7-86: whether a saved feet height is a plausible marksman position.
+     * The actor may be on the platform, mid-fall or on the floor; all three are
+     * inside the role volume. A position outside it is a corrupt checkpoint,
+     * not a mode difference.
+     */
+    public static boolean savedHeightPlausible(double feetY, double floorY) {
+        return Double.isFinite(feetY) && Double.isFinite(floorY)
+                && feetY >= floorY + 0.5D
+                && feetY <= floorY + ROLE_VOLUME_ABOVE_FLOOR;
+    }
+
     /** Whether the skeleton should pick a new spot on the platform. */
     public static boolean shouldReposition(int nowTick, int lastMoveTick) {
         if (nowTick < 0) return false;

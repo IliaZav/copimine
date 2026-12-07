@@ -60994,6 +60994,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         int spent = receipts.getOrDefault(key, PersistentDataType.INTEGER, 0);
         int beatBit = 1 << beat.ordinal();
         int ambushBit = 1 << 8;
+        // V7-81 (audit A05): the grab is an ordinary selectable final cast, so it
+        // reaches the boss through the same non-forced castCurrentBossSpell the
+        // pool uses. It is still one per attempt (ambushBit) and it is admitted
+        // by the per-spell gate, so it cannot escape the cocoon's conditions.
         if (deaths > 0 && (spent & ambushBit) == 0 && eventTickCounter % 10L == 0L
                 && !hasActiveConstructLane() && castCurrentBossSpell(boss, EndRiftAiPolicy.BossSpell.AMBUSH_GRAB, false)) {
             receipts.set(key, PersistentDataType.INTEGER, spent | ambushBit);

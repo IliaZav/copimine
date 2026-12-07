@@ -89,21 +89,22 @@ def test_manual_spawn_alias_preserves_safety_arguments_without_mutating_input(tm
 
 
 def test_final_phase_does_not_starve_pooled_cocoon_spells(tmp_path):
-    """V7 §12.3: the cocoon offers exactly four abilities, three pooled.
+    """V7 §12.3 / V7-81: the final pool holds the cocoon family plus the grab.
 
-    The fourth is the separate 400/2400 chest-beam subsystem, so the selection
-    pool holds the 5x5 eruption, the three-wave ring (the SMALL_KAGUNE id is the
-    ring dispatch, not the retired summon) and the scattered group strike. The
-    retired ambush grab and the old VOID_MARK / BOSS_FIREBALL / FINAL_STRIKE
-    casts must not return as extra cocoon spells, and the chained brain must
-    still surface every pooled family instead of locking onto one.
+    Owner decision 2026-12-07 (audit A05): the required temporary grab with the
+    long throw is a selectable final cast, so it joins the pool next to the 5x5
+    eruption, the three-wave ring (the SMALL_KAGUNE id is the ring dispatch, not
+    the retired summon) and the scattered group strike. The old VOID_MARK /
+    BOSS_FIREBALL / FINAL_STRIKE casts must not return as extra cocoon spells,
+    every pooled family must be reachable in the chained brain, and the grab is
+    one-per-attempt through its own receipt bit.
     """
     run_probe(tmp_path, """
       var a=new UUID(0,1);var b=new UUID(0,2);
       var choices=BossPhasePolicy.spellPool(BossPhase.LAST_SEAL).stream().map(BossAbilityId::fromSpell).toList();
-      check(!choices.contains(BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB)),
-          "retired ambush grab returned to the cocoon pool");
-      check(choices.size()==3,"the cocoon pool must hold exactly the three pooled casts: "+choices);
+      check(choices.contains(BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB)),
+          "V7-81: the required temporary grab is missing from the final pool: "+choices);
+      check(choices.size()==4,"the cocoon pool must hold the three pooled casts and the grab: "+choices);
       check(choices.contains(BossAbilityId.SMALL_KAGUNE)
           &&choices.contains(BossAbilityId.KAGUNE_STAB)
           &&choices.contains(BossAbilityId.KAGUNE_ERUPTION),
@@ -143,13 +144,18 @@ def test_final_phase_does_not_starve_pooled_cocoon_spells(tmp_path):
 
 
 def test_retired_abilities_stay_outside_the_ground_fight_pools(tmp_path):
-    """HUNT/RAGE removal fence: no pool may re-offer a retired mechanic."""
+    """HUNT/RAGE removal fence plus the V7-81 grab placement.
+
+    No pool may re-offer a retired mechanic. The one deliberate exception is the
+    temporarily grabbed AMBUSH_GRAB: the final fight requires it (owner decision
+    2026-12-07, audit A05), so it lives in LAST_SEAL only and nowhere else.
+    """
     run_probe(tmp_path, """
       for(var phase:BossPhase.values()){
         var pool=BossPhasePolicy.spellPool(phase);
-        check(!pool.contains(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB),
-            "retired ambush grab is offered in "+phase);
         boolean lastSeal=phase==BossPhase.LAST_SEAL;
+        check(pool.contains(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB)==lastSeal,
+            "V7-81: the grab belongs to the final phase only, drifted in "+phase);
         check(pool.contains(EndRiftAiPolicy.BossSpell.SMALL_KAGUNE)==lastSeal,
             "the SMALL_KAGUNE id is the LAST_SEAL ring dispatch only, drifted in "+phase);
       }

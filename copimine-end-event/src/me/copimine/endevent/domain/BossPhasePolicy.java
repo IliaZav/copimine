@@ -95,7 +95,14 @@ public final class BossPhasePolicy {
                     // explicit forced admin/live probe, never through selection.
                     EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION,
                     EndRiftAiPolicy.BossSpell.KAGUNE_STAB,
-                    EndRiftAiPolicy.BossSpell.SMALL_KAGUNE);
+                    EndRiftAiPolicy.BossSpell.SMALL_KAGUNE,
+                    // V7-81 (audit A05): the final fight requires the temporary
+                    // grab with the long physical throw (master 06.12, V7 §12).
+                    // It is a selectable cast, admitted per spell like the other
+                    // three by bossActionAvailable (final Seal, intact cocoon,
+                    // hazard slot, ring slot). Owner decision 2026-12-07
+                    // supersedes the 2026-11-30 exclusion of this spell.
+                    EndRiftAiPolicy.BossSpell.AMBUSH_GRAB);
         };
     }
 

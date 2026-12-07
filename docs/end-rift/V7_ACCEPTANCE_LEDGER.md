@@ -2278,3 +2278,34 @@ LAST_SEAL_ASCENSION / BOSS_LAST_SEAL_ASCENSION / BOSS_LAST_SEAL_VISUALS_STARTED
 босса — без клиента и кадра смотреть нечем. `OWNER_TEST_REQUIRED` остаётся
 списком из более ранних разделов.
 
+### Побайтовая воспроизводимость сборки (2026-12-07, ночь)
+
+Повторная сборка на этой машине даёт **ровно** зафиксированные артефакты:
+
+| Артефакт | Размер | SHA |
+|---|---|---|
+| `CopiMineEndEvent-26.3.jar` | 3 259 948 | `245b7478…` (кандидат сервера) |
+| `CopiMineClient-0.1.5+26.3.jar` | 30 914 801 | sha512 `b699002e…` (зафиксирован клиент) |
+
+Для этого пришлось закрыть две реальные причины расхождений, каждая
+`SOURCE_VERIFIED` + `AUTOMATED_VERIFIED`:
+
+1. `core.autocrlf=true` перезаписывал упакованные ресурсы клиента CRLF. В
+   `.gitattributes` добавлено `CopiMineClient/src/main/resources -text`, а 14
+   файлов шейдерных программ закоммичены в тех же байтах (CRLF), в каких они
+   лежат внутри зафиксированного jar (`wobble.json`/`wobble.fsh` — 19/17 CR).
+2. `tests/test_own_plugin_inventory_contract.py` сравнивает jar стенда с пином.
+   `OWN_PLUGIN_INVENTORY.json` обновлён тремя строками `sha256` (End Event →
+   `245b7478…`, Dungeon и Narcotics → текущие кандидаты), и рецепт стенда
+   переписан на тот же пин.
+
+Контракт самих тестов не ослаблен ни в одном месте. После пересборки:
+`RunEndRiftEventChecks.ps1` → `End Rift current local checks passed`
+(171 тест пройден, 2 пропущены), затем повторный Last Seal на принятом
+`245b7478…` снова дал `REVEAL_BEGIN` → 49/50 плит → кокон → вознесение.
+
+Побочный эффект упаковки: `RunEndRiftEventChecks.ps1` пересобирает
+`CopiMineMods.zip` с новым `CopiMineClient-0.1.1.jar` (не пиновый артефакт
+End Rift). Изменения в `thirdparty/` и `admin-web/` намеренно **не** коммитились
+и восстановлены к HEAD; расхождение внутри архива — только этот старый клиент.
+

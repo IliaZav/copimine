@@ -2024,7 +2024,13 @@ public final class RiftRamEncounter {
      * cell that is about to be dug.</p>
      */
     private void refreshForgeTerrain() {
-        if (pillar == null) {
+        // A06/V7-84: only the final main tower owns a forge. buildPillar calls
+        // this for every ordinary support too, and the old code only checked for
+        // a stage-0 forge-active phase, so a normal support at impact 0..4 was
+        // treated as an intact main tower and carved a forge under it. The one
+        // admission is the standing main tower, the same gate the tick and surge
+        // use.
+        if (pillar == null || !mainTowerStanding()) {
             clearForgeTerrain();
             forgePhase = null;
             forgeApplyAt = -1;

@@ -66,6 +66,14 @@ public final class WaveSixForgePolicy {
     /** Deepest planned excavation (§6.6: 1–2 blocks). */
     public static final int MAX_DEPTH = 2;
 
+    /**
+     * A07/V7-85: fraction of a channel half-width that is dug two deep. The
+     * centre body is narrow enough that a diagonal channel cannot produce a
+     * two-cell-wide lava band; the remaining band on each side is the one-deep
+     * bank, which is the one-block escape step from the lava.
+     */
+    public static final double DEEP_BODY_FRACTION = 0.36D;
+
     /** Inclusive authored depth of a journaled forge column. */
     public static boolean ownsFloorDepth(int floor, int blockY) {
         long depth = (long) floor - blockY;
@@ -215,21 +223,33 @@ public final class WaveSixForgePolicy {
         double radius = Math.hypot(dx, dz);
         if (radius < CHANNEL_START || radius > MAX_RADIUS) return null;
         if (onBridge(dx, dz)) return null;
+        int deepest = 0;
+        int banked = 0;
         for (int channel = 0; channel < MAIN_CHANNELS; channel++) {
             Double lateral = channelLateral(channel, dx, dz);
             if (lateral == null) continue;
             double halfWidth = CHANNEL_HALF_WIDTH[channel];
             // The middle of a channel is dug two deep; both banks stay one deep
             // so a player can always step out instead of falling into a shaft.
-            int depth = lateral < halfWidth - 0.95D ? MAX_DEPTH : 1;
-            return new Cell((int) Math.round(dx), (int) Math.round(dz), depth, Kind.CHANNEL);
+            // A07/V7-85: where two long channels cross, a cell can sit in both,
+            // so its depth is the deepest admission of any channel that claims
+            // it. A bank of one channel never shortens a crossing trench.
+            if (lateral < DEEP_BODY_FRACTION * halfWidth) deepest = MAX_DEPTH;
+            else banked = 1;
+        }
+        if (deepest > 0) {
+            return new Cell((int) Math.round(dx), (int) Math.round(dz),
+                    deepDepth(dx, dz, branches, pools), Kind.CHANNEL);
+        }
+        if (banked > 0) {
+            return new Cell((int) Math.round(dx), (int) Math.round(dz), 1, Kind.CHANNEL);
         }
         if (pools) {
             for (int pool : POOL_CHANNELS) {
                 double[] end = channelEnd(pool);
                 if (Math.hypot(dx - end[0], dz - end[1]) <= POOL_RADIUS) {
                     return new Cell((int) Math.round(dx), (int) Math.round(dz),
-                            MAX_DEPTH, Kind.POOL);
+                            deepDepth(dx, dz, branches, pools), Kind.POOL);
                 }
             }
         }
@@ -244,6 +264,75 @@ public final class WaveSixForgePolicy {
             }
         }
         return null;
+    }
+
+    /**
+     * A07/V7-85: depth of a lava cell that keeps a physically working exit.
+     *
+     * <p>A two-deep cell is lava at floor-2. The escape is a one-block step
+     * onto a one-deep bank; a two-block climb is not something a walking
+     * player can make. If the cell and every neighbour are dug two deep (a
+     * closed group -- the crossing of a diagonal channel with a dry bridge
+     * leaves exactly that), every side is a lava wall. Such a cell is kept one
+     * deep instead: the trench is still dug, but nobody is burned in a pit
+     * with no step. Because the cell is shallower than its spilled
+     * neighbours, a player in the adjacent deep group can also step into it.
+     * </p>
+     */
+    private static int deepDepth(double dx, double dz, int branches, boolean pools) {
+        for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            // A dry neighbour is already a one-block step out.
+            if (!networkCell(dx + d[0], dz + d[1], branches, pools)) return MAX_DEPTH;
+            // A neighbour that is dug but shallower is also a one-block step.
+            if (!isDeep(dx + d[0], dz + d[1], branches, pools)) return MAX_DEPTH;
+        }
+        return 1;
+    }
+
+    /** Whether a deep neighbour would itself be dug two deep. */
+    private static boolean isDeep(double dx, double dz, int branches, boolean pools) {
+        double radius = Math.hypot(dx, dz);
+        if (radius < CHANNEL_START || radius > MAX_RADIUS || onBridge(dx, dz)) return false;
+        for (int channel = 0; channel < MAIN_CHANNELS; channel++) {
+            Double lateral = channelLateral(channel, dx, dz);
+            if (lateral != null && lateral < DEEP_BODY_FRACTION * CHANNEL_HALF_WIDTH[channel]) return true;
+        }
+        if (pools) {
+            for (int pool : POOL_CHANNELS) {
+                double[] end = channelEnd(pool);
+                if (Math.hypot(dx - end[0], dz - end[1]) <= POOL_RADIUS) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether an offset is dug at all, at any depth (network cell vs dry ground). */
+    private static boolean networkCell(double dx, double dz, int branches, boolean pools) {
+        return isDeep(dx, dz, branches, pools) || isBankOrBranch(dx, dz, branches, pools);
+    }
+
+    /** Whether an offset is a one-deep bank, pool rim or branch. */
+    private static boolean isBankOrBranch(double dx, double dz, int branches, boolean pools) {
+        double radius = Math.hypot(dx, dz);
+        if (radius < CHANNEL_START || radius > MAX_RADIUS || onBridge(dx, dz)) return false;
+        for (int channel = 0; channel < MAIN_CHANNELS; channel++) {
+            if (channelLateral(channel, dx, dz) != null) return true;
+        }
+        if (pools) {
+            for (int pool : POOL_CHANNELS) {
+                double[] end = channelEnd(pool);
+                if (Math.hypot(dx - end[0], dz - end[1]) <= POOL_RADIUS) return true;
+            }
+        }
+        for (int branch = 0; branch < branches; branch++) {
+            double[] offsets = branchGeometry(branch);
+            double angle = offsets[0];
+            double along = dx * Math.cos(angle) + dz * Math.sin(angle);
+            if (along < offsets[1] || along > offsets[2]) continue;
+            double across = Math.abs(-dx * Math.sin(angle) + dz * Math.cos(angle));
+            if (across <= offsets[3]) return true;
+        }
+        return false;
     }
 
     /**

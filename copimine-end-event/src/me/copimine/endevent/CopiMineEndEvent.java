@@ -923,7 +923,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * rare, but the thresholds are now real.</p>
      */
     private static final List<Double> OVERLOAD_FIRE_RING_THRESHOLDS = List.of(0.40D, 0.33D);
-    private static final List<Double> OVERLOAD_INFERNAL_FORGE_THRESHOLDS = List.of(0.36D, 0.31D);
+    /**
+     * A12/V7-91: the boss forge is not an HP-threshold set-piece.
+     *
+     * <p>§10.3.2 makes the forge a rare global Overload event on its own
+     * cooldown, first request 480t into the active phase, at most twice per
+     * phase. The old list (0.36/0.31) bound it to health windows, so a phase
+     * that never fell through 0.31 -- or whose window was reached while the
+     * heavy slot was busy -- could silently delete the cast. This forge is a
+     * separate mechanic from the Wave 6 Ram forge and shares only its name.</p>
+     */
+    private static final int OVERLOAD_FORGE_FIRST_REQUEST_TICKS = 480;
+    private static final int OVERLOAD_FORGE_MAX_CASTS = 2;
     /** Cycle-scoped seed base; the cast seed mixes in event, generation and time. */
     private static final long INFERNO_CYCLE_SEED = 7_919L;
     private static final int MAX_ACTIVE_WORLD_VFX = 64;
@@ -1058,7 +1069,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * the same window twice.
      */
     private final Set<Double> overloadFireRingSpentThresholds = new LinkedHashSet<>();
-    private final Set<Double> infernalForgeSpentThresholds = new LinkedHashSet<>();
+    /** A12/V7-91: forge casts already spent this Overload phase (max two). */
+    private int infernalForgeCasts;
+    /** A12/V7-91: first tick of the current uninterrupted Overload phase. */
+    private long overloadActiveSinceTick = Long.MIN_VALUE;
     private long overloadFireRingLastCastTick = Long.MIN_VALUE;
     private BukkitTask overloadFireRingTask;
     private long infernalForgeLastCastTick = Long.MIN_VALUE;
@@ -53064,8 +53078,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // Owner request: each signature spell is a once-per-threshold cast
             // for one phase generation; leaving OVERLOAD retires its ledger.
             overloadFireRingSpentThresholds.clear();
-            infernalForgeSpentThresholds.clear();
+            infernalForgeCasts = 0;
+            overloadActiveSinceTick = Long.MIN_VALUE;
             infernalForgeVulnerableUntilTick = Long.MIN_VALUE;
+        } else if (overloadActiveSinceTick == Long.MIN_VALUE) {
+            // A12/V7-91: the forge clock is time in the active phase, not health.
+            overloadActiveSinceTick = eventTickCounter;
         }
         if (bossPhase == BossPhase.LAST_SEAL) clearVoidMarkZones();
     }
@@ -59270,9 +59288,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (int i = 0; i < OVERLOAD_FIRE_RING_THRESHOLDS.size(); i++) {
             if ((signatures & (1 << (i * 2))) != 0) overloadFireRingSpentThresholds.add(OVERLOAD_FIRE_RING_THRESHOLDS.get(i));
         }
-        for (int i = 0; i < OVERLOAD_INFERNAL_FORGE_THRESHOLDS.size(); i++) {
-            if ((signatures & (2 << (i * 2))) != 0) infernalForgeSpentThresholds.add(OVERLOAD_INFERNAL_FORGE_THRESHOLDS.get(i));
-        }
         BossSignatureCastGatePolicy.Gate ring = BossSignatureCastGatePolicy.gate(
                 hpFraction, OVERLOAD_FIRE_RING_THRESHOLDS, overloadFireRingSpentThresholds);
         int ringBit = ring.allowed() ? 1 << (2 * OVERLOAD_FIRE_RING_THRESHOLDS.indexOf(ring.threshold())) : 0;
@@ -59284,15 +59299,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             overloadFireRingLastCastTick = eventTickCounter;
             return;
         }
-        BossSignatureCastGatePolicy.Gate forge = BossSignatureCastGatePolicy.gate(
-                hpFraction, OVERLOAD_INFERNAL_FORGE_THRESHOLDS, infernalForgeSpentThresholds);
-        int forgeBit = forge.allowed() ? 2 << (2 * OVERLOAD_INFERNAL_FORGE_THRESHOLDS.indexOf(forge.threshold())) : 0;
-        if (forge.allowed() && (signatures & forgeBit) == 0
-                && InfernalForgePolicy.mayCast(infernalForgeLastCastTick, eventTickCounter)
-                && startInfernalForge(boss)) {
-            receipt.set(journalKey, PersistentDataType.INTEGER, signatures | forgeBit);
-            infernalForgeSpentThresholds.add(forge.threshold());
+        // A12/V7-91: the forge is the second rare global Overload cast. It waits
+        // its own time in the phase, keeps its own cast budget and cooldown, and
+        // refuses while a prerequisite of a safe hit is missing rather than
+        // queueing the miss for a later tick.
+        if (infernalForgeCasts >= OVERLOAD_FORGE_MAX_CASTS) return;
+        if (overloadActiveSinceTick == Long.MIN_VALUE
+                || eventTickCounter - overloadActiveSinceTick < OVERLOAD_FORGE_FIRST_REQUEST_TICKS) return;
+        if (!InfernalForgePolicy.mayCast(infernalForgeLastCastTick, eventTickCounter)) return;
+        if (startInfernalForge(boss)) {
+            infernalForgeCasts++;
             infernalForgeLastCastTick = eventTickCounter;
+            getLogger().info("BOSS_SPELL_INFERNAL_FORGE event=" + eventId
+                    + " generation=" + generation + " cast=" + infernalForgeCasts
+                    + "/" + OVERLOAD_FORGE_MAX_CASTS + " phase_ticks="
+                    + (eventTickCounter - overloadActiveSinceTick));
         }
     }
 

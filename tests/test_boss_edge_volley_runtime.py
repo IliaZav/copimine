@@ -86,7 +86,9 @@ public class BossEdgeVolleyRuntimeProbe {
     // the forge exposure deadline, so the extracted cancelBossCastForPhaseChange
     // slice needs the real field shapes to compile.
     final java.util.Set<Double> overloadFireRingSpentThresholds=new java.util.LinkedHashSet<>();
-    final java.util.Set<Double> infernalForgeSpentThresholds=new java.util.LinkedHashSet<>();
+    int infernalForgeCasts=0;
+    long overloadActiveSinceTick=Long.MIN_VALUE;
+    long eventTickCounter;
     long infernalForgeVulnerableUntilTick=Long.MIN_VALUE;
     void clearVoidMarkZones(){}
     void aimBossCastAt(LivingEntity b,Location l){}

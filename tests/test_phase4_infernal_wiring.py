@@ -59,7 +59,10 @@ def test_phase4_signature_spells_gated_once_per_threshold():
     assert "tickOverloadSignatureCasts(boss);" in source
     assert "BossSignatureCastGatePolicy.gate(" in source
     assert "OVERLOAD_FIRE_RING_THRESHOLDS" in source
-    assert "OVERLOAD_INFERNAL_FORGE_THRESHOLDS" in source
+    # A12/V7-91: the forge is a rare Overload event on its own cooldown, not an
+    # HP-threshold set-piece. The ring keeps its threshold journal.
+    assert "OVERLOAD_FORGE_FIRST_REQUEST_TICKS" in source
+    assert "OVERLOAD_FORGE_MAX_CASTS" in source
     # Both spells really exist as server implementations.
     assert "private boolean startRiftFireRing(" in source
     assert "private boolean startInfernalForge(" in source
@@ -78,7 +81,7 @@ def test_forge_vulnerable_window_reaches_the_damage_multiplier():
 def test_signature_ledgers_retire_on_phase_leave():
     source = _source()
     assert "overloadFireRingSpentThresholds.clear();" in source
-    assert "infernalForgeSpentThresholds.clear();" in source
+    assert "infernalForgeCasts = 0;" in source
 
 
 def _signature_thresholds(source: str, name: str) -> list[float]:
@@ -102,11 +105,7 @@ def test_signature_thresholds_are_inside_the_overload_band():
 
     source = _source()
     ring = _signature_thresholds(source, "OVERLOAD_FIRE_RING_THRESHOLDS")
-    forge = _signature_thresholds(source, "OVERLOAD_INFERNAL_FORGE_THRESHOLDS")
-    for name, thresholds in (
-        ("ring", ring),
-        ("forge", forge),
-    ):
+    for name, thresholds in (("ring", ring),):
         assert len(thresholds) == 2, f"{name} keeps two staggered set-pieces"
         assert thresholds == sorted(thresholds, reverse=True), (
             f"{name} thresholds are listed highest-first"
@@ -115,9 +114,10 @@ def test_signature_thresholds_are_inside_the_overload_band():
             assert 0.30 < threshold <= 0.45, (
                 f"{name} threshold {threshold} is outside OVERLOAD (0.30, 0.45]"
             )
-    # Staggered: the two lists never share an HP window, so the set-pieces
-    # alternate instead of landing as one unavoidable combo.
-    assert not set(ring) & set(forge), "ring and forge thresholds must be distinct"
+    # A12/V7-91: the forge no longer shares ring windows because it no longer
+    # uses HP at all; it is armed by time in the phase and its own cooldown.
+    assert "OVERLOAD_FORGE_FIRST_REQUEST_TICKS = 480" in source
+    assert "OVERLOAD_FORGE_MAX_CASTS = 2" in source
 
 
 def test_the_burning_floor_never_blocks_the_ring_or_forge_forever():

@@ -2125,6 +2125,14 @@ V7-01…V7-78. Обе канонические V5.1-файла перечита�
 | V7-79 / A01 | `UNIT_PASS` | `tests/test_wave7_stage_advance_adapter.py` (часы с шагом 5 и нерегулярным overshoot, первый отказ → успех, постоянный отказ → достижимый deadline, повтор смерти, restart после save, частичный spawn, quit). На `HEAD` тест красный, на новом коде зелёный. | Четыре испытания и пересечение точных угловых границ — в живом бою (`OWNER_TEST_REQUIRED`). |
 | V7-83 / A03 | `UNIT_PASS` (ядро временной линии) | Луч исполняет ровно одну подготовку 50t, 160t опасного действия, 30t спада, CD 2400 от конца опасного участка. `dispatcherTelegraph=0` для self-staged спелла (`ownsResolvedTimeline(CHEST_BEAM)`), `ChestBeamPolicy.releasesAt` — единственный scripted переход, `releasesCount==1`, `BOSS_CHEST_BEAM_FIRE` пишется на релизе внутри окна, урон периодический (`DAMAGE_INTERVAL_TICKS=20`, 8 периодов), CD и срок считаются `BossCastTimelinePolicy.cooldownFrom/deadlineMillis`. `ChestBeamPolicyTest: PASS (527 checks)`; `tests/test_end_rift_chest_beam_timeline.py` (новое) на `HEAD` красный; `tests/test_boss_telegraph_runtime.py` и `tests/test_end_rift_chest_beam_admission_ledger.py` обновлены. `eventTickCounter` (+5 в `tick()`) не сбрасывается сменой фазы или подключением игрока (`resetEventState` его не трогает), поэтому фазе/реконнекту срок не «обнуляется» по состоянию; повторный resolve того пятака отклоняется `BossCastTimelinePolicy.admission → AGAIN`. | **Не доказано:** смена фазы/restart — native прогон; `System.currentTimeMillis`-deadline при долгом стопе сервера; движение оси и укрытие после A03, частые повторные запуски раз в 40–54 с из §24.3 — `OWNER_TEST_REQUIRED`. |
 | V7-79 / A13 | `UNIT_PASS` | `Wave7EchoDuelCellPolicy.coreOwns` (квадрат радиуса, закрытый сектор и tie-допуски), `closedSectorOf`, `allowsSharedRegionAccess` по объёму попытки, а не по отдельным лейнам. `SeamProbe OK` на новом коде (`FAIL failures=1145` на `HEAD`); регрессия `Wave7EchoDuelCellPolicyTest.everyPointOfTheAuthoredRingIsOwned` зелёная, на `HEAD` красная. | Пересечение точных угловых границ в живом W7 (`OWNER_TEST_REQUIRED`). |
+| V7-80 / A02 | `UNIT_PASS` | `a3f3fead`. Мост больше не пересчитывает границы по `lastSealArena.opened()`: `EndEventTransferVolumePolicy` объединяет квадрат с каждым радиусом плана, включая спуск в зал, и объём пинуется **один раз на generation** до `CONTEXT_BIND`. `EndEventTransferVolumePolicyTest` (18 проверок, красный, если радиус зала выброшен), `tests/test_end_event_bridge_transfer_volume.py` и `tests/test_end_rift_bridge_reassertion_contract.py` запрещают повторный `reassert` (в логе 24.3 — `End Event context reassertion changed the active arena bounds`, 85 с без данных). | Конечный клиент на реальном реконнекте посреди открытия зала (`OWNER_TEST_REQUIRED`). |
+| V7-81 / A05 | `UNIT_PASS` | `db81abfe` + `460085aa`. Решение владельца 07.12: `AMBUSH_GRAB` вернулся в пул `LAST_SEAL` (`BossPhasePolicy`), но проходит только через `bossActionAvailable` (фаза `LAST_SEAL`, кокон цел, слоты hazard и ring свободны) и остаётся один раз за попытку (свой receipt bit); исполнение — авторский `startTentacleAmbush`. `tests/test_end_rift_last_seal_grab_admission.py` (111 строк, на старом коде красный), `BossPhaseGatingTest` теперь требует три коконных каста и захват. `tests/test_boss_ai_polish.py` обновлён. | Реальный захват и бросок в живом финале (`OWNER_TEST_REQUIRED`). |
+| V7-82 / A04 + V7-85 / A07 | `UNIT_PASS` | `815aecea`, `5868a002`, `460085aa`. Кузня Тарана открывается только в `WAVE6_TOWER` (`tests/test_end_rift_forge_main_tower_admission.py`, на старом коде красный). Выход из лавы гарантирован устроением рельефа, а не «шагом из каждой клетки»: `WaveSixForgePolicy.settle` опускает двухблочную клетку, окружённую двухблочной лавой, затем осушает (*drained*, уровень 0) каждую клетку, у которой нет своей лавы на открытой стороне (8 сторон, диагональ — только через открытый угол). Ядро озера — исключение: это самая глубокая лава арены, и её одноблочный край и есть выход. Ранние стадии не засыпают ранее осушенные колодцы. `WaveSixForgePolicyTest: PASS (69 checks)` с `trapped=0`; на старом файле (`git show cd7ed16e:…/WaveSixForgePolicy.java`, копия в `.opencode/tmp/a07-old-policy.java`) тот же тест падает с `trapped=Cell[-13,-12 depth=1 CHANNEL], Cell[0,-11 depth=1 CHANNEL], Cell[9,-25 depth=2 POOL]`. `cells()`/`depthAt()` читают поселенный план, сервер на осушенных клетках восстанавливает блок пола, а не кладёт лаву над пропастью. Пробный скан `tests/test_end_rift_forge_escape.py` и `tests/test_end_rift_forge_main_tower_admission.py` — зелёные. | Реальный побег игрока из лавы в survival на живом сервере (`OWNER_TEST_REQUIRED`). |
+| V7-84 / A06 + V7-86 / A08 | `UNIT_PASS` | `777c1dec`, `cd7ed16e`. У стрелка башни один владелец движения: пока он на платформе, generic wave AI пропускает его, а restore возвращает его в записанный режим по объёму роли из политики (`WaveSixPillarSkeletonPolicy`). `tests/test_end_rift_pillar_skeleton_modes.py` (90 строк) пиннит все три режима и на старом restore красный. Гвард AI для `WAVE6_TOWER` перенесён внутрь ветки нумерованных волн, после проверок вида и владельца (`cd7ed16e`): чужой entity не резолвит UUID Тарана, неуправляемый Ravager не проскакивает отказ. `tests/test_wave6_converted_arrow_runtime.py`, `tests/test_wave_coordinator_fog_lifecycle.py` получили заглушку. | Живой прогон с рестартом волны 6 (`OWNER_TEST_REQUIRED`). |
+| V7-87 / A09 | `UNIT_PASS` | `3ebf79f8`. Один видимый владелец брони Тарана: авторские клиентские плиты рисуются, серверные `NETHERITE_BLOCK`-панели стартуют скрытыми (масштаб 0, остаются в реестре), появляются только когда жив ли любой зритель без биндинга, и переключаются на старте/restore Тарана и на каждом обновлении биндинга. `tests/test_end_rift_ram_armor_single_owner.py` (117 строк) на старом коде красный. | Одна видимая плита на всех семи стадиях с живым клиентом (`OWNER_TEST_REQUIRED`). |
+| V7-88 / A10 | `UNIT_PASS` | `39ba488e`. Руны Last Seal рисуются только в настоящей попытке (или до её старта): `cmend wave spawn` в `READY_FOR_PLAYERS` больше не показывает их над песочной волной; пол платформы, Core и боевые телеграфы не затронуты. `tests/test_end_rift_pad_sandbox_fence.py` (67 строк) на старом коде красный. | — (`UNIT_PASS`; визуально — `OWNER_TEST_REQUIRED` вместе с остальным Last Seal). |
+| V7-89 / A11 | `UNIT_PASS` | `8b92413d` (+ пересборка поверх `691f8bfb`, `force-with-lease`). Один предикат `TentacleThrowPolicy.carriesTargetAway`: heading не дальше четверти оборота от вектора выброса и посадка минимум на минимальную дистанцию дальше от **тела** босса, чем стоял игрок; поиск и колбэк посадки пользуются им же. `tests/test_end_rift_tentacle_throw_direction.py` (108 строк) на старом коде красный. | Живой бросок Kagune в финале (`OWNER_TEST_REQUIRED`). |
+| V7-91 / A12 | `UNIT_PASS` | `15e01d50`. Перегрузка фазы 3 — два события: кольцо и кузня; их «кузня» — своя механика, имя общее с кузней Тарана волны 6. Кузня босса заводится по времени фазы (`OVERLOAD_FORGE_FIRST_REQUEST_TICKS = 480`, `OVERLOAD_FORGE_MAX_CASTS = 2`, `overloadActiveSinceTick`), логируется `BOSS_SPELL_INFERNAL_FORGE`, а не по порогам HP 0.36/0.31. `tests/test_end_rift_overload_forge_event.py` (5 проверок), `tests/test_phase4_infernal_wiring.py` обновлён. | Живой Overload ring + forge (`OWNER_TEST_REQUIRED`). |
 
 Также в этой сессии: `static-and-contract` CI исправлен не подменой эталона, а
 диагнозом реального дефекта луча артефакта. Аудит микроструктуры jar
@@ -2146,3 +2154,34 @@ release 25) инлайнит константы bootstrap-путей по-раз
 `tests/test_migration_plugin_staging_guard.py` (на старом коде красный),
 который требует считать реальные файлы против пина. После него `BUILD
 SUCCESSFUL`, 9/9 кандидатов, повтор стабилен.
+
+### Кандидат End Event после A01–A13 (2026-12-07)
+
+Последний пин до этой сессии (`8d51d0ec…`, 3254049 байт) был собран **JDK 21**
+(`options.release = 25`), а сборка на этой машине после переустановки
+Temurin 25.0.4.1 идёт **javac 25**: константные пулы инлайнятся по-разному,
+и побайтовое совпадение между машинами не гарантируется — это тот же открытый
+пункт, что в разделе о детерминированности. Поэтому кандидат пересобран
+локально Gradle'ом из JDK 25 (`BuildMigrationPlugins.ps1 -JavaHome …temurin-25…`),
+два прогона подряд дают одно и то же (Gradle `BUILD SUCCESSFUL`, повтор детерминирован на этой машине и JDK):
+
+```
+245b74789d5b547387c478cb11ca87113069343ba759f6dfa96d784b8dec59e5  3259948 байт
+class file major version 69 (Java 25): me/copimine/endevent/domain/WaveSixForgePolicy.class
+```
+
+**`SOURCE_VERIFIED` / `AUTOMATED_VERIFIED`:** побайтовое совпадение с CI
+раннером (`static-and-contract`) на этом прогоне **не проверено** — там
+установлен Temurin 25 той же версии, но подтверждение придёт по зелёному CI на
+финальном SHA. Пока CI красный по пину, кандидат остаётся локально
+`AUTOMATED_VERIFIED`.
+
+Пин обновлён (`server-plugins.lock.json → candidate`,
+`OWN_PLUGIN_INVENTORY.json → candidateSha256`, `tests/test_minecraft_migration_server_plugins.py`:
+sha256, sha512 `90d348ee…1325e`, size `3259948`, `replaceSha256[0]` = прежний
+`8d51d0ec…`, длина `335`). Прежний кандидат оставлен первым в `replaceSha256`,
+поэтому stage, где он уже лежит, продолжает приниматься. Тест
+`test_active_26_3_plugin_directory_matches_the_unique_locked_inventory`
+локально красный, пока `InstallMigrationProfile.ps1` не встанет на машине
+(нет `local-runtime/end-rift-server-26.3/migration-plugin-receipt.json`); на
+чистом `HEAD` он падает так же, то есть это не регрессия пина.

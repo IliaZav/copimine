@@ -6,6 +6,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $profileDirectory = Join-Path $root 'tools/minecraft-26.3'
 $profile = Get-Content -LiteralPath (Join-Path $profileDirectory 'profile.lock.json') -Raw | ConvertFrom-Json
 $serverPluginLock = Get-Content -LiteralPath (Join-Path $profileDirectory 'server-plugins.lock.json') -Raw | ConvertFrom-Json
+$pluginLockRows = @($serverPluginLock.modules) + @($serverPluginLock.unchangedBaseline)
 $java = Join-Path $JavaHome 'bin/java.exe'
 if (-not (Test-Path -LiteralPath $java -PathType Leaf)) { throw 'JavaHome must contain bin/java.exe' }
 $javaVersionOutputPath = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'copimine-migration-build-java-version-' + [guid]::NewGuid().ToString('N') + '.stdout')
@@ -116,6 +117,29 @@ try {
         }
     }
     if ($gradleExitCode -ne 0) { throw '26.3 plugin compilation failed; existing server plugins have not been replaced' }
+    # Gradle can exit zero after --continue while a single module never wrote
+    # its jar. The candidate directory was recreated empty above, therefore a
+    # missing or zero-length candidate must fail here, where the reason is
+    # obvious, instead of surfacing later as a digest mismatch for a file that
+    # was never published. (Gradle's jar tasks close their output before the
+    # child exits, so an immediate read is the honest one.)
+    $requiredCandidates = @($pluginLockRows | Where-Object {
+            $_.candidate -and $_.candidate.buildArtifact -like 'build/minecraft-26.3/plugins/jars/*' }).Count
+    if ($requiredCandidates -le 0) {
+        throw 'The server plugin lock pins no first-party 26.3 candidate, so the staging guard cannot be applied'
+    }
+    $pluginBuildDirectory = Split-Path -Parent $pluginOutputRoot
+    $pluginCandidateJars = @(Get-ChildItem -Path $pluginBuildDirectory -Recurse -Filter '*-26.3.jar' -File |
+        Where-Object { $_.DirectoryName -eq (Join-Path $pluginBuildDirectory 'plugins/jars') })
+    if ($pluginCandidateJars.Count -lt $requiredCandidates) {
+        throw ("26.3 plugin compilation produced " + $pluginCandidateJars.Count + " of " + $requiredCandidates +
+            " pinned candidate jars in the staging directory")
+    }
+    foreach ($pluginCandidateJar in $pluginCandidateJars) {
+        if ($pluginCandidateJar.Length -le 0) {
+            throw ("26.3 plugin compilation produced an empty candidate: " + $pluginCandidateJar.FullName)
+        }
+    }
     Assert-DirectoryTreeNoReparse -Path $pluginOutputRoot -Description 'first-party plugin build output' -StopAt $root
     Assert-DirectoryTreeNoReparse -Path $gradleProjectCache -Description 'Gradle plugin project cache' -StopAt $root
     Assert-DirectoryTreeNoReparse -Path $localProjectCache -Description 'Gradle plugin local cache' -StopAt $root

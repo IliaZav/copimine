@@ -2185,3 +2185,30 @@ sha256, sha512 `90d348ee…1325e`, size `3259948`, `replaceSha256[0]` = преж
 локально красный, пока `InstallMigrationProfile.ps1` не встанет на машине
 (нет `local-runtime/end-rift-server-26.3/migration-plugin-receipt.json`); на
 чистом `HEAD` он падает так же, то есть это не регрессия пина.
+
+### Пин после A07/A09/A12 (2026-12-07, вечер)
+
+Рефакторинг A07 (`5868a002`, `460085aa`) и правки A12 затрагивают только
+`copimine-end-event`, поэтому кандидат пересобран **один раз** на текущем дереве
+(`BuildMigrationPlugins.ps1 -JavaHome …temurin-25…`, `BUILD SUCCESSFUL in 33s`):
+
+```
+245b74789d5b547387c478cb11ca87113069343ba759f6dfa96d784b8dec59e5  3259948 байт
+class file major version 69 (Java 25): me/copimine/endevent/domain/WaveSixForgePolicy.class
+```
+
+Это **тот же байт‑в‑байт кандидат**, что и в предыдущем разделе: пин
+(`server-plugins.lock.json`, `OWN_PLUGIN_INVENTORY.json`,
+`tests/test_minecraft_migration_server_plugins.py`, `replaceSha256[0]` = прежний
+`8d51d0ec…`, длина 335) уже указывает на него и не менялся. Повторная сборка
+подтверждает детерминированность на этой машине и JDK 25.
+
+Локальные гейты до пересборки: `RunEndRiftEventChecks.ps1` (334 Python,
+170 Event-тестов), 10 точечных проб (`WaveSixForgePolicyTest` 69 проверок,
+`BossPhaseGatingTest`, `EndEventTransferVolumePolicyTest`, `safeTentacleThrowLaunch`,
+`RiftRamPolicy`, `WaveSixTowerPolicy`, `bridge`). `WaveSixForgePolicyTest` падает
+на старой политике (3 запертые клетки) и проходит на успокоенном плане
+(`settle`/`walkable`/`isLakeRimRound`); `test_end_rift_forge_escape.py` после
+усиления пробы (сосед, в который можно только «упасть», выходом не считается)
+падает на старом плане и проходит на новом.
+

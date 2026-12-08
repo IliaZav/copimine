@@ -158,6 +158,9 @@ public class BossAttackAdmissionProbe {
     int bossCastStaleReconcileTicks;
     void cancelBossCastTask(){}
     void cancelBossFinalStrike(){}
+    static class ChestBeam { BukkitTask task; }
+    ChestBeam bossChestBeam;
+    BukkitTask overloadForgeTask;
     BossPhase bossPhase=BossPhase.RIFT;
     static final double BOSS_BLAST_DAMAGE=6;
     static final int BOSS_BLAST_DEBUFF_TICKS=40;

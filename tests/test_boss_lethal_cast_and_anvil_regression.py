@@ -20,15 +20,12 @@ def _method(source: str, signature: str) -> str:
     raise AssertionError(f"Method not terminated: {signature}")
 
 
-def test_seal_reveal_finishes_before_admitting_the_roster_and_settling_overflow():
+def test_seal_reveal_finishes_before_the_mobile_heavy_scheduler_runs():
     source = SERVER.read_text(encoding="utf-8")
     combat = _method(source, "private void tickCurrentBoss(")
-    assert combat.index("if (tickLastSealArenaReveal(boss)) return;") < combat.index("tickCurrentTentacles(boss);", combat.index("if (tickLastSealArenaReveal(boss)) return;"))
-    tentacles = _method(source, "private void tickCurrentTentacles(")
-    assert tentacles.rindex("ensurePermanentTentacles(boss, permanentTarget);") < tentacles.index("settleLastSealEntry(boss)")
-    settle = _method(source, "private boolean settleLastSealEntry(")
-    assert settle.index("lastSealGuardiansAdmitted()") < settle.index("bossSealEntry = null;")
-    assert "commitOfficialBossDefeat" not in settle
+    assert combat.index("if (tickLastSealArenaReveal(boss)) return;") < combat.index("tickLastSealMajorCast(boss, now)")
+    assert "if (bossPhase == BossPhase.LAST_SEAL && !isMobileLastSeal(boss)) return;" in combat
+    assert "settleLastSealEntry(boss)" not in combat
 
 
 def test_chest_projectile_callbacks_are_fenced_to_their_own_cast():

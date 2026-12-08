@@ -1,17 +1,4 @@
-"""Execute the real directed RAGE → LAST SEAL arena-merge scene contract.
-
-V6 master §13.2 is explicit: the 5→6 hand-off is *one* directed 12–16 second
-five-shot scene with a single physical-reveal commit point, not a generic short
-phase timer and not several independent ``runTaskLater`` calls. The retired
-runtime fell back to a ~5 s last-stand intro and then claimed the arena had
-transformed.
-
-This suite compiles the real pure policies (``ArenaMergeCinematicPolicy``,
-``BossImpactGeometryPolicy`` alongside the two animation/cue catalogues) and
-then checks the runtime wiring, so a regression to the short intro, a missing
-shot, a shared geometry, or a reveal that fires outside the wall-collapse shot
-all fail here rather than on stream.
-"""
+"""Validate the authored geometry and the mobile finale's physical reveal ownership."""
 from pathlib import Path
 import re
 import subprocess
@@ -21,7 +8,6 @@ DOMAIN = ROOT / "copimine-end-event/src/me/copimine/endevent/domain"
 SRC = ROOT / "copimine-end-event/src/me/copimine/endevent"
 POLICY = DOMAIN / "ArenaMergeCinematicPolicy.java"
 GEOMETRY = DOMAIN / "BossImpactGeometryPolicy.java"
-PRESENTATION = SRC / "BossPresentationEffects.java"
 RUNTIME = SRC / "CopiMineEndEvent.java"
 
 PURE_SOURCES = [
@@ -107,44 +93,23 @@ def _run_probe(tmp_path):
     return run.stdout
 
 
-def test_merge_scene_is_a_directed_five_shot_timeline(tmp_path):
+def test_legacy_merge_effects_keep_distinct_bounded_geometry(tmp_path):
     output = _run_probe(tmp_path)
     assert "PASS" in output
 
 
-def test_runtime_owns_one_merge_scene_and_commits_the_reveal_once():
+def test_runtime_owns_one_physical_reveal_bound_to_the_approved_site():
     runtime = RUNTIME.read_text(encoding="utf-8")
-    presentation = PRESENTATION.read_text(encoding="utf-8")
+    begin = runtime.index("private void startArenaMergeScene(")
+    entry = runtime[begin:runtime.index("private void blockOfficialLastSeal(", begin)]
+    assert "mobileLastSeal.owns(generation, boss.getUniqueId())" in entry
+    assert "startLastSealArenaReveal(boss, allowsDisposableLastSealReveal(boss))" in entry
+    assert "isOfficialBoss(boss) && !saveStateSync()" in entry
+    assert entry.index("restoreLastSealArena()") < entry.index('"reveal-checkpoint-failed"')
 
-    entry = runtime[runtime.index("contains(BossPhase.LAST_SEAL)"):]
-    entry = entry[:entry.index("bossLastStandIntroUntilMillis = bossPhasePresentationUntilMillis;")]
-    assert "startArenaMergeScene(boss)" in entry, (
-        "the LAST_SEAL hand-off must launch the directed merge scene")
-    assert "ArenaMergeCinematicPolicy.totalMillis()" in entry, (
-        "the presentation window must be the directed scene length")
-    assert "LAST_STAND_INTRO_MILLIS" not in entry, (
-        "the retired short last-stand intro must not stand in for the transformation")
-
-    start = runtime.index("private void startArenaMergeScene(")
-    body = runtime[start:runtime.index("private void playArenaMergeCue(", start)]
-    assert "BossPresentationEffects.playArenaMerge(" in body, "scene must draw through the presentation rig"
-    assert "taskRegistry.owns(ownerGeneration)" in body, "scene must be generation-fenced"
-    assert "bossPhase == ownerPhase" in body, "scene must be phase-fenced"
-
-    beat = runtime[start:runtime.index("private void playArenaMergeCue(", start)]
-    wall = beat.index("ArenaMergeCinematicPolicy.Shot.WALL_COLLAPSE")
-    assert "startLastSealArenaReveal(boss, allowsDisposableLastSealReveal(boss))" in beat[wall:beat.index("ArenaMergeCinematicPolicy.Shot.LAST_SEAL_IGNITES")], (
-        "the approved physical reveal must commit at the wall-collapse shot")
-    assert "revealCommitted.compareAndSet(false, true)" in beat, (
-        "the physical reveal must be exactly-once")
-    ignite = beat.index("ArenaMergeCinematicPolicy.Shot.LAST_SEAL_IGNITES")
-    assert "spawnLastSealAscensionBurst(boss)" in beat[ignite:], (
-        "the seal-ignite shot must own the ascension read when no plan fired one")
-
-    play = presentation[presentation.index("static void playArenaMerge("):]
-    play = play[:play.index("private static Sound mergeSound(")]
-    assert "beatHook.accept(beat)" in play, "the runtime hook must fire once per shot"
-    assert "beatAt(elapsed)" in play, "the rig must read the authored beat timeline"
-    assert "arenaMerge(beat.signature()" in play, "each shot must draw its own signature"
-    for forbidden in ("setType(", "setBlockData(", "setBlock(", "damage("):
-        assert forbidden not in play, f"presentation must not mutate the world or damage: {forbidden}"
+    begin = runtime.index("private boolean startLastSealArenaReveal(")
+    reveal = runtime[begin:runtime.index("private long lastSealScenePublishTick", begin)]
+    assert reveal.index("lastSealArena.previewBound(") < reveal.index("lastSealArena.begin(")
+    assert reveal.index("envelope.planDigest().equals(site.digest())") < reveal.index("lastSealArena.begin(")
+    assert "new MobileLastSeal(generation, boss.getUniqueId(), eventTickCounter)" in reveal
+    assert "pendingMobileLastSealResume.owns(generation, boss.getUniqueId())" in reveal

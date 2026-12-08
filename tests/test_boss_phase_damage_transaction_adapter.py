@@ -36,7 +36,7 @@ def test_all_damage_routes_share_the_phase_aware_commit():
     assert "handleOfficialLethalHit(" not in source
 
 
-def test_commit_phase_order_receipt_restart_and_shield_admission(tmp_path):
+def test_commit_phase_order_and_admitted_lethal_crossing(tmp_path):
     source = SOURCE.read_text(encoding="utf-8")
     methods = "\n".join(_method(source, signature) for signature in (
         "private BossHealthCommit commitCurrentBossHealth(",
@@ -76,6 +76,8 @@ public final class GuardianDamageProbe {
     final String eventId = "attempt";
     final long generation = 3L;
     UUID bossKillerUuid;
+    me.copimine.endevent.runtime.MobileLastSeal mobileLastSeal;
+    void stopMobileSweep(String reason){}
     BossPhase bossPhase = BossPhase.AWAKENING;
     BossRealHealthDamagePolicy.SealEntry bossSealEntry;
     boolean bossDefeatCinematicStarted, recovered, failSave, guarded = true, shield;
@@ -143,42 +145,16 @@ public final class GuardianDamageProbe {
 
         var lethal = new GuardianDamageProbe();
         boss = new LivingEntity(10000);
-        var crossing = lethal.hit(boss, 15000);
-        check(crossing.deferredDamage == 3000 && crossing.result.appliedDamage() == 7000
-                && boss.health == 3000 && lethal.commits == 0 && lethal.persisted != null, "unsettled lethal crossing");
-        check(!lethal.hit(boss, 9999).result().applied() && lethal.saves == 1, "same-tick duplicate crossing");
-        check(!lethal.settleLastSealEntry(boss) && lethal.bossSealEntry != null, "mere spawn request spent overflow");
-        lethal.live.addAll(List.of(0, 0, 1, 2, 3, 4));
-        check(!lethal.settleLastSealEntry(boss), "duplicate actor slot hid missing defender");
-        lethal.guardianDeaths.slots.add(5);
-        check(lethal.settleLastSealEntry(boss) && lethal.persisted == null, "actual roster plus lawful death confirms shield");
-        check(lethal.settleLastSealEntry(boss) && lethal.saves == 2, "settlement replayed");
-        check(!lethal.hit(boss, 3333, null).result().applied(), "ownerless victory");
+        check(!lethal.hit(boss, 15000, null).result().applied(), "ownerless defeat");
         lethal.owner.member = false;
-        check(!lethal.hit(boss, 3333).result().applied(), "foreign victory");
+        check(!lethal.hit(boss, 15000).result().applied(), "foreign defeat");
         lethal.owner.member = true;
-        check(lethal.hit(boss, 3333).result().lethal() && lethal.commits == 1, "lawful terminal commit");
-        check(!lethal.hit(boss, 3333).result().applied() && lethal.commits == 1, "duplicate terminal commit");
-
-        var failed = new GuardianDamageProbe();
-        boss = new LivingEntity(10000);
-        failed.failSave = true;
-        check(!failed.hit(boss, 10000).result().applied() && boss.health == 10000
-                && failed.recovered && failed.commits == 0, "failed receipt write changed HP or won");
-        var restored = new GuardianDamageProbe();
-        restored.bossSealEntry = BossRealHealthDamagePolicy.SealEntry.decode(failed.bossSealEntry.encode());
-        boss = new LivingEntity(10000, boss.getUniqueId());
-        check(restored.resumeLastSealEntry(boss) && boss.health == 3000, "restart before prefix health write");
-        check(restored.resumeLastSealEntry(boss) && boss.health == 3000, "restart replayed an already written prefix");
-        check(!restored.resumeLastSealEntry(new LivingEntity(3000)) && restored.recovered, "receipt landed on another actor");
-
-        var failedSettlement = new GuardianDamageProbe();
-        boss = new LivingEntity(10000);
-        failedSettlement.hit(boss, 10000);
-        failedSettlement.live.addAll(List.of(0, 1, 2, 3, 4, 5));
-        failedSettlement.failSave = true;
-        check(!failedSettlement.settleLastSealEntry(boss) && failedSettlement.bossSealEntry != null
-                && failedSettlement.recovered && failedSettlement.commits == 0, "failed settlement destroyed receipt");
+        var crossing = lethal.hit(boss, 15000);
+        check(crossing.result.lethal() && crossing.deferredDamage == 0
+                && lethal.commits == 1 && lethal.bossSealEntry == null,
+                "legal lethal crossing was clamped by the former defender gate");
+        check(!lethal.hit(boss, 9999).result().applied() && lethal.commits == 1,
+                "same-tick defeat committed twice");
     }
 }
 """, encoding="utf-8")

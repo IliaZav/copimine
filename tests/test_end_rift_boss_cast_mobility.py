@@ -257,7 +257,7 @@ def test_lost_channel_callback_cannot_freeze_the_guardian():
     source = EVENT.read_text(encoding="utf-8")
     body = _method_body(source, "private void reconcileBossCastProjection(")
     early_return = body.index(
-        "bossEdgeVolleyActive || bossChestStrikeActive || bossChestBeamActive")
+        "bossEdgeVolleyActive || bossChestStrikeActive || bossChestBeam != null")
     # The watchdog must run before the channel early return, otherwise the very
     # stuck flag it exists to break also parks the watchdog.
     assert body.index("BossCastMobilityPolicy.stale(") < early_return, (

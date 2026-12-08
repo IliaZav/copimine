@@ -18,7 +18,9 @@ def test_ambush_holds_the_major_slot_only_while_its_live_stage_is_current(tmp_pa
     path.write_text('''import java.util.*;
 import me.copimine.endevent.runtime.TentacleController;
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
+
 public class AmbushMajorProbe {
+ int guardianAttackDuration(UUID actor, TentacleAnimationPolicy.State state){return state==TentacleAnimationPolicy.State.HOLD ? 40 : TentacleAnimationPolicy.durationTicks(state);}
  long generation=3,eventTickCounter;
  final String eventId="test";
  final TentacleController tentacleController=new TentacleController();
@@ -36,7 +38,8 @@ public class AmbushMajorProbe {
   p.eventTickCounter=20;
   p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.HOLD,20,UUID.randomUUID());p.check(false);
   p.ownedEntities.put(ambush,new ItemDisplay(true));p.check(true);
-  long holdEnd=20+TentacleAnimationPolicy.durationTicks(TentacleAnimationPolicy.State.HOLD)+3L;
+  long holdEnd=20+p.guardianAttackDuration(ambush,TentacleAnimationPolicy.State.HOLD)+6L;
+  p.eventTickCounter=holdEnd-1;p.check(true);
   p.eventTickCounter=holdEnd;p.check(false);
   p.tentacleController.transition(3,ambush,TentacleAnimationPolicy.State.THROW,holdEnd,UUID.randomUUID());p.check(true);
   p.eventTickCounter=holdEnd+1;

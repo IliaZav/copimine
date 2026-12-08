@@ -385,7 +385,8 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # 5-December (Wave 6 shed armour): the torn plate is a real body with an
     # animated chain reaction, so the merged client moved to 30 914 801 B after
     # `build/tools/build_client_visual.ps1` on the pinned Temurin 25 toolchain.
-    assert artifact['size'] == 30_914_801
+    # 8 December: textured detached Ram armor and mobile Last Seal presentation.
+    assert artifact['size'] == 30_930_559
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (

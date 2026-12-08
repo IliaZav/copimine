@@ -2407,6 +2407,11 @@ BOSS_LAST_SEAL_VISUALS_STARTED
 Это третий независимый успешный прогон Last Seal на стенде и второй на
 проде; стенд и PostgreSQL остановлены, `java count: 0`.
 
+**CI финального SHA.** `5749ed20` — run `47974800008`: **success**
+(`migration-postgres-contract`, `static-and-contract`, `java-plugins` — все
+зелёные). Предыдущий `d4655624` (run `47970203935`) — тоже success.
+Ветка `deepseek/end-rift-v7-full-rework` на этом SHA, рабочее дерево чистое.
+
 ### Что осталось только на владельце (`OWNER_TEST_REQUIRED`)
 
 Код, контракты и сборка закрыты; нативная часть — серверная — проверена настенде. Без клиента нельзя подтвердить **визуал**: модели и анимации Kagune,

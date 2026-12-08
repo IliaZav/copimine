@@ -43,22 +43,19 @@ def test_the_bridge_context_never_grows_when_the_hall_opens():
         'the bounds must not be widened when the hall opens')
 
 
-def test_the_transfer_volume_covers_the_square_and_every_presented_radius():
-    context = body(source(), 'EndEventBridgeV4Access.EventContext currentEndEventBridgeContext(')
-    volume = body(source(), 'private EndEventBridgeV4Access.EventContext transferVolumeContext(')
-    assert 'transferVolumeContext(' in context, 'the bind publishes the computed volume'
-    # The arithmetic itself runs in the pure policy, which
-    # EndEventTransferVolumePolicyTest drives with real values. Here we only
-    # require that the server actually delegates to it with the real plan.
-    assert 'EndEventTransferVolumePolicy.of(' in volume, (
-        'the production volume must come from the tested policy')
-    assert 'lastSealArena.plan()' in volume, (
-        'the plan is known before the reveal, so the volume never grows later')
-    assert 'new EndEventTransferVolumePolicy.Hall(' in volume, (
-        'the authored plan must be handed over, not a placeholder')
+def test_the_transfer_volume_covers_the_square_and_the_published_circle():
+    text = source()
+    context = body(text, 'EndEventBridgeV4Access.EventContext currentEndEventBridgeContext(')
+    volume = body(text, 'private EndRiftPresentationEnvelope ensureEndRiftPresentationEnvelope(')
+    assert 'ensureEndRiftPresentationEnvelope(world, eventUuid)' in context
+    assert 'lastSealArena.publishedGeometry(' in volume
+    assert 'plan.digest().equalsIgnoreCase(approved)' in volume
+    assert 'plan.x() - plan.radius()' in volume and 'plan.z() + plan.radius()' in volume
+    assert 'Math.min(arenaMinY, plan.rescueY())' in volume
 
 
-def test_the_bound_context_is_the_pinned_one():
-    context = body(source(), 'EndEventBridgeV4Access.EventContext currentEndEventBridgeContext(')
-    assert 'boundEndEventBridgeContext' in context, (
-        'the published context must be the instance pinned for this generation')
+def test_the_bound_context_has_durable_ownership_before_first_bind():
+    volume = body(source(), 'private EndRiftPresentationEnvelope ensureEndRiftPresentationEnvelope(')
+    assert 'EndRiftPresentationEnvelope.decode(presentationEnvelopeState)' in volume
+    assert 'restored.owns(eventUuid, generation, dimension)' in volume
+    assert 'saveStateSync()' in volume and 'presentationEnvelope = null' in volume

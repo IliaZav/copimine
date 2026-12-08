@@ -17,7 +17,22 @@ package me.copimine.endevent.domain;
  */
 public final class WaveSixPillarSkeletonPolicy {
     /** Where the skeleton stands, measured from the final pillar's centre. */
-    public static final double PLATFORM_HEIGHT = 7.6D;
+    public enum Movement { PLATFORM, FALLING, GROUNDED }
+
+    public static final double SCALE = 1.4D;
+    public static final double PATROL_SPEED = .14D;
+    public static final double POSITION_TOLERANCE = .06D;
+    public static final int LANDING_SEARCH_RADIUS = 12;
+
+    public static double platformPatrolRadius(int impacts) {
+        return Math.min(PATROL_RADIUS, RiftRamPolicy.pillarColliderHalfWidth(impacts) - .55D);
+    }
+
+    public static boolean onPlatform(double dx, double dy, double dz, int impacts) {
+        double radius = platformPatrolRadius(impacts);
+        return Math.hypot(dx, dz) <= radius + POSITION_TOLERANCE
+                && Math.abs(dy - RiftRamPolicy.pillarPlatformHeight(impacts)) <= POSITION_TOLERANCE;
+    }
     /** How far it may wander across the top platform, in blocks. */
     public static final double PATROL_RADIUS = 2.6D;
 
@@ -48,9 +63,7 @@ public final class WaveSixPillarSkeletonPolicy {
     /**
      * How long a real fall may take before the runtime settles it on the floor.
      *
-     * <p>The platform is 7.6 blocks up, so a clean fall resolves in well under
-     * a second. This ceiling only exists so a lip or a slab under the pillar
-     * cannot leave the marksman hanging above a pillar that no longer exists.</p>
+     * <p>This ceiling prevents a ledge or trench from stranding the actor.</p>
      */
     public static final int FALL_TIMEOUT_TICKS = 60;
 
@@ -78,8 +91,6 @@ public final class WaveSixPillarSkeletonPolicy {
     public static final double SKY_HAIL_HEIGHT = 12.0D;
     /** Never spawn within this distance of a solid ceiling. */
     public static final double SKY_HAIL_CEILING_MARGIN = 1.5D;
-    /** A falling volley resolves this many ticks after release. */
-    public static final int SKY_HAIL_FALL_TICKS = 22;
     /** Blast radius of one falling arrow's landing. */
     public static final double SKY_HAIL_IMPACT_RADIUS = 1.35D;
     /** One counted hit per player per volley, no matter how dense the pattern. */
@@ -92,7 +103,7 @@ public final class WaveSixPillarSkeletonPolicy {
     public static final double RUPTURE_RADIUS = 4.0D;
     public static final double RUPTURE_DAMAGE = 8.0D;
     public static final double RUPTURE_SPEED = 1.25D;
-    /** Longest a rupture bolt may fly before it detonates on its own path. */
+    /** Longest a rupture bolt may fly before it expires without damage. */
     public static final int RUPTURE_FLIGHT_TICKS = 70;
     public static final int RUPTURE_COOLDOWN_TICKS = 190;
 
@@ -285,7 +296,7 @@ public final class WaveSixPillarSkeletonPolicy {
      * pose. A08/V7-86: this is the one restore contract. A hard-coded three
      * blocks rejected a real platform actor and a legitimately landed one.
      */
-    public static final double ROLE_VOLUME_ABOVE_FLOOR = 3.0D + PLATFORM_HEIGHT + 1.0D;
+    public static final double ROLE_VOLUME_ABOVE_FLOOR = 4.0D + RiftRamPolicy.FINAL_PILLAR_HEIGHT;
 
     /**
      * A08/V7-86: whether a saved feet height is a plausible marksman position.

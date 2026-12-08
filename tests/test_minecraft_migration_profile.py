@@ -389,7 +389,7 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'b699002e1395cdbc810d7794d9b48d27c39323444f4d90987909636509b6bd02e2424e07a84f76d20699aa2209f4ecd5e8228c85d6a60f280c351eefc09128e3'
+        'b8dfc47ca5658ea599225d778cfaee972c6f21019c369ceebac1001513f46c9dbd46e781240621fce79cac21e6e21d0c032656bb226acce5639c4094d3319318'
     )
 
 

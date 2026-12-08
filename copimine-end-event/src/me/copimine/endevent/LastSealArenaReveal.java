@@ -1,5 +1,7 @@
 package me.copimine.endevent;
 
+import me.copimine.endevent.runtime.MobileLastSeal;
+
 import me.copimine.endevent.domain.ArenaEvacuationLadderPolicy;
 import me.copimine.endevent.domain.LastSealSceneCompositionPolicy;
 import me.copimine.endevent.domain.LastSealStructuralGeometryPolicy;
@@ -47,7 +49,7 @@ import java.util.function.Predicate;
 
 /** Changes only the cells pinned by a site plan. The journal also owns recovery without that plan. */
 final class LastSealArenaReveal {
-    static final int DURATION_TICKS = 280;
+    static final int DURATION_TICKS = MobileLastSeal.REVEAL_TICKS;
     // The approved site mask is authored, not generated, so the ceiling has to
     // cover the full square->circle transformation: the concealed corridor plus
     // the four authored inner-square wall partitions (a 67x60 face pair on each
@@ -131,6 +133,11 @@ final class LastSealArenaReveal {
         return inspect(world, core, original, corridor, safeZone, protectedCell, eventId, false);
     }
 
+    Plan publishedGeometry(World world, Location core, Square original, Square corridor, Square safeZone,
+                           Predicate<Location> protectedCell) throws IOException {
+        return inspect(world, core, original, corridor, safeZone, protectedCell, null, false, true);
+    }
+
     void bindCoreVisuals(World world, Location core, Square original, Square corridor, Square safeZone,
                          Predicate<Location> protectedCell, String eventId, String approved) throws IOException {
         if (needsRecovery() || plan != null || eventId == null || eventId.isBlank()) throw new IOException("unfinished Last Seal recovery");
@@ -144,6 +151,12 @@ final class LastSealArenaReveal {
 
     private Plan inspect(World world, Location core, Square original, Square corridor, Square safeZone,
                          Predicate<Location> protectedCell, String eventId, boolean capture) throws IOException {
+        return inspect(world, core, original, corridor, safeZone, protectedCell, eventId, capture, false);
+    }
+
+    private Plan inspect(World world, Location core, Square original, Square corridor, Square safeZone,
+                         Predicate<Location> protectedCell, String eventId, boolean capture,
+                         boolean structuralOnly) throws IOException {
         if (world == null || core == null || original == null) throw new IOException("arena layout is unavailable");
         byte[] bytes = readBounded(planPath);
         List<String> lines = java.util.Arrays.asList(new String(bytes, StandardCharsets.UTF_8).split("\\R"));
@@ -159,7 +172,7 @@ final class LastSealArenaReveal {
             if (!world.getUID().equals(id) || core.getBlockX() != x || core.getBlockZ() != z
                     || radius < 8 || radius > 96 || floor < world.getMinHeight() + 5 || floor >= world.getMaxHeight() - 3
                     || rescueY < world.getMinHeight() + 4 || rescueY >= floor || expectedCount < 1 || expectedCount > MAX_CELLS
-                    || !original.contains(landing.at(world)) || !safeLanding(landing, world)) {
+                    || !original.contains(landing.at(world)) || !structuralOnly && !safeLanding(landing, world)) {
                 throw new IOException("world, Core, radius or rescue landing is invalid");
             }
             if ((corridor == null) != (safeZone == null))
@@ -196,8 +209,9 @@ final class LastSealArenaReveal {
                         change.kind(), cell.x(), cell.y(), cell.z(), squareBox, floor, corridorBox);
                 if (!geometry || !world.getWorldBorder().isInside(at)
                         || !candidate.horizontal(at.getX(), at.getZ()) || protectedCell.test(at)
-                        || safeZone != null && safeZone.contains(at)
-                        || !ensureLoaded(world, cell)) throw new IOException("unapproved, protected, or unloaded cell " + cell);
+                        || safeZone != null && safeZone.contains(at)) throw new IOException("unapproved or protected cell " + cell);
+                if (structuralOnly) continue;
+                if (!ensureLoaded(world, cell)) throw new IOException("unloaded cell " + cell);
                 Block block = cell.block(world);
                 String actual = block.getBlockData().getAsString();
                 if (!block.getType().isSolid() || block.getState(false) instanceof TileState
@@ -254,8 +268,7 @@ final class LastSealArenaReveal {
 
     boolean active(long generation) { return plan != null && owner == generation; }
     boolean playing(long generation, long tick) {
-        return active(generation) && (!open || !ascensionStarted(generation)
-                || tick - ascentStartTick <= ASCENT_TICKS || tick - startTick < DURATION_TICKS);
+        return active(generation) && (!open || tick - startTick < DURATION_TICKS);
     }
     Plan opened(long generation) { return active(generation) && open ? plan : null; }
     /**
@@ -345,8 +358,9 @@ final class LastSealArenaReveal {
                 Bukkit.getLogger().log(java.util.logging.Level.WARNING, "LAST_SEAL_SCENE_ADMISSION_FAILED", failure);
             }
         }
-        if (open && !environmentStarted && environmentAttempts >= 5 && now >= nextEnvironmentAttempt) {
-            throw new IOException("Last Seal scene did not admit the required seal, islands, ribs, fissures and debris");
+        if (open && !environmentStarted && environmentAttempts == 5 && now >= nextEnvironmentAttempt) {
+            environmentAttempts++;
+            Bukkit.getLogger().warning("LAST_SEAL_SCENE_DEGRADED visual admission exhausted");
         }
         if (open) {
             environment.tick(now, Bukkit.getLogger());

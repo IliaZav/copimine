@@ -4,16 +4,18 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.Set;
 import java.util.HashSet;
+import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.Movement;
 
 /** Validates death and actor receipts before the Paper adapter builds anything. */
 public final class RiftRamRecoveryPolicy {
     private RiftRamRecoveryPolicy() { }
 
     public record Actors(boolean ramDefeated, boolean skeletonSpawned,
-                         boolean skeletonDefeated, boolean skeletonFallen, UUID skeletonId) { }
+                         boolean skeletonDefeated, Movement skeletonMovement, UUID skeletonId) { }
 
     public static Actors decodeActors(Map<String, String> data, int impacts) {
-        boolean current = "3".equals(data.get("ram.schema"));
+        boolean explicitMovement = "4".equals(data.get("ram.schema"));
+        boolean current = explicitMovement || "3".equals(data.get("ram.schema"));
         if (!current && !"2".equals(data.get("ram.schema"))) {
             throw new IllegalArgumentException("legacy-schema");
         }
@@ -21,12 +23,18 @@ public final class RiftRamRecoveryPolicy {
         UUID skeletonId = raw == null ? null : UUID.fromString(raw);
         boolean spawned = current ? flag(data, "ram.skeleton-spawned") : skeletonId != null;
         boolean defeated = current && flag(data, "ram.skeleton-defeated");
-        boolean fallen = current ? flag(data, "ram.skeleton-fallen")
-                : spawned && impacts >= RiftRamPolicy.REQUIRED_IMPACTS;
+        boolean fallen = current && !explicitMovement && flag(data, "ram.skeleton-fallen");
+        Movement movement = explicitMovement ? Movement.valueOf(data.getOrDefault("ram.skeleton-movement", ""))
+                : fallen ? Movement.GROUNDED
+                : spawned && impacts == RiftRamPolicy.REQUIRED_IMPACTS ? Movement.FALLING
+                : Movement.PLATFORM;
         boolean ramDefeated = current && flag(data, "ram.defeated");
-        if (spawned != (skeletonId != null) || defeated && !spawned || fallen && !spawned
+        if (spawned != (skeletonId != null) || defeated && !spawned
+                || movement != Movement.PLATFORM && !spawned
                 || spawned && impacts < RiftRamPolicy.MINOR_PILLARS
-                || fallen && impacts < RiftRamPolicy.REQUIRED_IMPACTS
+                || movement != Movement.PLATFORM && impacts < RiftRamPolicy.REQUIRED_IMPACTS
+                || explicitMovement && spawned && !defeated && movement == Movement.PLATFORM
+                        && impacts == RiftRamPolicy.REQUIRED_IMPACTS
                 || ramDefeated && impacts != RiftRamPolicy.REQUIRED_IMPACTS) {
             throw new IllegalArgumentException("inconsistent-actor-receipts");
         }
@@ -39,7 +47,7 @@ public final class RiftRamRecoveryPolicy {
                 && (!current || !ramDefeated || !defeated)) {
             throw new IllegalArgumentException("unproven-completion-receipt");
         }
-        return new Actors(ramDefeated, spawned, defeated, fallen, skeletonId);
+        return new Actors(ramDefeated, spawned, defeated, movement, skeletonId);
     }
 
     /** Validate persistent identities before deleting any restart presentation. */

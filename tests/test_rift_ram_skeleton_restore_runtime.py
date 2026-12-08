@@ -15,11 +15,15 @@ def restore_probe(tmp_path_factory):
     source = RUNTIME.read_text("utf-8").replace("    public ", "    private ")
     methods = "\n".join(extract(source, signature) for signature in (
         "void restore(Map<String,String> data)", "boolean buildPillar()",
+        "boolean restorableSkeletonLocation(Location at)", "void restoreSpireClocks(Map<String, String> data)",
+        "int restoreSpireLast(Map<String, String> data, String key, int duration)",
+        "static int spireRemaining(Map<String, String> data, String key, int maximum, int fallback)",
     ))
     path = folder / "RamSkeletonRestoreProbe.java"
     path.write_text(r'''
 import java.util.*;
 import me.copimine.endevent.domain.*;
+import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.Movement;
 public class RamSkeletonRestoreProbe {
     enum Action {AWAKENING,CHASE,CHARGE,CHARGE_WARNING,STUN,TRAMPLE_WARN,TRAMPLE,RECOVER,DEAD}
     enum Material {OBSIDIAN,CRYING_OBSIDIAN,MAGMA_BLOCK}
@@ -46,6 +50,7 @@ public class RamSkeletonRestoreProbe {
     static class Bukkit {static Map<UUID,Entity> actors=new HashMap<>();static Entity getEntity(UUID id){return actors.get(id);}}
     static class Host {
         boolean owns(Entity e){return e.owned;}boolean inArena(Location l){return l.y>=65&&l.y<=71&&Math.abs(l.x)<=30&&Math.abs(l.z)<=30;}
+        void pose(Skeleton skeleton,String id,int ticks){}
         int floorY(){return 68;}
         Location core(){return new Location(WORLD,0,69,0);}
         void visualsChanged(){}boolean checkpoint(){return true;}
@@ -71,7 +76,9 @@ public class RamSkeletonRestoreProbe {
     void cancelSkeletonProjectiles(){}
     int impacts,tick,actionTick,lastCharge,lastStomp,nextPillarTick,pillarImpacts,newSkeletons,armourBuilds;
     int skeletonLastTriple=-1,skeletonLastBone=-1,skeletonLastMove=-1,skeletonStep;
-    boolean completed,closed,skeletonFallen,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;
+    boolean completed,closed,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;
+    Movement skeletonMovement;
+    int skeletonFallStart,skeletonLastHail,skeletonLastRupture,skeletonNextCastTick;
     int scalePlayers;
     // §2.4 staged awakening: restore() replays an unfinished opening, so the
     // extracted method needs the same beat bookkeeping as production.
@@ -85,7 +92,12 @@ public class RamSkeletonRestoreProbe {
     boolean pillarSiteSafe(Location l,int impacts){return true;}
     void createArmor(){armourBuilds++;}
     void hold(){}
-    void dropPillarSkeleton(){skeletonFallen=true;}
+    void configureSkeletonMovement(){}
+    boolean skeletonBodyClear(Location at){return true;}
+    boolean seatSkeletonPlatform(){
+        pillarSkeleton.at.y=pillar.y+RiftRamPolicy.pillarPlatformHeight(impacts);
+        return true;
+    }
     void fail(String reason){failure=reason;closed=true;}
     BlockDisplay block(Location l,Material m,Vector3f s){return new BlockDisplay();}
     boolean rebuildPillarDisplays(){
@@ -119,20 +131,29 @@ public class RamSkeletonRestoreProbe {
         Bukkit.actors.clear();Bukkit.actors.put(body.id,body);
         boolean dead=scenario.equals("dead"),missing=scenario.equals("missing");
         if(!missing&&!dead)Bukkit.actors.put(saved.id,saved);
-        if(scenario.equals("platform"))saved.at.y=76.6;
+        if(impacts<7) saved.at.y=69+RiftRamPolicy.pillarPlatformHeight(impacts);
+        if(scenario.equals("platform")&&impacts>=7)
+            saved.at.y=69+RiftRamPolicy.pillarPlatformHeight(6)-1;
+        if(scenario.equals("previous-deck")&&impacts>4&&impacts<7)
+            saved.at.y=69+RiftRamPolicy.pillarPlatformHeight(impacts-1);
         if(scenario.equals("outside"))saved.at.x=60;
         if(scenario.equals("sky"))saved.at.y=100;
         if(scenario.equals("foreign"))saved.owned=false;
         if(scenario.equals("wrong-kind")){var wrong=new Entity();wrong.id=saved.id;Bukkit.actors.put(saved.id,wrong);}
         if(scenario.equals("other-world"))saved.at.world=new World();
         Map<String,String> data=new HashMap<>();
-        data.put("ram.schema",dead?"3":"2");data.put("ram.uuid",body.id.toString());
+        data.put("ram.schema",dead?"3":"4");data.put("ram.uuid",body.id.toString());
         data.put("ram.impacts",Integer.toString(impacts));data.put("ram.complete","false");
         data.put("ram.tick","80");data.put("ram.last-charge","40");data.put("ram.last-stomp","0");
         data.put("ram.pillar-impacts",Integer.toString(impacts<7?impacts-4:0));
         data.put("ram.skeleton",saved.id.toString());
         data.put("ram.skeleton-spawned","true");data.put("ram.skeleton-defeated",Boolean.toString(dead));
         data.put("ram.skeleton-fallen",Boolean.toString(impacts==7));data.put("ram.defeated","false");
+        data.put("ram.skeleton-movement",impacts<7?"PLATFORM":
+                scenario.equals("platform")?"FALLING":"GROUNDED");
+        data.put("ram.skeleton-fall-remaining","37");
+        data.put("ram.skeleton-hail-remaining","175");
+        data.put("ram.skeleton-cast-remaining","18");
         if(impacts<7){data.put("ram.pillar-id",UUID.randomUUID().toString());data.put("ram.pillar","10,69,0");}
         if(scenario.equals("bad-local"))data.put("ram.pillar-impacts","oops");
         if(scenario.equals("wrong-local"))data.put("ram.pillar-impacts","3");
@@ -145,7 +166,15 @@ public class RamSkeletonRestoreProbe {
             check(p.failure==null,"valid saved guard refused: "+p.failure);
             if(dead)check(p.pillarSkeletonDefeated&&!p.skeletonAlive(),"dead guard was resurrected");
             else check(p.pillarSkeleton==saved&&p.pillarSkeletonId.equals(saved.id),"saved guard was not adopted");
-            check(p.skeletonFallen==(impacts==7),"saved fall state was lost");
+            check(p.skeletonMovement==(impacts<7?Movement.PLATFORM:
+                    scenario.equals("platform")?Movement.FALLING:Movement.GROUNDED),"saved movement was lost");
+            if(!dead){
+                check(p.skeletonNextCastTick==98&&p.skeletonLastHail==25,"remaining cooldowns were lost");
+                if(impacts<7)check(saved.at.y==69+RiftRamPolicy.pillarPlatformHeight(impacts),
+                        "restored body was left above its current deck");
+                if(impacts==7&&scenario.equals("platform"))
+                    check(p.tick-p.skeletonFallStart==23,"fall timeout was restarted");
+            }
             // A saved pillar is re-built by the restore path; the collider this
             // probe does not model is host-owned and irrelevant to the adoption
             // contract, so the receipt is the collider journal itself.
@@ -163,7 +192,7 @@ public class RamSkeletonRestoreProbe {
 
 
 @pytest.mark.parametrize("impacts", [4, 5, 6, 7])
-@pytest.mark.parametrize("scenario", ["alive", "dead", "missing", "foreign", "wrong-kind", "other-world", "platform", "outside", "sky", "bad-local", "wrong-local"])
+@pytest.mark.parametrize("scenario", ["alive", "dead", "missing", "foreign", "wrong-kind", "other-world", "platform", "previous-deck", "outside", "sky", "bad-local", "wrong-local"])
 def test_saved_guard_is_resolved_before_building(restore_probe, impacts, scenario):
     ran = subprocess.run(["java", "-cp", str(restore_probe), "RamSkeletonRestoreProbe", str(impacts), scenario],
                          capture_output=True, text=True)

@@ -10,10 +10,10 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
     public static final int MARKER = 830117;
     public static final int EMERGE = 0, TRAVEL = 1, RETRACT = 2;
     public static final int EMERGE_TICKS = 20, TRAVEL_TICKS = 40, RETRACT_TICKS = 18, GAP_TICKS = 8;
-    public static final double GAP_WIDTH = 2.0D;
+    public static final double GAP_WIDTH = 2.6D;
     public static final double RIG_SCALE = 1.4D;
     public static final double HEIGHT = 7.8681D * .62D * RIG_SCALE;
-    public static final double CONTACT_RADIUS = .62D;
+    public static final double CONTACT_RADIUS = .75D;
     private static final int BASE_INSTANCES = 24;
     public static final int MAX_INSTANCES = 192;
     private static final double SUBDIVIDE_SPACING = 2.0D;
@@ -109,8 +109,8 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
             low=Math.max(low,Math.min(a,b)); high=Math.min(high,Math.max(a,b));
             if (low>high) return false;
         }
-        // Sample the relative sweep at a fixed spatial resolution. The
-        // decorative stem budget must not open accidental holes in the front.
+        // The stems occupy stable angles. The band is broad-phase only: a
+        // player between two visible stems must not hit an invisible wall.
         double dx = x - bx, dz = z - bz, dr = radius - previousRadius;
         double motion = Math.hypot(dx, dz) + Math.abs(dr);
         int steps = Math.clamp((int) Math.ceil(motion / .14D), 1, 64);
@@ -120,15 +120,17 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
             double px = bx + dx * t, pz = bz + dz * t;
             double front = previousRadius + dr * t;
             if (Math.abs(Math.hypot(px, pz) - front) > contact) continue;
-            double angle = Math.atan2(pz, px);
-            boolean inPassage = false;
-            for (double gap : gaps) {
-                if (Math.abs(wrap(angle - gap)) * front <= GAP_WIDTH / 2D) {
-                    inPassage = true;
-                    break;
-                }
+            int count = BASE_INSTANCES;
+            while (count < MAX_INSTANCES && front > subdivisionRadius(count)) count *= 2;
+            double feet = by + dy * t;
+            double squared = contact * contact;
+            for (int index = 0; index < count; index++) {
+                if (!drawsInstance(index, front) || feet > HEIGHT * stemRise(index, front)) continue;
+                double direction = direction(index);
+                double ox = px - Math.cos(direction) * front;
+                double oz = pz - Math.sin(direction) * front;
+                if (ox * ox + oz * oz <= squared) return true;
             }
-            if (!inPassage) return true;
         }
         return false;
     }

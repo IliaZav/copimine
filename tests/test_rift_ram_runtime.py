@@ -14,6 +14,7 @@ def test_pillar_receipts_bounded_adds_and_real_death(tmp_path):
         'void cleanupDisplays()', 'void cleanupDisplays(boolean preserveActors)', 'void close()', 'void fail(String reason)',
         'void begin(Action next)', 'void clearPillarDisplays()',
         'Map<String,String> snapshot()', 'void restore(Map<String,String> data)',
+        'int spireCooldownRemaining(int last, int duration)',
     ])
     probe = r'''
 import java.util.*;
@@ -21,6 +22,7 @@ import me.copimine.endevent.domain.RiftRamPolicy;
 import me.copimine.endevent.domain.RiftRamSwarmPolicy;
 import me.copimine.endevent.domain.RiftRamRecoveryPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
+import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.Movement;
 public class RamRuntimeProbe {
   // The recovery decision records whether the last charge actually connected.
   boolean chargeMissed;
@@ -89,21 +91,35 @@ public class RamRuntimeProbe {
     // Presentation seams the runtime calls when the pose or an ability cue moves.
     void abilitySound(Ravager actor,String cue){}
     void pose(Ravager actor,String pose,int durationTicks){}
+    void pose(Skeleton actor,String pose,int durationTicks){}
   }
   final Host host=new Host(); final World world=new World();
   Ravager ram=new Ravager(world); Action action=Action.CHARGE;
   int tick,actionTick,impacts,pillarImpacts,lastCharge,lastStomp,nextPillarTick,pillarDisplayFailures,plateJoltTick;
   void crackPillar(){}
   Skeleton pillarSkeleton; UUID pillarSkeletonId;
-  boolean skeletonFallen,pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;
+  boolean pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;
+  Movement skeletonMovement=Movement.PLATFORM;
+  int skeletonFallStart,skeletonLastHail=-1,skeletonLastRupture=-1,skeletonNextCastTick;
   int skeletonLastTriple=-1,skeletonLastBone=-1,skeletonLastMove=-1,skeletonStep;
-  void dropPillarSkeleton(){}
+  void dropPillarSkeleton(){
+    if(WaveSixPillarSkeletonPolicy.shouldFall(impacts,skeletonAlive(),skeletonMovement!=Movement.PLATFORM))
+      skeletonMovement=Movement.FALLING;
+  }
+  void configureSkeletonMovement(){}
+  boolean restorableSkeletonLocation(Location at){return true;}
+  void restoreSpireClocks(Map<String,String> data){}
+  boolean seatSkeletonPlatform(){return true;}
+  Set<Integer> detachedSections=new HashSet<>();
+  void shedArmorPlate(){
+    if(!detachedSections.add(impacts))throw new AssertionError("armor detach repeated for an accepted impact");
+  }
   boolean closed,completed,banked;
   // Mirrors the production pillar bookkeeping the extracted clearPillar()
   // resets: a refused final emergence frame and a refused collider rebuild.
   boolean pillarSettlePending,pillarColliderPending;
   UUID pillarId,persistentId,target; Location pillar;Vector direction;
-  List<BlockDisplay> pillarDisplays=new ArrayList<>(); List<Piece> armor=new ArrayList<>();
+  List<BlockDisplay> pillarDisplays=new ArrayList<>();
   List<Debris> debris=new ArrayList<>();
   final Map<UUID,Mob> swarmActors=new HashMap<>();
   final Map<UUID,Integer> swarmMissingSince=new HashMap<>();
@@ -154,7 +170,7 @@ public class RamRuntimeProbe {
   boolean forgeRestorePending; int forgeRestoreRetryAt;
   void retryPendingForgeRestore() { forgeRestorePending = false; }
   void clearStoneBarrage(){}
-  void createArmor(){armor.clear();for(int i=impacts+1;i<=RiftRamPolicy.ARMOUR_PLATES;i++)armor.add(new Piece(new BlockDisplay(),new Vector(0,2,0),i));}
+  void createArmor(){}
   // Probe seam: the detached host has no real joint transform; the plate is
   // launched from the Ram's accepted position.
   Location plateWorldLocation(Vector offset,double yaw){return ram.getLocation().clone();}
@@ -182,7 +198,6 @@ public class RamRuntimeProbe {
   public static void main(String[] args){
     int plates=RiftRamPolicy.ARMOUR_PLATES;
     RamRuntimeProbe p=new RamRuntimeProbe(); Set<UUID> receipts=new HashSet<>();
-    for(int i=1;i<=plates;i++)p.armor.add(new Piece(new BlockDisplay(),new Vector(0,2,0),i));
     // SUPERSEDED: the retired model gave every impact its own pillar. The roster
     // now holds four ordinary one-hit pillars and one final pillar that absorbs
     // three collisions, so the pillar survives impacts MINOR_PILLARS..REQUIRED-1.
@@ -206,14 +221,8 @@ public class RamRuntimeProbe {
         check(Objects.equals(p.pillarId,standing),"an unfinished pillar stays standing");
         check(!p.pillarDisplays.isEmpty(),"an unfinished pillar keeps its displays");
       }
-      check(p.armor.size()==plates-i,"one 3D armor section retired");
-      check(p.debris.stream().filter(Debris::plate).count()==i,
-              "every accepted impact must shed one real plate body");
-      check(p.debris.stream().filter(Debris::plate).allMatch(d->d.display().isValid()),
-              "a shed plate must keep its own display");
-      check(p.armor.stream().allMatch(a->a.display().isValid()),
-              "impact must not invalidate a plate that is still bolted on");
-      check(p.debris.size()<=RiftRamPolicy.PLATE_DEBRIS_CAP,"debris stays inside the hard cap");
+      check(p.detachedSections.size()==i&&p.detachedSections.contains(i),
+              "one detached plate is dispatched per accepted impact");
       check(p.swarmActors.size()<=RiftRamPolicy.SWARM_CAP,"living elite pack cap");
       p.impact();check(p.impacts==i,"duplicate callback ignored");
       check(p.impactsPresented==i,"impact effect was lost or duplicated");
@@ -225,7 +234,7 @@ public class RamRuntimeProbe {
         RamRuntimeProbe restored=new RamRuntimeProbe();restored.ram=null;Bukkit.loaded=p.ram;
         restored.restore(saved);
         check(restored.impacts==i&&Objects.equals(restored.id(),p.id()),"restart preserves actor and impacts");
-        check(restored.armor.size()==plates-i,"restart preserves the armor stage");
+        check(restored.detachedSections.isEmpty(),"restart replayed detached armor");
         check(restored.pillarId.equals(p.pillarId),"restart preserves pillar identity");
         check(restored.pillarImpacts==p.pillarImpacts,"restart preserves how much of the pillar is gone");
         check(restored.action==Action.RECOVER&&!restored.completed,"restart cannot replay stale action");

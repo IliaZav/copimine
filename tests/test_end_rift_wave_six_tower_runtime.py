@@ -42,7 +42,7 @@ def test_the_tower_planner_alternates_its_three_attacks():
     assert 'action == Action.TRAMPLE' in planner
     assert 'WaveSixTowerPolicy.mayBuild(phase, structures.size())' in planner
     assert 'WaveSixTowerPolicy.cannonsActive(phase)' in planner
-    assert 'WaveSixTowerPolicy.forgeActive(phase)' in planner
+    assert 'ownsActiveForge(phase)' in planner
     assert 'forgeSurge(players, phase)' in planner
 
 
@@ -215,7 +215,7 @@ def test_the_forge_is_a_real_journaled_lava_network():
     # pulse only runs while the journaled lava is actually present.
     assert 'refreshForgeTerrain();' in runtime
     assert 'clearForgeTerrain();' in runtime
-    assert 'if (!forgeLive() || live == null || !WaveSixTowerPolicy.forgeActive(live)' in runtime
+    assert '&& ownsActiveForge(forgeInstalledPhase)' in runtime
     server = SERVER.read_text(encoding='utf-8')
     assert 'public int placeWaveSixForge(' in server
     assert '"RIFT_FORGE"' in server

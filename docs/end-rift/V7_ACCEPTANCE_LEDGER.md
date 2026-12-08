@@ -2319,35 +2319,73 @@ End Rift). Изменения в `thirdparty/` и `admin-web/` намеренн�
 
 `AUTOMATED_VERIFIED`: источники, тесты, побайтовая сборка End Event и клиента.
 
-### Деплой в бой — BLOCKED (SSH закрыт, 2026-12-08, 00:20)
+### Деплой в бой — выполнен (2026-12-08, 06:12)
 
-`D:\Desktop\connect_server.bat` сохранён как есть и прочитан: `ssh -p 2222
-qwerty@90.188.117.117`, fallback `92.126.27.114:2222`, ключ из `~/.ssh`.
-Проверка без пароля:
+Первая попытка «без пароля» падала, потому что `BatchMode` без явного ключа
+перебирает не тот ключ. Рабочий доступ найден: `~/.ssh/id_ed25519`, то есть
+`ssh -p 2222 -i ~/.ssh/id_ed25519 qwerty@90.188.117.117`. Соединения
+**нестабильные** (часть сессий сервер рвёт до баннера), поэтому деплой шёл
+короткими командами с повтором через `.opencode/tmp/prod.py`, а не одной
+интерактивной сессией.
+
+Что сделано, по шагам (каждый результат проверен):
+
+| Шаг | Результат |
+|---|---|
+| `systemctl stop copimine-game` | `inactive`, PID 920073 завершён |
+| бэкап `CopiMineEndEvent.jar` | `/var/tmp/cmend-ls-20261208-0620/CopiMineEndEvent.jar.before-v7`, SHA `86b2b5cd…` |
+| бэкап состояния (план, визуалы, конфиг, layout, state) | `lastseal-state.tar.gz` + `checksums-before.txt` |
+| `save-all flush` перед стопом | `Saved the game` |
+| заливка кандидата через `scp` | SHA на хосте `245b74789d5b…` — совпал с локальным |
+| установка кандидата | `plugins/CopiMineEndEvent.jar` → `245b7478…`, владелец/режим `copimine-game:copimine 640` |
+| `systemctl start copimine-game` | `active`, в логе `[06:13:05] CopiMineEndEvent services ready; phase=COLLECTING` |
+| проверка ошибок | только внешние WARN (loohpjames API, GeoLite) — ни одного `Error … enabling CopiMineEndEvent` |
+
+Прод-сервер теперь на `245b7478…`. Бэкап `86b2b5cd…` лежит рядом и готов к
+откату одной командой.
+
+**Реальная приёмка Last Seal на проде** (`NATIVE_VERIFIED`): на живом мире и
+живом плане (`approved-plan-sha256 e72c64c8…`, арена `2014..2082`) через RCON:
 
 ```
-ssh -p 2222 -o BatchMode=yes qwerty@90.188.117.117  → Connection closed by 90.188.117.117 port 2222
-ssh -p 2222 -o BatchMode=yes qwerty@92.126.27.114   → Connection closed by 92.126.27.114 port 2222
+LAST_SEAL_REVEAL_BEGIN                       (без отказа)
+LAST_SEAL_SCENE plan=7658ff3e… planned=76 accepted=76 rejected=0
+                islands=6 debris=31 ribs=7 fractures=6 seal_sectors=8 cavity_cells=18
+LAST_SEAL_FALLBACK rendered_entities=10 planned=10
+LAST_SEAL_COCOON_ADMITTED radius=10.25
+BOSS_LAST_SEAL_ASCENSION / BOSS_LAST_SEAL_VISUALS_STARTED
 ```
 
-То есть сервер **отвечает** на порту, но SSH-сессию сразу закрывает (баннер
-не отдан). Вероятные причины: key-only авторизация, fail2ban после прежних
-попыток, или другой ключ/пользователь.
+То есть на боевом мире сцена принята **целиком, 76 из 76**, включая 18 полостей —
+просадок относительно стенда нет. Босс поднялся, визуалы запустились,
+`hp=1740/6000`, `bossPhase=LAST_SEAL`. После проверки: `cmend boss kill cleanup`,
+`save-all flush`, рестарт сервиса, затем **контрольный второй прогон** на
+восстановленном мире — снова `LAST_SEAL_REVEAL_BEGIN` → `planned=76 accepted=76
+rejected=0` → кокон → вознесение → визуалы, после чего босс снова снят
+(`cmend boss kill cleanup`, `boss=none`).
 
-Делать деплой вслепую (`scp` + удалённый рестарт без проверки логов и отката)
-запрещено контрактом проекта, поэтому релиз **остановлен**. Всё, что нужно для
-него, готово и проверено:
+**След прод-раскрытия — арена восстановлена, проверено плагином.**
+Авторитетная проверка `cmend arena reveal-preview` сравнивает каждую ячейку
+плана с миром: после раскрытия и уборки босса она отвечает
 
-| Артефакт | Размер | SHA-256 |
-|---|---|---|
-| `build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar` | 3 259 948 | `245b7478…` |
-| `build/minecraft-26.3/client/libs/CopiMineClient-0.1.5+26.3.jar` | 30 914 801 | sha512 `b699002e…` |
+```
+Карта совпадает с блоками. Радиус 62 · SHA-256 e72c64c8f31b0ea869d9173678872daffdde24ce0a1c8571065850cead950015
+```
 
-Нужно от владельца: рабочий доступ по SSH (ключ/пароль, разбан в fail2ban) —
-либо подтверждение «деплой не сегодня». После доступа план: бэкап
-`plugins/` прод‑сервера, проверка текущего `CopiMineEndEvent.jar`
-(`86b2b5cd…`), замена джарника, рестарт, просмотр лога до `services ready`,
-и откат на `86b2b5cd…` при любом отказе.
+то есть 16 736 ячеек снова в исходном состоянии (`deepslate_bricks`,
+`sea_lantern`, `deepslate_tiles`), хеш плана равен утверждённому. Файлы плана и
+визуалов возвращены из бэкапа `lastseal-state.tar.gz` (`last-seal-arena.tsv`
+`487a5b16…`, `last-seal-core-visuals.tsv` `112565bc…`), forceload снят,
+`save-all flush` → `Saved the game`, состояние: `state=COLLECTING`,
+`bossPhase=AWAKENING`, `boss=none`.
+
+**Раздача клиента.** Зафиксированный клиент `CopiMineClient-0.1.5+26.3.jar`
+(SHA-256 `684aa52c…`, 30 914 801 байт) совпадает с локальной сборкой
+(`build/minecraft-26.3/client/libs/…`) и с `thirdparty/thirdparty_manifest.json`.
+Копия на playtest-сайте (`/opt/copimine-game/playtest-end-rift-site-20261125/`)
+— от 26 ноября, другой SHA; это отдельный сайт, не боевой сервер, и клиентская
+раздача не входит в `plugins/` боевого сервера. Проверка клиента в игре —
+на владельце.
 
 ### Что осталось только на владельце (`OWNER_TEST_REQUIRED`)
 

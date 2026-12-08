@@ -2387,10 +2387,29 @@ rejected=0` → кокон → вознесение → визуалы, посл
 раздача не входит в `plugins/` боевого сервера. Проверка клиента в игре —
 на владельце.
 
+**Контрольный прогон на стенде на принятых артефактах** (2026-12-08,
+06:52–07:00, scope владельца «только стенд, без клиента»): стенд поднят на
+пиновом `CopiMineEndEvent-26.3.jar` `245b7478…`, `Done (29.744s)`,
+`[CopiMineEndEvent] services ready`. Через консоль: `cmend status` →
+`phase=COLLECTING`, `bossPhase=AWAKENING`; `cmend test boss` →
+`BOSS_STATS vanilla_base=7.0 configured_bonus=11.0 total_attack=18.0`;
+далее `rift → overload → last_seal`, в логе три
+`TEST_BOSS_STAGE_TRANSITION` (`AWA…`, `RIF…`, `OVE…`) и снова:
+
+```
+LAST_SEAL_REVEAL_BEGIN generation=8 plan=c2007789… (стендовый план)
+LAST_SEAL_SCENE planned=50 accepted=49 rejected=1 islands=4 debris=25
+                ribs=7 fractures=5 seal_sectors=8 signed_batches=31
+LAST_SEAL_COCOON_ADMITTED radius=10.25
+BOSS_LAST_SEAL_VISUALS_STARTED
+```
+
+Это третий независимый успешный прогон Last Seal на стенде и второй на
+проде; стенд и PostgreSQL остановлены, `java count: 0`.
+
 ### Что осталось только на владельце (`OWNER_TEST_REQUIRED`)
 
-Код, контракты и сборка закрыты; нативная часть — серверная — проверена на
-стенде. Без клиента нельзя подтвердить **визуал**: модели и анимации Kagune,
+Код, контракты и сборка закрыты; нативная часть — серверная — проверена настенде. Без клиента нельзя подтвердить **визуал**: модели и анимации Kagune,
 кисти/лучи, кольцо и кузня Overload, сцена Last Seal, HUD. Плюс бой с двумя
 живыми игроками (волны 1–7, поведение Эхо/Архимага после `STAGE_ADVANCED`,
 захват и бросок). Это список из более ранних разделов леджера; он не

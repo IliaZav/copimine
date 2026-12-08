@@ -13,6 +13,7 @@ import me.copimine.dungeon.command.CommandResponse;
 import me.copimine.dungeon.domain.UnlockMode;
 import me.copimine.dungeon.domain.OverlayType;
 import me.copimine.dungeon.store.DungeonDefinitionStore;
+import me.copimine.dungeon.editor.ZoneInventory;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -28,6 +29,7 @@ import org.bukkit.inventory.ItemStack;
 import net.kyori.adventure.text.Component;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -197,10 +199,89 @@ public final class EditorSessionListener implements Listener {
         });
         menu.button(32, Material.COMPARATOR, session.overlayFilter() == null ? "Фильтр · все"
                 : "Фильтр · " + session.overlayFilter().label(), p -> openOverlayFilter(p, session));
+        // Owner rework: zones are the simple way to keep and reuse volumes.
+        menu.button(27, Material.RECOVERY_COMPASS, "Зоны · " + sessions.inventory(player.getUniqueId()).size(),
+                p -> openZoneMenu(p, session));
         if (session.selection() != null) {
+            menu.button(35, Material.NAME_TAG, "Сохранить выделение как зону", p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon zone add зона_" + player.getName().toLowerCase(java.util.Locale.ROOT));
+            });
             menu.button(34, Material.LIME_CONCRETE, "Применить выделение", p -> openSelectionMenu(p, session));
         }
         player.openInventory(menu.inventory);
+    }
+
+    private void openZoneMenu(Player player, EditorSession session) {
+        ZoneInventory inventory = sessions.inventory(player.getUniqueId());
+        List<ZoneInventory.Zone> zones = inventory.zones();
+        int size = Math.min(54, Math.max(27, 18 + zones.size() / 9 * 9 + (zones.size() % 9 == 0 ? 0 : 9)));
+        Menu menu = new Menu(player.getUniqueId(), size, "Зоны · " + zones.size());
+        for (int i = 0; i < zones.size() && i < size - 9; i++) {
+            ZoneInventory.Zone zone = zones.get(i);
+            menu.button(i, zone.owner() == null ? Material.RECOVERY_COMPASS : Material.LODESTONE,
+                    zone.label() + " · " + zone.bounds().volume() + " блоков",
+                    p -> openZone(p, session, zone.id()));
+        }
+        int row = size - 9;
+        if (session.selection() != null) {
+            menu.button(row, Material.LIME_CONCRETE, "Сохранить выделение как зону", p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon zone add зона_" + p.getName().toLowerCase(java.util.Locale.ROOT));
+            });
+        }
+        menu.button(row + 4, Material.COMPASS, "Выбрать зону под собой", p -> {
+            p.closeInventory();
+            p.performCommand("cmdungeon zone pick");
+        });
+        menu.button(row + 8, Material.ARROW, "Назад к жезлу", p -> openToolMenu(p, session));
+        player.openInventory(menu.inventory);
+    }
+
+    private void openZone(Player player, EditorSession session, String zoneId) {
+        ZoneInventory inventory = sessions.inventory(player.getUniqueId());
+        ZoneInventory.Zone zone = inventory.find(zoneId).orElse(null);
+        if (zone == null) {
+            openZoneMenu(player, session);
+            return;
+        }
+        Menu menu = new Menu(player.getUniqueId(), 27, "Зона · " + zone.id());
+        mapButton(menu, 4, Material.MAP, zone.label(), zone.bounds().describe() + " · " + zone.world()
+                + " · " + zone.bounds().volume() + " блоков", p -> openZone(p, session, zone.id()));
+        menu.button(10, Material.STRUCTURE_VOID, "Заменить объём текущим выделением", p -> {
+            p.closeInventory();
+            p.performCommand("cmdungeon zone resize " + zone.id());
+        });
+        menu.button(11, Material.NAME_TAG, "Взять как цель редактора", p -> {
+            if (zone.owner() != null) session.setTarget(zone.owner());
+            p.closeInventory();
+            p.sendActionBar(Component.text(zone.owner() == null
+                    ? "У зоны нет объекта. Сначала привяжите её."
+                    : "Цель: " + zone.owner().describe()));
+        });
+        if (zone.owner() != null) {
+            menu.button(12, Material.IRON_DOOR, "Настройки " + zone.owner().describe(), p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon " + zone.owner().kind().token() + " show " + zone.owner().id());
+            });
+        }
+        menu.button(15, Material.BARRIER, "Удалить зону", p -> {
+            p.closeInventory();
+            p.performCommand("cmdungeon zone remove " + zone.id());
+        });
+        menu.button(22, Material.ARROW, "Назад к списку", p -> openZoneMenu(p, session));
+        player.openInventory(menu.inventory);
+    }
+
+    private void mapButton(Menu menu, int slot, Material material, String text, String lore,
+                           java.util.function.Consumer<Player> action) {
+        menu.button(slot, material, text, action);
+        var item = menu.inventory.getItem(slot);
+        if (item == null) return;
+        var meta = item.getItemMeta();
+        meta.lore(List.of(Component.text(lore)));
+        item.setItemMeta(meta);
+        menu.inventory.setItem(slot, item);
     }
 
     private void openOverlayFilter(Player player, EditorSession session) {

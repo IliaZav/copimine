@@ -20,6 +20,8 @@ PURE_EDITOR = {
     "WandToken.java",
     "EditorPermissions.java",
     "EditorMode.java",
+    "EditorTarget.java",
+    "ZoneInventory.java",
     "EditorSession.java",
     "EditorSessionManager.java",
 }

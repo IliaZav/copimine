@@ -183,6 +183,91 @@ def test_domain_geometry_lifecycle_overlay_and_wand(core, tmp_path):
     assert "PASS dungeon domain" in output
 
 
+ZONE_SOURCE = r'''
+import java.util.*;
+import me.copimine.dungeon.domain.*;
+import me.copimine.dungeon.editor.*;
+
+public class ZoneInventoryProbe {
+    static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    public static void main(String[] args) {
+        ZoneInventory inventory = ZoneInventory.forPlayer(UUID.randomUUID());
+        ZoneInventory.Zone small = inventory.add("Спавн босса", "world", Cuboid.of(0, 60, 0, 4, 64, 4));
+        ZoneInventory.Zone big = inventory.add("spawn boss", "world", Cuboid.of(-8, 40, -8, 8, 80, 8));
+
+        // Readable ids, duplicate labels get a suffix instead of overwriting.
+        check(small.id().equals("spavn_bossa"), "transliterated id expected, got " + small.id());
+        check(!big.id().equals(small.id()), "duplicate labels must not overwrite a zone");
+        check(big.id().startsWith("spawn_boss"), "duplicate id must keep the readable base");
+
+        // Wand pick: smallest volume that contains the block wins.
+        check(inventory.pick("world", 2, 61, 2).orElseThrow().id().equals(small.id()),
+                "a pick inside both zones must choose the smaller one");
+        check(inventory.pick("world", 7, 61, 7).orElseThrow().id().equals(big.id()),
+                "a pick outside the small zone must choose the larger one");
+        check(inventory.pick("world", 40, 61, 40).isEmpty(), "a pick outside every zone must be empty");
+
+        // Linking, relabelling and resizing keep the id stable.
+        EditorTarget gate = EditorTarget.gate("gate_abc");
+        check(inventory.link(small.id(), gate), "link must find the zone by id, case-insensitive");
+        check(inventory.link(small.id().toUpperCase(), gate), "link must accept upper case ids");
+        check(inventory.find(small.id()).orElseThrow().owner().equals(gate), "owner not stored");
+        inventory.update(small.id(), Cuboid.of(0, 60, 0, 9, 69, 9), "Новая метка");
+        ZoneInventory.Zone resized = inventory.find(small.id()).orElseThrow();
+        check(resized.id().equals(small.id()), "resize must not change the id");
+        check(resized.bounds().maxX() == 9, "new bounds not applied");
+        check(resized.label().equals("Новая метка"), "new label not applied");
+
+        // Listing is per world and per owner, and removal is exact.
+        check(inventory.inWorld("world").size() == 2, "world filter wrong");
+        check(inventory.inWorld("nether").isEmpty(), "other world must be empty");
+        check(inventory.ownedBy("gate_abc").size() == 1, "owner filter wrong");
+        check(inventory.remove(small.id()), "remove must report success");
+        check(inventory.find(small.id()).isEmpty(), "removed zone still present");
+
+        // The cap is enforced with a spoken message, not a silent drop.
+        ZoneInventory full = new ZoneInventory();
+        for (int i = 0; i < 512; i++) full.add("z" + i, "world", Cuboid.of(i, 0, 0, i, 0, 0));
+        boolean refused = false;
+        try {
+            full.add("overflow", "world", Cuboid.of(0, 0, 0, 0, 0, 0));
+        } catch (IllegalStateException expected) {
+            refused = true;
+        }
+        check(refused, "the 513th zone must be refused");
+
+        // Slug rules: latin lowercase, digits, underscores, Cyrillic transliterated.
+        check(ZoneInventory.slug("  Привет, Мир!  ").equals("privet_mir"), "slug: " + ZoneInventory.slug("  Привет, Мир!  "));
+        check(ZoneInventory.slug("").equals("zone"), "empty label falls back to zone");
+        check(ZoneInventory.slug("UPPER Case").equals("upper_case"), "latin must be lowercased");
+
+        // Session target keeps the room selection in sync in both directions.
+        EditorSession session = new EditorSession(UUID.randomUUID(), "builder");
+        session.setTarget(EditorTarget.gate("gate_abc"));
+        check(session.selectedRoomId() == null, "gate target must not change the room");
+        session.selectRoom("room_a");
+        check(session.target().equals(EditorTarget.room("room_a")), "room select must retarget");
+        session.setTarget(EditorTarget.secret("secret_x"));
+        check("room_a".equals(session.selectedRoomId()), "secret target must keep the room, got "
+                + session.selectedRoomId());
+        session.clearTarget();
+        check(session.target() == null && session.selectedRoomId() == null, "clear must drop both");
+
+        System.out.println("PASS zone inventory");
+    }
+}
+'''
+
+
+def test_zone_inventory_and_target(core, tmp_path):
+    classes = compile_fixture(tmp_path, core, ZONE_SOURCE, "ZoneInventoryProbe")
+    output = run_fixture(classes, "ZoneInventoryProbe")
+    assert "PASS zone inventory" in output
+
+
 def test_pure_core_has_no_bukkit_imports():
     """The probe only works because the core stays Bukkit-free; enforce it."""
     from tests.dungeon_probe import pure_sources

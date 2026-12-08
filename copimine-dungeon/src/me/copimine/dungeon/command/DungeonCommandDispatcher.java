@@ -19,6 +19,8 @@ import me.copimine.dungeon.editor.EditorMode;
 import me.copimine.dungeon.editor.EditorPermissions;
 import me.copimine.dungeon.editor.EditorSession;
 import me.copimine.dungeon.editor.EditorSessionManager;
+import me.copimine.dungeon.editor.EditorTarget;
+import me.copimine.dungeon.editor.ZoneInventory;
 import me.copimine.dungeon.store.AuditLog;
 import me.copimine.dungeon.store.DungeonCatalog;
 import me.copimine.dungeon.store.DungeonDefinitionStore;
@@ -26,6 +28,7 @@ import me.copimine.dungeon.store.DungeonDefinitionStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -39,6 +42,9 @@ import java.util.function.Consumer;
  * of the plugin entirely.</p>
  */
 public final class DungeonCommandDispatcher {
+
+    /** A drafting zone larger than this is almost always a mis-clicked corner. */
+    private static final int MAX_ZONE_VOLUME = 4_000_000;
 
     private final DungeonDefinitionStore store;
     private final EditorSessionManager sessions;
@@ -209,6 +215,83 @@ public final class DungeonCommandDispatcher {
             case "editor list" -> {
                 lines.add("Выданные права строителя (" + sessions.grantCount() + "):");
                 lines.addAll(sessions.grantLines());
+                return CommandResponse.ok(lines);
+            }
+            case "zone add" -> {
+                return zoneAdd(actor, route.argument("name"), lines);
+            }
+            case "zone list" -> {
+                return zoneList(actor, lines);
+            }
+            case "zone pick" -> {
+                return zonePick(actor, lines);
+            }
+            case "zone link" -> {
+                String explicit = route.argument("objectId");
+                if (explicit == null) {
+                    EditorSession linkSession = sessions.session(actor.id());
+                    EditorTarget linkTarget = linkSession != null ? linkSession.target() : null;
+                    if (linkTarget == null) {
+                        // Owner rework: no guessing. A link without an object
+                        // needs an explicit target first.
+                        return CommandResponse.fail("К чему привязать зону? Укажите объект: "
+                                + "/cmdungeon zone " + route.argument("zoneId")
+                                + " link <roomId|gateId|secretId|spawnId>, или сначала выберите "
+                                + "цель: /cmdungeon target <id>.");
+                    }
+                }
+                return zoneLink(actor, route, lines);
+            }
+            case "zone remove" -> {
+                return requirePlayerInventory(actor, lines).map(inventory -> inventory.remove(
+                                route.argument("zoneId"))
+                                ? CommandResponse.ok("Зона '" + route.argument("zoneId") + "' удалена.")
+                                : CommandResponse.fail("Зона '" + route.argument("zoneId") + "' не найдена."))
+                        .orElseGet(() -> CommandResponse.fail(lines));
+            }
+            case "zone rename" -> {
+                ZoneInventory inventory = requirePlayerInventory(actor, lines).orElse(null);
+                if (inventory == null) return CommandResponse.fail(lines);
+                String id = route.argument("zoneId");
+                Optional<ZoneInventory.Zone> renamed = inventory.update(id, null, route.argument("name"));
+                if (renamed.isEmpty()) return CommandResponse.fail("Зона '" + id + "' не найдена.");
+                lines.add("Зона '" + id + "' теперь называется '" + renamed.get().label() + "'.");
+                return CommandResponse.ok(lines);
+            }
+            case "zone resize" -> {
+                ZoneInventory inventory = requirePlayerInventory(actor, lines).orElse(null);
+                if (inventory == null) return CommandResponse.fail(lines);
+                String id = route.argument("zoneId");
+                ZoneInventory.Zone zone = inventory.find(id).orElse(null);
+                if (zone == null) return CommandResponse.fail("Зона '" + id + "' не найдена.");
+                Cuboid selection = selectionInWorld(actor, zone.world());
+                if (selection == null) {
+                    return CommandResponse.fail("Сначала выделите две точки в мире '" + zone.world() + "'.");
+                }
+                inventory.update(id, selection, null);
+                lines.add("Зона '" + id + "' теперь " + selection.describe() + ".");
+                return CommandResponse.ok(lines);
+            }
+            case "target" -> {
+                EditorSession session = requireSession(actor, lines);
+                if (session == null) return CommandResponse.fail(lines);
+                String id = route.argument("id");
+                EditorTarget editorTarget = resolveTarget(id);
+                if (editorTarget == null) {
+                    return CommandResponse.fail("Объект '" + id + "' не найден в каталоге или инвентаре зон.");
+                }
+                session.setTarget(editorTarget);
+                lines.add("Редактируем: " + editorTarget.describe());
+                if (editorTarget.kind() != EditorTarget.Kind.ROOM) {
+                    lines.add("Shift+ПКМ жезлом откроет настройки этой цели.");
+                }
+                return CommandResponse.ok(lines);
+            }
+            case "target clear" -> {
+                EditorSession session = requireSession(actor, lines);
+                if (session == null) return CommandResponse.fail(lines);
+                session.clearTarget();
+                lines.add("Цель редактора сброшена.");
                 return CommandResponse.ok(lines);
             }
             case "editor mode" -> {
@@ -920,6 +1003,156 @@ public final class DungeonCommandDispatcher {
             return null;
         }
         return sessions.open(actor.id(), actor.name());
+    }
+
+    // ------------------------------------------------------------------
+    // Owner rework: zone inventory + explicit target
+    // ------------------------------------------------------------------
+
+    /**
+     * Returns the actor's zone inventory, or {@code null} after adding the
+     * honest refusal to {@code lines}. Console has no session, so it has no
+     * inventory either: zones are per builder and per night of building.
+     */
+    private Optional<ZoneInventory> inventoryOf(CommandActor actor) {
+        return actor.id() == null ? Optional.empty() : Optional.of(sessions.inventory(actor.id()));
+    }
+
+    private Optional<ZoneInventory> requirePlayerInventory(CommandActor actor, List<String> lines) {
+        Optional<ZoneInventory> inventory = inventoryOf(actor);
+        if (inventory.isEmpty()) {
+            lines.add("Инвентарь зон есть только у игрока в игре; консоль работает по явным координатам.");
+        }
+        return inventory;
+    }
+
+    /** First pick action: save the two-corner selection as a named zone. */
+    private CommandResponse zoneAdd(CommandActor actor, String name, List<String> lines) {
+        EditorSession session = requireSession(actor, lines);
+        if (session == null) return CommandResponse.fail(lines);
+        Cuboid selection = session.selection();
+        if (selection == null) {
+            return CommandResponse.fail("Выделите две точки жезлом — ЛКМ и ПКМ по блокам.");
+        }
+        String world = session.world() != null ? session.world() : actor.world();
+        if (world == null) {
+            return CommandResponse.fail("Нет мира для выделения. Выделите блоки в нужном мире.");
+        }
+        if (selection.volume() > MAX_ZONE_VOLUME) {
+            return CommandResponse.fail("Слишком большая зона: " + selection.volume()
+                    + " блоков, лимит " + MAX_ZONE_VOLUME + ".");
+        }
+        try {
+            ZoneInventory.Zone zone = sessions.inventory(actor.id()).add(name, world, selection);
+            lines.add("Зона '" + zone.label() + "' (" + zone.id() + ") — " + selection.describe() + ".");
+            lines.add("Привязать к объекту: /cmdungeon zone " + zone.id() + " link, кнопка «В объект» в меню жезла.");
+            return CommandResponse.ok(lines);
+        } catch (IllegalStateException | IllegalArgumentException refused) {
+            return CommandResponse.fail(refused.getMessage());
+        }
+    }
+
+    /** Lists the builder's zones with their volume and owning object. */
+    private CommandResponse zoneList(CommandActor actor, List<String> lines) {
+        Optional<ZoneInventory> inventory = inventoryOf(actor);
+        if (inventory.isEmpty()) {
+            lines.add("Инвентарь зон есть только у игрока в игре.");
+            return CommandResponse.ok(lines);
+        }
+        List<ZoneInventory.Zone> zones = inventory.get().zones();
+        if (zones.isEmpty()) {
+            lines.add("Зон пока нет: выделите две точки жезлом и выполните /cmdungeon zone add <название>.");
+            return CommandResponse.ok(lines);
+        }
+        lines.add("Зоны (" + zones.size() + "):");
+        for (ZoneInventory.Zone zone : zones) {
+            lines.add(zone.id() + " · " + zone.label() + " · " + zone.world() + " " + zone.bounds().describe()
+                    + " · " + zone.bounds().volume() + " блоков"
+                    + (zone.owner() == null ? " · без объекта" : " · " + zone.owner().describe()));
+        }
+        return CommandResponse.ok(lines);
+    }
+
+    /** Second pick action: choose the saved zone under the builder's feet. */
+    private CommandResponse zonePick(CommandActor actor, List<String> lines) {
+        EditorSession session = requireSession(actor, lines);
+        Optional<ZoneInventory> inventory = inventoryOf(actor);
+        if (session == null || inventory.isEmpty()) return CommandResponse.fail(lines);
+        return inventory.get().pick(actor.world(), actor.x(), actor.y(), actor.z())
+                .map(zone -> {
+                    session.setTarget(EditorTarget.room(zone.id()));
+                    lines.add("Выбрана зона '" + zone.label() + "' (" + zone.id() + ") — "
+                            + zone.bounds().describe() + ".");
+                    if (zone.owner() != null) {
+                        session.setTarget(zone.owner());
+                        lines.add("Цель редактора: " + zone.owner().describe() + ".");
+                    }
+                    return CommandResponse.ok(lines);
+                })
+                .orElseGet(() -> CommandResponse.fail("Под вами нет сохранённой зоны. "
+                        + "Сохранить новую: /cmdungeon zone add <название>."));
+    }
+
+    /**
+     * Links a zone to a dungeon object. The durable catalogue gets the zone's
+     * bounds only when the zone is linked; until then it is a drafting aid.
+     */
+    private CommandResponse zoneLink(CommandActor actor, CommandRegistry.Route route, List<String> lines) {
+        Optional<ZoneInventory> inventory = inventoryOf(actor);
+        if (inventory.isEmpty()) {
+            lines.add("Инвентарь зон есть только у игрока в игре.");
+            return CommandResponse.fail(lines);
+        }
+        String zoneId = route.argument("zoneId");
+        ZoneInventory.Zone zone = inventory.get().find(zoneId).orElse(null);
+        if (zone == null) return CommandResponse.fail("Зона '" + zoneId + "' не найдена.");
+        String requested = route.argument("objectId");
+        if (requested == null) {
+            EditorSession current = sessions.session(actor.id());
+            EditorTarget suggestion = current != null ? current.target() : null;
+            if (suggestion != null) {
+                requested = suggestion.id();
+            } else {
+                return CommandResponse.fail("К чему привязать зону? Укажите объект: "
+                        + "/cmdungeon zone " + zoneId + " link <roomId|gateId|secretId|spawnId>, "
+                        + "или сначала выберите цель: /cmdungeon target <id>.");
+            }
+        }
+        EditorTarget target = resolveTarget(requested);
+        if (target == null) {
+            // Owner rework: one explicit target. Guessing from the zone name
+            // used to silently pick a nonexistent room and report success.
+            return CommandResponse.fail("Объект '" + requested + "' не найден в каталоге. Сначала "
+                    + "выберите цель: /cmdungeon target <id> или откройте меню жезла.");
+        }
+        inventory.get().link(zoneId, target);
+        if (target.kind() == EditorTarget.Kind.ROOM) {
+            CommandResponse applied = roomMutate(target.id(), lines,
+                    builder -> builder.bounds(zone.bounds()),
+                    "Зона '" + zoneId + "' привязана к комнате '" + target.id() + "'.");
+            return applied;
+        }
+        EditorSession session = sessions.session(actor.id());
+        if (session != null) session.setTarget(target);
+        lines.add("Зона '" + zoneId + "' привязана к " + target.describe()
+                + ". Форму границ объекта задайте кнопкой «Заменить объём» или /cmdungeon "
+                + target.kind().token() + " bounds " + target.id() + ".");
+        return CommandResponse.ok(lines);
+    }
+
+    /** Resolves an id to a catalogue object or to a saved zone's owner. */
+    private EditorTarget resolveTarget(String id) {
+        if (id == null || id.isBlank()) return null;
+        if (store.catalog().room(id) != null) return EditorTarget.room(id);
+        if (store.catalog().gate(id) != null) return EditorTarget.gate(id);
+        if (store.catalog().secret(id) != null) return EditorTarget.secret(id);
+        if (store.catalog().spawn(id) != null) return EditorTarget.spawn(id);
+        for (EditorSession session : sessions.sessions()) {
+            ZoneInventory inventory = sessions.inventory(session.actorId());
+            Optional<ZoneInventory.Zone> zone = inventory.find(id);
+            if (zone.isPresent() && zone.get().owner() != null) return zone.get().owner();
+        }
+        return null;
     }
 
     private CommandResponse setRewardAnchor(CommandActor actor, String roomId) {

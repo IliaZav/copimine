@@ -212,10 +212,33 @@ public final class CommandTree {
                 CommandNode.literal("give", grant, false, false, false,
                         argCmd(CommandNode.ArgType.PLAYER, "player", grant)));
 
+        // Owner rework: the wand keeps a zone inventory, and one explicit target
+        // replaces copying generated ids out of chat.
+        CommandNode zone = CommandNode.literal("zone", builder, false, false, false,
+                cmd("add", builder).with(argCmd(CommandNode.ArgType.ZONE_NAME, "name", builder)),
+                cmd("list", builder),
+                CommandNode.literal("pick", builder, false, false, true),
+                CommandNode.literal("link", builder, false, false, false,
+                        CommandNode.argument(CommandNode.ArgType.ZONE_ID, "zoneId", builder,
+                                optArg(CommandNode.ArgType.EDITOR_TARGET_ID, "objectId", builder))
+                                .asCommand()),
+                CommandNode.literal("remove", builder, false, false, false,
+                        argCmd(CommandNode.ArgType.ZONE_ID, "zoneId", builder)),
+                CommandNode.literal("rename", builder, false, false, false,
+                        CommandNode.argument(CommandNode.ArgType.ZONE_ID, "zoneId", builder,
+                                optArg(CommandNode.ArgType.ZONE_NAME, "name", builder)).asCommand()),
+                CommandNode.literal("resize", builder, false, false, true,
+                        argCmd(CommandNode.ArgType.ZONE_ID, "zoneId", builder)));
+        CommandNode target = CommandNode.literal("target", builder, false, false, false,
+                cmd("clear", builder),
+                CommandNode.argument(CommandNode.ArgType.ZONE_ID, "id", builder).asCommand());
+
         List<CommandNode> children = new ArrayList<>();
         children.add(cmd("help", null));
         children.add(cmd("status", builder));
         children.add(wand);
+        children.add(zone);
+        children.add(target);
         children.add(editor);
         children.add(playerCmd("pos1", builder));
         children.add(playerCmd("pos2", builder));

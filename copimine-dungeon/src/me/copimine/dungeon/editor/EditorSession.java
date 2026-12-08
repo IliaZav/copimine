@@ -22,6 +22,7 @@ public final class EditorSession {
     private int[] corner1;
     private int[] corner2;
     private String selectedRoomId;
+    private EditorTarget target;
     private String world;
     private boolean overlayVisible = true;
     private OverlayType overlayFilter;
@@ -93,6 +94,28 @@ public final class EditorSession {
 
     public void selectRoom(String roomId) {
         this.selectedRoomId = roomId;
+        if (roomId != null) {
+            this.target = EditorTarget.room(roomId);
+        } else if (target != null && target.kind() == EditorTarget.Kind.ROOM) {
+            this.target = null;
+        }
+    }
+
+    /** The object the wand currently edits; {@code null} when nothing is targeted. */
+    public EditorTarget target() {
+        return target;
+    }
+
+    public void setTarget(EditorTarget target) {
+        this.target = target;
+        if (target != null && target.kind() == EditorTarget.Kind.ROOM) {
+            this.selectedRoomId = target.id();
+        }
+    }
+
+    public void clearTarget() {
+        this.target = null;
+        this.selectedRoomId = null;
     }
 
     public void clearSelection() {

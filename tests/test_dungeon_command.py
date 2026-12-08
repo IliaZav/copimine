@@ -80,6 +80,9 @@ public class DungeonCommandProbe {
             session.setCorner1(1, 2, 3);
             session.setCorner2(4, 5, 6);
             session.selectRoom("rose");
+            // The zone commands use the session's explicit target, not a room
+            // that was merely selected, so the rig keeps them separate.
+            session.clearTarget();
         }
 
         CommandResponse run(String line) {
@@ -95,6 +98,7 @@ public class DungeonCommandProbe {
             case "complete" -> complete();
             case "permissions" -> permissions();
             case "wand" -> wand();
+            case "zones" -> zones();
             default -> throw new AssertionError("unknown scenario " + scenario);
         }
     }
@@ -290,6 +294,56 @@ public class DungeonCommandProbe {
         System.out.println("PASS dungeon permissions and safety flags");
     }
 
+    static void zones() {
+        Rig rig = new Rig();
+        // Save the current two-corner selection under a readable name.
+        CommandResponse added = rig.run("zone add Boevaya");
+        check(added.success(), "zone add must save the selection: " + added.lines());
+        ZoneInventory inventory = rig.sessions.inventory(BUILDER);
+        check(inventory.size() == 1, "zone add must store exactly one zone");
+        ZoneInventory.Zone zone = inventory.zones().get(0);
+        check(zone.id().equals("boevaya"), "careful id: " + zone.id());
+
+        CommandResponse listed = rig.run("zone list");
+        check(listed.success() && String.join("\n", listed.lines()).contains(zone.id()),
+                "zone list must show the saved zone: " + listed.lines());
+
+        // Linking is explicit: no target means a refusal, not a guess.
+        CommandResponse implicit = rig.run("zone link " + zone.id());
+        check(!implicit.success(), "a link without a target must be refused: " + implicit.lines());
+
+        CommandResponse defaulted = rig.run("target rose");
+        check(defaulted.success(), "choosing a target must succeed: " + defaulted.lines());
+        CommandResponse linked = rig.run("zone link " + zone.id());
+        check(linked.success(), "linking to a real room must succeed: " + linked.lines());
+        check("rose".equals(inventory.find(zone.id()).orElseThrow().owner().id()),
+                "the link must be recorded on the zone");
+        Cuboid bounds = rig.store.catalog().room("rose").bounds();
+        check(bounds.equals(zone.bounds()), "linking to a room must apply the zone bounds: " + bounds);
+
+        CommandResponse renamed = rig.run("zone rename " + zone.id() + " Novaya_metka");
+        check(renamed.success(), "rename must succeed: " + renamed.lines());
+        check(inventory.find(zone.id()).orElseThrow().label().equals("Novaya_metka"), "label not applied");
+
+        CommandResponse removed = rig.run("zone remove " + zone.id());
+        check(removed.success() && inventory.size() == 0, "remove must delete the zone: " + removed.lines());
+        CommandResponse missing = rig.run("zone remove " + zone.id());
+        check(!missing.success(), "removing twice must be an honest refusal");
+
+        // An unknown target is a refusal with a reason.
+        CommandResponse badTarget = rig.run("target does_not_exist");
+        check(!badTarget.success(), "unknown target must be refused: " + badTarget.lines());
+        CommandResponse targetRun = rig.run("target rose_gate");
+        check(targetRun.success(), "a catalogue gate must be a valid target: " + targetRun.lines());
+        check(rig.sessions.session(BUILDER).target().equals(EditorTarget.gate("rose_gate")),
+                "the session must keep the gate as its target");
+        CommandResponse cleared = rig.run("target clear");
+        check(cleared.success() && rig.sessions.session(BUILDER).target() == null,
+                "target clear must drop the target");
+
+        System.out.println("PASS dungeon zone inventory commands");
+    }
+
     static void wand() {
         Rig rig = new Rig();
         List<String> minted = new ArrayList<>();
@@ -348,6 +402,7 @@ def compiled(core, tmp_path_factory):
     ("complete", "PASS dungeon tab completion"),
     ("permissions", "PASS dungeon permissions and safety flags"),
     ("wand", "PASS dungeon wand issuance"),
+    ("zones", "PASS dungeon zone inventory commands"),
 ])
 def test_cmdungeon_contract(compiled, scenario, marker):
     output = run_fixture(compiled, "DungeonCommandProbe", scenario, timeout=60)

@@ -42,6 +42,12 @@ public final class CommandNode {
         EDITOR_MODE,
         OVERLAY_FILTER,
         WORLD,
+        /** A free-form zone label (transliteration happens in the inventory). */
+        ZONE_NAME,
+        /** An id of a saved zone in the builder's inventory, not the catalogue. */
+        ZONE_ID,
+        /** Id of any catalogue object or saved zone; resolved by the dispatcher. */
+        EDITOR_TARGET_ID,
         INTEGER
     }
 

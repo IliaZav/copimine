@@ -2420,3 +2420,149 @@ BOSS_LAST_SEAL_VISUALS_STARTED
 захват и бросок). Это список из более ранних разделов леджера; он не
 сократился.
 
+## Нативный прогон 2026-12-09: волны 6–7, Страж и бой Last Seal
+
+Стенд `local-runtime/end-rift-server-26.3` (Paper 26.3, Temurin 25), реальный
+Fabric-клиент `DummyRift` (`0dd75322-f65a-3075-a591-9fa25596b3b2`), вход через
+`online-mode=false` и `enforce-secure-profile=false`. Все строки ниже —
+фактический вывод серверной консоли; журнал сервера ротируется при рестарте,
+поэтому цитаты волн 6–7 сохранены из вывода этого же прогона до рестарта
+11:41, а строки Стража и Last Seal — из `sandbox-console-probe.log`.
+
+### Волна 6 — осада (`NATIVE_VERIFIED`)
+
+```
+WAVE_TEST_STARTED ... wave=6 objective=RIFT_RAM ... mode=combat
+RIFT_RAM_AWAKENING beat=1 ... beat=2 ... beat=3
+RIFT_RAM health=191/191
+WAVE_MOB_DAMAGE ... source=rift_ram
+```
+
+Таран прошёл все три такта пробуждения, башни и укрепления стояли, урон
+`WAVE_MOB_DAMAGE` записан; таран убил dummy-игрока (смерть игрока — часть
+приёмки, а не дефект). HUNT/RAGE и старая тюрьма W6 не появлялись.
+
+### Волна 7 — раскол реальности (`NATIVE_VERIFIED`)
+
+```
+WAVE_TEST_STARTED ... wave=7 objective=REALITY_SPLIT
+WAVE7_WARDEN_SLAM ... coverage=0.25
+WAVE7_WARDEN_ECHO_SPACE caught=1 damage_each=10.00
+WAVE7_WARDEN_SWEEP volume=12x10x4.0
+route=[WARDEN, PERSONAL_ECHO, MOBILE_MARKSMAN, ARCHMAGE, ...]
+END_RIFT_WAVE7_SOLO_TRIAL_NO_DIVIDER one_room=true
+```
+
+Продвижение трибунала шло по маршруту без дивайдера, Эхо-пространство
+захватило ровно одного игрока и нанесло 10.00 каждому, площадка развёртки
+12×10×4.0.
+
+### Страж — четыре фазы (`NATIVE_VERIFIED`)
+
+```
+BOSS_STATS ... total_attack=18.0 players=2 hp=6000
+BOSS_STAGE_ENTERED phase=RIFT     health=4140.0 max=6000.0
+BOSS_STAGE_ENTERED phase=OVERLOAD health=2940.0 max=6000.0
+BOSS_STAGE_ENTERED phase=LAST_SEAL health=1740.0 max=6000.0
+GUARDIAN_V5_MOVE move=FAN ... GUARDIAN_V5_FAN half_angle=62.5
+BOSS_SPELL_SELECTED spell=rift_projectile
+PHASE4_TRANSITION_CINEMATIC_START total_ticks=64
+BOSS_LAST_SEAL_ASCENSION
+BOSS_LAST_SEAL_VISUALS_STARTED
+```
+
+Пороги 70/49/29 % совпали с 4140/2940/1740 от 6000; физические приёмы
+(HEAVY/FAN), снаряды и переходная кат-сцена отработали.
+
+### Сцена Last Seal (`NATIVE_VERIFIED`)
+
+```
+LAST_SEAL_SCENE planned=50 accepted=49 rejected=1 islands=4 debris=25
+                ribs=7 fractures=5 seal_sectors=8 signed_batches=31
+LAST_SEAL_FALLBACK rendered_entities=8 planned=8
+LAST_SEAL_COCOON_ADMITTED generation=11 radius=10.25
+```
+
+Один отказ плана (`rejected=1`) — ожидаемое ограничение стендовой коробки
+`[-20,19,-20]..[20,109,20]`; сцена собрана из 49 принятых батчей.
+
+### Бой с Kagune: реальные попадания (`NATIVE_VERIFIED`)
+
+Стендовый dummy вооружён только серверной командой урона, поэтому попадание
+подаётся тем же событием, что и удар мечом:
+
+```
+/minecraft:tp DummyRift -4.44 64.0 -0.43 180 -30
+/damage @e[type=slime,distance=..4,limit=1] 100 minecraft:player_attack by DummyRift
+```
+
+```
+RIFT_TENTACLE_DAMAGE_ATTEMPT ... cancelled_before=false attacker_active=true window_open=true
+RIFT_TENTACLE_DAMAGE ... slot=5 ... damage=100.000 health_before=180.000 health_after=80.000
+RIFT_TENTACLE_DAMAGE_ROUTE ... region=0 ... final_damage=100.000
+```
+
+У каждого стража шесть секций-носителей (`RIFT_TENTACLE_REGIONS ... sections=6
+carriers=6`), слоты 0–5, здоровье каждого 200.0 (`health_before=200.000` у
+слотов 0/1/3, 180.0 у уже задетого слота 5). Попадания в разные секции
+независимы, состояние визуала менялось `CRITICAL` → `DEAD`.
+
+Все шесть стражей добиты (двенадцать попаданий: одно на 20 и одиннадцать по
+100, разные носители):
+
+```
+RIFT_GUARDIAN_DESTROYED slot=5 destroyed=1 living=5
+RIFT_GUARDIAN_DESTROYED slot=1 destroyed=2 living=4
+RIFT_GUARDIAN_DESTROYED slot=0 destroyed=3 living=3
+RIFT_GUARDIAN_DESTROYED slot=3 destroyed=4 living=2
+RIFT_GUARDIAN_DESTROYED slot=2 destroyed=5 living=1
+RIFT_GUARDIAN_DESTROYED slot=4 destroyed=6 living=0
+RIFT_COCOON_BROKEN_PERMANENT generation=11 destroyed=6
+RIFT_COCOON_FALL_BEGIN ... stage=FALLING fall_ticks=40 landing_ticks=20
+RIFT_COCOON_SHATTER ... plates=18 ticks=52
+RIFT_COCOON_LANDING ... x=0 y=65 z=0
+RIFT_COCOON_FALL_STAGE ... stage=MELEE_FURY melee_fury=true
+RIFT_GUARDIAN_SHIELD_BROKEN boss=055e4a33... active_ms=1383742 duration_ms=15000
+```
+
+То есть щит кокона снимается только после уничтожения всех шести Kagune,
+кокон падает 40 тиков, разбивается на 18 пластин, садится в центр (0,65,0) и
+переходит в `MELEE_FURY`; окно уязвимости щита — 15 с.
+
+### Порог разрушения и финал (`NATIVE_VERIFIED`, `BLOCKED` для наград)
+
+```
+BOSS_ADMIN_HEALTH_SET before=2040.0 damage=700.0 after=1340.0
+BOSS_ADMIN_HEALTH_SET before=1340.0 damage=700.0 after=640.0
+LAST_SEAL_GROUND_COLLAPSE stage=1 hp=640.0
+BOSS_DISPOSABLE_DEFEAT ... official_rewards=false
+RESTORATION_SEAL_ACTIVE sealed_players=1 ticks=100
+RESTORATION_SEAL_RELEASED reason=elapsed
+```
+
+Порог прогрессивного разрушения арены сработал на 640 HP; смерть
+одноразового Стража запустила печать восстановления и корректно её сняла,
+после чего стенд вернулся в `bossPhase=AWAKENING`, `boss=none`.
+
+Награды и `victory` официального боя на стенде недостижимы: официальный план
+Last Seal требует полноразмерной арены, а стенд — коробка 40×40. Это
+`BLOCKED` (не pass); официальный прогон с `planned=76 accepted=76` и
+восстановлением арены зафиксирован выше по леджеру.
+
+### Исправления, без которых прогон не проходил
+
+| Дефект | Причина (доказана логом) | Правка |
+|---|---|---|
+| Носители секций исчезали | ClearLag `mob-spawn-limiter` отменял хвост из 36 `Slime` | спавн с `SpawnReason.CURED` (в конфиге сервера `exempt-spawn-reasons: [CURED]`); регрессия в `tests/test_end_rift_tentacle_multipart_hitboxes.py` |
+| Тело стража уходило под пол | ноги вычислялись из сэмпла кубоида (STONE на y−11), сущность удалялась до допуска | тело ставится на проверенную землю корня босса (`permanentCarrierFeet`), конечности следуют кубоидам через `teleportCombatEntity` |
+| Конечности не двигались | прямой `Entity#teleport` отклонялся анти-побеговым слушателем (`WAVE_TELEPORT_BLOCKED reason=no-internal-permit`) | телепорт через `teleportCombatEntity` |
+| Сцена Last Seal не запускалась у тестового Стража | `arenaMergeRevealPending` требовал официальный план у любого босса | требование плана только для `isOfficialBoss`, одноразовый босс получает стендовую сцену |
+
+### Что осталось непроверенным (`BLOCKED`)
+
+- Визуал Kagune/кокона/кольца: захват окна клиента даёт чистый чёрный кадр
+  (PrintWindow/HDC), поэтому только строки лога. `BLOCKED`, не pass.
+- Урон стрелами по Kagune: носители `setCollidable(false)`, стрела не может
+  выбрать хитбокс. Ближний бой проверен, projectile — нет.
+- Захват/бросок игрока: в прогоне стражи били `SMALL_STRIKE`, но dummy
+  телепортировался вручную; полноценный захват живым игроком — за владельцем.

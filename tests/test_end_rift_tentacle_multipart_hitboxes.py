@@ -28,7 +28,10 @@ def test_six_native_sections_are_admitted_before_guardian_slot():
                     "                                      TentacleAnimationPolicy.Kind kind, int slot, Player target)")
     assert spawn.index("spawnTentacleHitRegions(") < spawn.index("guardianDeaths.markAlive(")
     assert "bodySections.get(PermanentKaguneRig.BODY_SECTION)" in spawn
-    carrier = _method("private LivingEntity spawnPermanentKaguneCarrier(")
+    # The guard has two overloads: the short one delegates, the 7-arg one owns
+    # the spawn. Check the whole carrier region, not just the first overload.
+    carrier_start = SOURCE.index("private LivingEntity spawnPermanentKaguneCarrier(")
+    carrier = SOURCE[carrier_start:SOURCE.index("private boolean spawnTentacleHitRegions(", carrier_start)]
     assert "section.carrierFeet(display.getLocation())" in carrier
     assert "scale.setBaseValue(bodyCarrierScale)" in carrier
     assert "data.set(keyTentacleRegion, PersistentDataType.INTEGER, section.index())" in carrier
@@ -36,6 +39,11 @@ def test_six_native_sections_are_admitted_before_guardian_slot():
     assert "setPersistent(true)" in carrier
     assert "setRemoveWhenFarAway(false)" in carrier
     assert 'addScoreboardTag("clearlag_exclude")' in carrier
+    # Six guardians bring 36 carriers into one 3x3 chunk region. ClearLag's
+    # hostile limit cancels the tail of that burst unless the spawn reason is
+    # exempt, and a cancelled carrier is dead on arrival. CURED is the server's
+    # configured exemption, so the spawn must keep it.
+    assert "CreatureSpawnEvent.SpawnReason.CURED" in carrier
 
 
 def test_all_sections_follow_ticks_and_share_one_removal_owner():

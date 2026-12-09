@@ -120,8 +120,8 @@
         "tests/dungeon_probe.py"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineDungeon.jar",
-      "candidateSha256": "f618c8f858ac81bfbacef20c376a9afd9c7d3468cca99d6d4389974669fb3b9e",
-      "sha256": "f618c8f858ac81bfbacef20c376a9afd9c7d3468cca99d6d4389974669fb3b9e",
+      "candidateSha256": "aa588c4ddbf1e378fec5031b09c35c3503d383d06a1068aa71a4bccf9f58140a",
+      "sha256": "aa588c4ddbf1e378fec5031b09c35c3503d383d06a1068aa71a4bccf9f58140a",
       "sourceBuild": "PASS",
       "unitContract": "PASS",
       "realServerEnable": "BLOCKED",
@@ -236,8 +236,8 @@
         "tests/PrisonerAbilityControllerTest.java"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineEndEvent.jar",
-      "candidateSha256": "245b74789d5b547387c478cb11ca87113069343ba759f6dfa96d784b8dec59e5",
-      "sha256": "245b74789d5b547387c478cb11ca87113069343ba759f6dfa96d784b8dec59e5",
+      "candidateSha256": "423ba634b1e0cef86ff5348dcb9c3da9ef4bd4a76a43195ae7c08bb58ec41b67",
+      "sha256": "423ba634b1e0cef86ff5348dcb9c3da9ef4bd4a76a43195ae7c08bb58ec41b67",
       "sourceBuild": "PASS",
       "unitContract": "PASS",
       "realServerEnable": "BLOCKED",

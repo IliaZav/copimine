@@ -440,3 +440,25 @@ N-03 and N-05 were closed in `d1be213b` (ledger section
 fullDetail=server-log` summary while all 13 lines go to the server log. Both were
 observed on the deployed jar with no player online; the old jar's ambiguous
 `Тестовая волна не запущена` reply is recorded in the same evidence section.
+
+## L. Native run 2026-12-09 — Kagune combat, cocoon and Last Seal rollout
+
+The stand (`local-runtime/end-rift-server-26.3`, Paper 26.3, Temurin 25) ran the
+whole Guardian script with a real Fabric client and a disposable Last Seal boss.
+Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
+`Нативный прогон 2026-12-09`.
+
+| Criterion | Evidence | Verdict |
+|---|---|---|
+| V7-54…V7-58 Wave 6 siege | `WAVE_TEST_STARTED wave=6 objective=RIFT_RAM`, beats 1–3, ram 191/191, towers and mobility damage receipts | `NATIVE_VERIFIED` |
+| V7-59…V7-61 Wave 7 trial | `wave=7 objective=REALITY_SPLIT`, Warden slam/echo/sweep, `END_RIFT_WAVE7_SOLO_TRIAL_NO_DIVIDER one_room=true` | `NATIVE_VERIFIED` |
+| V7-62 Guardian four phases | `BOSS_STATS total_attack=18.0 hp=6000`; `RIFT 4140 → OVERLOAD 2940 → LAST_SEAL 1740`; HEAVY/FAN, rift projectiles, 64-tick cinematic | `NATIVE_VERIFIED` |
+| V7-67/V7-73 Kagune HP and multipart | Six `carriers=6`, slots 0–5, `health_before=200.000`, independent 20/100 hits, per-section `CRITICAL`/`DEAD` | `NATIVE_VERIFIED` (server) |
+| V7-63 real damage routing | Real `player_attack` event → `RIFT_TENTACLE_DAMAGE_ATTEMPT` → `RIFT_TENTACLE_DAMAGE_ROUTE region=0` | `NATIVE_VERIFIED` (melee) |
+| V7-69/V7-77 cocoon gating and landing | six `RIFT_GUARDIAN_DESTROYED` → `RIFT_COCOON_BROKEN_PERMANENT` → fall 40 t / shatter 18 plates / landing (0,65,0) / `MELEE_FURY` / 15 s shield window | `NATIVE_VERIFIED` |
+| V7-72/V7-77 progressive destruction | `LAST_SEAL_GROUND_COLLAPSE stage=1 hp=640` | `NATIVE_VERIFIED` |
+| V7-61/V7-78 cleanup and restoration | `BOSS_DISPOSABLE_DEFEAT` → `RESTORATION_SEAL_ACTIVE ticks=100` → `RELEASED reason=elapsed`, boss reset to AWAKENING | `NATIVE_VERIFIED` (disposable) |
+| V7-78 official victory/rewards | needs the official plan in a full-size arena; the stand box is 40×40 | `BLOCKED` locally |
+| V7-67/72/76 visual scene | window capture returns a black frame (PrintWindow/HDC) | `BLOCKED` |
+| V7-63 projectile damage on Kagune | carriers are `setCollidable(false)`; arrows cannot select them | `BLOCKED` |
+| Dungeon editor wand picking (owner request) | code + pure-policy tests; not exercised by a human on the stand | `OWNER_TEST_REQUIRED` |

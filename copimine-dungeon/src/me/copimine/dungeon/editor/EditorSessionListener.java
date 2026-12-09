@@ -2,6 +2,7 @@ package me.copimine.dungeon.editor;
 
 import me.copimine.dungeon.domain.Cuboid;
 import me.copimine.dungeon.domain.DungeonRoomDefinition;
+import me.copimine.dungeon.domain.MobPickPolicy;
 import me.copimine.dungeon.domain.MobTemplate;
 import me.copimine.dungeon.domain.ScalingMode;
 import me.copimine.dungeon.domain.WaveSpec;
@@ -21,6 +22,7 @@ import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
@@ -37,6 +39,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
@@ -118,6 +121,12 @@ public final class EditorSessionListener implements Listener {
             if (java.util.Objects.equals(lastRightClickTick.put(player.getUniqueId(), tick), tick)) return;
         }
         EditorSession session = sessions.open(player.getUniqueId(), player.getName());
+        if (action == Action.RIGHT_CLICK_AIR && !player.isSneaking()
+                && player.getTargetEntity(5) instanceof LivingEntity) {
+            // Aiming at a mob is the "add this mob to the wave" gesture; the
+            // entity handler owns that click and must not also open the menu.
+            return;
+        }
         if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK && player.isSneaking()) {
             openToolMenu(player, session);
             return;
@@ -140,6 +149,42 @@ public final class EditorSessionListener implements Listener {
         player.sendActionBar(Component.text("Точка " + (first ? 1 : 2) + " · " + session.mode().label() + " · "
                 + block.getX() + ", " + block.getY() + ", " + block.getZ()
                 + (selection == null ? "" : " · " + dimensions(selection))));
+    }
+
+    /**
+     * Point the wand at a live mob to put it into the wave currently open in the
+     * editor. The builder sees the text name instead of remembering template ids.
+     */
+    @EventHandler
+    public void onWandEntity(PlayerInteractEntityEvent event) {
+        Player player = event.getPlayer();
+        if (wand == null || event.getHand() != EquipmentSlot.HAND) return;
+        ItemStack tool = heldWand(player);
+        if (tool == null || !wand.isAuthentic(tool, player.getUniqueId())) return;
+        if (!mayEdit(player) || !sessions.hasSession(player.getUniqueId())) return;
+        event.setCancelled(true);
+        EditorSession session = sessions.open(player.getUniqueId(), player.getName());
+        if (!(event.getRightClicked() instanceof LivingEntity entity)) {
+            player.sendActionBar(Component.text("В волну можно добавить только живого моба."));
+            return;
+        }
+        DungeonRoomDefinition room = session.selectedRoomId() == null ? null
+                : store.catalog().rooms().get(session.selectedRoomId());
+        if (room == null || session.selectedWaveIndex() < 0
+                || session.selectedWaveIndex() >= room.waves().size()) {
+            player.sendActionBar(Component.text("Сначала: жезл → «Волны и состав» → выберите волну."));
+            return;
+        }
+        List<MobTemplate> candidates = MobPickPolicy.candidates(entity.getType().name());
+        if (candidates.isEmpty()) {
+            player.sendActionBar(Component.text(entity.getType().name() + " не является шаблоном подземелья."));
+            return;
+        }
+        if (candidates.size() == 1) {
+            addPickedMob(player, session, candidates.get(0));
+            return;
+        }
+        openMobChoice(player, session, candidates, entity.getType().name());
     }
 
     private ItemStack heldWand(Player player) {
@@ -213,6 +258,7 @@ public final class EditorSessionListener implements Listener {
     }
 
     private void openZoneMenu(Player player, EditorSession session) {
+        session.previewZone(null);
         ZoneInventory inventory = sessions.inventory(player.getUniqueId());
         List<ZoneInventory.Zone> zones = inventory.zones();
         int size = Math.min(54, Math.max(27, 18 + zones.size() / 9 * 9 + (zones.size() % 9 == 0 ? 0 : 9)));
@@ -246,6 +292,7 @@ public final class EditorSessionListener implements Listener {
             return;
         }
         Menu menu = new Menu(player.getUniqueId(), 27, "Зона · " + zone.id());
+        session.previewZone(zone.id());
         mapButton(menu, 4, Material.MAP, zone.label(), zone.bounds().describe() + " · " + zone.world()
                 + " · " + zone.bounds().volume() + " блоков", p -> openZone(p, session, zone.id()));
         menu.button(10, Material.STRUCTURE_VOID, "Заменить объём текущим выделением", p -> {
@@ -269,6 +316,21 @@ public final class EditorSessionListener implements Listener {
             p.closeInventory();
             p.performCommand("cmdungeon zone remove " + zone.id());
         });
+        if (zone.owner() == null) {
+            String roomId = session.selectedRoomId();
+            if (roomId != null && store.catalog().room(roomId) != null) {
+                mapButton(menu, 13, Material.TRIPWIRE_HOOK, "Границы комнаты " + roomId,
+                        "Объём комнаты станет объёмом этой зоны",
+                        p -> {
+                            p.closeInventory();
+                            p.performCommand("cmdungeon zone " + zone.id() + " link " + roomId);
+                        });
+            } else {
+                mapButton(menu, 13, Material.GRAY_DYE, "Сначала выберите комнату",
+                        "Жезл → «Выбрать комнату», затем вернитесь в зону",
+                        p -> openRoomMenu(p, session, 0));
+            }
+        }
         menu.button(22, Material.ARROW, "Назад к списку", p -> openZoneMenu(p, session));
         player.openInventory(menu.inventory);
     }
@@ -462,6 +524,7 @@ public final class EditorSessionListener implements Listener {
             openWaves(player, session, 0);
             return;
         }
+        session.selectWave(index);
         WaveSpec wave = room.waves().get(index);
         Menu menu = new Menu(player.getUniqueId(), 36, "Состав волны " + (index + 1));
         int slot = 0;
@@ -470,17 +533,96 @@ public final class EditorSessionListener implements Listener {
                     .mapToInt(me.copimine.dungeon.domain.EnemyGroup::count).sum();
             boolean vanilla = template.name().startsWith("ORDINARY_");
             Material icon = Material.matchMaterial(template.baseType() + "_SPAWN_EGG");
-            menu.button(slot++, icon == null ? Material.SPAWNER : icon,
+            mapButton(menu, slot++, icon == null ? Material.SPAWNER : icon,
                     (vanilla ? "Ванильный · " : "Ивентовый · ") + template.id() + " × " + count,
-                    p -> openNumber(p, template.id(), count, 0, 200, 10,
-                            "wave mob " + room.id() + " " + index + " " + template.id(),
-                            next -> openWave(next, session, index)));
+                    "База " + template.baseType() + " · нажмите, чтобы менять количество",
+                    p -> openWaveMob(p, session, index, template));
         }
         menu.button(27, Material.CLOCK, "Задержка · " + wave.delayTicks() + " тиков",
                 p -> openNumber(p, "Задержка в тиках", wave.delayTicks(), 0, 72000, 20,
                         "wave delay " + room.id() + " " + index, next -> openWave(next, session, index)));
+        menu.button(29, Material.LEAD, "Жезлом по мобу в мире",
+                p -> p.sendActionBar(Component.text("ПКМ жезлом по мобу добавит его в волну " + (index + 1))));
         menu.button(31, Material.ARROW, "К волнам", p -> openWaves(p, session, index / 36));
         player.openInventory(menu.inventory);
+    }
+
+    /** One template inside a wave: +/- counts, exact value, remove. */
+    private void openWaveMob(Player player, EditorSession session, int index, MobTemplate template) {
+        DungeonRoomDefinition room = store.catalog().rooms().get(session.selectedRoomId());
+        if (room == null || index >= room.waves().size()) {
+            openWaves(player, session, 0);
+            return;
+        }
+        session.selectWave(index);
+        int count = waveCount(room.waves().get(index), template);
+        Material icon = Material.matchMaterial(template.baseType() + "_SPAWN_EGG");
+        Menu menu = new Menu(player.getUniqueId(), 27, "Моб · " + template.id());
+        mapButton(menu, 4, icon == null ? Material.SPAWNER : icon, template.id() + " × " + count,
+                "База " + template.baseType() + " · волна " + (index + 1),
+                p -> openWaveMob(p, session, index, template));
+        menu.button(11, Material.RED_STAINED_GLASS_PANE, "-5",
+                p -> applyWaveCount(p, session, index, template, MobPickPolicy.adjust(count, -5)));
+        menu.button(12, Material.RED_STAINED_GLASS_PANE, "-1",
+                p -> applyWaveCount(p, session, index, template, MobPickPolicy.decrement(count)));
+        menu.button(14, Material.LIME_STAINED_GLASS_PANE, "+1",
+                p -> applyWaveCount(p, session, index, template, MobPickPolicy.increment(count)));
+        menu.button(15, Material.LIME_STAINED_GLASS_PANE, "+5",
+                p -> applyWaveCount(p, session, index, template, MobPickPolicy.adjust(count, 5)));
+        menu.button(22, Material.NAME_TAG, "Задать число · " + count,
+                p -> openNumber(p, template.id(), count, 0, MobPickPolicy.MAX_COUNT, 10,
+                        "wave mob " + room.id() + " " + index + " " + template.id(),
+                        next -> openWaveMob(next, session, index, template)));
+        menu.button(26, Material.ARROW, "К волне", p -> openWave(p, session, index));
+        player.openInventory(menu.inventory);
+    }
+
+    /** Ambiguous base type (a zombie may be three templates): let the builder choose. */
+    private void openMobChoice(Player player, EditorSession session, List<MobTemplate> candidates,
+                               String baseType) {
+        Menu menu = new Menu(player.getUniqueId(), 27, "Какой шаблон? " + baseType);
+        for (int i = 0; i < candidates.size() && i < 9; i++) {
+            MobTemplate template = candidates.get(i);
+            Material icon = Material.matchMaterial(template.baseType() + "_SPAWN_EGG");
+            mapButton(menu, 10 + i, icon == null ? Material.SPAWNER : icon, template.id(),
+                    (template.isDungeonExtension() ? "Ивентовый" : "Переиспользуемый") + " шаблон",
+                    p -> addPickedMob(p, session, template));
+        }
+        menu.button(22, Material.ARROW, "Отмена", p -> openWave(p, session, session.selectedWaveIndex()));
+        player.openInventory(menu.inventory);
+    }
+
+    private void addPickedMob(Player player, EditorSession session, MobTemplate template) {
+        DungeonRoomDefinition room = session.selectedRoomId() == null ? null
+                : store.catalog().rooms().get(session.selectedRoomId());
+        int index = session.selectedWaveIndex();
+        if (room == null || index < 0 || index >= room.waves().size()) {
+            player.closeInventory();
+            player.sendActionBar(Component.text("Сначала выберите волну в редакторе."));
+            return;
+        }
+        int next = MobPickPolicy.increment(waveCount(room.waves().get(index), template));
+        player.performCommand("cmdungeon wave mob " + room.id() + " " + index + " "
+                + template.id() + " " + next);
+        player.closeInventory();
+        player.sendActionBar(Component.text("Волна " + (index + 1) + " · " + template.id() + " × " + next));
+    }
+
+    private void applyWaveCount(Player player, EditorSession session, int index, MobTemplate template,
+                                int count) {
+        DungeonRoomDefinition room = store.catalog().rooms().get(session.selectedRoomId());
+        if (room == null) {
+            openToolMenu(player, session);
+            return;
+        }
+        player.performCommand("cmdungeon wave mob " + room.id() + " " + index + " "
+                + template.id() + " " + count);
+        openWaveMob(player, session, index, template);
+    }
+
+    private static int waveCount(WaveSpec wave, MobTemplate template) {
+        return wave.group().stream().filter(group -> group.template() == template)
+                .mapToInt(me.copimine.dungeon.domain.EnemyGroup::count).sum();
     }
 
     private void openNumber(Player player, String label, int value, int min, int max, int step,
@@ -669,6 +811,16 @@ public final class EditorSessionListener implements Listener {
             if (!session.overlayVisible()) continue;
             Location eye = player.getEyeLocation();
             double range = session.overlayRangeBlocks();
+            String previewZoneId = session.previewZoneId();
+            if (previewZoneId != null) {
+                var zone = sessions.inventory(id).find(previewZoneId).orElse(null);
+                if (zone != null && zone.world().equals(player.getWorld().getName())) {
+                    drawOutline(player, zone.bounds(), eye, 96D, 200,
+                            Color.fromRGB(OverlayType.DRAFT.color()), true);
+                } else {
+                    session.previewZone(null);
+                }
+            }
             List<Inspect> objects = nearbyObjects(player, session);
             Inspect focused = focus(player, objects, session.overlayRangeBlocks());
             if (focused != null) {

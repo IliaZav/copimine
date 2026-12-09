@@ -109,6 +109,11 @@ public final class BossHitboxController {
             slots.put(proxy.getUniqueId(), new Slot(proxy.getUniqueId(), part.id(), part.segmentIndex()));
         }
         updateProxies(boss, Map.of());
+        if (slots.size() != profile.proxyCount()) {
+            plugin.getLogger().warning("BOSS_HITBOX_INCOMPLETE event=" + eventId
+                    + " parts=" + profile.parts().size() + " proxies=" + profile.proxyCount()
+                    + " slots=" + slots.size() + " server=" + plugin.getServer().getVersion());
+        }
         return slots.size() == profile.proxyCount();
     }
 
@@ -184,6 +189,12 @@ public final class BossHitboxController {
             Map.Entry<UUID, Slot> entry = iterator.next();
             Entity entity = Bukkit.getEntity(entry.getKey());
             if (!(entity instanceof Interaction proxy) || !proxy.isValid()) {
+                plugin.getLogger().warning("BOSS_HITBOX_SLOT_DROP entity=" + entry.getKey()
+                        + " exists=" + (entity != null)
+                        + " type=" + (entity == null ? "null" : entity.getType())
+                        + " valid=" + (entity != null && entity.isValid())
+                        + " dead=" + (entity != null && entity.isDead())
+                        + " part=" + entry.getValue().partId());
                 iterator.remove();
                 continue;
             }

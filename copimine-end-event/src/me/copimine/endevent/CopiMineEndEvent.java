@@ -23310,10 +23310,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         arenaMergeRevealOwnsAscension = false;
         revealCommitted.set(false);
         arenaMergeRevealPending = isOfficialBoss(boss) || allowsDisposableLastSealReveal(boss);
-        if (arenaMergeRevealPending && !officialLastSealPlanReady()) {
+        if (isOfficialBoss(boss) && arenaMergeRevealPending && !officialLastSealPlanReady()) {
             arenaMergeRevealPending = false;
             blockOfficialLastSeal(boss, "missing-or-invalid-approved-plan");
             return;
+        }
+        if (!isOfficialBoss(boss) && !allowsDisposableLastSealReveal(boss)) {
+            arenaMergeRevealPending = false;
         }
         double radius = Math.max(4.0D, boundedCombatRadius(config.arenaRadius()));
         UUID owner = boss.getUniqueId();
@@ -62077,9 +62080,27 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private LivingEntity spawnPermanentKaguneCarrier(ItemDisplay display,
             PermanentKaguneRig.Section section, boolean official, int slot,
             double health, boolean primary) {
-        Location feet = section.carrierFeet(display.getLocation());
+        return spawnPermanentKaguneCarrier(display, section, official, slot, health, primary, null);
+    }
+
+    /** The root block is the validated ground contact; the boss already stands there. */
+    private Location permanentCarrierFeet(Location root) {
+        return root == null ? null : new Location(root.getWorld(),
+                root.getBlockX() + 0.5D, root.getBlockY(), root.getBlockZ() + 0.5D);
+    }
+
+    private LivingEntity spawnPermanentKaguneCarrier(ItemDisplay display,
+            PermanentKaguneRig.Section section, boolean official, int slot,
+            double health, boolean primary, Location at) {
+        Location feet = at != null ? at : section.carrierFeet(display.getLocation());
         final double bodyCarrierScale = section.carrierScale();
-        LivingEntity carrier = display.getWorld().spawn(feet, org.bukkit.entity.Slime.class, entity -> {
+        // The six permanent guardians put 36 carriers in one arena. ClearLag's
+        // hostile spawn limiter counts every Mob and cancels the tail of that
+        // burst, which used to leave guardian sections dead on arrival. CURED is
+        // the server's configured exempt spawn reason, so the carriers always
+        // materialise without changing the server's limiter for real mobs.
+        LivingEntity carrier = display.getWorld().spawn(feet, org.bukkit.entity.Slime.class,
+                org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CURED, false, entity -> {
             entity.setSize(1);
             entity.setAI(false);
             entity.setInvisible(true);
@@ -62128,16 +62149,35 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             try {
                 carrier = section.index() == PermanentKaguneRig.BODY_SECTION ? body
                         : spawnPermanentKaguneCarrier(display, section, official, slot, health, false);
+                // A sampled cuboid can sit inside terrain (the model's origin is
+                // its base, so an upright pose reaches below the root). A carrier
+                // spawned there is removed before the next tick, which used to
+                // abort the whole guardian. The boss root is a validated ground
+                // contact, so retry exactly once there.
+                if (section.index() != PermanentKaguneRig.BODY_SECTION
+                        && carrier != null && !carrier.isValid()) {
+                    UUID rejectedId = carrier.getUniqueId();
+                    tentacleDisplaysByHitbox.remove(rejectedId);
+                    carrier.remove();
+                    unregisterOwnedEntity(rejectedId, "guardian-section-reanchor");
+                    carrier = spawnPermanentKaguneCarrier(display, section, official, slot, health,
+                            false, permanentCarrierFeet(display.getLocation()));
+                }
             } catch (RuntimeException failure) {
                 getLogger().log(Level.WARNING, "RIFT_TENTACLE_REGION_SPAWN_FAILED event="
-                        + eventId + " slot=" + slot + " section=" + section.index(), failure);
+                        + eventId + " slot=" + slot + " section=" + section.index()
+                        + " feet=" + section.carrierFeet(display.getLocation()), failure);
+                return false;
+            }
+            if (carrier == null || !carrier.isValid()) {
+                getLogger().warning("RIFT_TENTACLE_REGION_SPAWN_FAILED event=" + eventId
+                        + " slot=" + slot + " section=" + section.index()
+                        + " body=" + (section.index() == PermanentKaguneRig.BODY_SECTION)
+                        + " carrier=" + (carrier == null ? "null" : carrier.getUniqueId()));
                 return false;
             }
             carriers.add(new RegionCarrier(carrier.getUniqueId(), section.index()));
             tentacleHitRegionsByDisplay.put(display.getUniqueId(), List.copyOf(carriers));
-            if (!carrier.isValid()) {
-                return false;
-            }
         }
         tentacleRigSections.put(display.getUniqueId(), sections);
         getLogger().info("RIFT_TENTACLE_REGIONS event=" + eventId
@@ -62182,9 +62222,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (scale != null && Math.abs(scale.getBaseValue() - section.carrierScale()) > 1.0E-4D) {
                 scale.setBaseValue(section.carrierScale());
             }
+            // The body is the boss's ground contact and stays put; moving it to
+            // the sampled cuboid centre would bury it in the floor on every
+            // pose. Only the five limb sections follow the animation.
+            if (carrier.section() == PermanentKaguneRig.BODY_SECTION) {
+                continue;
+            }
             Location feet = section.carrierFeet(root);
             if (entity.getLocation().distanceSquared(feet) > 1.0E-6D) {
-                entity.teleport(feet);
+                // Region carriers are event-owned combat displays. A bare
+                // Entity#teleport is rejected by the anti-escape listener
+                // ("WAVE_TELEPORT_BLOCKED reason=no-internal-permit") and the
+                // section would never follow its animated cuboid.
+                if (!teleportCombatEntity(entity, feet)) {
+                    if (entity.getLocation().distanceSquared(feet) > 1.0E-6D) entity.teleport(feet);
+                }
             }
         }
     }
@@ -62680,9 +62732,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 ? samplePermanentKaguneRig(display, initialState, eventTickCounter) : List.of();
         LivingEntity hitbox;
         if (permanentGuardian) {
+            // The body carrier is the health-bearing, selectable entity and the
+            // boss's own spawn point is the one ground contact that is proven
+            // valid. Deriving feet from the sampled cuboid used to place it
+            // inside the floor (STONE at y-11), where the entity was removed
+            // before admission and every guardian slot failed.
             hitbox = spawnPermanentKaguneCarrier(display,
                     bodySections.get(PermanentKaguneRig.BODY_SECTION), official, Math.max(0, slot),
-                    guardianMaxHealth, true);
+                    guardianMaxHealth, true, permanentCarrierFeet(location));
         } else {
             hitbox = location.getWorld().spawn(location, Giant.class, entity -> {
                 entity.setAI(false);

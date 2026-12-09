@@ -22,6 +22,7 @@ public final class EditorSession {
     private int[] corner1;
     private int[] corner2;
     private String selectedRoomId;
+    private int selectedWaveIndex = -1;
     private EditorTarget target;
     private String world;
     private boolean overlayVisible = true;
@@ -29,6 +30,7 @@ public final class EditorSession {
     private int overlayRangeBlocks = 64;
     private boolean occlusion = true;
     private boolean draftPreview = false;
+    private String previewZoneId;
 
     public EditorSession(UUID actorId, String actorName) {
         this.actorId = Objects.requireNonNull(actorId, "actorId");
@@ -94,11 +96,25 @@ public final class EditorSession {
 
     public void selectRoom(String roomId) {
         this.selectedRoomId = roomId;
+        this.selectedWaveIndex = -1;
         if (roomId != null) {
             this.target = EditorTarget.room(roomId);
         } else if (target != null && target.kind() == EditorTarget.Kind.ROOM) {
             this.target = null;
         }
+    }
+
+    /** Index of the wave the wand adds mobs to, or {@code -1} when none is chosen. */
+    public int selectedWaveIndex() {
+        return selectedWaveIndex;
+    }
+
+    public void selectWave(int index) {
+        this.selectedWaveIndex = Math.max(-1, index);
+    }
+
+    public void clearWave() {
+        this.selectedWaveIndex = -1;
     }
 
     /** The object the wand currently edits; {@code null} when nothing is targeted. */
@@ -109,6 +125,9 @@ public final class EditorSession {
     public void setTarget(EditorTarget target) {
         this.target = target;
         if (target != null && target.kind() == EditorTarget.Kind.ROOM) {
+            if (!target.id().equals(this.selectedRoomId)) {
+                this.selectedWaveIndex = -1;
+            }
             this.selectedRoomId = target.id();
         }
     }
@@ -116,6 +135,7 @@ public final class EditorSession {
     public void clearTarget() {
         this.target = null;
         this.selectedRoomId = null;
+        this.selectedWaveIndex = -1;
     }
 
     public void clearSelection() {
@@ -162,5 +182,14 @@ public final class EditorSession {
 
     public void setDraftPreview(boolean draftPreview) {
         this.draftPreview = draftPreview;
+    }
+
+    /** A saved zone outlined even when its volume is not the live selection. */
+    public String previewZoneId() {
+        return previewZoneId;
+    }
+
+    public void previewZone(String zoneId) {
+        this.previewZoneId = zoneId;
     }
 }

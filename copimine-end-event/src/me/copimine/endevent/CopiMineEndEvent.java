@@ -1822,6 +1822,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * from the grab socket.</p>
      */
     private final Map<UUID, UUID> tentacleHeldPlayers = new HashMap<>();
+    /** Displays whose lock precondition already logged a refusal, to avoid log spam. */
+    private final Set<UUID> tentacleLockRefusalReported = new HashSet<>();
     /** Last committed under-player ambush per player, for grab pressure. */
     private final Map<UUID, Long> tentacleAmbushTargetMillis = new HashMap<>();
     private UUID disposableBossOperator;
@@ -63133,21 +63135,55 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean acceptGuardianCapture(ItemDisplay display, Player target) {
-        Location origin = display.getLocation();
-        if (!isActiveBossParticipant(target) || !origin.getWorld().equals(target.getWorld())
-                || !isLastSealMajorTarget(target)
-                || !guardianContact(origin, target, false)
-                || !hasProjectileBlockLineOfSight(origin.clone().add(0, 1, 0), target.getEyeLocation())
-                || eventTickCounter < guardianHeavyContactUntil.getOrDefault(target.getUniqueId(), 0L)
-                || tentacleController.states().values().stream().anyMatch(other -> !other.entityId().equals(display.getUniqueId())
-                        && (other.state() == TentacleAnimationPolicy.State.HOLD
-                        || other.state() == TentacleAnimationPolicy.State.THROW))) return false;
-        Location socket = tentacleGrabSocket(display, target);
-        if (!isArenaLocation(socket) || !isSafeTentacleHoldLocation(socket, target)
-                || !hasProjectileBlockLineOfSight(target.getEyeLocation(), socket)) return false;
-        if (!applyTentacleReleaseHit(display, target, false) || target.isDead() || !isActiveBossParticipant(target)) return false;
+        String refusal = guardianCaptureRefusal(display, target);
+        if (refusal != null) {
+            getLogger().info("RIFT_TENTACLE_CAPTURE_REFUSED event=" + eventId
+                    + " entity=" + display.getUniqueId()
+                    + " target=" + target.getUniqueId()
+                    + " origin=" + display.getLocation().toVector()
+                    + " target_at=" + target.getLocation().toVector()
+                    + " reason=" + refusal);
+            return false;
+        }
+        if (!applyTentacleReleaseHit(display, target, false) || target.isDead()
+                || !isActiveBossParticipant(target)) {
+            getLogger().info("RIFT_TENTACLE_CAPTURE_REFUSED event=" + eventId
+                    + " entity=" + display.getUniqueId()
+                    + " target=" + target.getUniqueId()
+                    + " reason=release-hit-refused dead=" + target.isDead()
+                    + " participant=" + isActiveBossParticipant(target));
+            return false;
+        }
         guardianHeavyContactUntil.put(target.getUniqueId(), eventTickCounter + 180L);
         return true;
+    }
+
+    /**
+     * Names the first predicate that refuses a grab. A refused grab otherwise
+     * only reads as MISS_RECOVERY, which hides whether the target was out of
+     * reach, the socket was blocked, or another Kagune already held it.
+     */
+    private String guardianCaptureRefusal(ItemDisplay display, Player target) {
+        Location origin = display.getLocation();
+        if (!isActiveBossParticipant(target)) return "not-participant";
+        if (!origin.getWorld().equals(target.getWorld())) return "world-mismatch";
+        if (!isLastSealMajorTarget(target)) return "not-major-target";
+        if (!guardianContact(origin, target, false)) return "no-contact";
+        if (!hasProjectileBlockLineOfSight(origin.clone().add(0, 1, 0), target.getEyeLocation()))
+            return "no-line-of-sight";
+        if (eventTickCounter < guardianHeavyContactUntil.getOrDefault(target.getUniqueId(), 0L))
+            return "heavy-contact-cooldown";
+        if (tentacleController.states().values().stream().anyMatch(other ->
+                !other.entityId().equals(display.getUniqueId())
+                        && (other.state() == TentacleAnimationPolicy.State.HOLD
+                        || other.state() == TentacleAnimationPolicy.State.THROW)))
+            return "another-hold";
+        Location socket = tentacleGrabSocket(display, target);
+        if (!isArenaLocation(socket)) return "socket-outside-arena";
+        if (!isSafeTentacleHoldLocation(socket, target)) return "socket-blocked";
+        if (!hasProjectileBlockLineOfSight(target.getEyeLocation(), socket))
+            return "socket-line-of-sight";
+        return null;
     }
 
     private boolean withinTentacleGrabRange(Location tentacle, Location target) {
@@ -63743,33 +63779,67 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean lockTentaclePlayer(ItemDisplay display, Player target) {
-        if (display == null || target == null || !target.isOnline()
-                || target.isDead() || target.isInvulnerable()
-                || !display.isValid() || display.isDead()
-                || !ownedBySession(display, eventId, generation)
-                || !isActiveBossParticipant(target)
-                || !display.getWorld().equals(target.getWorld())) {
+        String refusal = tentacleLockRefusal(display, target);
+        if (refusal != null) {
+            // A silent false here used to drop the whole grab with no trace, so
+            // a real build could reach GRAB_SUCCESS and vanish into
+            // MISS_RECOVERY with nothing to diagnose.
+            if (display != null) tentacleLockRefusalReported.add(display.getUniqueId());
+            getLogger().info("RIFT_TENTACLE_LOCK_REFUSED event=" + eventId
+                    + " display=" + (display == null ? "none" : display.getUniqueId())
+                    + " target=" + (target == null ? "none" : target.getUniqueId())
+                    + " reason=" + refusal);
             return false;
         }
-        UUID playerId = target.getUniqueId();
-        UUID displayId = display.getUniqueId();
-        UUID heldByDisplay = tentacleHeldPlayers.get(displayId);
-        if (heldByDisplay != null && !heldByDisplay.equals(playerId)
-                || heldByDisplay == null && tentacleHeldPlayers.containsValue(playerId)) return false;
-        Location root = display.getLocation();
+        if (display != null) tentacleLockRefusalReported.remove(display.getUniqueId());
         Location socket = tentacleGrabSocket(display, target);
-        if (heldByDisplay == null) {
-            var state = tentacleController.state(displayId);
-            boolean reachable = state != null && (state.temporary()
-                    ? withinTentacleGrabRange(root, target.getLocation()) : guardianContact(root, target, false));
-            if (!reachable || !hasProjectileBlockLineOfSight(target.getEyeLocation(), socket)) return false;
+        if (!target.teleport(socket)) {
+            getLogger().info("RIFT_TENTACLE_LOCK_REFUSED event=" + eventId
+                    + " display=" + display.getUniqueId() + " target=" + target.getUniqueId()
+                    + " reason=teleport-rejected socket=" + String.format(Locale.ROOT,
+                    "%.2f,%.2f,%.2f", socket.getX(), socket.getY(), socket.getZ()));
+            return false;
         }
-        if (!isArenaLocation(socket) || !isSafeTentacleHoldLocation(socket, target)
-                || !target.teleport(socket)) return false;
         tentacleHeldPlayers.put(display.getUniqueId(), target.getUniqueId());
         target.setVelocity(new Vector());
         target.setFallDistance(0.0F);
         return true;
+    }
+
+    /**
+     * Preconditions of a grab socket lock, in the order the lock checks them.
+     * Returns a short reason token or {@code null} when the lock may proceed.
+     */
+    private String tentacleLockRefusal(ItemDisplay display, Player target) {
+        if (display == null) return "no-display";
+        if (target == null) return "no-target";
+        if (!target.isOnline()) return "target-offline";
+        if (target.isDead()) return "target-dead";
+        if (target.isInvulnerable()) return "target-invulnerable";
+        if (!display.isValid()) return "display-invalid";
+        if (display.isDead()) return "display-dead";
+        if (!ownedBySession(display, eventId, generation)) return "display-not-owned";
+        if (!isActiveBossParticipant(target)) return "target-not-participant";
+        if (!display.getWorld().equals(target.getWorld())) return "other-world";
+        UUID playerId = target.getUniqueId();
+        UUID displayId = display.getUniqueId();
+        UUID heldByDisplay = tentacleHeldPlayers.get(displayId);
+        if (heldByDisplay != null && !heldByDisplay.equals(playerId)) return "display-holds-other";
+        if (heldByDisplay == null && tentacleHeldPlayers.containsValue(playerId)) return "player-held-elsewhere";
+        Location root = display.getLocation();
+        Location socket = tentacleGrabSocket(display, target);
+        if (heldByDisplay == null) {
+            var state = tentacleController.state(displayId);
+            if (state == null) return "no-state";
+            boolean reachable = state.temporary()
+                    ? withinTentacleGrabRange(root, target.getLocation())
+                    : guardianContact(root, target, false);
+            if (!reachable) return "not-in-contact";
+            if (!hasProjectileBlockLineOfSight(target.getEyeLocation(), socket)) return "no-line-of-sight";
+        }
+        if (!isArenaLocation(socket)) return "socket-outside-arena";
+        if (!isSafeTentacleHoldLocation(socket, target)) return "socket-blocked";
+        return null;
     }
 
     /** An attached player is airborne: validate the whole body, without a floor requirement. */

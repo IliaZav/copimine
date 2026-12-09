@@ -236,7 +236,7 @@
         "tests/PrisonerAbilityControllerTest.java"
       ],
       "installedJar": "local-runtime/end-rift-server-26.3/plugins/CopiMineEndEvent.jar",
-      "candidateSha256": "480e00729fe9ff1823a8ac8a3df7c0055789471e322abd7643635082cbdeba8c",
+      "candidateSha256": "74c1b867887521ed1cfeb5e9b09b09b12dacc0ff9aee92d87dbee1bd9007a2dc",
       "sha256": "423ba634b1e0cef86ff5348dcb9c3da9ef4bd4a76a43195ae7c08bb58ec41b67",
       "sourceBuild": "PASS",
       "unitContract": "PASS",

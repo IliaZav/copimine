@@ -28,6 +28,9 @@ import java.util.logging.Logger;
 import me.copimine.endevent.domain.RiftRamPolicy;
 import me.copimine.endevent.domain.BossTeleportPermitPolicy;
 public class RamChargePermitProbe {
+  record Ram() { boolean permitsSpireTeleport(Entity entity,Location target){return false;} }
+  Ram riftRam;
+  Object currentSpireMovement(Entity entity){return null;}
   static final World WORLD=new World();
   static final String EVENT_KIND_BOSS="boss"; Object keyKind;
   String eventId="attempt"; long generation=9; int activeWave=6;

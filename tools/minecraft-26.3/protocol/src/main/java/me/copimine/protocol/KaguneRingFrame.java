@@ -2,6 +2,7 @@ package me.copimine.protocol;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiPredicate;
 
 /** One authoritative frame of a batched ring, carried by one ItemDisplay. */
 public record KaguneRingFrame(int row, int stage, double radius, double previousRadius,
@@ -99,6 +100,12 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
     /** Moving player against moving upright stems, all coordinates relative to the ring origin. */
     public boolean contacts(double bx,double by,double bz,double x,double y,double z,
                             double halfWidth,double playerHeight) {
+        return contacts(bx, by, bz, x, y, z, halfWidth, playerHeight, (stemX, stemZ) -> true);
+    }
+
+    /** Test cover from the same swept stem that can contact the body. */
+    public boolean contacts(double bx, double by, double bz, double x, double y, double z,
+                            double halfWidth, double playerHeight, BiPredicate<Double, Double> gate) {
         if (!canDamage() || !Double.isFinite(bx+by+bz+x+y+z+halfWidth+playerHeight)
                 || halfWidth <= 0D || playerHeight <= 0D) return false;
         double dy=y-by, low=0D, high=1D;
@@ -125,11 +132,15 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
             double feet = by + dy * t;
             double squared = contact * contact;
             for (int index = 0; index < count; index++) {
-                if (!drawsInstance(index, front) || feet > HEIGHT * stemRise(index, front)) continue;
+                if (!drawsInstance(index, front)) continue;
+                double visibleHeight = HEIGHT * stemRise(index, front);
+                if (visibleHeight <= .15D || feet > visibleHeight) continue;
                 double direction = direction(index);
-                double ox = px - Math.cos(direction) * front;
-                double oz = pz - Math.sin(direction) * front;
-                if (ox * ox + oz * oz <= squared) return true;
+                double stemX = Math.cos(direction) * front;
+                double stemZ = Math.sin(direction) * front;
+                double ox = px - stemX;
+                double oz = pz - stemZ;
+                if (ox * ox + oz * oz <= squared && gate.test(stemX, stemZ)) return true;
             }
         }
         return false;

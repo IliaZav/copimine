@@ -152,19 +152,15 @@ def test_generated_meshes_match_the_generator_byte_for_byte(tmp_path):
     assert "23 bounded standalone spell meshes" in result.stdout
 
 
-def test_release_draws_the_frozen_lane_with_its_true_radius():
+def test_live_lane_draws_the_same_clipped_volume_used_for_contacts():
     source = EVENT.read_text(encoding="utf-8", errors="surrogateescape")
-    start = source.index("private void renderChestBeamStage(")
-    end = source.index("private static Location railPoint(", start)
-    body = source[start:end]
-    # The shaft is sampled from the authored shape, not a flat ring.
-    assert "BossSpellGeometryPolicy.Shape.CHEST_BEAM" in body
-    # The true collision radius is still marked on both edges.
-    assert "renderChestBeamLaneRails(" in body
-    # A bounded cross-section gives the capped wire beam real volume.
-    assert "ChestBeamPolicy.rail(aim" in body
-    for suffix in ('"-shell-u"', '"-shell-d"', '"-shell-l"', '"-shell-r"'):
-        assert suffix in body, suffix
-    # Never re-aims: every drawn point comes from the frozen lane list.
-    assert "selectLaneIndices" not in body
-    assert "aimAt(" not in body
+    start = source.index("private void tickChestBeam(")
+    tick = source[start:source.index("private static ChestBeamPolicy.Aim chestBeamAimAtSocket(", start)]
+    assert "ChestBeamPolicy.trackToward(cast.aim" in tick
+    assert "spellLane(chest, facing, (float) ChestBeamPolicy.BEAM_RADIUS, (float) length)" in tick
+    assert "applyChestBeamContacts(cast, chest, length, tick)" in tick
+    start = source.index("private void renderChestBeamIndicators(")
+    indicators = source[start:source.index("private void applyChestBeamContacts(", start)]
+    assert "ChestBeamPolicy.rail(aim, -ChestBeamPolicy.BEAM_RADIUS, 0D)" in indicators
+    assert "ChestBeamPolicy.rail(aim, ChestBeamPolicy.BEAM_RADIUS, 0D)" in indicators
+    assert "hasProjectileBlockLineOfSight(chest, marker)" in indicators

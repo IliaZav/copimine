@@ -2566,3 +2566,26 @@ Last Seal требует полноразмерной арены, а стенд 
   выбрать хитбокс. Ближний бой проверен, projectile — нет.
 - Захват/бросок игрока: в прогоне стражи били `SMALL_STRIKE`, но dummy
   телепортировался вручную; полноценный захват живым игроком — за владельцем.
+
+### Релиз `8d7021df`: сборка, полный прогон и деплой (2026-12-09, `DEPLOYED_VERIFIED`)
+
+| Шаг | Доказательство |
+|---|---|
+| Сборка кандидатов | `build/tools/build_migration_plugins.ps1` на Temurin 25: `CopiMineDungeon-26.3.jar` `aa588c4d…` 314 981 байт, `CopiMineEndEvent-26.3.jar` `423ba634…` 3 260 724 байта |
+| Ресурсы в jar | `unzip -l` показывает `assets/copimineclient/geometry/end_rift_tentacle.json` (47 908 байт) — геометрия щупалец попала в артефакт |
+| Ре-пин | `tools/minecraft-26.3/server-plugins.lock.json`, `docs/end-rift/final-26.3/OWN_PLUGIN_INVENTORY.json` и локальная квитанция обновлены; прошлые кандидаты `245b7478…` и `f618c8f8…` остались в `replaceSha256` |
+| Полный набор тестов | `python -m pytest -q` → `4026 passed, 11 skipped, 2 subtests passed` за 18:59 |
+| Прод: подготовка | оба jar залиты в `/tmp`, `sha256sum` на хосте совпал с локальным до установки |
+| Прод: бэкап | `/opt/copimine-game/backups/end-rift-jar-20261209T105243Z` (оба jar + каталоги данных `CopiMineEndEvent`, `CopiMineDungeon`) |
+| Прод: установка | `plugins/CopiMineEndEvent.jar` → `423ba634…`, `plugins/CopiMineDungeon.jar` → `aa588c4d…`, владелец `copimine-game:copimine`, режим `640` |
+| Прод: рестарт | `systemctl restart copimine-game` → `Done (47.820s)` в 17:56:35 UTC, `systemctl is-active` → `active`; ssh-сессия оборвалась сразу после рестарта, повторное подключение подтвердило состояние |
+| Прод: лог | `severe_or_error_count=0`, сессия `phase=COLLECTING`, плагины `CopiMineEndEvent v0.1.0` и `CopiMineDungeon v1.0.0` включены |
+| Стенд | перезапущен на тех же двух jar: `Done (35.065s)`, `Enabling CopiMineEndEvent` и `CopiMineDungeon`, `SEVERE|ERROR` = 0 |
+
+Откат: вернуть `CopiMineEndEvent.jar` и `CopiMineDungeon.jar` из бэкапа
+`end-rift-jar-20261209T105243Z` и перезапустить `copimine-game`. Бэкап снят до
+установки, поэтому откат возвращает ровно `245b7478…` и `f618c8f8…`.
+
+Проверено: сорс, автотесты, хеши артефактов, состояние живой службы и лог.
+Не проверено железно: визуал боя и работа редактора руками владельца —
+`OWNER_TEST_REQUIRED`/`BLOCKED` выше.

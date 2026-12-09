@@ -462,3 +462,15 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 | V7-67/72/76 visual scene | window capture returns a black frame (PrintWindow/HDC) | `BLOCKED` |
 | V7-63 projectile damage on Kagune | carriers are `setCollidable(false)`; arrows cannot select them | `BLOCKED` |
 | Dungeon editor wand picking (owner request) | code + pure-policy tests; not exercised by a human on the stand | `OWNER_TEST_REQUIRED` |
+
+## M. Release `8d7021df` — build, full suite and deployment (2026-12-09)
+
+| Criterion | Evidence | Verdict |
+|---|---|---|
+| Artifacts rebuilt | Temurin 25 `build_migration_plugins.ps1`: dungeon `aa588c4d…` 314 981 B, end-event `423ba634…` 3 260 724 B; `end_rift_tentacle.json` inside the jar | `AUTOMATED_VERIFIED` |
+| Release bookkeeping | lock, own-plugin inventory and local receipt re-pinned; `245b7478…` and `f618c8f8…` stay accepted via `replaceSha256` | `AUTOMATED_VERIFIED` |
+| Full regression | `4026 passed, 11 skipped, 2 subtests passed` in 18:59 | `AUTOMATED_VERIFIED` |
+| Production swap | staged sha equals local, backup `end-rift-jar-20261209T105243Z`, installed `423ba634…`/`aa588c4d…` at `copimine-game:copimine 640` | `DEPLOYED_VERIFIED` |
+| Production restart | `Done (47.820s)`, `systemctl is-active` → active, `SEVERE|ERROR` = 0, session `COLLECTING` | `DEPLOYED_VERIFIED` |
+| Stand restart | `Done (35.065s)` on the same two jars, both plugins enabled, 0 errors | `AUTOMATED_VERIFIED` |
+| Rollback path | backup holds the pre-swap `245b7478…`/`f618c8f8…` jars and both data directories | `SOURCE_VERIFIED` |

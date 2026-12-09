@@ -95,8 +95,10 @@ public final class EditorSession {
     }
 
     public void selectRoom(String roomId) {
+        if (!Objects.equals(this.selectedRoomId, roomId)) {
+            this.selectedWaveIndex = -1;
+        }
         this.selectedRoomId = roomId;
-        this.selectedWaveIndex = -1;
         if (roomId != null) {
             this.target = EditorTarget.room(roomId);
         } else if (target != null && target.kind() == EditorTarget.Kind.ROOM) {

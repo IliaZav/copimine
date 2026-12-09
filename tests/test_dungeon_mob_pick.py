@@ -57,15 +57,18 @@ public class MobPickProbe {
         session.selectWave(2);
         check(session.selectedWaveIndex() == 2, "a wave can be chosen");
         session.selectRoom("room-a");
-        check(session.selectedWaveIndex() == -1,
-                "re-selecting the room resets the wave, so a pick never targets a stale index");
-        session.selectWave(1);
-        session.setTarget(EditorTarget.room("room-a"));
-        check(session.selectedWaveIndex() == 1, "re-targeting the same room keeps the wave");
-        session.setTarget(EditorTarget.room("room-b"));
+        check(session.selectedWaveIndex() == 2,
+                "re-selecting the same room keeps the wave, so an inspection does not drop it");
+        session.selectRoom("room-b");
         check(session.selectedWaveIndex() == -1, "a different room clears the wave");
+        session.setTarget(EditorTarget.room("room-b"));
+        session.selectWave(1);
+        check(session.selectedWaveIndex() == 1, "re-targeting the same room keeps the wave");
+        session.setTarget(EditorTarget.room("room-c"));
+        check(session.selectedWaveIndex() == -1, "targeting a different room clears the wave");
         session.selectWave(0);
         session.selectRoom("room-a");
+        check(session.selectedWaveIndex() == -1, "moving back to another room clears the wave");
         session.selectWave(0);
         session.clearTarget();
         check(session.selectedWaveIndex() == -1, "clearing the target clears the wave");

@@ -122,9 +122,11 @@ public final class EditorSessionListener implements Listener {
         }
         EditorSession session = sessions.open(player.getUniqueId(), player.getName());
         if (action == Action.RIGHT_CLICK_AIR && !player.isSneaking()
-                && player.getTargetEntity(5) instanceof LivingEntity) {
-            // Aiming at a mob is the "add this mob to the wave" gesture; the
-            // entity handler owns that click and must not also open the menu.
+                && player.getTargetEntity(3) instanceof LivingEntity) {
+            // Aiming at a reached mob is the "add this mob to the wave" gesture;
+            // the entity handler owns that click and must not also open the menu.
+            // The range matches vanilla entity reach, so pointing past a mob
+            // still opens the tool menu.
             return;
         }
         if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK && player.isSneaking()) {
@@ -601,11 +603,24 @@ public final class EditorSessionListener implements Listener {
             player.sendActionBar(Component.text("Сначала выберите волну в редакторе."));
             return;
         }
-        int next = MobPickPolicy.increment(waveCount(room.waves().get(index), template));
+        int before = waveCount(room.waves().get(index), template);
+        int next = MobPickPolicy.increment(before);
         player.performCommand("cmdungeon wave mob " + room.id() + " " + index + " "
                 + template.id() + " " + next);
         player.closeInventory();
-        player.sendActionBar(Component.text("Волна " + (index + 1) + " · " + template.id() + " × " + next));
+        // performCommand reports "handled", not "applied": the grammar can still
+        // refuse the write. Read the catalog back and only claim success when the
+        // stored count actually moved.
+        DungeonRoomDefinition after = store.catalog().rooms().get(room.id());
+        int stored = after == null || index >= after.waves().size() ? before
+                : waveCount(after.waves().get(index), template);
+        if (stored > before) {
+            player.sendActionBar(Component.text("Волна " + (index + 1) + " · " + template.id()
+                    + " × " + stored));
+        } else {
+            player.sendActionBar(Component.text("Не удалось добавить " + template.id()
+                    + " в волну " + (index + 1) + " — команда отказала."));
+        }
     }
 
     private void applyWaveCount(Player player, EditorSession session, int index, MobTemplate template,

@@ -449,28 +449,19 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 `Нативный прогон 2026-12-09`.
 
 | Criterion | Evidence | Verdict |
-|---|---|---|
-| V7-54…V7-58 Wave 6 siege | `WAVE_TEST_STARTED wave=6 objective=RIFT_RAM`, beats 1–3, ram 191/191, towers and mobility damage receipts | `NATIVE_VERIFIED` |
-| V7-59…V7-61 Wave 7 trial | `wave=7 objective=REALITY_SPLIT`, Warden slam/echo/sweep, `END_RIFT_WAVE7_SOLO_TRIAL_NO_DIVIDER one_room=true` | `NATIVE_VERIFIED` |
-| V7-62 Guardian four phases | `BOSS_STATS total_attack=18.0 hp=6000`; `RIFT 4140 → OVERLOAD 2940 → LAST_SEAL 1740`; HEAVY/FAN, rift projectiles, 64-tick cinematic | `NATIVE_VERIFIED` |
-| V7-67/V7-73 Kagune HP and multipart | Six `carriers=6`, slots 0–5, `health_before=200.000`, independent 20/100 hits, per-section `CRITICAL`/`DEAD` | `NATIVE_VERIFIED` (server) |
-| V7-63 real damage routing | Real `player_attack` event → `RIFT_TENTACLE_DAMAGE_ATTEMPT` → `RIFT_TENTACLE_DAMAGE_ROUTE region=0` | `NATIVE_VERIFIED` (melee) |
-| V7-69/V7-77 cocoon gating and landing | six `RIFT_GUARDIAN_DESTROYED` → `RIFT_COCOON_BROKEN_PERMANENT` → fall 40 t / shatter 18 plates / landing (0,65,0) / `MELEE_FURY` / 15 s shield window | `NATIVE_VERIFIED` |
-| V7-72/V7-77 progressive destruction | `LAST_SEAL_GROUND_COLLAPSE stage=1 hp=640` | `NATIVE_VERIFIED` |
-| V7-61/V7-78 cleanup and restoration | `BOSS_DISPOSABLE_DEFEAT` → `RESTORATION_SEAL_ACTIVE ticks=100` → `RELEASED reason=elapsed`, boss reset to AWAKENING | `NATIVE_VERIFIED` (disposable) |
-| V7-78 official victory/rewards | needs the official plan in a full-size arena; the stand box is 40×40 | `BLOCKED` locally |
-| V7-67/72/76 visual scene | window capture returns a black frame (PrintWindow/HDC) | `BLOCKED` |
-| V7-63 projectile damage on Kagune | carriers are `setCollidable(false)`; arrows cannot select them | `BLOCKED` |
-| Dungeon editor wand picking (owner request) | code + pure-policy tests; not exercised by a human on the stand | `OWNER_TEST_REQUIRED` |
-
-## M. Release `8d7021df` — build, full suite and deployment (2026-12-09)
-
-| Criterion | Evidence | Verdict |
-|---|---|---|
-| Artifacts rebuilt | Temurin 25 `build_migration_plugins.ps1`: dungeon `aa588c4d…` 314 981 B, end-event `423ba634…` 3 260 724 B; `end_rift_tentacle.json` inside the jar | `AUTOMATED_VERIFIED` |
-| Release bookkeeping | lock, own-plugin inventory and local receipt re-pinned; `245b7478…` and `f618c8f8…` stay accepted via `replaceSha256` | `AUTOMATED_VERIFIED` |
-| Full regression | `4026 passed, 11 skipped, 2 subtests passed` in 18:59 | `AUTOMATED_VERIFIED` |
-| Production swap | staged sha equals local, backup `end-rift-jar-20261209T105243Z`, installed `423ba634…`/`aa588c4d…` at `copimine-game:copimine 640` | `DEPLOYED_VERIFIED` |
-| Production restart | `Done (47.820s)`, `systemctl is-active` → active, `SEVERE|ERROR` = 0, session `COLLECTING` | `DEPLOYED_VERIFIED` |
-| Stand restart | `Done (35.065s)` on the same two jars, both plugins enabled, 0 errors | `AUTOMATED_VERIFIED` |
-| Rollback path | backup holds the pre-swap `245b7478…`/`f618c8f8…` jars and both data directories | `SOURCE_VERIFIED` |
+| V7-54 Wave 6 Ram rig and charge | `RIFT_RAM_AWAKENING beat=1..3`, `RIFT_RAM health=191/191`, `WAVE_MOB_DAMAGE … source=rift_ram`; towers and fortifications stood in the same run | `NATIVE_VERIFIED` (rig, charge, damage) |
+| V7-55/V7-58 Wave 6 towers and marksman | towers and fortifications were present and took damage; no separate marksman volley receipts were collected | `PARTIAL` (native siege layout only) |
+| V7-59 Wave 7 transition | `WAVE_TEST_STARTED … wave=7 objective=REALITY_SPLIT` with `END_RIFT_WAVE7_SOLO_TRIAL_NO_DIVIDER one_room=true` — one arena, one actor, no divider | `NATIVE_VERIFIED` (transition) |
+| V7-60 Warden combat | `WAVE7_WARDEN_SLAM … coverage=0.25`; `WAVE7_WARDEN_ECHO_SPACE caught=1 damage_each=10.00`; `WAVE7_WARDEN_SWEEP volume=12x10x4.0` | `NATIVE_VERIFIED` (server-side casts) |
+| V7-61 end-to-end W6→W7→Guardian chain | the waves ran as separate test starts in one session; the mandatory-death / 30 % repair / 40 s transition chain was not observed | `BLOCKED` locally |
+| V7-62 four phases and HP | `BOSS_STATS … total_attack=18.0 players=2 hp=6000`; `4140 → 2940 → 1740`; `GUARDIAN_V5_MOVE move=FAN half_angle=62.5`; `PHASE4_TRANSITION_CINEMATIC_START total_ticks=64` | `NATIVE_VERIFIED` |
+| V7-63 real damage on the carrier | real `player_attack` → `RIFT_TENTACLE_DAMAGE … damage=100.000 health_before=180.000 health_after=80.000` → `RIFT_TENTACLE_DAMAGE_ROUTE region=0` | `NATIVE_VERIFIED` (melee) |
+| V7-63 projectile damage | carriers are `setCollidable(false)`, so an arrow cannot select the hitbox | `BLOCKED` |
+| V7-67 round scene composition | `LAST_SEAL_SCENE planned=50 accepted=49 rejected=1 islands=4 debris=25 ribs=7 fractures=5 seal_sectors=8 signed_batches=31`; `LAST_SEAL_FALLBACK rendered_entities=8 planned=8` | `NATIVE_VERIFIED` (server composition), client render `BLOCKED` |
+| V7-69/V7-77 shield → collapse → landing | six `RIFT_GUARDIAN_DESTROYED` → `RIFT_COCOON_BROKEN_PERMANENT destroyed=6` → `fall_ticks=40` / `plates=18` / `RIFT_COCOON_LANDING x=0 y=65 z=0` → `MELEE_FURY` → `RIFT_GUARDIAN_SHIELD_BROKEN duration_ms=15000` | `NATIVE_VERIFIED` |
+| V7-72 reveal composition | `LAST_SEAL_COCOON_ADMITTED … radius=10.25`; the 12–16 s reveal duration itself was not measured | `PARTIAL` |
+| V7-73 permanent defenders | `RIFT_TENTACLE_REGIONS … sections=6 carriers=6` for all six guardians, slots 0–5, 200 HP each, independent hits, `CRITICAL` → `DEAD` | `NATIVE_VERIFIED` |
+| V7-77 progressive destruction and restore | `BOSS_ADMIN_HEALTH_SET 2040→1340→640`, `LAST_SEAL_GROUND_COLLAPSE stage=1 hp=640`; disposable defeat → `RESTORATION_SEAL_ACTIVE ticks=100` → `RELEASED reason=elapsed`, boss reset to `AWAKENING` | `NATIVE_VERIFIED` (disposable) |
+| V7-78 survival completion and rewards | needs the official plan in a full-size arena at 2/5/10/11/20 players; the stand box is 40×40 and the run was disposable | `BLOCKED` locally |
+| V7-67/V7-72/V7-76 visuals | window capture of the running client returns a black frame (PrintWindow/HDC) | `BLOCKED` |
+| Dungeon editor wand picking (owner request) | code plus pure-policy tests; a human has not used the wand menus yet | `OWNER_TEST_REQUIRED` |

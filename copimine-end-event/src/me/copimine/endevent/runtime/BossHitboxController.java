@@ -88,8 +88,20 @@ public final class BossHitboxController {
 
     /** Starts a fresh rig and removes tracked/leftover proxies for this event. */
     public boolean begin(LivingEntity boss, String eventId, long generation) {
-        if (boss == null || !boss.isValid() || boss.isDead()
-                || boss.getWorld() == null || eventId == null || eventId.isBlank()) {
+        if (boss == null || eventId == null || eventId.isBlank()) {
+            plugin.getLogger().warning("BOSS_HITBOX_BEGIN_REFUSED event=" + eventId
+                    + " reason=no-boss-or-event");
+            return false;
+        }
+        if (boss.getWorld() == null) {
+            plugin.getLogger().warning("BOSS_HITBOX_BEGIN_REFUSED event=" + eventId
+                    + " reason=no-world");
+            return false;
+        }
+        if (!boss.isValid() || boss.isDead()) {
+            plugin.getLogger().warning("BOSS_HITBOX_BEGIN_REFUSED event=" + eventId
+                    + " reason=invalid-boss valid=" + boss.isValid() + " dead=" + boss.isDead()
+                    + " type=" + boss.getType() + " at=" + boss.getLocation());
             return false;
         }
         cleanup();
@@ -101,8 +113,22 @@ public final class BossHitboxController {
             if (slots.size() >= MAX_PROXY_COUNT) {
                 break;
             }
-            Interaction proxy = spawnProxy(boss, part);
+            Interaction proxy;
+            try {
+                proxy = spawnProxy(boss, part);
+            } catch (RuntimeException failure) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING,
+                        "BOSS_HITBOX_BEGIN_REFUSED event=" + eventId
+                                + " reason=proxy-spawn-threw part=" + part.id()
+                                + " segment=" + part.segmentIndex(), failure);
+                cleanup();
+                return false;
+            }
             if (proxy == null) {
+                plugin.getLogger().warning("BOSS_HITBOX_BEGIN_REFUSED event=" + eventId
+                        + " reason=proxy-spawn-null part=" + part.id()
+                        + " segment=" + part.segmentIndex()
+                        + " slots=" + slots.size() + " world=" + boss.getWorld().getName());
                 cleanup();
                 return false;
             }

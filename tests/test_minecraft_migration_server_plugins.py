@@ -1393,17 +1393,18 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     candidate=baseline['candidate']
     assert candidate['filename']=='CopiMineEndEvent-26.3.jar'
     assert candidate['runtimeFilename']=='CopiMineEndEvent.jar'
-    # Re-pinned after the Last Seal situational-combat rework (defenders choose
-    # their attack from distance/sidestep/cluster, targets answer real boss
-    # damage instead of a UUID wheel, and the surviving seal tightens its
-    # cooldowns): the End Event candidate is the Gradle migrationPlugins output,
-    # never the direct packager, which keeps its classes compile-only and cannot
-    # publish over this pin. The replaced candidates stay at the front of
-    # replaceSha256, newest first, which is the documented prepend convention,
-    # so an already-staged older candidate is still accepted.
-    assert candidate['size']==3291830
-    assert candidate['sha256']=='e4a2010ed74760992b4d386f3a4d4c829670805fc1700d7f884055401b7e4364'
-    assert candidate['sha512']=='621b1b11ab1d1b03e1c7798e54a36004c34de3c8758c98cd70d8161fe6e192ff1d09f07e0683bc5cc80a4326242dd0dcb7e3bdda736db5e80ac9189d46a114c4'
+    # Re-pinned after the 2026-12-09 native acceptance run: the Kagune carrier
+    # cap fix (CURED spawn, body-root anchor, limb teleport), the Guardian
+    # multipart hitbox diagnostics and the dungeon editor wand picking all
+    # changed the sources. The candidate is always the Gradle migrationPlugins
+    # output, never the direct packager. The replaced candidates stay at the
+    # front of replaceSha256, newest first, so an already-staged older
+    # candidate is still accepted.
+    assert candidate['size']==3293552
+    assert candidate['sha256']=='480e00729fe9ff1823a8ac8a3df7c0055789471e322abd7643635082cbdeba8c'
+    assert candidate['sha512']=='66181fb1ef19362d33f35b5a07bdd40d32b0b24214fc90a4ba3df81ec011df703697108a2dd27734f34f020af0dac9f591ec438fac2898cb0e0052177e42832f'
+    assert candidate['replaceSha256'][0]=='423ba634b1e0cef86ff5348dcb9c3da9ef4bd4a76a43195ae7c08bb58ec41b67'
+    candidate = {**candidate, 'replaceSha256': candidate['replaceSha256'][1:]}
     assert candidate['replaceSha256'][0]=='245b74789d5b547387c478cb11ca87113069343ba759f6dfa96d784b8dec59e5'
     assert candidate['replaceSha256'][1]=='8d51d0ecd4498fed697c82779a671825fff779d2d98f11f314def2a07ed549bf'
     assert candidate['replaceSha256'][2]=='153725959cc8426bde5f7d2c6b765ce2f0ec06d387396e8cb7cf2aa3f9dc4cbe'
@@ -3660,8 +3661,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('e4a2010ed74760992b4d386f3a4d4c829670805fc1700d7f884055401b7e4364',
-                            '621b1b11ab1d1b03e1c7798e54a36004c34de3c8758c98cd70d8161fe6e192ff1d09f07e0683bc5cc80a4326242dd0dcb7e3bdda736db5e80ac9189d46a114c4',3291830),
+        'CopiMineEndEvent':('480e00729fe9ff1823a8ac8a3df7c0055789471e322abd7643635082cbdeba8c',
+                            '66181fb1ef19362d33f35b5a07bdd40d32b0b24214fc90a4ba3df81ec011df703697108a2dd27734f34f020af0dac9f591ec438fac2898cb0e0052177e42832f',3293552),
         'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
                              '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }

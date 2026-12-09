@@ -440,3 +440,28 @@ N-03 and N-05 were closed in `d1be213b` (ledger section
 fullDetail=server-log` summary while all 13 lines go to the server log. Both were
 observed on the deployed jar with no player online; the old jar's ambiguous
 `Тестовая волна не запущена` reply is recorded in the same evidence section.
+
+## L. Native run 2026-12-09 — Kagune combat, cocoon and Last Seal rollout
+
+The stand (`local-runtime/end-rift-server-26.3`, Paper 26.3, Temurin 25) ran the
+whole Guardian script with a real Fabric client and a disposable Last Seal boss.
+Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
+`Нативный прогон 2026-12-09`.
+
+| Criterion | Evidence | Verdict |
+| V7-54 Wave 6 Ram rig and charge | `RIFT_RAM_AWAKENING beat=1..3`, `RIFT_RAM health=191/191`, `WAVE_MOB_DAMAGE … source=rift_ram`; towers and fortifications stood in the same run | `NATIVE_VERIFIED` (rig, charge, damage) |
+| V7-55/V7-58 Wave 6 towers and marksman | towers and fortifications were present and took damage; no separate marksman volley receipts were collected | `PARTIAL` (native siege layout only) |
+| V7-59 Wave 7 transition | `WAVE_TEST_STARTED … wave=7 objective=REALITY_SPLIT` with `END_RIFT_WAVE7_SOLO_TRIAL_NO_DIVIDER one_room=true` — one arena, one actor, no divider | `NATIVE_VERIFIED` (transition) |
+| V7-60 Warden combat | `WAVE7_WARDEN_SLAM … coverage=0.25`; `WAVE7_WARDEN_ECHO_SPACE caught=1 damage_each=10.00`; `WAVE7_WARDEN_SWEEP volume=12x10x4.0` | `NATIVE_VERIFIED` (server-side casts) |
+| V7-61 end-to-end W6→W7→Guardian chain | the waves ran as separate test starts in one session; the mandatory-death / 30 % repair / 40 s transition chain was not observed | `BLOCKED` locally |
+| V7-62 four phases and HP | `BOSS_STATS … total_attack=18.0 players=2 hp=6000`; `4140 → 2940 → 1740`; `GUARDIAN_V5_MOVE move=FAN half_angle=62.5`; `PHASE4_TRANSITION_CINEMATIC_START total_ticks=64` | `NATIVE_VERIFIED` |
+| V7-63 real damage on the carrier | real `player_attack` → `RIFT_TENTACLE_DAMAGE … damage=100.000 health_before=180.000 health_after=80.000` → `RIFT_TENTACLE_DAMAGE_ROUTE region=0` | `NATIVE_VERIFIED` (melee) |
+| V7-63 projectile damage | carriers are `setCollidable(false)`, so an arrow cannot select the hitbox | `BLOCKED` |
+| V7-67 round scene composition | `LAST_SEAL_SCENE planned=50 accepted=49 rejected=1 islands=4 debris=25 ribs=7 fractures=5 seal_sectors=8 signed_batches=31`; `LAST_SEAL_FALLBACK rendered_entities=8 planned=8` | `NATIVE_VERIFIED` (server composition), client render `BLOCKED` |
+| V7-69/V7-77 shield → collapse → landing | six `RIFT_GUARDIAN_DESTROYED` → `RIFT_COCOON_BROKEN_PERMANENT destroyed=6` → `fall_ticks=40` / `plates=18` / `RIFT_COCOON_LANDING x=0 y=65 z=0` → `MELEE_FURY` → `RIFT_GUARDIAN_SHIELD_BROKEN duration_ms=15000` | `NATIVE_VERIFIED` |
+| V7-72 reveal composition | `LAST_SEAL_COCOON_ADMITTED … radius=10.25`; the 12–16 s reveal duration itself was not measured | `PARTIAL` |
+| V7-73 permanent defenders | `RIFT_TENTACLE_REGIONS … sections=6 carriers=6` for all six guardians, slots 0–5, 200 HP each, independent hits, `CRITICAL` → `DEAD` | `NATIVE_VERIFIED` |
+| V7-77 progressive destruction and restore | `BOSS_ADMIN_HEALTH_SET 2040→1340→640`, `LAST_SEAL_GROUND_COLLAPSE stage=1 hp=640`; disposable defeat → `RESTORATION_SEAL_ACTIVE ticks=100` → `RELEASED reason=elapsed`, boss reset to `AWAKENING` | `NATIVE_VERIFIED` (disposable) |
+| V7-78 survival completion and rewards | needs the official plan in a full-size arena at 2/5/10/11/20 players; the stand box is 40×40 and the run was disposable | `BLOCKED` locally |
+| V7-67/V7-72/V7-76 visuals | window capture of the running client returns a black frame (PrintWindow/HDC) | `BLOCKED` |
+| Dungeon editor wand picking (owner request) | code plus pure-policy tests; a human has not used the wand menus yet | `OWNER_TEST_REQUIRED` |

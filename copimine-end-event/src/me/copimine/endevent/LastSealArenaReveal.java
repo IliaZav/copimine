@@ -101,6 +101,7 @@ final class LastSealArenaReveal {
     private boolean environmentStarted;
     private int environmentAttempts;
     private long nextEnvironmentAttempt;
+    private boolean revealEffectsDegraded;
 
     LastSealSceneComposer environment() { return environment; }
     private List<CollapseCell> collapse = List.of();
@@ -311,19 +312,22 @@ final class LastSealArenaReveal {
         if (!world.getUID().equals(plan.worldId())) throw new IOException("arena world changed");
         fragments.removeIf(fragment -> {
             if (fragment.display().isValid() && now >= fragment.start() && fragment.display().getInterpolationDelay() != 0) {
-                fragment.display().setInterpolationDelay(0);
-                fragment.display().setTransformation(fragment.fall());
+                runRevealEffect(() -> {
+                    fragment.display().setInterpolationDelay(0);
+                    fragment.display().setTransformation(fragment.fall());
+                });
             }
             if (fragment.end() > now) return false;
             fragment.display().remove();
             return true;
         });
         long age = now - startTick;
-        beat(world, core, age);
+        runRevealEffect(() -> beat(world, core, age));
         if (next < collapse.size()) {
             CollapseCell lead = collapse.get(next);
             if (lead.tick() - age >= 1 && lead.tick() - age <= 12 && age % 10 < 5)
-                crumble(world, lead.change().cell().at(world).add(0, .55, 0), lead.change().wall(), false);
+                runRevealEffect(() -> crumble(world, lead.change().cell().at(world).add(0, .55, 0),
+                        lead.change().wall(), false));
             for (int i = 0; i < BATCH && next < collapse.size(); i++) {
                 CollapseCell scheduled = collapse.get(next);
                 if (age < scheduled.tick()) break;
@@ -334,9 +338,9 @@ final class LastSealArenaReveal {
                 if (!block.getBlockData().getAsString().equals(change.original()) || block.getState(false) instanceof TileState)
                     throw new IOException("site was modified during reveal at " + cell);
                 if (i % 96 == 0)
-                    crumble(world, cell.at(world).add(0, .55, 0), change.wall(), true);
+                    runRevealEffect(() -> crumble(world, cell.at(world).add(0, .55, 0), change.wall(), true));
                 if (fragments.size() < 56 && ((next & 3) == 0 || !change.wall() && (next & 1) == 0))
-                    animate(world, block, change.wall(), now);
+                    runRevealEffect(() -> animate(world, block, change.wall(), now));
                 block.setType(Material.AIR, false);
                 next++;
             }
@@ -363,8 +367,8 @@ final class LastSealArenaReveal {
             Bukkit.getLogger().warning("LAST_SEAL_SCENE_DEGRADED visual admission exhausted");
         }
         if (open) {
-            environment.tick(now, Bukkit.getLogger());
-            if (age % 12 == 0) renderOpenFissures(world, age, protectedCell);
+            runRevealEffect(() -> environment.tick(now, Bukkit.getLogger()));
+            if (age % 12 == 0) runRevealEffect(() -> renderOpenFissures(world, age, protectedCell));
         }
         if (age >= 100) {
             for (Player player : world.getPlayers()) {
@@ -510,6 +514,17 @@ final class LastSealArenaReveal {
         return 24 + (int) (38 * sweep) + verticalDelay;
     }
 
+    private void runRevealEffect(Runnable effect) {
+        if (revealEffectsDegraded) return;
+        try {
+            effect.run();
+        } catch (RuntimeException failure) {
+            revealEffectsDegraded = true;
+            Bukkit.getLogger().log(java.util.logging.Level.WARNING,
+                    "LAST_SEAL_REVEAL_EFFECT_DEGRADED generation=" + owner, failure);
+        }
+    }
+
     private static void crumble(World world, Location center, boolean wall, boolean impact) {
         world.playSound(center, collapseSound(wall, impact), SoundCategory.BLOCKS,
                 impact ? 1.95f : .68f, wall ? .62f : .86f);
@@ -647,6 +662,7 @@ final class LastSealArenaReveal {
         environmentStarted = false;
         environmentAttempts = 0;
         nextEnvironmentAttempt = 0;
+        revealEffectsDegraded = false;
         fissureScene = null;
         fissureEdges = List.of();
     }

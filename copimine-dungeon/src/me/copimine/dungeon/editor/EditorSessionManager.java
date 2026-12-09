@@ -19,11 +19,18 @@ import java.util.UUID;
 public final class EditorSessionManager {
 
     private final Map<UUID, EditorSession> sessions = new LinkedHashMap<>();
+    private final Map<UUID, ZoneInventory> inventories = new LinkedHashMap<>();
     private final Map<String, String> grants = new LinkedHashMap<>();
 
     public EditorSession open(UUID actorId, String actorName) {
         Objects.requireNonNull(actorId, "actorId");
         return sessions.computeIfAbsent(actorId, id -> new EditorSession(id, actorName));
+    }
+
+    /** The builder's saved zones for the current session (created on demand). */
+    public ZoneInventory inventory(UUID actorId) {
+        Objects.requireNonNull(actorId, "actorId");
+        return inventories.computeIfAbsent(actorId, ZoneInventory::forPlayer);
     }
 
     public EditorSession session(UUID actorId) {
@@ -36,11 +43,13 @@ public final class EditorSessionManager {
 
     /** Tears the session down; returns the removed session or {@code null}. */
     public EditorSession close(UUID actorId) {
+        inventories.remove(actorId);
         return sessions.remove(actorId);
     }
 
     public void closeAll() {
         sessions.clear();
+        inventories.clear();
     }
 
     public Collection<EditorSession> sessions() {

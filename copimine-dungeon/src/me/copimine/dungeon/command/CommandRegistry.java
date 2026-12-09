@@ -296,6 +296,14 @@ public final class CommandRegistry {
                     ? null : "Неизвестный фильтр оверлея '" + token + "'.";
             case INTEGER -> validateInteger(argument, token);
             case PLAYER, WORLD, FILE, SCOPE -> null;
+            // Zones live in the builder's session inventory, not in the durable
+            // catalogue, so only their shape is checked here; the dispatcher
+            // reports "zone not found" with the inventory's own listing.
+            case ZONE_NAME -> token.length() <= 48 ? null : "Метка зоны длиннее 48 символов.";
+            case ZONE_ID -> token.matches("[a-z0-9_]+")
+                    ? null : "Некорректный id зоны '" + token + "'. Допустимы a-z, 0-9 и _.";
+            case EDITOR_TARGET_ID -> token.matches("[A-Za-z0-9_:.\\-]+")
+                    ? null : "Некорректный id объекта '" + token + "'.";
         };
     }
 
@@ -402,6 +410,7 @@ public final class CommandRegistry {
             case EDITOR_MODE -> EditorMode.allTokens();
             case OVERLAY_FILTER -> OVERLAY_FILTERS;
             case WORLD, FILE, SCOPE, INTEGER -> List.of();
+            case ZONE_NAME, ZONE_ID, EDITOR_TARGET_ID -> List.of();
         };
     }
 

@@ -2595,3 +2595,42 @@ Last Seal требует полноразмерной арены, а стенд 
 Проверено: сорс, автотесты, хеши артефактов, состояние живой службы и лог.
 Не проверено железно: визуал боя и работа редактора руками владельца —
 `OWNER_TEST_REQUIRED`/`BLOCKED` выше.
+
+## Merge-кандидат 2026-12-10 — мобильный LAST_SEAL поверх линии фиксов захвата
+
+Согласованы параллельные ветки в едином кандидате (PR `#9`,
+`codex/end-rift-v7-integration-20261210`):
+
+- `a933511c` — основная глубоко-сиквейсная ветка (`deepseek/end-rift-v7-full-rework`),
+  линия фиксов захвата Kagune (refusal-токены, contact через i-frames).
+- `e494211b` — мобильный Codex (`codex/end-rift-v7-mobile-20261208`): LAST_SEAL
+  как подвижный бой, mobile sweeps, chest beam, кокон-в-полёте.
+- Merge `78994925` (106 файлов) + коммит гейта `90ca1e1e`.
+
+Семантические правки слияния (строки ниже переносят логику обеих веток, а не
+берут одну версию вслепую):
+
+| Область | Что сделано |
+|---|---|
+| `CopiMineEndEvent` | взят мобильный файл, вручную перенесена линия захвата: refusal-причины `RIFT_TENTACLE_*_REFUSED`, `bossActorDamageRefusal`, `applyTentacleReleaseHit(..., true)` |
+| `tickWaveMobContainment` | восстановлен потерянный слиянием вызов `tickBossCocoonPresentation()` (+ `if (!cocoonUpdated) updateBossHitbox(...)`) |
+| `pinBossToFinalSealCore` | «падающий кокон» принят как второй, равноправный источник владения позицией (мобильная ветка перевела LAST_SEAL в наземный режим) |
+| `canStartPermanentGuardianCapture` | мобильная ветка обнулила ворота в `false`; восстановлены осмысленные ворота на новых мобильных полях (`bossChestBeam`, `bossAbilityPhaseTicks`, `bossChestBeamCooldownUntilTick`, `bossChestBeamRetryAt`) + общий `ChestBeamPolicy.eligible(...)` |
+| `RunEndRiftEventChecks.ps1` | `MobileKaguneSweep` исключён из чистого Java-набора гейта — класс импортирует Bukkit-типы и `PermanentKaguneRig`, недоступные на «безванильном» classpath (21 нерешённый символ); реальный класс компилируется сборкой плагина и bridge-тестами (`90ca1e1e`) |
+
+### Доказательства
+
+| Категория | Результат |
+|---|---|
+| Локальный гейт | `RunEndRiftEventChecks.ps1 -SkipBuilds` на Temurin 25 → `End Rift current local checks passed` (162 passed/2 skipped + 27 passed/28.30s) |
+| Сборка плагина из merge-дерева | `build-plugin.ps1` на Temurin 25 → `error: 0`; `CopiMineEndEvent.jar` `6afc328e…` 2 946 686 байт; `assets/.../end_rift_tentacle.json` в архиве |
+| `CopiMineDungeon` | не менялся при слиянии (`46e31b06…`) |
+| CI | запущен на точном SHA `90ca1e1e` (push run `48558920181`; PR run `48559710144`) |
+
+### Статус приёмки на 2026-12-10 (`OWNER_TEST_REQUIRED`)
+
+Владелец принял решение тестировать нативную игру лично: нативный геймплей,
+визуальная приёмка боя/кокона/кольца/захвата Kagune и официальные награды
+помечены `OWNER_TEST_REQUIRED`, не `pass`. Инфраструктура для этого готова:
+стенд `end-rift-server-26.3` с собранной из merge-дерева банкой, реальный
+Fabric-клиент `DummyRift` в сети. Вердикт CI и деплой — следующими шагами.

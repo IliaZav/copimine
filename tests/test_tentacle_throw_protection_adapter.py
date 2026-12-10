@@ -22,6 +22,7 @@ def test_throw_cannot_bypass_protection_or_emit_a_rejected_impulse(tmp_path):
 import java.util.*;
 import java.util.logging.Logger;
 import me.copimine.endevent.domain.TentacleThrowPolicy;
+import me.copimine.endevent.domain.TentacleAnimationPolicy;
 import me.copimine.endevent.domain.GravityAnchorLandingPolicy;
 public class TentacleThrowProtectionProbe {
     enum EventPhase { COLLECTING, BOSS_ACTIVE }
@@ -60,8 +61,11 @@ public class TentacleThrowProtectionProbe {
     boolean testCombatAiMode=false;
     EventPhase phase=EventPhase.BOSS_ACTIVE;
     final String eventId="event-7"; final long generation=9;
-    static class TentacleRole { boolean temporary(){return false;} }
-    static class TentacleController { TentacleRole state(UUID id){return null;} }
+    static class TentacleRole {
+        boolean temporary(){return true;}
+        TentacleAnimationPolicy.Kind kind(){return TentacleAnimationPolicy.Kind.UNDER_PLAYER;}
+    }
+    static class TentacleController { TentacleRole state(UUID id){return new TentacleRole();} }
     final TentacleController tentacleController=new TentacleController();
     final Map<UUID,TentacleThrowPolicy.Launch> tentacleThrowLaunches=new HashMap<>();
     // The hold ledger is cleared before any release guard runs, so the probe
@@ -69,6 +73,9 @@ public class TentacleThrowProtectionProbe {
     final Map<UUID,UUID> tentacleHeldPlayers=new HashMap<>();
     final Map<UUID,UUID> tentacleHitboxesByDisplay=new HashMap<>();
     final Map<UUID,Entity> ownedEntities=new HashMap<>();
+    record MobileThrowLease(UUID world,long expiresAt,long landedAt) { }
+    final Map<UUID,MobileThrowLease> mobileThrowLeases=new HashMap<>();
+    long eventTickCounter;
     record Wave6AnchorFallLease(UUID worldId,long untilMillis) { }
     final Map<UUID,Wave6AnchorFallLease> wave6AnchorFallLeases=new HashMap<>();
     final Map<UUID,Set<UUID>> wave6AnchorLiftedPlayers=new HashMap<>();
@@ -88,6 +95,9 @@ public class TentacleThrowProtectionProbe {
     void dropHeldTentaclePlayer(UUID id,String reason){safeDrops++;}
     int safeDrops;
     TentacleThrowPolicy.Launch safeTentacleThrowLaunch(ItemDisplay d,Player p,TentacleThrowPolicy.Launch launch){return launch;}
+    TentacleThrowPolicy.Launch chooseOutwardTentacleThrow(LivingEntity b,Player p){
+        return TentacleThrowPolicy.launch(0,0,2,3);
+    }
     void armLastSealThrowFollowup(Player p,TentacleThrowPolicy.Launch launch){}
     boolean isActiveBossParticipant(Player p){return true;}
     final LivingEntity liveBossActor=new LivingEntity();
@@ -112,7 +122,7 @@ public class TentacleThrowProtectionProbe {
         check(target.hp==20 && target.hurts==0 && target.impulses==0,
                 "cancelled throw bypassed protection or applied a fake impulse");
         check(p.safeDrops==1,"a rejected throw fails to release the held player safely");
-        check(p.wave6AnchorFallLeases.isEmpty(),"a refused throw created unrelated fall protection");
+        check(p.mobileThrowLeases.isEmpty() && p.wave6AnchorFallLeases.isEmpty(),"a refused throw created fall protection");
         target.cancelled=false;
         p.tentacleHeldPlayers.put(d.id,target.getUniqueId());
         p.releaseTentaclePlayer(d,target);
@@ -124,7 +134,7 @@ public class TentacleThrowProtectionProbe {
         check(!unrelated.cancelled,"throw protection leaked into an unrelated later fall");
         target.hp=20;
         p.tentacleHeldPlayers.put(d.id,target.getUniqueId());
-        p.releaseTentaclePlayer(d,target);target.onGround=true;p.retireWave6AnchorFallLeases();
+        p.releaseTentaclePlayer(d,target);target.onGround=true;p.eventTickCounter+=15;p.retireWave6AnchorFallLeases();
         var laterFall=new EntityDamageEvent(target);p.onGravityAnchorFallDamage(laterFall);
         check(!laterFall.cancelled,"a safe first landing retained fall protection");
         target.onGround=false;

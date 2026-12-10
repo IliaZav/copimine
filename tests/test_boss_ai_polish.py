@@ -88,31 +88,22 @@ def test_manual_spawn_alias_preserves_safety_arguments_without_mutating_input(tm
     """)
 
 
-def test_final_phase_does_not_starve_pooled_cocoon_spells(tmp_path):
-    """V7 §12.3 / V7-81: the final pool holds the cocoon family plus the grab.
-
-    Owner decision 2026-12-07 (audit A05): the required temporary grab with the
-    long throw is a selectable final cast, so it joins the pool next to the 5x5
-    eruption, the three-wave ring (the SMALL_KAGUNE id is the ring dispatch, not
-    the retired summon) and the scattered group strike. The old VOID_MARK /
-    BOSS_FIREBALL / FINAL_STRIKE casts must not return as extra cocoon spells,
-    every pooled family must be reachable in the chained brain, and the grab is
-    one-per-attempt through its own receipt bit.
-    """
+def test_mobile_pool_dispatches_all_targeted_spell_families(tmp_path):
+    """The rooted sweep has a dedicated carrier. Five other families use the spell pool."""
     run_probe(tmp_path, """
       var a=new UUID(0,1);var b=new UUID(0,2);
       var choices=BossPhasePolicy.spellPool(BossPhase.LAST_SEAL).stream().map(BossAbilityId::fromSpell).toList();
       check(choices.contains(BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB)),
           "V7-81: the required temporary grab is missing from the final pool: "+choices);
-      check(choices.size()==4,"the cocoon pool must hold the three pooled casts and the grab: "+choices);
+      check(choices.size()==5 && choices.contains(BossAbilityId.CHEST_BEAM),"the mobile pool lost the shared beam: "+choices);
       check(choices.contains(BossAbilityId.SMALL_KAGUNE)
           &&choices.contains(BossAbilityId.KAGUNE_STAB)
           &&choices.contains(BossAbilityId.KAGUNE_ERUPTION),
-          "a pooled cocoon spell is missing: "+choices);
+          "a mobile spell family is missing: "+choices);
       check(!choices.contains(BossAbilityId.VOID_MARK)
           &&!choices.contains(BossAbilityId.BOSS_FIREBALL)
           &&!choices.contains(BossAbilityId.FINAL_STRIKE),
-          "an old Last Seal cast returned as an extra cocoon spell: "+choices);
+          "an obsolete Last Seal cast returned to the mobile spell pool: "+choices);
       var duel=new BossPerceptionSnapshot(BossPhase.LAST_SEAL,null,List.of(
           BossPerceptionSnapshot.PlayerObservation.at(a,7,0,0,1,7,true)),
           new BossPerceptionSnapshot.Position(0,0,0),null,"",1,false);
@@ -126,7 +117,7 @@ def test_final_phase_does_not_starve_pooled_cocoon_spells(tmp_path):
       check(seen.contains(BossAbilityId.SMALL_KAGUNE)
           &&seen.contains(BossAbilityId.KAGUNE_STAB)
           &&seen.contains(BossAbilityId.KAGUNE_ERUPTION),
-          "the live brain starves a cocoon family: "+seen);
+          "the live brain starves a mobile spell family: "+seen);
       // KAGUNE_ERUPTION is the 5x5 grouped-ground spell: on a stacked scene its
       // designed bonus puts it on top of the kit.
       var near=new BossPerceptionSnapshot(BossPhase.LAST_SEAL,null,List.of(
@@ -171,18 +162,13 @@ def test_retired_abilities_stay_outside_the_ground_fight_pools(tmp_path):
 
 
 def test_signature_chest_beam_is_reachable_and_preferred_in_its_phases(tmp_path):
-    """V7 §12.4: the ordinary chest beam lives in RIFT and OVERLOAD.
-
-    It is a separate ability from the 20-second cocoon beam, so it must stay
-    pooled in both ground-fight phases and actually win a decision when it is
-    off cooldown.
-    """
+    """The shared beam is available after Awakening, including mobile combat."""
     run_probe(tmp_path, """
       var beam=BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.CHEST_BEAM);
       check(beam!=null,"the section-7 chest beam has no brain ability id");
       for(var phase:BossPhase.values()){
         var inPool=BossPhasePolicy.spellPool(phase).contains(EndRiftAiPolicy.BossSpell.CHEST_BEAM);
-        boolean allowed=phase==BossPhase.RIFT||phase==BossPhase.OVERLOAD;
+        boolean allowed=phase==BossPhase.RIFT||phase==BossPhase.OVERLOAD||phase==BossPhase.LAST_SEAL;
         check(inPool==allowed,"ordinary chest beam availability drifted for "+phase);
       }
       var id=new UUID(0,1);

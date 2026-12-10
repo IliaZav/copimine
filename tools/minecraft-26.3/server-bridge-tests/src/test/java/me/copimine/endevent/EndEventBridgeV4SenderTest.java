@@ -2,6 +2,7 @@ package me.copimine.endevent;
 
 import me.copimine.endevent.bridge.EndEventBridgeV4Sender;
 import me.copimine.endevent.bridge.EndEventBridgeV4Access;
+import me.copimine.endevent.bridge.EndRiftPresentationEnvelope;
 import me.copimine.protocol.BridgeControlBodyCodec;
 import me.copimine.protocol.BridgeEnvelope;
 import me.copimine.protocol.BridgeEnvelopeCodec;
@@ -82,6 +83,25 @@ final class EndEventBridgeV4SenderTest {
         fixture.sender.unbindContext(fixture.playerUuid);
         assertTrue(fixture.sender.bindContext(fixture.playerUuid, fixture.event));
         assertEquals(before + 4, fixture.outbound.size(), "explicit unbind permits an exact rebind");
+        for (int i = 0; i < fixture.outbound.size(); i++) fixture.verify(fixture.outbound.get(i), i + 1L);
+    }
+
+    @Test
+    void persistedPresentationEnvelopeStaysBoundThroughPhysicalRevealAndReopen() throws Exception {
+        Fixture fixture = readyFixture();
+        var envelope = new EndRiftPresentationEnvelope(new EndEventBridgeV4Access.EventContext(
+                fixture.eventUuid, 2L, "the_end", -48, 62, -48, 48, 111, 48), "a".repeat(64));
+        fixture.event = envelope.context();
+        assertTrue(fixture.sendValidState());
+        int beforeReveal = fixture.outbound.size();
+        fixture.event = EndRiftPresentationEnvelope.decode(envelope.encode()).context();
+        assertTrue(fixture.sender.bindContext(fixture.playerUuid, fixture.event));
+        assertEquals(beforeReveal, fixture.outbound.size(), "reveal or reload cannot emit different bounds");
+        assertTrue(fixture.sendValidState());
+        fixture.sender.unbindContext(fixture.playerUuid);
+        assertTrue(fixture.sender.bindContext(fixture.playerUuid, fixture.event));
+        assertTrue(fixture.sendValidState());
+        assertTrue(fixture.sender.isReady(fixture.playerUuid));
         for (int i = 0; i < fixture.outbound.size(); i++) fixture.verify(fixture.outbound.get(i), i + 1L);
     }
 

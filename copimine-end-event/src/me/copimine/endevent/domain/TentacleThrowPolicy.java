@@ -1,6 +1,9 @@
 package me.copimine.endevent.domain;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 /** Computes a finite, readable launch before a tentacle locks its target. */
 public final class TentacleThrowPolicy {
@@ -55,6 +58,44 @@ public final class TentacleThrowPolicy {
         double dx = finiteOrZero(targetX) - safeRootX;
         double dz = finiteOrZero(targetZ) - safeRootZ;
         return launchAlong(dx, dz);
+    }
+
+    /**
+     * Select a legal outward arc from the victim's current root. The measure
+     * callback checks the entire flight and reports the measured landing
+     * distance, or a negative value for a blocked trajectory.
+     */
+    public static Launch outward(double dx, double dz, double fallbackX, double fallbackZ,
+                                 ToDoubleFunction<Launch> measure) {
+        if (!Double.isFinite(dx) || !Double.isFinite(dz) || measure == null) return null;
+        if (Math.hypot(dx, dz) < MIN_DIRECTION_LENGTH) {
+            dx = finiteOrZero(fallbackX);
+            dz = finiteOrZero(fallbackZ);
+        }
+        double length = Math.hypot(dx, dz);
+        if (length < MIN_DIRECTION_LENGTH) return null;
+        double direction = Math.atan2(dz, dx);
+        var candidates = new ArrayList<Launch>();
+        for (double offset : new double[]{0D, .36D, -.36D, .72D, -.72D, 1.16D, -1.16D}) {
+            double heading = direction + offset;
+            for (double vertical : new double[]{1.12D, .88D, .62D, .42D}) {
+                for (double speed : new double[]{2D, 1.75D, 1.50D, 1.25D, .95D, .65D}) {
+                    candidates.add(new Launch(Math.cos(heading) * speed, vertical, Math.sin(heading) * speed));
+                }
+            }
+        }
+        candidates.sort(Comparator.comparingDouble(TentacleThrowPolicy::estimatedHorizontalTravel).reversed());
+        Launch best = null;
+        double farthest = 0D;
+        for (Launch candidate : candidates) {
+            double distance = measure.applyAsDouble(candidate);
+            if (distance > farthest && distance <= 26D) {
+                best = candidate;
+                farthest = distance;
+            }
+            if (farthest >= 25.75D) break;
+        }
+        return best;
     }
 
     /** Launch radially away from the arena center so a caught player is sent toward the wall. */

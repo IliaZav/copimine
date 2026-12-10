@@ -74,3 +74,7 @@ tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/sounds.json
 CopiMineClient/src/main/resources/assets/copimineclient/shaders/program/*.fsh -text
 CopiMineClient/src/main/resources/assets/copimineclient/shaders/program/*.json -text
 CopiMineClient/src/main/resources -text
+
+# Detached siege armor assets are packaged verbatim in the pinned 26.3 client.
+tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/items/ram_plate_*.json text eol=lf
+tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/models/item/ram_plate_*.json text eol=lf

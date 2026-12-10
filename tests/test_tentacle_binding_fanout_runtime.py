@@ -39,6 +39,7 @@ public class TentacleBindingProbe {
   static long durationTicks(State s){return 12;} static String wireName(State s){return s.name();}
  }
  long guardianAttackDuration(UUID id,TentacleAnimationPolicy.State state){return TentacleAnimationPolicy.durationTicks(state);}
+ boolean isMobileSweepCarrier(UUID id){return false;}
   static class TentacleController {
   record VisualState(TentacleAnimationPolicy.Kind kind,long startedTick){}
   VisualState state(UUID id){return new VisualState(TentacleAnimationPolicy.Kind.SMALL,100);}

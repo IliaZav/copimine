@@ -29,6 +29,9 @@ import me.copimine.endevent.domain.TentacleGuardianPolicy;
 import me.copimine.endevent.domain.WaveTwoEntityRecoveryPolicy;
 import me.copimine.endevent.runtime.*;
 import me.copimine.endevent.runtime.EventCombatProfileService.Context;
+import me.copimine.endevent.bridge.EndRiftPresentationEnvelope;
+import me.copimine.endevent.domain.ChestBeamPolicy;
+import me.copimine.endevent.domain.OverloadSignatureSchedule;
 public class CombatProfileMainProbe {
     void encodeSmallKaguneState(Map<String,String> encoded){
         encoded.putAll(me.copimine.endevent.domain.SmallKaguneRosterSnapshot.encode(eventId,generation,List.of()));
@@ -46,6 +49,22 @@ public class CombatProfileMainProbe {
     final me.copimine.endevent.domain.SmallKaguneCadence smallKaguneCadence=
             new me.copimine.endevent.domain.SmallKaguneCadence();
 
+    // The published presentation envelope is persisted beside the objective
+    // checkpoint, so the probe owns the same scratch state the codec reads.
+    String presentationEnvelopeState;
+    me.copimine.endevent.bridge.EndRiftPresentationEnvelope presentationEnvelope;
+    // The checkpoint also persists the mobile Last Seal and the chest-beam /
+    // Overload clocks. Mirror their real fields and the enum they read.
+    me.copimine.endevent.runtime.MobileLastSeal mobileLastSeal;
+    me.copimine.endevent.runtime.MobileLastSeal pendingMobileLastSealResume;
+    String shutdownMobileLastSealCheckpoint;
+    UUID bossUuid;
+    Object bossChestBeam;
+    long bossChestBeamCooldownUntilTick;
+    me.copimine.endevent.domain.BossPhase bossAbilityClockPhase;
+    long bossAbilityPhaseTicks;
+    final me.copimine.endevent.domain.OverloadSignatureSchedule overloadSignatures =
+            new me.copimine.endevent.domain.OverloadSignatureSchedule();
     static final String WAVE_TWO_CLEANUP_UUIDS_PROGRESS_KEY = "wave2-cleanup-uuids";
     static final String WAVE_TWO_OUTSTANDING_UUIDS_PROGRESS_KEY = "wave2-outstanding-uuids";
     static final String WAVE_TWO_CLEANUP_EPOCH_PROGRESS_KEY = "wave2-cleanup-epoch";
@@ -178,6 +197,17 @@ public class CombatProfileMainProbe {
     listener_stub = tmp_path / "me/copimine/endevent/runtime/EventCombatProfileListener.java"
     listener_stub.parent.mkdir(parents=True, exist_ok=True)
     listener_stub.write_text("package me.copimine.endevent.runtime; public class EventCombatProfileListener {public void clear(){}}", encoding="utf-8")
+    # The envelope links to the Bukkit-side bridge client, which needs the whole
+    # Paper classpath. The checkpoint only reads STATE_KEY, the context identity
+    # and encode(), so a same-package stub keeps the probe Bukkit-free.
+    envelope_stub = tmp_path / "me/copimine/endevent/bridge/EndRiftPresentationEnvelope.java"
+    envelope_stub.parent.mkdir(parents=True, exist_ok=True)
+    envelope_stub.write_text("""package me.copimine.endevent.bridge;
+public record EndRiftPresentationEnvelope(Context context, String planDigest) {
+    public static final String STATE_KEY = "v4-presentation-envelope";
+    public record Context(java.util.UUID eventUuid, long generation) {}
+    public String encode() { return STATE_KEY; }
+}""", encoding="utf-8")
     production = ROOT / "copimine-end-event/src/me/copimine/endevent"
     sources = [production / "domain/SmallKaguneRosterSnapshot.java",production / "runtime/EventCombatProfileService.java", production / "runtime/CombatSequence.java",
                production / "runtime/AttemptLifecycleController.java",
@@ -197,7 +227,13 @@ public class CombatProfileMainProbe {
                production / "domain/Wave7RoomLayoutPolicy.java",
                production / "domain/Wave7EchoDuelCellPolicy.java",
                production / "runtime/RealitySplitEchoDuelState.java",
-               listener_stub, probe]
+               production / "runtime/MobileLastSeal.java",
+               production / "domain/ChestBeamPolicy.java",
+               production / "domain/BossCastTimelinePolicy.java",
+               production / "domain/OverloadSignatureSchedule.java",
+               production / "domain/RiftFireRingPolicy.java",
+               production / "domain/InfernalForgePolicy.java",
+               listener_stub, envelope_stub, probe]
     result = subprocess.run(["javac", str(ROOT / "tools/minecraft-26.3/protocol/src/main/java/me/copimine/protocol/EncounterGenerationPolicy.java"), "-encoding", "UTF-8", "-d", str(tmp_path), *map(str, sources)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     result = subprocess.run(["java", "-cp", str(tmp_path), "CombatProfileMainProbe"], capture_output=True, text=True)

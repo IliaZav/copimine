@@ -48,6 +48,9 @@ public class BossAvailabilityProbe {
     BossCombatProfile currentBossCombatProfile(){return new BossCombatProfile();}
     static class GuardianDeaths { boolean cocoonBroken(){return false;} }
     final GuardianDeaths guardianDeaths=new GuardianDeaths();
+    LivingEntity liveBoss(){return new LivingEntity();}
+    boolean isMobileLastSeal(LivingEntity boss){return boss!=null;}
+    boolean chestBeamAvailable(){return true;}
     boolean isBossCombatRuntimeActive(LivingEntity boss){return true;}
     boolean bossAmbushOwnsMajorCast(){return false;}
     UUID bossHazardReservationId;
@@ -75,10 +78,11 @@ public class BossAvailabilityProbe {
 ''' + methods + '''
     public static void main(String[] args){
         var p=new BossAvailabilityProbe();
-        if(args[0].equals("fury")){
-            p.cocoonFallStage=CocoonFallPolicy.Stage.MELEE_FURY;
-            if(p.currentBossSpellPool().contains(EndRiftAiPolicy.BossSpell.FINAL_STRIKE))
-                throw new AssertionError("remote target explosion leaked into permanent melee fury");
+        if(args[0].equals("mobile")){
+            var spells=p.currentBossSpellPool();
+            if(spells.contains(EndRiftAiPolicy.BossSpell.FINAL_STRIKE)
+                    || !spells.contains(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB))
+                throw new AssertionError("the mobile finale used the retired spell pool");
         }else{
             p.bossFinalStrikeUsed=args[0].equals("used");
             p.config.enabled=!args[0].equals("disabled");
@@ -99,7 +103,7 @@ public class BossAvailabilityProbe {
     assert result.returncode==0,result.stderr
     return out
 
-@pytest.mark.parametrize('mode',['used','disabled','fresh','fury'])
+@pytest.mark.parametrize('mode',['used','disabled','fresh','mobile'])
 def test_actual_automatic_selector_skips_unavailable_actions(probe,mode):
     result=subprocess.run(['java','-cp',str(probe),'BossAvailabilityProbe',mode],capture_output=True,text=True)
     assert result.returncode==0,result.stderr

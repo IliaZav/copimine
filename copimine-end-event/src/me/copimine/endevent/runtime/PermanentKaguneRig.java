@@ -35,12 +35,17 @@ public final class PermanentKaguneRig {
     }
 
     public static List<Section> sample(Location root, UUID id, String animation,
-                                       long elapsedTicks, int durationTicks) {
+                                       double elapsedTicks, int durationTicks) {
+        return sample(root, id, animation, elapsedTicks, durationTicks, "PERMANENT");
+    }
+
+    public static List<Section> sample(Location root, UUID id, String animation,
+                                       double elapsedTicks, int durationTicks, String role) {
         long seed = EndRiftTentacleAnimator.stableSeed(id.toString());
         TentaclePose pose = EndRiftTentacleAnimator.poseAt(
-                animation, Math.max(0L, elapsedTicks) * 50L, durationTicks * 50L, seed);
-        float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), "PERMANENT");
-        float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), "PERMANENT");
+                animation, Math.round(Math.max(0D, elapsedTicks) * 50D), durationTicks * 50L, seed);
+        float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), role);
+        float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), role);
         Matrix4f rootMatrix = new Matrix4f().rotateY((float) Math.toRadians(-root.getYaw()))
                 .rotateX((float) Math.toRadians(root.getPitch()))
                 .scale(width, height, width).mul(delta(pose.root(), Vec3.ZERO, Vec3.ZERO));

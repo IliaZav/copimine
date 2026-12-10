@@ -3,10 +3,10 @@ import me.copimine.endevent.domain.BossPhase;
 
 public final class BossFinalSealAnchorPolicyTest {
     public static void main(String[] args) {
-        require(BossFinalSealAnchorPolicy.shouldPin(BossPhase.LAST_SEAL),
-                "LAST_SEAL must pin the boss to the Core");
+        require(!BossFinalSealAnchorPolicy.shouldPin(BossPhase.LAST_SEAL),
+                "LAST_SEAL keeps the mobile boss grounded");
         require(!BossFinalSealAnchorPolicy.shouldPin(BossPhase.OVERLOAD),
-                "RAGE must retain normal combat movement");
+                "OVERLOAD must retain normal combat movement");
         require(BossFinalSealAnchorPolicy.isAtCore(
                         10.5D, 64.0D, -3.5D,
                         10.5D, 64.0D, -3.5D, 0.05D),
@@ -17,7 +17,7 @@ public final class BossFinalSealAnchorPolicyTest {
                 "an offset boss must not be reported as on Core");
         require(BossFinalSealAnchorPolicy.HOVER_HEIGHT >= 2.0D
                         && BossFinalSealAnchorPolicy.HOVER_HEIGHT <= 4.0D,
-                "LAST_SEAL must hover clear of the Core block but stay in reach");
+                "legacy recovery must recognize the retired hover clearance");
         System.out.println("BossFinalSealAnchorPolicyTest OK");
     }
 

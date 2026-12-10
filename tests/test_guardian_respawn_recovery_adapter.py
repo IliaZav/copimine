@@ -26,6 +26,7 @@ def test_guardian_recovery_preserves_damage_and_independent_effective_deadlines(
         "private void tickTentaclesWithoutGuardians(",
         "private void tickCurrentTentacles(",
         "private boolean canStartPermanentGuardianCapture()",
+        "private boolean chestBeamReservationDue()",
         "private boolean permanentGuardianCaptureActive()",
         "private void trimTentacles(",
         "private static boolean terminalTentacleAnimation(",
@@ -49,9 +50,10 @@ public class GuardianRespawnRecoveryProbe {
     static final String COCOON_FALL_HEIGHT_KEY="boss-cocoon-fall-hover-height";
     double cocoonFallHoverHeight=BossFinalSealAnchorPolicy.HOVER_HEIGHT;
     // This recovery fixture starts with no committed spell or player capture.
-    Object cocoonBeam, crushingGravityBounds, bossHazardReservationId;
+    Object bossChestBeam, crushingGravityBounds, bossHazardReservationId;
     final Map<UUID, UUID> tentacleHeldPlayers = new HashMap<>();
-    long cocoonBeamCooldownGeneration = Long.MIN_VALUE, nextCocoonBeamTick;
+    long bossChestBeamCooldownUntilTick, bossChestBeamRetryAt;
+    long bossAbilityPhaseTicks;
     boolean isKaguneRingCastActive(){return false;}
     boolean isLastSealMajorTarget(Player player){return true;}
     // Production cadence is keyed by a String event id; this probe keys
@@ -198,6 +200,17 @@ public class GuardianRespawnRecoveryProbe {
             && (phase==EventPhase.BOSS_ACTIVE || testCombatAiMode);}
     boolean isOfficialEntity(Entity entity){return entity==boss;}
     boolean isTestBoss(LivingEntity entity){return false;}
+    // The mobile Last Seal is not entered by this fixture (the boss starts in
+    // LAST_SEAL combat), so the guard reads a null owner and stays false; the
+    // sweep/ring cleanup seams still have to exist for the no-participant path.
+    me.copimine.endevent.runtime.MobileLastSeal mobileLastSeal;
+    boolean isMobileLastSeal(LivingEntity entity){
+        return entity!=null && mobileLastSeal!=null
+                && mobileLastSeal.owns(generation, entity.getUniqueId());
+    }
+    void stopMobileSweep(String reason){}
+    void clearKaguneRingCast(String reason){}
+    boolean isMobileSweepCarrier(UUID id){return false;}
     Logger getLogger(){return Logger.getAnonymousLogger();}
     double bossMaxHealth(LivingEntity b){return bossMaxHealthValue;}
     long tentacleDamageWindowMillis(){return 15_000L;}
@@ -233,11 +246,16 @@ public class GuardianRespawnRecoveryProbe {
         manual.tickCurrentTentacles(manual.boss);
         check(manual.spawned>0,"command-spawned LAST_SEAL must run its real guardian controller");
         check(manual.canStartPermanentGuardianCapture(), "a free siege slot permits a grab");
-        manual.cocoonBeamCooldownGeneration=manual.generation;
-        manual.nextCocoonBeamTick=manual.eventTickCounter;
+        manual.bossAbilityPhaseTicks = 240L;
+        manual.eventTickCounter = 0L;
         check(!manual.canStartPermanentGuardianCapture(), "a due beam reserves its first opportunity");
-        manual.nextCocoonBeamTick+=30;
-        check(manual.canStartPermanentGuardianCapture(), "a refused beam leaves a retry window");
+        // A refused beam arms the shared back-off and yields the slot, so the
+        // next grab runs instead of losing the tick to a beam that cannot fire.
+        manual.bossChestBeamRetryAt = 30L + ChestBeamPolicy.REFUSAL_BACKOFF_TICKS;
+        manual.eventTickCounter = 30L;
+        check(manual.canStartPermanentGuardianCapture(), "a refused beam yields the slot to the next grab");
+        manual.bossChestBeam = new Object();
+        check(!manual.canStartPermanentGuardianCapture(), "an active beam owns the slot until it lands");
         manual.bossHazardReservationId=new Object();
         check(!manual.canStartPermanentGuardianCapture(), "a committed barrage and a new grab cannot overlap");
         var partial=new GuardianRespawnRecoveryProbe();
@@ -371,6 +389,7 @@ public class GuardianRespawnRecoveryProbe {
         "domain/CocoonFallPolicy", "domain/BossFinalSealAnchorPolicy",
         "domain/EndRiftAiPolicy",
         "domain/SmallKaguneSpawnPolicy", "domain/SmallKaguneCadence",
+        "runtime/MobileLastSeal", "domain/ChestBeamPolicy", "domain/BossCastTimelinePolicy",
     )]
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path),
                              *map(str, classes), str(probe)], capture_output=True, text=True)

@@ -62,7 +62,10 @@ def test_wave_six_hail_is_gravity_driven_and_falls_physically():
     # three real volleys of falling arrows inside a 10x10 area.
     assert "SKY_HAIL_VOLLEYS = 3" in policy
     assert "SKY_HAIL_HEIGHT = 12.0D" in policy
-    assert "SKY_HAIL_FALL_TICKS = 22" in policy
+    # The volley lands on the real projectile now, so the shared lifetime
+    # ceiling is what retires a stranded drop; the skeleton's own fall timeout
+    # still exists for the body that dropped off the pillar.
+    assert "PROJECTILE_LIFETIME_TICKS = 120" in policy
     assert "FALL_TIMEOUT_TICKS = 60" in policy
     assert "hasLanded(" in policy and "grounded" in policy
     # The three attacks are explicit arrow kinds, not colour-swapped projectiles.
@@ -75,4 +78,4 @@ def test_wave_six_hail_is_gravity_driven_and_falls_physically():
     # the physics and observes the landing instead of declaring it.
     assert "releaseHailVolley" in runtime and "resolveHailImpact" in runtime
     assert "fireRuptureBolt" in runtime and "detonateRupture" in runtime
-    assert "skeletonFalling" in runtime and "dropPillarSkeleton" in runtime
+    assert "Movement.FALLING" in runtime and "dropPillarSkeleton" in runtime

@@ -14,12 +14,12 @@ def visual_probe(tmp_path_factory):
     folder = tmp_path_factory.mktemp("ram-actual-visual-builders")
     source = RUNTIME.read_text("utf-8")
     gate = extract(source, "void advance()")
-    # Execute the complete production admission (armour + physical pillar) before
-    # the AI switch that needs live Player bodies. The merged tick drains the
-    # durable swarm first, so the cut moves to the second skeleton tick.
-    gate = gate[:gate.index("        tickPillarSkeleton(players);")] + "\n    }"
+    # Execute the physical pillar admission and presentation repair through the
+    # production tick, stopping before the unrelated tower attacks.
+    gate = gate[:gate.index("        tickTowerMechanisms(players);")] + "\n    }"
     methods = "\n".join(extract(source, signature) for signature in (
-        "void createArmor()", "void addArmor(", "boolean buildPillar()",
+        "boolean buildPillar()", "boolean mainTowerStanding()", "WaveSixTowerPolicy.Phase towerPhase()",
+        "boolean ownsActiveForge(",
         "boolean rebuildPillarDisplays()", "void clearPillarDisplays()", "void refreshMissingDisplays()",
         "boolean pillarDisplaysIntact()", "boolean repairPillarDisplays()",
         "List<PillarLayer> pillarShape()", "static PillarLayer pillarTier(", "static Location layerOrigin(",
@@ -39,29 +39,14 @@ public class RamVisualAdmissionProbe {
     // The detached probe has no display host; the post-defeat debris frame is
     // exercised by the runtime contract tests, not by these admission probes.
     void updateDebris(){}
-    enum Material {NETHERITE_BLOCK, OBSIDIAN, CRYING_OBSIDIAN, MAGMA_BLOCK, DEEPSLATE_TILES,
+    enum Material {OBSIDIAN, CRYING_OBSIDIAN, MAGMA_BLOCK, DEEPSLATE_TILES,
         POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE, GILDED_BLACKSTONE,
         AMETHYST_BLOCK, POLISHED_DEEPSLATE, CRACKED_DEEPSLATE_TILES, DEEPSLATE_BRICKS, SHROOMLIGHT,
         DARK_OAK_PLANKS, CRACKED_POLISHED_BLACKSTONE_BRICKS}
-    static class Display {record Brightness(int blockLight, int skyLight) {}
-        Transformation transformation;
-        void setTransformation(Transformation value){transformation=value;}}
-    record Transformation(Vector3f translation, Quaternionf leftRotation, Vector3f scale, Quaternionf rightRotation){}
-    static class Quaternionf {
-        float angle;
-        Quaternionf(){}
-        Quaternionf rotateXYZ(float x, float y, float z){angle=x+y+z;return this;}
-        public String toString(){return "Quaternionf(" + angle + ")";}
-    }
+    static class Display {record Brightness(int blockLight, int skyLight) {}}
     record PillarLayer(Material material,double x,double y,double z,Vector3f scale,boolean luminous){}
     enum Sound {BLOCK_DEEPSLATE_PLACE}
-    record Vector(double x,double y,double z){}
-    record Vector3f(float x,float y,float z){
-        Vector3f(){this(0,0,0);}
-        Vector3f mul(float factor){return new Vector3f(x*factor,y*factor,z*factor);}
-        Vector3f transform(Quaternionf q){return this;}
-    }
-    record Piece(BlockDisplay display,Vector offset,Vector3f size,int section){}
+    record Vector3f(float x,float y,float z){}
     static class World {void playSound(Location l,Sound s,float v,float p){}}
     static class Location {
         World world;double x,y,z;
@@ -76,7 +61,6 @@ public class RamVisualAdmissionProbe {
         UUID getUniqueId(){return id;}Location getLocation(){return at.clone();}
         boolean isValid(){return valid;}
         void setBrightness(Display.Brightness brightness){}
-        void setTransformation(Transformation value){}
     }
     static class Ravager {Location at;Ravager(World w){at=new Location(w);}
         boolean isValid(){return true;}boolean isDead(){return false;}
@@ -90,18 +74,15 @@ public class RamVisualAdmissionProbe {
         boolean placePillarCollider(Location centre,int halfWidth,int height){colliderPlacements++;return true;}
         void remove(BlockDisplay display){display.valid=false;}}
     final Host host=new Host();final World world=new World();
-    // A09/V7-87: the bolted-armour owner lives in the encounter. These probes
-    // never bind a viewer, so the authored plates are drawn and the server
-    // panels stay collapsed; the probe copies that switch like a real field.
-    boolean serverArmorPanels;
     Ravager ram=new Ravager(world);int tick,impacts,pillarImpacts,nextPillarTick,skeletonSpawns,pillarDisplayFailures;
     UUID pillarId=UUID.randomUUID();Location pillar=new Location(world);
-    final List<Piece> armor=new ArrayList<>();final List<BlockDisplay> pillarDisplays=new ArrayList<>();
+    final List<BlockDisplay> pillarDisplays=new ArrayList<>();
     // Resting placements of the live shells, recorded by buildPillar() so the
     // crack animation can restore the authored pose.
     final Map<UUID,Location> pillarRestPositions=new HashMap<>();
     int nextStoneBarrageTick;
     boolean closed,completed,pillarSkeletonSpawned, pillarSkeletonDefeated, ramDefeated;
+    boolean pillarColliderPending;
     enum Action {AWAKENING,CHASE,CHARGE,CHARGE_WARNING,STUN,TRAMPLE_WARN,TRAMPLE,RECOVER,DEAD}
     Action action=Action.CHASE;
     void tickAwakening(List<Player> players){}
@@ -149,11 +130,14 @@ public class RamVisualAdmissionProbe {
             check(p.skeletonTicks==(p.forgeRestoreBlocked?0:1),"the marksman stops ticking after suspension");
             return;
         }
-        var p=new RamVisualAdmissionProbe();p.impacts=hit;p.createArmor();
-        check(p.armor.size()==RiftRamPolicy.remainingPlates(hit),
-                "actual armour builder has "+p.armor.size()+" plates, expected "+RiftRamPolicy.remainingPlates(hit));
-        Set<Integer> sections=new HashSet<>();
-        for(Piece piece:p.armor) check(piece.section()>hit && sections.add(piece.section()),"duplicate/already-shed plate");
+        var p=new RamVisualAdmissionProbe();p.impacts=hit;
+        check(p.ownsActiveForge(p.towerPhase()) == (hit>=4 && hit<7),"wrong forge tower admission");
+        for (var phase : WaveSixTowerPolicy.Phase.values()) {
+            if (phase != p.towerPhase()) check(!p.ownsActiveForge(phase),"stale forge phase admitted");
+        }
+        p.pillarColliderPending = true;
+        check(!p.ownsActiveForge(p.towerPhase()),"unconfirmed real pillar collider started forge");
+        p.pillarColliderPending = false;
         if(hit==7){p.pillarId=null;p.pillar=null;}
         else {
             check(p.buildPillar(),"pillar builder failed");
@@ -177,7 +161,6 @@ public class RamVisualAdmissionProbe {
                     "initial refusal placed an invisible collider");
             return;
         }
-        if (!mode.equals("ok")) p.armor.getFirst().display().valid=false;
         UUID originalPillar=p.pillarId;
         p.refuseDisplays=mode.equals("refused") || mode.equals("absent");
         if (mode.equals("absent")) p.pillarDisplays.forEach(display->display.valid=false);
@@ -197,8 +180,6 @@ public class RamVisualAdmissionProbe {
             p.tick=39;
             p.advance();
         }
-        check(p.armor.size()==RiftRamPolicy.remainingPlates(hit),"lost armor section was not rebuilt");
-        check(p.armor.stream().allMatch(piece->piece.display().isValid()),"invalid armor display survived");
         if (originalPillar!=null) {
             check(p.pillarDisplays.size()==p.expectedLayers(hit),"lost visuals were not rebuilt");
             check(p.pillarDisplays.stream().allMatch(BlockDisplay::isValid),"invalid display survived");
@@ -218,7 +199,7 @@ public class RamVisualAdmissionProbe {
 
 
 @pytest.mark.parametrize("impacts", range(8))
-def test_actual_builders_survive_every_armour_and_pillar_stage(visual_probe, impacts):
+def test_actual_pillar_admission_and_forge_identity_at_each_impact(visual_probe, impacts):
     result = subprocess.run(["java", "-cp", str(visual_probe), "RamVisualAdmissionProbe", str(impacts), "ok"],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

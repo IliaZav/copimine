@@ -36,15 +36,17 @@ def body(text: str, signature: str) -> str:
 
 def test_the_forge_terrain_is_gated_by_the_standing_main_tower():
     refresh = body(source(), 'private void refreshForgeTerrain()')
-    guard = refresh[:refresh.index('WaveSixTowerPolicy.Phase phase = towerPhase();')]
-    assert 'mainTowerStanding()' in guard, (
+    guard = refresh[:refresh.index('if (phase == forgePhase)')]
+    assert 'ownsActiveForge(phase)' in guard
+    owner = body(source(), 'private boolean ownsActiveForge(')
+    assert 'mainTowerStanding()' in owner and 'phase == towerPhase()' in owner, (
         'every support rebuild calls this refresh, so only the final main '
         'tower may start carving a forge: ' + guard)
 
 
 def test_a_missing_or_collapsed_main_tower_clears_instead_of_carving():
     refresh = body(source(), 'private void refreshForgeTerrain()')
-    guard = refresh[:refresh.index('WaveSixTowerPolicy.Phase phase = towerPhase();')]
+    guard = refresh[:refresh.index('if (phase == forgePhase)')]
     assert 'clearForgeTerrain()' in guard, (
         'a support or a collapsed tower must actively restore its terrain')
     assert 'forgeApplyAt = -1' in guard

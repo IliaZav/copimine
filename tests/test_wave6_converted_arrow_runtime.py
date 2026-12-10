@@ -48,6 +48,9 @@ import java.util.*;
 import java.util.logging.*;
 import me.copimine.endevent.domain.*;
 public class ConvertedArrowProbe {
+    record Ram() { boolean ownsSpireAreaProjectile(Arrow arrow){return false;} }
+    Ram riftRam;
+    WaveSixPillarSkeletonPolicy.Movement currentSpireMovement(Entity entity){return null;}
 ''' + constants + r'''
     enum EventPhase { WAVE_1, WAVE_2, WAVE_3, WAVE_4, WAVE_5, WAVE_6, WAVE_7, BOSS_ACTIVE }
     enum BlackFogPhase { CLEAR, FOG }

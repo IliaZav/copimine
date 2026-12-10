@@ -6,7 +6,9 @@ appearance, or going invisible on a malformed payload - would have passed
 every gate.
 """
 
+import json
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -25,6 +27,26 @@ CLIENT = ROOT / "tools/minecraft-26.3/client/src/main/java/me/copimine/client"
 # client policy, leaving this pin behind, so both tests in this file failed on
 # the production lineage.
 REQUIRED_STAGES = 8
+
+
+def test_detached_plates_use_the_attached_rig_atlas():
+    assets = ROOT / "tools/minecraft-26.3/client/src/main/resources/assets/copimineclient"
+    runtime = (ROOT / "copimine-end-event/src/me/copimine/endevent/runtime/RiftRamEncounter.java").read_text("utf-8")
+    sockets = re.findall(r'new PlateSocket\("([a-z]+)"', runtime)
+    assert sockets == ["pauldron", "pauldron", "keel", "bracer", "bracer", "greave", "greave"]
+    assert (assets / "textures/entity/end_rift_ram_siege.png").read_bytes() == (
+        assets / "textures/item/end_rift_ram_siege.png").read_bytes()
+    for socket in set(sockets):
+        item = json.loads((assets / f"items/ram_plate_{socket}.json").read_text("utf-8"))["model"]
+        assert item == {"type": "minecraft:model", "model": f"copimineclient:item/ram_plate_{socket}"}
+        model = json.loads((assets / f"models/item/ram_plate_{socket}.json").read_text("utf-8"))
+        assert model["textures"]["plate"] == "copimineclient:item/end_rift_ram_siege"
+        assert len(model["elements"]) >= 2
+        for element in model["elements"]:
+            assert len(element["faces"]) == 6
+            for face in element["faces"].values():
+                assert face["texture"] == "#plate"
+                assert all(0 <= coordinate <= 16 for coordinate in face["uv"])
 
 
 def run_probe(tmp_path, name, body):

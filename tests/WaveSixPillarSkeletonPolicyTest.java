@@ -108,7 +108,7 @@ public final class WaveSixPillarSkeletonPolicyTest {
         check("a real ceiling clips the launch height",
                 WaveSixPillarSkeletonPolicy.SKY_HAIL_CEILING_MARGIN > 0.0D);
         check("the hail lands and resolves on its own timer",
-                WaveSixPillarSkeletonPolicy.SKY_HAIL_FALL_TICKS > 0);
+                WaveSixPillarSkeletonPolicy.PROJECTILE_LIFETIME_TICKS > 0);
     }
 
     /** §6.7 rupture bolt: one heavy charge, one counted AoE hit. */

@@ -63,33 +63,32 @@ def test_the_chest_beam_owns_its_whole_timeline():
     probe = method_body(text, 'private int dispatcherTelegraphTicks(')
     assert 'BossCastTimelinePolicy.dispatcherTelegraph(' in probe
     assert 'ownsResolvedTimeline(spell)' in probe
-    start = text.index('private void startChestBeam(')
-    end = text.index('private void applyChestBeamPull(')
-    ticker = text[start:end]
-    # Exactly one scripted release, and it is not the old equality to the
-    # charge constant sprinkled into the per-tick body.
-    assert 'ChestBeamPolicy.releasesAt(tick)' in ticker
-    assert 'if (tick == ChestBeamPolicy.CHARGE_TICKS)' not in ticker
+    start = method_body(text, 'private boolean startChestBeam(')
+    tick = method_body(text, 'private void tickChestBeam(')
+    assert 'runTaskTimer' in start and 'bossChestBeam != cast' in start
+    assert 'cast.age++' in tick and 'ChestBeamPolicy.TOTAL_TICKS' in tick
 
 
 def test_fire_is_receipted_once_inside_the_dangerous_window():
     text = source()
-    start = text.index('private void startChestBeam(')
-    end = text.index('private void applyChestBeamPull(')
-    ticker = text[start:end]
-    assert ticker.count('"BOSS_CHEST_BEAM_FIRE') == 1
-    assert 'ChestBeamPolicy.damagesAt(tick)' in ticker
-    assert 'ChestBeamPolicy.damagesOn(tick)' in ticker
+    tick = method_body(text, 'private void tickChestBeam(')
+    assert tick.count('"BOSS_CHEST_BEAM_FIRE') == 1
+    assert '!cast.fired && length > 0D && ChestBeamPolicy.damagesAt(tick)' in tick
+    assert 'cast.fired = true' in tick
+    contacts = method_body(text, 'private void applyChestBeamContacts(')
+    assert 'tick < cast.nextHitAttempt.getOrDefault(id, 0)' in contacts
+    assert 'tick + ChestBeamPolicy.CONTACT_INTERVAL_TICKS' in contacts
 
 
-def test_the_cooldown_starts_after_the_dangerous_window():
+def test_cooldown_begins_at_terminal_completion_or_cancellation():
     text = source()
-    start = text.index('private void startChestBeam(')
-    end = text.index('private void applyChestBeamPull(')
-    ticker = text[start:end]
-    assert 'BossCastTimelinePolicy.cooldownFrom(' in ticker
-    assert 'eventTickCounter + ChestBeamPolicy.COOLDOWN_TICKS' not in ticker
-    assert 'BossCastTimelinePolicy.deadlineMillis(' in ticker
+    start = method_body(text, 'private boolean startChestBeam(')
+    tick = method_body(text, 'private void tickChestBeam(')
+    stop = method_body(text, 'private void stopChestBeam(')
+    assert 'ChestBeamPolicy.TOTAL_TICKS' in start and 'bossCastDeadlineMillis' in start
+    assert 'stopChestBeam("completed")' in tick
+    assert 'bossChestBeamCooldownUntilTick = eventTickCounter + ChestBeamPolicy.COOLDOWN_TICKS' in stop
+    assert 'bossChestBeamCooldownUntilTick =' not in start
 
 
 def test_the_cooldown_policy_is_the_authored_end_of_the_dangerous_part():

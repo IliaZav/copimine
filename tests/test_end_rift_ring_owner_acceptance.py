@@ -44,7 +44,11 @@ public class RingRuntimeProbe implements LastSealRingRuntime.Host {
  public Location floorOrigin(LivingEntity b){return b.getLocation();}
  public List<Player> participants(){return List.of(player);}
  public boolean traversable(Location p){return true;}
- public boolean contactAllowed(Location p,Player player){return !mode.equals("cover");}
+ public boolean contactAllowed(Location p,Player player){
+  hitRadius=Math.hypot(p.getX(),p.getZ());
+  check(hitRadius>=frame.previousRadius()-1E-8&&hitRadius<=frame.radius()+1E-8,"cover ray left the swept front");
+  return !mode.equals("cover");
+ }
  public double liftSpeed(Player player){return mode.equals("low-ceiling")?0:.98;}
  public ItemDisplay createCarrier(Location p){return carrier=new ItemDisplay(p);}
  public void publish(ItemDisplay d,KaguneRingFrame f){
@@ -63,7 +67,7 @@ public class RingRuntimeProbe implements LastSealRingRuntime.Host {
   check(frame.canDamage()&&frame.rise()==1,"damage before visible contact");
   check(damage>0,"zero collision damage");attempts++;
   if(mode.equals("cancelled")&&attempts==1){check(p.launched==null,"cancelled damage launched player");return false;}
-  hits++;hitRadius=frame.radius();return true;
+  hits++;return true;
  }
  public void finished(LastSealRingRuntime.Scope s,String reason){finishes++;}
  public void failed(String reason){failures++;}
@@ -94,7 +98,7 @@ public class RingRuntimeProbe implements LastSealRingRuntime.Host {
    check(r.consumeFall(h.player,7)&&!r.consumeFall(h.player,7),"fall lease was lost or repeated");
   }
   if(mode.equals("cancelled"))check(h.attempts==2,"cancelled hit consumed the cast receipt");
-  if(mode.equals("sweep"))check(h.hitRadius>8.1&&h.hitRadius<9.7,"collision did not move with visible radius");
+  if(mode.equals("sweep"))check(Math.abs(h.hitRadius-9)<=KaguneRingFrame.CONTACT_RADIUS+h.player.getWidth()/2+1E-8,"collision did not move with visible radius");
   if(!mode.equals("publish"))check(h.frozen.size()==3,"not all three rows were published");
  }
 }

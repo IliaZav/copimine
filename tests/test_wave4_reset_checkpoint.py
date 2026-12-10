@@ -20,10 +20,11 @@ public class ResetCheckpointProbe {
  boolean archive=true,cleanup=true; int saves;
  int activeWave;long phaseDeadlineMillis;String recoveryReason="failed",bossRewardStatus;
  Object bossRewardRecipientUuid;
- long bossChestBeamSequence;boolean bossChestBeamActive;long bossChestBeamCooldownUntilTick;
- List<Object> bossChestBeamLockedAims;Object bossChestBeamLockedChest;long bossChestBeamLockedGeneration;
- List<UUID> bossChestBeamLockedTargets=new ArrayList<>();
- static final String CHEST_BEAM_VFX_PREFIX="boss-chest-beam-";
+ long bossChestBeamCooldownUntilTick=1200,bossChestBeamRetryAt=30,bossAbilityPhaseTicks=560;
+ Object bossAbilityClockPhase=new Object();
+ static class Signatures { int resets; void reset() { resets++; } }
+ final Signatures overloadSignatures = new Signatures();
+ int stoppedBeams, stoppedSignatures;
  static final String BOSS_REWARDS_PENDING="PENDING";
  Object wave3RestoredPortalCheckpoint=new Object(),wave4RestoredObeliskCheckpoint=new Object();
  Map<String,String> wave4InvalidObeliskCheckpointFields=Map.of("bad","receipt");
@@ -36,7 +37,8 @@ public class ResetCheckpointProbe {
  Set<UUID> resourceContributors=new HashSet<>();
  Listener combatProfileListener=new Listener(),realitySplitChamberController=new Listener();
  void message(CommandSender p,String s) {}
- void clearWorldVfxBeamsByPrefix(String prefix) {}
+ void stopChestBeam(String why) { stoppedBeams++; }
+ void clearOverloadSignatureCasts() { stoppedSignatures++; }
  boolean archiveWaveTwoRosterForCleanup(String s){return archive;}
  boolean clearWaveEntities(){return cleanup;}
  void forcePhase(EventPhase p,String reason){phase=p;}
@@ -52,6 +54,8 @@ public class ResetCheckpointProbe {
   p.archive=true;p.resetEventSafely(new CommandSender());
   check(p.wave3RestoredPortalCheckpoint==null && p.wave4RestoredObeliskCheckpoint==null);
   check(p.wave4InvalidObeliskCheckpointFields.isEmpty());
+  check(p.stoppedBeams==1 && p.stoppedSignatures==1 && p.overloadSignatures.resets==1);
+  check(p.bossChestBeamCooldownUntilTick==0 && p.bossChestBeamRetryAt==0 && p.bossAbilityPhaseTicks==0);
   check(p.phase==EventPhase.COLLECTING && p.saves==1 && p.depositedResources.get("diamond")==0);
  }
 }'''

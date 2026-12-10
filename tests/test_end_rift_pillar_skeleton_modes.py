@@ -39,52 +39,21 @@ def runtime() -> str:
     return RUNTIME.read_text(encoding='utf-8')
 
 
-def test_the_policy_has_one_restore_volume():
-    text = POLICY.read_text(encoding='utf-8')
-    assert 'ROLE_VOLUME_ABOVE_FLOOR' in text, (
-        'the marksman restore needs one authoritative height contract')
-    assert 'savedHeightPlausible' in text
-    assert 'PLATFORM_HEIGHT' in text, 'the platform height is the real upper bound'
+def test_restoration_uses_current_tower_and_exclusive_actor_states():
+    text = runtime()
+    role = body(text, 'private boolean restorableSkeletonLocation(')
+    assert 'WaveSixPillarSkeletonPolicy.onPlatform(dx, dy, dz, impacts)' in role
+    restore = body(text, 'public void restore(Map<String,String> data)')
+    assert 'restorableSkeletonLocation(marksman.getLocation())' in restore
+    assert 'restoreSpireClocks(data)' in restore and 'configureSkeletonMovement()' in restore
 
-
-def test_restore_accepts_landed_and_platform_actors():
-    restore = body(runtime(), 'public void restore(Map<String,String> data)')
-    actor = restore[restore.index('if (pillarSkeletonSpawned)'):]
-    saved = actor[actor.index('Location savedAt = marksman.getLocation();'):]
-    saved = saved[:saved.index('pillarSkeleton = marksman;')]
-    assert '3.0D' not in saved, (
-        'a hard-coded three-block ceiling rejects a real platform actor and a '
-        'legitimately landed one')
-    assert 'WaveSixPillarSkeletonPolicy.savedHeightPlausible(' in saved, (
-        'validation must use the shared role volume')
-
-
-def test_restore_puts_the_actor_back_into_its_saved_mode():
-    restore = body(runtime(), 'public void restore(Map<String,String> data)')
-    actor = restore[restore.index('if (pillarSkeletonSpawned)'):]
-    assert 'pillarSkeleton = marksman;' in actor
-    assert 'if (!skeletonFallen)' in actor
-    assert 'setGravity(false)' in actor, (
-        'a platform actor resumes the host-owned patrol (no gravity)')
-    assert 'marksman.setAI(true)' in actor, (
-        'an AI-disabled fall must not stay disabled after a restart')
-
-
-def test_the_wave_ai_owner_never_repaths_the_platform_actor():
+def test_platform_and_fall_do_not_compete_with_navigation():
     event = EVENT.read_text(encoding='utf-8')
     ai = body(event, 'private boolean isWaveAiCombatEntity(Entity entity)')
-    assert 'isPillarMarksmanOnPlatform(entity)' in ai, (
-        'the generic wave AI would path and clamp the marksman on the platform')
-    matcher = body(event, 'private boolean isPillarMarksmanOnPlatform(Entity entity)')
-    assert 'marksmanOnPlatform()' in matcher, (
-        'the platform state is the encounter\'s, not a guess from physics')
-
-
-def test_each_mode_owns_its_motion():
-    spawn = body(runtime(), 'private void spawnPillarSkeleton(')
-    assert 'setGravity(false)' in spawn, 'the platform actor is not physics-driven'
+    assert 'currentSpireMovement(entity)' in ai
+    rules = body(runtime(), 'private void configureSkeletonMovement()')
+    assert 'Movement.PLATFORM' in rules and 'Movement.GROUNDED' in rules
     drop = body(runtime(), 'private void dropPillarSkeleton(')
-    assert 'setAI(false)' in drop and 'setGravity(true)' in drop, (
-        'the fall is a gravity-driven drop with AI off, not a teleport')
+    assert 'Movement.FALLING' in drop and 'configureSkeletonMovement()' in drop
     landed = body(runtime(), 'private void landPillarSkeleton(')
-    assert 'checkpoint()' in landed, 'a landing must be saved before it is relied on'
+    assert 'checkpoint()' in landed

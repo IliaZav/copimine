@@ -509,6 +509,8 @@ $runtimeSources = @(
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\RealitySplitTrialSnapshot.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\TentacleController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\LastSealMajorCastSchedule.java'),
+  (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\MobileLastSeal.java'),
+  (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\MobileKaguneSweep.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\TransitionRuneController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\PreBossTransitionController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\BossStartGateway.java'),
@@ -559,6 +561,7 @@ $pureTests = @(
   # ready ability fires follows the boss brain's ranked preference, and a
   # ranker failure falls back to the due order instead of skipping the siege.
   'LastSealMajorCastScheduleRankingTest',
+  'MobileLastSealTest',
   'BossEdgeVolleyPolicyTest',
   'GuardianRegenerationPolicyTest',
   'Wave4ObeliskRecoverySnapshotTest',

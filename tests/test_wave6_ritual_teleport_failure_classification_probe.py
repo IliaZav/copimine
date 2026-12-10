@@ -26,6 +26,9 @@ import java.util.*;
 import me.copimine.endevent.domain.BossTeleportPermitPolicy;
 
 public class W6RitualTeleportFailureProbe {
+    record Ram() { boolean permitsSpireTeleport(Entity entity,Location target){return false;} }
+    Ram riftRam;
+    Object currentSpireMovement(Entity entity){return null;}
     // The adapter now sizes the permit from the production constant and logs the
     // rejection origin through a permit lookup, so both must exist here.
     static final long COMBAT_TELEPORT_PERMIT_MILLIS = 15000L;

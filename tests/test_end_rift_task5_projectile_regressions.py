@@ -249,7 +249,7 @@ def test_guardian_physical_cast_locks_late_and_uses_the_same_aim_for_warning_and
     end = source.index("private boolean tickBossFuryCombo(", start)
     telegraph = source[start:end]
     assert "BossSpellDeliveryPolicy.projectileAimLockTick(telegraphTicks)" in telegraph
-    assert telegraph.count("projectileAim[0] = cocoonBeamTorso(target)") == 1
+    assert telegraph.count("projectileAim[0] = bossTargetTorso(target)") == 1
     assert "renderBossProjectileAim(boss, spell, projectileAim[0])" in telegraph
     assert "executeBossSpell(boss, target, deliveryMark, spell" in telegraph
 

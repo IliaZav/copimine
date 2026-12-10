@@ -66,6 +66,10 @@ public final class BossHitboxController {
     private UUID bossUuid;
     private String eventId = "";
     private long generation = Long.MIN_VALUE;
+    private static final int MAX_PROXY_REPAIR_ATTEMPTS = 3;
+    private static final int PROXY_REPAIR_INTERVAL_TICKS = 20;
+    private int proxyRepairFailures;
+    private long nextProxyRepairTick;
     private boolean debug;
 
     public BossHitboxController(JavaPlugin plugin, BossHitboxProfile profile) {
@@ -124,9 +128,11 @@ public final class BossHitboxController {
                 cleanup();
                 return false;
             }
-            if (proxy == null) {
+            if (proxy == null || !proxy.isValid()) {
+                if (proxy != null) proxy.remove();
                 plugin.getLogger().warning("BOSS_HITBOX_BEGIN_REFUSED event=" + eventId
-                        + " reason=proxy-spawn-null part=" + part.id()
+                        + " reason=" + (proxy == null ? "proxy-spawn-null" : "proxy-spawn-rejected")
+                        + " part=" + part.id()
                         + " segment=" + part.segmentIndex()
                         + " slots=" + slots.size() + " world=" + boss.getWorld().getName());
                 cleanup();
@@ -134,13 +140,23 @@ public final class BossHitboxController {
             }
             slots.put(proxy.getUniqueId(), new Slot(proxy.getUniqueId(), part.id(), part.segmentIndex()));
         }
-        updateProxies(boss, Map.of());
-        if (slots.size() != profile.proxyCount()) {
+        return finishAdmission(boss);
+    }
+
+    private boolean finishAdmission(LivingEntity boss) {
+        try {
+            updateProxies(boss, Map.of());
+            if (boss.isValid() && !boss.isDead() && slots.size() == profile.proxyCount()) return true;
             plugin.getLogger().warning("BOSS_HITBOX_INCOMPLETE event=" + eventId
-                    + " parts=" + profile.parts().size() + " proxies=" + profile.proxyCount()
-                    + " slots=" + slots.size() + " server=" + plugin.getServer().getVersion());
+                    + " expected=" + profile.proxyCount() + " slots=" + slots.size());
+        } catch (RuntimeException failure) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                    "BOSS_HITBOX_ADMISSION_UPDATE_FAILED event=" + eventId, failure);
         }
-        return slots.size() == profile.proxyCount();
+        String failedEvent = eventId;
+        cleanup();
+        cleanupWorlds(plugin.getServer().getWorlds(), failedEvent);
+        return false;
     }
 
     /**
@@ -189,15 +205,14 @@ public final class BossHitboxController {
             slots.put(proxy.getUniqueId(), new Slot(proxy.getUniqueId(), part.id(), part.segmentIndex()));
         }
         cleanupEntities(recovered.values());
-        updateProxies(boss, Map.of());
-        return slots.size() == profile.proxyCount();
+        return finishAdmission(boss);
     }
 
     /** Updates/reuses the existing proxies; no entity is spawned in this path. */
     public void update(LivingEntity boss,
                        Map<BossHitboxProfile.PartKey, BossHitboxPose> poses) {
         if (boss == null || bossUuid == null || !bossUuid.equals(boss.getUniqueId())
-                || !boss.isValid() || boss.isDead() || slots.isEmpty()) {
+                || !boss.isValid() || boss.isDead()) {
             return;
         }
         if (!ensureHealthy(boss)) {
@@ -550,22 +565,29 @@ public final class BossHitboxController {
      */
     private boolean ensureHealthy(LivingEntity boss) {
         if (boss == null || bossUuid == null || !bossUuid.equals(boss.getUniqueId())
-                || eventId.isBlank() || slots.isEmpty()) {
+                || eventId.isBlank()) {
             return false;
         }
-        BossHitboxProxyReconciliationPolicy.Result reconciliation =
-                liveReconciliation();
+        long now = Bukkit.getCurrentTick();
+        if (proxyRepairFailures >= MAX_PROXY_REPAIR_ATTEMPTS || now < nextProxyRepairTick) return false;
+        BossHitboxProxyReconciliationPolicy.Result reconciliation = liveReconciliation();
         if (!reconciliation.requiresRebuild()) {
             return true;
         }
         String repairEventId = eventId;
         long repairGeneration = generation;
         UUID repairBossId = boss.getUniqueId();
+        int attempt = proxyRepairFailures + 1;
         boolean rebuilt = begin(boss, repairEventId, repairGeneration);
         if (!rebuilt) {
+            bossUuid = repairBossId;
+            eventId = repairEventId;
+            generation = repairGeneration;
+            proxyRepairFailures = attempt;
+            nextProxyRepairTick = now + PROXY_REPAIR_INTERVAL_TICKS;
             plugin.getLogger().warning("BOSS_HITBOX_PROXY_REPAIR_FAILED event=" + repairEventId
                     + " boss=" + repairBossId + " generation=" + repairGeneration
-                    + " missing=" + reconciliation.missing()
+                    + " attempt=" + attempt + " missing=" + reconciliation.missing()
                     + " stale=" + reconciliation.stale()
                     + " duplicates=" + reconciliation.duplicates()
                     + " malformed=" + reconciliation.malformed());
@@ -578,6 +600,11 @@ public final class BossHitboxController {
                     + " segment=" + key.segmentIndex() + " generation=" + repairGeneration);
         }
         return true;
+    }
+
+    public boolean repairExhausted(UUID boss, long currentGeneration) {
+        return hasBoss(boss) && generation == currentGeneration
+                && proxyRepairFailures >= MAX_PROXY_REPAIR_ATTEMPTS;
     }
 
     private BossHitboxProxyReconciliationPolicy.Result liveReconciliation() {
@@ -683,6 +710,8 @@ public final class BossHitboxController {
         bossUuid = null;
         eventId = "";
         generation = Long.MIN_VALUE;
+        proxyRepairFailures = 0;
+        nextProxyRepairTick = 0L;
     }
 
     /** Removes tagged proxies from loaded worlds, including unindexed restart leftovers. */

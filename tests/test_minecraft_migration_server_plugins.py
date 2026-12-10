@@ -1400,9 +1400,9 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     # output, never the direct packager. The replaced candidates stay at the
     # front of replaceSha256, newest first, so an already-staged older
     # candidate is still accepted.
-    assert candidate['size']==3319427
-    assert candidate['sha256']=='9270075ff85e97ab810d63f7225800de542d803717b74ffd556b88eb017804a3'
-    assert candidate['sha512']=='13a7e69bb92b4cbe944688dcf286c9ea691f480afc18295f42b2a5e3cfe1cf0b690ef89b54345bb7715b9001061de2ad28e1f1c8104d1ddaf7dec09e3d229847'
+    assert candidate['size']==3319995
+    assert candidate['sha256']=='724c39e9d28f190586ccf345fb962e383db759d7ee06335cc40cec3f727961d1'
+    assert candidate['sha512']=='da4451188c1149cb5057874be2fa8ba7dff0c67bd7c9c1178fc4ecb9010aeaa90e138c34d49d100a430a9c76dc8297baeb04af8adf4ea8581b2ca7dcf6b04022'
     assert candidate['replaceSha256'][0]=='9ff409cdf22f5e9866c7fa6892cfabc14aa05cc622247c08f17fa1fd3c1c8462'
     assert candidate['replaceSha256'][1]=='6c8de2a2f10d20f53c076b7e34322e62f18b8175829318d876c57f0547c603f9'
     assert candidate['replaceSha256'][2]=='4a9344b42d82e8cb9aee48bb4a0dde74b3b88cbcf335228af1e8b4e7c5124f9b'
@@ -3673,8 +3673,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('9270075ff85e97ab810d63f7225800de542d803717b74ffd556b88eb017804a3',
-                            '13a7e69bb92b4cbe944688dcf286c9ea691f480afc18295f42b2a5e3cfe1cf0b690ef89b54345bb7715b9001061de2ad28e1f1c8104d1ddaf7dec09e3d229847',3319427),
+        'CopiMineEndEvent':('724c39e9d28f190586ccf345fb962e383db759d7ee06335cc40cec3f727961d1',
+                            'da4451188c1149cb5057874be2fa8ba7dff0c67bd7c9c1178fc4ecb9010aeaa90e138c34d49d100a430a9c76dc8297baeb04af8adf4ea8581b2ca7dcf6b04022',3319995),
         'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
                              '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }

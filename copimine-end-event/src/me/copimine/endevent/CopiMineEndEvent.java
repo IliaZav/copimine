@@ -52463,6 +52463,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Map<BossHitboxProfile.PartKey, BossHitboxPose> poses =
                 bossHitboxPoseOffsets();
         bossHitboxController.update(boss, poses);
+        if (bossHitboxController.repairExhausted(boss.getUniqueId(), generation)) {
+            if (isOfficialBoss(boss) && phase != EventPhase.RECOVERY_REQUIRED) {
+                freezeLastSealActor(boss);
+                forcePhase(EventPhase.RECOVERY_REQUIRED, "BOSS_HITBOX_REPAIR_EXHAUSTED");
+            } else if (isTestBoss(boss)) {
+                clearBossOnly();
+            }
+            return;
+        }
         if (eventTickCounter % 20L == 0L) {
             emitDiagnostic("BOSS_HITBOX", "SNAPSHOT", "INFO", activeWave,
                     "oriented-hitbox-update", null, boss.getUniqueId(),

@@ -12,6 +12,9 @@ def test_throw_cannot_bypass_protection_or_emit_a_rejected_impulse(tmp_path):
     helper = "private boolean applyTentacleReleaseHit("
     if helper in source:
         methods += "\n" + _method(source, helper)
+        methods += "\n" + _method(source, "private String tentacleReleaseRefusal(")
+        # Only the log line names the damage guard, so a stub keeps the probe small.
+        methods += "\n    private String bossActorDamageRefusal(LivingEntity b, LivingEntity a, Player p) { return \"stub\"; }"
     methods += "\n" + _method(source, "public void onGravityAnchorFallDamage(")
     methods += "\n" + _method(source, "private void retireWave6AnchorFallLeases(")
     probe = tmp_path / "TentacleThrowProtectionProbe.java"

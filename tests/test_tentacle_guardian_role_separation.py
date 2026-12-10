@@ -58,16 +58,20 @@ def test_permanent_guardian_strike_is_a_real_dodgeable_damage_event(
 def test_permanent_guardian_also_captures_behind_real_guards(event_source: str) -> None:
     capture = method_body(event_source,
                           "private boolean acceptGuardianCapture(ItemDisplay display")
+    guard = method_body(event_source, "private String guardianCaptureRefusal(ItemDisplay display")
     # The same real body reach, facing and cover gate the capture as the strike.
-    assert capture.index("guardianContact(origin, target, false)") < capture.index("applyTentacleReleaseHit(")
-    assert "hasProjectileBlockLineOfSight(" in capture
+    assert "guardianContact(origin, target, false)" in guard
+    assert "guardianCaptureRefusal(display, target)" in capture
+    assert "hasProjectileBlockLineOfSight(" in guard
     # At most one live hold/throw at a time: a second capture is refused.
-    assert "State.HOLD" in capture and "State.THROW" in capture
+    assert "State.HOLD" in guard and "State.THROW" in guard
     # The socket must be a legal, safe arena cell before the grab commits.
-    assert "isArenaLocation(socket)" in capture
-    assert "isSafeTentacleHoldLocation(socket, target)" in capture
-    # A committed capture applies an accepted contact hit and can still miss.
-    assert "applyTentacleReleaseHit(display, target, false)" in capture
+    assert "isArenaLocation(socket)" in guard
+    assert "isSafeTentacleHoldLocation(socket, target)" in guard
+    # A committed capture applies an accepted contact hit and can still miss. The
+    # contact shares the throw's committed window clear: the same tentacle lands
+    # an ordinary small strike first, and its i-frames must not cancel the grab.
+    assert "applyTentacleReleaseHit(display, target, true)" in capture
     assert "return false" in capture
 
 

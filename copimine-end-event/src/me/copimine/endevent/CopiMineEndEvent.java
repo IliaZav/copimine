@@ -1699,6 +1699,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             pendingWaveTwoMeleeAdmissions = new IdentityHashMap<>();
     private final Set<DragonBreathCloudPolicy.Hit> eliteDragonBreathCloudHits = new HashSet<>();
     private PendingPlayerDamageOutcome pendingPlayerDamageOutcome;
+    /** Last captured player-damage event of an owned boss-actor hit, for refusals. */
+    private EntityDamageEvent lastBossActorDamageOutcome;
     private static final class PendingPlayerDamageOutcome {
         private final String eventId;
         private final long generation;
@@ -57083,12 +57085,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 hitEvent, hitGeneration, attacker.getUniqueId(), player.getUniqueId());
         PendingPlayerDamageOutcome previous = pendingPlayerDamageOutcome;
         pendingPlayerDamageOutcome = pending;
+        lastBossActorDamageOutcome = null;
         try {
             player.damage(damage, attacker);
         } finally {
             pendingPlayerDamageOutcome = previous;
         }
         EntityDamageEvent outcome = pending.outcome;
+        lastBossActorDamageOutcome = outcome;
         return Objects.equals(eventId, hitEvent) && generation == hitGeneration
                 && boss.isValid() && !boss.isDead() && isCurrentBossCarrier(boss)
                 && attacker.isValid() && !attacker.isDead()
@@ -63145,12 +63149,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + " reason=" + refusal);
             return false;
         }
-        if (!applyTentacleReleaseHit(display, target, false) || target.isDead()
+        // The capture contact hit is a discrete committed event, exactly like the
+        // throw: the same tentacle usually lands a small strike a moment earlier,
+        // and that ordinary i-frame window must not eat the grab. Only this one
+        // call may clear it, and it is restored by the shared adapter.
+        if (!applyTentacleReleaseHit(display, target, true) || target.isDead()
                 || !isActiveBossParticipant(target)) {
             getLogger().info("RIFT_TENTACLE_CAPTURE_REFUSED event=" + eventId
                     + " entity=" + display.getUniqueId()
                     + " target=" + target.getUniqueId()
-                    + " reason=release-hit-refused dead=" + target.isDead()
+                    + " reason=release-hit-refused"
+                    + " hit=" + tentacleReleaseHitRefusal(display, target)
+                    + " dead=" + target.isDead()
                     + " participant=" + isActiveBossParticipant(target));
             return false;
         }
@@ -64080,16 +64090,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean applyTentacleReleaseHit(ItemDisplay display, Player target, boolean committedRelease) {
         UUID carrierId = tentacleHitboxesByDisplay.get(display.getUniqueId());
         Entity entity = carrierId == null ? null : ownedEntities.get(carrierId);
-        if (!(entity instanceof LivingEntity carrier) || !carrier.isValid() || carrier.isDead()
-                || !ownedBySession(display, eventId, generation)
-                || !ownedBySession(carrier, eventId, generation)
-                || !carrier.getWorld().equals(target.getWorld()) || target.isDead()
-                || target.isInvulnerable()) {
+        String refused = tentacleReleaseRefusal(display, target, entity);
+        if (refused != null) {
+            getLogger().info("RIFT_TENTACLE_RELEASE_HIT_REFUSED event=" + eventId
+                    + " display=" + display.getUniqueId() + " carrier=" + carrierId
+                    + " target=" + target.getUniqueId() + " reason=" + refused);
             return false;
         }
-        // Another hit during the hold must not suppress the one committed throw
-        // before Paper even offers it to damage listeners. Protection and absorption
-        // still run normally; restore the original window when the throw is denied.
+        LivingEntity carrier = (LivingEntity) entity;
+        // Another hit during the hold must not suppress the one committed throw or
+        // the committed grab contact before Paper even offers it to damage
+        // listeners. Protection and absorption still run normally; the original
+        // window is restored when the hit is denied.
         int invulnerabilityTicks = target.getNoDamageTicks();
         boolean clearWindow = committedRelease && invulnerabilityTicks > target.getMaximumNoDamageTicks() / 2;
         if (clearWindow) target.setNoDamageTicks(0);
@@ -64102,10 +64114,63 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         if (!accepted || !display.isValid() || display.isDead() || !ownedBySession(display, eventId, generation)) {
+            getLogger().info("RIFT_TENTACLE_RELEASE_HIT_REFUSED event=" + eventId
+                    + " display=" + display.getUniqueId() + " carrier=" + carrierId
+                    + " target=" + target.getUniqueId()
+                    + " reason=" + (accepted ? "display-lost-during-hit"
+                    : bossActorDamageRefusal(liveBoss(), carrier, target)));
             return false;
         }
         target.playEffect(EntityEffect.HURT);
         return true;
+    }
+
+    /** First release-hit precondition that fails, so a refused grab names its cause. */
+    private String tentacleReleaseRefusal(ItemDisplay display, Player target, Entity entity) {
+        if (!(entity instanceof LivingEntity carrier)) return "no-carrier";
+        if (!carrier.isValid()) return "carrier-invalid";
+        if (carrier.isDead()) return "carrier-dead";
+        if (!ownedBySession(display, eventId, generation)) return "display-not-owned";
+        if (!ownedBySession(carrier, eventId, generation)) return "carrier-not-owned";
+        if (!carrier.getWorld().equals(target.getWorld())) return "carrier-other-world";
+        if (target.isDead()) return "target-dead";
+        if (target.isInvulnerable()) return "target-invulnerable";
+        return null;
+    }
+
+    /**
+     * Names why the last capture contact hit was refused. Reuses the same guard
+     * as the damage transaction so the capture line alone carries the cause.
+     */
+    private String tentacleReleaseHitRefusal(ItemDisplay display, Player target) {
+        UUID carrierId = display == null ? null : tentacleHitboxesByDisplay.get(display.getUniqueId());
+        Entity entity = carrierId == null ? null : ownedEntities.get(carrierId);
+        if (entity == null) return "no-carrier";
+        String refused = tentacleReleaseRefusal(display, target, entity);
+        if (refused != null) return refused;
+        return bossActorDamageRefusal(liveBoss(), (LivingEntity) entity, target);
+    }
+
+    /** Mirror of the {@link #applyBossActorAbilityDamage} guard as a reason token. */
+    private String bossActorDamageRefusal(LivingEntity boss, LivingEntity attacker, Player player) {
+        if (boss == null) return "no-boss";
+        if (!boss.isValid()) return "boss-invalid";
+        if (boss.isDead()) return "boss-dead";
+        if (!isCurrentBossCarrier(boss)) return "stale-boss";
+        if (attacker == null || !attacker.isValid() || attacker.isDead()) return "attacker-unusable";
+        if (attacker != boss && !ownedBySession(attacker, eventId, generation)) return "attacker-not-owned";
+        if (phase != EventPhase.BOSS_ACTIVE && !isTestBoss(boss)) return "phase=" + phase;
+        if (player == null || !player.isOnline()) return "player-offline";
+        if (player.isDead()) return "player-dead";
+        if (player.isInvulnerable()) return "player-invulnerable";
+        if (!boss.getWorld().equals(player.getWorld())) return "boss-other-world";
+        if (!attacker.getWorld().equals(player.getWorld())) return "attacker-other-world";
+        if (!isActiveBossParticipant(player)) return "player-not-participant";
+        EntityDamageEvent outcome = lastBossActorDamageOutcome;
+        if (outcome == null) return "damage-event-not-captured";
+        if (outcome.isCancelled()) return "damage-event-cancelled";
+        if (outcome.getFinalDamage() <= 0.0D) return "zero-final-damage";
+        return "reverted-after-hit";
     }
 
     private TentacleThrowPolicy.Launch safeTentacleThrowLaunch(

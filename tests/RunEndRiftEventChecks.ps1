@@ -510,7 +510,6 @@ $runtimeSources = @(
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\TentacleController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\LastSealMajorCastSchedule.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\MobileLastSeal.java'),
-  (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\MobileKaguneSweep.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\TransitionRuneController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\PreBossTransitionController.java'),
   (Join-Path $root 'copimine-end-event\src\me\copimine\endevent\runtime\BossStartGateway.java'),

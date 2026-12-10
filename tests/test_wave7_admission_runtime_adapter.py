@@ -18,6 +18,7 @@ PRODUCTION = [
     "domain/wave7/EchoLoadoutState.java",
     "runtime/RealitySplitChamberController.java",
     "runtime/RealitySplitTrialController.java",
+    "domain/EchoScalingPolicy.java",
     "runtime/RealitySplitEchoDuelState.java",
     "runtime/wave7/Wave7AdmissionRuntimeAdapter.java",
 ]

@@ -9116,9 +9116,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean tickLastSealArenaReveal(LivingEntity boss) {
-        if (mobileLastSeal == null || !mobileLastSeal.owns(generation, boss.getUniqueId())
-                || !lastSealArena.active(generation)) return false;
+        if (mobileLastSeal == null || !mobileLastSeal.owns(generation, boss.getUniqueId())) return false;
+        boolean revealing = mobileLastSeal.stage() == MobileLastSeal.Stage.REVEAL;
+        if (!revealing && mobileLastSeal.stage() != MobileLastSeal.Stage.MOBILE_COMBAT) return false;
         try {
+            if (!lastSealArena.active(generation)) {
+                throw new java.io.IOException("Last Seal lost its arena owner");
+            }
+            if (revealing && mobileLastSeal.age(eventTickCounter) >= MobileLastSeal.REVEAL_DEADLINE) {
+                throw new java.io.IOException("arena did not open by its reveal deadline");
+            }
             boolean wasOpen = lastSealArena.opened(generation) != null;
             lastSealArena.tick(boss.getWorld(), coreCombatAnchorLocation(), generation, eventTickCounter,
                     lastSealProtectedCells());
@@ -9147,10 +9154,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         + " boss=" + boss.getUniqueId() + " hp=" + boss.getHealth());
                 return false;
             }
-            if (mobileLastSeal.stage() != MobileLastSeal.Stage.REVEAL) return false;
-            if (mobileLastSeal.age(eventTickCounter) >= MobileLastSeal.REVEAL_DEADLINE) {
-                throw new java.io.IOException("arena did not open by its reveal deadline");
-            }
+            if (!revealing) return false;
             freezeLastSealActor(boss);
             updateBossBar(boss);
             return true;
@@ -27365,7 +27369,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (trial.stage() == RealitySplitTrialController.Stage.COMPLETE) {
                 finishNamedRealitySplitTrial(trial.chamber(), "snapshot-recovery");
             } else if (!ensureNamedRealitySplitTrialRoom(world, core, trial)) {
-                enterNamedRealitySplitRecovery("WAVE7_NAMED_ACTOR_UNAVAILABLE:" + trial.trial());
+                if (phase != EventPhase.RECOVERY_REQUIRED) {
+                    enterNamedRealitySplitRecovery("WAVE7_NAMED_ACTOR_UNAVAILABLE:" + trial.trial());
+                }
                 return false;
             }
             // Honest reason text: the sequential pass enters recovery repeatedly,
@@ -28072,7 +28078,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     if (maxHealth == null || !Double.isFinite(owner.getHealth())
                             || !Double.isFinite(maxHealth.getValue()) || owner.getHealth() <= 0.0D
                             || maxHealth.getValue() <= 0.0D
-                            || maxHealth.getValue() > me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_HEALTH) {
+                            || me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(maxHealth.getValue())
+                                > me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_HEALTH) {
                         return refuseNamedEchoDuelPreflight(ownerId, duel.duelId(),
                                 "owner-health-outside-replica-bounds");
                     }
@@ -28200,6 +28207,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return refuseNamedEchoAdmission(cell, "restore-invalid-loadout");
             }
         }
+        double copyMaximumHealth = planned
+                ? me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(ownerMaximumHealth)
+                : duel.actor().maximumHealth();
+        if (copyMaximumHealth <= 0.0D
+                || copyMaximumHealth > me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_HEALTH
+                || !Double.isFinite(ownerHealth) || ownerHealth <= 0.0D || ownerHealth > ownerMaximumHealth) {
+            return refuseNamedEchoAdmission(cell, "health-outside-replica-bounds");
+        }
         if (planned && !placeEchoOwnerInRealm(owner, echoRealm, trial.chamber())) {
             return refuseNamedEchoAdmission(cell, "owner-realm-placement-refused");
         }
@@ -28243,11 +28258,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
         AttributeInstance carrierMax = carrier.getAttribute(Attribute.GENERIC_MAX_HEALTH);
         if (carrierMax == null || ownerMaximumHealth <= 0.0D || ownerHealth <= 0.0D) return false;
-        // ECHO-011: the copy is built from the owner's stable maximum health at
-        // admission and scaled by EchoScalingPolicy (3.0x, the raised Wave 7
-        // value), so it outlasts the player it mirrors.
-        double copyMaximumHealth = me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(ownerMaximumHealth);
-        if (copyMaximumHealth <= 0.0D) return false;
         me.copimine.endevent.runtime.RealitySplitEchoDuelState.DuelRecord checkpoint = duel;
         long runtimeGeneration = duel.runtimeGeneration();
         me.copimine.endevent.runtime.RealitySplitEchoDuelState.ActorState actorState;
@@ -28315,11 +28325,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!realitySplitTrialController.registerPersonalEchoDuel(checkpoint)) return false;
         carrier.getPersistentDataContainer().set(new NamespacedKey(this, "end_event_named_echo_runtime"),
                 PersistentDataType.LONG, checkpoint.runtimeGeneration());
+        if (checkpoint != duel && !saveStateSync()) {
+            enterNamedRealitySplitRecovery("WAVE7_ECHO_ADMISSION_CHECKPOINT_FAILED:" + cell.ordinal());
+            return false;
+        }
         namedEchoReplicas.put(carrier.getUniqueId(), replica);
         namedEchoCells.put(carrier.getUniqueId(), cell);
-        if (!configureNamedEchoRuntime(carrier, cell, checkpoint, owner)) return false;
-        if (checkpoint != duel && !saveStateSync()) return false;
-        return true;
+        return configureNamedEchoRuntime(carrier, cell, checkpoint, owner);
     }
 
     private String ownerName(UUID owner) {
@@ -39934,7 +39946,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // tick. Every due attempt runs; the retry interval is the next attempt time.
         if (tick < handoff.nextAttemptAt()) return true;
         var trial = realitySplitTrialController.namedTrial(0);
-        if (trial != null && ensureNamedRealitySplitTrialRoom(world, core, trial)) {
+        boolean admitted = trial != null && ensureNamedRealitySplitTrialRoom(world, core, trial);
+        if (phase == EventPhase.RECOVERY_REQUIRED) return true;
+        if (admitted) {
             wave7Handoff = null;
             namedWave7InitialActorCreation = false;
             world.playSound(core, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.HOSTILE, 1.1F, .75F);
@@ -39957,7 +39971,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     : presentableNamedRealitySplitTrials()) {
                 if (trial.stage() == RealitySplitTrialController.Stage.COMPLETE) continue;
                 if (!ensureNamedRealitySplitTrialRoom(namedWorld, namedCore, trial)) {
-                    enterNamedRealitySplitRecovery("WAVE7_NAMED_ACTOR_MISSING_DURING_TICK:" + trial.trial());
+                    if (phase != EventPhase.RECOVERY_REQUIRED) {
+                        enterNamedRealitySplitRecovery("WAVE7_NAMED_ACTOR_MISSING_DURING_TICK:" + trial.trial());
+                    }
                     return;
                 }
                 if (trial.trial() == RealitySplitTrialController.NamedTrial.PERSONAL_ECHO) {

@@ -1,6 +1,7 @@
 package me.copimine.endevent.runtime;
 
 import me.copimine.endevent.domain.RiftRamPolicy;
+import me.copimine.endevent.presentation.ItemPresentationComponents;
 import me.copimine.endevent.domain.RiftRamSwarmPolicy;
 import me.copimine.endevent.domain.RamMovingEarthquakePolicy;
 import me.copimine.endevent.domain.RiftRamRecoveryPolicy;
@@ -801,7 +802,8 @@ public final class RiftRamEncounter {
         ItemDisplay display = null;
         try {
             ItemStack item = new ItemStack(Material.NETHERITE_SCRAP);
-            item.editMeta(meta -> meta.setItemModel(new NamespacedKey("copimineclient", "ram_plate_" + socket.model())));
+            NamespacedKey model = new NamespacedKey("copimineclient", "ram_plate_" + socket.model());
+            item.editMeta(meta -> ItemPresentationComponents.setItemModel(meta, model));
             display = at.getWorld().spawn(at, ItemDisplay.class, entity -> {
                 entity.setItemStack(item);
                 entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);

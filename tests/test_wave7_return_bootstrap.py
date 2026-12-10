@@ -188,6 +188,7 @@ public class Wave7ReturnBootstrapProbe {
             "domain/Wave7TrialRoutePolicy.java",
         "domain/wave7/EchoBehaviorStrategy.java", "domain/wave7/EchoLoadoutState.java",
         "runtime/RealitySplitChamberController.java",
+        "domain/EchoScalingPolicy.java",
         "runtime/RealitySplitTrialController.java", "runtime/RealitySplitEchoDuelState.java",
         "runtime/AttemptLifecycleController.java", "runtime/MobileLastSeal.java",
     )

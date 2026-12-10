@@ -80,6 +80,7 @@ public class NamedWave7StartProbe {
         "domain/Wave7RoomLayoutPolicy.java",
             "domain/Wave7TrialRoutePolicy.java",
         "domain/wave7/EchoBehaviorStrategy.java",
+        "domain/EchoScalingPolicy.java",
         "domain/wave7/EchoLoadoutState.java", "runtime/RealitySplitEchoDuelState.java",
         "runtime/RealitySplitChamberController.java", "runtime/RealitySplitTrialController.java",
     )]
@@ -188,6 +189,7 @@ public class NamedWave7LayoutRouteProbe {
         "domain/Wave7RoomLayoutPolicy.java",
             "domain/Wave7TrialRoutePolicy.java",
         "domain/wave7/EchoBehaviorStrategy.java", "domain/wave7/EchoLoadoutState.java",
+        "domain/EchoScalingPolicy.java",
         "runtime/RealitySplitEchoDuelState.java", "runtime/RealitySplitChamberController.java",
         "runtime/RealitySplitTrialController.java", "runtime/RealitySplitTrialSnapshot.java",
     )]
@@ -423,6 +425,7 @@ public class NamedWave7DeathProbe {
         "domain/Wave7RoomLayoutPolicy.java", "domain/Wave7MarksmanSquadPolicy.java",
             "domain/Wave7TrialRoutePolicy.java",
         "domain/wave7/EchoBehaviorStrategy.java", "domain/wave7/EchoLoadoutState.java",
+        "domain/EchoScalingPolicy.java",
         "runtime/RealitySplitEchoDuelState.java", "runtime/RealitySplitTrialController.java",
     )]
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path), *map(str, paths), str(probe)],
@@ -590,6 +593,7 @@ public class Wave7PreflightProbe {
         "domain/Wave7NamedTrialActorPolicy.java", "domain/ArchmageV5CombatPolicy.java", "domain/Wave7MarksmanInvisibilityPolicy.java", "domain/Wave7MinibossScalingPolicy.java", "domain/wave7/EchoBehaviorStrategy.java",
         "domain/Wave7RoomLayoutPolicy.java",
             "domain/Wave7TrialRoutePolicy.java",
+        "domain/EchoScalingPolicy.java",
         "domain/wave7/EchoLoadoutState.java", "runtime/RealitySplitEchoDuelState.java",
         "runtime/RealitySplitChamberController.java", "runtime/RealitySplitTrialController.java",
     )]

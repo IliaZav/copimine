@@ -27,7 +27,8 @@ def test_detached_geometry_uses_the_same_packaged_texture_as_attached_armor():
 def test_one_attached_owner_even_with_an_unbound_viewer():
     server = RUNTIME.read_text(encoding='utf-8')
     assert 'serverArmorPanels' not in server and 'createArmor()' not in server
-    assert 'setItemModel(new NamespacedKey("copimineclient", "ram_plate_"' in server
+    assert 'new NamespacedKey("copimineclient", "ram_plate_" + socket.model())' in server
+    assert 'ItemPresentationComponents.setItemModel(meta, model)' in server
     assert 'shedArmorPlate();' in server
     client = (ROOT / 'tools/minecraft-26.3/client/src/main/java/me/copimine/client/mixin'
               / 'RavagerEntityRendererMixin.java').read_text(encoding='utf-8')

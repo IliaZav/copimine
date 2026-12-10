@@ -246,6 +246,7 @@ public class Wave7CheckpointProbe {
         "domain/Wave7RoomLayoutPolicy.java", "domain/Wave7MarksmanSquadPolicy.java",
             "domain/Wave7TrialRoutePolicy.java", "domain/wave7/EchoLoadoutState.java",
         "runtime/RealitySplitChamberController.java",
+        "domain/EchoScalingPolicy.java",
         "runtime/RealitySplitEchoDuelState.java", "runtime/RealitySplitTrialController.java",
         "runtime/RealitySplitTrialSnapshot.java",
     )]

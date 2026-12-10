@@ -310,8 +310,18 @@ public final class RealitySplitEchoDuelSnapshotTest {
         check(controller.namedSnapshot().personalEchoDuels().get(room).get(owner).lifecycle() == Lifecycle.PLANNED,
                 "a health-mismatched actor cannot replace the planned duel");
 
-        var active = activeDuel(planned, room, owner, plannedDuelId, id(404), 3);
-        check(controller.registerPersonalEchoDuel(active), "valid owner and Echo health profile starts once");
+        var template = activeDuel(planned, room, owner, plannedDuelId, id(404), 3);
+        var scaledActor = new ActorState(template.actor().actorUuid(), 60.0D, 60.0D,
+                ActorLifecycle.ALIVE, 3, 20, 30, 50, 0, 0);
+        var active = new DuelRecord(template.eventId(), template.attemptGeneration(),
+                template.runtimeGeneration(), room, plannedDuelId, owner, Lifecycle.ACTIVE,
+                18.0D, 20.0D, 0L, template.revision(), scaledActor, template.replicaRevision(),
+                template.replicaState(), template.behaviorStrategy());
+        check(controller.registerPersonalEchoDuel(active), "a wounded owner admits a full-health scaled Echo");
+        var restored = RealitySplitTrialSnapshot.decodeNamed(
+                RealitySplitTrialSnapshot.encodeNamed(controller.namedSnapshot()), EVENT, ATTEMPT, RUNTIME);
+        check(restored.personalEchoDuels().get(room).get(owner).equals(active),
+                "scaled actor health and the independent owner baseline survive a restart");
         var damagedActor = new ActorState(active.actor().actorUuid(), 19.0D,
                 active.actor().maximumHealth(), ActorLifecycle.ALIVE, active.actor().revision() + 1,
                 active.actor().nextActionTick(), active.actor().meleeCooldownUntilTick(),

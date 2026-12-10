@@ -69,6 +69,7 @@ public class RosterRoutesProbe {
         "domain/Wave7MarksmanInvisibilityPolicy.java", "domain/Wave7MinibossScalingPolicy.java",
         "domain/Wave7RoomLayoutPolicy.java", "domain/Wave7TrialRoutePolicy.java",
         "domain/wave7/EchoBehaviorStrategy.java", "domain/wave7/EchoLoadoutState.java",
+        "domain/EchoScalingPolicy.java",
         "runtime/RealitySplitEchoDuelState.java", "runtime/RealitySplitChamberController.java",
         "runtime/RealitySplitTrialController.java", "runtime/RealitySplitTrialSnapshot.java",
     )]

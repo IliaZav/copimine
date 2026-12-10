@@ -178,8 +178,10 @@ public final class RealitySplitEchoDuelState {
                 if (behaviorStrategy == null) {
                     throw new IllegalArgumentException("active Echo duel requires its frozen owner behavior profile");
                 }
-                if (actor.maximumHealth() != ownerMaximumHealth) {
-                    throw new IllegalArgumentException("Echo actor maximum health must match its owner");
+                // Older checkpoints use the owner's maximum. New duels store their scaled actor maximum.
+                if (actor.maximumHealth() != ownerMaximumHealth
+                        && actor.maximumHealth() != me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(ownerMaximumHealth)) {
+                    throw new IllegalArgumentException("invalid Echo actor maximum health");
                 }
                 validateReplica(eventId, attemptGeneration, duelId, ownerUuid,
                         replicaRevision, replicaState);
@@ -216,6 +218,7 @@ public final class RealitySplitEchoDuelState {
             if (lifecycle != Lifecycle.PLANNED && (ownerHealth != ownerStartingHealth
                     || ownerMaxHealth != ownerMaximumHealth || actor == null || newActor == null
                     || !behaviorStrategy.equals(frozenBehaviorStrategy)
+                    || newActor.maximumHealth() != actor.maximumHealth()
                     || newActor.revision() < actor.revision() || newActor.deathSerial() != actor.deathSerial()
                     || originalReturnDeadlineMillis != returnDeadlineMillis
                     || newActor.revision() == actor.revision() && !sameActorPayload(actor, newActor)

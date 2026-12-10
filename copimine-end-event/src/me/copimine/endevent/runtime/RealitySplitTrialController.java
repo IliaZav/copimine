@@ -298,13 +298,14 @@ public final class RealitySplitTrialController {
                 || current.lifecycle() == RealitySplitEchoDuelState.Lifecycle.PLANNED
                 && (update.actor() == null
                 || update.behaviorStrategy() == null
-                || update.actor().currentHealth() != update.ownerStartingHealth()
-                || update.actor().maximumHealth() != update.ownerMaximumHealth())) return false;
+                || update.actor().currentHealth() != (update.actor().maximumHealth() == update.ownerMaximumHealth()
+                    ? update.ownerStartingHealth() : update.actor().maximumHealth()))) return false;
         if (current.lifecycle() != RealitySplitEchoDuelState.Lifecycle.PLANNED
                 && (update.ownerStartingHealth() != current.ownerStartingHealth()
                 || update.ownerMaximumHealth() != current.ownerMaximumHealth()
                 || !update.behaviorStrategy().equals(current.behaviorStrategy())
                 || current.actor() == null || update.actor() == null
+                || update.actor().maximumHealth() != current.actor().maximumHealth()
                 || update.actor().revision() < current.actor().revision()
                 || update.actor().deathSerial() != current.actor().deathSerial()
                 || update.actor().revision() == current.actor().revision()
@@ -442,6 +443,7 @@ public final class RealitySplitTrialController {
                 || replacement.ownerMaximumHealth() != current.ownerMaximumHealth()
                 || !replacement.behaviorStrategy().equals(current.behaviorStrategy())
                 || current.actor() == null || replacement.actor() == null
+                || replacement.actor().maximumHealth() != current.actor().maximumHealth()
                 || replacement.actor().revision() < current.actor().revision()
                 || replacement.actor().deathSerial() < current.actor().deathSerial()
                 || replacement.actor().revision() == current.actor().revision()

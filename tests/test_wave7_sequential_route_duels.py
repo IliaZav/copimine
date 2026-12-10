@@ -108,6 +108,7 @@ public class Wave7SequentialProbe {
     )
     sources = [
         RUNTIME / "RealitySplitTrialController.java",
+        DOMAIN / "EchoScalingPolicy.java",
         RUNTIME / "RealitySplitEchoDuelState.java",
         DOMAIN / "ChamberIsolationPolicy.java",
         DOMAIN / "Wave7EchoDuelCellPolicy.java",

@@ -500,3 +500,35 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 в `docs/end-rift/V7_ACCEPTANCE_LEDGER.md`, раздел «Финальный интеграционный
 кандидат 2026-12-11». Визуальная и нативная приёмка остаётся за владельцем:
 `OWNER_TEST_REQUIRED`, не `pass`.
+
+## Нативное подтверждение 2026-12-12 (реальный клиент, прод `a132c4ae`)
+
+Прогон настоящим клиентом `CopiMineClient-0.1.5+26.3.jar` (`d4f4f33a…`) против
+живого прода с `a132c4ae…`/`46e31b06…`: пять вызовов
+`/cmend test run creative`, F2-скриншоты из игры, серверные маркеры стадий.
+Подробный журнал — `V7_ACCEPTANCE_LEDGER.md`, раздел «Нативная и визуальная
+приёмка 2026-12-12».
+
+Новые статусы (остальные строки не меняются):
+
+| ID / группа | Было | Стало | Основание |
+|---|---|---|---|
+| V7-06 Волна 1 | native BLOCKED (спавн наблюдался 2026-12-06) | `PARTIAL`: `NATIVE_OBSERVED` спавн 25 эндерменов в живом клиенте | `CREATIVE_TEST_WAVE_1 live=25 composition={enderman=25}`; `wave-02` на экране |
+| V7-07 Волна 2 | native BLOCKED | `PARTIAL`: `NATIVE_OBSERVED` стадия волны и уборка | `CREATIVE_TEST_WAVE_2 live=1`, `INTERMISSION_1 live=1` |
+| V7-08 Волна 3 | native BLOCKED | `PARTIAL`: `NATIVE_OBSERVED` состав и заклинания минибоссов | `live=13 composition={enderman=6, spider=2, skeleton=5} miniBossSpells=[web_shot, rift_bolt]` |
+| V7-18 HP и фазы Стража | native BLOCKED | `PARTIAL`: `NATIVE_OBSERVED` смена 6000 → 3600 → 1200 и bossbar в клиенте | `CREATIVE_TEST_BOSS_ACTIVE health=6000.0 bossbar=true`, `RIFT_PHASE health=3600.0`, `LAST_SEAL health=1200.0`; кадры `wave-04`, `wave-05`, `run3-08` |
+| V7-23/50/67 визуал Last Seal и Kagune | native BLOCKED (визуал) | `PARTIAL`: `NATIVE_OBSERVED` щупальца, rift-купол, ядра, слуги в живом клиенте | `run3-04` (щупальце с маджентовым ядром), `run3-08` (rift-купол), `wave-05` |
+| V7-26 дубликатный вызов | UNIT_PASS | `NATIVE_VERIFIED` | повторная команда во время прогона: сообщение «Creative full-run уже выполняется…», второго `CREATIVE_TEST_START` нет, прогон дошёл до `success=true` |
+| V7-26 guard оператора и уборка | UNIT_PASS (native BLOCKED) | `NATIVE_VERIFIED` | `/kill TestRift1` в середине прогона → `CREATIVE_TEST_CLEANUP success=false reason=operator/session guard failed`, `cmend status` чистый: `wave=0 boss=none assault=IDLE`, арена цела после респавна |
+| V7-26 обрыв клиента в бою | native BLOCKED | `NATIVE_VERIFIED` | обрыв `javaw` на стадии живого босса (`BOSS_ACTIVE 6000`, две каста) → `lost connection: Disconnected` + `CREATIVE_TEST_CLEANUP success=false reason=operator/session guard failed official_phase_unchanged=true`, после: `wave=0 boss=none assault=IDLE fireballs=0 occupied=0` |
+| V7-28 визуальная проверка арены | native BLOCKED | `PARTIAL`: `NATIVE_OBSERVED` арена, Core, руны, bossbar, отсутствие старой сферы/камеры в кадре | `wave-01`, `wave-02`, `respawn-01` |
+
+Сознательно **не** переведено в pass:
+
+| Пункт | Статус | Почему |
+|---|---|---|
+| V7-25/V7-78 официальный ивент, 7 волн, награды | `BLOCKED` | `requiredPlayers=2`; второй живой игрок автономно недоступен, Creative full-run — диагностический путь и не входит в roster |
+| V7-13/V7-60 боевые предупреждения и урон Warden | `BLOCKED` (как было) | в Creative full-run волна 7 не участвует |
+| V7-63 урон снарядами по Kagune | `BLOCKED` | носители `setCollidable(false)`: стрела не выбирает хитбокс; нативно не воспроизведено |
+| V7-06 три реальные доставки зарядов | `BLOCKED` | в Creative full-run доставки не разыгрываются |
+| Серверный рестарт посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся |

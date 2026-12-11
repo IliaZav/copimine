@@ -138,3 +138,25 @@
 
 Заблокированные пункты не считаются выполненными; визуальная приёмка не
 подменяется автотестами.
+
+## Статус приёмки 2026-12-12 (`c62222ca`/`f2e97a24`, прод `a132c4ae`)
+
+Живой клиент против живого прода: четыре Creative full-run, скриншоты из игры,
+серверные маркеры. Этот блок уточняет строки выше; противоречий нет — старые
+строки остаются историческими, актуальный статус ниже.
+
+| Группа | Статус | Доказательство |
+|---|---|---|
+| Волны 1–3 в живом клиенте | `NATIVE_OBSERVED` (полный сценарий по-прежнему `BLOCKED`) | `CREATIVE_TEST_WAVE_1 live=25`, `WAVE_3 live=13 … miniBossSpells=[web_shot, rift_bolt]`; кадры `wave-02`, `wave-04` |
+| Страж: HP-фазы и bossbar | `NATIVE_OBSERVED` | 6000 → 3600 → 1200, bossbar в клиенте (`wave-04`, `wave-05`, `run3-08`) |
+| Last Seal / Kagune: визуал | `NATIVE_OBSERVED` | щупальца с маджентовым ядром, rift-купол, слуги (`run3-04`, `run3-08`) |
+| Дубликатный вызов | `NATIVE_VERIFIED` | сообщение «Creative full-run уже выполняется…», второго `CREATIVE_TEST_START` нет, прогон `success=true` |
+| Смерть оператора и уборка | `NATIVE_VERIFIED` | `CREATIVE_TEST_CLEANUP success=false reason=operator/session guard failed`; `wave=0 boss=none assault=IDLE`, арена цела после респавна |
+| Обрыв клиента посреди боя | `NATIVE_VERIFIED` | обрыв `javaw` на `BOSS_ACTIVE` (6000 HP, две каста) → `lost connection: Disconnected`, `CREATIVE_TEST_CLEANUP success=false`, после: `wave=0 boss=none assault=IDLE fireballs=0`, `endUnlocked=false` |
+| Рестарт сервера посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся; холодный рестарт с остатками волн проверен 2026-12-06 |
+| Официальный ивент 2/5/10/11/20, награды | `BLOCKED` | `requiredPlayers=2`, второго живого игрока автономно нет |
+| Урон снарядами по Kagune | `BLOCKED` | `setCollidable(false)`, прямое попадание не воспроизведено |
+
+Заблокированные пункты остаются открытыми для владельца; визуальные кадры
+лежат локально в `artifacts/end-rift-visual/2026-12-12/` и в репозиторий не
+коммитятся.

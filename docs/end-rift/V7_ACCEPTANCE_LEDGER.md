@@ -2844,3 +2844,156 @@ merge-коммита `67b89395…` побайтно совпадает с дер
 из мобильной ветки, и добавляет `.opencode_*` в `.gitignore`. На артефакты это
 не влияет: файлы лежали в корне репозитория и не входят ни в один плагин,
 клиент или пак.
+
+## Нативная и визуальная приёмка 2026-12-12: реальный клиент против `a132c4ae`
+
+Первый прогон, где одновременно присутствуют живой клиент, живой прод,
+полный Creative full-run из 18 стадий, F2-скриншоты из самой игры и серверные
+маркеры стадий. До этого визуальная приёмка числилась `OWNER_TEST_REQUIRED`,
+потому что захват окна через gfxcapture отдавал чёрный кадр.
+
+### Условия
+
+| Параметр | Значение |
+|---|---|
+| Клиент | `CopiMineClient-0.1.5+26.3.jar`, 30 930 868 B, SHA-256 `d4f4f33a5d826cfebb1972e49eeab05f53cb391d9e8365f518b70976152899c6`; совпадает с `thirdparty/checksums.txt` |
+| Инстанс | ElyPrismLauncher, инстанс `Copimine`, Fabric, AMD Ryzen 5 5500 (6C/12T) |
+| Аккаунт | Offline-профиль `TestRift1`, UUID `c6834b02-9985-3eea-a12f-c4f2e4446bd9`; в AuthMe заведён админ-командой плагина. Чужие пароли не читались и не менялись |
+| Сервер | `copimine.ru:25565` (Paper `26.3-205`, служба `copimine-game`), End Event `a132c4ae…`, Dungeon `46e31b06…` |
+| Мир | `minecraft:the_end`; арена `[2014,10,2014]..[2082,134,2082]`, Core `2048,72,2048`; оператор на `2048 90 2048` |
+| Фаза | `COLLECTING`, `official_roster=0`, `endUnlocked=false` — официальный ивент не запускался |
+| Права оператора | `gamemode creative` + `op TestRift1` через RCON, только на время приёмки |
+
+Временные изменения среды (не изменения продукта, откачены после прогона):
+
+- `AuthMe/config.yml`: `loginTimeout` 30 → 1800 + `authme reload`. Без этого
+  клиент не успевает: вход в мир на этой машине занимает 3–10 минут, а AuthMe
+  снимает неавторизованную сессию через 30 с. Возвращено в 30 и перезагружено.
+- `instance.cfg`: `MaxMemAlloc` 2048 → 6144, `MinMemAlloc` 512 → 1024.
+- `options.txt`: `renderDistance` 12 → 6, `simulationDistance` 12 → 6,
+  `biomeBlendRadius` 2 → 0, `entityShadows` true → false, `particles` 0 → 2.
+  Оба файла восстановлены из бэкапов; проверено после восстановления.
+
+Инфраструктурное наблюдение (не дефект продукта): ванильный read timeout (30 с
+без keepalive) снимает медленный вход. Из девяти попыток подключения за сессию
+до мира дошли три; остальные завершились `Timed out` до play-фазы либо не
+установили TCP-сессию. Это же ограничение не даёт быстро повторять живые
+сценарии: каждый вход стоит 3–10 минут.
+
+### Прогон 1 — полный Creative full-run (05:38:05–05:38:40)
+
+Команда в игре: `/cmend test run creative`. Серверные маркеры (journal,
+`2026-12-12`):
+
+```
+05:38:05 CREATIVE_TEST_START ... gamemode=CREATIVE official_phase=COLLECTING official_roster=0
+05:38:06 CREATIVE_TEST_CORE ... target=2048,72,2048 visual=coreOverlay=true coreModel=830001 runes=2/2
+05:38:07 CREATIVE_TEST_RESOURCES ... charged=false
+05:38:07 CREATIVE_TEST_RUNES ... runes=2/2 occupied=0
+05:38:10 CREATIVE_TEST_WAVE_1 ... live=25 composition={enderman=25}
+05:38:11 CREATIVE_TEST_INTERMISSION_1 ... live=1
+05:38:14 CREATIVE_TEST_WAVE_2 ... live=1
+05:38:16 CREATIVE_TEST_WAVE_3 ... live=13 composition={enderman=6, spider=2, skeleton=5} miniBossSpells=[web_shot, rift_bolt]
+05:38:20 CREATIVE_TEST_BOSS_ACTIVE ... health=6000.0 maxHealth=6000.0 bossbar=true
+05:38:22 CREATIVE_TEST_BOSS_SPELL ... spell=void_blast flight_expected=true
+05:38:25 CREATIVE_TEST_BOSS_SPELL ... spell=rift_projectile flight_expected=true
+05:38:27 CREATIVE_TEST_BOSS_SPELL ... spell=void_mark flight_expected=true
+05:38:30 CREATIVE_TEST_BOSS_SPELL ... spell=summon_servants flight_expected=true
+05:38:31 CREATIVE_TEST_RIFT_PHASE ... health=3600.0
+05:38:34 CREATIVE_TEST_MARK ... spell=void_mark flight_expected=true
+05:38:35 CREATIVE_TEST_LAST_SEAL ... health=1200.0
+05:38:37 CREATIVE_TEST_LAST_SEAL_VISUALS ... live=2 composition={enderman=2}
+05:38:38 CREATIVE_TEST_BOSS_FINISH ... waveCombatLive=2
+05:38:39 CREATIVE_TEST_CLEANUP ... success=true reason=all disposable stages completed
+05:38:40 CREATIVE_TEST_COMPLETE ... success=true endUnlocked=false
+```
+
+18 стадий за 35 с: волны 1–3 с реальными составами, босс с четырьмя
+заклинаниями, смена фаз 6000 → 3600 → 1200 HP, привязка Last-Seal визуалов,
+корректная уборка. Официальная фаза и roster не изменились.
+
+Скриншоты (F2 из самого клиента; каталог
+`artifacts/end-rift-visual/2026-12-12/`, локальный, не коммитится):
+
+| Файл | Что видно |
+|---|---|
+| `wave-01-2026-12-12_01.38.08.png` | арена сразу после старта; чат «Запущен локальный Creative full-run. Оператор не входит в official roster…» |
+| `wave-02-2026-12-12_01.38.15.png` | Core-модель в центре зала, руны на полу |
+| `wave-04-2026-12-12_01.38.29.png` | bossbar «СТРАЖ РАЗЛОМА 6 000 / 6 000 HP», фигура босса у Core |
+| `wave-05-2026-12-12_01.38.36.png` | bossbar «1 200 / 6 000 HP» и крупные фиолетовые щупальца Kagune в зале |
+| `run3-04-2026-12-12_01.47.28.png` | щупальца Kagune крупным планом: чёрные сегменты с маджентовым ядром, вызванный слуга |
+| `run3-08-2026-12-12_01.47.43.png` | bossbar «3 500 / 6 000 HP» и полупрозрачный фиолетовый rift-купол над ареной |
+
+### Прогон 2 — дубликатный вызов во время активного прогона (05:43:32–05:44:07)
+
+Повторная `/cmend test run creative` через 15 с после старта. В чате клиента:
+«Creative full-run уже выполняется; для остановки: /cmend test run creative
+cancel.» (`run2-01-2026-12-12_01.43.51.png`). Второго `CREATIVE_TEST_START` в
+логе нет, прогон дошёл до `success=true`. Это нативное подтверждение
+идемпотентности команды.
+
+### Прогон 3 — тот же прогон ради плотного захвата кадров (05:47:15–05:47:50)
+
+`success=true`, `endUnlocked=false`. Кадры `run3-01..20` содержат bossbar,
+щупальца, rift-эффект и слуг.
+
+### Прогон 4 — смерть оператора внутри прогона (05:49:47–05:49:58)
+
+`/kill TestRift1` выдан RCON через 11 с после старта:
+
+```
+05:49:58 TestRift1 died
+05:49:58 CREATIVE_TEST_CLEANUP ... success=false reason=operator/session guard failed
+05:49:58 CREATIVE_TEST_COMPLETE ... success=false official_phase=COLLECTING endUnlocked=false
+```
+
+`cmend status` сразу после: `wave=0`, `event-mobs=1` (декоративная модель),
+`boss=none`, `assault=IDLE`, `rift-fireballs=0`, `pads=0/2`, `roster=0`,
+`endUnlocked=false`. Клиент показал экран «Вы умерли!»
+(`death-01-2026-12-12_01.50.51.png`); после «Возродиться» арена и руны целы
+(`respawn-01-2026-12-12_01.51.39.png`).
+
+Это доказывает, что guard `creativeTestPlayer()` действительно завершает прогон
+при потере оператора и не оставляет боевых сущностей.
+
+### Прогон 5 — обрыв клиента посреди прогона (06:36:56–06:37:16)
+
+Сценарий дисконнекта: прогон запущен, через 11 с процесс `javaw` клиента убит
+(`Stop-Process -Force`), сервер увидел обрыв. Ниже — весь путь до обрыва и
+реакция guard'а:
+
+```
+06:36:56 CREATIVE_TEST_START ...
+06:36:57 CREATIVE_TEST_CORE ... coreModel=830001 runes=2/2
+06:36:57 CREATIVE_TEST_RESOURCES ... charged=false
+06:36:57 CREATIVE_TEST_RUNES ... runes=2/2 occupied=0
+06:37:00 CREATIVE_TEST_WAVE_1 ... live=25 composition={enderman=25}
+06:37:01 CREATIVE_TEST_INTERMISSION_1 ... live=1
+06:37:03 CREATIVE_TEST_WAVE_2 ... live=1 composition={enderman=1}
+06:37:05 CREATIVE_TEST_WAVE_3 ... live=13 composition={enderman=6, spider=2, skeleton=5} miniBossSpells=[web_shot, rift_bolt]
+06:37:10 CREATIVE_TEST_BOSS_ACTIVE ... health=6000.0 maxHealth=6000.0 bossbar=true
+06:37:12 CREATIVE_TEST_BOSS_SPELL ... spell=void_blast flight_expected=true
+06:37:14 CREATIVE_TEST_BOSS_SPELL ... spell=rift_projectile flight_expected=true
+06:37:16 TestRift1 lost connection: Disconnected
+06:37:16 CREATIVE_TEST_CLEANUP ... success=false reason=operator/session guard failed official_phase_unchanged=true official_roster=0
+06:37:16 CREATIVE_TEST_COMPLETE ... success=false operator=c6834b02-… official_phase=COLLECTING official_roster=0 endUnlocked=false
+```
+
+Обрыв произошёл в момент живого босса и живых волн (13 мобов + босс). Через
+два тика guard снял прогон. `cmend status` сразу после: `wave=0`,
+`event-mobs=1` (декоративная модель), `boss=none`, `bossPhase=AWAKENING` (не
+боевая фаза, босса нет), `assault=IDLE`, `rift-fireballs=0`, `occupied=0`,
+`players online = 0`, `endUnlocked=false`.
+
+Это `NATIVE_VERIFIED` для дисконнекта: тот же guard `creativeTestPlayer()`
+(`Bukkit.getPlayer` → `null`) завершает прогон, не оставляя ни боевых мобов, ни
+босса, ни снарядов, и не трогает официальную фазу.
+
+### Что осталось непроверенным после этого прогона
+
+| Пункт | Статус | Причина |
+|---|---|---|
+| Официальный ивент 2 игрока (`requiredPlayers=2`) | `BLOCKED` | автономно второго живого игрока нет; Creative full-run — это отдельный диагностический путь |
+| Полный 7-волновой официальный бой и награды `V7-25`/`V7-78` | `BLOCKED` | нужен официальный roster и полноразмерная арена |
+| Урон снарядами по Kagune (`setCollidable(false)`) | `BLOCKED` | прямое попадание снаряда в щупальце нативно не воспроизведено |
+| Серверный рестарт посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся; холодный рестарт с остатками волн проверен 2026-12-06 (`Done (43.900s)`, 0 SEVERE/ERROR) |

@@ -2655,12 +2655,38 @@ CI по legacy-класспути — нет.
 
 | Категория | Результат |
 |---|---|
-| Legacy-сборка (путь CI) | `PAPER_API_JAR=b8df3e7f…` → `Built …CopiMineEndEvent.jar`, exit 0 |
-| 26.3-профильная сборка (деплой) | без `PAPER_API_JAR` → `error: 0`; `CopiMineEndEvent.jar` `cbdcb5f2f43c0fc041951a9dbba04a4312ce868d3fd5ea622764323e622290a7` 2 946 710 байт |
+| Legacy-сборка (путь CI, javac) | `PAPER_API_JAR=b8df3e7f…` → `Built …CopiMineEndEvent.jar`, exit 0 |
+| 26.3-профильная сборка (javac, локальный гейт) | без `PAPER_API_JAR` → `error: 0`; `CopiMineEndEvent.jar` `cbdcb5f2f43c0fc041951a9dbba04a4312ce868d3fd5ea622764323e622290a7` 2 946 710 байт |
 | Локальный гейт на `364dba11` | `RunEndRiftEventChecks.ps1 -SkipBuilds` → `End Rift current local checks passed` (162 passed/2 skipped + 27 passed) |
 | Ветка кандидата | `codex/end-rift-v7-integration-20261210`, HEAD `364dba11`, поверх merge `78994925` |
 
 CI перезапущен на `364dba11` (push run `48712703829`, PR run `48712709881`).
+
+### Пере-пин Gradle-кандидата — коммит `2951e4f1`
+
+Второй прогон CI (`364dba11`) прошёл шаг `java-plugins` (компиляция), но упал
+в `static-and-contract` на устаревшем пине хеша:
+
+```
+ValueError: Local plugin artifact SHA-256 differs from its lock:
+CopiMineEndEvent expected=9270075f… actual=a132c4ae… path=…/CopiMineEndEvent-26.3.jar
+```
+
+Закреплённый в `server-plugins.lock.json` кандидат — **не** тот, что делает
+`build-plugin.ps1`, а воспроизводимый **Gradle**-артефакт
+(`build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar`), который
+`PrepareMigrationCandidates.ps1` собирает через `BuildMigrationPlugins.ps1`.
+Слияние и фикс изменили исходники, поэтому байты кандидата изменились.
+
+Пере-пин (`2951e4f1`), по принятой в репозитории конвенции (`3c0df1ec`):
+`sha256` → `a132c4ae…`, `sha512` → `ce3b13b6…`, `size` → 3319461, старый
+`9270075f…` добавлен первым в `replaceSha256` (новые — вперёд), индексы в
+`tests/test_minecraft_migration_server_plugins.py` сдвинуты, инвентарь
+обновлён. `CopiMineDungeon` (`46e31b06…`) не менялся.
+
+Доказательство воспроизводимости: локальный `BuildMigrationPlugins.ps1`
+(Gradle 9.8.1, Temurin 25.0.4.1) собрал тот же `a132c4ae…`, что и CI, байт в
+байт. Тесты миграции: `138 passed, 3 skipped`.
 
 ### Статус приёмки на 2026-12-10 (`OWNER_TEST_REQUIRED`)
 

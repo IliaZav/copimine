@@ -131,5 +131,6 @@ minecraft/server/**
 !minecraft/server/plugins/AuthEffects/pom.xml
 !minecraft/server/plugins/AuthEffects/build-plugin.ps1
 .opencode/
+.opencode_*
 .serena/
 .swarm/

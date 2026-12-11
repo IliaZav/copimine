@@ -479,6 +479,10 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 | `Local plugin artifact SHA-256 differs from its lock` | lock пинил старый Gradle-кандидат `9270075f…` | `2951e4f1`: `a132c4ae…` / 3 319 461 B, старый — в `replaceSha256[0]` | локальная Gradle-сборка воспроизвела CI-хеш байт в байт |
 | `test_end_rift_ram_armor_single_owner.py` требует прямой `setItemModel` | тест закреплял форму вызова вместо намерения | `c9bb6dc8`: требует шим, авторский ключ и отсутствие прямого вызова | `2 passed`; полный pytest-прогон на CI |
 
+Кандидат слит в `deepseek/end-rift-v7-full-rework` коммитом `c62222ca`
+(дерево `67b89395…` совпадает с проверенным `6312d567`); CI merge-SHA —
+прогон `48738414447` — success.
+
 Семантика слияния, критичная для приёмки (строки ниже перенесены вручную, не
 взяты одной стороной):
 

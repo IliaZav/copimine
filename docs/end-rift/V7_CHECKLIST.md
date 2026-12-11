@@ -114,15 +114,18 @@
 
 Всего ID аудита: 14 (V7-79 встречается дважды — A01 и A13).
 
-## Статус финального интеграционного кандидата 2026-12-11 (`c9bb6dc8`)
+## Статус финального интеграционного кандидата 2026-12-11 (`c62222ca`)
 
 Ветка `codex/end-rift-v7-integration-20261210` (PR `#9`): merge
 `78994925` (мобильный LAST_SEAL `e494211b` в линию фиксов `a933511c`) +
 `364dba11` (legacy-safe шим `setItemModel`) + `2951e4f1` (пере-пин Gradle-
-кандидата `a132c4ae…`) + `c9bb6dc8` (контракт Тарана на шим).
+кандидата `a132c4ae…`) + `c9bb6dc8` (контракт Тарана на шим). PR слит в
+`deepseek/end-rift-v7-full-rework` коммитом `c62222ca`; дерево совпадает с
+проверенным `6312d567`.
 
 | Группа | Статус | Доказательство |
 |---|---|---|
+| CI и слияние | `GREEN` | `6312d567`: прогоны `48729238514` / `48729248166`; merge `c62222ca`: прогон `48738414447` — success |
 | Все V7-01…V7-78: код и аддитивные проверки | `IMPLEMENTED` | компиляция обеих линий, `RunEndRiftEventChecks -SkipBuilds` → `End Rift current local checks passed` (162 passed/2 skipped + 27 passed) |
 | Контракты миграции и lock | `INTEGRATION_VERIFIED` | `138 passed, 3 skipped`; профиль `51 passed, 1 skipped`; `install_migration_server_plugins.py --stage-only` → 31 кандидат |
 | Нативные серверные касты (Волны 1–7, Страж, Kagune, кокон) | `NATIVE_RUNTIME_VERIFIED` (по §L матрицы) | строки `WAVE7_*`, `BOSS_STATS`, `RIFT_TENTACLE_*`, `LAST_SEAL_*` в логе стенда |

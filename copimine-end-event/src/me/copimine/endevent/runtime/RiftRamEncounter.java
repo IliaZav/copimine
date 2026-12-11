@@ -262,7 +262,7 @@ public final class RiftRamEncounter {
     private Vector direction;
     private Location pillar, chargeAim;
     private UUID chaseFocus;
-    private int chaseFocusUntil;
+    private int nextChasePlanTick;
     private UUID pillarId;
     /**
      * §2.4/§6: the siege opens with a bounded, readable awakening instead of an
@@ -1081,28 +1081,19 @@ public final class RiftRamEncounter {
         switch(action) {
             case AWAKENING -> { /* staged opening is handled before the Ram guards */ }
             case CHASE -> {
-                ram.setAI(true);
-                Player focus=players.stream().filter(p->p.getUniqueId().equals(chaseFocus)
-                        && !p.isDead() && p.getWorld().equals(ram.getWorld())).findFirst().orElse(null);
-                if (focus==null || tick>=chaseFocusUntil) {
-                    focus=nearest(ram.getLocation(),players);
-                    chaseFocus=focus==null?null:focus.getUniqueId(); chaseFocusUntil=tick+60;
-                }
-                ram.setTarget(focus);
+                Player focus = pursue(players, 1.12D);
                 if (!stoneWarnings.isEmpty() || !flyingStones.isEmpty()) {
                     tickStoneBarrage(players);
-                    avoidPillar();
                     return;
                 }
                 if (focus == null) return;
-                if (cannonVolleyStarted >= 0) {
-                    avoidPillar();
-                    return;
-                }
+                if (cannonVolleyStarted >= 0) return;
                 // The players' charge into the live tower advances the siege.
                 // Give that window priority when both signature moves are ready.
-                if (pillarId != null && !pillarColliderPending && tick - nextPillarTick >= 20
-                        && tick - lastCharge >= RiftRamPolicy.chargeCooldownTicks(players.size())) {
+                boolean chargeAvailable = impacts == RiftRamPolicy.REQUIRED_IMPACTS
+                        || pillarId != null && !pillarColliderPending && tick - nextPillarTick >= 20;
+                if (chargeAvailable && tick - lastCharge >= RiftRamPolicy.chargeCooldownTicks(players.size())
+                        && canTelegraphCharge(focus)) {
                     target = focus.getUniqueId();
                     chargeAim = focus.getLocation().clone();
                     face(chargeAim);
@@ -1116,7 +1107,6 @@ public final class RiftRamEncounter {
                     ram.getWorld().playSound(ram.getLocation(), Sound.ENTITY_RAVAGER_STUNNED, 1.6F, .6F);
                 } else {
                     tryStartStoneBarrage(focus, players);
-                    avoidPillar();
                 }
             }
             case CHARGE_WARNING -> {
@@ -1132,7 +1122,9 @@ public final class RiftRamEncounter {
                 if(tick-actionTick>=RiftRamPolicy.chargeWindupTicks()) {
                     double[] locked=RiftRamPolicy.lockChargeDirection(ram.getX(),ram.getY(),ram.getZ(),chargeAim.getX(),chargeAim.getY(),chargeAim.getZ());
                     if(locked==null) { recover(); return; }
-                    direction=new Vector(locked[0],0,locked[1]); banked=false; chargeHits.clear(); begin(Action.CHARGE);
+                    direction=new Vector(locked[0],0,locked[1]);
+                    ram.setRotation(RamMovingEarthquakePolicy.gaitYaw(locked[0], locked[1]), 0F);
+                    banked=false; chargeHits.clear(); begin(Action.CHARGE);
                 }
             }
             case CHARGE -> charge(players);
@@ -1163,6 +1155,7 @@ public final class RiftRamEncounter {
 
     private void begin(Action next) {
         action=next; actionTick=tick;
+        if (next == Action.CHASE || next == Action.TRAMPLE) nextChasePlanTick = tick;
         if (next != Action.RECOVER) chargeMissed = false;
         publishPose();
         String cue=next == Action.CHARGE_WARNING ? "ram_charge" : next == Action.TRAMPLE ? "ram_stomp"
@@ -1214,19 +1207,56 @@ public final class RiftRamEncounter {
     }
     private void face(Location target) {
         Vector v=target.toVector().subtract(ram.getLocation().toVector());
-        ram.setRotation((float)Math.toDegrees(Math.atan2(-v.getX(),v.getZ())),0);
+        float aim = (float) Math.toDegrees(Math.atan2(-v.getX(), v.getZ()));
+        float current = ram.getLocation().getYaw();
+        float error = (aim - current + 540F) % 360F - 180F;
+        ram.setRotation(current + Math.clamp(error, -13F, 13F), 0F);
     }
-    private void avoidPillar() {
-        if(pillar==null || ram.getLocation().distanceSquared(pillar)>16) return;
-        Vector away=ram.getLocation().toVector().subtract(pillar.toVector()).setY(0);
-        if(away.lengthSquared()<.01) away=new Vector(1,0,0);
-        Vector tangent=new Vector(-away.getZ(),0,away.getX()).normalize().multiply(.25);
-        // N23-P1-10: the body must point along its actual translation. The old
-        // code wrote a tangent velocity without reorienting, so the Ram slid
-        // sideways. Rotate into the tangent first (the spec's simpler robust
-        // option) using the same yaw convention as face(), then accelerate.
-        ram.setRotation(RamMovingEarthquakePolicy.gaitYaw(tangent.getX(), tangent.getZ()), 0);
-        ram.setVelocity(tangent.setY(ram.getVelocity().getY()));
+    private Player pursue(List<Player> players, double speed) {
+        if (!ram.hasAI()) ram.setAI(true);
+        Location origin = ram.getLocation();
+        Player current = players.stream().filter(player -> player.getUniqueId().equals(chaseFocus)
+                && !player.isDead() && player.getWorld().equals(origin.getWorld())).findFirst().orElse(null);
+        if (tick < nextChasePlanTick) return current;
+
+        var navigation = ram.getPathfinder();
+        nextChasePlanTick = tick + 12;
+        // Keep the current quarry when the route is useful, otherwise try the nearest reachable players.
+        List<Player> candidates = players.stream().filter(player -> !player.isDead()
+                        && player.getWorld().equals(origin.getWorld()))
+                .sorted(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(origin)
+                        - (player == current ? 36D : 0D))).limit(4).toList();
+        for (Player candidate : candidates) {
+            Location targetAt = candidate.getLocation();
+            if (horizontalDistanceSquared(origin, targetAt) <= 9D && ram.hasLineOfSight(candidate)) {
+                if (!candidate.equals(ram.getTarget())) ram.setTarget(candidate);
+                chaseFocus = candidate.getUniqueId();
+                return candidate;
+            }
+            var path = navigation.findPath(candidate);
+            Location end = path == null ? null : path.getFinalPoint();
+            if (end == null || !host.inArena(end)
+                    || horizontalDistanceSquared(end, targetAt) > 16D
+                    || Math.abs(end.getY() - targetAt.getY()) > 1.5D) continue;
+            if (!candidate.equals(ram.getTarget())) ram.setTarget(candidate);
+            if (!navigation.moveTo(path, speed)) continue;
+            chaseFocus = candidate.getUniqueId();
+            return candidate;
+        }
+        navigation.stopPathfinding();
+        if (ram.getTarget() != null) ram.setTarget(null);
+        chaseFocus = null;
+        // A visible lure or a tower in the locked lane is still a valid attack
+        // even when normal navigation has no route to the player's feet.
+        return candidates.stream().filter(this::canTelegraphCharge).findFirst().orElse(null);
+    }
+
+    private boolean canTelegraphCharge(Player focus) {
+        Location from = ram.getLocation(), goal = focus.getLocation();
+        double distance = horizontalDistanceSquared(from, goal);
+        if (distance < 16D || distance > 625D || Math.abs(goal.getY() - from.getY()) > 3D) return false;
+        ChargeContact contact = firstChargeContact(from, goal, ram.getBoundingBox());
+        return contact != null || ram.hasLineOfSight(focus);
     }
     /**
      * The run-up tell, W6-02.
@@ -1264,6 +1294,19 @@ public final class RiftRamEncounter {
         Location snout = ram.getLocation().clone()
                 .add(heading.clone().multiply(1.35D * bodyScale)).add(0, 1.55D * bodyScale, 0);
         Location hooves = ram.getLocation().clone().add(0, 0.12D, 0);
+        if (action == Action.CHARGE_WARNING && elapsed % 4 == 0) {
+            var flare = new Particle.DustOptions(Color.fromRGB(progress > .75D ? 0xFFA060 : 0xD94B47), 1.15F);
+            for (int step = 2; step <= 20; step++) {
+                Location at = hooves.clone().add(heading.clone().multiply(step * .7D));
+                if (!host.inArena(at) || !at.getBlock().isPassable()) break;
+                if (!at.clone().subtract(0, .35D, 0).getBlock().getType().isSolid()) break;
+                at.getWorld().spawnParticle(Particle.DUST, at, 1, .06D, .03D, .06D, 0D, flare);
+                if (progress > .75D && step % 4 == 0) {
+                    at.getWorld().spawnParticle(Particle.ELECTRIC_SPARK, at.clone().add(0, .25D, 0),
+                            1, .07D, .10D, .07D, .02D);
+                }
+            }
+        }
         // Eyes brighten in discrete steps rather than continuously: a visible
         // jump each second reads as "it is getting angrier", where a smooth ramp
         // just looks like static.
@@ -2545,11 +2588,7 @@ public final class RiftRamEncounter {
             trampleRoster.clear(); trampleHits.clear(); trampleFronts.clear();
             begin(Action.RECOVER); return;
         }
-        // Keep the Ram genuinely moving: native AI hunts the nearest body, which
-        // is what makes each footfall origin advance across the arena instead of
-        // pulsing from one spot.
-        ram.setAI(true);
-        ram.setTarget(nearest(ram.getLocation(),players));
+        pursue(players, 1.27D);
         int latest=RamMovingEarthquakePolicy.beatIndex(trampleBeats,elapsed);
         if(latest!=trampleWarnedBeat) {
             trampleWarnedBeat=latest;
@@ -2570,6 +2609,9 @@ public final class RiftRamEncounter {
             dust(contact,90,1.5,.3);
             ram.getWorld().playSound(contact,Sound.ENTITY_RAVAGER_STEP,2.1f,.5f);
             ram.getWorld().playSound(contact,Sound.BLOCK_ANVIL_LAND,1.4f,.55f);
+            ram.getWorld().spawnParticle(Particle.CLOUD, contact.clone().add(0, .20D, 0),
+                    16, 1.4D, .16D, 1.4D, .045D);
+            ram.getWorld().playSound(contact, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, .75F, .48F + beat * .06F);
         }
         Set<UUID> eligible=new HashSet<>();
         for(Player p:players) eligible.add(p.getUniqueId());
@@ -2656,7 +2698,11 @@ public final class RiftRamEncounter {
             for (Player viewer : nearby) {
                 viewer.spawnParticle(Particle.DUST, seam, 1, .07, .06, .07, 0, hotSeam);
                 viewer.spawnParticle(Particle.BLOCK, lip, 1, .13, crest * .35, .13, .025, stone);
-                if ((i & 3) == 0) viewer.spawnParticle(Particle.ASH, lip, 2, .22, crest * .45, .22, .035);
+                if ((i & 3) == 0) {
+                    viewer.spawnParticle(Particle.ASH, lip, 2, .22, crest * .45, .22, .035);
+                    viewer.spawnParticle(Particle.ELECTRIC_SPARK, lip.clone().add(0, .38D, 0),
+                            1, .08D, .12D, .08D, .02D);
+                }
             }
         }
     }

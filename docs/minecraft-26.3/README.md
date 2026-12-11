@@ -17,7 +17,7 @@
 | Java сборки | Temurin 25; Grim compatibility patch собирается Java 21 |
 | Gradle | 9.8.1, distribution SHA-256 закреплён в lock |
 | Fabric | Loader 0.19.5, Loom 1.19.1, Fabric API 0.164.0+26.3 (вложен в CopiMineClient) |
-| CopiMineClient | `CopiMineClient-0.1.5+26.3.jar`, 30 931 018 байт; SHA-512 `b9330fbab7e42d6ae4adbbfc787c97101902029a7297267b5c2679a6b344d7842cb000bdd687cb5de0f6f736506b6ca0b3909d4ea3d36ff7f654ce2a95dfb8e3`. Кандидат V7 с текстурированными сорванными плитами Тарана, мобильной «Последней печатью» и контактными эффектами Кагуне. Temurin 25.0.4.1 / Gradle 9.8.1. |
+| CopiMineClient | `CopiMineClient-0.1.5+26.3.jar`, 30 932 038 байт; SHA-512 `a571bdcc2408a00f0fed3afbbb4a189d0c78563d0e2a05bc548a32d6d09f3690a9ec28cc3d5a759ac0583a2157d2c2c065169c7541b3303e9d2892e93854d7b1`. Кандидат V7 с текстурированными сорванными плитами Тарана, мобильной «Последней печатью» и контактными эффектами Кагуне. Temurin 25.0.4.1 / Gradle 9.8.1. |
 | Gradle зависимости | SHA-256 manifest и описание происхождения в `GRADLE_DEPENDENCY_VERIFICATION.md` |
 | Серверные плагины | Lock с URL, версией, размером, SHA-256 и SHA-512 в `server-plugins.lock.json` |
 

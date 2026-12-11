@@ -2,7 +2,9 @@ package me.copimine.endevent;
 
 import java.util.List;
 import java.util.UUID;
+import me.copimine.client.EndRiftTentacleAnimator;
 import me.copimine.endevent.domain.KaguneGuardianFightPolicy;
+import me.copimine.protocol.KaguneRingFrame;
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
 import me.copimine.endevent.runtime.PermanentKaguneRig;
 import me.copimine.endevent.runtime.MobileKaguneSweep;
@@ -113,6 +115,43 @@ class PermanentKaguneRigTest {
                 }
             }
             assertTrue(touched, "physical sweep failed to reach its rim at " + x + ", " + z);
+        }
+    }
+
+    @Test void circularSweepKeepsAHighVisibleCrest() {
+        Location root = new Location(null, 0, 0, 0, 180F, 0F);
+        double crest = 0D;
+        for (int tick = 0; tick <= MobileKaguneSweep.ACTIVE; tick++) {
+            for (Section section : MobileKaguneSweep.activePose(root, ID, tick)) {
+                crest = Math.max(crest, section.bounds().getMaxY());
+            }
+        }
+        assertTrue(crest >= 5D && crest <= 7D, "sweep crest = " + crest);
+    }
+
+    @Test void sweepTurnsOnceAndConnectsItsThreePoses() {
+        int start = EndRiftTentacleAnimator.SWEEP_WARNING;
+        int end = start + EndRiftTentacleAnimator.SWEEP_ACTIVE;
+        long seed = EndRiftTentacleAnimator.stableSeed(ID.toString());
+        assertEquals(355F, EndRiftTentacleAnimator.sweepYaw(355F, start));
+        assertEquals(715F, EndRiftTentacleAnimator.sweepYaw(355F, end));
+        assertTrue(EndRiftTentacleAnimator.sweepYaw(355F, start + .1D) - 355F < .1F);
+        assertTrue(715F - EndRiftTentacleAnimator.sweepYaw(355F, end - .1D) < .1F);
+        assertEquals(EndRiftTentacleAnimator.sweepPitch(start), EndRiftTentacleAnimator.sweepPitch(end));
+        assertEquals(EndRiftTentacleAnimator.sweepPose(start, seed).seg_05().pitch(),
+                EndRiftTentacleAnimator.sweepPose(start - .001D, seed).seg_05().pitch(), .001F);
+        assertEquals(EndRiftTentacleAnimator.sweepPose(end, seed).seg_05().pitch(),
+                EndRiftTentacleAnimator.sweepPose(end + .001D, seed).seg_05().pitch(), .001F);
+    }
+
+    @Test void travellingRingStemsStayBetweenFiveAndSevenBlocks() {
+        var frame = new KaguneRingFrame(0, KaguneRingFrame.TRAVEL, 28, 27.58, 1, .5,
+                List.of(0D, Math.PI));
+        for (int i = 0; i < frame.instances(); i++) {
+            for (int n = 0; n <= 20; n++) {
+                double height = KaguneRingFrame.HEIGHT * frame.stemHeightScale(i, n / 20D);
+                assertTrue(height >= 5D && height <= 7D, "travelling height = " + height);
+            }
         }
     }
 

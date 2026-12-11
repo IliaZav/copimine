@@ -129,6 +129,10 @@ public final class EndRiftTentacleRenderer {
                 Entity entity = ((ClientWorldAccessor) world).copimine$getEntities().get(entityUuid);
                 if (!(entity instanceof Display.ItemDisplay display)
                         || entity.isRemoved() || entity.getUUID() == null || !isTentacleCarrier(display)) continue;
+                if (componentMarker(display) == EndRiftTentacleAnimator.SWEEP_MARKER) {
+                    renderSweep(matrices, buffer, display, tickDelta);
+                    continue;
+                }
                 if (componentMarker(display) == KaguneSpellFrame.MARKER) {
                     KaguneSpellFrame frame = spellFrame(display);
                     if (frame != null) renderSpell(matrices, buffer, display, frame, tickDelta, world);
@@ -221,6 +225,30 @@ public final class EndRiftTentacleRenderer {
         CustomModelData data = display.getItemStack().get(DataComponents.CUSTOM_MODEL_DATA);
         Float marker = data == null ? null : data.getFloat(1);
         return marker != null && Float.isFinite(marker) && marker == Math.rint(marker) ? marker.intValue() : -1;
+    }
+
+    private static void renderSweep(PoseStack matrices, VertexConsumer vertices,
+                                    Display.ItemDisplay display, float partialTick) {
+        CustomModelData data = display.getItemStack().get(DataComponents.CUSTOM_MODEL_DATA);
+        if (data == null) return;
+        Float heading = data.getFloat(2), previous = data.getFloat(3), current = data.getFloat(4);
+        if (heading == null || previous == null || current == null || !Float.isFinite(heading)
+                || !Float.isFinite(previous) || !Float.isFinite(current)
+                || previous < 0F || current < previous || current > EndRiftTentacleAnimator.SWEEP_DURATION) return;
+        double age = previous + (current - previous) * Math.clamp(partialTick, 0F, 1F);
+        Vec3 origin = display.getPosition(partialTick);
+        if (!finite(origin)) return;
+        var pose = EndRiftTentacleAnimator.sweepPose(age,
+                EndRiftTentacleAnimator.stableSeed(display.getUUID().toString()));
+        matrices.pushPose();
+        matrices.translate(origin.x, origin.y, origin.z);
+        matrices.scale(1F, EndRiftTentacleAnimator.sweepVerticalStretch(age), 1F);
+        matrices.rotate(Axis.YP, (float) Math.toRadians(-EndRiftTentacleAnimator.sweepYaw(heading, age)));
+        matrices.rotate(Axis.XP, (float) Math.toRadians(EndRiftTentacleAnimator.sweepPitch(age)));
+        float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), "PERMANENT");
+        matrices.scale(width, EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), "PERMANENT"), width);
+        RIG.render(matrices, vertices, pose, 0x00F000F0, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF, true);
+        matrices.popPose();
     }
 
     private static KaguneSpellFrame spellFrame(Display.ItemDisplay display) {
@@ -354,7 +382,9 @@ public final class EndRiftTentacleRenderer {
             matrices.translate(origin.x + Math.cos(angle) * radius,
                     origin.y-KaguneRingFrame.HEIGHT*(1D-instanceRise), origin.z + Math.sin(angle) * radius);
             matrices.rotate(Axis.YP, (float) (-angle + Math.PI / 2D));
-            matrices.scale(width, height, width);
+            double crest = frame.stage() == KaguneRingFrame.TRAVEL
+                    ? frame.stemHeightScale(i, frame.strike()) : 1D;
+            matrices.scale(width, (float) (height * crest), width);
             RIG.render(matrices, vertices, pose, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
             matrices.popPose();
         }

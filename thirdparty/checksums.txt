@@ -1,4 +1,4 @@
-SHA256  thirdparty/client-mods/CopiMineClient-0.1.5+26.3.jar  5aa617a01d63969271027e1e0e589661e46e8a71cb53cce041b93503aac40d29
+SHA256  thirdparty/client-mods/CopiMineClient-0.1.5+26.3.jar  4d546f44b3b79037de5172d301ec728597c93fc53cd911b2162e1f1d5c3b48f5
 SHA256  thirdparty/client-mods/CopiMineClient-0.1.1.jar  6c2dca15b6aee23c45cb0a0076a0f12bd8b815cae2dad2210c1ccb3eb76a9c23
 SHA256  thirdparty/client-mods/CustomSkinLoader_Fabric-14.26.1.jar  733af00a53a9d66719f09f5cb3d630c4bb22ce043b2c66700a234c578f65c621
 SHA256  thirdparty/client-mods/emotecraft-for-MC1.21.1-2.4.12-fabric.jar  633a77711f650dbf0bd071a43c086b7946d6e117b28ac1a414d038ea7b339f7c

@@ -32,15 +32,18 @@ import java.util.*;
 import me.copimine.endevent.domain.RamMovingEarthquakePolicy;
 public class TrampleRuntimeProbe {
   enum Action { RECOVER }
-  enum Particle { BLOCK, DUST, ASH; record DustOptions(Object color,float size){} }
+  enum Particle { BLOCK, DUST, ASH, CLOUD, ELECTRIC_SPARK; record DustOptions(Object color,float size){} }
   static class Color { static Color fromRGB(int rgb){return new Color();} }
   enum Material { DEEPSLATE,OBSIDIAN,CRYING_OBSIDIAN; Object createBlockData(){return this;} }
   enum PotionEffectType { SLOWNESS }
-  enum Sound { ENTITY_RAVAGER_STEP, BLOCK_ANVIL_LAND }
+  enum Sound { ENTITY_RAVAGER_STEP, BLOCK_ANVIL_LAND, BLOCK_RESPAWN_ANCHOR_DEPLETE }
   record PotionEffect(PotionEffectType type,int ticks,int amp) {}
   static class World {
-    int sounds;
+    int sounds, dustBursts;
     void playSound(Location at,Sound sound,float volume,float pitch){sounds++;}
+    void spawnParticle(Particle p,Location at,int count,double x,double y,double z,double speed){
+      if(p==Particle.CLOUD) dustBursts++;
+    }
   }
   static class Location {
     double x,y,z;World world;
@@ -110,7 +113,7 @@ public class TrampleRuntimeProbe {
   final List<TrampleFront> trampleFronts=new ArrayList<>();
   boolean recovered; void begin(Action a){recovered=true;}
   void dust(Location at,int count,double spread,double height){}
-  Player nearest(Location at,List<Player> players){return players.isEmpty()?null:players.get(0);}
+  void pursue(List<Player> players,double speed){ram.setTarget(players.isEmpty()?null:players.get(0));}
   static void check(boolean b,String m){if(!b)throw new AssertionError(m);}
   public static void main(String[] args){
     for(int size:new int[]{2,5,10,11,20}) {
@@ -152,6 +155,7 @@ public class TrampleRuntimeProbe {
       check(cast.trampleHits.isEmpty()&&cast.trampleRoster.isEmpty()
             &&cast.trampleFronts.isEmpty(),"cast cleanup");
       check(ground.packets>0,"the front is drawn for a nearby viewer");
+      check(world.dustBursts==beats,"each released hoof beat emits one impact burst");
     }
     System.out.println("OK");
   }

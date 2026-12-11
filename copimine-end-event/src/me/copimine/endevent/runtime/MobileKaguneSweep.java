@@ -5,6 +5,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
+import me.copimine.client.EndRiftTentacleAnimator;
+import me.copimine.endevent.presentation.ItemPresentationComponents;
+import me.copimine.protocol.KaguneSpellFrame;
 import org.bukkit.Location;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
@@ -14,11 +17,10 @@ import org.bukkit.util.Vector;
 public final class MobileKaguneSweep {
     // A player starting at the root needs about 30 ticks just to walk out
     // of R6. Fifteen extra ticks leave space for seeing and reacting to it.
-    public static final int WARNING = 45;
-    public static final int ACTIVE = 30;
-    public static final int RECOVERY = 20;
+    public static final int WARNING = EndRiftTentacleAnimator.SWEEP_WARNING;
+    public static final int ACTIVE = EndRiftTentacleAnimator.SWEEP_ACTIVE;
+    public static final int RECOVERY = EndRiftTentacleAnimator.SWEEP_RECOVERY;
     public static final double RADIUS = 6D;
-    private static final float CONTACT_PITCH = -50F;
     private static final int SAMPLES_PER_TICK = 6;
 
     private final Location root;
@@ -32,6 +34,7 @@ public final class MobileKaguneSweep {
         this.root = root.clone();
         this.carrier = carrier;
         this.started = started;
+        publish(0, 0);
     }
 
     public interface Host {
@@ -39,6 +42,7 @@ public final class MobileKaguneSweep {
         List<Player> targets(Location root);
         void phase(TentacleAnimationPolicy.State state);
         boolean hit(Player target);
+        default void streak(Location at) { }
     }
 
     public Location root() { return root.clone(); }
@@ -54,7 +58,11 @@ public final class MobileKaguneSweep {
             visualState = next;
             host.phase(next);
         }
-        carrier.setRotation(yaw(age), pitch(age));
+        publish(Math.max(0, previousAge), age);
+        if (age >= WARNING && age < WARNING + ACTIVE && age % 2 == 0) {
+            Vector tip = activePose(root, carrier.getUniqueId(), age - WARNING).getLast().sectionCenter();
+            host.streak(new Location(root.getWorld(), tip.getX(), tip.getY(), tip.getZ()));
+        }
         int from = Math.max(WARNING, previousAge);
         int until = Math.min(WARNING + ACTIVE, age);
         previousAge = age;
@@ -88,10 +96,12 @@ public final class MobileKaguneSweep {
 
     public static List<PermanentKaguneRig.Section> activePose(Location root, UUID carrier, double elapsed) {
         Location pose = root.clone();
-        pose.setYaw(root.getYaw() + (float) (360D * Math.clamp(elapsed / ACTIVE, 0D, 1D)));
-        pose.setPitch(CONTACT_PITCH);
-        return PermanentKaguneRig.sample(pose, carrier,
-                TentacleAnimationPolicy.wireName(TentacleAnimationPolicy.State.SMALL_STRIKE), elapsed, ACTIVE);
+        double age = WARNING + Math.clamp(elapsed, 0D, ACTIVE);
+        pose.setYaw(EndRiftTentacleAnimator.sweepYaw(root.getYaw(), age));
+        pose.setPitch(EndRiftTentacleAnimator.sweepPitch(age));
+        return PermanentKaguneRig.samplePose(pose, EndRiftTentacleAnimator.sweepPose(age,
+                EndRiftTentacleAnimator.stableSeed(carrier.toString())), "PERMANENT",
+                EndRiftTentacleAnimator.sweepVerticalStretch(age));
     }
 
     private static TentacleAnimationPolicy.State stateAt(int age) {
@@ -100,12 +110,12 @@ public final class MobileKaguneSweep {
         return TentacleAnimationPolicy.State.SMALL_RECOVERY;
     }
 
-    private float yaw(double age) {
-        return root.getYaw() + (float) (360D * Math.clamp((age - WARNING) / ACTIVE, 0D, 1D));
-    }
-
-    private static float pitch(int age) {
-        if (age < WARNING) return CONTACT_PITCH * age / WARNING;
-        return CONTACT_PITCH * (1F - Math.max(0, age - WARNING - ACTIVE) / (float) RECOVERY);
+    private void publish(int previous, int age) {
+        var item = carrier.getItemStack();
+        var meta = item.getItemMeta();
+        ItemPresentationComponents.setFloats(meta, List.of((float) KaguneSpellFrame.MODEL,
+                (float) EndRiftTentacleAnimator.SWEEP_MARKER, root.getYaw(), (float) previous, (float) age));
+        item.setItemMeta(meta);
+        carrier.setItemStack(item);
     }
 }

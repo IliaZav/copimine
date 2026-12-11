@@ -87,6 +87,12 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
         return true;
     }
 
+    /** Travelling silhouette stays 5.6–6.8 blocks tall, with a crest moving across the row. */
+    public double stemHeightScale(int index, double progress) {
+        double cycle = direction(index) * 2D - progress * Math.PI * 4D;
+        return .91D + .09D * Math.cos(cycle);
+    }
+
     public boolean canDamage() { return stage == TRAVEL && rise >= .99D && strike > 0D; }
 
     public double renderRise(double partialTick) {
@@ -133,7 +139,7 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
             double squared = contact * contact;
             for (int index = 0; index < count; index++) {
                 if (!drawsInstance(index, front)) continue;
-                double visibleHeight = HEIGHT * stemRise(index, front);
+                double visibleHeight = HEIGHT * stemRise(index, front) * stemHeightScale(index, strike);
                 if (visibleHeight <= .15D || feet > visibleHeight) continue;
                 double direction = direction(index);
                 double stemX = Math.cos(direction) * front;

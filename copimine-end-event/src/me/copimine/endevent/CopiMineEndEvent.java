@@ -20295,7 +20295,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (localTextureShowcase || !bootstrapped || !isEnabled()) {
             return;
         }
-        tickMobileSweep(liveBoss());
+        LivingEntity currentBoss = liveBoss();
+        tickMobileSweep(currentBoss);
+        tickKaguneRingCast(currentBoss);
         boolean cocoonUpdated = tickBossCocoonPresentation();
         boolean waveCombat = isCombatPhase() || hasLiveTestWaveEntities();
         if (!waveCombat && !isBossCombatRuntimeActive(liveBoss())) return;
@@ -52278,7 +52280,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // policy library but is deliberately not driven here so the two systems
         // can never double-fire on the same tick.
         // tickSequentialGeyserWaves(boss);
-        tickKaguneRingCast(boss);
         tickCurrentTentacles(boss);
         if (!tickLastSealGroundCollapse(boss)) return;
         if (crushingGravityBounds != null) tickCrushingGravity(boss, now, false);
@@ -60305,7 +60306,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     };
                     origin.getWorld().playSound(origin, sound, SoundCategory.HOSTILE, 2F, .66F);
                 }
-                if (frame.stage() == me.copimine.protocol.KaguneRingFrame.RETRACT) return;
+                if (frame.stage() == me.copimine.protocol.KaguneRingFrame.RETRACT
+                        || Bukkit.getCurrentTick() % 4 != 0) return;
                 // Mark both edges of every real two-block opening using the same frame as contact.
                 double radius = frame.radius();
                 double margin = KaguneRingGapPolicy.halfWidthRad(radius);
@@ -60456,8 +60458,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             unregisterOwnedEntity(carrier.getUniqueId(), "sweep-admission");
             return false;
         }
-        carrier.setTeleportDuration(1);
-        mobileSweep = new MobileKaguneSweep(root, carrier, Bukkit.getCurrentTick());
+        try {
+            mobileSweep = new MobileKaguneSweep(root, carrier, Bukkit.getCurrentTick());
+        } catch (RuntimeException failure) {
+            removeTentacle(carrier.getUniqueId(), "sweep-presentation-refused");
+            getLogger().warning("MOBILE_KAGUNE_SWEEP_REFUSED " + failure.getMessage());
+            return false;
+        }
         setTentacleState(carrier, warning, null);
         root.getWorld().playSound(root, Sound.BLOCK_SCULK_CATALYST_BLOOM, SoundCategory.HOSTILE, 1.4F, .5F);
         for (int index = 0; index < 36; index++) {
@@ -60510,13 +60517,30 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         && root.getWorld().isChunkLoaded(root.getBlockX() >> 4, root.getBlockZ() >> 4);
             }
             public List<Player> targets(Location origin) { return mobileSweepTargets(origin); }
-            public void phase(TentacleAnimationPolicy.State state) { setTentacleState(cast.carrier(), state, null); }
+            public void phase(TentacleAnimationPolicy.State state) {
+                setTentacleState(cast.carrier(), state, null);
+                if (state == TentacleAnimationPolicy.State.SMALL_STRIKE) {
+                    root.getWorld().playSound(root, Sound.ENTITY_WARDEN_ATTACK_IMPACT,
+                            SoundCategory.HOSTILE, 1.65F, .58F);
+                }
+            }
+            public void streak(Location at) {
+                if (!isArenaLocation(at) || !at.getBlock().isPassable()) return;
+                spawnEventParticle(at, Particle.DUST, 3, .12D, .12D, .12D, 0D,
+                        new Particle.DustOptions(Color.fromRGB(0xDB8CFF), 1.35F));
+                spawnEventParticle(at, Particle.END_ROD, 1, .08D, .08D, .08D, .015D);
+            }
             public boolean hit(Player target) {
                 return canReceiveMobileKagune(target) && isActiveBossParticipant(target)
                         && applyBossAbilityDamage(boss, target, 8D) && isActiveBossParticipant(target);
             }
         };
-        if (!cast.advance(Bukkit.getCurrentTick(), host) && mobileSweep == cast) stopMobileSweep("terminal");
+        try {
+            if (!cast.advance(Bukkit.getCurrentTick(), host) && mobileSweep == cast) stopMobileSweep("terminal");
+        } catch (RuntimeException failure) {
+            if (mobileSweep == cast) stopMobileSweep("presentation-failed");
+            getLogger().warning("MOBILE_KAGUNE_SWEEP_ABORTED " + failure.getMessage());
+        }
     }
 
     private void tickLastSealMajorCast(LivingEntity boss, long now) {
@@ -60829,14 +60853,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private boolean startKaguneRingCast(LivingEntity boss) {
         if (hasActiveConstructLane()) return false;
-        if (!ringRuntime().start(boss, eventScalePlayers(), eventTickCounter,
+        if (!ringRuntime().start(boss, eventScalePlayers(), Bukkit.getCurrentTick(),
                 eventTickCounter * 31L ^ generation)) return false;
         playBossSpellModel(boss, "ring_of_kagune", boss.getLocation(), 16, false);
         return true;
     }
 
     private void tickKaguneRingCast(LivingEntity boss) {
-        if (lastSealRing != null) lastSealRing.tick(boss, eventTickCounter);
+        if (lastSealRing != null) lastSealRing.tick(boss, Bukkit.getCurrentTick());
         if (lastSealConstructs.isEmpty()) return;
         for (var lane : List.copyOf(lastSealConstructs))
             lane.tick(boss, eventTickCounter);

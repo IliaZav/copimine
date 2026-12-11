@@ -801,7 +801,12 @@ public final class RiftRamEncounter {
         ItemDisplay display = null;
         try {
             ItemStack item = new ItemStack(Material.NETHERITE_SCRAP);
-            item.editMeta(meta -> meta.setItemModel(new NamespacedKey("copimineclient", "ram_plate_" + socket.model())));
+            // setItemModel is 26.3-only; the migration gate links this class against the
+            // legacy 1.21.1 API, so route through the reflective compat shim. On the 26.3
+            // server the method is present and the plate renders; on the legacy compile it
+            // is a no-op and the numeric custom-model-data identity still applies.
+            item.editMeta(meta -> me.copimine.endevent.presentation.ItemPresentationComponents.setItemModel(
+                    meta, new NamespacedKey("copimineclient", "ram_plate_" + socket.model())));
             display = at.getWorld().spawn(at, ItemDisplay.class, entity -> {
                 entity.setItemStack(item);
                 entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);

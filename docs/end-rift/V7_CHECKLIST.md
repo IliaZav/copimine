@@ -113,3 +113,25 @@
 | V7-92 / A12 | Кузня Тарана и кузня босса — разные события | AUTOMATED | `WaveSixForgePolicyTest`, `tests/test_end_rift_overload_forge_event.py` |
 
 Всего ID аудита: 14 (V7-79 встречается дважды — A01 и A13).
+
+## Статус финального интеграционного кандидата 2026-12-11 (`c9bb6dc8`)
+
+Ветка `codex/end-rift-v7-integration-20261210` (PR `#9`): merge
+`78994925` (мобильный LAST_SEAL `e494211b` в линию фиксов `a933511c`) +
+`364dba11` (legacy-safe шим `setItemModel`) + `2951e4f1` (пере-пин Gradle-
+кандидата `a132c4ae…`) + `c9bb6dc8` (контракт Тарана на шим).
+
+| Группа | Статус | Доказательство |
+|---|---|---|
+| Все V7-01…V7-78: код и аддитивные проверки | `IMPLEMENTED` | компиляция обеих линий, `RunEndRiftEventChecks -SkipBuilds` → `End Rift current local checks passed` (162 passed/2 skipped + 27 passed) |
+| Контракты миграции и lock | `INTEGRATION_VERIFIED` | `138 passed, 3 skipped`; профиль `51 passed, 1 skipped`; `install_migration_server_plugins.py --stage-only` → 31 кандидат |
+| Нативные серверные касты (Волны 1–7, Страж, Kagune, кокон) | `NATIVE_RUNTIME_VERIFIED` (по §L матрицы) | строки `WAVE7_*`, `BOSS_STATS`, `RIFT_TENTACLE_*`, `LAST_SEAL_*` в логе стенда |
+| Визуал боя/моделей/колец/кокона | `OWNER_TEST_REQUIRED` / `BLOCKED` | захват окна клиента даёт чёрный кадр; владелец тестирует лично |
+| Урон снарядами по Kagune | `BLOCKED` | носители `setCollidable(false)`, стрела не выбирает хитбокс |
+| Официальная победа, награды, полный бой 2/5/10/11/20 | `BLOCKED` локально | нужен официальный план и полноразмерная арена |
+| Рестарт/дисконнект/дубли/уборка | `OWNER_TEST_REQUIRED` | код + юнит-проверки; живой прогон за владельцем |
+| Артефакты и воспроизводимость | `RELEASE_READY` | `a132c4ae…`/`46e31b06…`, локальная Gradle-сборка = CI байт в байт |
+| Прод | `DEPLOYED_VERIFIED`: `a132c4ae…` + `46e31b06…` установлены, сервис `active`, `SEVERE\|ERROR = 0`; бэкап `end-rift-v7-merge-20261211T062952Z` | см. ledger, раздел «Финальный интеграционный кандидат 2026-12-11» |
+
+Заблокированные пункты не считаются выполненными; визуальная приёмка не
+подменяется автотестами.

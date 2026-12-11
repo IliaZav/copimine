@@ -2695,3 +2695,117 @@ CopiMineEndEvent expected=9270075f… actual=a132c4ae… path=…/CopiMineEndEve
 помечены `OWNER_TEST_REQUIRED`, не `pass`. Инфраструктура для этого готова:
 стенд `end-rift-server-26.3` с собранной из merge-дерева банкой, реальный
 Fabric-клиент `DummyRift` в сети. Вердикт CI и деплой — следующими шагами.
+
+## Финальный интеграционный кандидат 2026-12-11
+
+Ветка `codex/end-rift-v7-integration-20261210`, PR `#9`. Линия коммитов:
+
+| Коммит | Смысл |
+|---|---|
+| `78994925` | merge мобильного LAST_SEAL (`e494211b`) в линию фиксов захвата (`a933511c`) |
+| `90ca1e1e` | восстановление гейта после слияния |
+| `364dba11` | CI-фикс: `setItemModel` через legacy-safe шим |
+| `2951e4f1` | пере-пин Gradle-кандидата `a132c4ae…` + `replaceSha256` + инвентарь + тест-зеркало |
+| `98eb0ccf`, `36d4d130` | записи в этот ledger |
+| `c9bb6dc8` | контракт-тест Тарана переведён на шим (третий отказ CI) |
+
+### Третий отказ CI и его причина — коммит `c9bb6dc8`
+
+Прогон `48716191031` (push, SHA `2951e4f1`) прошёл сборку кандидатов и
+`static-and-contract` до шага `Run Python contract tests`, где упал ровно один
+тест:
+
+```
+tests/test_end_rift_ram_armor_single_owner.py:30
+assert 'setItemModel(new NamespacedKey("copimineclient", "ram_plate_"' in server
+1 failed, 4003 passed, 13 skipped ... in 980.79s
+```
+
+Причина — не геймплей, а сам контракт-тест: он требовал **прямой** вызов
+`ItemMeta#setItemModel`, который коммит `364dba11` законно заменил шимом ради
+Java 21 classpath. Исправление (`c9bb6dc8`) проверяет намерение, а не форму
+вызова: наличие `ItemPresentationComponents.setItemModel(`, авторский ключ
+`ram_plate_` + `socket.model()` и **отсутствие** прямого `setItemModel(new
+NamespacedKey(`. Локально: `2 passed`.
+
+### Доказательства на финальном дереве
+
+Источники Java не менялись после сборки `a132c4ae…` (`364dba11`); коммиты
+`2951e4f1`, `36d4d130`, `c9bb6dc8` трогают lock, инвентарь, тесты и docs.
+
+| Категория | Результат |
+|---|---|
+| Локальный обязательный гейт (`-SkipBuilds`) на `36d4d130` | `162 passed, 2 skipped` + `27 passed`; `End Rift current local checks passed.` |
+| Установщик на новом пине | `python scripts/minecraft/install_migration_server_plugins.py --stage-only` → `Verified 31 pinned plugin candidates`, exit 0 |
+| Тесты миграции | `138 passed, 3 skipped` |
+| Тест профиля миграции | `51 passed, 1 skipped` |
+| Контракт Тарана | `2 passed` |
+| Полный pytest на `c9bb6dc8` | `4004 passed, 13 skipped, 2 subtests passed` за 902.87 с |
+| Воспроизводимость кандидата | локальный `BuildMigrationPlugins.ps1` (Gradle 9.8.1, Temurin 25.0.4.1) = CI байт в байт |
+
+### Артефакты кандидата (Gradle, `build/minecraft-26.3/plugins/jars/`)
+
+| Артефакт | SHA-256 | SHA-512 | Размер |
+|---|---|---|---|
+| `CopiMineEndEvent-26.3.jar` | `a132c4aebfa480d4a1a4f8f8b9e3efb8e86de4033897873bb423272593c9304f` | `ce3b13b6b43e08eceaff2616a32d96fa1a0ba82acef67680564de62e2c8313c20e8ba022ae6d91cff855f91bbfb4f198b832dc40c27a64f87f0cfef619f6c4fc` | 3 319 461 |
+| `CopiMineDungeon-26.3.jar` | `46e31b062fb2c160fa52727411938ca6b106f74e1041f732e309d69c0f3a26c7` | `322dd1951aea35d8ad71085c7e2f153365dcdfb0c892b48a22db4e6279f8b7826f1c43d1eab8b0a3d10593f9da913ee3218a6b63b3653da456630b4b2e53a0bc` | 315 154 |
+
+В архиве End Event присутствует `assets/copimineclient/geometry/end_rift_tentacle.json`
+(47 908 байт) — геометрия щупалец упакована в деплойный артефакт.
+Это **Gradle**-кандидат (тот, что пинит `server-plugins.lock.json` и ставит
+установщик), а не `build-plugin.ps1`-перепаковка `cbdcb5f2…`.
+
+### CI на финальном SHA
+
+Прогоны на `c9bb6dc8`: push `48720549093`, PR `48720556969` — **success**
+(все три job'а: `migration-postgres-contract`, `static-and-contract` 32m43s,
+`java-plugins` 30m, включая `Run shared Java plugin release gate`). Это
+единственный прогон, где прошли все обязательные проверки на итоговом SHA;
+прогон `48716191031` закрыт фиксом `c9bb6dc8`.
+
+### Прод: состояние до деплоя (только для чтения, 2026-12-11)
+
+| Параметр | Значение |
+|---|---|
+| Сервис | `copimine-game.service` → `active`, старт `2026-12-11 00:30:54 +07` |
+| Установленный End Event | SHA-256 `bddbc60d4cd6606681da1ae943e8d5861533d323f40f9ea7c8c97cb228c5e0cd`, 3 320 404 B, mtime `2026-12-11 00:30 +07` |
+| Установленный Dungeon | SHA-256 `aa588c4ddbf1e378fec5031b09c35c3503d383d06a1068aa71a4bccf9f58140a`, 314 981 B, `2026-12-09 17:52` |
+| Игроки | с момента старта нет ни одного `joined the game`/`left the game` |
+| Лог | `SEVERE\|ERROR` за 40 минут = 0 |
+| Бэкапы | 28 каталогов `end-rift-*`, включая `end-rift-jar-20261209T105243Z` и `end-rift-v7-bddbc60d-20261210T173050Z` (в нём прежний jar `423ba634…` + данные) |
+| Доступ | `qwerty` + `id_ed25519` (порт 2222), `sudo` без пароля; чтение плагинов только через `sudo` |
+
+До деплоя прод нёс более новый, чем декабрьский релиз, End Event `bddbc60d…`
+(установлен `2026-12-10T173050Z`), т.е. линию deepseek без мобильного LAST_SEAL.
+Финальный кандидат `a132c4ae…` объединяет обе линии и установлен вместо него
+(см. раздел «Деплой»).
+
+### Деплой
+
+Процедура: `scripts/deploy_end_rift_candidate.sh` — сверка sha256 staged и
+installed, бэкап обоих jar и каталогов данных, `install -o copimine-game
+-g copimine -m 640`, `systemctl restart`, ожидание `Done (…s)!` до 180 с,
+проверка `is-active` и `SEVERE|ERROR = 0`, при сбое автоматический откат на
+прежние jar и повторный рестарт.
+
+**Выполнено 2026-12-11T06:29:52Z (`DEPLOYED_VERIFIED`):**
+
+| Шаг | Результат |
+|---|---|
+| Staged | оба jar в `/tmp/end-rift-deploy/`, `sha256sum` на хосте совпал до установки |
+| Бэкап | `/opt/copimine-game/backups/end-rift-v7-merge-20261211T062952Z` (`bddbc60d…` + `aa588c4d…` + каталоги `CopiMineEndEvent`, `CopiMineDungeon`) |
+| Установка | `plugins/CopiMineEndEvent.jar` → `a132c4ae…`, `plugins/CopiMineDungeon.jar` → `46e31b06…`, повторный `sha256sum` на живом пути совпал |
+| Рестарт | `systemctl is-active` → `active`; `Done (47.907s)!` в 13:30:46 +07 |
+| Плагины | `Enabling CopiMineEndEvent v0.1.0`, `Enabling CopiMineDungeon v1.0.0` |
+| Лог | `SEVERE\|ERROR` после старта = **0** |
+| Бэкап-содержимое | оба прежних jar и оба каталога данных на месте |
+
+Откат: положить `CopiMineEndEvent.jar` и `CopiMineDungeon.jar` из
+`end-rift-v7-merge-20261211T062952Z` обратно в
+`/opt/copimine-game/minecraft/server/plugins/` и выполнить
+`sudo systemctl restart copimine-game`; ожидаемый результат — `bddbc60d…`
+и `aa588c4d…`, `Done`, `SEVERE|ERROR = 0`.
+
+Нативная и визуальная проверка боя/моделей/колец/кокона и официальных наград
+на этом деплое — `OWNER_TEST_REQUIRED` (владелец тестирует лично). Деплой
+подтверждает только доставку и запуск артефактов, не геймплей.

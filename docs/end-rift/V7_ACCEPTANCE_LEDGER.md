@@ -2627,6 +2627,41 @@ Last Seal требует полноразмерной арены, а стенд 
 | `CopiMineDungeon` | не менялся при слиянии (`46e31b06…`) |
 | CI | запущен на точном SHA `90ca1e1e` (push run `48558920181`; PR run `48559710144`) |
 
+### Исправление CI-падения на `90ca1e1e` — коммит `364dba11`
+
+Первый прогон CI на `90ca1e1e` завершился **failure** в шаге
+`Run shared Java plugin release gate`:
+
+```
+RiftRamEncounter.java:804: error: cannot find symbol
+  meta.setItemModel(new NamespacedKey(...))
+```
+
+Причина: `scripts/minecraft/RunJavaPluginCi.ps1` собирает **все** плагины
+против закреплённого legacy Paper API `1.21.1-R0.1-20250328.161643-128`
+(SHA-256 `b8df3e7f2739e21072a5263e41b307bd30cfa8d8f72258ce27973167f8ad07c0`)
+через `$env:PAPER_API_JAR` ради кросс-версионной совместимости. В этом API нет
+`ItemMeta.setItemModel(NamespacedKey)` (метод появился в 26.3). Мобильная ветка
+вызывала его напрямую, поэтому локальная сборка по 26.3-профилю проходила, а
+CI по legacy-класспути — нет.
+
+Исправление (`364dba11`): прямой вызов заменён на уже существующий рефлексивный
+шим `me.copimine.endevent.presentation.ItemPresentationComponents.setItemModel`,
+тем же приёмом, что и для overlay-предметов (`CopiMineEndEvent.overlayItem`).
+На 26.3-сервере метод присутствует — пластина рендерится; на legacy-компиляции
+вызов — no-op, а числовая custom-model-data идентичность сохраняется.
+
+Проверено локально обеими ветками сборки на Temurin 25:
+
+| Категория | Результат |
+|---|---|
+| Legacy-сборка (путь CI) | `PAPER_API_JAR=b8df3e7f…` → `Built …CopiMineEndEvent.jar`, exit 0 |
+| 26.3-профильная сборка (деплой) | без `PAPER_API_JAR` → `error: 0`; `CopiMineEndEvent.jar` `cbdcb5f2f43c0fc041951a9dbba04a4312ce868d3fd5ea622764323e622290a7` 2 946 710 байт |
+| Локальный гейт на `364dba11` | `RunEndRiftEventChecks.ps1 -SkipBuilds` → `End Rift current local checks passed` (162 passed/2 skipped + 27 passed) |
+| Ветка кандидата | `codex/end-rift-v7-integration-20261210`, HEAD `364dba11`, поверх merge `78994925` |
+
+CI перезапущен на `364dba11` (push run `48712703829`, PR run `48712709881`).
+
 ### Статус приёмки на 2026-12-10 (`OWNER_TEST_REQUIRED`)
 
 Владелец принял решение тестировать нативную игру лично: нативный геймплей,

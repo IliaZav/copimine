@@ -55,6 +55,8 @@ public record SpellCastPacket(
                        float radius, float length) {
     }
 
+    public static final int LAST_SEAL_COLLAPSE_MOTION = 128;
+
     /** Collapse milestone for one Last Seal support or plate. Later groups stay standing. */
     public static int lastSealCollapseMilestone(long seed, int laneIndex) {
         return 1 + Math.floorMod(seed + laneIndex + 1L, 4);

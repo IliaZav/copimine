@@ -170,12 +170,14 @@ public final class SwarmSpawnSiteProbe {
     static final class Host {
         int calls;
         int admitAfter = 3;
+        boolean narrowOpening;
         double width, height;
         boolean swarmVolumeFree(Location site, double width, double height) {
             if (site.y() != 68) throw new AssertionError("site left the combat floor");
             this.width = width;
             this.height = height;
-            return ++calls >= admitAfter;
+            calls++;
+            return narrowOpening ? site.x() == 3.5 && site.z() == 1.5 : calls >= admitAfter;
         }
     }
     final Host host = new Host();
@@ -196,8 +198,12 @@ public final class SwarmSpawnSiteProbe {
         }
         probe.host.calls = 0;
         probe.host.admitAfter = Integer.MAX_VALUE;
-        if (probe.swarmSpawnSite(origin, roles[0], 0) != null || probe.host.calls != 33) {
+        if (probe.swarmSpawnSite(origin, roles[0], 0) != null || probe.host.calls != 81) {
             throw new AssertionError("spawn search must end after exhausting its fixed candidates");
+        }
+        probe.host.narrowOpening = true;
+        if (!new Location(3.5, 68, 1.5).equals(probe.swarmSpawnSite(origin, roles[0], 0))) {
+            throw new AssertionError("off-axis opening next to the forge must be searched");
         }
     }
 }

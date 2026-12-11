@@ -49,10 +49,10 @@ final class LastSealSceneComposer {
         int seals = 0;
         int fractures = 0;
         for (var plate : scene.plates()) {
-            // Monument scale: the laid-out width now drives a 12-20 block mass
+            // The laid-out width drives a 13–22 block mass
             // at 18.5+ blocks of lift, so the shifted world plates read from
             // the far rim instead of forming a small cluster over the Core.
-            float scale = (float) Math.clamp(8D + plate.width() * 1.8D, 12D, 20D);
+            float scale = (float) Math.clamp(9D + plate.width() * 2.05D, 13D, 22D);
             Placement place = fit(plate.angle(), plate.distance(), 18.5D + plate.height(),
                     scale, .85D, elevatedPlacement);
             if (place == null) continue;
@@ -69,10 +69,10 @@ final class LastSealSceneComposer {
             if (at != null) debris.add(lane(at, shard.phase(), scale, 0));
         }
         for (var fragment : scene.fragments()) {
-            // Broken monumental seal segments: 12-17 block silhouettes on the
+            // Broken monumental seal segments: 13–19 block silhouettes on the
             // authored ~24-29 block ring, lifted 18+ blocks so the broken seal
             // frames the whole phase instead of sitting on the floor.
-            float scale = (float) Math.clamp(9D + fragment.scale() * 2.2D, 12D, 17D);
+            float scale = (float) Math.clamp(10D + fragment.scale() * 2.45D, 13D, 19D);
             float sealRadius = (float) fragment.distance();
             Placement place = fit(fragment.angle(), sealRadius, 18D + fragment.height(),
                     scale, .82D, elevatedPlacement);

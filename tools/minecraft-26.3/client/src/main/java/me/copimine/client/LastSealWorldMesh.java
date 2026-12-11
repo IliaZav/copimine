@@ -73,6 +73,7 @@ final class LastSealWorldMesh {
                 ? Math.clamp(seconds / 2.2, 0, 1) : 1;
         double rise = intro * intro * (3 - 2 * intro);
         boolean moving = !SpellVisualRenderer.reducedMotion();
+        boolean collapseMotion = (cast.stage() & SpellCastPacket.LAST_SEAL_COLLAPSE_MOTION) != 0;
         double retreat = restoring ? Math.clamp(seconds / 2.0, 0, 1) : 0;
         if (retreat >= 1) return 0;
         double breakAge = broken ? Math.clamp(seconds * .55, 0, 1) : 0;
@@ -85,8 +86,9 @@ final class LastSealWorldMesh {
             int milestone = SpellCastPacket.lastSealCollapseMilestone(cast.seed(), laneIndex++);
             boolean falling = !restoring && !fault && !cavity && !shard
                     && groundCollapse >= milestone;
-            double collapse = !falling ? 0D : !moving || groundCollapse > milestone
-                    ? 1D : Math.clamp(seconds / 2.4D, 0D, 1D);
+            double stagger = Math.floorMod(cast.seed() + laneIndex, 4L) * .12D;
+            double collapse = !falling ? 0D : !moving || !collapseMotion || groundCollapse > milestone
+                    ? 1D : Math.clamp((seconds - stagger) / 2.3D, 0D, 1D);
             double dx = lane.x() + lane.dx() * lane.length() / 2D - camera.x;
             double dy = lane.y() - camera.y;
             double dz = lane.z() + lane.dz() * lane.length() / 2D - camera.z;
@@ -101,7 +103,7 @@ final class LastSealWorldMesh {
             double drift = moving && !planar ? Math.sin(lane.x() * .61 + lane.z() * .21
                     + seconds * (shard ? .87 : .43)) * (shard ? .24D : .34D) : 0;
             double separation = planar ? 0D : breakAge * breakAge * .85;
-            double drop = planar ? 0D : collapse * collapse * lane.radius() * (rib ? .26D : .44D);
+            double drop = planar ? 0D : collapse * collapse * lane.radius() * (rib ? .37D : .50D);
             matrices.pushPose();
             matrices.translate(lane.x(), lane.y() + drift - drop
                     - (planar ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
@@ -126,6 +128,12 @@ final class LastSealWorldMesh {
                 if (dais && emissive && (broken || falling)
                         && face.a().x < Math.max(breakAge, collapse) * .88D) continue;
                 double pulse = .7 + .28 * Math.cos(seconds * 2.7 - face.a().x * 15);
+                if (fault && groundCollapse > 0 && !restoring) {
+                    pulse += .17 * groundCollapse;
+                    if (moving && collapseMotion) {
+                        pulse += .38 * Math.max(0D, 1D - Math.abs(seconds * .65D - face.a().x) * 5D);
+                    }
+                }
                 if (fault && (cast.stage() & 15) > 0 && !restoring && seconds < 1.4) {
                     pulse += .7 * Math.max(0, 1 - Math.abs(seconds * .85 - face.a().x) * 6);
                 }

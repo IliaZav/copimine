@@ -8976,6 +8976,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private long lastSealScenePublishTick = Long.MIN_VALUE;
+    private static final int LAST_SEAL_COLLAPSE_BEAT_TICKS = 60;
     private static final String LAST_SEAL_GROUND_COLLAPSE = "boss-last-seal-ground-collapse";
     private int lastSealSceneDeathCount = -1;
     private int lastSealGroundCollapse;
@@ -9009,6 +9010,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (settled) stage |= 16;
                 if (lastSealGroundCollapse >= 1) stage |= 32;
                 if (lastSealGroundCollapse >= 2) stage |= 64;
+                if (lastSealGroundCollapse > 0 && tick < nextLastSealGroundCollapseTick) {
+                    stage |= SpellCastPacket.LAST_SEAL_COLLAPSE_MOTION;
+                }
                 if (restoring) stage = 255;
                 if (spellCasts.publish(key, eventId, generation, worldVfxDimension(origin), origin,
                         cue.lanes(), tick, restoring ? 42 : 260, stage, !restoring, audience, this::sendSpellCast)) {
@@ -9025,7 +9029,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean tickLastSealGroundCollapse(LivingEntity boss) {
-        if (!isMobileLastSeal(boss)) return true;
+        if (!isMobileLastSeal(boss) || eventTickCounter < nextLastSealGroundCollapseTick) return true;
         Integer milestone = mobileLastSeal.nextMilestone(boss.getHealth(), bossMaxHealth(boss));
         if (milestone == null) return true;
         lastSealGroundCollapse = milestone;
@@ -9034,6 +9038,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             lastSealGroundCollapse--;
             return true;
         }
+        nextLastSealGroundCollapseTick = eventTickCounter + LAST_SEAL_COLLAPSE_BEAT_TICKS;
         lastSealScenePublishTick = Long.MIN_VALUE;
         publishLastSealEnvironment(false, false);
         var scene = lastSealArena == null ? null : lastSealArena.environment();
@@ -9048,8 +9053,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             != lastSealGroundCollapse) continue;
                     var lane = cue.lanes().get(i);
                     Location at = new Location(origin.getWorld(), lane.x(), lane.y(), lane.z());
-                    spawnEventParticle(at, Particle.CLOUD, 28, 1.8D, 1.1D, 1.8D, .12D);
-                    at.getWorld().playSound(at, Sound.BLOCK_DEEPSLATE_BREAK, SoundCategory.BLOCKS, 1.6F, .55F);
+                    lastSealArena.showStructuralBreak(at, lane.radius(), i, eventTickCounter);
                 }
             }
         }
@@ -9432,10 +9436,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 stopLastSealDemo();
                 return;
             }
-            boolean playing = tickLastSealArenaReveal(boss);
-            if (!playing) {
-                startCurrentLastSealVisuals(boss);
-            }
+            if (!tickLastSealArenaReveal(boss)) tickLastSealGroundCollapse(boss);
         }, 1L, 5L);
         message(sender, "&aДемо Last Seal запущено. Площадка восстановится автоматически. /cmend arena reveal-stop");
     }
@@ -12477,6 +12478,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 } else if (List.of("awakening", "rift", "overload", "last_seal")
                         .contains(requested)) {
                     BossPhase requestedPhase = BossPhase.valueOf(requested.toUpperCase(Locale.ROOT));
+                    if (isTestBoss(boss) && requestedPhase == BossPhase.LAST_SEAL
+                            && bossPhase != requestedPhase) {
+                        if (!allowsDisposableLastSealReveal(boss) || !startLastSealArenaReveal(boss, true)) {
+                            message(sender, "&cПоследняя печать требует локальный стенд и утверждённый план арены.");
+                            return;
+                        }
+                        bossPhase = requestedPhase;
+                        cancelBossCastForPhaseChange(boss);
+                        boss.getPersistentDataContainer().set(keyBossPhase, PersistentDataType.STRING, bossPhase.name());
+                        sendCurrentBossPhaseVisualUpdate(boss, bossPhase,
+                                BossPhaseTransitionCinematicPolicy.forPhase(bossPhase).poseAnimation());
+                    }
                     double fraction = requestedPhase == BossPhase.AWAKENING
                             ? 1.0D : requestedPhase.upperExclusive() - 0.01D;
                     boss.setHealth(Math.min(boss.getMaxHealth() * fraction, boss.getHealth()));

@@ -137,8 +137,8 @@ def test_the_authored_masses_read_at_arena_scale():
     """
     composer = COMPOSER.read_text("utf-8")
     policy = POLICY.read_text("utf-8")
-    assert "Math.clamp(8D + plate.width() * 1.8D, 12D, 20D)" in composer
-    assert "Math.clamp(9D + fragment.scale() * 2.2D, 12D, 17D)" in composer
+    assert "Math.clamp(9D + plate.width() * 2.05D, 13D, 22D)" in composer
+    assert "Math.clamp(10D + fragment.scale() * 2.45D, 13D, 19D)" in composer
     assert "18.5D + plate.height()" in composer
     assert "18D + fragment.height()" in composer
     assert "fragment.distance()" in composer, (

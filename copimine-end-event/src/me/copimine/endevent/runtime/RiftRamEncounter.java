@@ -305,6 +305,7 @@ public final class RiftRamEncounter {
         final int count;
         int admitted;
         int lastProgress = -1;
+        int nextAttempt;
 
         SwarmRelease(Location site, int count, int admitted) {
             this.site = site;
@@ -2844,7 +2845,8 @@ public final class RiftRamEncounter {
         boolean changed = false;
         for (var entry : swarmReleases.entrySet()) {
             SwarmRelease release = entry.getValue();
-            if (release.admitted >= release.count || room <= 0) continue;
+            if (release.admitted >= release.count || room <= 0 || tick < release.nextAttempt) continue;
+            release.nextAttempt = tick + 10;
             if (release.lastProgress < 0) release.lastProgress = tick;
             while (room > 0 && release.admitted < release.count) {
                 int ordinal = entry.getKey();
@@ -2894,12 +2896,28 @@ public final class RiftRamEncounter {
             case SPIDER -> 0.9D;
             case ENDERMAN -> 2.9D;
         };
-        for (int distance = 0; distance <= 4; distance++) {
-            int alternatives = distance == 0 ? 1 : 8;
-            for (int step = 0; step < alternatives; step++) {
-                double angle = (seed + step) * Math.PI / 4D;
-                Location site = origin.clone().add(Math.round(Math.cos(angle) * distance), 0D,
-                        Math.round(Math.sin(angle) * distance));
+        if (host.swarmVolumeFree(origin, width, height)) return origin.clone();
+        for (int radius = 1; radius <= 4; radius++) {
+            int sideLength = 2 * radius;
+            int perimeter = 4 * sideLength;
+            int start = Math.floorMod(seed * 3, perimeter);
+            for (int step = 0; step < perimeter; step++) {
+                int index = (start + step) % perimeter;
+                int side = index / sideLength;
+                int along = index % sideLength;
+                int x = switch (side) {
+                    case 0 -> -radius + along;
+                    case 1 -> radius;
+                    case 2 -> radius - along;
+                    default -> -radius;
+                };
+                int z = switch (side) {
+                    case 0 -> -radius;
+                    case 1 -> -radius + along;
+                    case 2 -> radius;
+                    default -> radius - along;
+                };
+                Location site = origin.clone().add(x, 0D, z);
                 if (host.swarmVolumeFree(site, width, height)) return site;
             }
         }
@@ -4140,12 +4158,17 @@ public final class RiftRamEncounter {
     }
 
     private void restoreSwarmReleases(Map<String, String> data, World world) {
+        int destroyed = impacts == RiftRamPolicy.REQUIRED_IMPACTS
+                ? RiftRamPolicy.PILLAR_COUNT : Math.min(impacts, RiftRamPolicy.PILLAR_COUNT - 1);
         for (int ordinal = 1; ordinal <= RiftRamPolicy.PILLAR_COUNT; ordinal++) {
             String stored = data.get("ram.swarm." + ordinal);
-            if (stored == null) continue;
+            if (stored == null) {
+                if (ordinal <= destroyed && "4".equals(data.get("ram.schema"))) {
+                    throw new IllegalArgumentException("missing-swarm-receipt:" + ordinal);
+                }
+                continue;
+            }
             String[] fields = stored.split(",", -1);
-            int destroyed = impacts == RiftRamPolicy.REQUIRED_IMPACTS
-                    ? RiftRamPolicy.PILLAR_COUNT : Math.min(impacts, RiftRamPolicy.PILLAR_COUNT - 1);
             if (ordinal > destroyed || fields.length != 5) throw new IllegalArgumentException("invalid-swarm-receipt");
             double x = Double.parseDouble(fields[0]), y = Double.parseDouble(fields[1]), z = Double.parseDouble(fields[2]);
             int count = Integer.parseInt(fields[3]), admitted = Integer.parseInt(fields[4]);

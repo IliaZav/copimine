@@ -9,7 +9,7 @@ SOURCE = ROOT / "copimine-end-event/src/me/copimine/endevent/CopiMineEndEvent.ja
 DOMAIN = ROOT / "copimine-end-event/src/me/copimine/endevent/domain"
 
 
-@pytest.mark.parametrize("scenario", ["alive", "corrupt", "pending-swarm"])
+@pytest.mark.parametrize("scenario", ["alive", "corrupt", "pending-swarm", "completed", "incomplete-release"])
 def test_restart_cleanup_preserves_required_actor_ids(tmp_path, scenario):
     source = SOURCE.read_text("utf-8")
     if "private boolean clearRiftRamRestartPresentation()" in source:
@@ -52,9 +52,27 @@ public class RamRestartCleanupProbe {
             p.ownedEntities.put(swarm.id,swarm);
             p.riftRamCheckpoint.put("ram.swarm.1","3.5,64,7.5,2,0");
         }
+        boolean receipt = args[0].equals("completed") || args[0].equals("incomplete-release");
+        if (receipt) {
+            p.riftRamCheckpoint.put("ram.schema", "4");
+            p.riftRamCheckpoint.put("ram.impacts", "7");
+            p.riftRamCheckpoint.put("ram.complete", "true");
+            p.riftRamCheckpoint.put("ram.defeated", "true");
+            p.riftRamCheckpoint.put("ram.skeleton-spawned", "true");
+            p.riftRamCheckpoint.put("ram.skeleton-defeated", "true");
+            p.riftRamCheckpoint.put("ram.skeleton-movement", "GROUNDED");
+            p.riftRamCheckpoint.remove("ram.pillar-id");
+            p.riftRamCheckpoint.put("ram.pillar-impacts", "0");
+            for (int ordinal = 1; ordinal <= 5; ordinal++) {
+                p.riftRamCheckpoint.put("ram.swarm." + ordinal, "3.5,64,7.5,2,2");
+            }
+            if (args[0].equals("incomplete-release")) {
+                p.riftRamCheckpoint.put("ram.swarm.5", "3.5,64,7.5,2,1");
+            }
+        }
         boolean accepted=p.clearRiftRamRestartPresentation();
         check(ram.valid&&guard.valid&&otherWave.valid,"restart cleanup removed a required/scope-foreign actor");
-        if(args[0].equals("corrupt"))check(!accepted&&p.recovery&&stale.valid,"corrupt ownership mutated actors instead of recovering");
+        if(args[0].equals("corrupt") || args[0].equals("incomplete-release"))check(!accepted&&p.recovery&&stale.valid,"corrupt ownership mutated actors instead of recovering");
         else check(accepted&&!stale.valid,"stale presentation was not removed");
         if(args[0].equals("pending-swarm"))check(swarm.valid,"a deferred swarm actor was deleted before adoption");
     }

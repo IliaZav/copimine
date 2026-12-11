@@ -1400,9 +1400,10 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     # output, never the direct packager. The replaced candidates stay at the
     # front of replaceSha256, newest first, so an already-staged older
     # candidate is still accepted.
-    assert candidate['size']==3320404
-    assert candidate['sha256']=='bddbc60d4cd6606681da1ae943e8d5861533d323f40f9ea7c8c97cb228c5e0cd'
-    assert candidate['sha512']=='a5fb2254b158d9fc1b7557f9f71017fd57cf6967f5351629d37ec546f34890ee46222e38d33b3ff4e7e29628b8962cac85371ef8cfc0439993a9f5655abcd0f9'
+    assert candidate['size']==3322628
+    assert candidate['sha256']=='c160f6e87b9307e2fadab8fb8ae78cc51dde104de5580f9dc7b15b13ce5d64ab'
+    assert candidate['sha512']=='cf4bb03034e508ded04eaa635897732eef3b4ed1de0a035c9c03ae9d32ea00314d8c40c73c14650d4690a6ce6380e8f266cc329dbf5b08a6771420153f8b8505'
+    assert 'bddbc60d4cd6606681da1ae943e8d5861533d323f40f9ea7c8c97cb228c5e0cd' in candidate['replaceSha256']
     assert candidate['replaceSha256'][0]=='9ff409cdf22f5e9866c7fa6892cfabc14aa05cc622247c08f17fa1fd3c1c8462'
     assert candidate['replaceSha256'][1]=='6c8de2a2f10d20f53c076b7e34322e62f18b8175829318d876c57f0547c603f9'
     assert candidate['replaceSha256'][2]=='4a9344b42d82e8cb9aee48bb4a0dde74b3b88cbcf335228af1e8b4e7c5124f9b'
@@ -1746,7 +1747,7 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     assert candidate['replaceSha256'][340]=='a60c168ad16476c7b1b12119570cd04f2a9791c8c1518b224ddda3312774c89b'
     assert candidate['replaceSha256'][341]=='5cdc486b24ca402e589410df896d0bc271f8aa8242ddf2924159b5e7707da26d'
     assert candidate['replaceSha256'][342]=='5765b06c4c3a5a8ea1d900e63ad1212abc2622ee2b1516b63b9013baddd3766f'
-    assert len(candidate['replaceSha256'])==343
+    assert len(candidate['replaceSha256'])==344
     assert candidate['apiVersion']=='26.3'
     assert candidate['buildArtifact']=='build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar'
     assert candidate['nativeVerified'] is lock['nativeVerified']
@@ -2144,6 +2145,7 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
         'a60c168ad16476c7b1b12119570cd04f2a9791c8c1518b224ddda3312774c89b',
         '5cdc486b24ca402e589410df896d0bc271f8aa8242ddf2924159b5e7707da26d',
         '5765b06c4c3a5a8ea1d900e63ad1212abc2622ee2b1516b63b9013baddd3766f',
+        'bddbc60d4cd6606681da1ae943e8d5861533d323f40f9ea7c8c97cb228c5e0cd',
     ]
 
     built=ROOT/candidate['buildArtifact']
@@ -3673,8 +3675,8 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('bddbc60d4cd6606681da1ae943e8d5861533d323f40f9ea7c8c97cb228c5e0cd',
-                            'a5fb2254b158d9fc1b7557f9f71017fd57cf6967f5351629d37ec546f34890ee46222e38d33b3ff4e7e29628b8962cac85371ef8cfc0439993a9f5655abcd0f9',3320404),
+        'CopiMineEndEvent':('c160f6e87b9307e2fadab8fb8ae78cc51dde104de5580f9dc7b15b13ce5d64ab',
+                            'cf4bb03034e508ded04eaa635897732eef3b4ed1de0a035c9c03ae9d32ea00314d8c40c73c14650d4690a6ce6380e8f266cc329dbf5b08a6771420153f8b8505',3322628),
         'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
                              '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
     }

@@ -64,7 +64,8 @@ final class LastSealArenaReveal {
     private static final String VERSION = "last-seal-v1";
     private static final String VERSION_V2 = "last-seal-v2";
     private static final int BATCH = 512;
-    private static final int FALL_TICKS = 22;
+    private static final int FALL_TICKS = 28;
+    private static final int MAX_FALLING_FRAGMENTS = 56;
     private static final int ASCENT_TICKS = 54;
 
     record Square(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
@@ -339,8 +340,10 @@ final class LastSealArenaReveal {
                     throw new IOException("site was modified during reveal at " + cell);
                 if (i % 96 == 0)
                     runRevealEffect(() -> crumble(world, cell.at(world).add(0, .55, 0), change.wall(), true));
-                if (fragments.size() < 56 && ((next & 3) == 0 || !change.wall() && (next & 1) == 0))
-                    runRevealEffect(() -> animate(world, block, change.wall(), now));
+                if (i % 16 == 0 && fragments.size() < MAX_FALLING_FRAGMENTS) {
+                    boolean slab = change.wall() && i % 128 == 0;
+                    runRevealEffect(() -> animate(world, block, change.wall(), slab, now));
+                }
                 block.setType(Material.AIR, false);
                 next++;
             }
@@ -506,12 +509,12 @@ final class LastSealArenaReveal {
         Cell cell = change.cell();
         if (!change.wall()) {
             double distance = Math.hypot(cell.x() - plan.x(), cell.z() - plan.z());
-            return 78 + (int) (22 * Math.min(1, distance / plan.radius()));
+            return 100 + (int) (32 * Math.min(1, distance / plan.radius()));
         }
         double angle = Math.atan2(cell.z() - plan.z(), cell.x() - plan.x());
         double sweep = (angle + Math.PI) / (2 * Math.PI);
         int verticalDelay = Math.clamp(plan.floor() + 12 - cell.y(), 0, 12);
-        return 24 + (int) (38 * sweep) + verticalDelay;
+        return 27 + (int) (58 * sweep) + verticalDelay;
     }
 
     private void runRevealEffect(Runnable effect) {
@@ -547,7 +550,7 @@ final class LastSealArenaReveal {
     }
 
     private void beat(World world, Location core, long age) {
-        int beat = open && age >= DURATION_TICKS - 20 ? 4 : open ? 3 : age >= 82 ? 2 : age >= 24 ? 1 : 0;
+        int beat = open && age >= DURATION_TICKS - 20 ? 4 : open ? 3 : age >= 100 ? 2 : age >= 24 ? 1 : 0;
         if (beat <= lastBeat) return;
         lastBeat = beat;
         Sound cue = switch (beat) {
@@ -560,23 +563,57 @@ final class LastSealArenaReveal {
         world.playSound(core, cue, SoundCategory.HOSTILE, beat == 1 ? 2.5f : 1.4f, .66f + .07f * beat);
     }
 
-    private void animate(World world, Block block, boolean wall, long tick) {
-        Location at = block.getLocation();
-        BlockDisplay shard = world.spawn(at, BlockDisplay.class, display -> {
-            display.setBlock(block.getBlockData());
+    void showStructuralBreak(Location at, float radius, int laneIndex, long tick) {
+        runRevealEffect(() -> {
+            World world = at.getWorld();
+            world.playSound(at, Sound.BLOCK_DEEPSLATE_BREAK, SoundCategory.BLOCKS, 1.65F, .48F);
+            world.spawnParticle(Particle.CLOUD, at, 16, 1.2D, .55D, 1.2D, .06D);
+            world.spawnParticle(Particle.ELECTRIC_SPARK, at, 12, 1.4D, .7D, 1.4D, .08D);
+            var stone = Material.CRYING_OBSIDIAN.createBlockData();
+            var brick = Material.END_STONE_BRICKS.createBlockData();
+            for (int fragment = 0; fragment < 3 && fragments.size() < MAX_FALLING_FRAGMENTS; fragment++) {
+                double angle = (laneIndex + fragment * 2.4D) * Math.PI / 3D;
+                float size = Math.clamp(radius * (.16F - fragment * .028F), .55F, 2.4F);
+                float x = (float) Math.cos(angle), z = (float) Math.sin(angle);
+                var shape = new Vector3f(size, size * .58F, size * .78F);
+                addFallingFragment(at.clone().add(x, 0, z), fragment == 0 ? stone : brick,
+                        shape, new Vector3f(x * 2.8F, -4.8F - fragment, z * 2.8F),
+                        new Quaternionf().rotateAxis(1.5F + fragment * .36F, z, .24F, -x),
+                        tick, 5 + fragment * 5);
+            }
+        });
+    }
+
+    private void addFallingFragment(Location at, org.bukkit.block.data.BlockData material,
+                                    Vector3f shape, Vector3f travel, Quaternionf spin,
+                                    long tick, int delay) {
+        Vector3f initial = new Vector3f(shape).mul(-.5F);
+        var fall = new Transformation(new Vector3f(initial).add(travel), spin,
+                new Vector3f(shape).mul(.72F), new Quaternionf());
+        BlockDisplay shard = at.getWorld().spawn(at, BlockDisplay.class, display -> {
+            display.setBlock(material);
             display.setPersistent(false);
-            display.setBrightness(new Display.Brightness(12, 12));
-            display.setViewRange(1.15f);
+            display.setBrightness(new Display.Brightness(10, 12));
+            display.setViewRange(1.65F);
             display.setInterpolationDuration(FALL_TICKS);
             display.setInterpolationDelay(-1);
+            display.setTransformation(new Transformation(initial, new Quaternionf(), shape, new Quaternionf()));
         });
+        fragments.add(new Fragment(shard, fall, tick + delay, tick + delay + FALL_TICKS + 6));
+    }
+
+    private void animate(World world, Block block, boolean wall, boolean slab, long tick) {
+        Location at = block.getLocation().add(.5, .5, .5);
         double dx = at.getX() - plan.x(), dz = at.getZ() - plan.z();
         double length = Math.max(1, Math.hypot(dx, dz));
         float nx = (float) (dx / length), nz = (float) (dz / length);
-        var fall = new Transformation(new Vector3f(nx * 2.2f, wall ? -2.6f : -4f, nz * 2.2f),
-                new Quaternionf().rotateAxis(1.18f, nz, .15f, -nx), new Vector3f(.72f), new Quaternionf());
-        fragments.add(new Fragment(shard, fall, tick + 5, tick + FALL_TICKS + 6));
-        world.spawnParticle(Particle.BLOCK, at.clone().add(.5, .5, .5), 10,
+        Vector3f shape = slab ? new Vector3f(2.4F, 3.2F, 1.15F) : new Vector3f(.9F);
+        float push = slab ? 3.8F : 1.6F;
+        addFallingFragment(at, block.getBlockData(), shape,
+                new Vector3f(nx * push, slab ? -5.8F : wall ? -3.4F : -4.7F, nz * push),
+                new Quaternionf().rotateAxis(slab ? 1.55F : 1.18F, nz, .15F, -nx),
+                tick, 5);
+        world.spawnParticle(Particle.BLOCK, at, 10,
                 .34, .30, .34, .035, block.getBlockData());
         if (!wall) world.spawnParticle(Particle.DUST, at.clone().add(.5, .2, .5), 12,
                 .42, .40, .42, 0, new Particle.DustOptions(Color.fromRGB(157, 70, 231), 1.25f));

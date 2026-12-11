@@ -49,7 +49,7 @@ class BridgeBodyCodecTest {
     @Test
     void waveSixCombatCuesRoundTripThroughTheSignedBody() {
         for (String cue : List.of("WAVE_CHARGE", "WAVE_MISS", "WAVE_HIT", "WAVE_ROAR", "WAVE_DEATH",
-                "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP", "WAVE_FALL")) {
+                "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP", "WAVE_LANCE_RELEASE", "WAVE_SPIRE_PATROL", "WAVE_FALL")) {
             var phase = body(EndEventBridgeBodyCodec.Type.END_ENTITY_PHASE, "ram.1", "", cue,
                     1_500, 0, 0, 0, uuid(ENTITY), "", "");
             assertEquals(phase, EndEventBridgeBodyCodec.decode(EndEventBridgeBodyCodec.encode(phase)));

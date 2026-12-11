@@ -29,6 +29,7 @@ def visual_probe(tmp_path_factory):
 import java.util.*;
 import me.copimine.endevent.domain.RiftRamPolicy;
 import me.copimine.endevent.domain.WaveSixTowerPolicy;
+import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 public class RamVisualAdmissionProbe {
     record ChargeStun(int endsAt) {}
     final Map<UUID, ChargeStun> chargeStuns=new HashMap<>();
@@ -101,6 +102,7 @@ public class RamVisualAdmissionProbe {
         if (refuseDisplays) throw new IllegalStateException("display-refused");
         return new BlockDisplay(l,size);
     }
+    void rebuildTowerTrim(boolean raising){}
     void clearPillar(){pillarDisplays.clear();pillar=null;pillarId=null;}
     // §6.4–§6.7: raising the finale seeds its defences and manages the forge
     // surface. This probe covers presentation admission, not tower mechanics.
@@ -192,6 +194,7 @@ public class RamVisualAdmissionProbe {
 ''', encoding="utf-8")
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(folder),
         str(DOMAIN / "RiftRamPolicy.java"), str(DOMAIN / "WaveSixTowerPolicy.java"),
+        str(DOMAIN / "WaveSixPillarSkeletonPolicy.java"),
         str(DOMAIN / "WaveSixForgePolicy.java"), str(probe)],
         capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

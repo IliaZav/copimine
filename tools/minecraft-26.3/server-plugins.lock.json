@@ -1046,13 +1046,13 @@
       "candidate": {
         "filename": "CopiMineEndEvent-26.3.jar",
         "runtimeFilename": "CopiMineEndEvent.jar",
-        "sha256": "486d2b0008aecaf585e9b3b39c9fe8258200bc0efda49c8f8cb089f0c8bf0949",
+        "sha256": "02bbb7b153e76834c8ae56ec023833bb956d1cee1128ad4a4c31bd04790619e7",
         "apiVersion": "26.3",
         "buildArtifact": "build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar",
         "compatibilityStatus": "requires-runtime-validation",
         "nativeVerified": false,
-        "size": 3327515,
-        "sha512": "26b90a5ede5c2f2ceb5c4d301e2fa5ab58b19ca0944b67c943440910bc61bb6ed221e50401819a95ebbb69672e4fea11feafd021f3ec679c34408706c28e71fb",
+        "size": 3332211,
+        "sha512": "7d07bf9dc3ced06ed1f7a1db335929d32d2fc30fd4abac0823ef30db0f45d33259b9a485387fd52c1ad8c629bb011f7ba8ad26225f5dfb8ef76018b9c5416a1f",
         "runtimeEligible": true,
         "replaceSha256": [
           "9ff409cdf22f5e9866c7fa6892cfabc14aa05cc622247c08f17fa1fd3c1c8462",
@@ -1424,13 +1424,13 @@
       "candidate": {
         "filename": "CopiMineNarcotics-26.3.jar",
         "runtimeFilename": "CopiMineNarcotics.jar",
-        "sha256": "84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43",
+        "sha256": "002ad78a8df0a509f00cfae0cc4da492e4025ee5763fdcbd76368da3de290c63",
         "apiVersion": "26.3",
         "buildArtifact": "build/minecraft-26.3/plugins/jars/CopiMineNarcotics-26.3.jar",
         "compatibilityStatus": "requires-runtime-validation",
         "nativeVerified": false,
-        "size": 379962,
-        "sha512": "0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd",
+        "size": 379986,
+        "sha512": "a1b381fd5076052ffc2d7589dc4891ae060d9f6b4e46eaad580a62f8973e63470d6a8b1117dbb49ab8f112f1fbad8df4133a56e46acc7aa2c685ae6e3cc3e91f",
         "runtimeEligible": true,
         "replaceSha256": [
           "1544b28113201467c6d96748b1b5ddbe54ce0c7a26fb665e830f429b2d98371e",

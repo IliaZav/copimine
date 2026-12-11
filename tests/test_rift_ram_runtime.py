@@ -98,6 +98,7 @@ public class RamRuntimeProbe {
   int nextChasePlanTick;
   int tick,actionTick,impacts,pillarImpacts,lastCharge,lastStomp,nextPillarTick,pillarDisplayFailures,plateJoltTick;
   void crackPillar(){}
+  void clearTowerTrim(){}
   Skeleton pillarSkeleton; UUID pillarSkeletonId;
   boolean pillarSkeletonSpawned,pillarSkeletonDefeated,ramDefeated;
   Movement skeletonMovement=Movement.PLATFORM;

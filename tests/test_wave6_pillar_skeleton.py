@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOMAIN = ROOT / 'copimine-end-event/src/me/copimine/endevent/domain'
 
 PROBE = r'''
+import me.copimine.endevent.domain.RiftRamPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.Ability;
 public class PillarSkeletonProbe {
@@ -116,6 +117,31 @@ public class PillarSkeletonProbe {
       check(r <= WaveSixPillarSkeletonPolicy.PATROL_RADIUS + 1e-9, "patrol stays on the platform");
       check(r > 0.0D, "patrol actually displaces");
     }
+    // The real shaft uses floor(center - halfWidth) and spans 2 * halfWidth
+    // columns. From the selected side, an arrow aimed at the torso can stay
+    // on that side of the solid volume all the way from a floor-level player.
+    for (int impact = RiftRamPolicy.MINOR_PILLARS; impact < RiftRamPolicy.REQUIRED_IMPACTS; impact++) {
+      double half = RiftRamPolicy.pillarColliderHalfWidth(impact);
+      double top = RiftRamPolicy.pillarPlatformHeight(impact);
+      double deck = WaveSixPillarSkeletonPolicy.platformDeckWidth(impact) / 2D;
+      for (double[] player : new double[][]{{9, 0}, {-9, 0}, {0, 9}, {0, -9}, {8, -8}}) {
+        for (double center : new double[]{0D, .5D, .99D}) {
+          double[] perch = WaveSixPillarSkeletonPolicy.firingPerch(center, center, player[0], player[1], impact);
+          check(WaveSixPillarSkeletonPolicy.onPlatform(perch[0], top, perch[1], impact), "owned firing perch");
+          check(Math.hypot(perch[0], perch[1]) + .42D <= deck, "the full skeleton fits on the deck");
+          double min = Math.floor(center - half);
+          double max = min + 2D * half;
+          for (int n = 0; n <= 20; n++) {
+            double progress = n / 20D;
+            double x = center + player[0] * (1D - progress) + perch[0] * progress;
+            double z = center + player[1] * (1D - progress) + perch[1] * progress;
+            check(x < min || x >= max || z < min || z >= max,
+                  "ground-to-skeleton shot clears the physical tower shaft");
+          }
+        }
+      }
+    }
+
     // Distinct steps give distinct spots, so it is not oscillating on one line.
     double[] a = WaveSixPillarSkeletonPolicy.patrolOffset(1);
     double[] b = WaveSixPillarSkeletonPolicy.patrolOffset(2);

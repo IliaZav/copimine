@@ -24,8 +24,10 @@ import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.ArrowKind;
 public class RamBoneRainProbe {
     enum Sound { ENTITY_SKELETON_SHOOT }
+    enum FluidCollisionMode { NEVER }
     static class World {
         int sounds;
+        Object rayTraceBlocks(Location at,Vector direction,double range,FluidCollisionMode mode,boolean ignore){return null;}
         void playSound(Location l,Sound s,float a,float b){sounds++;}
         public boolean equals(Object o){return o instanceof World;}
         public int hashCode(){return 1;}
@@ -36,6 +38,8 @@ public class RamBoneRainProbe {
         double getY(){return y;} Vector normalize(){return this;}
         Vector setY(double v){y=v;return this;}
         double lengthSquared(){return x*x+y*y+z*z;}
+        double length(){return Math.sqrt(lengthSquared());}
+        Vector multiply(double factor){return new Vector(x*factor,y*factor,z*factor);}
         Vector subtract(Vector o){x-=o.x;y-=o.y;z-=o.z;return this;}
     }
     static class Location {
@@ -165,6 +169,7 @@ def build_probe(tmp_path):
     source = RUNTIME.read_text("utf-8")
     methods = "\n".join(extract(source, signature) for signature in (
         "boolean fireBoneRain(Location target)",
+        "boolean spireShotClear(Location origin, Location at)",
         "boolean fireBoneVolley(Location target, double[][] directions, double speed, double damage)",
         "boolean releaseSpireArrow(List<Arrow> volley,",
         "boolean fireRuptureBolt(Location target)",

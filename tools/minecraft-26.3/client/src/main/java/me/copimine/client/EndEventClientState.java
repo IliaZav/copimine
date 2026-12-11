@@ -637,7 +637,7 @@ public final class EndEventClientState {
         if (wavePhase && (!knownWavePose(phase) || !wavePoseVisual(visual.visualId()))) return false;
         if (("WAVE_CHARGE".equals(phase) || "WAVE_MISS".equals(phase))
                 && !RiftRamVisualPolicy.isRiftRamVisual(visual.visualId())) return false;
-        if ((phase.startsWith("WAVE_HAIL_") || "WAVE_FALL".equals(phase) || "WAVE_LANCE_WINDUP".equals(phase))
+        if ((phase.startsWith("WAVE_HAIL_") || "WAVE_FALL".equals(phase) || phase.startsWith("WAVE_LANCE_") || "WAVE_SPIRE_PATROL".equals(phase))
                 && !"END_RIFT_SPIRE_HARBINGER_V1".equals(visual.visualId())) return false;
         if (ritualPhase && (!"END_RIFT_RITUAL_CASTER_V1".equals(visual.visualId())
                 || !knownRitualCasterPhase(phase))) return false;
@@ -704,7 +704,7 @@ public final class EndEventClientState {
         return Set.of("WAVE_COMBAT", "WAVE_WINDUP", "WAVE_RELEASE", "WAVE_RECOVER", "WAVE_FROZEN",
                 "WAVE_HIT", "WAVE_DEATH", "WAVE_ROAR", "WAVE_CHARGE", "WAVE_MISS",
                 "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP",
-                "WAVE_FALL").contains(phase);
+                "WAVE_LANCE_RELEASE", "WAVE_SPIRE_PATROL", "WAVE_FALL").contains(phase);
     }
 
     private static boolean wavePoseVisual(String visual) {

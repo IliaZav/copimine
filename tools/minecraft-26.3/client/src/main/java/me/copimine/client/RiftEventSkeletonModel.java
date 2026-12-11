@@ -332,6 +332,19 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
         spireCrown.zRot = Mth.sin(age * .09F) * .025F;
         spirePauldrons.yScale = 1F + Mth.sin(age * .1F) * .02F;
         switch (pose) {
+            case "WAVE_SPIRE_PATROL" -> {
+                float stride = Mth.sin(age * .63F);
+                rightLeg.xRot = stride * .52F;
+                leftLeg.xRot = -stride * .52F;
+                rightLowerLeg.xRot = Math.max(0F, -stride) * .58F;
+                leftLowerLeg.xRot = Math.max(0F, stride) * .58F;
+                rightArm.xRot = -.34F - stride * .17F;
+                leftArm.xRot = -.12F + stride * .26F;
+                rightForearm.xRot = -.36F;
+                body.xRot = .08F;
+                body.yRot = stride * .1F;
+                bowTilt = .39F;
+            }
             case "WAVE_WINDUP", "WAVE_LANCE_WINDUP" -> {
                 draw = eased;
                 rightArm.xRot = -1.50F + aim;
@@ -341,9 +354,15 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
                 leftForearm.xRot = -.25F - .75F * draw;
                 body.yRot = .16F + .10F * draw;
                 if ("WAVE_LANCE_WINDUP".equals(pose)) {
-                    bowTilt = -.28F;
-                    body.xRot = .15F * draw;
-                    rightLeg.xRot = -.18F;
+                    float brace = Math.min(eased * 2.2F, 1F);
+                    bowTilt = .16F - .46F * brace;
+                    body.xRot = .23F * brace;
+                    body.yRot += .18F * draw;
+                    rightLeg.xRot = -.27F * brace;
+                    leftLeg.xRot = .32F * brace;
+                    leftLowerLeg.xRot = .28F * brace;
+                    leftForearm.xRot -= .32F * draw;
+                    spirePauldrons.zRot = .13F * brace;
                 }
             }
             case "WAVE_HAIL_AIM" -> {
@@ -369,8 +388,9 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
                 body.xRot = -.17F - .11F * eased;
                 bowTilt = .16F + .03F * Mth.sin(age * .65F) * eased;
             }
-            case "WAVE_RELEASE", "WAVE_HAIL_RELEASE" -> {
+            case "WAVE_RELEASE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_RELEASE" -> {
                 boolean hail = "WAVE_HAIL_RELEASE".equals(pose);
+                boolean rupture = "WAVE_LANCE_RELEASE".equals(pose);
                 aim = hail ? -1.17F + .17F * eased : aim;
                 draw = Math.max(0F, 1 - 5 * p);
                 float recoil = 1 - eased;
@@ -383,6 +403,17 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
                 head.xRot = aim;
                 body.xRot = (hail ? -.17F : 0F) - .16F * recoil;
                 bowTilt = .16F - .25F * recoil;
+                if (rupture) {
+                    float kick = Mth.sin((float) Math.PI * Math.min(1F, p * 1.45F)) * recoil;
+                    body.xRot = .23F * recoil - .68F * kick;
+                    body.yRot = .42F * recoil;
+                    rightArm.xRot -= .35F * kick;
+                    leftArm.yRot += .32F * recoil;
+                    leftForearm.xRot -= .28F * recoil;
+                    leftLeg.xRot = .32F * recoil;
+                    rightLeg.xRot = -.27F * recoil;
+                    bowTilt -= .22F * recoil;
+                }
             }
             case "WAVE_FALL" -> {
                 rightArm.xRot = -.8F;

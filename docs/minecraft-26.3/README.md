@@ -17,7 +17,7 @@
 | Java сборки | Temurin 25; Grim compatibility patch собирается Java 21 |
 | Gradle | 9.8.1, distribution SHA-256 закреплён в lock |
 | Fabric | Loader 0.19.5, Loom 1.19.1, Fabric API 0.164.0+26.3 (вложен в CopiMineClient) |
-| CopiMineClient | `CopiMineClient-0.1.5+26.3.jar`, 30 945 379 байт; SHA-512 `8f95d2358a01371dd84ad9de25fab7ac1f28582e4e28c76cfd703fcd45de1db71e7e9c88d8063f4ce4696d2dc99d83490f4698d48506e7aa7a0679f80fd9662f`. Кандидат V7 с текстурированными сорванными плитами Тарана, мобильной «Последней печатью» и контактными эффектами Кагуне. Temurin 25.0.4.1 / Gradle 9.8.1. |
+| CopiMineClient | `CopiMineClient-0.1.5+26.3.jar`, 30 955 230 байт; SHA-512 `f4d546835de23b6a4ff7e08906e94ef865216fca55d9eb6fa4e89d129fc82f1782bf5d3d704a0a95fa80ecf75fffb2b6be04d369b25fa937cfbc9589c7d823a7`. Кандидат V7 с объёмными башнями шестой волны, новыми анимациями Предвестника, мобильной «Последней печатью» и обновлённой Кузницей Guardian. Temurin 25.0.4.1 / Gradle 9.8.1. |
 | Gradle зависимости | SHA-256 manifest и описание происхождения в `GRADLE_DEPENDENCY_VERIFICATION.md` |
 | Серверные плагины | Lock с URL, версией, размером, SHA-256 и SHA-512 в `server-plugins.lock.json` |
 

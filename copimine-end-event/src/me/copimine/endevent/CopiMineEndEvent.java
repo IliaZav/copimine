@@ -30706,9 +30706,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             public void pose(Skeleton actor, String pose, int durationTicks) {
                 sendWaveMobPose(actor, pose, Math.max(50L, durationTicks * 50L));
-                if ("WAVE_WINDUP".equals(pose)) {
-                    playCasterSpellBody(actor, null, "spire_harbinger", actor.getLocation(), durationTicks);
-                }
             }
             public void abilitySound(Ravager actor, String cue) {
                 playEncounterAbilityAudio(actor, cue);

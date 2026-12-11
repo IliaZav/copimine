@@ -127,6 +127,7 @@ public final class RiftRamEncounter {
             new PlateSocket("greave", new Vector(1.0D, .9D, .85D), new Vector3f(.55F, .95F, .75F)));
     private record PillarLayer(Material material, double x, double y, double z,
                                Vector3f scale, boolean luminous) {}
+    private record TowerTrim(ItemDisplay body, Vector3f size, float yaw, double phase, int cannon) {}
     /** {@code plate} marks a forged plate torn from the body, not a stone shard. */
     private record Debris(Display display, Location start, Vector velocity, int born, boolean plate) {}
     private record StoneArc(Location origin, Location landing) {
@@ -174,6 +175,8 @@ public final class RiftRamEncounter {
     private final Set<UUID> stoneBarrageVictims = new HashSet<>();
     /** Main-tower cannon deck. */
     private int nextCannonTick, cannonVolleyStarted = -1;
+    private final List<TowerTrim> towerTrim = new ArrayList<>(16);
+    private final int[] cannonKickTicks = {-100, -100, -100, -100};
     private final List<CannonWarning> cannonWarnings = new ArrayList<>(WaveSixTowerPolicy.CANNON_COUNT);
     private final List<CannonCore> cannonCores = new ArrayList<>(WaveSixTowerPolicy.CANNON_COUNT);
     private final List<Recoil> cannonRecoils = new ArrayList<>(WaveSixTowerPolicy.CANNON_COUNT);
@@ -340,6 +343,7 @@ public final class RiftRamEncounter {
     private final List<RuptureBolt> ruptureBolts = new ArrayList<>(2);
     private final List<Arrow> spireTripleArrows = new ArrayList<>(9);
     private SpireCast skeletonCast;
+    private int spirePatrolVisualTick = -20;
     private Movement skeletonMovement = Movement.PLATFORM;
     private Location skeletonPatrolGoal, skeletonMoveDestination;
     private boolean pillarSkeletonSpawned, pillarSkeletonDefeated, ramDefeated;
@@ -854,6 +858,7 @@ public final class RiftRamEncounter {
             nextCannonTick = tick + 50;
             nextBuildTick = tick + 60;
             structureSerial = 0;
+            rebuildTowerTrim(true);
             refreshForgeTerrain();
             if (finale) seedTowerDefences();
             site.getWorld().playSound(site,Sound.BLOCK_DEEPSLATE_PLACE, finale?2.4f:1.6f, finale?.35f:.5f);
@@ -886,6 +891,101 @@ public final class RiftRamEncounter {
         return true;
     }
 
+    private void rebuildTowerTrim(boolean raising) {
+        clearTowerTrim();
+        if (pillar == null) return;
+        boolean main = RiftRamPolicy.isFinalPillar(RiftRamPolicy.pillarOrdinal(impacts));
+        WaveSixTowerPolicy.Phase phase = towerPhase();
+        float shrink = RiftRamPolicy.pillarFootprintShrink(impacts);
+        double height = RiftRamPolicy.pillarSilhouetteHeight(impacts);
+        double scale = height / RiftRamPolicy.FINAL_PILLAR_HEIGHT;
+        double cap = main ? WaveSixPillarSkeletonPolicy.platformDeckWidth(impacts)
+                : RiftRamPolicy.PILLAR_CAP_WIDTH * shrink;
+        double shaftEdge = RiftRamPolicy.pillarColliderHalfWidth(impacts) + .03D;
+        double[][] sides = WaveSixTowerPolicy.cannonOffsets();
+        for (int face = 0; face < sides.length; face++) {
+            double[] side = sides[face];
+            float yaw = (float) Math.atan2(side[0], side[1]);
+            Vector normal = new Vector(side[0], 0, side[1]).normalize();
+            if (main) {
+                String forgeModel = WaveSixTowerPolicy.constructionActive(phase) ? "forge" : "fracture";
+                addTowerTrim(forgeModel, normal, shaftEdge, 2.15D * scale, yaw,
+                        new Vector3f(2.7F * shrink, 3.45F * (float) scale, .95F), face, -1, raising);
+                if (WaveSixTowerPolicy.constructionActive(phase))
+                    addTowerTrim("brace", normal, shaftEdge, 6.62D * scale, yaw,
+                            new Vector3f(2.5F * shrink, 2.85F * (float) scale, .92F), face, -1, raising);
+                if (WaveSixTowerPolicy.cannonsActive(phase))
+                    addTowerTrim("cannon", normal, WaveSixTowerPolicy.CANNON_MUZZLE_OFFSET * scale - .48D,
+                            WaveSixTowerPolicy.CANNON_MUZZLE_Y * scale, yaw,
+                            new Vector3f(1.7F, 1.7F, 2.1F), face, face, raising);
+                // Face plates hang below the deck, keeping the open ledge clear for arrows.
+                addTowerTrim("ledge", normal, cap * .5D - .03D, height - .64D, yaw,
+                        new Vector3f(2.55F * shrink, .89F, .72F), face, -1, raising);
+            } else {
+                addTowerTrim("rib", normal, shaftEdge, height * .47D, yaw,
+                        new Vector3f(1.72F, (float) (height * .71D), .76F), face, -1, raising);
+                addTowerTrim("crest", normal, cap * .48D, height - .59D, yaw,
+                        new Vector3f(1.25F, 1.22F, .72F), face, -1, raising);
+            }
+        }
+    }
+
+    private void addTowerTrim(String part, Vector outward, double radius, double y, float yaw,
+                              Vector3f size, int face, int cannon, boolean raising) {
+        Location at = pillar.clone().add(outward.clone().multiply(radius)).add(0, y, 0);
+        at.setYaw(0F);
+        at.setPitch(0F);
+        ItemDisplay display = null;
+        try {
+            ItemStack item = new ItemStack(Material.NETHERITE_SCRAP);
+            var meta = item.getItemMeta();
+            if (!ItemPresentationComponents.setItemModel(meta, new NamespacedKey("copimineclient", "siege_" + part))) return;
+            item.setItemMeta(meta);
+            display = at.getWorld().spawn(at, ItemDisplay.class, entity -> {
+                entity.setItemStack(item);
+                entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
+                entity.setPersistent(false);
+                entity.setInvulnerable(true);
+                entity.setGravity(false);
+                entity.setInterpolationDuration(3);
+                entity.setBrightness(new Display.Brightness(11, 12));
+                entity.setTransformation(new Transformation(new Vector3f(0, raising ? -3F : 0F, 0),
+                        new Quaternionf().rotateY(yaw), size, new Quaternionf()));
+            });
+            if (display == null || !display.isValid()) throw new IllegalStateException("tower-trim-refused");
+            host.own(display, false);
+            towerTrim.add(new TowerTrim(display, size, yaw, face * Math.PI / 2D + y, cannon));
+        } catch (RuntimeException unavailable) {
+            if (display != null) host.remove(display);
+        }
+    }
+
+    private void clearTowerTrim() {
+        for (TowerTrim trim : towerTrim) host.remove(trim.body());
+        towerTrim.clear();
+        java.util.Arrays.fill(cannonKickTicks, -100);
+    }
+
+    private void updateTowerTrim() {
+        if (pillar == null || tick % 2 != 0) return;
+        double rise = Math.clamp((tick - nextPillarTick) / 20D, 0D, 1D);
+        float sink = (float) (-3D * (1D - rise * rise * (3D - 2D * rise)));
+        for (TowerTrim trim : towerTrim) {
+            if (!trim.body().isValid()) continue;
+            float kick = 0F;
+            if (trim.cannon() >= 0) {
+                int age = tick - cannonKickTicks[trim.cannon()];
+                kick = .44F * Math.max(0F, 1F - age / 10F);
+            }
+            float pulse = (float) Math.sin(tick * .12D + trim.phase());
+            var motion = new Vector3f(0, sink + .025F * pulse, -kick).rotateY(trim.yaw());
+            var size = new Vector3f(trim.size()).mul(1F, 1F, 1F + .025F * pulse);
+            trim.body().setInterpolationDelay(0);
+            trim.body().setTransformation(new Transformation(motion, new Quaternionf().rotateY(trim.yaw()),
+                    size, new Quaternionf()));
+        }
+    }
+
     private boolean pillarDisplaysIntact() {
         int expected = pillarShape().size();
         return pillarDisplays.size() == expected && pillarDisplays.stream().allMatch(BlockDisplay::isValid);
@@ -910,7 +1010,8 @@ public final class RiftRamEncounter {
         float shrink = RiftRamPolicy.pillarFootprintShrink(impacts);
         float height = (float) RiftRamPolicy.pillarSilhouetteHeight(impacts);
         float width = (finale ? RiftRamPolicy.FINAL_PILLAR_FOOTPRINT : RiftRamPolicy.PILLAR_FOOTPRINT) * shrink;
-        float cap = (finale ? RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH : RiftRamPolicy.PILLAR_CAP_WIDTH) * shrink;
+        float cap = finale ? (float) WaveSixPillarSkeletonPolicy.platformDeckWidth(impacts)
+                : RiftRamPolicy.PILLAR_CAP_WIDTH * shrink;
         int cracks = finale ? RiftRamPolicy.finalPillarStage(impacts) : 0;
         WaveSixTowerPolicy.Phase phase = WaveSixTowerPolicy.phase(cracks);
         var layers = new ArrayList<PillarLayer>(finale ? 14 : 8);
@@ -967,9 +1068,10 @@ public final class RiftRamEncounter {
                     (float) Math.max(.5D, platformDeckY - deckTop), false));
             layers.add(pillarTier(Material.CHISELED_POLISHED_BLACKSTONE, cap,
                     platformDeckY, .5F, false));
-            layers.add(pillarTier(cracks >= 2 ? Material.SHROOMLIGHT : Material.GILDED_BLACKSTONE,
-                    cap * .86F, platformDeckY + .5D,
-                    (float) Math.max(.2D, height - (platformDeckY + .5D)), true));
+            layers.add(pillarTier(cracks >= 2 ? Material.CRACKED_POLISHED_BLACKSTONE_BRICKS
+                            : Material.POLISHED_BLACKSTONE_BRICKS,
+                    cap, platformDeckY + .5D,
+                    (float) Math.max(.2D, height - (platformDeckY + .5D)), false));
             return layers;
         }
         layers.add(pillarTier(Material.OBSIDIAN, width * .78F, .65D, height - 1.35F, false));
@@ -1705,6 +1807,7 @@ public final class RiftRamEncounter {
 
     /** A visible, short muzzle kick: the barrel body jolts outward and settles. */
     private void recoilCannon(int cannon, Location muzzle) {
+        cannonKickTicks[cannon] = tick;
         double[] offset = WaveSixTowerPolicy.cannonOffsets()[Math.floorMod(cannon,
                 WaveSixTowerPolicy.CANNON_COUNT)];
         Vector outward = new Vector(offset[0], 0, offset[1]).normalize();
@@ -2710,6 +2813,25 @@ public final class RiftRamEncounter {
         double size = finalCollapse ? 5.5D : collapsed ? 3.7D : 2.25D;
         int facets = finalCollapse ? 24 : 16;
         var color = new Particle.DustOptions(Color.fromRGB(finalCollapse ? 0xFFD6FF : 0xC55EED), 1.5F);
+        // Spent towers use the pre-impact height; the next ordinal may already
+        // refer to the final tower at this point.
+        double height = RiftRamPolicy.pillarSilhouetteHeight(impacts - 1);
+        for (int slice = 0; slice < (collapsed ? 10 : 6); slice++) {
+            double angle = slice * Math.PI * .76D;
+            double face = Math.max(Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle)));
+            double radius = (RiftRamPolicy.pillarColliderHalfWidth(impacts - 1) + .65D) / face;
+            Location source = struck.clone().add(Math.cos(angle) * radius,
+                    height * (.26D + .07D * slice), Math.sin(angle) * radius);
+            if (!host.canLaunchBoneArrow(source)) continue;
+            try {
+                Material stone = slice % 3 == 0 ? Material.CRYING_OBSIDIAN : Material.CRACKED_DEEPSLATE_TILES;
+                BlockDisplay chunk = block(source, stone, new Vector3f(.57F, .36F, .48F));
+                debris.add(new Debris(chunk, source, new Vector(Math.cos(angle) * .19D,
+                        .26D + slice % 3 * .08D, Math.sin(angle) * .19D), tick, false));
+            } catch (RuntimeException refused) {
+                // Debris does not participate in combat or tower admission.
+            }
+        }
         List<Player> nearby = host.players().stream()
                 .filter(player -> player.getWorld().equals(struck.getWorld()))
                 .filter(player -> player.getLocation().distanceSquared(struck) < 48 * 48)
@@ -2751,6 +2873,7 @@ public final class RiftRamEncounter {
     }
 
     private void updateDisplays() {
+        updateTowerTrim();
         if(pillar!=null && tick-nextPillarTick<=20) {
             double progress=Math.clamp((tick-nextPillarTick)/20D,0D,1D);
             double eased=progress*progress*(3D-2D*progress);
@@ -3040,6 +3163,7 @@ public final class RiftRamEncounter {
             display.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
                     layer.scale(), new Quaternionf()));
         }
+        rebuildTowerTrim(false);
         // §6.4 stage changes: the forge re-seats its hot surface at the new
         // radius, the cannon deck clears anything already charged, and the yard
         // stops building once it is disabled.
@@ -3157,6 +3281,7 @@ public final class RiftRamEncounter {
             skeletonStep = 0;
             skeletonLastTriple = -1; skeletonLastBone = -1; skeletonLastMove = -1;
             skeletonLastLance = -1; skeletonLastHail = -1; skeletonLastRupture = -1;
+            spirePatrolVisualTick = -20;
             skeletonNextCastTick = 0;
             hailVolleys.clear();
             ruptureBolts.clear();
@@ -3186,9 +3311,18 @@ public final class RiftRamEncounter {
         pillarSkeleton.setAware(grounded);
     }
 
-    private void tickSkeletonPatrol() {
+    private boolean tickSkeletonPatrol(Player target) {
         Location at = pillarSkeleton.getLocation();
-        if (WaveSixPillarSkeletonPolicy.shouldReposition(tick, skeletonLastMove)) {
+        Location perch = null;
+        if (target != null) {
+            double[] edge = WaveSixPillarSkeletonPolicy.firingPerch(pillar.getX(), pillar.getZ(),
+                    target.getX() - pillar.getX(), target.getZ() - pillar.getZ(), impacts);
+            Location candidate = pillar.clone().add(edge[0], standingPillarPlatformHeight(), edge[1]);
+            if (onSkeletonPlatform(candidate)) perch = candidate;
+        }
+        if (perch != null && tick >= skeletonNextCastTick - 14) {
+            skeletonPatrolGoal = perch;
+        } else if (WaveSixPillarSkeletonPolicy.shouldReposition(tick, skeletonLastMove)) {
             skeletonLastMove = tick;
             double[] offset = WaveSixPillarSkeletonPolicy.patrolOffset(++skeletonStep);
             double scale = WaveSixPillarSkeletonPolicy.platformPatrolRadius(impacts)
@@ -3196,7 +3330,7 @@ public final class RiftRamEncounter {
             skeletonPatrolGoal = pillar.clone().add(offset[0] * scale,
                     standingPillarPlatformHeight(), offset[1] * scale);
         }
-        if (skeletonPatrolGoal == null) return;
+        if (skeletonPatrolGoal == null) return perch == null;
         Vector step = skeletonPatrolGoal.toVector().subtract(at.toVector());
         double length = step.length();
         if (length <= WaveSixPillarSkeletonPolicy.PATROL_SPEED) {
@@ -3205,9 +3339,15 @@ public final class RiftRamEncounter {
             step.multiply(WaveSixPillarSkeletonPolicy.PATROL_SPEED / length);
         }
         Location next = at.add(step);
-        if (length > 1e-5D && onSkeletonPlatform(next) && !moveSkeleton(next)) {
-            skeletonPatrolGoal = null;
+        if (length > 1e-5D && onSkeletonPlatform(next)) {
+            if (!moveSkeleton(next)) {
+                skeletonPatrolGoal = null;
+            } else if (tick >= skeletonNextCastTick - 8 && tick - spirePatrolVisualTick >= 8) {
+                spirePatrolVisualTick = tick;
+                host.pose(pillarSkeleton, "WAVE_SPIRE_PATROL", 10);
+            }
         }
+        return perch == null || horizontalDistanceSquared(pillarSkeleton.getLocation(), perch) <= .16D * .16D;
     }
 
     /**
@@ -3248,6 +3388,7 @@ public final class RiftRamEncounter {
             skeletonFocus = target == null ? null : target.getUniqueId();
             skeletonFocusUntil = tick + 60;
         }
+        boolean platformReady = skeletonMovement != Movement.PLATFORM || tickSkeletonPatrol(target);
         boolean hasTarget = target != null && pillarSkeleton.hasLineOfSight(target);
         if (hasTarget) {
             Vector toward=target.getEyeLocation().toVector().subtract(pillarSkeleton.getEyeLocation().toVector());
@@ -3264,13 +3405,10 @@ public final class RiftRamEncounter {
                 else pillarSkeleton.getPathfinder().stopPathfinding();
             }
         }
-        // Only a standing platform owns the elevated patrol. Once landed the
-        // same actor keeps its normal pathing and its authored ranged attacks.
-        if (skeletonMovement == Movement.PLATFORM) tickSkeletonPatrol();
         // N23-P1-10: the marksman keeps firing through the Ram's moving quake, so
         // the Trample window is a genuinely coordinated dangerous window instead
         // of a quiet gap in the pressure. Only a committed charge pauses it.
-        if (tick < skeletonNextCastTick || target == null) return;
+        if (tick < skeletonNextCastTick || target == null || !platformReady) return;
         double range = Math.sqrt(horizontalDistanceSquared(pillarSkeleton.getLocation(), target.getLocation()));
         WaveSixPillarSkeletonPolicy.Ability ability = WaveSixPillarSkeletonPolicy.nextAbility(
                 tick, skeletonLastTriple, skeletonLastBone, skeletonLastHail,
@@ -3357,10 +3495,19 @@ public final class RiftRamEncounter {
         if (accepted) {
             int recovery = cast.ability() == WaveSixPillarSkeletonPolicy.Ability.SKY_HAIL ? 56 : 38;
             skeletonNextCastTick = tick + recovery;
-            host.pose(pillarSkeleton, cast.ability() == WaveSixPillarSkeletonPolicy.Ability.SKY_HAIL
-                    ? "WAVE_HAIL_RELEASE" : "WAVE_RELEASE", 12);
             boolean heavy = cast.ability() == WaveSixPillarSkeletonPolicy.Ability.RUPTURE_ARROW
                     || cast.ability() == WaveSixPillarSkeletonPolicy.Ability.SPIRE_LANCE;
+            host.pose(pillarSkeleton, switch (cast.ability()) {
+                case SKY_HAIL -> "WAVE_HAIL_RELEASE";
+                case RUPTURE_ARROW, SPIRE_LANCE -> "WAVE_LANCE_RELEASE";
+                default -> "WAVE_RELEASE";
+            }, 12);
+            Location bow = pillarSkeleton.getEyeLocation().subtract(0, .35D, 0)
+                    .add(pillarSkeleton.getLocation().getDirection().multiply(.65D));
+            Particle flash = heavy ? Particle.ELECTRIC_SPARK
+                    : cast.ability() == WaveSixPillarSkeletonPolicy.Ability.SKY_HAIL
+                    ? Particle.SOUL_FIRE_FLAME : Particle.CRIT;
+            bow.getWorld().spawnParticle(flash, bow, heavy ? 14 : 8, .26D, .2D, .26D, .075D);
             if (heavy)
                 pillarSkeleton.getWorld().playSound(pillarSkeleton.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_BREAK, 1.2F, .55F);
             if (cast.ability() == WaveSixPillarSkeletonPolicy.Ability.BONE_RAIN)
@@ -3470,9 +3617,18 @@ public final class RiftRamEncounter {
         return true;
     }
 
+    private boolean spireShotClear(Location origin, Location at) {
+        if (!host.canLaunchBoneArrow(origin) || !host.canLaunchBoneArrow(at)) return false;
+        Vector delta = at.toVector().subtract(origin.toVector());
+        double length = delta.length();
+        return length > .01D && origin.getWorld().rayTraceBlocks(origin, delta.multiply(1D / length),
+                length, FluidCollisionMode.NEVER, true) == null;
+    }
+
     /** Releases one modelled volley along the given horizontal directions. */
     private boolean fireBoneVolley(Location target, double[][] directions, double speed, double damage) {
-        if (directions.length == 0 || !pillarSkeleton.getWorld().equals(target.getWorld())) return false;
+        if (directions.length == 0 || !pillarSkeleton.getWorld().equals(target.getWorld())
+                || !spireShotClear(pillarSkeleton.getEyeLocation(), target.clone().add(0, .9D, 0))) return false;
         List<Arrow> volley = new ArrayList<>(directions.length);
         for (double[] dir : directions) {
             if (dir == null || dir.length < 2) {
@@ -3637,7 +3793,9 @@ public final class RiftRamEncounter {
         if (pillarSkeleton == null || target == null
                 || !target.getWorld().equals(pillarSkeleton.getWorld())) return false;
         Location origin = pillarSkeleton.getEyeLocation();
-        Vector aim = target.clone().add(0, .9D, 0).toVector().subtract(origin.toVector());
+        Location aimPoint = target.clone().add(0, .9D, 0);
+        if (!spireShotClear(origin, aimPoint)) return false;
+        Vector aim = aimPoint.toVector().subtract(origin.toVector());
         if (aim.lengthSquared() < .01D) return false;
         aim.normalize();
         Arrow arrow = null;
@@ -3938,6 +4096,7 @@ public final class RiftRamEncounter {
         forgePhase = null;
         forgeAttempts = 0;
         boolean restored = host.clearPillarCollider();
+        clearTowerTrim();
         clearPillarDisplays(); pillar=null; pillarId=null;
         pillarSettlePending = false; pillarColliderPending = false;
         pillarDisplayFailures = 0;

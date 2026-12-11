@@ -114,6 +114,7 @@ public class RamSkeletonRestoreProbe {
         for(BlockDisplay shell:new ArrayList<>(pillarDisplays))host.remove(shell);
         pillarDisplays.clear();
     }
+    void rebuildTowerTrim(boolean raising){}
     void clearPillar(){clearPillarDisplays();pillar=null;pillarId=null;}
     void spawnPillarSkeleton(){
         newSkeletons++;pillarSkeleton=new Skeleton();pillarSkeletonId=pillarSkeleton.id;

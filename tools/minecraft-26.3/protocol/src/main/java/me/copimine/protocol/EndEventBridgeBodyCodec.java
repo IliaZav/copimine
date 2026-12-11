@@ -42,7 +42,7 @@ public final class EndEventBridgeBodyCodec {
     private static final Set<String> WAVE_POSES = Set.of(
             "WAVE_COMBAT", "WAVE_WINDUP", "WAVE_RELEASE", "WAVE_RECOVER", "WAVE_FROZEN",
             "WAVE_HIT", "WAVE_DEATH", "WAVE_ROAR", "WAVE_CHARGE", "WAVE_MISS",
-            "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP", "WAVE_FALL");
+            "WAVE_HAIL_AIM", "WAVE_HAIL_CHARGE", "WAVE_HAIL_RELEASE", "WAVE_LANCE_WINDUP", "WAVE_LANCE_RELEASE", "WAVE_SPIRE_PATROL", "WAVE_FALL");
     private static final Set<String> RITUAL_PHASES = Set.of(
             "RITUAL_CHANNEL", "RITUAL_WINDUP", "RITUAL_RELEASE", "RITUAL_COMBAT");
     private static final Set<String> TENTACLE_PHASES = Set.of(

@@ -16,6 +16,7 @@ def test_spire_casts_release_physical_arrows_and_resolve_once(tmp_path):
     adapter = adapter.replace("    public ", "    private ")
     methods = "\n".join(extract(runtime, signature) for signature in (
         "void tickSpireCast(List<Player> players)",
+        "boolean spireShotClear(Location origin, Location at)",
         "boolean fireBoneVolley(Location target, double[][] directions, double speed, double damage)",
         "boolean releaseSpireArrow(List<Arrow> volley, Location origin, Vector direction,",
         "boolean scheduleSkyHail(Location centre)", "Location hailLanding(Location centre, double[] offset)",
@@ -46,7 +47,7 @@ import java.util.*;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.*;
 public class SpireProjectileProbe {
-    enum Particle { CRIT, SMOKE, EXPLOSION_EMITTER, LARGE_SMOKE }
+    enum Particle { CRIT, SMOKE, EXPLOSION_EMITTER, LARGE_SMOKE, ELECTRIC_SPARK, SOUL_FIRE_FLAME }
     enum Sound {
         BLOCK_BEACON_POWER_SELECT, BLOCK_AMETHYST_BLOCK_BREAK, BLOCK_BONE_BLOCK_BREAK,
         ENTITY_ENDER_DRAGON_SHOOT, ENTITY_SKELETON_SHOOT, ENTITY_ARROW_SHOOT,
@@ -80,6 +81,9 @@ public class SpireProjectileProbe {
         Location(World world,double x,double y,double z){this.world=world;this.x=x;this.y=y;this.z=z;}
         public Location clone(){return new Location(world,x,y,z);}
         Location add(double dx,double dy,double dz){x+=dx;y+=dy;z+=dz;return this;}
+        Location subtract(double dx,double dy,double dz){return add(-dx,-dy,-dz);}
+        Location add(Vector offset){return add(offset.x,offset.y,offset.z);}
+        Vector getDirection(){return new Vector(0,0,1);}
         void setY(double value){y=value;}
         double getX(){return x;} double getY(){return y;} double getZ(){return z;}
         World getWorld(){return world;}

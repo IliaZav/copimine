@@ -1078,9 +1078,9 @@ def test_migration_lock_loader_includes_each_built_first_party_plugin():
     assert '983fd1954eb85d8be8a5e18e0095200278933e930422854b4b19c19995fad116' in narcotics['replaceSha256']
     narcotics_candidate=next(item['candidate'] for item in lock['unchangedBaseline']
                              if item['pluginName']=='CopiMineNarcotics')
-    assert narcotics_candidate['size'] == 379962
-    assert narcotics_candidate['sha256'] == '84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43'
-    assert narcotics_candidate['sha512'] == '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd'
+    assert narcotics_candidate['size'] == 379986
+    assert narcotics_candidate['sha256'] == '002ad78a8df0a509f00cfae0cc4da492e4025ee5763fdcbd76368da3de290c63'
+    assert narcotics_candidate['sha512'] == 'a1b381fd5076052ffc2d7589dc4891ae060d9f6b4e46eaad580a62f8973e63470d6a8b1117dbb49ab8f112f1fbad8df4133a56e46acc7aa2c685ae6e3cc3e91f'
     assert '835b8043781cc2bf580900c09653da7aa3436c8485266f7838b478ac5a047e70' in narcotics_candidate['replaceSha256']
 
 def test_production_or_symlink_target_is_refused(tmp_path):
@@ -1400,9 +1400,9 @@ def test_end_event_26_3_candidate_tracks_and_installs_the_real_target_jar():
     # output, never the direct packager. The replaced candidates stay at the
     # front of replaceSha256, newest first, so an already-staged older
     # candidate is still accepted.
-    assert candidate['size']==3327515
-    assert candidate['sha256']=='486d2b0008aecaf585e9b3b39c9fe8258200bc0efda49c8f8cb089f0c8bf0949'
-    assert candidate['sha512']=='26b90a5ede5c2f2ceb5c4d301e2fa5ab58b19ca0944b67c943440910bc61bb6ed221e50401819a95ebbb69672e4fea11feafd021f3ec679c34408706c28e71fb'
+    assert candidate['size']==3332211
+    assert candidate['sha256']=='02bbb7b153e76834c8ae56ec023833bb956d1cee1128ad4a4c31bd04790619e7'
+    assert candidate['sha512']=='7d07bf9dc3ced06ed1f7a1db335929d32d2fc30fd4abac0823ef30db0f45d33259b9a485387fd52c1ad8c629bb011f7ba8ad26225f5dfb8ef76018b9c5416a1f'
     assert 'bddbc60d4cd6606681da1ae943e8d5861533d323f40f9ea7c8c97cb228c5e0cd' in candidate['replaceSha256']
     assert candidate['replaceSha256'][0]=='9ff409cdf22f5e9866c7fa6892cfabc14aa05cc622247c08f17fa1fd3c1c8462'
     assert candidate['replaceSha256'][1]=='6c8de2a2f10d20f53c076b7e34322e62f18b8175829318d876c57f0547c603f9'
@@ -3675,10 +3675,10 @@ def test_26_3_plugin_lock_pins_current_luckperms_and_reproducible_first_party_ca
     expected_candidates={
         'CopiMineArtifacts':('a5e0420d503850cb604445c52705f5af71fdc65770a78b943c5d2bc252fabcc5',
                              'a054cfeef3dc37dc364ef33d550063b6aa105f2394501bd982295af2fc791bba82cce15623c3ff7b09c4c3250683fb1caf7cdb72312e3c91bf50dd0c2fc39600',366356),
-        'CopiMineEndEvent':('486d2b0008aecaf585e9b3b39c9fe8258200bc0efda49c8f8cb089f0c8bf0949',
-                            '26b90a5ede5c2f2ceb5c4d301e2fa5ab58b19ca0944b67c943440910bc61bb6ed221e50401819a95ebbb69672e4fea11feafd021f3ec679c34408706c28e71fb',3327515),
-        'CopiMineNarcotics':('84a59d687bf4e1018fa6adca0c802ce41d7a7a8cba870bc906cfebce45eccc43',
-                             '0e1f5aec416ea2ec0bd89b927db410aa6302a323d1d07858cf8c381315c35fa0f130bb1124e1d98808d62b0c7c3aa2457fa4ffbf6bb10aeb5c9cfe81cbd7f8dd',379962),
+        'CopiMineEndEvent':('02bbb7b153e76834c8ae56ec023833bb956d1cee1128ad4a4c31bd04790619e7',
+                            '7d07bf9dc3ced06ed1f7a1db335929d32d2fc30fd4abac0823ef30db0f45d33259b9a485387fd52c1ad8c629bb011f7ba8ad26225f5dfb8ef76018b9c5416a1f',3332211),
+        'CopiMineNarcotics':('002ad78a8df0a509f00cfae0cc4da492e4025ee5763fdcbd76368da3de290c63',
+                             'a1b381fd5076052ffc2d7589dc4891ae060d9f6b4e46eaad580a62f8973e63470d6a8b1117dbb49ab8f112f1fbad8df4133a56e46acc7aa2c685ae6e3cc3e91f',379986),
     }
     for plugin_name,(sha256,sha512,size) in expected_candidates.items():
         candidate=baseline[plugin_name]['candidate']

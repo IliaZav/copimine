@@ -24,8 +24,27 @@ public final class WaveSixPillarSkeletonPolicy {
     public static final double POSITION_TOLERANCE = .06D;
     public static final int LANDING_SEARCH_RADIUS = 12;
 
+    private static final double PERCH_CLEARANCE = .3D;
+
     public static double platformPatrolRadius(int impacts) {
-        return Math.min(PATROL_RADIUS, RiftRamPolicy.pillarColliderHalfWidth(impacts) - .55D);
+        return RiftRamPolicy.pillarColliderHalfWidth(impacts) + 1D + PERCH_CLEARANCE;
+    }
+
+    public static double platformDeckWidth(int impacts) {
+        double authored = RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH * RiftRamPolicy.pillarFootprintShrink(impacts);
+        return Math.max(authored, 2D * (platformPatrolRadius(impacts) + .43D));
+    }
+
+    /** Face the target from the lip beyond the real, block-aligned shaft. */
+    public static double[] firingPerch(double centreX, double centreZ, double dx, double dz, int impacts) {
+        int half = RiftRamPolicy.pillarColliderHalfWidth(impacts);
+        if (Math.abs(dx) >= Math.abs(dz)) return new double[]{perchOffset(centreX, dx, half), 0D};
+        return new double[]{0D, perchOffset(centreZ, dz, half)};
+    }
+
+    private static double perchOffset(double centre, double direction, int half) {
+        double near = Math.floor(centre - half) - centre;
+        return direction >= 0D ? near + 2D * half + PERCH_CLEARANCE : near - PERCH_CLEARANCE;
     }
 
     public static boolean onPlatform(double dx, double dy, double dz, int impacts) {

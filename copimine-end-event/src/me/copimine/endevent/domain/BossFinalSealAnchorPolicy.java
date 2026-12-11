@@ -3,14 +3,14 @@ package me.copimine.endevent.domain;
 /** Position contract for the boss's final seal phase. */
 public final class BossFinalSealAnchorPolicy {
     public static final double DEFAULT_TOLERANCE = 0.15D;
-    /** LAST_SEAL hovers this far above the Core top instead of standing on it. */
+    /** Legacy journal geometry used to restore retired scenes. */
     public static final double HOVER_HEIGHT = 2.5D;
 
     private BossFinalSealAnchorPolicy() {
     }
 
     public static boolean shouldPin(BossPhase phase) {
-        return phase == BossPhase.LAST_SEAL;
+        return false;
     }
 
     public static boolean isAtCore(double x, double y, double z,

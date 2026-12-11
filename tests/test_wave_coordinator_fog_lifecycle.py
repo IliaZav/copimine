@@ -52,7 +52,9 @@ import me.copimine.endevent.domain.WaveProjectileTargetPolicy;
 import me.copimine.endevent.domain.RitualGuardAbilityPolicy;
 import me.copimine.endevent.domain.RitualConversionTargetPolicy;
 import me.copimine.endevent.domain.Wave5FogLeasePolicy;
+import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 public class WaveFogLifecycleProbe {
+ WaveSixPillarSkeletonPolicy.Movement currentSpireMovement(Entity entity){return null;}
  record Ram(UUID id) {} Ram riftRam;
  enum EventPhase { WAVE_1,WAVE_2,WAVE_3,WAVE_4,WAVE_5,WAVE_6,WAVE_7,INTERMISSION_1,INTERMISSION_2,INTERMISSION_3,INTERMISSION_4,INTERMISSION_5,INTERMISSION_6,CORE_RESTORATION,RECOVERY_REQUIRED,BOSS_ACTIVE,READY_FOR_PLAYERS }
  enum BlackFogPhase { COMBAT,FOG }
@@ -353,7 +355,7 @@ public class WaveFogLifecycleProbe {
                      for name in ["EliteAbilityPolicy", "DragonBreathCloudPolicy", "SpiderEffectLeasePolicy", "BlackFogEffectLeasePolicy", "EliteProjectileImpactPolicy", "WaveProjectileAdmissionController", "WaveProjectileTargetPolicy", "PressureBudgetController", "RitualGuardAbilityPolicy", "RitualSphereScalingPolicy", "RitualCasterHealthPolicy",
                          "WaveSixRosterPolicy", "MageSignaturePolicy", "RitualCasterHealthPolicy", "RitualCasterTacticsPolicy", "WaveMechanicsPolicy", "RiftCarrierPolicy", "RitualConversionTargetPolicy",
                           # freezeFogCombatMob stamps its frozen pose lease from this policy.
-                          "Wave5FogLeasePolicy"]]]
+                          "Wave5FogLeasePolicy", "WaveSixPillarSkeletonPolicy", "RiftRamPolicy"]]]
     built = subprocess.run(["javac", "-proc:none", "-encoding", "UTF-8", "-d", str(out), *map(str, sources)], capture_output=True, text=True)
     assert built.returncode == 0, built.stdout + built.stderr
     return out

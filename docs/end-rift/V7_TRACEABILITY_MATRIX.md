@@ -466,3 +466,33 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 | V7-78 survival completion and rewards | needs the official plan in a full-size arena at 2/5/10/11/20 players; the stand box is 40×40 and the run was disposable | `BLOCKED` locally |
 | V7-67/V7-72/V7-76 visuals | window capture of the running client returns a black frame (PrintWindow/HDC) | `BLOCKED` |
 | Dungeon editor wand picking (owner request) | code plus pure-policy tests; a human has not used the wand menus yet | `OWNER_TEST_REQUIRED` |
+
+## M. Финальный интеграционный кандидат 2026-12-11 (`c9bb6dc8`)
+
+Ветка `codex/end-rift-v7-integration-20261210` (PR `#9`) объединяет
+глубоко-сиквейсную линию `a933511c` с мобильным LAST_SEAL `e494211b`
+(merge `78994925`) и закрывает три отказа CI:
+
+| Отказ CI | Причина | Правка | Проверка |
+|---|---|---|---|
+| `RiftRamEncounter.java:804 cannot find symbol setItemModel` | CI собирает все плагины против legacy Paper API 1.21.1, где метода нет | `364dba11`: рефлексивный шим `ItemPresentationComponents.setItemModel` | legacy- и 26.3-сборки локально, exit 0 |
+| `Local plugin artifact SHA-256 differs from its lock` | lock пинил старый Gradle-кандидат `9270075f…` | `2951e4f1`: `a132c4ae…` / 3 319 461 B, старый — в `replaceSha256[0]` | локальная Gradle-сборка воспроизвела CI-хеш байт в байт |
+| `test_end_rift_ram_armor_single_owner.py` требует прямой `setItemModel` | тест закреплял форму вызова вместо намерения | `c9bb6dc8`: требует шим, авторский ключ и отсутствие прямого вызова | `2 passed`; полный pytest-прогон на CI |
+
+Семантика слияния, критичная для приёмки (строки ниже перенесены вручную, не
+взяты одной стороной):
+
+| Требование | Где | Статус на кандидате |
+|---|---|---|
+| V7-23/V7-73 индивидуальные HP Kagune 200–1000, 6 носителей, мультипарт | `PermanentKaguneRig`, `RiftTentacleDamageRoute`, `tests/test_end_rift_tentacle_multipart_hitboxes.py` | `INTEGRATION_VERIFIED` (серверные строки `RIFT_TENTACLE_REGIONS`/`RIFT_TENTACLE_DAMAGE` в §L); клиентский прицел по секции — `OWNER_TEST_REQUIRED` |
+| V7-63/§L урон снарядами по Kagune | носители `setCollidable(false)` | `BLOCKED`: стрела не может выбрать хитбокс; ближний бой доказан |
+| V7-67/V7-69/V7-72 кокон, четыре способности, кольца, посадка в центр | `LastSealConstructRuntime`, `LastSealRingRuntime`, `BossBrain` ranking, `pinBossToFinalSealCore` | `INTEGRATION_VERIFIED` по серверным кастам §L; визуал кольца/кокона — `BLOCKED` (чёрный кадр захвата) |
+| V7-24/V7-77 повреждённый Страж, прогрессивное разрушение, восстановление | `CopiMineEndEvent`, `ChameleonGuardianGeometry`, `RESTORATION_SEAL_ACTIVE` | `INTEGRATION_VERIFIED` (disposable fail в §L); официальная победа/награды — `BLOCKED`/`OWNER_TEST_REQUIRED` |
+| V7-10/V7-11/V7-52 осада Волны 6, Таран, лучник, траншеи | `RiftRamEncounter`, `RiftRamPolicy`, `RiftRamArmorGeometry` | `INTEGRATION_VERIFIED` (политика + рантайм-тесты); полный цикл стадий — `OWNER_TEST_REQUIRED` |
+| V7-56…V7-61 Волна 7: Warden, Archmage, Echo | `Wave7*Runtime`, `tests/test_wave7_*`, `test_end_rift_crushing_gravity` | `INTEGRATION_VERIFIED` (серверные касты §L); сквозная цепочка W6→W7→Страж — `BLOCKED` локально |
+| Артефакты | `a132c4ae…` (End Event, 3 319 461 B), `46e31b06…` (Dungeon, 315 154 B) | `RELEASE_READY`: lock, инвентарь, `--stage-only` (31 кандидат) и воспроизводимость совпадают |
+
+Полные доказательства, состояние прода только для чтения и процедура деплоя —
+в `docs/end-rift/V7_ACCEPTANCE_LEDGER.md`, раздел «Финальный интеграционный
+кандидат 2026-12-11». Визуальная и нативная приёмка остаётся за владельцем:
+`OWNER_TEST_REQUIRED`, не `pass`.

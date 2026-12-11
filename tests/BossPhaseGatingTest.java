@@ -81,31 +81,19 @@ public final class BossPhaseGatingTest {
         require(!overload.contains(BossSpell.FINAL_STRIKE),
                 "Final Strike belongs to the Last Seal only");
 
-        // ---- LAST_SEAL: the hovering cocoon --------------------------------
+        // ---- LAST_SEAL: mobile temporary Kagune and the shared beam ------
         List<BossSpell> lastSeal = BossPhasePolicy.spellPool(BossPhase.LAST_SEAL);
-        // V7 §12.3: exactly four cocoon abilities. Three are pooled here and
-        // the 20-second chest beam is the separate CocoonBeam subsystem.
-        require(lastSeal.contains(BossSpell.KAGUNE_ERUPTION),
-                "Last Seal must offer the 5x5 Kagune eruption");
-        require(lastSeal.contains(BossSpell.KAGUNE_STAB),
-                "Last Seal must offer the scattered group strike");
-        require(lastSeal.contains(BossSpell.SMALL_KAGUNE),
-                "Last Seal must offer the ring dispatch under the SMALL_KAGUNE id");
-        require(!lastSeal.contains(BossSpell.CHEST_BEAM),
-                "the cocoon beam is a separate subsystem, not a pooled cast");
+        for (BossSpell current : new BossSpell[]{BossSpell.KAGUNE_ERUPTION, BossSpell.KAGUNE_STAB,
+                BossSpell.SMALL_KAGUNE, BossSpell.AMBUSH_GRAB, BossSpell.CHEST_BEAM}) {
+            require(lastSeal.contains(current), "mobile Last Seal must offer " + current);
+        }
         for (BossSpell old : new BossSpell[]{BossSpell.VOID_MARK,
                 BossSpell.BOSS_FIREBALL, BossSpell.FINAL_STRIKE}) {
             require(!lastSeal.contains(old),
                     "an old Last Seal cast returned as an extra cocoon spell: " + old);
         }
-        // A05/V7-81 (owner decision 2026-12-07): the cocoon ambush grab is back
-        // in the pool. It is not a fourth spell the brain schedules freely: it
-        // is admitted only while the cocoon is intact and the hazard and ring
-        // slots are free, once per attempt.
-        require(lastSeal.contains(BossSpell.AMBUSH_GRAB),
-                "the Last Seal must offer the ambush grab again");
-        require(lastSeal.size() == 4,
-                "the cocoon pool must hold the three cocoon casts and the grab");
+        require(lastSeal.size() == 5,
+                "the mobile pool owns exactly the five spell dispatches");
         for (BossSpell kagune : new BossSpell[]{BossSpell.KAGUNE_STAB,
                 BossSpell.KAGUNE_ERUPTION, BossSpell.SMALL_KAGUNE}) {
             require(!overload.contains(kagune) && !rift.contains(kagune),

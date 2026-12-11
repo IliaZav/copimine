@@ -1,25 +1,4 @@
-"""Guard the phase-6 Seal Lance Volley: it must fire at more than one player.
-
-Binding sources:
-- ``COPIMINE_END_RIFT_WAVES_CANONICAL.md`` section 6: "Seal Lance Volley:
-  large, authored 3D spear-like Rift projectiles fired at more than one
-  player".
-- The 2026-11-22 objective prompt section 9G.03: "2-3 eligible targets receive
-  visible sky/ground facing warnings; lock aim, then fire a short distinct
-  volley with staggered impact".
-
-Before this change ``KAGUNE_STAB`` resolved exactly one brain target and built
-exactly one construct, so the volley could never hit more than one player and
-the group-pressure promise was dead code. The fix selects a bounded, distinct
-target ladder (``lanceVolleyTargets``) and starts one independently locked
-construct lane per target, with the whole volley still treated as a single
-major cast.
-
-This is a static source scan on purpose: the construct runtime is Bukkit-bound,
-so a behavioural harness would need a full Paper adapter. The scan still fails
-loudly if the multi-target ladder, the per-lane start, the bounded cap or the
-single-major-cast arbitration is reverted.
-"""
+"""Verify distinct bounded cast lanes for the mobile Last Seal's scattered strikes."""
 
 from pathlib import Path
 
@@ -30,12 +9,9 @@ RUNTIME = ROOT / "copimine-end-event/src/me/copimine/endevent/runtime/LastSealCo
 
 def test_volley_cap_can_exceed_one_but_stays_bounded():
     source = EVENT.read_text(encoding="utf-8")
-    assert "MAX_LANCE_LANES = 3" in source, "the volley must allow more than one lane"
-    # clamp(party, 1, MAX_LANCE_LANES): solo stays one honest lance, a duo gets
-    # two, and a large party is capped instead of flooding the render.
-    assert "Math.min(MAX_LANCE_LANES, Math.max(1, activeBossParticipants().size()))" in source, (
-        "lane count must be clamp(party, 1, MAX_LANCE_LANES)"
-    )
+    assert "MAX_LANCE_LANES = 6" in source
+    assert "return party <= 5 ? 3 : party <= 10 ? 4 : MAX_LANCE_LANES" in source
+    assert "int lanes = scatteredCarrierCount()" in source
 
 
 def test_stab_dispatch_builds_a_multi_target_volley():
@@ -43,7 +19,7 @@ def test_stab_dispatch_builds_a_multi_target_volley():
     assert "lanceVolleyTargets(boss, target)" in source, (
         "KAGUNE_STAB must select a distinct multi-target ladder"
     )
-    assert "newConstructLane().start(boss, lane, kind, eventTickCounter)" in source, (
+    assert "newConstructLane(accepted).start(boss, lane, kind, eventTickCounter)" in source, (
         "every selected lane must start its own independently locked construct"
     )
 

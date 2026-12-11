@@ -1,5 +1,7 @@
 package me.copimine.endevent;
 
+import me.copimine.endevent.runtime.MobileLastSeal;
+
 import me.copimine.endevent.domain.ArenaEvacuationLadderPolicy;
 import me.copimine.endevent.domain.LastSealSceneCompositionPolicy;
 import me.copimine.endevent.domain.LastSealStructuralGeometryPolicy;
@@ -47,7 +49,7 @@ import java.util.function.Predicate;
 
 /** Changes only the cells pinned by a site plan. The journal also owns recovery without that plan. */
 final class LastSealArenaReveal {
-    static final int DURATION_TICKS = 280;
+    static final int DURATION_TICKS = MobileLastSeal.REVEAL_TICKS;
     // The approved site mask is authored, not generated, so the ceiling has to
     // cover the full square->circle transformation: the concealed corridor plus
     // the four authored inner-square wall partitions (a 67x60 face pair on each
@@ -99,6 +101,7 @@ final class LastSealArenaReveal {
     private boolean environmentStarted;
     private int environmentAttempts;
     private long nextEnvironmentAttempt;
+    private boolean revealEffectsDegraded;
 
     LastSealSceneComposer environment() { return environment; }
     private List<CollapseCell> collapse = List.of();
@@ -131,6 +134,11 @@ final class LastSealArenaReveal {
         return inspect(world, core, original, corridor, safeZone, protectedCell, eventId, false);
     }
 
+    Plan publishedGeometry(World world, Location core, Square original, Square corridor, Square safeZone,
+                           Predicate<Location> protectedCell) throws IOException {
+        return inspect(world, core, original, corridor, safeZone, protectedCell, null, false, true);
+    }
+
     void bindCoreVisuals(World world, Location core, Square original, Square corridor, Square safeZone,
                          Predicate<Location> protectedCell, String eventId, String approved) throws IOException {
         if (needsRecovery() || plan != null || eventId == null || eventId.isBlank()) throw new IOException("unfinished Last Seal recovery");
@@ -144,6 +152,12 @@ final class LastSealArenaReveal {
 
     private Plan inspect(World world, Location core, Square original, Square corridor, Square safeZone,
                          Predicate<Location> protectedCell, String eventId, boolean capture) throws IOException {
+        return inspect(world, core, original, corridor, safeZone, protectedCell, eventId, capture, false);
+    }
+
+    private Plan inspect(World world, Location core, Square original, Square corridor, Square safeZone,
+                         Predicate<Location> protectedCell, String eventId, boolean capture,
+                         boolean structuralOnly) throws IOException {
         if (world == null || core == null || original == null) throw new IOException("arena layout is unavailable");
         byte[] bytes = readBounded(planPath);
         List<String> lines = java.util.Arrays.asList(new String(bytes, StandardCharsets.UTF_8).split("\\R"));
@@ -159,7 +173,7 @@ final class LastSealArenaReveal {
             if (!world.getUID().equals(id) || core.getBlockX() != x || core.getBlockZ() != z
                     || radius < 8 || radius > 96 || floor < world.getMinHeight() + 5 || floor >= world.getMaxHeight() - 3
                     || rescueY < world.getMinHeight() + 4 || rescueY >= floor || expectedCount < 1 || expectedCount > MAX_CELLS
-                    || !original.contains(landing.at(world)) || !safeLanding(landing, world)) {
+                    || !original.contains(landing.at(world)) || !structuralOnly && !safeLanding(landing, world)) {
                 throw new IOException("world, Core, radius or rescue landing is invalid");
             }
             if ((corridor == null) != (safeZone == null))
@@ -196,8 +210,9 @@ final class LastSealArenaReveal {
                         change.kind(), cell.x(), cell.y(), cell.z(), squareBox, floor, corridorBox);
                 if (!geometry || !world.getWorldBorder().isInside(at)
                         || !candidate.horizontal(at.getX(), at.getZ()) || protectedCell.test(at)
-                        || safeZone != null && safeZone.contains(at)
-                        || !ensureLoaded(world, cell)) throw new IOException("unapproved, protected, or unloaded cell " + cell);
+                        || safeZone != null && safeZone.contains(at)) throw new IOException("unapproved or protected cell " + cell);
+                if (structuralOnly) continue;
+                if (!ensureLoaded(world, cell)) throw new IOException("unloaded cell " + cell);
                 Block block = cell.block(world);
                 String actual = block.getBlockData().getAsString();
                 if (!block.getType().isSolid() || block.getState(false) instanceof TileState
@@ -254,8 +269,7 @@ final class LastSealArenaReveal {
 
     boolean active(long generation) { return plan != null && owner == generation; }
     boolean playing(long generation, long tick) {
-        return active(generation) && (!open || !ascensionStarted(generation)
-                || tick - ascentStartTick <= ASCENT_TICKS || tick - startTick < DURATION_TICKS);
+        return active(generation) && (!open || tick - startTick < DURATION_TICKS);
     }
     Plan opened(long generation) { return active(generation) && open ? plan : null; }
     /**
@@ -298,19 +312,22 @@ final class LastSealArenaReveal {
         if (!world.getUID().equals(plan.worldId())) throw new IOException("arena world changed");
         fragments.removeIf(fragment -> {
             if (fragment.display().isValid() && now >= fragment.start() && fragment.display().getInterpolationDelay() != 0) {
-                fragment.display().setInterpolationDelay(0);
-                fragment.display().setTransformation(fragment.fall());
+                runRevealEffect(() -> {
+                    fragment.display().setInterpolationDelay(0);
+                    fragment.display().setTransformation(fragment.fall());
+                });
             }
             if (fragment.end() > now) return false;
             fragment.display().remove();
             return true;
         });
         long age = now - startTick;
-        beat(world, core, age);
+        runRevealEffect(() -> beat(world, core, age));
         if (next < collapse.size()) {
             CollapseCell lead = collapse.get(next);
             if (lead.tick() - age >= 1 && lead.tick() - age <= 12 && age % 10 < 5)
-                crumble(world, lead.change().cell().at(world).add(0, .55, 0), lead.change().wall(), false);
+                runRevealEffect(() -> crumble(world, lead.change().cell().at(world).add(0, .55, 0),
+                        lead.change().wall(), false));
             for (int i = 0; i < BATCH && next < collapse.size(); i++) {
                 CollapseCell scheduled = collapse.get(next);
                 if (age < scheduled.tick()) break;
@@ -321,9 +338,9 @@ final class LastSealArenaReveal {
                 if (!block.getBlockData().getAsString().equals(change.original()) || block.getState(false) instanceof TileState)
                     throw new IOException("site was modified during reveal at " + cell);
                 if (i % 96 == 0)
-                    crumble(world, cell.at(world).add(0, .55, 0), change.wall(), true);
+                    runRevealEffect(() -> crumble(world, cell.at(world).add(0, .55, 0), change.wall(), true));
                 if (fragments.size() < 56 && ((next & 3) == 0 || !change.wall() && (next & 1) == 0))
-                    animate(world, block, change.wall(), now);
+                    runRevealEffect(() -> animate(world, block, change.wall(), now));
                 block.setType(Material.AIR, false);
                 next++;
             }
@@ -345,12 +362,13 @@ final class LastSealArenaReveal {
                 Bukkit.getLogger().log(java.util.logging.Level.WARNING, "LAST_SEAL_SCENE_ADMISSION_FAILED", failure);
             }
         }
-        if (open && !environmentStarted && environmentAttempts >= 5 && now >= nextEnvironmentAttempt) {
-            throw new IOException("Last Seal scene did not admit the required seal, islands, ribs, fissures and debris");
+        if (open && !environmentStarted && environmentAttempts == 5 && now >= nextEnvironmentAttempt) {
+            environmentAttempts++;
+            Bukkit.getLogger().warning("LAST_SEAL_SCENE_DEGRADED visual admission exhausted");
         }
         if (open) {
-            environment.tick(now, Bukkit.getLogger());
-            if (age % 12 == 0) renderOpenFissures(world, age, protectedCell);
+            runRevealEffect(() -> environment.tick(now, Bukkit.getLogger()));
+            if (age % 12 == 0) runRevealEffect(() -> renderOpenFissures(world, age, protectedCell));
         }
         if (age >= 100) {
             for (Player player : world.getPlayers()) {
@@ -496,6 +514,17 @@ final class LastSealArenaReveal {
         return 24 + (int) (38 * sweep) + verticalDelay;
     }
 
+    private void runRevealEffect(Runnable effect) {
+        if (revealEffectsDegraded) return;
+        try {
+            effect.run();
+        } catch (RuntimeException failure) {
+            revealEffectsDegraded = true;
+            Bukkit.getLogger().log(java.util.logging.Level.WARNING,
+                    "LAST_SEAL_REVEAL_EFFECT_DEGRADED generation=" + owner, failure);
+        }
+    }
+
     private static void crumble(World world, Location center, boolean wall, boolean impact) {
         world.playSound(center, collapseSound(wall, impact), SoundCategory.BLOCKS,
                 impact ? 1.95f : .68f, wall ? .62f : .86f);
@@ -633,6 +662,7 @@ final class LastSealArenaReveal {
         environmentStarted = false;
         environmentAttempts = 0;
         nextEnvironmentAttempt = 0;
+        revealEffectsDegraded = false;
         fissureScene = null;
         fissureEdges = List.of();
     }

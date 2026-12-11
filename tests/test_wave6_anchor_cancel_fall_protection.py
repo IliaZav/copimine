@@ -69,6 +69,8 @@ public class AnchorCancelFallProbe {
     final Map<UUID,Set<UUID>> wave6AnchorLiftedPlayers=new HashMap<>();
     final Map<UUID,Set<UUID>> wave6AnchorLandingResolvedPlayers=new HashMap<>();
     final Map<UUID,Wave6AnchorFallLease> wave6AnchorFallLeases=new HashMap<>();
+    record MobileThrowLease(UUID world, long expiresAt, long landedAt) { }
+    final Map<UUID,MobileThrowLease> mobileThrowLeases=new HashMap<>();
     final Map<UUID,Entity> ownedEntities=new HashMap<>();
     final long generation=7;
     final String worldName="arena";

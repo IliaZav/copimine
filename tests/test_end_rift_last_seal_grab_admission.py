@@ -1,19 +1,4 @@
-"""A05 / V7-81: what the scheduler asks for must be selectable, honestly.
-
-The master (2026-12-06) requires a temporary grab with a long physical throw
-from the boss in the final fight (V7 §12, A05). The code only ever reaches the
-tentacle culture through ``AMBUSH_GRAB``, and the non-forced cast refuses any
-spell the phase pool omits. So there are exactly two acceptable states:
-
-1. the grab is a selectable final-phase cast, admitted by the ordinary per-spell
-   gate and executed through the real tentacle ambush; or
-2. the grab is still excluded, and nothing in the scheduler pretends to cast it.
-
-The state this probe rules out is the one A05 found: the scheduler requests the
-grab while the pool forbids it, so the requirement silently disappears. A fix
-also may not be a flag flip: the grab must pass the same availability gate as
-every other cast and must be refused once the cocoon is broken.
-"""
+"""A05 / V7-81: the mobile finale admits a real grab through its heavy-cast gate."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,11 +62,11 @@ def test_the_grab_is_admitted_by_the_ordinary_spell_gate():
     assert 'AMBUSH_GRAB' in gate, (
         'the pool is a menu: admission must still be a per-spell decision')
     grab_gate = gate[gate.index('AMBUSH_GRAB'):]
-    assert 'BossPhase.LAST_SEAL' in grab_gate or 'LAST_SEAL' in grab_gate, (
-        'the grab is a final-phase pressure spell')
-    assert 'cocoonBroken()' in grab_gate, (
-        'the grab must stop when the cocoon breaks, together with the other '
-        'final-phase casts')
+    assert 'isMobileLastSeal(liveBoss())' in grab_gate, (
+        'the grab is available only after the arena opens for mobile combat')
+    mobile = body(EVENT.read_text(encoding='utf-8'), 'private boolean isMobileLastSeal(')
+    assert 'BossPhase.LAST_SEAL' in mobile
+    assert 'MobileLastSeal.Stage.MOBILE_COMBAT' in mobile
 
 
 def test_the_grab_runs_the_real_ambush_path():
@@ -104,8 +89,13 @@ def test_the_melee_profile_still_leads_distance_for_the_throw():
         'the grab must target the chosen player, not an arbitrary entity')
 
 
-def test_the_melee_fury_pool_still_owns_last_seal_pressure():
-    pool = body(EVENT.read_text(encoding='utf-8'),
-                'private List<EndRiftAiPolicy.BossSpell> currentBossSpellPool(')
-    assert 'isCurrentBossMeleeFury() ? CocoonFallPolicy.furySpellProfile()' in pool
+def test_the_mobile_scheduler_owns_last_seal_pressure():
+    source = EVENT.read_text(encoding='utf-8')
+    pool = body(source, 'private List<EndRiftAiPolicy.BossSpell> currentBossSpellPool(')
     assert 'BossPhasePolicy.spellPool(bossPhase)' in pool
+    assert 'furySpellProfile' not in pool
+    scheduler = scheduler_requests_grab()
+    assert 'if (!isMobileLastSeal(boss)) return;' in scheduler
+    assert 'bossAmbushOwnsMajorCast()' in scheduler
+    assert 'eventTickCounter < mobileGrabRecoveryUntil' in scheduler
+    assert 'castCurrentBossSpell(boss, spell, false)' in scheduler

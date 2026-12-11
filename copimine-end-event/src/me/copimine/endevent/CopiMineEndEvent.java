@@ -50,7 +50,7 @@ import me.copimine.artifacts.api.EventArtifactRewardRequest;
 import me.copimine.artifacts.api.EventArtifactRewardService;
 import me.copimine.artifacts.api.RewardIssueResult;
 import me.copimine.endevent.domain.ArenaInfernoPolicy;
-import me.copimine.endevent.domain.BossSignatureCastGatePolicy;
+import me.copimine.endevent.domain.OverloadSignatureSchedule;
 import me.copimine.endevent.domain.InfernoSurfacePolicy;
 import me.copimine.endevent.domain.CoreMemorialLayoutPolicy;
 import me.copimine.endevent.domain.InfernoArenaLifecyclePolicy;
@@ -71,7 +71,6 @@ import me.copimine.endevent.domain.BossAbilityState;
 import me.copimine.endevent.domain.BossAbilityId;
 import me.copimine.endevent.domain.BossCastAvailabilityPolicy;
 import me.copimine.endevent.domain.BossCastTimelinePolicy;
-import me.copimine.endevent.domain.EndEventTransferVolumePolicy;
 import me.copimine.endevent.domain.SmallKagunePolicy;
 import me.copimine.endevent.domain.GuardianDeathLedger;
 import me.copimine.endevent.domain.KaguneCocoonGuardianPolicy;
@@ -91,8 +90,6 @@ import me.copimine.endevent.domain.BossImpactGeometryPolicy;
 import me.copimine.endevent.domain.BossSpellGeometryPolicy;
 import me.copimine.endevent.domain.BoundedDiagnosticCounterPolicy;
 import me.copimine.endevent.domain.ChestBeamPolicy;
-import me.copimine.endevent.domain.CocoonBeamPolicy;
-import me.copimine.endevent.domain.ChestBeamAdmissionPolicy;
 import me.copimine.endevent.domain.BossCommandPolicy;
 import me.copimine.endevent.domain.BossAmbushPolicy;
 import me.copimine.endevent.domain.BossCastTimeline;
@@ -213,6 +210,8 @@ import me.copimine.endevent.domain.TentacleGuardianPolicy;
 import me.copimine.endevent.domain.TentacleGuardianLayoutPolicy;
 import me.copimine.client.EndRiftTentacleAnimator;
 import me.copimine.endevent.runtime.PermanentKaguneRig;
+import me.copimine.endevent.runtime.MobileLastSeal;
+import me.copimine.endevent.runtime.MobileKaguneSweep;
 import me.copimine.endevent.domain.TentacleScalingPolicy;
 import me.copimine.endevent.domain.TentacleThrowPolicy;
 import me.copimine.endevent.domain.ShieldOrbitPolicy;
@@ -341,6 +340,7 @@ import me.copimine.endevent.runtime.RealitySplitChamberController;
 import me.copimine.endevent.runtime.RealitySplitTrialController;
 import me.copimine.endevent.runtime.RealitySplitTrialSnapshot;
 import me.copimine.endevent.bridge.EndEventBridgeV4Access;
+import me.copimine.endevent.bridge.EndRiftPresentationEnvelope;
 import me.copimine.endevent.runtime.BossHitboxController;
 import me.copimine.endevent.diagnostics.EndRiftDiagnosticEvent;
 import me.copimine.endevent.diagnostics.EndRiftDiagnosticJson;
@@ -883,7 +883,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * {@code clamp(living party, 1, MAX_LANCE_LANES)}: a solo player gets one
      * honestly single lance, a duo gets two, and any larger party gets three.
      */
-    private static final int MAX_LANCE_LANES = 3;
+    private static final int MAX_LANCE_LANES = 6;
     private static final int MAX_ACTIVE_EVENT_ARROWS = 24;
     private static final int SPELL_FLIGHT_TICKS = 8;
     private static final int SPELL_FLIGHT_RENDER_INTERVAL_TICKS = 2;
@@ -911,30 +911,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final int INFERNO_HEAT_STEP_TICKS = 5;
     /** Chessboard spacing two cold patches must keep, so routes stay passable. */
     private static final int INFERNO_SAFE_CELL_SPACING = 3;
-    /**
-     * Owner request: the Phase 4 signature spells fire at most once at each of
-     * these HP thresholds. The two lists are staggered so the ring and the forge
-     * alternate rather than landing together.
-     *
-     * <p>Every threshold must stay strictly inside the OVERLOAD band
-     * {@code (0.30, 0.45]}: the phase walk moves to RAGE at 0.30, so a lower
-     * entry (the former 0.30/0.26 pair) could never be reached and silently
-     * deleted the second authored cast. The cooldowns still make each set-piece
-     * rare, but the thresholds are now real.</p>
-     */
-    private static final List<Double> OVERLOAD_FIRE_RING_THRESHOLDS = List.of(0.40D, 0.33D);
-    /**
-     * A12/V7-91: the boss forge is not an HP-threshold set-piece.
-     *
-     * <p>§10.3.2 makes the forge a rare global Overload event on its own
-     * cooldown, first request 480t into the active phase, at most twice per
-     * phase. The old list (0.36/0.31) bound it to health windows, so a phase
-     * that never fell through 0.31 -- or whose window was reached while the
-     * heavy slot was busy -- could silently delete the cast. This forge is a
-     * separate mechanic from the Wave 6 Ram forge and shares only its name.</p>
-     */
-    private static final int OVERLOAD_FORGE_FIRST_REQUEST_TICKS = 480;
-    private static final int OVERLOAD_FORGE_MAX_CASTS = 2;
     /** Cycle-scoped seed base; the cast seed mixes in event, generation and time. */
     private static final long INFERNO_CYCLE_SEED = 7_919L;
     private static final int MAX_ACTIVE_WORLD_VFX = 64;
@@ -942,8 +918,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** Authored V5.1 spell meshes refresh less often than the thin beam permitted. */
     private static final long SPELL_VISUAL_DURATION_MILLIS = 1_400L;
     private static final float WORLD_VFX_BEAM_DEFAULT_WIDTH = 0.12F;
-    /** Every world-vfx key of the center-core chest beam starts with this. */
-    private static final String CHEST_BEAM_VFX_PREFIX = "boss-chest-beam-";
     private static final int PORTAL_VISUAL_POINTS = 18;
     private static final int WAVE_FRONT_PARTICLE_MAX_POINTS = 64;
     private static final int FOG_VISUAL_MAX_CELLS = 72;
@@ -1062,20 +1036,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Map<UUID, Long> arenaInfernoLastDamageTick = new HashMap<>();
     private int arenaInfernoArmorWear;
     private List<Location> arenaInfernoVentRoots = List.of();
-    /**
-     * Owner request: the Phase 4 signature spells (Rift Fire Ring, Infernal
-     * Forge) fire at most once per configured HP threshold. Each set records the
-     * thresholds already spent this phase generation, so a signature never spams
-     * the same window twice.
-     */
-    private final Set<Double> overloadFireRingSpentThresholds = new LinkedHashSet<>();
-    /** A12/V7-91: forge casts already spent this Overload phase (max two). */
-    private int infernalForgeCasts;
-    /** A12/V7-91: first tick of the current uninterrupted Overload phase. */
-    private long overloadActiveSinceTick = Long.MIN_VALUE;
-    private long overloadFireRingLastCastTick = Long.MIN_VALUE;
+    private final OverloadSignatureSchedule overloadSignatures = new OverloadSignatureSchedule();
     private BukkitTask overloadFireRingTask;
-    private long infernalForgeLastCastTick = Long.MIN_VALUE;
+    private BukkitTask overloadForgeTask;
     /** Absolute tick until which the broken Infernal Forge shell stays vulnerable. */
     private long infernalForgeVulnerableUntilTick = Long.MIN_VALUE;
     /**
@@ -1619,7 +1582,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         final List<HazardMutationJournal.Entry> cells;
         int next;
         int carvedColumns;
-        int skippedColumns;
+        int occupiedSince = -1;
 
         WaveSixForgeCarve(List<HazardMutationJournal.Entry> cells) {
             this.cells = List.copyOf(cells);
@@ -1635,7 +1598,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             for (var cell : cells) {
                 grouped.computeIfAbsent(new Column(cell.x(), cell.z()), key -> new ArrayList<>(3)).add(cell);
             }
-            columns = new ArrayDeque<>(grouped.values());
+            columns = new ArrayDeque<>(new ArrayList<>(grouped.values()).reversed());
         }
     }
     /** Active structure batches, keyed by journal slot. */
@@ -1643,7 +1606,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                                          String eventId, long generation,
                                          Map<String, String> originals,
                                          Map<String, String> authored,
-                                         List<HazardMutationJournal.Entry> cells) { }
+                                         List<HazardMutationJournal.Entry> cells,
+                                         Set<WaveSixForgePolicy.GridColumn> exitBanks,
+                                         Set<WaveSixForgePolicy.GridColumn> forgeColumns) { }
     private int waveSpawnWave;
     private int waveSpawnGroupIndex;
     private int waveSpawnEntityOffset;
@@ -2105,39 +2070,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private long rageComboGeneration = -1L, rageComboNextTick;
     private boolean bossChestStrikeActive;
     private UUID bossChestStrikeModel;
-    /**
-     * The approved signature ultimate (specification section 7): a giant
-     * center-core chest beam. It is a contact-family cast, but it owns its own
-     * sequence so a stale delayed callback can never resolve a newer beam.
-     */
-    private boolean bossChestBeamActive;
+    private ChestBeamCast bossChestBeam;
     private long bossChestBeamSequence;
-    /**
-     * V7-83: how many resolve stages this cast has admitted. The beam owns its
-     * whole authored timeline, so a re-entered resolve must not start a second
-     * charge; the counter resets with every new accepted cast.
-     */
-    private int bossChestBeamResolveCount;
-    private long bossChestBeamCooldownUntilTick = -1L;
-    /**
-     * The ultimate's lanes, frozen at aim-lock (specification 7.1.3 and 9H.02
-     * shot 3). The readable warning and the damaging ray must be the same
-     * geometry, so the lanes are captured once during the telegraph and the
-     * fire stage reuses them verbatim instead of re-picking targets.
-     */
-    private List<ChestBeamPolicy.Aim> bossChestBeamLockedAims = List.of();
-    /**
-     * The selected players each lane is assigned to, captured with the lanes at
-     * aim-lock. The owner's latest decision makes the fired beam slowly hunt its
-     * assigned body: the target list is used only to track the lane direction by
-     * the bounded {@link ChestBeamPolicy#TRACK_RADIANS_PER_TICK}, never to
-     * re-select a different player at fire time.
-     */
-    private List<UUID> bossChestBeamLockedTargets = List.of();
-    private Location bossChestBeamLockedChest;
-    private long bossChestBeamLockedGeneration = -1L;
-    /** N23-P1-05: stable per-cast seed for the authored full-length beam mesh cue. */
-    private long bossChestBeamCueSeed = 0L;
+    private long bossChestBeamCooldownUntilTick;
+    private long bossChestBeamRetryAt;
+    private BossPhase bossAbilityClockPhase;
+    private long bossAbilityPhaseTicks;
+
     private long bossCastSequence;
     private float bossCastLockedYaw;
     private long bossEdgeVolleySequence;
@@ -2239,6 +2178,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private String eventId = "";
+    private String presentationEnvelopeState;
+    private EndRiftPresentationEnvelope presentationEnvelope;
+    private long nextPresentationEnvelopeCheck;
     private long generation;
     private EventPhase phase = EventPhase.UNCONFIGURED;
     private String worldName = "";
@@ -3101,6 +3043,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         } else if (phase != EventPhase.UNCONFIGURED
                 && EndEventStateMachine.recoveryPhase(phase) != phase
                 && !(testWaveFrontVisualMode && activeWave == 7)
+                && pendingMobileLastSealResume == null
                 && !canResumeWave7ParticipationAfterRestart()
                 && !canResumeWave1AfterRestart()
                 && !canResumeWave2AfterRestart()) {
@@ -3188,7 +3131,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // has not been loaded yet.
             ensureOverlayChunksLoaded(world);
         }
+        if (world != null && pendingMobileLastSealResume != null && phase == EventPhase.BOSS_ACTIVE) {
+            loadMobileLastSealOwnerChunks(world);
+        }
         reindexPersistedCombatEntities();
+        restoreMobileLastSealOwner();
         recoverPersistedBossHitbox();
         restorePersistedWaveSchedule();
         int persistedWave = waveForPhase(phase);
@@ -3469,7 +3416,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * Core.
      */
     private boolean ensureFinalSealBarriersIntact() {
-        if (activeWave != 7 || !BossFinalSealAnchorPolicy.shouldPin(bossPhase)
+        if (activeWave != 7 || bossPhase != BossPhase.LAST_SEAL
                 || lastSealArena != null && lastSealArena.opened(generation) != null) {
             return true;
         }
@@ -4669,8 +4616,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return;
             }
             boolean pending = false;
+            if (saved.entries().stream().allMatch(HazardMutationJournal.Entry::isRiftForgeMutation)) {
+                boolean validOwner = saved.entries().stream().allMatch(entry -> world.getUID().toString().equals(entry.worldId())
+                        && saved.eventId().equals(entry.eventId()) && saved.generation() == entry.generation());
+                if (!validOwner || !restoreWaveSixForgeImmediately(world, saved.entries()) || !journal.markRestored()) {
+                    getLogger().severe("WAVE_SIX_FORGE_RECOVERY_REQUIRED journal=" + journal.path());
+                    forcePhase(EventPhase.RECOVERY_REQUIRED, "WAVE_SIX_STRUCTURE_RESTORE_PENDING");
+                    return;
+                }
+                continue;
+            }
             for (HazardMutationJournal.Entry entry : saved.entries()) {
-                if (!entry.isRiftStructureMutation() && !entry.isRiftForgeMutation()) { pending = true; continue; }
+                if (!entry.isRiftStructureMutation()) { pending = true; continue; }
                 if (!world.getUID().toString().equals(entry.worldId())
                         || !saved.eventId().equals(entry.eventId()) || saved.generation() != entry.generation()) {
                     pending = true;
@@ -5007,6 +4964,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         eventId = snapshot.eventId();
         generation = snapshot.generation();
+        presentationEnvelopeState = snapshot.objectiveProgress().get(EndRiftPresentationEnvelope.STATE_KEY);
+        presentationEnvelope = null;
+        nextPresentationEnvelopeCheck = 0L;
         phase = snapshot.eventPhase();
         if (validWaveTwoRecoveryState) {
             waveTwoCleanupEpoch = restoredWaveTwoCleanupEpoch;
@@ -5221,15 +5181,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         restoreCombatProfiles(snapshot.objectiveProgress());
-        restoreTentacleGuardianState(snapshot.objectiveProgress());
-        try {
-            bossSealEntry = BossRealHealthDamagePolicy.SealEntry.decode(
-                    snapshot.objectiveProgress().get(BossRealHealthDamagePolicy.SealEntry.KEY));
-        } catch (IllegalArgumentException invalid) {
-            bossSealEntry = null;
-            phase = EventPhase.RECOVERY_REQUIRED;
-            recoveryReason = "LAST_SEAL_INVALID_DAMAGE_RECEIPT";
-            getLogger().log(Level.SEVERE, recoveryReason, invalid);
+        bossSealEntry = null;
+        pendingMobileLastSealResume = null;
+        shutdownMobileLastSealCheckpoint = null;
+        if (phase == EventPhase.BOSS_ACTIVE && bossPhase == BossPhase.LAST_SEAL) {
+            try {
+                pendingMobileLastSealResume = MobileLastSeal.resume(
+                        snapshot.objectiveProgress().get(MobileLastSeal.STATE_KEY), generation, eventTickCounter);
+            } catch (IllegalArgumentException obsolete) {
+                // Older cocoon saves and malformed checkpoints restore the world
+                // without ever awarding victory or starting a replacement boss.
+                phase = EventPhase.RECOVERY_REQUIRED;
+                recoveryReason = "LAST_SEAL_CHECKPOINT_REFUSED";
+                encounterController.restore(eventId, generation, phase, null);
+            }
         }
         // A restart must not replay the one global 50% repel.
         bossHalfRepelCommitted = "DONE".equals(
@@ -5239,6 +5204,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     snapshot.objectiveProgress().getOrDefault("boss-edge-volley-next", "0"));
         } catch (NumberFormatException ignored) {
             nextBossEdgeVolleyMillis = 0L;
+        }
+        bossChestBeamCooldownUntilTick = eventTickCounter + restoreBoundedBossTimer(
+                snapshot.objectiveProgress(), "guardian-beam-cooldown-v1", ChestBeamPolicy.COOLDOWN_TICKS);
+        bossAbilityClockPhase = bossPhase;
+        bossAbilityPhaseTicks = restoreBoundedBossTimer(snapshot.objectiveProgress(),
+                "guardian-phase-ticks-v1", Integer.MAX_VALUE);
+        overloadSignatures.reset();
+        for (var family : OverloadSignatureSchedule.Family.values()) {
+            overloadSignatures.restore(family, snapshot.objectiveProgress().get(family.checkpointKey()));
         }
         restoreWave7ReturnParticipation(snapshot);
     }
@@ -5861,6 +5835,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private Map<String, String> objectiveProgressSnapshot() {
         Map<String, String> encoded = new LinkedHashMap<>(waveObjectiveProgressSnapshot());
+        encoded.remove(EndRiftPresentationEnvelope.STATE_KEY);
+        if (presentationEnvelope != null && presentationEnvelope.context().generation() == generation
+                && presentationEnvelope.context().eventUuid().toString().equals(eventId)) {
+            encoded.put(EndRiftPresentationEnvelope.STATE_KEY, presentationEnvelope.encode());
+        } else if (presentationEnvelope == null && presentationEnvelopeState != null) {
+            encoded.put(EndRiftPresentationEnvelope.STATE_KEY, presentationEnvelopeState);
+        }
         if (!waveTwoAssignmentRoster.isEmpty()
                 && (phase == EventPhase.WAVE_2
                 || phase == EventPhase.RECOVERY_REQUIRED && recoveryReason.startsWith("WAVE_TWO_"))) {
@@ -5889,8 +5870,24 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     eventId, generation, Math.max(restoredPreBossElapsedTicks, elapsedTicks)));
             if (preBossHandoffCommitted) encoded.put("pre-boss-handoff", "STARTED");
         }
+        long beamRemaining = bossChestBeam != null ? ChestBeamPolicy.COOLDOWN_TICKS
+                : Math.max(0L, bossChestBeamCooldownUntilTick - eventTickCounter);
+        if (beamRemaining > 0L) encoded.put("guardian-beam-cooldown-v1", Long.toString(beamRemaining));
+        if (bossPhase == bossAbilityClockPhase && bossAbilityPhaseTicks > 0L)
+            encoded.put("guardian-phase-ticks-v1", Long.toString(bossAbilityPhaseTicks));
+        if (bossPhase == BossPhase.OVERLOAD) {
+            for (var family : OverloadSignatureSchedule.Family.values()) {
+                encoded.put(family.checkpointKey(), overloadSignatures.checkpoint(family));
+            }
+        }
         if (bossHalfRepelCommitted) encoded.put("boss-half-repel", "DONE");
-        if (bossSealEntry != null) encoded.put(BossRealHealthDamagePolicy.SealEntry.KEY, bossSealEntry.encode());
+        if (shutdownMobileLastSealCheckpoint != null) {
+            encoded.put(MobileLastSeal.STATE_KEY, shutdownMobileLastSealCheckpoint);
+        } else if (mobileLastSeal != null && bossUuid != null && mobileLastSeal.owns(generation, bossUuid)) {
+            encoded.put(MobileLastSeal.STATE_KEY, mobileLastSeal.checkpoint(eventTickCounter));
+        } else if (pendingMobileLastSealResume != null) {
+            encoded.put(MobileLastSeal.STATE_KEY, pendingMobileLastSealResume.checkpoint(eventTickCounter));
+        }
         if (nextBossEdgeVolleyMillis > 0L) {
             encoded.put("boss-edge-volley-next", Long.toString(nextBossEdgeVolleyMillis));
         }
@@ -6978,6 +6975,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // here can ever tick. Raise the flag first: the Last Seal restore below
         // still puts the original blocks back, but it must not create a task.
         pluginDisabling = true;
+        if (phase == EventPhase.BOSS_ACTIVE && mobileLastSeal != null
+                && (mobileLastSeal.stage() == MobileLastSeal.Stage.REVEAL
+                    || mobileLastSeal.stage() == MobileLastSeal.Stage.MOBILE_COMBAT)) {
+            shutdownMobileLastSealCheckpoint = mobileLastSeal.checkpoint(eventTickCounter);
+        }
         if (riftRam != null) {
             Map<String, String> scopedRamCheckpoint = new LinkedHashMap<>(riftRam.snapshot());
             scopedRamCheckpoint.put("ram.event", eventId);
@@ -8814,6 +8816,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private LastSealArenaReveal lastSealArena;
+    private MobileLastSeal mobileLastSeal;
+    private MobileLastSeal pendingMobileLastSealResume;
+    private String shutdownMobileLastSealCheckpoint;
+    private MobileKaguneSweep mobileSweep;
+    private long mobileGrabRecoveryUntil;
+    private record MobileThrowLease(UUID world, long expiresAt, long landedAt) {}
+    private final Map<UUID, MobileThrowLease> mobileThrowLeases = new HashMap<>();
     private Location lastSealAscentOrigin;
     private Location lastSealAscentTeleportDestination;
     private BukkitTask lastSealDemoTask;
@@ -8893,6 +8902,49 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return lastSealArena != null && lastSealArena.configured() && !approved.isBlank();
     }
 
+    private void loadMobileLastSealOwnerChunks(World world) {
+        try {
+            var envelope = EndRiftPresentationEnvelope.decode(presentationEnvelopeState);
+            var bounds = envelope.context();
+            if (!bounds.eventUuid().toString().equals(eventId) || bounds.generation() != generation) {
+                throw new IllegalArgumentException("Presentation envelope is not owned by the checkpoint");
+            }
+            for (int x = bounds.minX() >> 4; x <= bounds.maxX() >> 4; x++) {
+                for (int z = bounds.minZ() >> 4; z <= bounds.maxZ() >> 4; z++) {
+                    if (world.isChunkGenerated(x, z)) world.getChunkAt(x, z);
+                }
+            }
+        } catch (IllegalArgumentException invalid) {
+            recoveryReason = "LAST_SEAL_RESTART_ENVELOPE_REFUSED";
+            forcePhase(EventPhase.RECOVERY_REQUIRED, recoveryReason);
+            pendingMobileLastSealResume = null;
+        }
+    }
+
+    private void restoreMobileLastSealOwner() {
+        var checkpoint = pendingMobileLastSealResume;
+        if (checkpoint == null || phase != EventPhase.BOSS_ACTIVE) return;
+        LivingEntity boss = liveBoss();
+        if (boss == null || !checkpoint.owns(generation, boss.getUniqueId()) || !isOfficialBoss(boss)
+                || bossPhase != BossPhase.LAST_SEAL) {
+            pendingMobileLastSealResume = null;
+            recoveryReason = "LAST_SEAL_RESTART_BOSS_MISSING";
+            forcePhase(EventPhase.RECOVERY_REQUIRED, recoveryReason);
+            saveStateSync();
+            return;
+        }
+        Location ground = boss.getLocation();
+        if (!isArenaLocation(ground) || !isSafeCombatParticipantLocation(ground, boss)) {
+            Location safe = safeBossSpawnLocation();
+            if (safe == null || !teleportCombatEntity(boss, safe)) {
+                pendingMobileLastSealResume = null;
+                blockOfficialLastSeal(boss, "restart-ground-unavailable");
+                return;
+            }
+        }
+        startArenaMergeScene(boss);
+    }
+
     private boolean startLastSealArenaReveal(LivingEntity boss, boolean demo) {
         String approved = getConfig().getString("last-seal-reveal.approved-plan-sha256", "");
         if (lastSealArena == null || !lastSealArena.configured() || approved.isBlank()
@@ -8902,13 +8954,22 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             Location core = coreCombatAnchorLocation();
             var site = lastSealArena.previewBound(boss.getWorld(), core, lastSealSquare(), lastSealConfiguredVolume("concealed-corridor"),
                     lastSealConfiguredVolume("protected-safe-zone"), this::protectedLastSealCell, eventId);
+            var envelope = ensureEndRiftPresentationEnvelope(boss.getWorld(), UUID.fromString(eventId));
+            if (envelope == null || !envelope.planDigest().equals(site.digest())) {
+                throw new java.io.IOException("published Last Seal plan differs from the event presentation envelope");
+            }
             lastSealArena.begin(site, lastSealSquare(), approved, generation, eventTickCounter);
             stopEventMusic();
-            lastSealAscentOrigin = boss.getLocation().clone();
+            mobileLastSeal = pendingMobileLastSealResume != null
+                    && pendingMobileLastSealResume.owns(generation, boss.getUniqueId())
+                    ? pendingMobileLastSealResume : new MobileLastSeal(generation, boss.getUniqueId(), eventTickCounter);
+            pendingMobileLastSealResume = null;
+            lastSealGroundCollapse = mobileLastSeal.milestone();
+            lastSealScenePublishTick = Long.MIN_VALUE;
             freezeLastSealActor(boss);
             getLogger().info("LAST_SEAL_REVEAL_BEGIN generation=" + generation + " plan=" + site.digest());
             return true;
-        } catch (java.io.IOException invalid) {
+        } catch (java.io.IOException | IllegalArgumentException invalid) {
             getLogger().warning("LAST_SEAL_REVEAL_REFUSED " + invalid.getMessage());
             return false;
         }
@@ -8932,57 +8993,47 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         var scene = lastSealArena.environment();
         Location origin = scene.origin();
         if (origin == null) return;
-        int deaths = guardianDeaths.destroyedCount();
         long tick = eventTickCounter;
-        scene.updateFallback(guardianDeaths::isDestroyed, lastSealGroundCollapse);
         if (lastSealSceneFirstTick == Long.MIN_VALUE) lastSealSceneFirstTick = tick;
         boolean settled = tick - lastSealSceneFirstTick >= 65;
         if (!restoring && lastSealScenePublishTick != Long.MIN_VALUE
-                && tick - lastSealScenePublishTick < 100 && deaths == lastSealSceneDeathCount) return;
+                && tick - lastSealScenePublishTick < 100) return;
         lastSealScenePublishTick = tick;
-        lastSealSceneDeathCount = deaths;
-        var audience = eventAudience();
-        for (var cue : scene.cues()) {
-            long seed = scene.seedFor(cue);
-            var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(cue.token(), seed, null);
-            int stage = 0;
-            if (cue.guardianSlot() >= 0) {
-                int slot = cue.token().equals("seal_dais") && guardianRosterOriginal > 0
-                        ? cue.guardianSlot() % guardianRosterOriginal : cue.guardianSlot();
-                if (guardianDeaths.isDestroyed(slot)) stage = 1;
-                // Arena supports up to eight guardians; the last two share the final structural sector.
-                if (cue.token().equals("seal_rib") && cue.guardianSlot() == 6
-                        && guardianDeaths.isDestroyed(7)) stage |= 2;
-            } else if (cue.token().startsWith("seal_fracture_")) {
-                stage = Math.min(8, deaths);
+        try {
+            scene.updateFallback(slot -> false, lastSealGroundCollapse);
+            var audience = eventAudience();
+            for (var cue : scene.cues()) {
+                long seed = scene.seedFor(cue);
+                var key = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(cue.token(), seed, null);
+                int stage = 0;
+                if (settled) stage |= 16;
+                if (lastSealGroundCollapse >= 1) stage |= 32;
+                if (lastSealGroundCollapse >= 2) stage |= 64;
+                if (restoring) stage = 255;
+                if (spellCasts.publish(key, eventId, generation, worldVfxDimension(origin), origin,
+                        cue.lanes(), tick, restoring ? 42 : 260, stage, !restoring, audience, this::sendSpellCast)) {
+                    lastSealSceneCasts.add(key);
+                }
             }
-            if (settled) stage |= 16;
-            if (lastSealGroundCollapse >= 1) stage |= 32;
-            if (lastSealGroundCollapse >= 2) stage |= 64;
-            if (restoring) stage = 255;
-            if (spellCasts.publish(key, eventId, generation, worldVfxDimension(origin), origin,
-                    cue.lanes(), tick, restoring ? 42 : 260, stage, !restoring, audience, this::sendSpellCast)) {
-                lastSealSceneCasts.add(key);
+            if (openingsJustRevealed) {
+                origin.getWorld().playSound(origin, Sound.BLOCK_RESPAWN_ANCHOR_SET_SPAWN,
+                        SoundCategory.BLOCKS, 2.1F, .48F);
             }
-        }
-        if (openingsJustRevealed) {
-            origin.getWorld().playSound(origin, Sound.BLOCK_RESPAWN_ANCHOR_SET_SPAWN,
-                    SoundCategory.BLOCKS, 2.1F, .48F);
+        } catch (RuntimeException failure) {
+            getLogger().log(Level.WARNING, "LAST_SEAL_SCENE_PUBLISH_DEGRADED generation=" + generation, failure);
         }
     }
 
     private boolean tickLastSealGroundCollapse(LivingEntity boss) {
-        if (!isCurrentBossMeleeFury() || lastSealGroundCollapse >= 2
-                || eventTickCounter < nextLastSealGroundCollapseTick) return true;
-        double threshold = lastSealGroundCollapse == 0 ? .20D : .10D;
-        if (boss.getHealth() > bossMaxHealth(boss) * threshold) return true;
-        lastSealGroundCollapse++;
+        if (!isMobileLastSeal(boss)) return true;
+        Integer milestone = mobileLastSeal.nextMilestone(boss.getHealth(), bossMaxHealth(boss));
+        if (milestone == null) return true;
+        lastSealGroundCollapse = milestone;
         if (isOfficialBoss(boss) && !saveStateSync()) {
+            mobileLastSeal.rollbackMilestone();
             lastSealGroundCollapse--;
-            blockOfficialLastSeal(boss, "ground-collapse-checkpoint-failed");
-            return false;
+            return true;
         }
-        nextLastSealGroundCollapseTick = eventTickCounter + 60L;
         lastSealScenePublishTick = Long.MIN_VALUE;
         publishLastSealEnvironment(false, false);
         var scene = lastSealArena == null ? null : lastSealArena.environment();
@@ -9065,79 +9116,48 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean tickLastSealArenaReveal(LivingEntity boss) {
-        if (lastSealArena == null || !lastSealArena.active(generation)) return false;
+        if (mobileLastSeal == null || !mobileLastSeal.owns(generation, boss.getUniqueId())
+                || !lastSealArena.active(generation)) return false;
         try {
             boolean wasOpen = lastSealArena.opened(generation) != null;
             lastSealArena.tick(boss.getWorld(), coreCombatAnchorLocation(), generation, eventTickCounter,
                     lastSealProtectedCells());
-            boolean justOpened = !wasOpen && lastSealArena.opened(generation) != null;
-            if (justOpened) {
-                for (Player viewer : eventAudience()) refreshClientBindingsForPlayer(viewer);
-            }
-            publishLastSealEnvironment(false, justOpened);
-            if (lastSealArena.sceneReady(generation)) {
-                if (sealCocoonPlacement == null) {
-                    Location anchor = finalSealCoreAnchorLocation();
-                    if (anchor == null || !isArenaLocation(anchor) || !anchor.getWorld().equals(boss.getWorld())) {
-                        throw new java.io.IOException("Last Seal cocoon has no approved centre");
+            boolean open = lastSealArena.opened(generation) != null;
+            if (open && !wasOpen) {
+                for (Player viewer : eventAudience()) {
+                    try {
+                        refreshClientBindingsForPlayer(viewer);
+                    } catch (RuntimeException failure) {
+                        getLogger().log(Level.WARNING, "LAST_SEAL_SCENE_BIND_DEGRADED generation=" + generation, failure);
                     }
-                    double chestOffset = boss.getHeight() * .60D;
-                    sealCocoonPlacement = lastSealArena.fitCocoon(
-                            anchor.clone().add(0D, chestOffset, 0D), chestOffset, lastSealProtectedCells(),
-                            feet -> cocoonFallBodyClear(boss, feet));
-                    if (sealCocoonPlacement == null) {
-                        throw new java.io.IOException("Last Seal cocoon does not fit the approved arena");
-                    }
-                    getLogger().info("LAST_SEAL_COCOON_ADMITTED generation=" + generation
-                            + " radius=" + sealCocoonPlacement.radius());
                 }
-                publishSealCocoon(boss);
             }
-            if (lastSealArena.playing(generation, eventTickCounter)) {
-                freezeLastSealActor(boss);
-                boolean ascend = lastSealArena.takeAscension(generation, eventTickCounter);
-                if (ascend && !guardianDeaths.cocoonBroken()) {
-                    lastSealAscentOrigin = boss.getLocation().clone();
-                    spawnLastSealAscensionBurst(boss);
-                    playEventMusic(musicForPhase());
+            publishLastSealEnvironment(false, open && !wasOpen);
+            if (mobileLastSeal.open(open, eventTickCounter)) {
+                boss.setGravity(true);
+                if (boss instanceof Mob mob) {
+                    mob.setAI(true);
+                    mob.setAware(true);
                 }
-                if (lastSealArena.ascensionStarted(generation) && !guardianDeaths.cocoonBroken()) {
-                    double progress = lastSealArena.ascentProgress(generation, eventTickCounter);
-                    Location destination = finalSealCoreAnchorLocation();
-                    if (destination == null || lastSealAscentOrigin == null
-                            || destination.getWorld() != boss.getWorld()) throw new java.io.IOException("ascent has no Core anchor");
-                    double t = progress * progress * (3 - 2 * progress);
-                    Vector ahead = destination.toVector().subtract(lastSealAscentOrigin.toVector());
-                    Location next = lastSealAscentOrigin.clone().add(ahead.multiply(t));
-                    next.setYaw(boss.getLocation().getYaw());
-                    Location current = boss.getLocation();
-                    if (!cocoonFallBodyClear(boss, next)
-                            || !hasProjectileBlockLineOfSight(current, next)) {
-                        throw new java.io.IOException("approved ascent route is obstructed from "
-                                + locationText(current) + " to " + locationText(next));
-                    }
-                    if (current.distanceSquared(next) > .0001D) {
-                        lastSealAscentTeleportDestination = next;
-                        try {
-                            if (!teleportCombatEntity(boss, next) || boss.getLocation().distanceSquared(next) > .01D) {
-                                throw new java.io.IOException("approved ascent move was not applied at " + locationText(next));
-                            }
-                        } finally {
-                            lastSealAscentTeleportDestination = null;
-                        }
-                    }
-                    if (progress >= .85D) startCurrentLastSealVisuals(boss);
+                playEventMusic(musicForPhase());
+                if (isOfficialBoss(boss) && !saveStateSync()) {
+                    throw new java.io.IOException("mobile combat checkpoint failed");
                 }
-                updateBossBar(boss);
-                return true;
+                getLogger().info("LAST_SEAL_MOBILE_COMBAT generation=" + generation
+                        + " boss=" + boss.getUniqueId() + " hp=" + boss.getHealth());
+                return false;
             }
-            lastSealAscentOrigin = null;
-            return false;
+            if (mobileLastSeal.stage() != MobileLastSeal.Stage.REVEAL) return false;
+            if (mobileLastSeal.age(eventTickCounter) >= MobileLastSeal.REVEAL_DEADLINE) {
+                throw new java.io.IOException("arena did not open by its reveal deadline");
+            }
+            freezeLastSealActor(boss);
+            updateBossBar(boss);
+            return true;
         } catch (java.io.IOException | RuntimeException error) {
             getLogger().warning("LAST_SEAL_REVEAL_ABORTED " + error.getMessage());
-            boolean restored = restoreLastSealArena();
-            if (isOfficialBoss(boss)) blockOfficialLastSeal(boss, "reveal-aborted");
-            else if (restored) startCurrentLastSealVisuals(boss);
+            restoreLastSealArena();
+            blockOfficialLastSeal(boss, "reveal-aborted");
             return true;
         }
     }
@@ -9149,11 +9169,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             mob.setAware(false);
             mob.setAI(false);
         }
-        boss.setGravity(false);
-        boss.setVelocity(new Vector());
+        boss.setGravity(true);
+        var velocity = boss.getVelocity();
+        boss.setVelocity(new Vector(0D, Math.min(0D, velocity.getY()), 0D));
     }
 
     private boolean restoreLastSealArena() {
+        if (mobileLastSeal != null) mobileLastSeal.restore();
+        stopMobileSweep("arena-restoration");
         lastSealAscentOrigin = null;
         if (lastSealArena == null || !lastSealArena.needsRecovery()) return true;
         try {
@@ -9407,9 +9430,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             boolean playing = tickLastSealArenaReveal(boss);
             if (!playing) {
-                freezeLastSealActor(boss);
                 startCurrentLastSealVisuals(boss);
-                tickCurrentTentacles(boss);
             }
         }, 1L, 5L);
         message(sender, "&aДемо Last Seal запущено. Площадка восстановится автоматически. /cmend arena reveal-stop");
@@ -13010,17 +13031,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         blackFogRecoveryCheckpoint = Map.of();
         ritualSphereRecoveryCheckpoint = Map.of();
         wave1RecoveryCheckpoint = Map.of();
-        // The center-core chest beam is major-cast state: a reset must retract
-        // every beam, invalidate its delayed stages and clear its cooldown so a
-        // fresh generation can use the ultimate again.
-        bossChestBeamSequence++;
-        bossChestBeamActive = false;
-        bossChestBeamCooldownUntilTick = -1L;
-        bossChestBeamLockedAims = List.of();
-        bossChestBeamLockedTargets = List.of();
-        bossChestBeamLockedChest = null;
-        bossChestBeamLockedGeneration = -1L;
-        clearWorldVfxBeamsByPrefix(CHEST_BEAM_VFX_PREFIX);
+        stopChestBeam("session-reset");
+        bossChestBeamCooldownUntilTick = 0L;
+        bossChestBeamRetryAt = 0L;
+        clearOverloadSignatureCasts();
+        overloadSignatures.reset();
+        bossAbilityClockPhase = null;
+        bossAbilityPhaseTicks = 0L;
         activeWave = 0;
         phaseDeadlineMillis = 0L;
         recoveryReason = "";
@@ -14338,6 +14355,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || !(event.getProjectile() instanceof Arrow arrow)) {
             return;
         }
+        if (currentSpireMovement(skeleton) != null) {
+            event.setCancelled(true);
+            return;
+        }
         if (!isWaveProjectileShooterAllowed(skeleton)) {
             event.setCancelled(true);
             if (arrow.isValid() && !arrow.isDead()) arrow.remove();
@@ -14698,6 +14719,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!(event.getDamager() instanceof Arrow arrow) || !isEventArrow(arrow)) {
             return;
         }
+        if (riftRam != null && riftRam.ownsSpireAreaProjectile(arrow)) {
+            // These physical projectiles resolve once from accepted collision.
+            event.setCancelled(true);
+            return;
+        }
         if (event.isCancelled()) {
             cleanupEventArrow(arrow.getUniqueId());
             return;
@@ -14991,6 +15017,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onEventArrowHit(ProjectileHitEvent event) {
         if (event.getEntity() instanceof Arrow arrow && isEventArrow(arrow)) {
+            if (riftRam != null && riftRam.ownsSpireAreaProjectile(arrow)) {
+                if (event.getHitBlock() != null || event.getHitEntity() instanceof Player)
+                    riftRam.spireProjectileImpact(arrow, arrow.getLocation());
+                return;
+            }
             if (event.getHitEntity() != null) {
                 // Paper may dispatch the collision event before the matching
                 // entity-damage event. Keep ownership for one tick so a valid
@@ -20247,6 +20278,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (localTextureShowcase || !bootstrapped || !isEnabled()) {
             return;
         }
+        tickMobileSweep(liveBoss());
         boolean cocoonUpdated = tickBossCocoonPresentation();
         boolean waveCombat = isCombatPhase() || hasLiveTestWaveEntities();
         if (!waveCombat && !isBossCombatRuntimeActive(liveBoss())) return;
@@ -21062,6 +21094,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         double radius = waveMovementRadius();
         for (Entity entity : new ArrayList<>(ownedEntities.values())) {
+            if (currentSpireMovement(entity) != null) continue;
             String kind = readString(entity, keyKind);
             if (isWaveCombatKind(kind) && isLiveOwnedEntity(entity.getUniqueId())) {
                 enforceCombatLeash(entity, anchor, radius, "WAVE_AI_LEASH");
@@ -22244,6 +22277,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && blackFogPhase == BlackFogPhase.FOG) return false;
         if (!isLiveOwnedEntity(shooter.getUniqueId())
                 || !ownedBySession(shooter, eventId, generation)) return false;
+        WaveSixPillarSkeletonPolicy.Movement spire = currentSpireMovement(shooter);
+        if (spire != null) return spire != WaveSixPillarSkeletonPolicy.Movement.FALLING;
         if (isRitualConvertedMob(shooter)) {
             return shooter instanceof Mob mob
                     && isRitualConvertedTargetAllowed(shooter, mob.getTarget())
@@ -22598,7 +22633,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * motionless and apparently un-hittable display.
      */
     private void ensureEventCombatAi(Entity entity) {
-        if (entity == null) {
+        if (entity == null || currentSpireMovement(entity) != null) {
             return;
         }
         if (isOfficialNumberedWaveMob(entity)
@@ -23302,50 +23337,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * has already transformed.
      */
     private void startArenaMergeScene(LivingEntity boss) {
-        if (boss == null || config == null || taskRegistry == null) return;
-        Location anchor = lastSealSealFloor(boss);
-        if (anchor == null) {
-            getLogger().warning("BOSS_ARENA_MERGE_SKIPPED event=" + eventId
-                    + " reason=no-safe-floor");
-            if (isOfficialBoss(boss)) blockOfficialLastSeal(boss, "missing-safe-floor");
-            else startCurrentLastSealVisuals(boss);
-            return;
-        }
-        arenaMergeRevealOwnsAscension = false;
-        revealCommitted.set(false);
-        arenaMergeRevealPending = isOfficialBoss(boss) || allowsDisposableLastSealReveal(boss);
-        if (isOfficialBoss(boss) && arenaMergeRevealPending && !officialLastSealPlanReady()) {
-            arenaMergeRevealPending = false;
+        if (boss == null || localTextureShowcase || !isBossCombatRuntimeActive(boss)
+                || mobileLastSeal != null && mobileLastSeal.owns(generation, boss.getUniqueId())) return;
+        if (!startLastSealArenaReveal(boss, allowsDisposableLastSealReveal(boss))) {
             blockOfficialLastSeal(boss, "missing-or-invalid-approved-plan");
             return;
         }
-        if (!isOfficialBoss(boss) && !allowsDisposableLastSealReveal(boss)) {
-            arenaMergeRevealPending = false;
+        if (isOfficialBoss(boss) && !saveStateSync()) {
+            restoreLastSealArena();
+            blockOfficialLastSeal(boss, "reveal-checkpoint-failed");
         }
-        double radius = Math.max(4.0D, boundedCombatRadius(config.arenaRadius()));
-        UUID owner = boss.getUniqueId();
-        String ownerEvent = eventId;
-        long ownerGeneration = generation;
-        BossPhase ownerPhase = bossPhase;
-        BossPresentationEffects.playArenaMerge(this, boss, anchor, radius,
-                beat -> onArenaMergeBeat(boss, beat), () -> eventTickCounter,
-                () -> phase != EventPhase.RECOVERY_REQUIRED && taskRegistry != null && taskRegistry.owns(ownerGeneration)
-                        && generation == ownerGeneration && Objects.equals(eventId, ownerEvent)
-                        && Objects.equals(bossUuid, owner)
-                        && ownedBySession(boss, ownerEvent, ownerGeneration)
-                        && bossPhase == ownerPhase,
-                this::eventAudience, this::isEventParticleViewer, this::registerEncounterTask);
-        getLogger().info("BOSS_ARENA_MERGE_STARTED event=" + eventId + " boss=" + owner
-                + " total_ms=" + ArenaMergeCinematicPolicy.totalMillis()
-                + " reveal_commit_ms=" + ArenaMergeCinematicPolicy.revealCommitMillis()
-                + " radius=" + radius);
     }
 
-    /**
-     * One shot of the arena-merge scene: banner, authored cue, pose and — at the
-     * two directed boundaries — the physical reveal commit and the ascension
-     * burst. Everything is fenced to the entering attempt.
-     */
     private void blockOfficialLastSeal(LivingEntity boss, String reason) {
         freezeLastSealActor(boss);
         recoveryReason = "LAST_SEAL_REVEAL_REQUIRED:" + reason;
@@ -25413,6 +25416,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * to this generation's bounded AI controller and must chase players.
      */
     private boolean isWaveAiCombatEntity(Entity entity) {
+        if (currentSpireMovement(entity) != null) return false;
         if (isFogFrozenCombatEntity(entity)) return false;
         if (isWaveFogAiHeld(entity)) return false;
         if (isCurrentRitualGuard(entity)) return false;
@@ -25525,27 +25529,37 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean isInsideOwnedWaveSixForge(Location feet) {
-        if (feet == null || activeWave != 6 || waveSixStructures.isEmpty()
-                || feet.getBlockY() < arenaMinY - WaveSixForgePolicy.MAX_DEPTH
-                || feet.getBlockY() >= arenaMinY) return false;
+        if (feet == null || activeWave != 6 || waveSixStructures.isEmpty()) return false;
         World world = feet.getWorld();
         int x = feet.getBlockX(), z = feet.getBlockZ();
         if (world == null || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
         int floor = combatFloorY();
         if (!WaveSixForgePolicy.ownsFloorDepth(floor, feet.getBlockY())
-                || !isArenaLocation(new Location(world, feet.getX(), floor, feet.getZ()))
-                || !world.getBlockAt(x, floor, z).getType().isAir()) return false;
+                || !isArenaLocation(new Location(world, feet.getX(), floor, feet.getZ()))) return false;
         for (WaveSixStructureBatch batch : waveSixStructures.values()) {
-            if (batch.world() != world || batch.generation() != generation || !Objects.equals(eventId, batch.eventId())
-                    || !"minecraft:air".equals(batch.authored().get(x + ":" + floor + ":" + z))) continue;
-            for (int depth = 1; depth <= WaveSixForgePolicy.MAX_DEPTH; depth++) {
-                int bottom = floor - depth;
-                String lava = batch.authored().get(x + ":" + bottom + ":" + z);
-                if (lava != null && lava.startsWith("minecraft:lava[") && feet.getY() >= bottom
-                        && world.getBlockAt(x, bottom, z).getBlockData().getAsString().equals(lava)) return true;
-            }
+            int bottom = matchingWaveSixForgeBottom(batch, world, floor, x, z, false);
+            if (bottom != Integer.MIN_VALUE && feet.getY() >= bottom) return true;
         }
         return false;
+    }
+
+    private int matchingWaveSixForgeBottom(WaveSixStructureBatch batch, World world, int floor,
+                                           int x, int z, boolean lavaOnly) {
+        if (batch == null || batch.world() != world || batch.generation() != generation
+                || !Objects.equals(eventId, batch.eventId()) || !world.isChunkLoaded(x >> 4, z >> 4)
+                || !batch.forgeColumns().contains(new WaveSixForgePolicy.GridColumn(x, z))) {
+            return Integer.MIN_VALUE;
+        }
+        for (int depth = 0; depth <= WaveSixForgePolicy.MAX_DEPTH; depth++) {
+            int y = floor - depth;
+            String expected = batch.authored().get(x + ":" + y + ":" + z);
+            if (expected == null || !world.getBlockAt(x, y, z).getBlockData().getAsString().equals(expected)) break;
+            if (depth == 0 || expected.equals("minecraft:air")) continue;
+            if (expected.startsWith("minecraft:lava[") || expected.equals("minecraft:lava")
+                    || !lavaOnly && expected.equals("minecraft:polished_blackstone")) return y;
+            break;
+        }
+        return Integer.MIN_VALUE;
     }
 
     private boolean isInsideOwnedPrisonerAnchor(Player player) {
@@ -30759,10 +30773,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 };
                 tagEliteArrowModel(arrow, model);
                 arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-                // The falling hail volley is a real drop: gravity on, pushed
-                // straight down. The rupture bolt keeps its aimed ballistic arc
-                // and the triple-shot fan keeps its authored straight flight.
-                boolean falls = kind != WaveSixPillarSkeletonPolicy.ArrowKind.TRIPLE;
+                // Only hail falls. The locked triple and heavy shot travel
+                // straight to a physical collision, with no tracking.
+                boolean falls = kind == WaveSixPillarSkeletonPolicy.ArrowKind.RAIN;
                 arrow.setGravity(falls);
                 if (kind == WaveSixPillarSkeletonPolicy.ArrowKind.RAIN)
                     arrow.setVelocity(new Vector(0, -WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED, 0));
@@ -30805,6 +30818,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public int placeForgeTerrain(java.util.List<int[]> cells, java.util.List<String> materials) {
                 return placeWaveSixForge(ownerEvent, ownerGeneration, cells, materials);
             }
+            public boolean ownsForgeLava(int batchId, World world, int x, int z) {
+                return ownerGeneration == generation && Objects.equals(eventId, ownerEvent) && activeWave == 6
+                        && matchingWaveSixForgeBottom(waveSixStructures.get(batchId), world,
+                                combatFloorY(), x, z, true) != Integer.MIN_VALUE;
+            }
             public RiftRamEncounter.ForgeProgress advanceForgeTerrain(int batchId) {
                 return advanceWaveSixForge(batchId, ownerEvent, ownerGeneration);
             }
@@ -30838,49 +30856,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (!clearRiftRamRestartPresentation()) return;
             riftRam.restore(riftRamCheckpoint);
         } else riftRam.start(currentWaveScalePlayers);
-        // A09/V7-87: the authored client plates own the bolted armour. The
-        // encounter starts with its panels hidden and only the host can see
-        // bindings, so the fallback is shown here for a viewer that cannot
-        // draw the signed plate. This runs again on every binding refresh.
-        syncRiftRamArmorOwner();
-    }
-
-    /**
-     * A09/V7-87: exactly one viewer-visible owner of the Ram's bolted armour.
-     *
-     * <p>A bound client that reports the signed visual as applied draws the
-     * authored plates, and then the server panels must be hidden. If any
-     * living viewer cannot draw them -- an older client, a refused texture or
-     * an unbound binding -- the panels become the fallback again, so the Ram
-     * is never left unarmoured. The collision volume never depends on this.
-     */
-    private void syncRiftRamArmorOwner() {
-        if (riftRam == null || !riftRam.ready()) return;
-        boolean fallback = !viewersDrawAuthoredPlates();
-        if (riftRam.serverArmorPanels() == fallback) return;
-        getLogger().info("ARENA_RAM_ARMOR_OWNER event=" + eventId
-                + " generation=" + generation + " owner=" + (fallback ? "server-fallback" : "client-plates"));
-        riftRam.setServerArmorPanels(fallback);
-    }
-
-    /**
-     * A09/V7-87: whether every living viewer of the Reborn Ram can draw the
-     * authored plate. Only a bound client whose binding is ready can render the
-     * signed visual, so an absent, dead or unbound viewer keeps the server
-     * fallback alive instead of leaving a bare Ravager.
-     */
-    private boolean viewersDrawAuthoredPlates() {
-        boolean any = false;
-        for (Player viewer : Bukkit.getOnlinePlayers()) {
-            if (!isEventVisualViewer(viewer)) continue;
-            any = true;
-            if (!clientBindingReadyPlayers.contains(viewer.getUniqueId())
-                    || endEventBridgeV4 == null || !endEventBridgeV4.isReady(viewer.getUniqueId())) {
-                return false;
-            }
-        }
-        // No living viewer: nothing to draw, so the fallback is the safe owner.
-        return any;
     }
 
     /**
@@ -31252,7 +31227,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     refusedColumns.add(new Column(x, z));
                     continue;
                 }
-            } else if (!block.getType().isAir()) {
+            } else if (!block.getType().isAir() || isWaveSixForgeRoute(x, z)) {
                 getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=occupied cell=" + x + "," + y + "," + z
                         + " type=" + block.getType());
                 return -1;
@@ -31330,6 +31305,51 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             getLogger().severe("WAVE_SIX_STRUCTURE_REFUSED reason=player-in-structure");
             return -1;
         }
+        Set<WaveSixForgePolicy.GridColumn> exitBanks = Set.of();
+        Set<WaveSixForgePolicy.GridColumn> forgeColumns = Set.of();
+        if (terrain) {
+            Map<WaveSixForgePolicy.GridColumn, Integer> depths = new LinkedHashMap<>();
+            Map<WaveSixForgePolicy.GridColumn, List<Block>> columns = new LinkedHashMap<>();
+            for (int index = 0; index < admitted.size(); index++) {
+                Block block = admitted.get(index);
+                var column = new WaveSixForgePolicy.GridColumn(block.getX(), block.getZ());
+                columns.computeIfAbsent(column, key -> new ArrayList<>(3)).add(block);
+                if (Bukkit.createBlockData(admittedMaterials.get(index)).getMaterial() == Material.LAVA
+                        && forgeRimClear(world, column, trenchFloor)) {
+                    depths.put(column, trenchFloor - block.getY());
+                }
+            }
+            // Protected and occupied columns are out of depths. Prove egress on
+            // this final set, using live support and clearance at dry banks.
+            var egress = WaveSixForgePolicy.egressAfterClipping(depths, bank ->
+                    isArenaLocation(new Location(world, bank.x() + .5D, trenchFloor, bank.z() + .5D))
+                            && stableForgeFoundation(world, bank.x(), trenchFloor, bank.z())
+                            && forgeRimClear(world, bank, trenchFloor));
+            if (egress.lava().isEmpty()) {
+                getLogger().warning("WAVE_SIX_FORGE_REFUSED reason=no-post-clip-egress columns=" + columns.size());
+                return -1;
+            }
+            admitted.clear();
+            admittedMaterials.clear();
+            String air = Material.AIR.createBlockData().getAsString();
+            String lava = Material.LAVA.createBlockData().getAsString();
+            String step = Material.POLISHED_BLACKSTONE.createBlockData().getAsString();
+            List<WaveSixForgePolicy.GridColumn> ordered = new ArrayList<>(egress.steps());
+            ordered.addAll(egress.lava());
+            for (var column : ordered) {
+                int bottom = trenchFloor - depths.get(column);
+                for (Block block : columns.get(column)) {
+                    admitted.add(block);
+                    admittedMaterials.add(block.getY() != bottom ? air
+                            : egress.lava().contains(column) ? lava : step);
+                }
+            }
+            exitBanks = egress.banks();
+            forgeColumns = Set.copyOf(ordered);
+            getLogger().info("WAVE_SIX_FORGE_EGRESS event=" + ownerEvent + " lava=" + egress.lava().size()
+                    + " steps=" + egress.steps().size() + " exits=" + exitBanks.size()
+                    + " excluded=" + (columns.size() - ordered.size()));
+        }
         for (int index = 0; index < admitted.size(); index++) {
             Block block = admitted.get(index);
             String key = block.getX() + ":" + block.getY() + ":" + block.getZ();
@@ -31350,7 +31370,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return -1;
         }
         waveSixStructures.put(slot, new WaveSixStructureBatch(journal, world, ownerEvent,
-                ownerGeneration, originals, authored, List.copyOf(entries)));
+                ownerGeneration, originals, authored, List.copyOf(entries), exitBanks, forgeColumns));
         if (terrain) {
             waveSixForgeCarves.put(slot, new WaveSixForgeCarve(entries));
             getLogger().info("WAVE_SIX_FORGE_PREPARED event=" + ownerEvent
@@ -31385,8 +31405,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean stableForgeFoundation(World world, int x, int y, int z) {
         if (y < world.getMinHeight() || y >= world.getMaxHeight() || !world.isChunkLoaded(x >> 4, z >> 4)) return false;
         Block below = world.getBlockAt(x, y, z);
-        return below.getType().isSolid() && !below.isLiquid()
+        return below.getType().isOccluding() && !below.isLiquid()
                 && !(below.getState(false) instanceof org.bukkit.block.TileState);
+    }
+
+    private boolean forgeRimClear(World world, WaveSixForgePolicy.GridColumn column, int floor) {
+        return floor + 2 < world.getMaxHeight() && world.isChunkLoaded(column.x() >> 4, column.z() >> 4)
+                && world.getWorldBorder().isInside(new Location(world, column.x() + .5D, floor + 1, column.z() + .5D))
+                && world.getBlockAt(column.x(), floor + 1, column.z()).getType().isAir()
+                && world.getBlockAt(column.x(), floor + 2, column.z()).getType().isAir();
+    }
+
+    private boolean isWaveSixForgeRoute(int x, int z) {
+        var column = new WaveSixForgePolicy.GridColumn(x, z);
+        return waveSixStructures.values().stream()
+                .anyMatch(batch -> batch.exitBanks().contains(column) || batch.forgeColumns().contains(column));
     }
 
     private RiftRamEncounter.ForgeProgress advanceWaveSixForge(int id, String ownerEvent, long ownerGeneration) {
@@ -31401,6 +31434,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         World world = batch.world();
         int budget = WAVE_SIX_FORGE_BLOCKS_PER_TICK;
         try {
+            int floor = combatFloorY();
+            if (batch.exitBanks().stream().anyMatch(bank -> !forgeRimClear(world, bank, floor)
+                    || !stableForgeFoundation(world, bank.x(), floor, bank.z()))) {
+                throw new IllegalStateException("forge exit bank changed during carve");
+            }
             while (carve.next < carve.cells.size()) {
                 var first = carve.cells.get(carve.next);
                 int end = carve.next + 1;
@@ -31419,12 +31457,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 var column = new BoundingBox(first.x(), bottom, first.z(),
                         first.x() + 1D, first.floorY() + 2.2D, first.z() + 1D);
                 if (!stableForgeFoundation(world, first.x(), bottom - 1, first.z())
-                        || !world.getNearbyEntities(column, actor -> (actor instanceof Player || actor instanceof Ravager)
-                        && actor.isValid() && !actor.isDead()).isEmpty()) {
-                    carve.next = end;
-                    carve.skippedColumns++;
-                    continue;
+                        || !forgeRimClear(world, new WaveSixForgePolicy.GridColumn(first.x(), first.z()), floor)) {
+                    throw new IllegalStateException("forge support or clearance changed during carve");
                 }
+                if (!world.getNearbyEntities(column, actor -> actor instanceof LivingEntity
+                        && actor.isValid() && !actor.isDead()).isEmpty()) {
+                    int now = Bukkit.getCurrentTick();
+                    if (carve.occupiedSince < 0) carve.occupiedSince = now;
+                    if (now - carve.occupiedSince >= 100) {
+                        throw new IllegalStateException("forge column remained occupied during carve");
+                    }
+                    return RiftRamEncounter.ForgeProgress.IN_PROGRESS;
+                }
+                carve.occupiedSince = -1;
                 for (int i = carve.next; i < end; i++) {
                     var cell = carve.cells.get(i);
                     Block block = world.getBlockAt(cell.x(), cell.floorY(), cell.z());
@@ -31456,7 +31501,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             waveSixForgeCarves.remove(id);
             getLogger().info("WAVE_SIX_FORGE_PLACED event=" + ownerEvent + " generation=" + ownerGeneration
-                    + " batch=" + id + " columns=" + carve.carvedColumns + " occupied=" + carve.skippedColumns);
+                    + " batch=" + id + " columns=" + carve.carvedColumns);
             return RiftRamEncounter.ForgeProgress.COMPLETE;
         } catch (RuntimeException failure) {
             waveSixForgeCarves.remove(id);
@@ -31485,38 +31530,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             var column = cooling.columns.getFirst();
             if (column.size() > budget) break;
             budget -= column.size();
+            if (!restoreWaveSixForgeColumn(world, column)) break;
             cooling.columns.removeFirst();
-            var first = column.getFirst();
-            if (!world.isChunkLoaded(first.x() >> 4, first.z() >> 4)) {
-                cooling.columns.addLast(column);
-                continue;
-            }
-            int floor = column.stream().mapToInt(HazardMutationJournal.Entry::floorY).max().orElseThrow();
-            int bottom = column.stream().mapToInt(HazardMutationJournal.Entry::floorY).min().orElseThrow();
-            var space = new BoundingBox(first.x(), bottom, first.z(), first.x() + 1D, floor + 1D, first.z() + 1D);
-            if (!world.getNearbyEntities(space, actor -> (actor instanceof Player || actor instanceof Ravager)
-                    && actor.isValid() && !actor.isDead()).isEmpty()) {
-                cooling.columns.addLast(column);
-                continue;
-            }
-            boolean changed = false;
-            boolean pending = false;
-            for (var cell : column) {
-                Block block = world.getBlockAt(cell.x(), cell.floorY(), cell.z());
-                String live = block.getBlockData().getAsString();
-                if (live.equals(cell.floorOriginal())) continue;
-                if (!live.equals(cell.webOriginal())) {
-                    pending = true;
-                    continue;
-                }
-                restoreBlock(block, cell.floorOriginal());
-                changed = true;
-                if (!cell.floorOriginal().equals(block.getBlockData().getAsString())) pending = true;
-            }
-            if (pending) cooling.columns.addLast(column);
-            else cooling.lastProgressTick = now;
-            if (!pending && changed && pass % 12 == 0) {
-                Location lip = new Location(world, first.x() + .5D, floor + 1.1D, first.z() + .5D);
+            cooling.lastProgressTick = now;
+            if (pass % 12 == 0) {
+                var first = column.getFirst();
+                Location lip = new Location(world, first.x() + .5D, first.floorY() + 1.1D, first.z() + .5D);
                 spawnEventParticle(lip, Particle.CLOUD, 7, .4D, .18D, .4D, .035D);
                 world.playSound(lip, Sound.BLOCK_LAVA_EXTINGUISH, .8F, .65F);
             }
@@ -31533,6 +31552,36 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return RiftRamEncounter.ForgeProgress.COMPLETE;
     }
 
+    private boolean restoreWaveSixForgeImmediately(World world, List<HazardMutationJournal.Entry> cells) {
+        // Reverse the application order: fill lava before removing the lowest
+        // steps, then work back toward the banks. Stop if a prerequisite fails.
+        var cooling = new WaveSixForgeCooling(cells);
+        return cooling.columns.stream().allMatch(column -> restoreWaveSixForgeColumn(world, column));
+    }
+
+    private boolean restoreWaveSixForgeColumn(World world, List<HazardMutationJournal.Entry> column) {
+        var first = column.getFirst();
+        if (!world.isChunkLoaded(first.x() >> 4, first.z() >> 4)) return false;
+        List<HazardMutationJournal.Entry> owned = new ArrayList<>(column.size());
+        for (var cell : column) {
+            Block block = world.getBlockAt(cell.x(), cell.floorY(), cell.z());
+            String live = block.getBlockData().getAsString();
+            if (live.equals(cell.floorOriginal())) continue;
+            if (!live.equals(cell.webOriginal())) return false;
+            int y = cell.floorY();
+            var space = new BoundingBox(cell.x(), y, cell.z(), cell.x() + 1D, y + 1D, cell.z() + 1D);
+            if (!world.getNearbyEntities(space, actor -> actor instanceof LivingEntity
+                    && actor.isValid() && !actor.isDead()).isEmpty()) return false;
+            owned.add(cell);
+        }
+        for (var cell : owned.reversed()) {
+            Block block = world.getBlockAt(cell.x(), cell.floorY(), cell.z());
+            restoreBlock(block, cell.floorOriginal());
+            if (!cell.floorOriginal().equals(block.getBlockData().getAsString())) return false;
+        }
+        return true;
+    }
+
     /** Restore one structure's real blocks and retire its journal batch. */
     public boolean clearWaveSixStructure(int batchId) {
         waveSixForgeCarves.remove(batchId);
@@ -31547,19 +31596,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         boolean pending = false;
         boolean forge = batch.cells().getFirst().isRiftForgeMutation();
-        for (Map.Entry<String, String> entry : batch.originals().entrySet()) {
+        if (forge) pending = !restoreWaveSixForgeImmediately(world, batch.cells());
+        for (Map.Entry<String, String> entry : forge ? Map.<String, String>of().entrySet() : batch.originals().entrySet()) {
             String[] parts = entry.getKey().split(":");
             int x = Integer.parseInt(parts[0]), y = Integer.parseInt(parts[1]), z = Integer.parseInt(parts[2]);
             Block block = world.getBlockAt(x, y, z);
             String current = block.getBlockData().getAsString();
             if (entry.getValue().equals(current)) continue;
             if (!current.equals(batch.authored().get(entry.getKey()))) { pending = true; continue; }
-            if (forge && !world.getNearbyEntities(new BoundingBox(x, y, z, x + 1D, y + 1D, z + 1D),
-                    actor -> (actor instanceof Player || actor instanceof Ravager)
-                            && actor.isValid() && !actor.isDead()).isEmpty()) {
-                pending = true;
-                continue;
-            }
             restoreBlock(block, entry.getValue());
             if (!entry.getValue().equals(block.getBlockData().getAsString())) pending = true;
         }
@@ -36600,6 +36644,22 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     /** A safe first landing, logout or world change also consumes cast ownership. */
     private void retireWave6AnchorFallLeases() {
+        mobileThrowLeases.replaceAll((id, lease) -> {
+            Player player = Bukkit.getPlayer(id);
+            if (lease.landedAt() < 0 && player != null && player.isOnline() && player.isOnGround()
+                    && lease.world().equals(player.getWorld().getUID()) && eventTickCounter + 150L < lease.expiresAt()) {
+                return lease;
+            }
+            return lease.landedAt() < 0 && player != null && player.isOnGround()
+                    ? new MobileThrowLease(lease.world(), lease.expiresAt(), eventTickCounter) : lease;
+        });
+        mobileThrowLeases.entrySet().removeIf(entry -> {
+            Player player = Bukkit.getPlayer(entry.getKey());
+            var lease = entry.getValue();
+            return player == null || !player.isOnline() || player.isDead()
+                    || !lease.world().equals(player.getWorld().getUID())
+                    || eventTickCounter > (lease.landedAt() < 0 ? lease.expiresAt() : lease.landedAt() + 40L);
+        });
         long now = System.currentTimeMillis();
         wave6AnchorFallLeases.entrySet().removeIf(entry -> {
             Player player = Bukkit.getPlayer(entry.getKey());
@@ -36614,6 +36674,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (event.getCause() != EntityDamageEvent.DamageCause.FALL
                 || !(event.getEntity() instanceof Player player)) return;
         UUID playerId = player.getUniqueId();
+        MobileThrowLease thrown = mobileThrowLeases.get(playerId);
+        if (thrown != null && thrown.landedAt() < 0 && eventTickCounter <= thrown.expiresAt()
+                && thrown.world().equals(player.getWorld().getUID())) {
+            mobileThrowLeases.put(playerId, new MobileThrowLease(thrown.world(), thrown.expiresAt(), eventTickCounter));
+            event.setCancelled(true);
+            player.setFallDistance(0F);
+            return;
+        }
         Wave6AnchorFallLease released = wave6AnchorFallLeases.remove(playerId);
         if (released != null && released.untilMillis() >= System.currentTimeMillis()
                 && released.worldId().equals(player.getWorld().getUID())) {
@@ -39845,7 +39913,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         long tick = eventTickCounter;
-        if (core != null && tick < handoff.opensAt() && (handoff.opensAt() - tick) % 4L == 0L) {
+        if (tick >= handoff.expiresAt()) {
+            wave7Handoff = null;
+            enterNamedRealitySplitRecovery("WAVE7_SEQUENTIAL_NEXT_ACTOR_TIMEOUT:" + handoff.trial());
+            return true;
+        }
+        if (core != null && tick < handoff.opensAt()) {
             double progress = 1D - (handoff.opensAt() - tick) / 32D;
             for (int segment = 0; segment < 24; segment++) {
                 double angle = segment * Math.PI / 12D + progress;
@@ -39866,9 +39939,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             namedWave7InitialActorCreation = false;
             world.playSound(core, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.HOSTILE, 1.1F, .75F);
             getLogger().info("END_RIFT_WAVE7_HANDOFF_READY event=" + eventId + " stage=" + handoff.trial());
-        } else if (tick >= handoff.expiresAt()) {
-            wave7Handoff = null;
-            enterNamedRealitySplitRecovery("WAVE7_SEQUENTIAL_NEXT_ACTOR_TIMEOUT:" + handoff.trial());
         } else {
             wave7Handoff = new Wave7Handoff(handoff.generation(), handoff.trial(),
                     handoff.opensAt(), handoff.expiresAt(), tick + 10L);
@@ -50821,6 +50891,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return combatTeleportPermits.containsKey(entityId);
     }
 
+    private WaveSixPillarSkeletonPolicy.Movement currentSpireMovement(Entity entity) {
+        if (activeWave != 6 || riftRam == null || !(entity instanceof Skeleton)
+                || ownedEntities.get(entity.getUniqueId()) != entity
+                || !ownedBySession(entity, eventId, generation)) return null;
+        return riftRam.spireMovement(entity);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onSpireFallDamage(EntityDamageEvent event) {
+        if (event.getCause() == EntityDamageEvent.DamageCause.FALL
+                && currentSpireMovement(event.getEntity()) == WaveSixPillarSkeletonPolicy.Movement.FALLING)
+            event.setCancelled(true);
+    }
+
     private boolean teleportCombatEntity(Entity entity, Location destination) {
         boolean classifyWaveSixFailure = activeWave == 6;
         if (entity == null) {
@@ -50896,6 +50980,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean internalTeleport = BossTeleportPermitPolicy.accept(
                 combatTeleportPermits.get(entityId), eventId, generation,
                 entityId.toString(), now);
+        if (currentSpireMovement(entity) != null) {
+            if (!internalTeleport || !riftRam.permitsSpireTeleport(entity, target)) event.setCancelled(true);
+            return;
+        }
         if (!internalTeleport) {
             // The authored sphere anchor overrides an outside cancellation, but
             // it is NOT an internal permit: the move still has to pass the
@@ -51892,6 +51980,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void clearBossOnly() {
         bossSealEntry = null;
         restoreLastSealArena();
+        mobileLastSeal = null;
+        mobileGrabRecoveryUntil = 0L;
         clearBossSpellModels();
         bossPhasePresentationUntilMillis = 0L;
         bossBrain.reset();
@@ -52004,7 +52094,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void tickBoss() {
         LivingEntity boss = liveBoss();
         if (boss == null || phase == EventPhase.RECOVERY_REQUIRED) {
-            stopCocoonBeam(boss == null ? "boss-missing" : "encounter-recovery");
+            String reason = boss == null ? "boss-missing" : "encounter-recovery";
+            stopChestBeam(reason);
+            if (mobileLastSeal != null) {
+                if (tentacleController.count() > 0) clearTentacles(reason);
+                stopMobileSweep(reason);
+                clearKaguneRingCast(reason);
+                mobileLastSeal.finishHeavy(eventTickCounter);
+            }
             return;
         }
         // Client bridge packets can be lost while a player changes chunks or
@@ -52029,6 +52126,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /** A test actor owns combat locally without advancing the official encounter phase. */
+    private boolean isMobileLastSeal(LivingEntity boss) {
+        return bossPhase == BossPhase.LAST_SEAL && isBossCombatRuntimeActive(boss)
+                && mobileLastSeal != null && mobileLastSeal.owns(generation, boss.getUniqueId())
+                && mobileLastSeal.stage() == MobileLastSeal.Stage.MOBILE_COMBAT;
+    }
+
     private boolean isBossCombatRuntimeActive(LivingEntity boss) {
         return boss != null && boss.isValid() && !boss.isDead() && !bossDefeatCinematicStarted
                 && phase != EventPhase.RECOVERY_REQUIRED
@@ -52107,7 +52210,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void tickCurrentBoss(LivingEntity boss) {
         if (lastSealDemoTask != null && isTestBoss(boss)) return;
         if (bossDefeatCinematicStarted) {
-            stopCocoonBeam("boss-defeated");
+            stopChestBeam("boss-defeated");
             if (crushingGravityBounds != null) endCrushingGravity("boss-defeated");
             updateBossBar(boss);
             return;
@@ -52123,17 +52226,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!resumeLastSealEntry(boss)) return;
         synchronizeBossPhase(boss);
         if (!isBossCombatRuntimeActive(boss)) return;
-        if (bossPhase == BossPhase.LAST_SEAL && !isTestBoss(boss) && !arenaMergeRevealPending
-                && (lastSealArena == null || !lastSealArena.active(generation))) {
+        if (bossPhase == BossPhase.LAST_SEAL && (mobileLastSeal == null
+                || !mobileLastSeal.owns(generation, boss.getUniqueId()))) {
             startArenaMergeScene(boss);
             if (!isBossCombatRuntimeActive(boss)) return;
         }
         if (tickLastSealArenaReveal(boss)) return;
-        if (arenaMergeRevealPending && bossPhase == BossPhase.LAST_SEAL) {
-            freezeLastSealActor(boss);
-            updateBossBar(boss);
-            return;
-        }
+        if (bossPhase == BossPhase.LAST_SEAL && !isMobileLastSeal(boss)) return;
         // Spec 3.2: sample the formation every tick so the 2-3 s dwell is real,
         // not a sampling artefact of the spell cooldown.
         if (isBossCombatRuntimeActive(boss) && BossEdgeVolleyPolicy.allowsPhase(bossPhase)) {
@@ -52153,24 +52252,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         tickKaguneRingCast(boss);
         tickCurrentTentacles(boss);
         if (!tickLastSealGroundCollapse(boss)) return;
-        boolean cocoonHover = bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken();
-        if (crushingGravityBounds != null) tickCrushingGravity(boss, now, cocoonHover);
-        boolean finalSealPinned = pinBossToFinalSealCore(boss);
-        if (cocoonBeam != null) {
-            if (cocoonBeam.task != null && !cocoonBeam.task.isCancelled() && canOwnCocoonBeam(boss, finalSealPinned)) {
-                updateBossBar(boss);
-                updateBossHitbox(boss);
-                return;
-            }
-            stopCocoonBeam("cocoon-lost");
-        }
-        if (generation == cocoonFallGeneration && cocoonFallStarted
-                && cocoonFallStage != CocoonFallPolicy.Stage.MELEE_FURY) {
-            updateBossBar(boss);
-            updateBossHitbox(boss);
-            return;
-        }
-        Location core = coreCombatAnchorLocation();
+        if (crushingGravityBounds != null) tickCrushingGravity(boss, now, false);
+        boolean finalSealPinned = false;
         // The final-seal pin is the stronger position authority.  Running the
         // ordinary leash after it would see the boss on the Core and resolve
         // that location through findSafeCombatLocation, immediately moving
@@ -52199,6 +52282,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && eventTickCounter % 20L == 0L) {
             arenaInferno(boss, null);
         }
+        if (bossAbilityClockPhase != bossPhase) {
+            bossAbilityClockPhase = bossPhase;
+            bossAbilityPhaseTicks = 0L;
+        } else {
+            bossAbilityPhaseTicks += 5L;
+        }
         tickOverloadSignatureCasts(boss);
         // Owner request: the body reads slightly fiery through Phase 4. A low
         // cadence keeps it an aura, not a particle flood.
@@ -52207,10 +52296,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         if (guardianPhysicalMoveActive && tickGuardianCommittedMove(boss, now)) return;
         if (tickBossCastLocomotion(boss, now, finalSealPinned)) return;
-        if (cocoonHover) {
-            tickLastSealMajorCast(boss, finalSealPinned, now);
-            return;
-        }
+        if (isMobileLastSeal(boss)) tickLastSealMajorCast(boss, now);
         maintainBossTargetSelection(boss, now);
         if (!finalSealPinned) {
             if (boss instanceof Mob mob) restoreBossPursuitTarget(mob, now);
@@ -52227,7 +52313,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // through to the ordinary cast flow whenever melee cannot act, so it is
         // still "melee between casts", never a second damage source.
         if (tickGuardianPhysicalMelee(boss, now, finalSealPinned)) return;
-        if (crushingGravityBounds == null && tickBossFuryCombo(boss)) return;
+        if (bossPhase == BossPhase.LAST_SEAL) return;
         // N23-P1-11: this used to `return` outright while a Last Seal ring was
         // live, so a multi-row ring timeline left the phase with no ranged
         // pressure at all even though melee already runs above this line. A
@@ -52279,8 +52365,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     /** Keep the final-phase boss visibly anchored to the active Core. */
     private boolean pinBossToFinalSealCore(LivingEntity boss) {
-        if (boss == null || !isOfficialBoss(boss)
-                || !BossFinalSealAnchorPolicy.shouldPin(bossPhase)) {
+        if (boss == null || !isOfficialBoss(boss)) {
+            return false;
+        }
+        // LAST_SEAL is grounded now, so the hover anchor no longer covers it.
+        // The authored cocoon fall still has to own the body for its whole
+        // descent, otherwise nothing moves the boss and it never lands.
+        boolean falling = cocoonFallStarted && generation == cocoonFallGeneration
+                && cocoonFallElapsedTicks >= 0
+                && cocoonFallStage != CocoonFallPolicy.Stage.MELEE_FURY;
+        if (!falling && !BossFinalSealAnchorPolicy.shouldPin(bossPhase)) {
             return false;
         }
         if (!ensureFinalSealBarriersIntact()) {
@@ -52465,7 +52559,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // loop can break it, so the single release contract must run once the
         // stamped deadline is overdue by the whole stale budget. The budget is
         // far longer than any authored cast, so a live cast is never cut short.
-        if (bossPhase == BossPhase.OVERLOAD && overloadFireRingTask != null && !overloadFireRingTask.isCancelled()) {
+        if (bossChestBeam != null && bossChestBeam.task != null && !bossChestBeam.task.isCancelled()
+                || bossPhase == BossPhase.OVERLOAD && (overloadFireRingTask != null && !overloadFireRingTask.isCancelled()
+                || overloadForgeTask != null && !overloadForgeTask.isCancelled())) {
             // The physical shell advances on server ticks, including under lag.
             bossCastDeadlineMillis = Math.max(bossCastDeadlineMillis, now + 250L);
         }
@@ -52497,7 +52593,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         // Salvos use server ticks. A slow server must not admit another major
         // spell while this exact cast still owns scheduled releases.
-        if (bossEdgeVolleyActive || bossChestStrikeActive || bossChestBeamActive
+        if (bossEdgeVolleyActive || bossChestStrikeActive || bossChestBeam != null
                 || bossAbilityState == BossAbilityState.TELEGRAPHING
                     && bossCastTask != null && !bossCastTask.isCancelled()) {
             boss.setInvulnerable(false);
@@ -52635,9 +52731,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // the transformation is finished before the scene actually closes.
             arenaMergeRevealOwnsAscension = false;
             startArenaMergeScene(boss);
-            bossPhasePresentationUntilMillis = System.currentTimeMillis()
-                    + ArenaMergeCinematicPolicy.totalMillis();
-            bossLastStandIntroUntilMillis = bossPhasePresentationUntilMillis;
+            bossPhasePresentationUntilMillis = 0L;
+            bossLastStandIntroUntilMillis = 0L;
         }
     }
 
@@ -52725,104 +52820,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * are the only phase gate besides the defeat cinematic.
      */
     private BossPhasePolicy.DamageImmunityReason bossDamageImmunityReason() {
-        if (bossDefeatCinematicStarted || bossSealEntry != null
-                || bossPhase == BossPhase.LAST_SEAL && (arenaMergeRevealPending
-                || lastSealArena != null && lastSealArena.playing(generation, eventTickCounter)
-                || !testCombatAiMode && (lastSealArena == null || lastSealArena.opened(generation) == null)
-                || tentacleVulnerabilityOpen() && !isCurrentBossMeleeFury()
-                || tentacleGuardiansEnabled() && !tentacleVulnerabilityOpen() && !lastSealGuardiansAdmitted())) {
-            return BossPhasePolicy.DamageImmunityReason.BOSS_CINEMATIC;
-        }
-        if (tentacleGuardianShielded()) {
-            return BossPhasePolicy.DamageImmunityReason.LAST_SEAL_GUARDIANS;
-        }
-        return BossPhasePolicy.DamageImmunityReason.NONE;
+        return bossDefeatCinematicStarted ? BossPhasePolicy.DamageImmunityReason.BOSS_CINEMATIC
+                : BossPhasePolicy.DamageImmunityReason.NONE;
     }
 
     /** Final-seal arena loop: a bounded visual transformation, not a damage source. */
     private void startCurrentLastSealVisuals(LivingEntity boss) {
-        if (boss == null || taskRegistry == null || guardianDeaths.cocoonBroken()
-                || (currentLastSealVisualTask != null && !currentLastSealVisualTask.isCancelled())) {
-            return;
-        }
-        long callbackGeneration = generation;
-        UUID bossId = boss.getUniqueId();
-        BukkitTask[] holder = new BukkitTask[1];
-        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
-            if (taskRegistry == null || !taskRegistry.owns(callbackGeneration)
-                    || !isBossCombatRuntimeActive(boss) || bossPhase != BossPhase.LAST_SEAL
-                    || guardianDeaths.cocoonBroken()
-                    || bossUuid == null || !bossUuid.equals(bossId)
-                    || !boss.isValid() || boss.isDead()) {
-                holder[0].cancel();
-                if (currentLastSealVisualTask == holder[0]) {
-                    currentLastSealVisualTask = null;
-                }
-                return;
-            }
-            int tick = (int) Math.floorMod(eventTickCounter, 360L);
-            if (sealCocoonPlacement != null) {
-                if (tick % 8 == 0) renderGuardianCocoonRibs(boss, tick);
-                if (tick % 80 == 0) {
-                    Location centre = sealCocoonPlacement.centre();
-                    centre.getWorld().playSound(centre, Sound.BLOCK_RESPAWN_ANCHOR_AMBIENT,
-                            SoundCategory.HOSTILE, 1.15F, .63F);
-                }
-                return;
-            }
-            Location hover = boss.getLocation().clone().add(0.0D, 1.0D, 0.0D);
-            // The boss-local halo stays on every tick: it is the "something is
-            // here" read that must never blink out. The arena-scale seal, the
-            // floor spikes and the overhead sigil are the heavy layers, and
-            // they redraw on a fixed slower cadence so the whole ritual costs
-            // about what the old two rings cost while reading as a much larger
-            // transformation.
-            Location sealFloor = lastSealSealFloor(boss);
-            boolean ritual = LastSealArenaRitualPolicy.ritualDue(tick)
-                    && sealFloor != null;
-            Location sigil = hover.clone().add(0.0D,
-                    LastSealArenaRitualPolicy.SIGIL_HEIGHT, 0.0D);
-            for (Player viewer : eventAudience()) {
-                if (!isEventParticleViewer(viewer, hover)) {
-                    continue;
-                }
-                // §22.7.3: the halo is light and dragon breath, never a
-                // portal-like disc or swirl.
-                spawnPatternRing(viewer, hover, new Vector(1.0D, 0.0D, 0.0D),
-                        new Vector(0.0D, 1.0D, 0.0D), 1.0D + (tick % 30) * 0.015D,
-                        18, tick * 0.11D, Particle.END_ROD);
-                spawnPatternRing(viewer, hover.clone().add(0.0D, -0.75D, 0.0D),
-                        new Vector(1.0D, 0.0D, 0.0D), new Vector(0.0D, 0.0D, 1.0D),
-                        1.4D + Math.sin(tick * 0.08D) * 0.15D, 24,
-                        -tick * 0.09D, Particle.DRAGON_BREATH);
-                viewer.spawnParticle(Particle.END_ROD, hover, 3,
-                        0.28D, 0.55D, 0.28D, 0.02D);
-                // Each viewer only sees their own client's copy of a particle,
-                // so the arena-wide reach is bounded per viewer, not clipped to
-                // the boss halo's proximity rule (which hid the floor spikes
-                // and the overhead sigil from anyone holding distance).
-                if (!isLastSealRitualViewer(viewer, hover)) {
-                    continue;
-                }
-                if (!ritual) {
-                    continue;
-                }
-                renderLastSealArenaRitual(viewer, sealFloor, hover, sigil, tick);
-            }
-            if (tick % 4 == 0) renderGuardianCocoonRibs(boss, tick);
-            if (tick % 40 == 0) {
-                boss.getWorld().playSound(boss.getLocation(), Sound.ENTITY_WITHER_AMBIENT,
-                        0.55F, 0.55F);
-            }
-            if (ritual && tick % 120 == 0) {
-                boss.getWorld().playSound(sealFloor, Sound.ENTITY_ENDER_DRAGON_GROWL,
-                        0.6F, 0.45F);
-            }
-        }, 1L, 2L);
-        currentLastSealVisualTask = holder[0];
-        registerEncounterTask(holder[0]);
-        getLogger().info("BOSS_LAST_SEAL_VISUALS_STARTED event=" + eventId
-                + " boss=" + boss.getUniqueId() + " generation=" + generation);
+        if (isMobileLastSeal(boss)) publishLastSealEnvironment(false, false);
     }
 
     private void renderGuardianCocoonRibs(LivingEntity boss, int tick) {
@@ -53045,12 +53049,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // cast. A new spell/50% repel invalidates all old sweep callbacks.
         bossChestStrikeSequence++;
         bossChestStrikeActive = false;
-        // The chest beam owns a separate sweep; a phase change, forced
-        // replacement or defeat must invalidate its callbacks and retract every
-        // beam so no old ray survives into a new phase or a new generation.
-        bossChestBeamSequence++;
-        bossChestBeamActive = false;
-        clearWorldVfxBeamsByPrefix(CHEST_BEAM_VFX_PREFIX);
+        stopChestBeam("cast-cancelled");
+        clearOverloadSignatureCasts();
         bossCastSequence++;
         bossEdgeVolleySequence++;
         bossEdgeVolleyActive = false;
@@ -53061,7 +53061,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void cancelBossCastForPhaseChange(LivingEntity boss) {
-        stopCocoonBeam("phase-change");
+        stopChestBeam("phase-change");
+        bossAbilityClockPhase = null;
+        bossAbilityPhaseTicks = 0L;
         cancelBossCastTask();
         cancelBossFinalStrike();
         bossAbilityState = BossAbilityState.NONE;
@@ -53080,15 +53082,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         resetGuardianV5State();
         if (bossPhase != BossPhase.OVERLOAD) {
             clearArenaInferno();
-            // Owner request: each signature spell is a once-per-threshold cast
-            // for one phase generation; leaving OVERLOAD retires its ledger.
-            overloadFireRingSpentThresholds.clear();
-            infernalForgeCasts = 0;
-            overloadActiveSinceTick = Long.MIN_VALUE;
-            infernalForgeVulnerableUntilTick = Long.MIN_VALUE;
-        } else if (overloadActiveSinceTick == Long.MIN_VALUE) {
-            // A12/V7-91: the forge clock is time in the active phase, not health.
-            overloadActiveSinceTick = eventTickCounter;
+            overloadSignatures.reset();
         }
         if (bossPhase == BossPhase.LAST_SEAL) clearVoidMarkZones();
     }
@@ -54233,27 +54227,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || !isBossCombatRuntimeActive(boss)
                 || bossDamageImmunityReason() != BossPhasePolicy.DamageImmunityReason.NONE) return rejected;
 
-        var entry = tentacleGuardiansEnabled() ? BossRealHealthDamagePolicy.SealEntry.reserve(
-                boss.getUniqueId(), bossPhase, before, bossMaxHealth(boss), requested) : null;
-        if (entry != null) {
-            // Persist the unadjudicated remainder before touching the actor, so
-            // a restart between the save and the health write can replay the prefix.
-            bossSealEntry = entry;
-            if (!saveStateSync()) {
-                blockOfficialLastSeal(boss, "entry-damage-checkpoint-failed");
-                return rejected;
-            }
-            boss.setHealth(entry.boundary());
-            synchronizeBossPhase(boss);
-            return new BossHealthCommit(entry.prefix(), entry.pendingDamage());
-        }
-
         bossKillerUuid = owner.getUniqueId();
         combatHelpers.add(owner.getUniqueId());
         if (requested.lethal()) {
             if (isTestBoss(boss)) commitDisposableBossDefeat(boss);
             else commitOfficialBossDefeat(boss, source);
             if (!bossDefeatCinematicStarted && !boss.isDead() && boss.getHealth() > 0D) return rejected;
+            if (mobileLastSeal != null && mobileLastSeal.owns(generation, boss.getUniqueId())) {
+                mobileLastSeal.outcome();
+                stopMobileSweep("boss-outcome");
+            }
         } else {
             boss.setHealth(requested.remainingHealth());
             synchronizeBossPhase(boss);
@@ -54262,12 +54245,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean resumeLastSealEntry(LivingEntity boss) {
-        if (bossSealEntry == null) return true;
-        if (!bossSealEntry.matches(boss.getUniqueId(), bossMaxHealth(boss), boss.getHealth())) {
-            blockOfficialLastSeal(boss, "entry-damage-receipt-mismatch");
-            return false;
-        }
-        if (boss.getHealth() != bossSealEntry.boundary()) boss.setHealth(bossSealEntry.boundary());
         return isBossCombatRuntimeActive(boss);
     }
 
@@ -54915,7 +54892,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (var state : tentacleController.states().values()) {
             if (state.kind() != TentacleAnimationPolicy.Kind.UNDER_PLAYER || state.target() == null) continue;
             long age = eventTickCounter - state.startedTick();
-            if (age < 0 || age > TentacleAnimationPolicy.durationTicks(state.state()) + 2L) continue;
+            if (age < 0 || age > guardianAttackDuration(state.entityId(), state.state()) + 5L) continue;
             if (!(ownedEntities.get(state.entityId()) instanceof ItemDisplay display)
                     || !display.isValid() || !ownedBySession(display, eventId, generation)) continue;
             switch (state.state()) {
@@ -54929,8 +54906,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean isCurrentBossMeleeFury() {
-        return bossPhase == BossPhase.LAST_SEAL && cocoonFallGeneration == generation
-                && cocoonFallStage == CocoonFallPolicy.Stage.MELEE_FURY;
+        return false;
     }
 
     private double currentBossIncomingDamageMultiplier() {
@@ -54942,13 +54918,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 && eventTickCounter < infernalForgeVulnerableUntilTick) {
             return InfernalForgePolicy.VULNERABILITY_DAMAGE_MULTIPLIER;
         }
-        return isCurrentBossMeleeFury()
-                ? CocoonFallPolicy.acceptedDamageMultiplier(cocoonFallStage) : 1.0D;
+        return 1.0D;
     }
 
     private List<EndRiftAiPolicy.BossSpell> currentBossSpellPool() {
-        return isCurrentBossMeleeFury() ? CocoonFallPolicy.furySpellProfile()
-                : BossPhasePolicy.spellPool(bossPhase);
+        return BossPhasePolicy.spellPool(bossPhase);
     }
 
     private boolean castCurrentBossSpell(LivingEntity boss, boolean forced) {
@@ -55012,12 +54986,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     && activeCurrentRiftFractures.isEmpty()
                     && InfernoArenaLifecyclePolicy.mayRestart(eventTickCounter,
                             arenaInfernoLastCastEndTick, arenaInfernoLastCastEndTick);
+            case CHEST_BEAM -> chestBeamAvailable();
             case RIFT_PROJECTILE -> activeRiftProjectiles.size() < MAX_ACTIVE_RIFT_PROJECTILES;
             case SUMMON_SERVANTS -> BossSummonAdmissionPolicy.allowsSkeletonSummon(bossPhase, "SPIDER")
                     && livingBossServantCount() < Math.min(config.maxSummonedServants(),
                             currentBossCombatProfile().summonCap());
             case SMALL_KAGUNE, AMBUSH_GRAB, KAGUNE_STAB, KAGUNE_ERUPTION ->
-                    bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken();
+                    isMobileLastSeal(liveBoss());
             default -> true;
         };
     }
@@ -55120,7 +55095,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 .anyMatch(value -> player.getUniqueId().equals(value.target())
                         && (value.state() == TentacleAnimationPolicy.State.HOLD
                         || value.state() == TentacleAnimationPolicy.State.GRAB_SUCCESS
-                            && (value.temporary() || tentacleContactResolved.contains(value.entityId()))
+                            && tentacleContactResolved.contains(value.entityId())
                         || value.state() == TentacleAnimationPolicy.State.THROW
                             && !tentacleReleaseResolved.contains(value.entityId())));
     }
@@ -55138,6 +55113,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private boolean castCurrentBossSpell(LivingEntity boss, EndRiftAiPolicy.BossSpell spell,
                                          boolean forced) {
+        if (bossPhase == BossPhase.LAST_SEAL
+                && (!isMobileLastSeal(boss) || !currentBossSpellPool().contains(spell)
+                    || mobileSweep != null || bossChestBeam != null || isKaguneRingCastActive()
+                    || hasActiveConstructLane() || bossAmbushOwnsMajorCast()
+                    || eventTickCounter < mobileGrabRecoveryUntil)) return false;
         if (boss == null || spell == null
                 || !isBossCombatRuntimeActive(boss) && !forced
                 || bossAmbushOwnsMajorCast() && !BossCastAvailabilityPolicy.compatibleWhileRing(spell)
@@ -55149,16 +55129,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (riftGeyserWaveTask != null) {
             if (!forced) return false;
             retireRiftGeyserWave();
-        }
-        if (spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM
-                && !forced && ChestBeamPolicy.onCooldown(eventTickCounter, bossChestBeamCooldownUntilTick)) {
-            // The ultimate has a noticeable cooldown / phase availability and
-            // cannot spam players continuously. This gate lives on the cast entry
-            // rather than bossActionAvailable so the automatic selector simply
-            // falls through to the next ranked action while it cools down. The
-            // window itself is the tested ChestBeamPolicy rule, not an inline
-            // comparison that could drift away from it.
-            return false;
         }
         if (isKaguneRingCastActive()) {
             if (forced) clearKaguneRingCast("forced-spell-replaced");
@@ -55212,8 +55182,25 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             List<Player> lanes = kind == me.copimine.protocol.KaguneSpellFrame.STAB
                     ? lanceVolleyTargets(boss, target) : List.of(target);
             int committed = 0;
+            Set<UUID> accepted = new HashSet<>();
             for (Player lane : lanes) {
-                if (newConstructLane().start(boss, lane, kind, eventTickCounter)) committed++;
+                if (newConstructLane(accepted).start(boss, lane, kind, eventTickCounter)) committed++;
+            }
+            if (kind == me.copimine.protocol.KaguneSpellFrame.STAB && !lanes.isEmpty()) {
+                int desired = scatteredCarrierCount();
+                Location centre = coreCombatAnchorLocation();
+                for (int attempt = 0; committed < desired && attempt < desired * 2; attempt++) {
+                    Player anchor = lanes.get(attempt % lanes.size());
+                    Location point = anchor.getLocation().clone();
+                    double angle = attempt * Math.PI * .618D;
+                    Vector side = new Vector(Math.cos(angle), 0D, Math.sin(angle));
+                    if (centre != null && horizontalDistance(centre, point) > 10D) {
+                        side = centre.toVector().subtract(point.toVector()).setY(0D)
+                                .normalize().rotateAroundY(angle * .3D);
+                    }
+                    point.add(side.multiply(3.75D + .5D * (attempt / lanes.size())));
+                    if (newConstructLane(accepted).start(boss, anchor, kind, eventTickCounter, point)) committed++;
+                }
             }
             if (committed > 0) {
                 previousBossSpell = spell;
@@ -55241,6 +55228,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!reserveBossHazard(spell, target)) {
             return false;
         }
+        if (spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM) {
+            return startChestBeam(boss, target, forced);
+        }
         previousBossSpell = spell;
         getLogger().info("BOSS_SPELL_SELECTED boss=" + boss.getUniqueId()
                 + " spell=" + spell.id() + " target=" + target.getUniqueId()
@@ -55256,7 +55246,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * so the hold lock, throw launch and single damage hit stay server-owned.
      */
     private boolean startTentacleAmbush(LivingEntity boss, Player target) {
-        if (boss == null || target == null || !isCombatTarget(target)) {
+        if (!isMobileLastSeal(boss) || !canReceiveMobileKagune(target) || !isCombatTarget(target)) {
             releaseBossHazardReservation("ambush-invalid-target");
             return false;
         }
@@ -55276,7 +55266,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             releaseBossHazardReservation("ambush-refused");
             return false;
         }
-        playBossSpellModel(boss, "ambush_grab", ground, 15, false);
+        if (chooseOutwardTentacleThrow(boss, target) == null) {
+            releaseBossHazardReservation("ambush-no-outward-trajectory");
+            getLogger().info("BOSS_AMBUSH_REFUSED event=" + eventId + " target=" + target.getUniqueId()
+                    + " reason=no-outward-trajectory");
+            return false;
+        }
+        playBossSpellModel(boss, "ambush_grab", ground, 30, false);
+        spawnEventParticle(ground.clone().add(0, .12D, 0), Particle.SOUL_FIRE_FLAME, 12, .65D, .08D, .65D, .01D);
+        ground.getWorld().playSound(ground, Sound.BLOCK_SCULK_CATALYST_BLOOM, SoundCategory.HOSTILE, 1.15F, .55F);
         ItemDisplay display = spawnTentacle(boss, ground,
                 TentacleAnimationPolicy.Kind.UNDER_PLAYER, TENTACLE_AMBUSH_SLOT, target);
         if (display == null) {
@@ -55284,7 +55282,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         tentacleAmbushTargetMillis.put(target.getUniqueId(), now);
-        setTentacleState(display, TentacleAnimationPolicy.State.SPAWN_UNDER_PLAYER,
+        setTentacleState(display, TentacleAnimationPolicy.State.TELEGRAPH_GRAB,
                 target.getUniqueId());
         // The apparition owns its own generation-guarded lifecycle, so the
         // one major-cast reservation ends with the successful commitment.
@@ -55292,7 +55290,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         getLogger().info("BOSS_AMBUSH_COMMITTED event=" + eventId
                 + " boss=" + boss.getUniqueId() + " target=" + target.getUniqueId()
                 + " entity=" + display.getUniqueId() + " generation=" + generation
-                + " warning_ticks=" + BossAmbushPolicy.GROUND_WARNING_TICKS);
+                + " warning_ticks=30");
         return true;
     }
 
@@ -55305,7 +55303,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private List<Player> lanceVolleyTargets(LivingEntity boss, Player primary) {
         if (primary == null || !isCombatTarget(primary) || !isLastSealMajorTarget(primary)) return List.of();
-        int lanes = Math.min(MAX_LANCE_LANES, Math.max(1, activeBossParticipants().size()));
+        int lanes = scatteredCarrierCount();
         List<Player> chosen = new java.util.ArrayList<>();
         chosen.add(primary);
         for (BossTargetSelector.TargetDecision support : currentBossBrainSupports) {
@@ -55328,6 +55326,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return chosen;
     }
 
+    private int scatteredCarrierCount() {
+        int party = eventScalePlayers();
+        return party <= 5 ? 3 : party <= 10 ? 4 : MAX_LANCE_LANES;
+    }
+
     private Player currentBrainTarget(LivingEntity boss, EndRiftAiPolicy.BossSpell spell) {
         BossAbilityId ability = BossAbilityId.fromSpell(spell);
         if (ability != null && ability == currentBossBrainAbility
@@ -55335,7 +55338,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (currentBossBrainTarget != null) {
                 Player selected = Bukkit.getPlayer(currentBossBrainTarget);
                 if (selected != null && isCombatTarget(selected) && (bossPhase != BossPhase.LAST_SEAL
-                                || guardianDeaths.cocoonBroken() || isLastSealMajorTarget(selected))) {
+                                || isLastSealMajorTarget(selected))) {
                     return selected;
                 }
             }
@@ -55348,7 +55351,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (support.target() == null) continue;
                 Player selected = Bukkit.getPlayer(support.target());
                 if (selected != null && isCombatTarget(selected) && (bossPhase != BossPhase.LAST_SEAL
-                                || guardianDeaths.cocoonBroken() || isLastSealMajorTarget(selected))) {
+                                || isLastSealMajorTarget(selected))) {
                     return selected;
                 }
             }
@@ -55395,7 +55398,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private Player selectBossSpellTarget(LivingEntity boss) {
         if (boss == null || !boss.isValid() || boss.isDead()) return null;
         List<Player> candidates = activeBossParticipants();
-        if (bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken()) {
+        if (bossPhase == BossPhase.LAST_SEAL) {
             candidates = candidates.stream().filter(this::isLastSealMajorTarget).toList();
         }
         UUID selected = bossSpellTargets.choose(generation,
@@ -55721,33 +55724,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         UUID bossId = boss.getUniqueId();
         bossCastLockedYaw = boss.getLocation().getYaw();
         Location mark = target.getLocation().clone();
-        // Specification 7.1.1: the center-core chest beam is staged from the
-        // fixed Core anchor. Claim it before the aim lock, so the locked yaw and
-        // the beam origin both come from the claimed stand point. If the Core
-        // volume cannot legally stage the shot, refuse the cast and refund the
-        // hazard reservation so the brain chooses another legal action instead
-        // of firing a "center-core" beam from the arena perimeter.
-        if (spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM) {
-            if (!stageBossForChestBeam(boss)) {
-                releaseBossHazardReservation("chest-beam-core-stage-refused");
-                return false;
-            }
-            // Freeze the lanes and the chest origin the instant the cast is
-            // accepted, so the readable preview and the damaging ray are one
-            // geometry (7.1.3, 9H.02). No target is re-selected at fire time.
-            if (!lockChestBeamAims(boss)) {
-                releaseBossHazardReservation("chest-beam-no-lane");
-                return false;
-            }
-        }
-        // The body poses toward the primary locked lane, not the boss's
-        // unrelated melee target, so the stance reads as an aimed cast.
-        Location resolvedMark = mark;
-        if (spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM && !bossChestBeamLockedAims.isEmpty()) {
-            ChestBeamPolicy.Aim primary = bossChestBeamLockedAims.get(0);
-            resolvedMark = new Location(boss.getWorld(), primary.tipX(), primary.tipY(), primary.tipZ());
-        }
-        final Location castMark = resolvedMark;
+        final Location castMark = mark;
         aimBossCastAt(boss, castMark);
         int telegraphTicks = dispatcherTelegraphTicks(spell);
         boolean physicalDelivery = me.copimine.endevent.domain.BossSpellDeliveryPolicy.physicalProjectile(spell);
@@ -55802,7 +55779,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             ticks[0]++;
             if (physicalDelivery && ticks[0] == projectileLockTick && isCombatTarget(target)
                     && boss.getWorld().equals(target.getWorld())) {
-                projectileAim[0] = cocoonBeamTorso(target);
+                projectileAim[0] = bossTargetTorso(target);
                 aimBossCastAt(boss, projectileAim[0]);
                 renderBossProjectileAim(boss, spell, projectileAim[0]);
             }
@@ -55832,22 +55809,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         if (core != null && core.getWorld().equals(boss.getWorld())) signatureTarget = core;
                         // Inferno rises from the real Core, not the selected player's feet.
                         chestOrigin = signatureTarget.clone().add(0, 1.6D, 0);
-                    }
-                    // The center-core ultimate previews its real locked lanes: the
-                    // authored lance points down the primary lane and every lane's
-                    // true collision radius is railed, so the tell and the hit are
-                    // the same geometry (9H.02 shots 2-3).
-                    if (spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM) {
-                        if (bossChestBeamLockedChest != null) {
-                            chestOrigin = bossChestBeamLockedChest.clone();
-                        }
-                        if (!bossChestBeamLockedAims.isEmpty()) {
-                            ChestBeamPolicy.Aim primary = bossChestBeamLockedAims.get(0);
-                            signatureTarget = new Location(boss.getWorld(),
-                                    primary.tipX(), primary.tipY(), primary.tipZ());
-                        }
-                        renderChestBeamLaneRails(chestOrigin, bossChestBeamLockedAims,
-                                composition.telegraphHue(), ticks[0]);
                     }
                     renderAuthoredBossTelegraph(chestOrigin, signatureTarget, composition,
                             ticks[0], telegraphTicks);
@@ -55961,10 +55922,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     spell.name(), BossContactStrikePolicy.CHEST_STRIKE_LAUNCH_MARKER_TICKS);
             case GROUND_SLAM -> me.copimine.protocol.BossAnimationPlayback.combatTicks(
                     spell.name(), BossContactStrikePolicy.GROUND_SLAM_CONTACT_MARKER_TICKS);
-            // The ultimate charges at its authored length, then locks aim: the
-            // charge window is the readable tell and the fire is a separate,
-            // server-owned stage (see startChestBeam).
-            case CHEST_BEAM -> ChestBeamPolicy.CHARGE_TICKS;
             default -> Math.max(1, configured);
         };
     }
@@ -56045,10 +56002,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossAbilityState = BossAbilityState.EXECUTING;
         if (spell == EndRiftAiPolicy.BossSpell.CHEST_STRIKE) {
             startChestStrike(boss, target, callbackGeneration);
-            return;
-        }
-        if (spell == EndRiftAiPolicy.BossSpell.CHEST_BEAM) {
-            startChestBeam(boss, target, callbackGeneration);
             return;
         }
         Location origin = boss.getLocation();
@@ -56507,7 +56460,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 EndRiftAiPolicy.BossSpell.CHEST_STRIKE, EndRiftAiPolicy.BossSpell.BOSS_FIREBALL)
                 .filter(pool::contains).filter(this::bossActionAvailable)
                 .filter(spell -> spell != EndRiftAiPolicy.BossSpell.CHEST_BEAM
-                        || !ChestBeamPolicy.onCooldown(eventTickCounter, bossChestBeamCooldownUntilTick))
+                        || chestBeamAvailable())
                 .findFirst().orElse(null);
         if (strong != null) {
             guardianBranch.add(strong);
@@ -57026,7 +56979,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** The live hazards that would make an unavoidable gravity field unfair. */
     private List<CrushingGravityPolicy.Hazard> activeCrushingGravityHazards() {
         List<CrushingGravityPolicy.Hazard> hazards = new ArrayList<>();
-        if (bossChestBeamActive) hazards.add(CrushingGravityPolicy.Hazard.CHEST_BEAM);
+        if (bossChestBeam != null) hazards.add(CrushingGravityPolicy.Hazard.CHEST_BEAM);
         if (!arenaInfernoBlocks.isEmpty()) hazards.add(CrushingGravityPolicy.Hazard.ARENA_INFERNO);
         if (!activeCurrentRiftFractures.isEmpty()) hazards.add(CrushingGravityPolicy.Hazard.END_GEYSER);
         if (bossFinalStrikeTask != null) hazards.add(CrushingGravityPolicy.Hazard.FINAL_STRIKE);
@@ -57286,140 +57239,54 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         releaseBossHazardReservation(reason);
     }
 
-    /**
-     * Specification 7.1.1: the Guardian claims the fixed Core anchor before the
-     * center-core chest beam.
-     *
-     * <p>The relocation is bounded - a single safe stand point within a few
-     * blocks of the Core - and visually signaled with a non-damaging pulse and
-     * a beacon tone, so the body can never snap into geometry or into an
-     * unreadable position. When the bounded search finds no legal stand point
-     * the Guardian simply channels the beam from where it already stands, which
-     * is still a fair, dodgeable lane rather than a refused or lost ultimate.</p>
-     */
-    /**
-     * Specification 7.1.1: the ultimate is staged from the fixed central Core.
-     *
-     * <p>Returns true only when the boss really reads as a center-Core cast,
-     * either because it is already standing there or because a validated safe
-     * stand point was claimed. A false result means the Core volume could not
-     * legally own the shot, so {@link #telegraphBossSpell} must refuse the cast
-     * rather than fire a "center-core" beam from the arena perimeter.</p>
-     */
-    private boolean stageBossForChestBeam(LivingEntity boss) {
-        if (boss == null || !boss.isValid() || boss.isDead()) {
-            return false;
+    private static long restoreBoundedBossTimer(Map<String, String> progress, String key, long maximum) {
+        try {
+            return Math.clamp(Long.parseLong(progress.getOrDefault(key, "0")), 0L, maximum);
+        } catch (NumberFormatException ignored) {
+            return 0L;
         }
-        Location core = coreCombatAnchorLocation();
-        if (core == null || core.getWorld() == null || !boss.getWorld().equals(core.getWorld())) {
-            return false;
-        }
-        Location current = boss.getLocation();
-        double dx = current.getX() - core.getX();
-        double dz = current.getZ() - core.getZ();
-        double radius = 2.25D;
-        boolean alreadyCentered = dx * dx + dz * dz <= radius * radius
-                && Math.abs(current.getY() - core.getY()) <= 1D
-                && isSafeCombatParticipantLocation(current, boss);
-        Location stand = alreadyCentered ? current
-                : findSafeCombatLocation(core, core, radius, 0.8D, -1, boss);
-        if (stand != null && (horizontalDistanceSquared(stand, core) > radius * radius
-                || Math.abs(stand.getY() - core.getY()) > 1D)) stand = null;
-        // One authoritative admission rule, shared with the pure policy the tests
-        // exercise: the shot must own a legal center stand and must not be staged
-        // into an already-lethal full-arena firefront, which would overlap the aim
-        // window into unavoidable damage (sections 7.1.1 and 9E.02).
-        boolean lethalFirefront = eventTickCounter < overloadHeatingUntilTick;
-        if (!ChestBeamPolicy.mayCast(stand != null, lethalFirefront)) {
-            getLogger().info("BOSS_CHEST_BEAM_CORE_STAGE_REFUSED event=" + eventId
-                    + " boss=" + boss.getUniqueId() + " reason="
-                    + (lethalFirefront ? "lethal-firefront" : "no-legal-center"));
-            return false;
-        }
-        if (alreadyCentered) {
-            // Already reads as the center cast; a short extra hop would only
-            // jitter the silhouette the player is reading.
-            return true;
-        }
-        if (teleportCombatEntity(boss, stand)) {
-            spawnEventParticle(core.clone().add(0.0D, 1.0D, 0.0D), Particle.REVERSE_PORTAL,
-                    24, 1.6D, 0.6D, 1.6D, 0.08D);
-            core.getWorld().playSound(core, Sound.BLOCK_BEACON_ACTIVATE,
-                    SoundCategory.HOSTILE, 1.0F, 0.7F);
-            getLogger().info("BOSS_CHEST_BEAM_CORE_STAGED event=" + eventId
-                    + " boss=" + boss.getUniqueId() + " phase=" + bossPhase);
-            return true;
-        }
-        return false;
     }
 
-    /**
-     * Freeze the ultimate's lanes and chest origin once, at aim-lock
-     * (specification 7.1.3 and 9H.02 shots 2-3).
-     *
-     * <p>The readable warning and the damaging ray must be the same geometry.
-     * This snapshot is captured while the charging silhouette is staged at the
-     * Core and then reused verbatim by the preview rails and by
-     * {@link #startChestBeam}: the beam never re-selects targets at fire time,
-     * so it cannot silently re-aim at a player who was not announced. A chosen
-     * player who dies or logs out during the charge keeps the lane exactly as
-     * announced (9H.03), while anyone who steps out of that frozen lane is
-     * genuinely safe.</p>
-     */
-    private boolean lockChestBeamAims(LivingEntity boss) {
-        if (boss == null || !boss.isValid() || boss.isDead() || boss.getWorld() == null) {
-            return false;
-        }
-        World world = boss.getWorld();
-        List<Player> participants = activeLivingPlayers().stream()
-                .filter(player -> player != null && player.isOnline() && !player.isDead()
-                        && world.equals(player.getWorld()) && isActiveBossParticipant(player))
-                .toList();
-        if (participants.isEmpty()) {
-            return false;
-        }
-        List<ChestBeamPolicy.Aim> aims = new ArrayList<>();
-        List<UUID> targets = new ArrayList<>();
-        long laneSeed = bossChestBeamSequence + eventTickCounter + generation;
-        int[] selected = ChestBeamPolicy.selectLaneIndices(participants.size(),
-                ChestBeamPolicy.laneCount(participants.size()), laneSeed);
-        if (selected.length == 0) return false;
-        aimBossCastAt(boss, participants.get(selected[0]).getEyeLocation());
-        Location chest = chestBeamSocket(boss, 0);
-        if (!isArenaLocation(chest) || !chest.getBlock().isPassable()) return false;
-        for (int index : selected) {
-            Location eye = participants.get(index).getEyeLocation();
-            aims.add(ChestBeamPolicy.aimAt(chest.getX(), chest.getY(), chest.getZ(),
-                    eye.getX(), eye.getY(), eye.getZ()));
-            targets.add(participants.get(index).getUniqueId());
-        }
-        if (aims.isEmpty()) {
-            return false;
-        }
-        bossChestBeamLockedAims = List.copyOf(aims);
-        bossChestBeamLockedTargets = List.copyOf(targets);
-        bossChestBeamLockedChest = chest;
-        bossChestBeamLockedGeneration = generation;
-        getLogger().info("BOSS_CHEST_BEAM_AIM_LOCK event=" + eventId + " boss=" + boss.getUniqueId()
-                + " lanes=" + aims.size() + " targets=" + participants.size()
-                + " generation=" + generation);
-        return true;
+    private boolean chestBeamAvailable() {
+        return bossChestBeam == null && bossPhase == bossAbilityClockPhase
+                && (bossPhase == BossPhase.RIFT || bossPhase == BossPhase.OVERLOAD || bossPhase == BossPhase.LAST_SEAL)
+                && (bossPhase != BossPhase.OVERLOAD || !overloadSignatures.pending(bossAbilityPhaseTicks))
+                && ChestBeamPolicy.eligible(bossAbilityPhaseTicks, eventTickCounter,
+                        bossChestBeamCooldownUntilTick, bossChestBeamRetryAt);
     }
 
-    /**
-     * The approved signature ultimate (specification section 7).
-     *
-     * <p>The animated telegraph already staged the charging silhouette at the
-     * boss chest and locked the boss's aim. This method owns the FIRE and the
-     * AFTERMATH: it locks a bounded number of distinct lanes at the frozen
-     * roster's current positions, fires finite swept rays along exactly those
-     * lanes, applies at most one accepted hit per player during the real damage
-     * window, then decays the beam and staggers into recovery.</p>
-     *
-     * <p>Counterplay is real: the lane does not follow a fleeing player, solid
-     * cover between the core and the target stops the hit, and a player outside
-     * the announced lane is never touched.</p>
-     */
+    private static final class ChestBeamCast {
+        final String event;
+        final long generation;
+        final BossPhase phase;
+        final LivingEntity boss;
+        final UUID target;
+        final UUID reservation;
+        final Location stand;
+        final me.copimine.endevent.runtime.SpellCastRuntime.CastKey cue;
+        final Map<UUID, Integer> nextHitAttempt = new HashMap<>();
+        ChestBeamPolicy.Aim aim;
+        BukkitTask task;
+        int age;
+        int attempted;
+        int accepted;
+        boolean fired;
+
+        ChestBeamCast(String event, long generation, BossPhase phase, LivingEntity boss,
+                UUID target, UUID reservation, Location stand, ChestBeamPolicy.Aim aim, long seed) {
+            this.event = event;
+            this.generation = generation;
+            this.phase = phase;
+            this.boss = boss;
+            this.target = target;
+            this.reservation = reservation;
+            this.stand = stand;
+            this.aim = aim;
+            this.cue = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey("beam", seed,
+                    boss.getUniqueId());
+        }
+    }
+
     private Location chestBeamSocket(LivingEntity boss, int tick) {
         Location body = boss.getLocation();
         var socket = ChestBeamPolicy.socket(tick);
@@ -57428,561 +57295,232 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 .add(0, boss.getHeight() * socket.height(), 0);
     }
 
-    private void startChestBeam(LivingEntity boss, Player target, long callbackGeneration) {
-        if (generation != callbackGeneration || boss == null || !boss.isValid() || boss.isDead()
-                || !isCurrentBossCarrier(boss)
-                || (phase != EventPhase.BOSS_ACTIVE && !isTestBoss(boss))) {
-            releaseBossHazardReservation("chest-beam-rejected");
+    private boolean startChestBeam(LivingEntity boss, Player target, boolean forced) {
+        Location stand = boss.getLocation();
+        Location torso = bossTargetTorso(target);
+        String refusal = null;
+        if (!isBossCombatRuntimeActive(boss) || taskRegistry == null || !taskRegistry.owns(generation)) {
+            refusal = "owner-invalid";
+        } else if (!legalChestBeamStand(boss, stand)) {
+            refusal = "ground-position-unsafe";
+        } else if (crushingGravityBounds != null || guardianPhysicalMoveActive
+                || !tentacleHeldPlayers.isEmpty()) {
+            refusal = "incompatible-action";
+        } else if (!isActiveBossParticipant(target) || !isLastSealMajorTarget(target)
+                || !stand.getWorld().equals(torso.getWorld())) {
+            refusal = "target-ineligible";
+        } else if (stand.distanceSquared(torso) > 27D * 27D || stand.distanceSquared(torso) < 4D) {
+            refusal = "target-out-of-range";
+        } else if (!hasProjectileBlockLineOfSight(chestBeamSocket(boss, 0), torso)) {
+            refusal = "target-covered";
+        }
+        if (refusal != null) {
+            return refuseChestBeam(boss, refusal);
+        }
+        Location chest = chestBeamSocket(boss, 0);
+        ChestBeamPolicy.Aim aim = ChestBeamPolicy.aimAt(chest.getX(), chest.getY(), chest.getZ(),
+                torso.getX(), torso.getY(), torso.getZ());
+        if (clipChestBeam(chest, aim) < 1D) {
+            return refuseChestBeam(boss, "chest-lane-obstructed");
+        }
+        ChestBeamCast cast = new ChestBeamCast(eventId, generation, bossPhase, boss, target.getUniqueId(),
+                bossHazardReservationId, stand, aim, ++bossChestBeamSequence);
+        try {
+            cast.task = Bukkit.getScheduler().runTaskTimer(this, () -> {
+                if (bossChestBeam != cast) return;
+                try {
+                    tickChestBeam(cast);
+                } catch (RuntimeException error) {
+                    getLogger().log(Level.WARNING, "Guardian chest beam tick failed", error);
+                    stopChestBeam("adapter-failed");
+                }
+            }, 1L, 1L);
+            registerEncounterTask(cast.task);
+        } catch (RuntimeException unavailable) {
+            if (cast.task != null) cast.task.cancel();
+            return refuseChestBeam(boss, "scheduler-refused");
+        }
+        bossChestBeam = cast;
+        if (isOfficialBoss(boss) && !saveStateSync()) {
+            bossChestBeam = null;
+            cast.task.cancel();
+            return refuseChestBeam(boss, "checkpoint-refused");
+        }
+        previousBossSpell = EndRiftAiPolicy.BossSpell.CHEST_BEAM;
+        bossAbilityState = BossAbilityState.TELEGRAPHING;
+        bossCastDeadlineMillis = System.currentTimeMillis() + 50L * ChestBeamPolicy.TOTAL_TICKS;
+        bossSpellTargets.recordAccepted(generation, target.getUniqueId(), config.bossRecentTargetMemory());
+        sendBossAnimationVisualUpdate(boss, bossTelegraphAnimation(previousBossSpell));
+        playBossVisualCue(boss, bossCueId("chest_beam", BossVisualCuePolicy.CueStage.TELEGRAPH), chest, forced);
+        tickChestBeam(cast);
+        return bossChestBeam == cast;
+    }
+
+    private boolean refuseChestBeam(LivingEntity boss, String reason) {
+        bossChestBeamRetryAt = eventTickCounter + ChestBeamPolicy.REFUSAL_BACKOFF_TICKS;
+        releaseBossHazardReservation("chest-beam-" + reason);
+        getLogger().info("BOSS_CHEST_BEAM_REFUSED event=" + eventId + " phase=" + bossPhase
+                + " boss=" + boss.getUniqueId() + " reason=" + reason);
+        return false;
+    }
+
+    private boolean legalChestBeamStand(LivingEntity boss, Location stand) {
+        if (!boss.isOnGround() || !isArenaLocation(stand)
+                || !stand.getWorld().isChunkLoaded(stand.getBlockX() >> 4, stand.getBlockZ() >> 4)) return false;
+        if (isSafeCombatEntityLocation(stand, boss)) return true;
+        Block floor = stand.clone().subtract(0D, 0.1D, 0D).getBlock();
+        return bossPhase == BossPhase.OVERLOAD && floor.getType() == Material.MAGMA_BLOCK
+                && arenaInfernoBlocks.contains(floor);
+    }
+
+    private void tickChestBeam(ChestBeamCast cast) {
+        LivingEntity boss = cast.boss;
+        if (!Objects.equals(eventId, cast.event) || generation != cast.generation
+                || bossPhase != cast.phase || !isBossCombatRuntimeActive(boss)
+                || taskRegistry == null || !taskRegistry.owns(cast.generation)
+                || !Objects.equals(cast.reservation, bossHazardReservationId)) {
+            stopChestBeam("ownership-lost");
             return;
         }
-        World world = boss.getWorld();
-        Location core = coreCombatAnchorLocation();
-        if (world == null || core == null || !world.equals(core.getWorld())) {
-            releaseBossHazardReservation("chest-beam-no-core");
+        Player target = Bukkit.getPlayer(cast.target);
+        if (!isActiveBossParticipant(target) || !boss.getWorld().equals(target.getWorld())
+                || !isLastSealMajorTarget(target)) {
+            stopChestBeam("target-lost");
             return;
         }
-        List<Player> participants = activeLivingPlayers().stream()
-                .filter(player -> player != null && player.isOnline() && !player.isDead()
-                        && world.equals(player.getWorld()) && isActiveBossParticipant(player))
-                .toList();
-        // Specification 7.1.3, 9H.03 and N23-P1-03: fire ONLY along the lanes
-        // frozen at aim-lock. There is deliberately NO fire-time re-selection: a
-        // cast whose generation-locked snapshot is gone (generation reset,
-        // restart, or a legacy start path) must CANCEL SAFELY rather than pick
-        // new targets and fire along a lane the party never watched lock. The
-        // chest origin is frozen with the lanes so rails, charge and damage share
-        // one exact source point.
-        boolean lockedForThisGeneration = bossChestBeamLockedGeneration == callbackGeneration
-                && bossChestBeamLockedChest != null
-                && !bossChestBeamLockedAims.isEmpty();
-        if (!lockedForThisGeneration) {
-            cancelChestBeamWithoutLock(boss, callbackGeneration);
+        Location body = boss.getLocation();
+        if (!body.getWorld().equals(cast.stand.getWorld()) || body.distanceSquared(cast.stand) > 0.64D
+                || !legalChestBeamStand(boss, body)) {
+            stopChestBeam("ground-position-lost");
             return;
         }
-        Location chest = bossChestBeamLockedChest.clone();
-        List<ChestBeamPolicy.Aim> aims = new ArrayList<>(bossChestBeamLockedAims);
-        List<UUID> trackedTargets = new ArrayList<>(bossChestBeamLockedTargets);
-        // V7-83: exactly one charge. The common dispatcher already gave this
-        // spell a zero-tick charge, because the beam owns this whole timeline.
-        // If this stage is ever re-entered for the same cast it must not begin
-        // a second preparation over the one the party is already watching.
-        if (bossChestBeamActive
-                || BossCastTimelinePolicy.admission(true, bossChestBeamResolveCount,
-                        ChestBeamPolicy.CHARGE_TICKS) != BossCastTimelinePolicy.Admission.OPEN) {
-            getLogger().info("BOSS_CHEST_BEAM_TIMELINE_AGAIN event=" + eventId
-                    + " boss=" + boss.getUniqueId() + " generation=" + callbackGeneration
-                    + " resolve_count=" + bossChestBeamResolveCount);
+        int tick = cast.age++;
+        if (tick >= ChestBeamPolicy.TOTAL_TICKS) {
+            stopChestBeam("completed");
             return;
         }
-        bossChestBeamResolveCount++;
-        long castSequence = ++bossChestBeamSequence;
-        String callbackEvent = eventId;
-        UUID bossId = boss.getUniqueId();
-        // N23-P1-05: one stable seed per cast so the authored beam mesh's
-        // animation clock never restarts on a refresh frame.
-        bossChestBeamCueSeed = Math.floorMod(castSequence * 7_919L + callbackGeneration,
-                1_000_000_000L);
-        bossChestBeamActive = true;
-        bossAbilityState = BossAbilityState.EXECUTING;
-        // V7-83: the cooldown is anchored to the true end of the dangerous
-        // window, so the ultimate can never be re-chosen while it still fires.
-        bossChestBeamCooldownUntilTick = eventTickCounter
-                + BossCastTimelinePolicy.cooldownFrom(ChestBeamPolicy.CHARGE_TICKS,
-                        ChestBeamPolicy.FIRE_TICKS) + ChestBeamPolicy.COOLDOWN_TICKS;
-        bossCastDeadlineMillis = System.currentTimeMillis() + BossCastTimelinePolicy.deadlineMillis(
-                ChestBeamPolicy.CHARGE_TICKS, ChestBeamPolicy.FIRE_TICKS,
-                ChestBeamPolicy.AFTERMATH_TICKS);
-        bossSpellPauseUntilMillis = bossCastDeadlineMillis;
-        sendBossAnimationVisualUpdate(boss, BossAnimationId.CAST_CHARGE.wireId());
-        world.playSound(chest, Sound.BLOCK_RESPAWN_ANCHOR_CHARGE, SoundCategory.HOSTILE, 1.3F, .54F);
-        playBossSpellModel(boss, EndRiftAiPolicy.BossSpell.CHEST_BEAM.id(), chest,
-                Math.min(60, ChestBeamPolicy.CHARGE_TICKS), true);
-        // The visible lock is the warning: the lanes were frozen with the chest
-        // before this timeline, so the rails appear with the charge, not after it.
-        renderChestBeamCharge(chest, aims, 0);
-        getLogger().info("BOSS_CHEST_BEAM_CHARGE event=" + eventId + " boss=" + bossId
-                + " lanes=" + aims.size() + " targets=" + participants.size()
-                + " phase=" + bossPhase + " generation=" + callbackGeneration
-                + " charge=" + ChestBeamPolicy.CHARGE_TICKS
-                + " fire=" + ChestBeamPolicy.FIRE_TICKS
-                + " decay=" + ChestBeamPolicy.AFTERMATH_TICKS
+        Location chest = chestBeamSocket(boss, tick);
+        if (tick > 0 && !ChestBeamPolicy.aftermathAt(tick)) {
+            Location torso = bossTargetTorso(target);
+            cast.aim = chestBeamAimAtSocket(cast.aim, chest);
+            cast.aim = ChestBeamPolicy.trackToward(cast.aim, torso.getX(), torso.getY(), torso.getZ(),
+                    ChestBeamPolicy.maxTurn(chest.distance(torso)));
+        }
+        Vector facing = new Vector(cast.aim.dx(), cast.aim.dy(), cast.aim.dz());
+        if (facing.getX() * facing.getX() + facing.getZ() * facing.getZ() > 0.001D) {
+            bossCastLockedYaw = body.setDirection(facing).getYaw();
+        }
+        holdBossCastPosition(boss, EndRiftAiPolicy.BossSpell.CHEST_BEAM);
+        chest = chestBeamSocket(boss, tick);
+        cast.aim = chestBeamAimAtSocket(cast.aim, chest);
+        if (!chest.getBlock().isPassable()) {
+            stopChestBeam("chest-socket-obstructed");
+            return;
+        }
+        double length = clipChestBeam(chest, cast.aim);
+        int stage = ChestBeamPolicy.stageAt(tick);
+        if (tick == ChestBeamPolicy.CHARGE_TICKS) {
+            bossAbilityState = BossAbilityState.EXECUTING;
+            sendBossAnimationVisualUpdate(boss, BossVisualCuePolicy.releaseAnimation("chest_beam"));
+            playBossVisualCue(boss, bossCueId("chest_beam", BossVisualCuePolicy.CueStage.RELEASE), chest, false);
+        }
+        if (!cast.fired && length > 0D && ChestBeamPolicy.damagesAt(tick)) {
+            cast.fired = true;
+            getLogger().info("BOSS_CHEST_BEAM_FIRE event=" + eventId + " phase=" + bossPhase
+                    + " target=" + cast.target + " age=" + tick);
+        }
+        if (tick % 4 == 0 || tick == ChestBeamPolicy.CHARGE_TICKS
+                || tick == ChestBeamPolicy.CHARGE_TICKS + ChestBeamPolicy.FIRE_TICKS) {
+            if (length > 0D) {
+                var lane = spellLane(chest, facing, (float) ChestBeamPolicy.BEAM_RADIUS, (float) length);
+                spellCasts.publish(cast.cue, cast.event, cast.generation, worldVfxDimension(chest),
+                        chest, List.of(lane), eventTickCounter, 8, stage, true, eventAudience(), this::sendSpellCast);
+                renderChestBeamIndicators(chest, cast.aim, length, stage);
+            } else {
+                spellCasts.cancel(cast.cue, cast.generation, eventAudience(), this::sendSpellCast);
+            }
+        }
+        if (length > 0D && ChestBeamPolicy.damagesAt(tick)) applyChestBeamContacts(cast, chest, length, tick);
+    }
+
+    private static ChestBeamPolicy.Aim chestBeamAimAtSocket(ChestBeamPolicy.Aim aim, Location chest) {
+        return new ChestBeamPolicy.Aim(chest.getX(), chest.getY(), chest.getZ(),
+                aim.dx(), aim.dy(), aim.dz());
+    }
+
+    private double clipChestBeam(Location chest, ChestBeamPolicy.Aim aim) {
+        Vector axis = new Vector(aim.dx(), aim.dy(), aim.dz());
+        Location probe = chest.clone();
+        Vector step = axis.clone().multiply(0.5D);
+        double length = 0D;
+        for (double travel = 0.5D; travel <= ChestBeamPolicy.BEAM_RANGE; travel += 0.5D) {
+            probe.add(step);
+            if (!isArenaLocation(probe)
+                    || !probe.getWorld().isChunkLoaded(probe.getBlockX() >> 4, probe.getBlockZ() >> 4)) break;
+            length = travel;
+        }
+        if (length == 0D) return 0D;
+        var hit = chest.getWorld().rayTraceBlocks(chest, axis, length, FluidCollisionMode.NEVER, true);
+        return hit == null ? length : Math.max(0D, hit.getHitPosition().distance(chest.toVector()) - 0.08D);
+    }
+
+    private void renderChestBeamIndicators(Location chest, ChestBeamPolicy.Aim aim, double length, int stage) {
+        // Server particles also convey the exact lane if the signed client cue is unavailable.
+        Vector axis = new Vector(aim.dx(), aim.dy(), aim.dz());
+        var left = ChestBeamPolicy.rail(aim, -ChestBeamPolicy.BEAM_RADIUS, 0D);
+        var right = ChestBeamPolicy.rail(aim, ChestBeamPolicy.BEAM_RADIUS, 0D);
+        var upper = ChestBeamPolicy.rail(aim, 0D, ChestBeamPolicy.BEAM_RADIUS);
+        var shell = new Particle.DustOptions(Color.fromRGB(stage == 1 ? 211 : 147, 86, 255),
+                stage == 1 ? 1.15F : 0.65F);
+        var core = new Particle.DustOptions(Color.fromRGB(245, 181, 255), 1.3F);
+        int samples = Math.max(1, (int) Math.ceil(length / 1.5D));
+        for (int i = 0; i <= samples; i++) {
+            Vector offset = axis.clone().multiply(length * i / samples);
+            for (var rail : List.of(left, right, upper)) {
+                Location marker = new Location(chest.getWorld(), rail.ox(), rail.oy(), rail.oz()).add(offset);
+                if (isArenaLocation(marker) && hasProjectileBlockLineOfSight(chest, marker))
+                    spawnEventParticle(marker, Particle.DUST, 1, 0, 0, 0, 0, shell);
+            }
+            if (stage == 1) spawnEventParticle(chest.clone().add(offset), Particle.DUST, 1, 0, 0, 0, 0, core);
+        }
+    }
+
+    private void applyChestBeamContacts(ChestBeamCast cast, Location chest, double length, int tick) {
+        for (Player player : activeBossParticipants()) {
+            if (bossChestBeam != cast) return;
+            UUID id = player.getUniqueId();
+            if (!chest.getWorld().equals(player.getWorld()) || !isLastSealMajorTarget(player)
+                    || tick < cast.nextHitAttempt.getOrDefault(id, 0)) continue;
+            Location torso = bossTargetTorso(player);
+            if (!ChestBeamPolicy.beamHits(cast.aim, torso.getX(), torso.getY(), torso.getZ(), length)
+                    || !hasProjectileBlockLineOfSight(chest, torso)) continue;
+            cast.nextHitAttempt.put(id, tick + ChestBeamPolicy.CONTACT_INTERVAL_TICKS);
+            cast.attempted++;
+            if (applyBossAbilityDamage(cast.boss, player, ChestBeamPolicy.DAMAGE)) {
+                cast.accepted++;
+                if (bossChestBeam == cast)
+                    renderBossContactImpact(cast.boss, player, EndRiftAiPolicy.BossSpell.CHEST_BEAM);
+            }
+        }
+    }
+
+    private void stopChestBeam(String reason) {
+        ChestBeamCast cast = bossChestBeam;
+        if (cast == null) return;
+        bossChestBeam = null;
+        if (cast.task != null) cast.task.cancel();
+        spellCasts.cancel(cast.cue, cast.generation, eventAudience(), this::sendSpellCast);
+        if (!Objects.equals(eventId, cast.event) || generation != cast.generation) return;
+        bossChestBeamCooldownUntilTick = eventTickCounter + ChestBeamPolicy.COOLDOWN_TICKS;
+        if (Objects.equals(cast.reservation, bossHazardReservationId)) releaseBossHazardReservation(reason);
+        bossAbilityState = BossAbilityState.NONE;
+        bossCastDeadlineMillis = 0L;
+        bossSpellPauseUntilMillis = 0L;
+        releaseBossCastMobility(cast.boss, "chest-beam-" + reason);
+        getLogger().info("BOSS_CHEST_BEAM_RESOLVE event=" + cast.event + " reason=" + reason
+                + " target=" + cast.target + " attempted=" + cast.attempted + " accepted=" + cast.accepted
                 + " cooldown=" + ChestBeamPolicy.COOLDOWN_TICKS);
-        // N23-P1-04: "attempted" remembers every body the beam resolved against
-        // during the current damage period (so a refused damage event cannot
-        // re-roll the player every tick), while "hits" counts only accepted
-        // damage. A protection-cancelled event is an attempt, never a hit.
-        // V7-83: damage resolves periodically per the authored profile instead
-        // of a single hit per whole cast, so a body that steps into the still
-        // live lane is hit on the next period and a body that leaves is safe.
-        final Set<UUID> attempted = new HashSet<>();
-        final int[] hits = {0};
-        final int[] damageTicks = {0};
-        final int[] elapsed = {0};
-        final BukkitTask[] holder = new BukkitTask[1];
-        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
-            boolean owned = taskRegistry != null && taskRegistry.owns(callbackGeneration)
-                    && bossChestBeamSequence == castSequence && bossChestBeamActive
-                    && generation == callbackGeneration && Objects.equals(eventId, callbackEvent)
-                    && bossUuid != null && bossUuid.equals(bossId)
-                    && boss.isValid() && !boss.isDead() && isCurrentBossCarrier(boss)
-                    && (phase == EventPhase.BOSS_ACTIVE || isTestBoss(boss));
-            if (!owned) {
-                if (holder[0] != null) holder[0].cancel();
-                abortChestBeam(castSequence, "chest-beam-aborted");
-                return;
-            }
-            int tick = elapsed[0];
-            Location animatedSocket = chestBeamSocket(boss, tick);
-            if (!isArenaLocation(animatedSocket) || !animatedSocket.getBlock().isPassable()) {
-                holder[0].cancel();
-                abortChestBeam(castSequence, "chest-socket-obstructed");
-                return;
-            }
-            chest.setX(animatedSocket.getX());
-            chest.setY(animatedSocket.getY());
-            chest.setZ(animatedSocket.getZ());
-            for (int index = 0; index < aims.size(); index++) {
-                ChestBeamPolicy.Aim lane = aims.get(index);
-                aims.set(index, new ChestBeamPolicy.Aim(chest.getX(), chest.getY(), chest.getZ(),
-                        lane.dx(), lane.dy(), lane.dz()));
-            }
-            // §10.1: the aim is locked before the beam becomes dangerous and is
-            // never re-aimed once it fires, so a player who watched the charge
-            // can always step out of the announced lane. Tracking only exists in
-            // the charge window, at a fraction of walk speed.
-            if (!aims.isEmpty() && ChestBeamPolicy.chargingAt(tick)) {
-                for (int lane = 0; lane < aims.size() && lane < trackedTargets.size(); lane++) {
-                    Player hunted = Bukkit.getPlayer(trackedTargets.get(lane));
-                    if (hunted == null || !hunted.isOnline() || hunted.isDead()
-                            || !world.equals(hunted.getWorld())) {
-                        continue;
-                    }
-                    Location eye = hunted.getEyeLocation();
-                    aims.set(lane, ChestBeamPolicy.trackToward(aims.get(lane),
-                            eye.getX(), eye.getY(), eye.getZ()));
-                }
-            }
-            // Shot 4/5 beats: the crown detonates at the real collision end of
-            // every locked lane, then the fracturing shell spits its recoil.
-            // V7-83: the FIRE receipt is written exactly once, on the release
-            // tick inside the dangerous window — never during the charge.
-            if (ChestBeamPolicy.releasesAt(tick)) {
-                sendBossAnimationVisualUpdate(boss, BossVisualCuePolicy.releaseAnimation(
-                        EndRiftAiPolicy.BossSpell.CHEST_BEAM.id()));
-                playBossVisualCue(boss, bossCueId(EndRiftAiPolicy.BossSpell.CHEST_BEAM.id(),
-                        BossVisualCuePolicy.CueStage.RELEASE), chest, false);
-                world.playSound(chest, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.HOSTILE, 1.7F, .68F);
-                playBossSpellModel(boss, EndRiftAiPolicy.BossSpell.CHEST_BEAM.id(), chest,
-                        ChestBeamPolicy.FIRE_TICKS + ChestBeamPolicy.AFTERMATH_TICKS, false);
-                attempted.clear();
-                getLogger().info("BOSS_CHEST_BEAM_FIRE event=" + eventId + " boss=" + bossId
-                        + " lanes=" + aims.size() + " targets=" + trackedTargets.size()
-                        + " phase=" + bossPhase + " generation=" + callbackGeneration
-                        + " damage_from=" + BossCastTimelinePolicy.releaseTick(ChestBeamPolicy.CHARGE_TICKS)
-                        + " damage_to=" + BossCastTimelinePolicy.cooldownFrom(ChestBeamPolicy.CHARGE_TICKS,
-                                ChestBeamPolicy.FIRE_TICKS));
-                for (ChestBeamPolicy.Aim aim : aims) {
-                    Vector direction = new Vector(aim.dx(), aim.dy(), aim.dz());
-                    Location tip = new Location(world, aim.tipX(), aim.tipY(), aim.tipZ());
-                    var surface = world.rayTraceBlocks(chest, direction, chest.distance(tip),
-                            org.bukkit.FluidCollisionMode.NEVER, true);
-                    if (surface == null) continue;
-                    Location impact = surface.getHitPosition().toLocation(world).subtract(direction.multiply(.12D));
-                    world.playSound(impact, Sound.BLOCK_DEEPSLATE_BREAK, SoundCategory.HOSTILE, 1.2F, .64F);
-                    spawnEventParticle(impact, Particle.EXPLOSION, 2, .42D, .42D, .42D, 0D);
-                    spawnEventParticle(impact, Particle.END_ROD, 16, 1.1D, 0.7D, 1.1D, 0.035D);
-                }
-            }
-            if (tick == ChestBeamPolicy.CHARGE_TICKS + ChestBeamPolicy.FIRE_TICKS) {
-                for (ChestBeamPolicy.Aim aim : aims) {
-                    Location end = new Location(world, aim.tipX(), aim.tipY(), aim.tipZ());
-                    spawnEventParticle(end, Particle.SQUID_INK, 8, 0.7D, 0.5D, 0.7D, 0.02D);
-                    world.playSound(end, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE,
-                            SoundCategory.HOSTILE, 1.2F, 1.4F);
-                }
-            }
-            if (ChestBeamPolicy.chargingAt(tick)) {
-                renderChestBeamCharge(chest, aims, tick);
-            } else if (ChestBeamPolicy.damagesAt(tick)) {
-                // Damage resolves periodically on absolute cast ticks, anchored
-                // to the release. Between periods the beam still renders and
-                // pulls, but never resolves a second hit for the same period.
-                boolean damagePeriod = ChestBeamPolicy.damagesOn(tick);
-                if (damagePeriod) {
-                    attempted.clear();
-                    damageTicks[0]++;
-                }
-                renderChestBeamStage(chest, aims, tick, true);
-                applyChestBeamPull(chest, aims, world);
-                if (damagePeriod) for (Player player : activeLivingPlayers()) {
-                    if (player == null || !world.equals(player.getWorld())) {
-                        continue;
-                    }
-                    Location torso = player.getLocation().clone()
-                            .add(0.0D, player.getHeight() * 0.5D, 0.0D);
-                    ChestBeamPolicy.Aim lane = null;
-                    for (ChestBeamPolicy.Aim candidate : aims) {
-                        if (ChestBeamPolicy.beamHits(candidate,
-                                torso.getX(), torso.getY(), torso.getZ())) {
-                            lane = candidate;
-                            break;
-                        }
-                    }
-                    // N23-P1-04: the damage capsule is intersected at the torso,
-                    // so the solid-cover rule is sampled at the SAME damageable
-                    // body point, not the eye. A wall that shields the body while
-                    // the head peeks over cover must stop the beam; the eye ray is
-                    // only passed to document the ruled-out sample. A solid block
-                    // between the core and the body is real cover: the beam never
-                    // hits through a wall.
-                    boolean torsoBlocked = !hasProjectileBlockLineOfSight(chest, torso);
-                    boolean eyeBlocked = !hasProjectileBlockLineOfSight(chest,
-                            player.getEyeLocation());
-                    boolean coverBlocked = ChestBeamAdmissionPolicy.covered(
-                            ChestBeamAdmissionPolicy.DAMAGEABLE_SAMPLE, torsoBlocked, eyeBlocked);
-                    ChestBeamAdmissionPolicy.Decision decision = ChestBeamAdmissionPolicy.decide(
-                            lane != null, coverBlocked, attempted.contains(player.getUniqueId()));
-                    if (!ChestBeamAdmissionPolicy.admitted(decision)) {
-                        continue;
-                    }
-                    // Remember the attempt before resolving damage so a refused
-                    // event cannot re-roll this player every tick, but count the
-                    // hit only when the damage is actually accepted.
-                    attempted.add(player.getUniqueId());
-                    Vector push = new Vector(lane.dx(), 0.0D, lane.dz());
-                    if (push.lengthSquared() < 0.01D) push = new Vector(0.0D, 0.0D, 1.0D);
-                    push.normalize().multiply(ChestBeamPolicy.KNOCKBACK);
-                    push.setY(ChestBeamPolicy.LIFT);
-                    if (applyContactHit(player, boss, ChestBeamPolicy.DAMAGE, push)) {
-                        hits[0]++;
-                        renderBossContactImpact(boss, player, EndRiftAiPolicy.BossSpell.CHEST_BEAM);
-                    }
-                }
-            } else if (ChestBeamPolicy.aftermathAt(tick)) {
-                renderChestBeamStage(chest, aims, tick, false);
-            }
-            elapsed[0]++;
-            if (elapsed[0] >= ChestBeamPolicy.TOTAL_TICKS) {
-                if (holder[0] != null) holder[0].cancel();
-                // V7-83: with a periodic damage profile one resolved tick is no
-                // longer the whole story, so the receipt counts damage ticks and
-                // accepted hits side by side instead of one per-cast attempt set.
-                getLogger().info("BOSS_CHEST_BEAM_RESOLVE event=" + eventId
-                        + " accepted=" + hits[0] + " damage_ticks=" + damageTicks[0]
-                        + " lanes=" + aims.size() + " generation=" + callbackGeneration);
-                finishChestBeam(boss, bossId, aims, hits[0], castSequence, callbackEvent,
-                        callbackGeneration);
-            }
-        }, 0L, 1L);
-        registerEncounterTask(holder[0]);
-    }
-
-    /**
-     * Gentle continuous pull toward the Core while a body stands inside a live
-     * beam. The owner asked for a beam that pulls you in without trapping you:
-     * the added velocity is weaker than normal walking and stops entirely on top
-     * of the Core volume, so a player always keeps the agency to leave the lane.
-     */
-    private void applyChestBeamPull(Location chest, List<ChestBeamPolicy.Aim> aims, World world) {
-        if (chest == null || aims == null || aims.isEmpty() || world == null) {
-            return;
-        }
-        double minSquared = ChestBeamPolicy.PULL_MIN_DISTANCE * ChestBeamPolicy.PULL_MIN_DISTANCE;
-        for (Player player : activeLivingPlayers()) {
-            if (player == null || !player.isOnline() || player.isDead()
-                    || !world.equals(player.getWorld())) {
-                continue;
-            }
-            if (player.getLocation().distanceSquared(chest) < minSquared) {
-                continue;
-            }
-            Location torso = player.getLocation().clone()
-                    .add(0.0D, player.getHeight() * 0.5D, 0.0D);
-            ChestBeamPolicy.Aim lane = null;
-            for (ChestBeamPolicy.Aim candidate : aims) {
-                if (ChestBeamPolicy.beamHits(candidate,
-                        torso.getX(), torso.getY(), torso.getZ())) {
-                    lane = candidate;
-                    break;
-                }
-            }
-            if (lane == null) {
-                continue;
-            }
-            double[] pull = ChestBeamPolicy.pullTowardCore(lane,
-                    player.getLocation().getX(), player.getLocation().getY(),
-                    player.getLocation().getZ());
-            if (pull == null) {
-                continue;
-            }
-            player.setVelocity(player.getVelocity().add(new Vector(pull[0], pull[1], pull[2])));
-        }
-    }
-
-    /** One authored frame of the beam body and the world-vfx textured ray. */
-    private void renderChestBeamStage(Location chest, List<ChestBeamPolicy.Aim> aims,
-                                      int elapsedTicks, boolean firing) {
-        if (chest == null || chest.getWorld() == null || aims == null || aims.isEmpty()) {
-            return;
-        }
-        // Bound the presentation budget: the beam body is redrawn at a fixed
-        // cadence rather than every tick, so a 20-player render stays bounded
-        // while the silhouette still reads as one continuous ray.
-        boolean drawBody = firing ? elapsedTicks % 2 == 0 : elapsedTicks % 3 == 0;
-        boolean refreshBeam = elapsedTicks % 4 == 0 || elapsedTicks == ChestBeamPolicy.CHARGE_TICKS
-                || elapsedTicks == ChestBeamPolicy.CHARGE_TICKS + ChestBeamPolicy.FIRE_TICKS;
-        if (!drawBody && !refreshBeam) {
-            return;
-        }
-        var composition = BossSpellVisualCompositionPolicy.composition(
-                EndRiftAiPolicy.BossSpell.CHEST_BEAM.id());
-        double progress = firing
-                ? Math.clamp((elapsedTicks - ChestBeamPolicy.CHARGE_TICKS)
-                        / (double) ChestBeamPolicy.FIRE_TICKS, 0.0D, 1.0D)
-                : 1.0D;
-        var beat = firing ? BossSpellGeometryPolicy.Beat.RELEASE
-                : BossSpellGeometryPolicy.Beat.IMPACT;
-        var points = BossSpellGeometryPolicy.sample(BossSpellGeometryPolicy.Shape.CHEST_BEAM,
-                beat, progress, ChestBeamPolicy.BEAM_RADIUS);
-        int hue = firing ? composition.impactHue() : composition.telegraphHue();
-        // Keep the lane edges marked through the whole ultimate. During the
-        // firing window the rails are redrawn in the hot impact hue so the
-        // danger boundary never vanishes mid-beam.
-        renderChestBeamLaneRails(chest, aims, hue, elapsedTicks);
-        List<Player> viewers = activeLivingPlayers();
-        for (int lane = 0; lane < aims.size(); lane++) {
-            ChestBeamPolicy.Aim aim = aims.get(lane);
-            Vector facing = new Vector(aim.dx(), aim.dy(), aim.dz());
-            if (drawBody) {
-                BossSpellPresentationEffects.frame(chest.clone(), facing, points, hue, composition,
-                        progress, viewers,
-                        (viewer, anchor) -> viewer.getWorld().equals(anchor.getWorld()));
-            }
-            if (!refreshBeam) {
-                continue;
-            }
-            Location tip = new Location(chest.getWorld(), aim.tipX(), aim.tipY(), aim.tipZ());
-            String key = CHEST_BEAM_VFX_PREFIX + lane;
-            // N23-P1-05: the authoritative full-length, layered cross-section is
-            // rebuilt client-side from one compact v51-beam-<seed> cue per lane,
-            // so the shipped silhouette hugs the real 1.7-block capsule without
-            // streaming per-vertex geometry. The rails below still mark the exact
-            // capsule boundary and the thin world beams keep a known fallback.
-            broadcastSpellVisualCue("beam", bossChestBeamCueSeed + lane, chest, tip, hue, firing ? 1 : 2);
-            // The wire protocol caps one beam at 0.45 blocks, but the real
-            // swept capsule is BEAM_RADIUS = 1.7 either side. Draw a bounded
-            // cross-section instead of a hairline: a hot core, a vertical pair
-            // and a horizontal pair of shells, all derived from the same locked
-            // Aim. The bright core and the rails still mark the true hit
-            // corridor; the shells only give the shaft believable volume.
-            int core = hue & 0xFFFFFF;
-            int shell = scaleRgb(core, 0.66D);
-            ChestBeamPolicy.Aim up = ChestBeamPolicy.rail(aim, 0.0D, 0.28D);
-            ChestBeamPolicy.Aim down = ChestBeamPolicy.rail(aim, 0.0D, -0.28D);
-            ChestBeamPolicy.Aim left = ChestBeamPolicy.rail(aim, 0.28D, 0.0D);
-            ChestBeamPolicy.Aim right = ChestBeamPolicy.rail(aim, -0.28D, 0.0D);
-            World beamWorld = chest.getWorld();
-            for (Player viewer : viewers) {
-                if (endEventBridgeV4 != null && endEventBridgeV4.supportsSpellCasts(viewer.getUniqueId())) continue;
-                sendWorldBeamPacket(viewer, key, chest, tip, core, 0.45F);
-                sendWorldBeamPacket(viewer, key + "-shell-u", railPoint(chest, up),
-                        railTip(beamWorld, up), shell, 0.45F);
-                sendWorldBeamPacket(viewer, key + "-shell-d", railPoint(chest, down),
-                        railTip(beamWorld, down), shell, 0.45F);
-                sendWorldBeamPacket(viewer, key + "-shell-l", railPoint(chest, left),
-                        railTip(beamWorld, left), shell, 0.45F);
-                sendWorldBeamPacket(viewer, key + "-shell-r", railPoint(chest, right),
-                        railTip(beamWorld, right), shell, 0.45F);
-            }
-        }
-    }
-
-    /**
-     * Translate one authored rail back into world space for the wire beam.
-     */
-    private static Location railPoint(Location base, ChestBeamPolicy.Aim aim) {
-        if (base == null || aim == null) {
-            return base;
-        }
-        return new Location(base.getWorld(), aim.ox(), aim.oy(), aim.oz());
-    }
-
-    private static Location railTip(World world, ChestBeamPolicy.Aim aim) {
-        if (world == null || aim == null) {
-            return null;
-        }
-        return new Location(world, aim.tipX(), aim.tipY(), aim.tipZ());
-    }
-
-    /** Scale an RGB triple toward black; presentation-only depth for the shell. */
-    private static int scaleRgb(int rgb, double factor) {
-        double safe = Double.isFinite(factor) ? Math.clamp(factor, 0.0D, 1.0D) : 1.0D;
-        int red = (int) Math.round(((rgb >> 16) & 0xFF) * safe);
-        int green = (int) Math.round(((rgb >> 8) & 0xFF) * safe);
-        int blue = (int) Math.round((rgb & 0xFF) * safe);
-        return (Math.clamp(red, 0, 255) << 16) | (Math.clamp(green, 0, 255) << 8)
-                | Math.clamp(blue, 0, 255);
-    }
-
-    /**
-     * Charge / aim-lock beat of the signature ultimate (specification 9H.02,
-     * shots 2 and 3).
-     * <p>The authored ultimate spends its first {@link ChestBeamPolicy#CHARGE_TICKS}
-     * charging, but that window previously drew nothing: the only beam visuals
-     * fired during the damage and aftermath stages. A player therefore had no
-     * visible lane to step out of until the beam was already landing, which is
-     * precisely the unavoidable-hit failure the specification forbids. This
-     * draws the compressed chest core and the locked-lane edge traces for the
-     * whole warning, so the ultimate is readable and dodgeable.</p>
-     */
-    private void renderChestBeamCharge(Location chest, List<ChestBeamPolicy.Aim> aims, int tick) {
-        if (chest == null || chest.getWorld() == null || aims == null || aims.isEmpty()) {
-            return;
-        }
-        var composition = BossSpellVisualCompositionPolicy.composition(
-                EndRiftAiPolicy.BossSpell.CHEST_BEAM.id());
-        int hue = composition.telegraphHue();
-        double progress = Math.clamp(tick / (double) Math.max(1, ChestBeamPolicy.CHARGE_TICKS),
-                0.0D, 1.0D);
-        // The chest orb compresses inward and brightens as the charge peaks, the
-        // same "narrowing to a point" read the specification asks for. Every
-        // third tick only, and one bounded ring per viewer.
-        if (tick % 3 == 0) {
-            double radius = 0.85D - 0.55D * progress;
-            Color color = Color.fromRGB(hue & 0xFFFFFF);
-            Particle.DustOptions dust = new Particle.DustOptions(color, 0.8F);
-            for (Player viewer : activeLivingPlayers()) {
-                if (viewer == null || !viewer.isOnline()
-                        || !chest.getWorld().equals(viewer.getWorld())
-                        || viewer.getLocation().distanceSquared(chest) > 48.0D * 48.0D) {
-                    continue;
-                }
-                for (int i = 0; i < 10; i++) {
-                    double angle = Math.PI * 2D * i / 10D + progress * Math.PI * 2D;
-                    double rr = radius * (0.55D + 0.45D * Math.sin(Math.PI * progress));
-                    viewer.spawnParticle(Particle.DUST,
-                            chest.clone().add(Math.cos(angle) * rr, Math.sin(angle) * rr * 0.6D,
-                                    Math.sin(angle) * rr),
-                            1, 0D, 0D, 0D, 0D, dust);
-                }
-                viewer.spawnParticle(Particle.END_ROD, chest.clone(), 2, 0.05D, 0.05D, 0.05D, 0.01D);
-            }
-        }
-        if (tick % 5 == 0) {
-            for (int lane = 0; lane < aims.size(); lane++) {
-                ChestBeamPolicy.Aim aim = aims.get(lane);
-                broadcastSpellVisualCue("beam", bossChestBeamCueSeed + lane, chest,
-                        new Location(chest.getWorld(), aim.tipX(), aim.tipY(), aim.tipZ()), hue, 0);
-            }
-        }
-        renderChestBeamLaneRails(chest, aims, hue, tick);
-    }
-
-    /**
-     * The two high-contrast edge traces that mark a beam lane's real collision
-     * radius (specification 9H.02, shot 3).
-     *
-     * <p>Both rails come from {@link ChestBeamPolicy#rail}, so they are exactly
-     * {@link ChestBeamPolicy#BEAM_RADIUS} either side of the same axis the
-     * server damages with: the warning can never be narrower or wider than the
-     * hit. Refreshed every nine ticks, comfortably inside the 650 ms beam
-     * lifetime, so they read as one continuous boundary at a bounded packet
-     * cost (two per lane; at most six for the full three-lane budget).</p>
-     */
-    private void renderChestBeamLaneRails(Location chest, List<ChestBeamPolicy.Aim> aims,
-                                          int hue, int tick) {
-        if (chest == null || chest.getWorld() == null || aims == null || aims.isEmpty()
-                || tick % 9 != 0) {
-            return;
-        }
-        List<Player> viewers = activeLivingPlayers();
-        for (int lane = 0; lane < aims.size(); lane++) {
-            ChestBeamPolicy.Aim aim = aims.get(lane);
-            ChestBeamPolicy.Aim left = ChestBeamPolicy.rail(aim, -ChestBeamPolicy.BEAM_RADIUS, 0.0D);
-            ChestBeamPolicy.Aim right = ChestBeamPolicy.rail(aim, ChestBeamPolicy.BEAM_RADIUS, 0.0D);
-            for (Player viewer : viewers) {
-                if (left != null) {
-                    sendWorldBeamPacket(viewer, CHEST_BEAM_VFX_PREFIX + "rail-l-" + lane,
-                            new Location(chest.getWorld(), left.ox(), left.oy(), left.oz()),
-                            new Location(chest.getWorld(), left.tipX(), left.tipY(), left.tipZ()),
-                            hue, 0.07F);
-                }
-                if (right != null) {
-                    sendWorldBeamPacket(viewer, CHEST_BEAM_VFX_PREFIX + "rail-r-" + lane,
-                            new Location(chest.getWorld(), right.ox(), right.oy(), right.oz()),
-                            new Location(chest.getWorld(), right.tipX(), right.tipY(), right.tipZ()),
-                            hue, 0.07F);
-                }
-            }
-        }
-    }
-
-    private void finishChestBeam(LivingEntity boss, UUID bossId, List<ChestBeamPolicy.Aim> aims,
-            int hits, long castSequence, String callbackEvent, long callbackGeneration) {
-        if (bossChestBeamSequence != castSequence || !Objects.equals(eventId, callbackEvent)
-                || generation != callbackGeneration) {
-            return;
-        }
-        // Bump the sequence so every already-scheduled stage becomes stale.
-        bossChestBeamSequence++;
-        bossChestBeamActive = false;
-        bossChestBeamLockedAims = List.of();
-        bossChestBeamLockedTargets = List.of();
-        bossChestBeamLockedChest = null;
-        bossChestBeamLockedGeneration = -1L;
-        clearWorldVfxBeamsByPrefix(CHEST_BEAM_VFX_PREFIX);
-        clearChestBeamCueLanes();
-        getLogger().info("BOSS_CHEST_BEAM_IMPACT event=" + eventId + " boss=" + bossId
-                + " lanes=" + (aims == null ? 0 : aims.size()) + " hits=" + hits
-                + " generation=" + callbackGeneration);
-        bossAbilityState = BossAbilityState.RECOVERY;
-        bossCastDeadlineMillis = System.currentTimeMillis() + ChestBeamPolicy.AFTERMATH_TICKS * 50L;
-        bossSpellPauseUntilMillis = bossCastDeadlineMillis;
-        releaseBossHazardReservation("chest-beam-impact");
-    }
-
-    /**
-     * N23-P1-03 / 9H.03: a cast that reached fire without its generation-locked
-     * lane snapshot must cancel safely. The hazard reservation/lease is refunded,
-     * any staged beam stripe is cleared so no ghost geometry can outlive the
-     * cancel, and the boss eases into a short recovery instead of silently
-     * re-aiming a beam the party never watched lock. This is the fail-closed
-     * counterpart to {@link #lockChestBeamAims}: no lock, no shot.
-     */
-    private void cancelChestBeamWithoutLock(LivingEntity boss, long callbackGeneration) {
-        getLogger().info("BOSS_CHEST_BEAM_CANCEL_LOCK_LOST event=" + eventId
-                + " boss=" + (boss == null ? "null" : boss.getUniqueId())
-                + " generation=" + callbackGeneration
-                + " lockedGeneration=" + bossChestBeamLockedGeneration);
-        bossChestBeamLockedAims = List.of();
-        bossChestBeamLockedTargets = List.of();
-        bossChestBeamLockedChest = null;
-        bossChestBeamLockedGeneration = -1L;
-        bossChestBeamActive = false;
-        clearWorldVfxBeamsByPrefix(CHEST_BEAM_VFX_PREFIX);
-        clearChestBeamCueLanes();
-        bossAbilityState = BossAbilityState.RECOVERY;
-        bossCastDeadlineMillis = System.currentTimeMillis() + 20L * 50L;
-        bossSpellPauseUntilMillis = bossCastDeadlineMillis;
-        releaseBossHazardReservation("chest-beam-lock-lost");
-    }
-
-    private void abortChestBeam(long castSequence, String reason) {
-        if (bossChestBeamSequence != castSequence || !bossChestBeamActive) {
-            return;
-        }
-        bossChestBeamSequence++;
-        bossChestBeamActive = false;
-        bossChestBeamLockedAims = List.of();
-        bossChestBeamLockedTargets = List.of();
-        bossChestBeamLockedChest = null;
-        bossChestBeamLockedGeneration = -1L;
-        clearWorldVfxBeamsByPrefix(CHEST_BEAM_VFX_PREFIX);
-        clearChestBeamCueLanes();
-        bossAbilityState = BossAbilityState.RECOVERY;
-        bossCastDeadlineMillis = System.currentTimeMillis() + 20L * 50L;
-        bossSpellPauseUntilMillis = bossCastDeadlineMillis;
-        releaseBossHazardReservation(reason);
+        if (isOfficialBoss(cast.boss)) saveStateAsync();
     }
 
     private void executeBossSpell(LivingEntity boss, Player target, Location mark,
@@ -59271,87 +58809,61 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     // --- Phase 4 signature spells (owner request) ---------------------------
 
-    /**
-     * Owner request: the Phase 4 signature casts fire at most once per HP
-     * threshold. The ring and the forge use staggered thresholds, so the phase
-     * gains two authored set-pieces without ever stacking them on one window.
-     * A signature only starts when nothing else owns the major cast slot.
-     */
     private void tickOverloadSignatureCasts(LivingEntity boss) {
-        if (boss == null || bossPhase != BossPhase.OVERLOAD || bossDefeatCinematicStarted
-                || arenaInfernoTask == null || eventTickCounter < overloadHeatingUntilTick
-                || crushingGravityBounds != null || !tentacleHeldPlayers.isEmpty()
-                || bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
-                || bossAmbushOwnsMajorCast() || isKaguneRingCastActive()) {
-            return;
+        if (bossPhase != BossPhase.OVERLOAD || !isBossCombatRuntimeActive(boss)
+                || taskRegistry == null || !taskRegistry.owns(generation)) return;
+        String blocked = null;
+        if (bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
+                || guardianPhysicalMoveActive || bossAmbushOwnsMajorCast() || isKaguneRingCastActive()
+                || overloadFireRingTask != null || overloadForgeTask != null) {
+            blocked = "heavy-slot-busy";
+        } else if (crushingGravityBounds != null || !tentacleHeldPlayers.isEmpty()) {
+            blocked = "incompatible-control";
         }
-        if (phase != EventPhase.BOSS_ACTIVE && !isTestBoss(boss)) {
-            return;
+        boolean started = overloadSignatures.dispatch(bossAbilityPhaseTicks, blocked, family -> switch (family) {
+            case RING -> startRiftFireRing(boss);
+            case FORGE -> startInfernalForge(boss);
+        }, (family, outcome) -> getLogger().info("BOSS_OVERLOAD_SIGNATURE event=" + eventId
+                + " family=" + family + " phaseAge=" + bossAbilityPhaseTicks + " result=" + outcome));
+        if (started && isOfficialBoss(boss)) saveStateAsync();
+    }
+
+    private void clearOverloadSignatureCasts() {
+        if (overloadFireRingTask != null) {
+            overloadFireRingTask.cancel();
+            overloadFireRingTask = null;
         }
-        double hpFraction = bossHealthFraction(boss);
-        NamespacedKey journalKey = new NamespacedKey(this, "overload_major_casts");
-        var receipt = boss.getPersistentDataContainer();
-        int signatures = receipt.getOrDefault(journalKey, PersistentDataType.INTEGER, 0);
-        for (int i = 0; i < OVERLOAD_FIRE_RING_THRESHOLDS.size(); i++) {
-            if ((signatures & (1 << (i * 2))) != 0) overloadFireRingSpentThresholds.add(OVERLOAD_FIRE_RING_THRESHOLDS.get(i));
+        if (overloadForgeTask != null) {
+            overloadForgeTask.cancel();
+            overloadForgeTask = null;
         }
-        BossSignatureCastGatePolicy.Gate ring = BossSignatureCastGatePolicy.gate(
-                hpFraction, OVERLOAD_FIRE_RING_THRESHOLDS, overloadFireRingSpentThresholds);
-        int ringBit = ring.allowed() ? 1 << (2 * OVERLOAD_FIRE_RING_THRESHOLDS.indexOf(ring.threshold())) : 0;
-        if (ring.allowed() && (signatures & ringBit) == 0
-                && RiftFireRingPolicy.mayCast(overloadFireRingLastCastTick, eventTickCounter)
-                && startRiftFireRing(boss)) {
-            receipt.set(journalKey, PersistentDataType.INTEGER, signatures | ringBit);
-            overloadFireRingSpentThresholds.add(ring.threshold());
-            overloadFireRingLastCastTick = eventTickCounter;
-            return;
-        }
-        // A12/V7-91: the forge is the second rare global Overload cast. It waits
-        // its own time in the phase, keeps its own cast budget and cooldown, and
-        // refuses while a prerequisite of a safe hit is missing rather than
-        // queueing the miss for a later tick.
-        if (infernalForgeCasts >= OVERLOAD_FORGE_MAX_CASTS) return;
-        if (overloadActiveSinceTick == Long.MIN_VALUE
-                || eventTickCounter - overloadActiveSinceTick < OVERLOAD_FORGE_FIRST_REQUEST_TICKS) return;
-        if (!InfernalForgePolicy.mayCast(infernalForgeLastCastTick, eventTickCounter)) return;
-        if (startInfernalForge(boss)) {
-            infernalForgeCasts++;
-            infernalForgeLastCastTick = eventTickCounter;
-            getLogger().info("BOSS_SPELL_INFERNAL_FORGE event=" + eventId
-                    + " generation=" + generation + " cast=" + infernalForgeCasts
-                    + "/" + OVERLOAD_FORGE_MAX_CASTS + " phase_ticks="
-                    + (eventTickCounter - overloadActiveSinceTick));
-        }
+        infernalForgeVulnerableUntilTick = Long.MIN_VALUE;
     }
 
     /** Owner request: the rotating Rift Fire Ring signature. */
-    private boolean startRiftFireRing(LivingEntity boss) {
+    private String startRiftFireRing(LivingEntity boss) {
+        if (!boss.isOnGround() || !isArenaLocation(boss.getLocation())) return "unsafe-ring-anchor";
         Location origin = boss.getLocation().add(0.0D, 2.2D, 0.0D);
         World world = origin.getWorld();
         Player target = activeBossParticipants().stream()
                 .filter(player -> player.getWorld().equals(world))
                 .min(Comparator.comparingDouble(player -> player.getLocation().distanceSquared(origin)))
                 .orElse(null);
-        if (target == null) return false;
+        if (target == null) return "ring-no-eligible-target";
         Vector heading = target.getLocation().toVector().subtract(origin.toVector()).setY(0.0D);
         if (heading.lengthSquared() < 1.0E-4D) heading = origin.getDirection().setY(0.0D);
-        if (heading.lengthSquared() < 1.0E-4D) return false;
+        if (heading.lengthSquared() < 1.0E-4D) return "ring-no-safe-heading";
         Vector direction = heading.normalize();
         // Admit the opening of the flight as well as the stationary gather.
         // Follow the same shell through the first twelve ticks of travel.
         for (int step = 0; step <= 12; step += 3) {
             Location next = origin.clone().add(direction.clone().multiply(step * RiftFireRingPolicy.travelPerTick()));
-            if (fireRingShell(next, direction).stream().anyMatch(this::fireRingCellBlocked)) return false;
+            if (fireRingShell(next, direction).stream().anyMatch(this::fireRingCellBlocked))
+                return "blocked-ring-opening";
         }
         String castEvent = eventId;
         long castGeneration = generation;
-        bossAbilityState = BossAbilityState.EXECUTING;
-        bossCastDeadlineMillis = System.currentTimeMillis() + 50L
-                * (RiftFireRingPolicy.GATHER_TICKS + RiftFireRingPolicy.FLIGHT_TICKS_MAX + 4);
-        sendBossAnimationVisualUpdate(boss, BossAnimationId.CAST_CHARGE.wireId());
-        world.playSound(origin, Sound.BLOCK_BLASTFURNACE_FIRE_CRACKLE, SoundCategory.HOSTILE, 1.4F, .57F);
-        getLogger().info("BOSS_SPELL_RIFT_FIRE_RING event=" + eventId + " " + RiftFireRingPolicy.describe());
-        BukkitTask task = new BukkitRunnable() {
+        BukkitRunnable ring = new BukkitRunnable() {
             private int age;
             private Location centre = origin;
             private final Set<UUID> connected = new HashSet<>();
@@ -59372,8 +58884,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 Location next = gathering ? centre : centre.clone().add(direction.clone()
                         .multiply(RiftFireRingPolicy.travelPerTick()));
                 List<Location> shell = fireRingShell(next, direction);
-                if (shell.stream().anyMatch(CopiMineEndEvent.this::fireRingCellBlocked)
-                        || age > RiftFireRingPolicy.GATHER_TICKS + RiftFireRingPolicy.FLIGHT_TICKS_MAX) {
+                boolean blocked = shell.stream().anyMatch(CopiMineEndEvent.this::fireRingCellBlocked);
+                if (blocked || age > RiftFireRingPolicy.GATHER_TICKS + RiftFireRingPolicy.FLIGHT_TICKS_MAX) {
+                    getLogger().info("BOSS_OVERLOAD_RING_TERMINAL event=" + eventId + " age=" + age
+                            + " reason=" + (blocked ? "terrain" : "range") + " accepted=" + connected.size());
                     world.playSound(centre, Sound.BLOCK_FIRE_EXTINGUISH, SoundCategory.HOSTILE, .85F, .69F);
                     spawnEventParticle(centre, Particle.LARGE_SMOKE, 18, 1.1D, .3D, 1.1D, .018D);
                     overloadFireRingTask = null;
@@ -59385,10 +58899,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (!gathering) resolveFireRingContact(boss, shell, centre, next, connected);
                 centre = next;
             }
-        }.runTaskTimer(this, 1L, 1L);
-        overloadFireRingTask = task;
-        registerEncounterTask(task);
-        return true;
+        };
+        try {
+            overloadFireRingTask = ring.runTaskTimer(this, 1L, 1L);
+            registerEncounterTask(overloadFireRingTask);
+        } catch (RuntimeException unavailable) {
+            clearOverloadSignatureCasts();
+            return "ring-scheduler-refused";
+        }
+        beginOverloadSignature(boss, RiftFireRingPolicy.GATHER_TICKS + RiftFireRingPolicy.FLIGHT_TICKS_MAX + 4);
+        sendBossAnimationVisualUpdate(boss, BossAnimationId.CAST_CHARGE.wireId());
+        world.playSound(origin, Sound.BLOCK_BLASTFURNACE_FIRE_CRACKLE, SoundCategory.HOSTILE, 1.4F, .57F);
+        getLogger().info("BOSS_SPELL_RIFT_FIRE_RING event=" + eventId + " " + RiftFireRingPolicy.describe());
+        return null;
     }
 
     private List<Location> fireRingShell(Location centre, Vector heading) {
@@ -59414,7 +58937,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (int i = 0; i < shell.size(); i++) {
             Location point = shell.get(i);
             if (gathering) {
-                if (i % 2 == 0) spawnEventParticle(point, Particle.SMALL_FLAME, 1, .08D, .09D, .08D, .01D);
+                spawnEventParticle(point, Particle.SMALL_FLAME, 1, .08D, .09D, .08D, .01D);
+                if (i % 4 == 0) spawnEventParticle(point, Particle.ELECTRIC_SPARK, 1, .1D, .1D, .1D, .02D);
                 continue;
             }
             double roll = .25D * Math.sin(i * .52D + Math.toRadians(RiftFireRingPolicy.rotationDegrees(age)));
@@ -59456,26 +58980,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /** Owner request: the Infernal Forge ("Адская кузня") signature. */
-    private boolean startInfernalForge(LivingEntity boss) {
-        if (boss == null || boss.getWorld() == null) {
-            return false;
-        }
+    private String startInfernalForge(LivingEntity boss) {
+        Location anchor = boss.getLocation();
+        if (!boss.isOnGround() || !isArenaLocation(anchor) || protectedLastSealCell(anchor)
+                || !anchor.getWorld().isChunkLoaded(anchor.getBlockX() >> 4, anchor.getBlockZ() >> 4))
+            return "unsafe-forge-anchor";
+        if (activeBossParticipants().stream().noneMatch(player -> player.getWorld().equals(anchor.getWorld())
+                && !isProtectedInfernoPlayer(player))) return "forge-no-eligible-target";
         LivingEntity owner = boss;
         World world = boss.getWorld();
         String callbackEvent = eventId;
         long callbackGeneration = generation;
         long totalTicks = InfernalForgePolicy.totalTicks();
-        bossAbilityState = BossAbilityState.EXECUTING;
-        bossCastDeadlineMillis = System.currentTimeMillis() + 50L * totalTicks;
-        world.playSound(boss.getLocation(), Sound.ENTITY_BLAZE_AMBIENT, SoundCategory.HOSTILE, 1.4F, 0.5F);
-        getLogger().info("BOSS_SPELL_INFERNAL_FORGE event=" + eventId + " " + InfernalForgePolicy.describe());
         final int[] elapsed = {0};
         final Vector[] heading = {contactFacing(owner.getLocation())};
         BukkitTask[] holder = new BukkitTask[1];
-        holder[0] = Bukkit.getScheduler().runTaskTimer(this, () -> {
+        Runnable forge = () -> {
             if (!Objects.equals(eventId, callbackEvent) || generation != callbackGeneration
-                    || bossPhase != BossPhase.OVERLOAD || !owner.isValid() || owner.isDead()
-                    || taskRegistry != null && !taskRegistry.owns(callbackGeneration)) {
+                    || bossPhase != BossPhase.OVERLOAD || !isBossCombatRuntimeActive(owner)
+                    || overloadForgeTask != holder[0] || taskRegistry == null
+                    || !taskRegistry.owns(callbackGeneration)) {
                 holder[0].cancel();
                 return;
             }
@@ -59519,14 +59043,33 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     renderInfernalForgeVulnerable(owner);
                 }
                 case ENDED -> {
+                    overloadForgeTask = null;
                     finishSignatureCast(owner);
                     holder[0].cancel();
                 }
                 default -> { }
             }
-        }, 0L, 1L);
-        registerEncounterTask(holder[0]);
-        return true;
+        };
+        try {
+            holder[0] = Bukkit.getScheduler().runTaskTimer(this, forge, 1L, 1L);
+            overloadForgeTask = holder[0];
+            registerEncounterTask(overloadForgeTask);
+        } catch (RuntimeException unavailable) {
+            clearOverloadSignatureCasts();
+            return "forge-scheduler-refused";
+        }
+        beginOverloadSignature(boss, totalTicks);
+        world.playSound(anchor, Sound.ENTITY_BLAZE_AMBIENT, SoundCategory.HOSTILE, 1.4F, 0.5F);
+        getLogger().info("BOSS_SPELL_INFERNAL_FORGE event=" + eventId + " " + InfernalForgePolicy.describe());
+        return null;
+    }
+
+    private void beginOverloadSignature(LivingEntity boss, long duration) {
+        bossCastLockedYaw = boss.getLocation().getYaw();
+        previousBossSpell = EndRiftAiPolicy.BossSpell.ARENA_INFERNO;
+        bossAbilityState = BossAbilityState.EXECUTING;
+        bossCastDeadlineMillis = System.currentTimeMillis() + 50L * duration;
+        holdBossCastPosition(boss);
     }
 
     private void renderInfernalForgeGather(LivingEntity owner, int tick) {
@@ -59636,6 +59179,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         bossAbilityState = BossAbilityState.RECOVERY;
         bossCastDeadlineMillis = 0L;
         bossSpellPauseUntilMillis = System.currentTimeMillis() + 1_000L;
+        releaseBossCastMobility(owner, "overload-signature-completed");
     }
 
     private void renderArenaInferno(LivingEntity boss, int castTick,
@@ -59964,7 +59508,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private Location bossProjectileMuzzle(LivingEntity boss, EndRiftAiPolicy.BossSpell spell, Location aim) {
-        Location body = spell == EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE ? cocoonBeamChest(boss) : boss.getEyeLocation();
+        Location body = spell == EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE
+                ? chestBeamSocket(boss, ChestBeamPolicy.CHARGE_TICKS) : boss.getEyeLocation();
         if (!isArenaLocation(body) || !body.getBlock().isPassable()) return null;
         if (aim == null) return body;
         if (!isFiniteLocation(aim) || !body.getWorld().equals(aim.getWorld())) return null;
@@ -60396,6 +59941,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         if (activeBossParticipants().isEmpty() && !showroomBoss) {
+            if (isMobileLastSeal(boss)) {
+                if (tentacleController.count() > 0) clearTentacles("mobile-no-participants");
+                stopMobileSweep("no-participants");
+                clearKaguneRingCast("no-participants");
+                mobileLastSeal.finishHeavy(eventTickCounter);
+                return;
+            }
             tentacleActiveLastNanos = 0L;
             for (var state : tentacleController.states().values()) {
                 if (terminalTentacleAnimation(state.state())
@@ -60435,10 +59987,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         reconcileGuardianShieldOrbit(boss, !damageWindowOpen && tentacleGuardianShielded());
-        if (!settleLastSealEntry(boss)) return;
-        tickLastSealBeatPresentation(boss);
-        // Regeneration is possible only after the roster has been physically admitted.
-        if (lastSealGuardiansAdmitted()) tickGuardianProtectedRegeneration(boss);
         if (permanentTarget <= 0) {
             tickTentaclesWithoutGuardians(participants);
             return;
@@ -60662,253 +60210,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return true;
     }
 
-    private static final String COCOON_BEAM = "cocoon_beam";
-    private record CocoonBeamContact(long nextAttempt, boolean accepted) { }
-
-    private static final class CocoonBeam {
-        final String event;
-        final long generation, started;
-        final UUID boss, reservation;
-        final me.copimine.endevent.runtime.SpellCastRuntime.CastKey cue;
-        final Map<UUID, CocoonBeamContact> contacts = new HashMap<>();
-        UUID target;
-        Vector axis;
-        long age;
-        int stage = -1;
-        BukkitTask task;
-
-        CocoonBeam(String event, long generation, long tick, UUID boss, UUID target,
-                   UUID reservation, Vector axis) {
-            this.event = event;
-            this.generation = generation;
-            this.started = tick;
-            this.boss = boss;
-            this.target = target;
-            this.reservation = reservation;
-            this.axis = axis;
-            this.cue = new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(COCOON_BEAM, tick, boss);
-        }
-    }
-
-    private CocoonBeam cocoonBeam;
-    private long cocoonBeamCooldownGeneration = Long.MIN_VALUE;
-    private long nextCocoonBeamTick;
-
-    private boolean canOwnCocoonBeam(LivingEntity boss, boolean pinned) {
-        return pinned && bossPhase == BossPhase.LAST_SEAL && !guardianDeaths.cocoonBroken()
-                && lastSealArena != null && lastSealArena.opened(generation) != null
-                && isBossCombatRuntimeActive(boss);
-    }
-
-    private boolean tryStartCocoonBeam(LivingEntity boss, boolean pinned) {
-        if (!canOwnCocoonBeam(boss, pinned) || taskRegistry == null || !taskRegistry.owns(generation)) return false;
-        if (cocoonBeamCooldownGeneration != generation) {
-            cocoonBeamCooldownGeneration = generation;
-            nextCocoonBeamTick = eventTickCounter + 260L;
-        }
-        if (eventTickCounter < nextCocoonBeamTick || bossAbilityState != BossAbilityState.NONE
-                || bossHazardReservationId != null || isKaguneRingCastActive()
-                || bossAmbushOwnsMajorCast() || crushingGravityBounds != null
-                || !tentacleHeldPlayers.isEmpty() || tentacleController.states().values().stream()
-                .anyMatch(state -> state.state() == TentacleAnimationPolicy.State.TELEGRAPH_GRAB
-                        || state.state() == TentacleAnimationPolicy.State.GRAB_SUCCESS)) return false;
-        nextCocoonBeamTick = eventTickCounter + 30L;
-        Location chest = cocoonBeamChest(boss);
-        Player target = findCocoonBeamTarget(chest, null);
-        if (target == null || !reserveBossHazard(EndRiftAiPolicy.BossSpell.CHEST_BEAM, target)) return false;
-        Vector axis = cocoonBeamTorso(target).toVector().subtract(chest.toVector()).normalize();
-        CocoonBeam cast = new CocoonBeam(eventId, generation, eventTickCounter, boss.getUniqueId(),
-                target.getUniqueId(), bossHazardReservationId, axis);
-        cocoonBeam = cast;
-        try {
-            cast.task = Bukkit.getScheduler().runTaskTimer(this, () -> {
-                if (cocoonBeam == cast) tickCocoonBeam(boss, cast);
-            }, 1L, 1L);
-            registerEncounterTask(cast.task);
-        } catch (RuntimeException unavailable) {
-            stopCocoonBeam("scheduler-refused");
-            return false;
-        }
-        // The cooldown is armed when the beam actually terminates, never at cast
-        // time: the owner requires 120 s of cooldown AFTER the active window.
-        tickCocoonBeam(boss, cast);
-        return cocoonBeam == cast;
-    }
-
-    private Location cocoonBeamChest(LivingEntity boss) {
-        return chestBeamSocket(boss, ChestBeamPolicy.CHARGE_TICKS);
-    }
-
-    private static Location cocoonBeamTorso(Player player) {
+    private static Location bossTargetTorso(Player player) {
         return player.getBoundingBox().getCenter().toLocation(player.getWorld());
-    }
-
-    private Player findCocoonBeamTarget(Location chest, Vector preferredAxis) {
-        return activeBossParticipants().stream()
-                .filter(player -> isLastSealMajorTarget(player) && player.getWorld().equals(chest.getWorld()))
-                .filter(player -> {
-                    Location torso = cocoonBeamTorso(player);
-                    Vector offset = torso.toVector().subtract(chest.toVector());
-                    double distance = offset.lengthSquared();
-                    return distance >= 49D && distance <= CocoonBeamPolicy.MAX_REACH * CocoonBeamPolicy.MAX_REACH
-                            && (preferredAxis == null || offset.normalize().dot(preferredAxis) >= .5D)
-                            && hasProjectileBlockLineOfSight(chest, torso);
-                })
-                .min(Comparator.comparingDouble(player -> cocoonBeamTorso(player).distanceSquared(chest)))
-                .orElse(null);
-    }
-
-    private void tickCocoonBeam(LivingEntity boss, CocoonBeam cast) {
-        Player target = Bukkit.getPlayer(cast.target);
-        if (!canOwnCocoonBeam(boss, true) || taskRegistry == null || !taskRegistry.owns(cast.generation)
-                || generation != cast.generation || !Objects.equals(eventId, cast.event)
-                || !boss.getUniqueId().equals(cast.boss) || !Objects.equals(bossHazardReservationId, cast.reservation)) {
-            stopCocoonBeam("ownership-lost");
-            return;
-        }
-        long age = cast.age++;
-        int fireEnd = CocoonBeamPolicy.CHARGE_TICKS + CocoonBeamPolicy.FIRE_TICKS;
-        if (age >= fireEnd + CocoonBeamPolicy.RECOVERY_TICKS) {
-            stopCocoonBeam("recovered");
-            return;
-        }
-        int stage = age < CocoonBeamPolicy.CHARGE_TICKS ? 0 : age < fireEnd ? 1 : 2;
-        Location chest = cocoonBeamChest(boss);
-        if (!isActiveBossParticipant(target) || !boss.getWorld().equals(target.getWorld())
-                || !isLastSealMajorTarget(target)) {
-            target = stage < 2 && age % 10 == 0 ? findCocoonBeamTarget(chest, cast.axis) : null;
-            if (target != null) cast.target = target.getUniqueId();
-        }
-        if (stage < 2 && target != null) {
-            Vector wanted = cocoonBeamTorso(target).toVector().subtract(chest.toVector());
-            if (wanted.lengthSquared() > .01D) {
-                wanted.normalize();
-                double turn = Math.acos(Math.clamp(cast.axis.dot(wanted), -1D, 1D));
-                double allowed = CocoonBeamPolicy.maxTurn(age == 0 ? 0 : 1, stage == 0);
-                if (turn <= allowed) {
-                    cast.axis = wanted;
-                } else if (allowed > 0D) {
-                    Vector rotation = cast.axis.getCrossProduct(wanted);
-                    if (rotation.lengthSquared() < 1.0E-10D) rotation = cast.axis.getCrossProduct(
-                            Math.abs(cast.axis.getY()) < .9D ? new Vector(0, 1, 0) : new Vector(1, 0, 0));
-                    cast.axis.rotateAroundAxis(rotation, allowed).normalize();
-                }
-            }
-        }
-        if (stage < 2) {
-            Vector facing = cast.axis.clone().setY(0D);
-            if (facing.lengthSquared() > .001D) {
-                float yaw = boss.getLocation().setDirection(facing).getYaw();
-                boss.setRotation(yaw, boss.getPitch());
-                chest = cocoonBeamChest(boss);
-            }
-        }
-        boolean entered = cast.stage != stage;
-        if (entered) {
-            cast.stage = stage;
-            Sound sound = switch (stage) {
-                case 0 -> Sound.BLOCK_RESPAWN_ANCHOR_CHARGE;
-                case 1 -> Sound.ENTITY_WARDEN_SONIC_BOOM;
-                default -> Sound.BLOCK_BEACON_DEACTIVATE;
-            };
-            chest.getWorld().playSound(chest, sound, SoundCategory.HOSTILE, stage == 1 ? 2.4F : 1.35F, .61F);
-            if (stage == 0) {
-                sendBossAnimationVisualUpdate(boss, bossTelegraphAnimation(EndRiftAiPolicy.BossSpell.CHEST_BEAM));
-            } else if (stage == 1) {
-                sendBossAnimationVisualUpdate(boss, BossVisualCuePolicy.releaseAnimation("chest_beam"));
-            } else {
-                nextCocoonBeamTick = eventTickCounter + CocoonBeamPolicy.COOLDOWN_TICKS;
-            }
-        }
-        double length = clipCocoonBeam(chest, cast.axis);
-        var lane = spellLane(chest, cast.axis, (float) CocoonBeamPolicy.RADIUS, (float) length);
-        boolean visible = spellCasts.publish(cast.cue, cast.event, cast.generation, worldVfxDimension(chest), chest,
-                List.of(lane), cast.started + age, 12, stage, true, eventAudience(), this::sendSpellCast);
-        if (entered || age % 4L == 0L) renderCocoonBeamIndicators(chest, cast.axis, length, stage);
-        if (stage == 1 && visible) applyCocoonBeamContact(boss, cast, chest, length, age);
-    }
-
-    private double clipCocoonBeam(Location chest, Vector axis) {
-        double limit = 0D;
-        Location point = chest.clone();
-        Vector stepVector = axis.clone().multiply(.5D);
-        for (double step = .5D; step <= CocoonBeamPolicy.MAX_REACH; step += .5D) {
-            point.add(stepVector);
-            if (!lastSealArena.contains(point, generation)
-                    || !point.getWorld().isChunkLoaded(point.getBlockX() >> 4, point.getBlockZ() >> 4)) break;
-            limit = step;
-        }
-        if (limit <= 0D) return 0D;
-        var hit = chest.getWorld().rayTraceBlocks(chest, axis, limit, FluidCollisionMode.NEVER, true);
-        return hit == null ? limit : Math.max(0D, hit.getHitPosition().distance(chest.toVector()) - .08D);
-    }
-
-    private void renderCocoonBeamIndicators(Location chest, Vector axis, double length, int stage) {
-        // Thin server-side markers keep older or vanilla clients able to read the same lane.
-        var dust = new Particle.DustOptions(Color.fromRGB(stage == 1 ? 211 : 147, 86, 255), stage == 1 ? 1.1F : .7F);
-        Vector side = axis.getCrossProduct(new Vector(0, 1, 0));
-        if (side.lengthSquared() < .001D) side.setX(1D);
-        side.normalize().multiply(CocoonBeamPolicy.RADIUS);
-        Vector upright = side.getCrossProduct(axis).normalize().multiply(CocoonBeamPolicy.RADIUS);
-        var coreDust = new Particle.DustOptions(Color.fromRGB(245, 181, 255), 1.25F);
-        double spin = eventTickCounter * .22D;
-        int samples = Math.max(1, Math.min(20, (int) Math.ceil(length / 2.5D)));
-        for (int i = 0; i <= samples; i++) {
-            Location center = chest.clone().add(axis.clone().multiply(length * i / samples));
-            spawnEventParticle(center.clone().add(side), Particle.DUST, 1, 0, 0, 0, 0, dust);
-            spawnEventParticle(center.clone().subtract(side), Particle.DUST, 1, 0, 0, 0, 0, dust);
-            if (stage == 1) {
-                double angle = spin - i * .7D;
-                Vector shell = side.clone().multiply(Math.cos(angle)).add(upright.clone().multiply(Math.sin(angle)));
-                spawnEventParticle(center.clone().add(shell), Particle.DUST, 1, 0, 0, 0, 0, dust);
-                spawnEventParticle(center.clone().subtract(shell), Particle.DUST, 1, 0, 0, 0, 0, dust);
-                spawnEventParticle(center, Particle.DUST, 1, 0, 0, 0, 0, coreDust);
-            }
-        }
-        if (stage == 1 && length > 1D) {
-            Location tip = chest.clone().add(axis.clone().multiply(length));
-            spawnEventParticle(tip, Particle.ELECTRIC_SPARK, 8, .22D, .22D, .22D, .04D);
-        }
-    }
-
-    private void applyCocoonBeamContact(LivingEntity boss, CocoonBeam cast, Location chest, double length, long age) {
-        for (Player player : activeBossParticipants()) {
-            if (!boss.getWorld().equals(player.getWorld()) || !isLastSealMajorTarget(player)) continue;
-            Location torso = cocoonBeamTorso(player);
-            Vector relative = torso.toVector().subtract(chest.toVector());
-            double projection = relative.dot(cast.axis);
-            if (projection < 0D || projection > length
-                    || relative.subtract(cast.axis.clone().multiply(projection)).lengthSquared()
-                        > CocoonBeamPolicy.RADIUS * CocoonBeamPolicy.RADIUS
-                    || !hasProjectileBlockLineOfSight(chest, torso)) continue;
-            UUID id = player.getUniqueId();
-            CocoonBeamContact contact = cast.contacts.get(id);
-            if (contact == null || age >= contact.nextAttempt()) {
-                boolean accepted = applyBossAbilityDamage(boss, player, CocoonBeamPolicy.DAMAGE);
-                if (cocoonBeam != cast) return;
-                contact = new CocoonBeamContact(age + CocoonBeamPolicy.HIT_INTERVAL_TICKS, accepted);
-                cast.contacts.put(id, contact);
-            }
-            if (!contact.accepted() || !isActiveBossParticipant(player)) continue;
-            Vector inward = horizontalDirection(player.getLocation(), chest);
-            if (inward.lengthSquared() < .01D || !player.isOnGround()
-                    || !isSafeCombatParticipantLocation(player.getLocation().add(inward.clone().multiply(.8D)), player)) continue;
-            Vector velocity = player.getVelocity();
-            double boost = CocoonBeamPolicy.pullIncrement(velocity.dot(inward));
-            if (boost <= 0D) continue;
-            player.setVelocity(velocity.add(inward.multiply(boost)));
-        }
-    }
-
-    private void stopCocoonBeam(String reason) {
-        CocoonBeam cast = cocoonBeam;
-        if (cast == null) return;
-        cocoonBeam = null;
-        // Recovery has already started the cooldown at the end of emission.
-        if (cast.stage < 2) nextCocoonBeamTick = eventTickCounter + CocoonBeamPolicy.COOLDOWN_TICKS;
-        if (cast.task != null) cast.task.cancel();
-        spellCasts.cancel(cast.cue, cast.generation, eventAudience(), this::sendSpellCast);
-        if (Objects.equals(cast.reservation, bossHazardReservationId)) releaseBossHazardReservation(reason);
     }
 
     private boolean isKaguneRingCastActive() {
@@ -60925,9 +60228,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return new me.copimine.endevent.runtime.LastSealRingRuntime.Scope(eventId, generation, boss.getUniqueId());
             }
             public boolean active(LivingEntity boss) {
-                return bossPhase == BossPhase.LAST_SEAL && isBossCombatRuntimeActive(boss)
-                        && lastSealArena != null && lastSealArena.opened(generation) != null
-                        && !guardianDeaths.cocoonBroken();
+                return isMobileLastSeal(boss)
+                        && lastSealArena != null && lastSealArena.opened(generation) != null;
             }
             public Location floorOrigin(LivingEntity boss) {
                 var arena = lastSealArena == null ? null : lastSealArena.opened(generation);
@@ -60953,7 +60255,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             public boolean contactAllowed(Location ringPoint, Player player) {
                 return traversable(ringPoint)
-                        && hasProjectileBlockLineOfSight(ringPoint.clone().add(0, 1, 0), cocoonBeamTorso(player));
+                        && hasProjectileBlockLineOfSight(ringPoint.clone().add(0, 1, 0), bossTargetTorso(player));
             }
             public double liftSpeed(Player player) { return lastSealLiftSpeed(player); }
             public void present(Location origin, me.copimine.protocol.KaguneRingFrame frame, boolean entered) {
@@ -61095,62 +60397,116 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
-    private void tickLastSealMajorCast(LivingEntity boss, boolean pinned, long now) {
-        if (!canOwnCocoonBeam(boss, pinned) || !lastSealGuardiansAdmitted()
-                || bossAbilityState != BossAbilityState.NONE || bossHazardReservationId != null
-                || crushingGravityBounds != null || isKaguneRingCastActive() || bossAmbushOwnsMajorCast()
-                || now < bossSpellPauseUntilMillis || permanentGuardianCaptureActive()) return;
-        if (lastSealThrowFollowup != null) return;
-        int deaths = guardianDeaths.destroyedCount();
-        var beat = LastSealMajorCastSchedule.SealBeat.fromDeaths(guardianRosterOriginal, deaths);
-        if (beat == null || lastSealScriptBeat == null || lastSealScriptBeat.beat() != beat
-                || lastSealScriptBeat.generation() != generation || !lastSealScriptBeat.boss().equals(boss.getUniqueId())) return;
-        long beatAge = eventTickCounter - lastSealScriptBeat.startedTick();
-        if (beatAge < 30L) return;
-        double pressure = (double) deaths / guardianRosterOriginal;
-        var receipts = boss.getPersistentDataContainer();
-        var key = new NamespacedKey(this, "last_seal_beats");
-        int spent = receipts.getOrDefault(key, PersistentDataType.INTEGER, 0);
-        int beatBit = 1 << beat.ordinal();
-        int ambushBit = 1 << 8;
-        // V7-81 (audit A05): the grab is an ordinary selectable final cast, so it
-        // reaches the boss through the same non-forced castCurrentBossSpell the
-        // pool uses. It is still one per attempt (ambushBit) and it is admitted
-        // by the per-spell gate, so it cannot escape the cocoon's conditions.
-        if (deaths > 0 && (spent & ambushBit) == 0 && eventTickCounter % 10L == 0L
-                && !hasActiveConstructLane() && castCurrentBossSpell(boss, EndRiftAiPolicy.BossSpell.AMBUSH_GRAB, false)) {
-            receipts.set(key, PersistentDataType.INTEGER, spent | ambushBit);
-            bossBrain.recordAccepted(BossAbilityId.fromSpell(EndRiftAiPolicy.BossSpell.AMBUSH_GRAB), generation);
-            return;
+    private boolean startMobileSweep(LivingEntity boss) {
+        Location root = boss.getLocation().clone();
+        if (!isArenaLocation(root) || !root.getBlock().isPassable()
+                || !root.clone().subtract(0D, .25D, 0D).getBlock().getType().isSolid()
+                || mobileSweepTargets(root).isEmpty()) return false;
+        if (!tentacleController.owns(generation)) tentacleController.begin(generation);
+        ItemDisplay carrier;
+        try {
+            carrier = createFiniteKaguneCarrier(root,
+                    overlayItem(MODEL_RIFT_TENTACLE, "end_event_rift_tentacle"), 13F);
+        } catch (RuntimeException failure) {
+            getLogger().warning("MOBILE_KAGUNE_SWEEP_REFUSED " + failure.getMessage());
+            return false;
         }
-        if ((spent & beatBit) != 0) {
-            int beamBit = 1 << (4 + beat.ordinal());
-            if (deaths > 0 && (spent & beamBit) == 0 && tryStartCocoonBeam(boss, pinned)) {
-                receipts.set(key, PersistentDataType.INTEGER, spent | beamBit);
+        var warning = TentacleAnimationPolicy.State.SMALL_WINDUP;
+        if (!tentacleController.register(generation, carrier.getUniqueId(),
+                TentacleAnimationPolicy.Kind.UNDER_PLAYER, TENTACLE_AMBUSH_SLOT, eventTickCounter, warning)) {
+            carrier.remove();
+            unregisterOwnedEntity(carrier.getUniqueId(), "sweep-admission");
+            return false;
+        }
+        carrier.setTeleportDuration(1);
+        mobileSweep = new MobileKaguneSweep(root, carrier, Bukkit.getCurrentTick());
+        setTentacleState(carrier, warning, null);
+        root.getWorld().playSound(root, Sound.BLOCK_SCULK_CATALYST_BLOOM, SoundCategory.HOSTILE, 1.4F, .5F);
+        for (int index = 0; index < 36; index++) {
+            double angle = index * Math.PI / 18D;
+            Location edge = root.clone().add(Math.cos(angle) * MobileKaguneSweep.RADIUS, .12D,
+                    Math.sin(angle) * MobileKaguneSweep.RADIUS);
+            if (isArenaLocation(edge)) spawnEventParticle(edge, Particle.SOUL_FIRE_FLAME, 2, .07, .03, .07, 0);
+        }
+        getLogger().info("MOBILE_LAST_SEAL_CAST event=" + eventId + " generation=" + generation + " family=SWEEP");
+        return true;
+    }
+
+    private List<Player> mobileSweepTargets(Location root) {
+        return activeBossParticipants().stream().filter(this::canReceiveMobileKagune)
+                .filter(player -> player.getWorld().equals(root.getWorld())
+                        && horizontalDistance(root, player.getLocation()) <= MobileKaguneSweep.RADIUS + player.getWidth() * .5D
+                        && hasProjectileBlockLineOfSight(root.clone().add(0, .45D, 0),
+                                player.getLocation().clone().add(0, .45D, 0)))
+                .toList();
+    }
+
+    private boolean canReceiveMobileKagune(Player player) {
+        return hasMobileKagunePresentation(player) && isLastSealMajorTarget(player);
+    }
+
+    private boolean hasMobileKagunePresentation(Player player) {
+        return player != null && endEventBridgeV4 != null && endEventBridgeV4.isReady(player.getUniqueId())
+                && tentaclePoseCapablePlayers.contains(player.getUniqueId());
+    }
+
+    private boolean isMobileSweepCarrier(UUID id) {
+        return mobileSweep != null && mobileSweep.carrier().getUniqueId().equals(id);
+    }
+
+    private void stopMobileSweep(String reason) {
+        MobileKaguneSweep cast = mobileSweep;
+        mobileSweep = null;
+        if (cast != null) removeTentacle(cast.carrier().getUniqueId(), "mobile-sweep-" + reason);
+    }
+
+    private void tickMobileSweep(LivingEntity boss) {
+        MobileKaguneSweep cast = mobileSweep;
+        if (cast == null) return;
+        Location root = cast.root();
+        var host = new MobileKaguneSweep.Host() {
+            public boolean active() {
+                return mobileSweep == cast && isMobileLastSeal(boss) && cast.carrier().isValid()
+                        && ownedBySession(cast.carrier(), eventId, generation)
+                        && boss.getWorld().equals(root.getWorld())
+                        && root.getWorld().isChunkLoaded(root.getBlockX() >> 4, root.getBlockZ() >> 4);
             }
-            return;
-        }
-        lastSealMajorCasts.tryStart(generation, boss.getUniqueId(), eventTickCounter, pressure,
-                cast -> beat.admits(cast, beatAge), ready -> rankLastSealCasts(boss, ready),
-                cast -> {
-                    EndRiftAiPolicy.BossSpell spell = lastSealSpellFor(cast);
-                    if (spell == null) return false;
-                    boolean started = castCurrentBossSpell(boss, spell, false);
-                    if (started) {
-                        receipts.set(key, PersistentDataType.INTEGER, spent | beatBit);
-                        // The timer path used to bypass the brain entirely, so
-                        // LAST_SEAL never accumulated accepted-cast history and
-                        // could repeat the same family. Record it exactly like
-                        // the regular brain path does.
-                        bossBrain.recordAccepted(BossAbilityId.fromSpell(spell), generation);
-                        getLogger().info("RIFT_LAST_SEAL_CAST event=" + eventId
-                                + " generation=" + generation + " cast=" + cast
-                                + " pressure=" + String.format(Locale.ROOT, "%.2f", pressure)
-                                + " destroyed=" + guardianDeaths.destroyedCount()
-                                + " roster=" + guardianRosterOriginal);
-                    }
-                    return started;
-                });
+            public List<Player> targets(Location origin) { return mobileSweepTargets(origin); }
+            public void phase(TentacleAnimationPolicy.State state) { setTentacleState(cast.carrier(), state, null); }
+            public boolean hit(Player target) {
+                return canReceiveMobileKagune(target) && isActiveBossParticipant(target)
+                        && applyBossAbilityDamage(boss, target, 8D) && isActiveBossParticipant(target);
+            }
+        };
+        if (!cast.advance(Bukkit.getCurrentTick(), host) && mobileSweep == cast) stopMobileSweep("terminal");
+    }
+
+    private void tickLastSealMajorCast(LivingEntity boss, long now) {
+        if (!isMobileLastSeal(boss)) return;
+        boolean busy = mobileSweep != null || bossAbilityState != BossAbilityState.NONE
+                || bossHazardReservationId != null || crushingGravityBounds != null
+                || isKaguneRingCastActive() || hasActiveConstructLane() || bossAmbushOwnsMajorCast()
+                || bossChestBeam != null || eventTickCounter < mobileGrabRecoveryUntil;
+        if (busy) return;
+        mobileLastSeal.finishHeavy(eventTickCounter);
+        if (now < bossSpellPauseUntilMillis || activeBossParticipants().isEmpty()) return;
+        mobileLastSeal.tryHeavy(eventTickCounter, family -> {
+            if (family == MobileLastSeal.Heavy.SWEEP) return startMobileSweep(boss);
+            EndRiftAiPolicy.BossSpell spell = switch (family) {
+                case GRAB -> EndRiftAiPolicy.BossSpell.AMBUSH_GRAB;
+                case ERUPTION -> EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION;
+                case SCATTER -> EndRiftAiPolicy.BossSpell.KAGUNE_STAB;
+                case RINGS -> EndRiftAiPolicy.BossSpell.SMALL_KAGUNE;
+                case BEAM -> EndRiftAiPolicy.BossSpell.CHEST_BEAM;
+                case SWEEP -> throw new IllegalStateException("Sweep has its own carrier");
+            };
+            var decision = chooseCurrentBossDecision(boss, List.of(spell));
+            if (decision == null || !castCurrentBossSpell(boss, spell, false)) return false;
+            bossBrain.recordAccepted(BossAbilityId.fromSpell(spell), generation);
+            getLogger().info("MOBILE_LAST_SEAL_CAST event=" + eventId + " generation=" + generation
+                    + " family=" + family);
+            return true;
+        });
     }
 
     private static EndRiftAiPolicy.BossSpell lastSealSpellFor(
@@ -61197,11 +60553,30 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return ranked;
     }
 
+    /**
+     * A capture may only start while the siege slot is free. The mobile Last
+     * Seal dropped the cocoon, but the same exclusivity still holds: the chest
+     * beam owns the slot while it is casting or due, and no hazard, ring, held
+     * player or other capture may overlap a new grab.
+     */
     private boolean canStartPermanentGuardianCapture() {
-        return cocoonBeam == null && bossHazardReservationId == null && !isKaguneRingCastActive()
+        return bossChestBeam == null && bossHazardReservationId == null && !isKaguneRingCastActive()
                 && crushingGravityBounds == null && tentacleHeldPlayers.isEmpty()
-                && (cocoonBeamCooldownGeneration != generation || eventTickCounter < nextCocoonBeamTick)
-                && !permanentGuardianCaptureActive();
+                && !chestBeamReservationDue() && !permanentGuardianCaptureActive();
+    }
+
+    /**
+     * True while the beam is casting or may fire right now.
+     *
+     * <p>The mobile Last Seal reaches the beam through the heavy rotation, so
+     * the shared eligibility policy is the only honest reservation source: the
+     * phase's first opportunity, the post-cast cooldown and the refusal
+     * back-off. While the beam is neither casting nor eligible — during its
+     * own cooldown — the slot is free and a grab may run.</p>
+     */
+    private boolean chestBeamReservationDue() {
+        return bossChestBeam != null || ChestBeamPolicy.eligible(bossAbilityPhaseTicks,
+                eventTickCounter, bossChestBeamCooldownUntilTick, bossChestBeamRetryAt);
     }
 
     private boolean permanentGuardianCaptureActive() {
@@ -61213,7 +60588,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean isLastSealMajorTarget(Player player) {
-        if (isPlayerUnderTentacleControl(player)) return false;
+        if (player == null || isPlayerUnderTentacleControl(player)) return false;
+        MobileThrowLease throwLease = mobileThrowLeases.get(player.getUniqueId());
+        if (throwLease != null && throwLease.world().equals(player.getWorld().getUID())
+                && eventTickCounter <= (throwLease.landedAt() < 0 ? throwLease.expiresAt() : throwLease.landedAt() + 40L)) {
+            return false;
+        }
         if (player.isOnGround()) return true;
         if (lastSealRing != null && lastSealRing.hasFallLease(player, generation)) return false;
         for (var lane : lastSealConstructs) {
@@ -61242,6 +60622,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * whole volley as a single major cast through {@link #hasActiveConstructLane()}.
      */
     private me.copimine.endevent.runtime.LastSealConstructRuntime newConstructLane() {
+        return newConstructLane(new HashSet<>());
+    }
+
+    private me.copimine.endevent.runtime.LastSealConstructRuntime newConstructLane(Set<UUID> accepted) {
         lastSealConstructs.removeIf(me.copimine.endevent.runtime.LastSealConstructRuntime::done);
         me.copimine.endevent.runtime.LastSealConstructRuntime lane =
                 new me.copimine.endevent.runtime.LastSealConstructRuntime(
@@ -61250,8 +60634,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return new me.copimine.endevent.runtime.LastSealConstructRuntime.Scope(eventId, generation, boss.getUniqueId());
             }
             public boolean active(LivingEntity boss) {
-                return boss != null && bossPhase == BossPhase.LAST_SEAL
-                        && !guardianDeaths.cocoonBroken() && isBossCombatRuntimeActive(boss);
+                return isMobileLastSeal(boss);
             }
             public List<Player> participants() {
                 return activeBossParticipants().stream().filter(CopiMineEndEvent.this::isLastSealMajorTarget).toList();
@@ -61348,9 +60731,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public boolean hit(LivingEntity boss, Player player, double damage) {
                 // §12.2: a lance or 5x5 stem landing on a player must read as a
                 // real contact, not a silent health drop.
-                renderBossContactImpact(boss, player,
-                        EndRiftAiPolicy.BossSpell.KAGUNE_STAB);
-                return applyBossAbilityDamage(boss, player, damage);
+                UUID target = player.getUniqueId();
+                if (!accepted.add(target)) return false;
+                if (!applyBossAbilityDamage(boss, player, damage)) {
+                    accepted.remove(target);
+                    return false;
+                }
+                if (isMobileLastSeal(boss) && isActiveBossParticipant(player)) {
+                    renderBossContactImpact(boss, player, EndRiftAiPolicy.BossSpell.KAGUNE_STAB);
+                }
+                return true;
             }
             public void remove(ItemDisplay carrier) {
                 carrier.remove();
@@ -61408,7 +60798,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void tickKaguneRingCast(LivingEntity boss) {
-        tickLastSealThrowFollowup(boss);
         if (lastSealRing != null) lastSealRing.tick(boss, eventTickCounter);
         if (lastSealConstructs.isEmpty()) return;
         for (var lane : List.copyOf(lastSealConstructs))
@@ -62024,8 +61413,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean tentacleGuardiansEnabled() {
-        return config != null && config.tentacleGuardianTuning() != null
-                && config.tentacleGuardianTuning().enabled();
+        return false;
     }
 
     private int tentacleDamageWindowTicks() {
@@ -62865,6 +62253,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void tickTentaclesWithoutGuardians(List<Player> participants) {
         for (TentacleController.VisualState state
                 : new ArrayList<>(tentacleController.states().values())) {
+            if (isMobileSweepCarrier(state.entityId())) continue;
             if (state.kind() != TentacleAnimationPolicy.Kind.SMALL && !state.temporary()) {
                 removeTentacle(state.entityId(), "no-permanent-guardian-slots");
                 continue;
@@ -63139,16 +62528,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private boolean acceptGuardianCapture(ItemDisplay display, Player target) {
+        Location origin = display.getLocation();
         String refusal = guardianCaptureRefusal(display, target);
         if (refusal != null) {
             getLogger().info("RIFT_TENTACLE_CAPTURE_REFUSED event=" + eventId
                     + " entity=" + display.getUniqueId()
-                    + " target=" + target.getUniqueId()
-                    + " origin=" + display.getLocation().toVector()
-                    + " target_at=" + target.getLocation().toVector()
-                    + " reason=" + refusal);
+                    + " target=" + target.getUniqueId() + " reason=" + refusal);
             return false;
         }
+        Location socket = tentacleGrabSocket(display, target);
         // The capture contact hit is a discrete committed event, exactly like the
         // throw: the same tentacle usually lands a small strike a moment earlier,
         // and that ordinary i-frame window must not eat the grab. Only this one
@@ -63178,21 +62566,24 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!isActiveBossParticipant(target)) return "not-participant";
         if (!origin.getWorld().equals(target.getWorld())) return "world-mismatch";
         if (!isLastSealMajorTarget(target)) return "not-major-target";
-        if (!guardianContact(origin, target, false)) return "no-contact";
-        if (!hasProjectileBlockLineOfSight(origin.clone().add(0, 1, 0), target.getEyeLocation()))
+        if (!guardianContact(origin, target, false)) return "not-in-contact";
+        if (!hasProjectileBlockLineOfSight(origin.clone().add(0, 1, 0), target.getEyeLocation())) {
             return "no-line-of-sight";
-        if (eventTickCounter < guardianHeavyContactUntil.getOrDefault(target.getUniqueId(), 0L))
+        }
+        if (eventTickCounter < guardianHeavyContactUntil.getOrDefault(target.getUniqueId(), 0L)) {
             return "heavy-contact-cooldown";
-        if (tentacleController.states().values().stream().anyMatch(other ->
-                !other.entityId().equals(display.getUniqueId())
-                        && (other.state() == TentacleAnimationPolicy.State.HOLD
-                        || other.state() == TentacleAnimationPolicy.State.THROW)))
-            return "another-hold";
+        }
+        for (var other : tentacleController.states().values()) {
+            if (other.entityId().equals(display.getUniqueId())) continue;
+            if (other.state() == TentacleAnimationPolicy.State.HOLD
+                    || other.state() == TentacleAnimationPolicy.State.THROW) {
+                return "other-tentacle-" + other.state();
+            }
+        }
         Location socket = tentacleGrabSocket(display, target);
         if (!isArenaLocation(socket)) return "socket-outside-arena";
         if (!isSafeTentacleHoldLocation(socket, target)) return "socket-blocked";
-        if (!hasProjectileBlockLineOfSight(target.getEyeLocation(), socket))
-            return "socket-line-of-sight";
+        if (!hasProjectileBlockLineOfSight(target.getEyeLocation(), socket)) return "socket-no-line-of-sight";
         return null;
     }
 
@@ -63310,7 +62701,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
             case TELEGRAPH_GRAB -> {
-                if (elapsed >= TentacleAnimationPolicy.durationTicks(animation)) {
+                if (elapsed >= guardianAttackDuration(display.getUniqueId(), animation)) {
                     Player target = playerForTentacle(state.target(), participants);
                     if (target == null) {
                         setTentacleState(display, TentacleAnimationPolicy.State.MISS_RECOVERY, null);
@@ -63323,6 +62714,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             case GRAB_SUCCESS -> {
                 Player target = playerForTentacle(state.target(), participants);
+                if (state.kind() == TentacleAnimationPolicy.Kind.UNDER_PLAYER) {
+                    if (target == null || elapsed > 12L) {
+                        setTentacleState(display, TentacleAnimationPolicy.State.MISS_RECOVERY, null);
+                    } else if (elapsed >= 5L && mobileAmbushOverlaps(display, target, elapsed)
+                            && lockTentaclePlayer(display, target)) {
+                        tentacleContactResolved.add(display.getUniqueId());
+                        tentacleMarker(display, TentacleAnimationPolicy.Marker.CONTACT, target);
+                        setTentacleState(display, TentacleAnimationPolicy.State.HOLD, target.getUniqueId());
+                    }
+                    return;
+                }
                 if (target == null) {
                     setTentacleState(display, TentacleAnimationPolicy.State.MISS_RECOVERY, null);
                 } else {
@@ -63369,16 +62771,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             case HOLD -> {
                 Player target = playerForTentacle(state.target(), participants);
-                if (target == null) {
+                if (target == null || state.kind() == TentacleAnimationPolicy.Kind.UNDER_PLAYER
+                        && !hasMobileKagunePresentation(target)) {
                     setTentacleState(display, TentacleAnimationPolicy.State.RECOVERY, null);
                 } else {
                     if (!lockTentaclePlayer(display, target)) {
                         setTentacleState(display, TentacleAnimationPolicy.State.RECOVERY, null);
                         return;
                     }
-                    if (elapsed >= TentacleAnimationPolicy.durationTicks(
-                            state.temporary() ? animation
-                                    : TentacleAnimationPolicy.State.HOLD)) {
+                    if (elapsed >= guardianAttackDuration(display.getUniqueId(), animation)) {
                         // §12.2: the permanent hold is the policy's 44-tick
                         // window (2.2 s), not a separate hardcoded clock.
                         setTentacleState(display, TentacleAnimationPolicy.State.THROW,
@@ -63463,6 +62864,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private int guardianAttackDuration(UUID display, TentacleAnimationPolicy.State state) {
+        if (isMobileSweepCarrier(display)) return switch (state) {
+            case SMALL_WINDUP -> MobileKaguneSweep.WARNING;
+            case SMALL_STRIKE -> MobileKaguneSweep.ACTIVE;
+            case SMALL_RECOVERY -> MobileKaguneSweep.RECOVERY;
+            default -> TentacleAnimationPolicy.durationTicks(state);
+        };
+        var visual = tentacleController.state(display);
+        if (visual != null && visual.kind() == TentacleAnimationPolicy.Kind.UNDER_PLAYER) {
+            if (state == TentacleAnimationPolicy.State.TELEGRAPH_GRAB) return 30;
+            if (state == TentacleAnimationPolicy.State.HOLD) return 40;
+        }
         GuardianStrike strike = guardianStrikes.get(display);
         if (strike != null) {
             if (state == TentacleAnimationPolicy.State.SMALL_WINDUP) return strike.attack().windupTicks();
@@ -63788,6 +63200,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         sendTentacleAnimationVisualUpdate(display, tentacleAnimationState(display));
     }
 
+    private boolean mobileAmbushOverlaps(ItemDisplay display, Player target, long elapsed) {
+        if (!hasMobileKagunePresentation(target) || target.getWorld() != display.getWorld()) return false;
+        Location root = display.getLocation();
+        Vector heading = target.getLocation().toVector().subtract(root.toVector()).setY(0D);
+        if (heading.lengthSquared() > .001D) {
+            root.setYaw(KaguneGuardianFightPolicy.permanentModelYaw(root.clone().setDirection(heading).getYaw()));
+        }
+        root.setPitch(0F);
+        var rig = PermanentKaguneRig.sample(root, display.getUniqueId(), "GRAB_SUCCESS",
+                elapsed, guardianAttackDuration(display.getUniqueId(), TentacleAnimationPolicy.State.GRAB_SUCCESS),
+                "UNDER_PLAYER");
+        return rig.stream().anyMatch(section -> section.overlaps(target.getBoundingBox()));
+    }
+
     private boolean lockTentaclePlayer(ItemDisplay display, Player target) {
         String refusal = tentacleLockRefusal(display, target);
         if (refusal != null) {
@@ -63921,7 +63347,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         String releaseEvent = eventId;
         if (!isActiveBossParticipant(target) || !isBossCombatRuntimeActive(liveBoss())
                 || !display.isValid() || !ownedBySession(display,releaseEvent,releaseGeneration)) return;
-        if (launch == null || !launch.isFinite()) {
+        var role = tentacleController.state(display.getUniqueId());
+        boolean mobileGrab = role != null && role.kind() == TentacleAnimationPolicy.Kind.UNDER_PLAYER;
+        if (mobileGrab) {
+            launch = chooseOutwardTentacleThrow(liveBoss(), target);
+        } else if (launch == null || !launch.isFinite()) {
             Location arenaCenter = coreCombatAnchorLocation();
             launch = arenaCenter == null
                     ? TentacleThrowPolicy.launch(display.getLocation().getX(), display.getLocation().getZ(),
@@ -63930,19 +63360,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             display.getLocation().getX(), display.getLocation().getZ());
         }
         TentacleThrowPolicy.Launch requestedLaunch = launch;
-        launch = safeTentacleThrowLaunch(display, target, requestedLaunch);
+        if (!mobileGrab) launch = safeTentacleThrowLaunch(display, target, requestedLaunch);
         if (launch == null) {
             getLogger().warning("RIFT_TENTACLE_THROW_REJECTED event=" + eventId
                     + " entity=" + display.getUniqueId() + " target=" + target.getUniqueId()
-                    + " reason=unsafe-landing launch=" + String.format(Locale.ROOT,
-                    "%.3f,%.3f,%.3f", requestedLaunch.x(), requestedLaunch.y(), requestedLaunch.z()));
+                    + " reason=" + (mobileGrab ? "no-safe-outward-arc" : "unsafe-landing"));
             dropHeldTentaclePlayer(held, "throw-landing-unsafe");
             return;
         }
         boolean localTestBossShowroom = config != null
                 && "local".equalsIgnoreCase(config.environment())
                 && localTextureShowcase && testCombatAiMode && isTestBoss(liveBoss());
-        var role = tentacleController.state(display.getUniqueId());
         if ((role == null || role.temporary()) && TentacleThrowPolicy.shouldApplyReleaseDamage(isActiveBossParticipant(target),
                 isBossCombatRuntimeActive(liveBoss()), localTestBossShowroom)) {
             double healthBefore = target.getHealth();
@@ -63972,8 +63400,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // Reuse the world-bound, first-landing lease. Its central tick cleanup
         // also retires safe landings, disconnects and world changes, so this
         // throw cannot add vanilla fall damage or protect a later unrelated fall.
-        wave6AnchorFallLeases.put(target.getUniqueId(),
-                new Wave6AnchorFallLease(target.getWorld().getUID(), System.currentTimeMillis() + 10_000L));
+        if (mobileGrab) {
+            mobileThrowLeases.put(target.getUniqueId(), new MobileThrowLease(
+                    target.getWorld().getUID(), eventTickCounter + 160L, -1L));
+        } else {
+            wave6AnchorFallLeases.put(target.getUniqueId(),
+                    new Wave6AnchorFallLease(target.getWorld().getUID(), System.currentTimeMillis() + 10_000L));
+        }
         getLogger().info("RIFT_TENTACLE_THROW event=" + eventId
                 + " entity=" + display.getUniqueId() + " target=" + target.getUniqueId()
                 + " launch=" + String.format(Locale.ROOT, "%.3f,%.3f,%.3f",
@@ -64173,21 +63606,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return "reverted-after-hit";
     }
 
+    private TentacleThrowPolicy.Launch chooseOutwardTentacleThrow(LivingEntity boss, Player target) {
+        if (!isMobileLastSeal(boss) || target == null || !boss.getWorld().equals(target.getWorld())) return null;
+        Location body = target.getLocation();
+        Location source = boss.getLocation();
+        Vector facing = source.getDirection().setY(0D);
+        return TentacleThrowPolicy.outward(body.getX() - source.getX(), body.getZ() - source.getZ(),
+                facing.getX(), facing.getZ(), candidate -> measureTentacleFlight(target, candidate));
+    }
+
     private TentacleThrowPolicy.Launch safeTentacleThrowLaunch(
             ItemDisplay display, Player target, TentacleThrowPolicy.Launch launch) {
-        if (display == null || target == null || launch == null || !launch.isFinite()) {
+        if (display == null || launch == null || !launch.isFinite()) {
             return null;
         }
-        // A11/V7-89: the boss moves, so a throw is judged against its real body,
-        // not the arena centre. A landing must carry the target away from the
-        // boss; the old search accepted headings up to 180 degrees off and any
-        // landing six blocks from the origin, which could be a short or a
-        // reversed throw that reads as a drop.
-        Location release = target.getLocation();
-        Location bossAt = display.getLocation();
-        boolean judged = bossAt != null && bossAt.getWorld() != null
-                && bossAt.getWorld().equals(release.getWorld());
-        double[] headings = {0D, .45D, -.45D, .90D, -.90D, 1.57D, -1.57D};
+        // Search both low and high arcs against the playable volume. The high
+        // arc is the authored §12.2 throw (powerful, high, far toward the outer
+        // rim); flatter candidates remain as fallbacks for a low ceiling. Score
+        // the actual landing distance AND the arc height, so an obstructed lane
+        // can never beat a clear high throw to the perimeter.
+        double[] headings = {0D, .45D, -.45D, .90D, -.90D, 1.57D, -1.57D, Math.PI};
         double[] heights = {launch.y(), .92D, .82D, .70D, .54D, .38D};
         TentacleThrowPolicy.Launch best = null;
         double bestScore = Double.NEGATIVE_INFINITY;
@@ -64199,13 +63637,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         launch.x() * sin + launch.z() * cos);
                 double heightShare = launch.y() > 1.0E-6D
                         ? Math.max(0D, Math.min(1D, height / launch.y())) : 1D;
-                // The short scales are only safe-stage fallbacks for a low ceiling.
                 for (double scale : new double[]{1D, .82D, .64D, .46D}) {
                     var candidate = aim.withHorizontalScale(scale);
-                    double distance = tentacleThrowLandingDistance(display, target, candidate, judged);
-                    if (distance < TentacleThrowPolicy.MIN_THROW_DISTANCE) continue;
+                    double distance = tentacleThrowLandingDistance(display, target, candidate);
                     double score = distance + heightShare * 5.0D - Math.abs(heading) * .45D;
-                    if (score > bestScore) {
+                    if (distance >= 6D && score > bestScore) {
                         bestScore = score;
                         best = candidate;
                     }
@@ -64216,9 +63652,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private double tentacleThrowLandingDistance(ItemDisplay display, Player target,
-                                                 TentacleThrowPolicy.Launch launch,
-                                                 boolean carriesAway) {
-        if (display == null || target == null || launch == null || !launch.isFinite()) return -1D;
+                                                 TentacleThrowPolicy.Launch launch) {
+        if (display == null) return -1D;
+        return measureTentacleFlight(target, launch);
+    }
+
+    private double measureTentacleFlight(Player target, TentacleThrowPolicy.Launch launch) {
+        if (target == null || launch == null || !launch.isFinite()) return -1D;
         Location origin = target.getLocation();
         double floorOffset = combatFloorY() + 1D - origin.getY();
         double[] distance = {-1D};
@@ -64229,11 +63669,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     || !at.getWorld().isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) return false;
             if (!landing) return isSafeTentacleHoldLocation(at, target);
             if (!isSafeCombatParticipantLocation(at, target)) return false;
-            // A11/V7-89: a short or reversed landing is not a throw. The
-            // search only accepts a real carrier away from the boss body.
-            if (carriesAway && !TentacleThrowPolicy.carriesTargetAway(
-                    display.getLocation().getX(), display.getLocation().getZ(),
-                    origin.getX(), origin.getZ(), at.getX(), at.getZ())) return false;
             distance[0] = Math.hypot(x, z);
             return true;
         });
@@ -64250,6 +63685,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         TentacleAnimationPolicy.State canonical = TentacleAnimationPolicy.canonical(next);
+        var current = tentacleController.state(display.getUniqueId());
+        if (!isMobileSweepCarrier(display.getUniqueId()) && current != null
+                && current.kind() == TentacleAnimationPolicy.Kind.UNDER_PLAYER
+                && (canonical == TentacleAnimationPolicy.State.MISS_RECOVERY
+                    || canonical == TentacleAnimationPolicy.State.RECOVERY || canonical == TentacleAnimationPolicy.State.RETRACT)) {
+            mobileGrabRecoveryUntil = eventTickCounter + TentacleAnimationPolicy.durationTicks(canonical);
+        }
         if (canonical == TentacleAnimationPolicy.State.MISS_RECOVERY
                 || canonical == TentacleAnimationPolicy.State.RECOVERY
                 || canonical == TentacleAnimationPolicy.State.RETRACT
@@ -64278,6 +63720,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void onPermanentGuardianDefeated(int slot) {
+        if (bossPhase == BossPhase.LAST_SEAL && !tentacleGuardiansEnabled()) return;
         removeGuardianShieldDisplay(slot, "guardian-slot-no-longer-living");
         LivingEntity boss = liveBoss();
         if (boss == null || !isBossCombatRuntimeActive(boss) || bossPhase != BossPhase.LAST_SEAL) return;
@@ -64445,7 +63888,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void clearTentacles(String reason) {
         lastSealMajorCasts.clear();
-        stopCocoonBeam(reason);
+        stopChestBeam(reason);
         clearKaguneRingCast(reason);
         int count = tentacleController.count();
         for (UUID entityId : new HashSet<>(tentacleController.states().keySet())) {
@@ -71790,7 +71233,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         // A09/V7-87: a viewer bound later can also retract the fallback panels.
-        syncRiftRamArmorOwner();
     }
 
     private void refreshClientBindingsForPlayer(Player player) {
@@ -71843,45 +71285,56 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         } catch (IllegalArgumentException invalidEventId) {
             return null;
         }
+        var envelope = ensureEndRiftPresentationEnvelope(world, eventUuid);
+        return envelope == null ? null : envelope.context();
+    }
+
+    private EndRiftPresentationEnvelope ensureEndRiftPresentationEnvelope(World world, UUID eventUuid) {
         String dimension = switch (world.getEnvironment()) {
             case NORMAL -> "overworld";
             case NETHER -> "the_nether";
             case THE_END -> "the_end";
             default -> null;
         };
-        if (dimension == null || arenaMinX > arenaMaxX || arenaMinY > arenaMaxY
-                || arenaMinZ > arenaMaxZ) {
+        if (dimension == null) return null;
+        if (presentationEnvelope != null && presentationEnvelope.owns(eventUuid, generation, dimension)) {
+            return presentationEnvelope;
+        }
+        if (!Bukkit.isPrimaryThread() || lastSealArena == null || eventTickCounter < nextPresentationEnvelopeCheck) {
             return null;
         }
-        // V7-80 (audit A02): the transfer volume is the square plus every
-        // radius the present plan will ever take, so it is fixed for the whole
-        // generation. It previously followed lastSealArena.opened(), which
-        // silently changed the bounds of the same generation when the hall
-        // opened; the client rightly rejected that as a re-bind conflict and
-        // stopped applying data. The volume is pinned once and reused.
-        synchronized (boundEndEventBridgeContext) {
-            EndEventBridgeV4Access.EventContext pinned = boundEndEventBridgeContext.get(generation);
-            if (pinned != null) {
-                return pinned;
+        nextPresentationEnvelopeCheck = eventTickCounter + 100L;
+        try {
+            if (presentationEnvelopeState != null) {
+                var restored = EndRiftPresentationEnvelope.decode(presentationEnvelopeState);
+                if (restored.owns(eventUuid, generation, dimension)) {
+                    presentationEnvelope = restored;
+                    return restored;
+                }
+                presentationEnvelopeState = null;
             }
-            EndEventBridgeV4Access.EventContext volume = transferVolumeContext(eventUuid, generation,
-                    dimension);
-            boundEndEventBridgeContext.put(generation, volume);
-            return volume;
+            var plan = lastSealArena.publishedGeometry(world, coreCombatAnchorLocation(), lastSealSquare(),
+                    lastSealConfiguredVolume("concealed-corridor"), lastSealConfiguredVolume("protected-safe-zone"),
+                    this::protectedLastSealCell);
+            String approved = getConfig().getString("last-seal-reveal.approved-plan-sha256", "");
+            if (!plan.digest().equalsIgnoreCase(approved)) {
+                throw new java.io.IOException("the presentation plan is not approved");
+            }
+            presentationEnvelope = new EndRiftPresentationEnvelope(new EndEventBridgeV4Access.EventContext(
+                    eventUuid, generation, dimension, Math.min(arenaMinX, plan.x() - plan.radius()),
+                    Math.min(arenaMinY, plan.rescueY()), Math.min(arenaMinZ, plan.z() - plan.radius()),
+                    Math.max(arenaMaxX, plan.x() + plan.radius()), arenaMaxY,
+                    Math.max(arenaMaxZ, plan.z() + plan.radius())), plan.digest());
+            if (!saveStateSync()) {
+                presentationEnvelope = null;
+                return null;
+            }
+            return presentationEnvelope;
+        } catch (java.io.IOException | IllegalArgumentException invalid) {
+            getLogger().warning("END_RIFT_PRESENTATION_ENVELOPE_REFUSED generation=" + generation
+                    + " reason=" + invalid.getMessage());
+            return null;
         }
-    }
-
-    private EndEventBridgeV4Access.EventContext transferVolumeContext(UUID eventUuid, long generation,
-                                                                     String dimension) {
-        var plan = lastSealArena == null ? null : lastSealArena.plan();
-        EndEventTransferVolumePolicy.Hall hall = plan == null ? null
-                : new EndEventTransferVolumePolicy.Hall(plan.x(), plan.z(), plan.radius(),
-                        plan.floor(), plan.rescueY());
-        EndEventTransferVolumePolicy.Volume volume = EndEventTransferVolumePolicy.of(
-                arenaMinX, arenaMinY, arenaMinZ, arenaMaxX, arenaMaxY, arenaMaxZ, hall);
-        return new EndEventBridgeV4Access.EventContext(eventUuid, generation, dimension,
-                volume.minX(), volume.minY(), volume.minZ(),
-                volume.maxX(), volume.maxY(), volume.maxZ());
     }
 
     void onEndEventBridgeReady(UUID playerUuid) {
@@ -72033,7 +71486,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             + "|health=" + healthState + targetSuffix);
             return;
         }
-        String role = visual == null ? "PERMANENT" : visual.kind().name();
+        String role = visual == null || isMobileSweepCarrier(entity.getUniqueId())
+                ? "PERMANENT" : visual.kind().name();
         double roleScale = visual == null ? 1.0D : switch (visual.kind()) {
             case SMALL -> config.smallKaguneTuning().scale();
             case UNDER_PLAYER -> 0.55D;
@@ -72885,18 +72339,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         spellCasts.cancel(new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(token, seed, null),
                 generation, eventAudience(), this::sendSpellCast);
         clearWorldVfxBeam("v51-" + token + "-" + Math.floorMod(seed, 1_000_000_000L));
-    }
-
-    /**
-     * N23-P1-05: drop the authored chest-beam mesh cues for the lanes of the
-     * cast that is ending. The seed is stable for the whole cast and there are
-     * at most three lanes, so this is a bounded, idempotent cleanup that cannot
-     * leave a ghost beam behind a finish, abort or lock-lost cancel.
-     */
-    private void clearChestBeamCueLanes() {
-        for (int lane = 0; lane < 3; lane++) {
-            clearSpellVisualCue("beam", bossChestBeamCueSeed + lane);
-        }
     }
 
     private static long cueSeedFor(UUID id) {

@@ -121,6 +121,8 @@ tasks.named('endEventJar', Jar) {
     dependsOn sourceSets.narcotics.classesTaskName
     from(sourceSets.narcotics.output) {
         include 'me/copimine/protocol/EncounterGenerationPolicy.class'
+        // Body validation belongs to End Event. Narcotics provides the signer and transport.
+        include 'me/copimine/protocol/EndEventBridgeBodyCodec*.class'
         include 'me/copimine/protocol/KaguneRingFrame.class'
         include 'me/copimine/protocol/KaguneSpellFrame*.class'
         include 'me/copimine/protocol/BossAnimationPlayback.class'

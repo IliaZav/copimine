@@ -122,6 +122,9 @@ public class CocoonFallAdapterProbe {
     Location finalSealCoreAnchorLocation(){hoverReads++;return new Location(floorY+2.5);}
     String locationText(Location l){return "location";}
     void tickKaguneRingCast(LivingEntity b){} void tickEchoAttackReplicas(LivingEntity b){}
+    // The containment watchdog also pumps the mobile sweep; the fall clock owns
+    // only the cocoon, so the sweep stays a stub here.
+    void tickMobileSweep(LivingEntity b){}
     void renderCocoonLanding(Location l){impacts++;}
     // 9G.07: the authored shell split plays before the descent. The probe
     // stubs it so the fall clock assertions stay about the fall, not the VFX.

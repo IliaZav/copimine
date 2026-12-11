@@ -43,8 +43,8 @@ public final class BossPhasePolicy {
      * <p>AWAKENING is a heavy slow ground fighter with limited ranged mixes,
      * RIFT is ground combat with frequent high geysers and a band plus a large
      * super, OVERLOAD sets the permitted floor burning with the ring and the
-     * forge and a finite assistant budget, and LAST_SEAL is the cocoon with
-     * exactly four main spells. The spells the previous six-phase ladder gave
+     * forge and a finite assistant budget, and LAST_SEAL keeps the mobile
+     * Guardian's temporary Kagune and shared beam. The previous ladder gave
      * HUNT and RAGE are redistributed here: HUNT's arrows, void mark and chest
      * strike belong to the ground-fight pool, while RAGE's role — a faster,
      * more aggressive ground fighter casting ground slam — folds into
@@ -83,26 +83,11 @@ public final class BossPhasePolicy {
                     EndRiftAiPolicy.BossSpell.CHEST_STRIKE,
                     EndRiftAiPolicy.BossSpell.GROUND_SLAM);
             case LAST_SEAL -> List.of(
-                    // V7 §12.3: the active cocoon set is exactly the four main
-                    // abilities. Three of them are pooled casts here: the 5x5
-                    // eruption, the three-wave ring (the SMALL_KAGUNE id is the
-                    // ring dispatch, not the retired small summon) and the
-                    // scattered group strike. The fourth, the 20-second chest
-                    // beam, is a separate heavy subsystem that schedules its own
-                    // 400/2400 timeline, so it is deliberately not in this pool.
-                    // The old VOID_MARK, BOSS_FIREBALL and FINAL_STRIKE casts are
-                    // not cocoon spells; they stay reachable only through an
-                    // explicit forced admin/live probe, never through selection.
+                    EndRiftAiPolicy.BossSpell.AMBUSH_GRAB,
                     EndRiftAiPolicy.BossSpell.KAGUNE_ERUPTION,
                     EndRiftAiPolicy.BossSpell.KAGUNE_STAB,
                     EndRiftAiPolicy.BossSpell.SMALL_KAGUNE,
-                    // V7-81 (audit A05): the final fight requires the temporary
-                    // grab with the long physical throw (master 06.12, V7 §12).
-                    // It is a selectable cast, admitted per spell like the other
-                    // three by bossActionAvailable (final Seal, intact cocoon,
-                    // hazard slot, ring slot). Owner decision 2026-12-07
-                    // supersedes the 2026-11-30 exclusion of this spell.
-                    EndRiftAiPolicy.BossSpell.AMBUSH_GRAB);
+                    EndRiftAiPolicy.BossSpell.CHEST_BEAM);
         };
     }
 

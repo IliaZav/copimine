@@ -175,12 +175,8 @@ public final class LastSealRingRuntime {
                 if (before == null || !before.getWorld().equals(at.getWorld()) || before.distanceSquared(at) > 25D) before = at;
                 if (!frame.contacts(before.getX()-origin.getX(),before.getY()-origin.getY(),before.getZ()-origin.getZ(),
                         at.getX()-origin.getX(),at.getY()-origin.getY(),at.getZ()-origin.getZ(),
-                        player.getWidth()/2D,player.getHeight())) continue;
-                double angle = Math.atan2(at.getZ() - origin.getZ(), at.getX() - origin.getX());
-                double radius = Math.clamp(Math.hypot(at.getX() - origin.getX(), at.getZ() - origin.getZ()),
-                        frame.previousRadius(), frame.radius());
-                Location ringPoint = origin.clone().add(Math.cos(angle) * radius, 0D, Math.sin(angle) * radius);
-                if (!host.contactAllowed(ringPoint, player)) continue;
+                        player.getWidth() / 2D, player.getHeight(),
+                        (stemX, stemZ) -> host.contactAllowed(origin.clone().add(stemX, 0D, stemZ), player))) continue;
                 hitPlayers.add(player.getUniqueId());
                 if (!host.hit(boss, player, KaguneGuardianFightPolicy.BASE_STRIKE_DAMAGE)) {
                     hitPlayers.remove(player.getUniqueId()); continue;

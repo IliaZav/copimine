@@ -54,33 +54,16 @@ def _probe(expression: str, argv: list[float]) -> bool:
     return run.stdout.strip() == 'true'
 
 
-def test_the_search_never_reverses_the_heading():
+def test_mobile_throw_is_locked_to_the_current_boss_and_a_safe_landing():
     text = EVENT.read_text(encoding='utf-8')
-    search = body(text, 'private TentacleThrowPolicy.Launch safeTentacleThrowLaunch(')
-    assert 'Math.PI' not in search, (
-        'a 180-degree heading turns the throw into a pull toward the boss')
-    policy = POLICY.read_text(encoding='utf-8')
-    assert 'MAX_DIRECTION_DEVIATION = Math.PI / 2D' in policy, (
-        'the search cone must be a quarter turn, never a reversal')
-
-
-def test_the_landing_callback_uses_the_away_predicate():
-    text = EVENT.read_text(encoding='utf-8')
-    landing = body(text, 'private double tentacleThrowLandingDistance(')
-    assert 'TentacleThrowPolicy.carriesTargetAway(' in landing, (
-        'the real landing must reject short and reversed throws, not only the '
-        'search score')
-    search = body(text, 'private TentacleThrowPolicy.Launch safeTentacleThrowLaunch(')
-    assert 'TentacleThrowPolicy.MIN_THROW_DISTANCE' in search, (
-        'the accepted landing must clear the minimum throw distance')
-    assert 'display.getLocation()' in search, (
-        'away is judged from the boss body, not the arena centre')
-    assert 'launchTowardArenaEdge' not in search
-
-
-def test_no_reversal_acceptance_remains():
-    text = EVENT.read_text(encoding='utf-8')
-    assert '0D, .45D, -.45D, .90D, -.90D, 1.57D, -1.57D, Math.PI' not in text
+    release = body(text, 'private void releaseTentaclePlayer(')
+    assert 'launch = chooseOutwardTentacleThrow(liveBoss(), target)' in release
+    assert 'if (!mobileGrab) launch = safeTentacleThrowLaunch' in release
+    search = body(text, 'private TentacleThrowPolicy.Launch chooseOutwardTentacleThrow(')
+    assert 'Location source = boss.getLocation()' in search
+    assert 'body.getX() - source.getX(), body.getZ() - source.getZ()' in search
+    assert 'candidate -> measureTentacleFlight(target, candidate)' in search
+    assert 'Math.PI' not in search and 'launchTowardArenaEdge' not in search
 
 
 def test_a_short_landing_is_not_a_throw():

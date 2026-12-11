@@ -176,6 +176,11 @@ public class BossChestStrikeReleaseProbe {
     // the real cancel and reconcile bodies verbatim.
     static final String CHEST_BEAM_VFX_PREFIX="boss-chest-beam-";
     void clearWorldVfxBeamsByPrefix(String prefix){}
+    static class ChestBeam { BukkitTask task; }
+    ChestBeam bossChestBeam;
+    BukkitTask overloadForgeTask;
+    void stopChestBeam(String reason){ bossChestBeam = null; }
+    void clearOverloadSignatureCasts(){ overloadFireRingTask = null; overloadForgeTask = null; }
     BossPhase bossPhase=BossPhase.RIFT;
     EventPhase phase=EventPhase.BOSS_ACTIVE;
     BossAbilityState bossAbilityState=BossAbilityState.NONE;

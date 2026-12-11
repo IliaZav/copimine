@@ -32,6 +32,7 @@ public class Wave7ReturnBootstrapProbe {
     static final String VICTORY_COMPLETE="complete";
     boolean bootstrapped,testWaveFrontVisualMode,testCombatAiMode,configured=true;
     long generation=43;int activeWave=7,recoveries,restores;
+    me.copimine.endevent.runtime.MobileLastSeal pendingMobileLastSealResume;
     int currentHuntCycles,waveTwoGroupsSpawned,waveTwoGroupCleared;
     String eventId="synthetic-event",victoryStep="",recoveryReason="";
     Set<UUID> officialRewardRoster=new LinkedHashSet<>();
@@ -188,7 +189,7 @@ public class Wave7ReturnBootstrapProbe {
         "domain/wave7/EchoBehaviorStrategy.java", "domain/wave7/EchoLoadoutState.java",
         "runtime/RealitySplitChamberController.java",
         "runtime/RealitySplitTrialController.java", "runtime/RealitySplitEchoDuelState.java",
-        "runtime/AttemptLifecycleController.java",
+        "runtime/AttemptLifecycleController.java", "runtime/MobileLastSeal.java",
     )
     compile_result = subprocess.run(
         ["javac", str(ROOT / "tools/minecraft-26.3/protocol/src/main/java/me/copimine/protocol/EncounterGenerationPolicy.java"), "-encoding", "UTF-8", "-d", str(tmp_path), *(str(SOURCE / path) for path in paths), str(probe)],

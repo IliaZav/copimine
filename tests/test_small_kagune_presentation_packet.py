@@ -49,6 +49,7 @@ public class SmallKagunePresentationPacketProbe {
         static List<Player> getOnlinePlayers() { return online; }
     }
     long guardianAttackDuration(UUID id,TentacleAnimationPolicy.State state){return TentacleAnimationPolicy.durationTicks(state);}
+    boolean isMobileSweepCarrier(UUID id){return false;}
   static class TentacleController {
         record VisualState(Kind kind, long startedTick) { }
         VisualState visual;

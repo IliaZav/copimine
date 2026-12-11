@@ -5,6 +5,7 @@ import java.util.UUID;
 import me.copimine.endevent.domain.KaguneGuardianFightPolicy;
 import me.copimine.endevent.domain.TentacleAnimationPolicy;
 import me.copimine.endevent.runtime.PermanentKaguneRig;
+import me.copimine.endevent.runtime.MobileKaguneSweep;
 import me.copimine.endevent.runtime.PermanentKaguneRig.Section;
 import org.bukkit.Location;
 import org.bukkit.util.BoundingBox;
@@ -96,6 +97,22 @@ class PermanentKaguneRigTest {
                             && local.z() > next.min().z() && local.z() < next.max().z(), "open joint");
                 }
             }
+        }
+    }
+
+    @Test void mobileSweepReachesNearTheAdvertisedRimInEachQuadrant() {
+        Location root = new Location(null, 0, 0, 0, 180F, 0F);
+        for (double[] point : new double[][]{{5.7, 0}, {-5.7, 0}, {0, 5.7}, {0, -5.7}}) {
+            double x = point[0], z = point[1];
+            var body = new BoundingBox(x - .3, 0, z - .3, x + .3, 1.8, z + .3);
+            boolean touched = false;
+            for (int sample = 0; sample <= MobileKaguneSweep.ACTIVE * 6; sample++) {
+                if (strikeTouches(MobileKaguneSweep.activePose(root, ID, sample / 6D), body)) {
+                    touched = true;
+                    break;
+                }
+            }
+            assertTrue(touched, "physical sweep failed to reach its rim at " + x + ", " + z);
         }
     }
 

@@ -50,6 +50,14 @@ public class BossEdgeVolleyRuntimeProbe {
     boolean bossEdgeVolleyActive,bossChestStrikeActive,bossChestBeamActive,teleportAccepted=true,cornerAvailable=true;
     static final String CHEST_BEAM_VFX_PREFIX="boss-chest-beam-";
     void clearWorldVfxBeamsByPrefix(String prefix){}
+    static class ChestBeam { BukkitTask task; }
+    ChestBeam bossChestBeam;
+    BukkitTask overloadForgeTask;
+    void stopChestBeam(String reason){ bossChestBeam = null; }
+    void clearOverloadSignatureCasts(){ overloadFireRingTask = null; overloadForgeTask = null; }
+    BossPhase bossAbilityClockPhase=BossPhase.RIFT;
+    long bossAbilityPhaseTicks=240;
+    final OverloadSignatureSchedule overloadSignatures=new OverloadSignatureSchedule();
     BukkitTask bossCastTask, overloadFireRingTask;BossPhase bossPhase=BossPhase.RIFT;
     // A forced replacement or phase change also clears the fury chain, so the
     // probe needs the real runtime object; it stays inactive here.

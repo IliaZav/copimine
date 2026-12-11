@@ -55,6 +55,7 @@ public class RamBoneRainProbe {
     }
     static class Skeleton {World world=new World();
         Location getLocation(){return new Location(world,0,69,0);}
+        Location getEyeLocation(){return new Location(world,0,70.6,0);}
         double getX(){return 0;}double getY(){return 69;}double getZ(){return 0;}
         World getWorld(){return world;}}
     static class Player {
@@ -72,6 +73,7 @@ public class RamBoneRainProbe {
     Skeleton pillarSkeleton=new Skeleton();
     int removed,prepared,preparedRain,preparedTriple,preparedRupture;
     final List<Arrow> arrows=new ArrayList<>();
+    final List<Arrow> spireTripleArrows=new ArrayList<>();
     final List<RuptureBolt> ruptureBolts=new ArrayList<>();
     int tick;
     boolean prepareResult=true;
@@ -195,7 +197,9 @@ def test_the_rupture_bolt_is_one_aimed_heavy_projectile_with_its_own_aoe():
     assert "Particle.EXPLOSION_EMITTER" in body, "the bolt must detonate with a real explosion"
     assert "RUPTURE_RADIUS" in body and "RUPTURE_DAMAGE" in body
     assert "bolt.hits.add(player.getUniqueId())" in body, "one counted hit per body"
-    assert "player.getLocation().add(0, .9D, 0).distanceSquared(at) > radiusSq" in body
+    assert "spireImpactCanHit(at, player, WaveSixPillarSkeletonPolicy.RUPTURE_RADIUS)" in body
+    contact = extract(source, "boolean spireImpactCanHit(Location at, Player player, double radius)")
+    assert "distance <= radius" in contact and "rayTraceBlocks" in contact
     policy = (DOMAIN / "WaveSixPillarSkeletonPolicy.java").read_text("utf-8")
     assert "RUPTURE_RADIUS = 4.0D" in policy
     assert "RUPTURE_CHARGE_TICKS = 34" in policy

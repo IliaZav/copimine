@@ -31,45 +31,17 @@ def event() -> str:
     return EVENT.read_text(encoding='utf-8')
 
 
-def test_the_forge_is_not_a_threshold_list():
-    text = event()
-    assert 'OVERLOAD_INFERNAL_FORGE_THRESHOLDS' not in text, (
-        'an HP window can be skipped or consumed while the slot is busy')
-    assert 'OVERLOAD_FORGE_FIRST_REQUEST_TICKS = 480' in text, (
-        'the 480-tick first request is the owner-approved value')
-    assert 'OVERLOAD_FORGE_MAX_CASTS = 2' in text, (
-        'the forge stays rare: at most two casts per phase')
-
-
-def test_the_forge_waits_its_own_time_in_the_phase():
-    text = event()
-    clock = body(text, 'private void cancelBossCastForPhaseChange(')
-    assert 'overloadActiveSinceTick = eventTickCounter;' in clock, (
-        'the clock starts when the phase is active, not when a HP step lands')
-    assert 'overloadActiveSinceTick = Long.MIN_VALUE;' in clock, (
-        'leaving OVERLOAD voids the request time, so a busy slot cannot spell '
-        'a queued forge for the next phase')
-    loop = body(text, 'private void tickOverloadSignatureCasts(')
-    assert 'eventTickCounter - overloadActiveSinceTick < OVERLOAD_FORGE_FIRST_REQUEST_TICKS' in loop
-    assert 'InfernalForgePolicy.mayCast(infernalForgeLastCastTick, eventTickCounter)' in loop, (
-        'the forge keeps its own cooldown and does not share ring timing')
-
-
-def test_the_forge_has_its_own_cast_budget():
+def test_the_forge_uses_two_phase_clock_opportunities_instead_of_hp_thresholds():
+    schedule = EVENT.parent / 'domain/OverloadSignatureSchedule.java'
+    policy = schedule.read_text(encoding='utf-8')
+    assert 'RING(240, RiftFireRingPolicy.COOLDOWN_TICKS)' in policy
+    assert 'FORGE(480, InfernalForgePolicy.COOLDOWN_TICKS)' in policy
+    assert 'MAX_ACCEPTED = 2' in policy
     loop = body(event(), 'private void tickOverloadSignatureCasts(')
-    assert 'infernalForgeCasts >= OVERLOAD_FORGE_MAX_CASTS' in loop
-    assert 'infernalForgeCasts++' in loop
-    reset = body(event(), 'private void cancelBossCastForPhaseChange(')
-    assert 'infernalForgeCasts = 0;' in reset
-
-
-def test_a_busy_slot_does_not_spell_a_forge():
-    loop = body(event(), 'private void tickOverloadSignatureCasts(')
-    head = loop[:loop.index('double hpFraction')]
-    assert 'bossAbilityState != BossAbilityState.NONE' in head, (
-        'the forge must not fire while another major cast owns the boss')
-    assert 'isKaguneRingCastActive()' in head
-    assert 'bossHazardReservationId != null' in head
+    assert 'overloadSignatures.dispatch(bossAbilityPhaseTicks' in loop
+    assert 'bossHazardReservationId != null' in loop
+    assert 'bossAbilityState != BossAbilityState.NONE' in loop
+    assert 'OVERLOAD_INFERNAL_FORGE_THRESHOLDS' not in event()
 
 
 def test_the_ring_and_the_forge_are_distinct_mechanics():

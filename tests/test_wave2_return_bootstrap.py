@@ -107,6 +107,9 @@ public class Wave2ReturnBootstrapProbe {
     static class LastSealArenaReveal { LastSealArenaReveal(Object path){} }
     LastSealArenaReveal lastSealArena;
     java.io.File getDataFolder(){return new java.io.File(".");}
+    // Mobile Last Seal holds a resume token in the real class; the bootstrap
+    // probe only needs the null-test that gates transient recovery.
+    Object pendingMobileLastSealResume;
     void restoreLastSealArena(){}
     void recoverHazardJournal(){}
     void recoverRiftFractureJournals(){}

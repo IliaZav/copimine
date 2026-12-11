@@ -115,7 +115,7 @@ public class BossTelegraphRuntimeProbe {
     // muzzle/torso helpers resolve to the caster/target positions; the real
     // snapshot geometry is covered by its own static guard.
     boolean isCombatTarget(Player p){return true;}
-    Location cocoonBeamTorso(Player p){return p.getLocation();}
+    Location bossTargetTorso(Player p){return p.getLocation();}
     Location bossProjectileMuzzle(LivingEntity b,EndRiftAiPolicy.BossSpell s,Location aim){return b.getLocation();}
     void renderBossProjectileAim(LivingEntity b,EndRiftAiPolicy.BossSpell s,Location aim){}
     String bossTelegraphAnimation(EndRiftAiPolicy.BossSpell s){return s.id();}

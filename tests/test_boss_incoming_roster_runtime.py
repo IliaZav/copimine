@@ -72,6 +72,8 @@ public class BossIncomingRosterProbe {
     long eventTickCounter;
     long infernalForgeVulnerableUntilTick=Long.MIN_VALUE;
     CocoonFallPolicy.Stage cocoonFallStage=CocoonFallPolicy.Stage.COCOONED;
+    me.copimine.endevent.runtime.MobileLastSeal mobileLastSeal;
+    void stopMobileSweep(String reason){}
     BossPhase bossPhase=BossPhase.AWAKENING;
     BossAbilityState bossAbilityState=BossAbilityState.NONE;
     String eventId="official";
@@ -164,8 +166,8 @@ public class BossIncomingRosterProbe {
         else if(route.equals("proxy"))p.handleCurrentBossProjectileDamage(impact,boss,arrow);
         else p.applyCurrentBossProjectileDamage(boss,arrow);
         if(scenario.startsWith("fury-")) {
-            check(boss.hp==4500-(scenario.equals("fury-active")?9:6),
-                    "fury multiplier missing/repeated/leaked via "+route+": "+boss.hp);
+            check(boss.hp==4500-6,
+                    "legacy fury altered mobile damage via "+route+": "+boss.hp);
             return;
         }
         if(shouldAccept){
@@ -221,5 +223,5 @@ def _run(out, route, scenario):
 
 @pytest.mark.parametrize("route", ["event", "proxy", "sweep"])
 @pytest.mark.parametrize("scenario", ["fury-active", "fury-stale", "fury-falling", "fury-landing"])
-def test_fury_amplifies_real_hp_damage_only_after_landing(incoming_boss_damage_probe, route, scenario):
+def test_legacy_fury_flags_cannot_change_mobile_incoming_damage(incoming_boss_damage_probe, route, scenario):
     _run(incoming_boss_damage_probe, route, scenario)

@@ -4,15 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Deterministic rules for the approved signature ultimate: the GIANT
- * CENTER-CORE CHEST BEAM (specification section 7).
- *
- * <p>This is the owner's definitive choice and is deliberately not a plain
- * spherical area-of-effect. It is a real, dodgeable party mechanic: the boss
- * charges at the fixed Core anchor, locks a bounded number of readable lanes
- * at the frozen roster's current positions, fires finite swept rays along those
- * exact lanes, and only then staggers into recovery. A player who steps out of
- * an announced lane is safe; a player who stands in it is hit once.</p>
+ * Geometry and timing for the Guardian's grounded, single-target chest beam.
  *
  * <p>V7-83 (audit A03): the ultimate has exactly one charge. The common
  * dispatcher used to charge the chest beam for {@link #CHARGE_TICKS} and then
@@ -41,19 +33,19 @@ public final class ChestBeamPolicy {
     /** Swept capsule radius; a player outside it is safely clear of the lane. */
     public static final double BEAM_RADIUS = 1.7D;
 
-    /** The only preparation: plates open, core exposed, aim locks. 50 ticks. */
+    /** Charging silhouette: plates open, core exposed, aim locks. About 2.5 s. */
     public static final int CHARGE_TICKS = 50;
-    /** The core fires: the dangerous part of the ultimate. 160 ticks. */
+    /** The core fires. Damage is applied only inside this window. */
     public static final int FIRE_TICKS = 160;
-    /** Aftermath: ribbons/shards decay, the Guardian staggers. 30 ticks. */
+    /** Aftermath: ribbons/shards decay, the Guardian staggers. */
     public static final int AFTERMATH_TICKS = 30;
     /** Whole authored ultimate, from charge start to control restored. */
     public static final int TOTAL_TICKS = CHARGE_TICKS + FIRE_TICKS + AFTERMATH_TICKS;
-    /**
-     * V7-83: measured from the end of the dangerous window, so the ultimate can
-     * never become available again while it is still firing.
-     */
+    /** Phase availability / noticeable cooldown so the ultimate cannot spam. */
     public static final int COOLDOWN_TICKS = 2400;
+    public static final int FIRST_OPPORTUNITY_TICKS = 240;
+    public static final int REFUSAL_BACKOFF_TICKS = 40;
+    public static final int CONTACT_INTERVAL_TICKS = 20;
 
     public static final double DAMAGE = 6.0D;
     public static final double KNOCKBACK = 0.85D;
@@ -61,16 +53,17 @@ public final class ChestBeamPolicy {
     /** Damage resolves once in this many ticks, for the whole dangerous window. */
     public static final int DAMAGE_INTERVAL_TICKS = 20;
 
-    /**
-     * §10.1: aim-lock tracking is charge-only.
-     *
-     * <p>During the charge the lane may slowly converge on the chosen body, at
-     * {@link #TRACK_RADIANS_PER_TICK}: about 0.34 deg/tick, i.e. roughly 6 deg
-     * per second at 20 TPS, which is far slower than a strafe. Once the damage
-     * window opens the lane is frozen, exactly as the specification requires
-     * ("нельзя заново навестись после фиксации").</p>
-     */
-    public static final double TRACK_RADIANS_PER_TICK = 0.0060D;
+    /** Maximum angular steering per server tick during charge and fire. */
+    public static final double TRACK_RADIANS_PER_TICK = 0.01D;
+
+    /** Limit lateral sweep speed to 0.12 blocks per tick even at maximum reach. */
+    public static double maxTurn(double targetDistance) {
+        return Math.min(TRACK_RADIANS_PER_TICK, 0.12D / Math.max(1D, targetDistance));
+    }
+
+    public static boolean eligible(long activePhaseTicks, long tick, long cooldownUntil, long retryAt) {
+        return activePhaseTicks >= FIRST_OPPORTUNITY_TICKS && tick >= cooldownUntil && tick >= retryAt;
+    }
     /**
      * Extra velocity added toward the Core while a body is inside a live beam:
      * the beam gently pulls the chosen player in without locking them. It is far
@@ -150,9 +143,7 @@ public final class ChestBeamPolicy {
     }
 
     /**
-     * One locked lane: an origin (the Core-side chest anchor) and a unit
-     * direction captured at lock time. The direction never follows a fleeing
-     * target afterwards, so the beam is a real mechanic to dodge.
+     * One instantaneous lane from the chest socket along a unit direction.
      */
     public record Aim(double ox, double oy, double oz,
                       double dx, double dy, double dz) {
@@ -283,11 +274,16 @@ public final class ChestBeamPolicy {
      * geometry the server applies to damage and the client draws as the core.
      */
     public static boolean beamHits(Aim aim, double px, double py, double pz) {
+        return beamHits(aim, px, py, pz, BEAM_RANGE);
+    }
+
+    public static boolean beamHits(Aim aim, double px, double py, double pz, double clippedLength) {
         if (aim == null) {
             return false;
         }
         double t = along(aim, px, py, pz);
-        return t >= 0.0D && t <= BEAM_RANGE && perpendicular(aim, px, py, pz) <= BEAM_RADIUS;
+        return t >= 0.0D && t <= Math.min(BEAM_RANGE, clippedLength)
+                && perpendicular(aim, px, py, pz) <= BEAM_RADIUS;
     }
 
     /** True only during the charging silhouette. */
@@ -296,9 +292,7 @@ public final class ChestBeamPolicy {
     }
 
     /**
-     * True only during the firing window. Damage resolves periodically inside
-     * it, so a lane stepped into during the window is hit on the next period
-     * and a lane stepped out of is safe from then on.
+     * True only during the firing window, when individual player contact intervals apply.
      */
     public static boolean damagesAt(int elapsedTicks) {
         return BossCastTimelinePolicy.dangerousAt(elapsedTicks, CHARGE_TICKS, FIRE_TICKS);

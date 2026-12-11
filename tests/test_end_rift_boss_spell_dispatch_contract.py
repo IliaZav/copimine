@@ -27,7 +27,7 @@ def test_automatic_spell_cooldown_is_consumed_only_after_a_cast_is_accepted() ->
     accepted_branch = tick_body[tick_body.index("if (accepted) {"):]
     accepted_branch = accepted_branch[:accepted_branch.index("} else {")]
     assert "nextSpellMillis = now + scaledBossDelayMillis(" in accepted_branch
-    assert "tickLastSealMajorCast(boss, finalSealPinned, now);" in tick_body
+    assert "if (isMobileLastSeal(boss)) tickLastSealMajorCast(boss, now);" in tick_body
     assert "scaledBossDelayMillis(" in accepted_branch, (
         "the generic cadence must remain reachable for other phases")
     assert "bossSpellRetryAtMillis = 0L" in accepted_branch, (

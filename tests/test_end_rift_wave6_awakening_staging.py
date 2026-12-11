@@ -47,9 +47,9 @@ def test_the_opening_is_bounded_and_moves_the_tower_then_the_ram():
     # tower site is admitted at least six blocks away from the Ram's ground.
     assert 'findSite(impacts, awakenSite)' in body
     assert 'buildPillar()' in body
-    # Beat 3 bolts the armour on and only then commits a checkpoint.
+    # Beat 3 introduces the body and publishes its authoritative armor stage.
     assert 'spawnRam(awakenSite)' in body
-    assert 'createArmor()' in body
+    assert 'host.visualsChanged();' in body
     assert body.index('if (!pillarSiteSafe(awakenSite, 0))') < body.index('spawnRam(awakenSite)')
     assert 'findSite(0, pillar)' in body
     assert 'nextRamEmergenceAge = age + 10;' in body
@@ -130,9 +130,8 @@ def test_display_ticking_is_null_safe_before_the_ram_exists():
     text = source()
     update = text[text.index('private void updateDisplays() {'):
                   text.index('private boolean hasPendingSwarms() {')]
-    # Beat 2 animates a raised tower while the Ram body is still null; the
-    # armour rig must not dereference it.
-    assert 'if (ram != null && ram.isValid()) {' in update
-    assert update.index('if (ram != null && ram.isValid()) {') < update.index('for(Piece piece:armor)')
+    # Beat 2 animates a raised tower while the client rig has no Ravager yet.
+    displays = update[:update.index('private void updateDebris()')]
+    assert 'ram.getLocation()' not in displays
     # The tower emergence animation keeps running during the opening.
     assert 'pillarSettlePending' in update

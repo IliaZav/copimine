@@ -158,6 +158,9 @@ public class BossAttackAdmissionProbe {
     int bossCastStaleReconcileTicks;
     void cancelBossCastTask(){}
     void cancelBossFinalStrike(){}
+    static class ChestBeam { BukkitTask task; }
+    ChestBeam bossChestBeam;
+    BukkitTask overloadForgeTask;
     BossPhase bossPhase=BossPhase.RIFT;
     static final double BOSS_BLAST_DAMAGE=6;
     static final int BOSS_BLAST_DEBUFF_TICKS=40;
@@ -183,6 +186,8 @@ public class BossAttackAdmissionProbe {
     record ProjectileHitEvent(Snowball projectile,Entity hit){Entity getEntity(){return projectile;}Entity getHitEntity(){return hit;}}
     String eventId="event";long generation=7;
     PendingPlayerDamageOutcome pendingPlayerDamageOutcome;
+    // The refusal classifier reads the captured outcome of the last owned hit.
+    EntityDamageEvent lastBossActorDamageOutcome;
     final List<Player> players=new ArrayList<>();
     boolean isActiveBossParticipant(Player p){return admitted;}
     boolean isCombatTarget(Player p){return admitted;}

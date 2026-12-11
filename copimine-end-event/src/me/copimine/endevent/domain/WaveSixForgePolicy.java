@@ -1,7 +1,16 @@
 package me.copimine.endevent.domain;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Authoritative plan for the Wave 6 forge lava network (§6.6).
@@ -78,6 +87,117 @@ public final class WaveSixForgePolicy {
      * bank, which is the one-block escape step from the lava.
      */
     public static final double DEEP_BODY_FRACTION = 0.36D;
+    private static final int MAX_EXIT_ROUTE = 8;
+    private static final int LARGE_BRANCH = 16;
+    private static final int EXIT_SEPARATION = 4;
+
+    public record GridColumn(int x, int z) {
+        private List<GridColumn> neighbors() {
+            return List.of(new GridColumn(x - 1, z), new GridColumn(x + 1, z),
+                    new GridColumn(x, z - 1), new GridColumn(x, z + 1));
+        }
+
+        private int distanceTo(GridColumn other) {
+            return Math.abs(x - other.x) + Math.abs(z - other.z);
+        }
+    }
+
+    /** Steps are ordered from verified bank to trench bottom for batched construction. */
+    public record EgressPlan(List<GridColumn> steps, Set<GridColumn> lava, Set<GridColumn> banks) { }
+
+    private record ExitPath(GridColumn next, GridColumn bank, int distance) { }
+
+    /**
+     * Plans solid stairs against the final admitted world columns. The caller has
+     * confirmed each candidate's foundation and body clearance, and dryBank
+     * proves the untouched floor and clearance outside the excavation.
+     * In a wet column the true support is below the lava, so its body is one
+     * block lower than in a dry column of the same excavated depth.
+     */
+    public static EgressPlan egressAfterClipping(Map<GridColumn, Integer> depths,
+                                               Predicate<GridColumn> dryBank) {
+        Map<GridColumn, ExitPath> paths = new HashMap<>();
+        ArrayDeque<GridColumn> frontier = new ArrayDeque<>();
+        for (var entry : depths.entrySet()) {
+            if (entry.getValue() != 1) continue;
+            for (GridColumn bank : entry.getKey().neighbors()) {
+                if (depths.containsKey(bank) || !dryBank.test(bank)) continue;
+                paths.put(entry.getKey(), new ExitPath(null, bank, 1));
+                frontier.addLast(entry.getKey());
+                break;
+            }
+        }
+        while (!frontier.isEmpty()) {
+            GridColumn column = frontier.removeFirst();
+            ExitPath from = paths.get(column);
+            if (from.distance() >= MAX_EXIT_ROUTE) continue;
+            for (GridColumn neighbor : column.neighbors()) {
+                if (!depths.containsKey(neighbor) || paths.containsKey(neighbor)) continue;
+                paths.put(neighbor, new ExitPath(column, from.bank(), from.distance() + 1));
+                frontier.addLast(neighbor);
+            }
+        }
+
+        Set<GridColumn> remaining = new LinkedHashSet<>(depths.keySet());
+        Set<GridColumn> steps = new HashSet<>();
+        Set<GridColumn> lava = new LinkedHashSet<>();
+        Set<GridColumn> banks = new LinkedHashSet<>();
+        while (!remaining.isEmpty()) {
+            GridColumn first = remaining.iterator().next();
+            remaining.remove(first);
+            frontier.add(first);
+            List<GridColumn> branch = new ArrayList<>();
+            while (!frontier.isEmpty()) {
+                GridColumn column = frontier.removeFirst();
+                branch.add(column);
+                column.neighbors().stream().filter(remaining::remove).forEach(frontier::addLast);
+            }
+            addBranchEgress(branch, depths, paths, steps, lava, banks);
+        }
+        return new EgressPlan(steps.stream().sorted(Comparator
+                        .comparingInt((GridColumn column) -> paths.get(column).distance())
+                        .thenComparingInt(GridColumn::x).thenComparingInt(GridColumn::z)).toList(),
+                Collections.unmodifiableSet(lava), Collections.unmodifiableSet(banks));
+    }
+
+    private static void addBranchEgress(List<GridColumn> branch, Map<GridColumn, Integer> depths,
+                                        Map<GridColumn, ExitPath> paths, Set<GridColumn> steps,
+                                        Set<GridColumn> lava, Set<GridColumn> banks) {
+        Set<GridColumn> branchSteps = new HashSet<>();
+        Set<GridColumn> branchLava = new LinkedHashSet<>();
+        Set<GridColumn> branchBanks = new HashSet<>();
+        for (GridColumn column : branch) {
+            if (branchSteps.contains(column)) continue;
+            GridColumn exit = column.neighbors().stream()
+                    .filter(neighbor -> depths.getOrDefault(neighbor, -1) >= depths.get(column))
+                    .filter(paths::containsKey)
+                    .filter(neighbor -> paths.get(neighbor).distance() < MAX_EXIT_ROUTE)
+                    .filter(neighbor -> !pathIncludes(neighbor, column, paths))
+                    .min(Comparator.comparing((GridColumn neighbor) -> !branchSteps.contains(neighbor))
+                            .thenComparingInt(neighbor -> paths.get(neighbor).distance())).orElse(null);
+            if (exit == null) continue;
+            branchLava.add(column);
+            branchBanks.add(paths.get(exit).bank());
+            for (GridColumn step = exit; step != null; step = paths.get(step).next()) {
+                branchSteps.add(step);
+            }
+        }
+        branchLava.removeAll(branchSteps);
+        if (branch.size() >= LARGE_BRANCH && branchBanks.stream().noneMatch(bank ->
+                branchBanks.stream().anyMatch(other -> bank.distanceTo(other) >= EXIT_SEPARATION))) return;
+        if (branchLava.isEmpty()) return;
+        steps.addAll(branchSteps);
+        lava.addAll(branchLava);
+        banks.addAll(branchBanks);
+    }
+
+    private static boolean pathIncludes(GridColumn step, GridColumn target,
+                                        Map<GridColumn, ExitPath> paths) {
+        for (GridColumn current = step; current != null; current = paths.get(current).next()) {
+            if (current.equals(target)) return true;
+        }
+        return false;
+    }
 
     /** Inclusive authored depth of a journaled forge column. */
     public static boolean ownsFloorDepth(int floor, int blockY) {

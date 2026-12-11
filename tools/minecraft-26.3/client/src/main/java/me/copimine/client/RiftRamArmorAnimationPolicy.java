@@ -34,8 +34,8 @@ public final class RiftRamArmorAnimationPolicy {
      */
     public static float breakKnock(int plate, float sinceBreak) {
         if (!reactionActive(sinceBreak)) return 0F;
-        float decay = 1F - sinceBreak / (REACTION_TICKS + 1F);
-        return (float) (Math.sin(sinceBreak * 1.55F + plate * 1.9F) * .13F * decay);
+        float decay = 1F - sinceBreak / REACTION_TICKS;
+        return (float) (Math.sin(sinceBreak * 1.42F + plate * 1.9F) * .135F * decay * decay);
     }
 
     /**

@@ -117,10 +117,12 @@ public final class RiftRamArmorGeometry {
                     i, clamped, sinceBreak, walkPosition, walkSpeed);
             float drift = RiftRamArmorAnimationPolicy.loosenessOffset(i, clamped);
             plate.x = REST_X[i] + drift;
-            plate.y = REST_Y[i] - Math.abs(rotation) * .35F;
-            plate.z = REST_Z[i];
-            plate.xRot = REST_X_ROT[i] + rotation * .75F;
-            plate.yRot = REST_Y_ROT[i];
+            float side = i % 2 == 0 ? -1F : 1F;
+            float gaitMotion = rotation * Math.clamp(walkSpeed, 0F, 1F);
+            plate.y = REST_Y[i] - Math.abs(rotation) * .35F - Math.abs(gaitMotion) * .43F;
+            plate.z = REST_Z[i] + gaitMotion * .52F;
+            plate.xRot = REST_X_ROT[i] + rotation * .86F;
+            plate.yRot = REST_Y_ROT[i] + gaitMotion * side * .42F;
             plate.zRot = REST_Z_ROT[i] + rotation;
         }
     }

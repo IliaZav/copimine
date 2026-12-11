@@ -513,6 +513,24 @@ def paint_spire_atlas(atlas: Image.Image) -> Image.Image:
     return atlas
 
 
+def paint_forge_shell(overload: Image.Image) -> Image.Image:
+    """Paint the overheated shell on the same UV islands as the Overload body."""
+    image = overload.copy()
+    pixels = image.load()
+    for y in range(image.height):
+        for x in range(image.width):
+            r, g, b, alpha = pixels[x, y]
+            if alpha == 0:
+                continue
+            seam = b > g + 17 and r > g + 10 and max(r, b) > 95
+            if seam:
+                heat = clamp((max(r, b) - 85) / 95)
+                pixels[x, y] = (*mix(rgb("#B33822"), rgb("#FFE196"), heat), alpha)
+            else:
+                pixels[x, y] = (min(255, r + 14), max(0, g - 4), max(0, b - 8), alpha)
+    return image
+
+
 def all_outputs() -> dict[str, Image.Image]:
     outputs: dict[str, Image.Image] = {}
     for spec in SPECS:
@@ -522,6 +540,7 @@ def all_outputs() -> dict[str, Image.Image]:
     master = paint(Image.open(SOURCES["end_rift_user_boss"]), BOSS)
     for stage in range(6):
         outputs[f"end_rift_user_boss_stage{stage}"] = boss_stage(master, stage)
+    outputs["end_rift_guardian_forge"] = paint_forge_shell(outputs["end_rift_user_boss_stage3"])
     return outputs
 
 

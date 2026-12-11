@@ -59044,7 +59044,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             int tick = elapsed[0]++;
             switch (InfernalForgePolicy.phaseFor(tick)) {
-                case GATHER -> renderInfernalForgeGather(owner, tick);
+                case GATHER -> {
+                    if (tick % 3 == 0) renderInfernalForgeGather(owner, tick);
+                }
                 case OVERHEAT -> {
                     if (tick % 4 == 0) renderInfernalForgeOverheat(owner);
                     for (int index = 0; index < InfernalForgePolicy.STRIKE_COUNT; index++) {
@@ -59058,17 +59060,25 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             heading[0] = target == null ? contactFacing(owner.getLocation())
                                     : contactFacing(origin.setDirection(target.getLocation().toVector()
                                     .subtract(origin.toVector())));
+                            bossCastLockedYaw = origin.setDirection(heading[0]).getYaw();
+                            owner.setRotation(bossCastLockedYaw, 0F);
                             sendBossAnimationVisualUpdate(owner, BossAnimationId.CAST_CHARGE.wireId());
-                            playBossSpellModel(owner, "infernal_surge", owner.getLocation(), 12, false);
+                            world.playSound(origin, Sound.BLOCK_BLASTFURNACE_FIRE_CRACKLE,
+                                    SoundCategory.HOSTILE, 1.8F, .72F + index * .15F);
                         }
                         if (tick >= windup && tick < InfernalForgePolicy.impulseTick(index)
                                 && (tick - windup) % 4 == 0) renderForgeCone(owner, heading[0], false);
-                        if (tick == InfernalForgePolicy.impulseTick(index)) fireForgeImpulse(owner, heading[0]);
+                        if (tick == InfernalForgePolicy.impulseTick(index)) {
+                            sendBossAnimationVisualUpdate(owner, BossAnimationId.CAST_RELEASE.wireId());
+                            fireForgeImpulse(owner, heading[0]);
+                        }
                     }
                 }
                 case SLAM -> {
                     if (tick == InfernalForgePolicy.slamWindupTick()) {
-                        sendBossAnimationVisualUpdate(owner, BossAnimationId.CAST_CHARGE.wireId());
+                        sendBossAnimationVisualUpdate(owner, BossAnimationId.FORGE_SLAM.wireId());
+                        world.playSound(owner.getLocation(), Sound.BLOCK_ANVIL_PLACE,
+                                SoundCategory.HOSTILE, 1.8F, .45F);
                     }
                     if (tick < InfernalForgePolicy.slamImpactTick() && tick % 5 == 0) {
                         renderForgeSlamEdge(owner.getLocation(), Particle.SMALL_FLAME);
@@ -59078,8 +59088,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 case VULNERABLE -> {
                     if (tick == InfernalForgePolicy.vulnerableStartTick()) {
                         infernalForgeVulnerableUntilTick = eventTickCounter + InfernalForgePolicy.VULNERABLE_TICKS;
+                        world.playSound(owner.getLocation(), Sound.BLOCK_ANVIL_BREAK,
+                                SoundCategory.HOSTILE, 2F, .58F);
                     }
-                    renderInfernalForgeVulnerable(owner);
+                    if (tick == InfernalForgePolicy.vulnerableStartTick() + 10L) {
+                        sendBossAnimationVisualUpdate(owner, BossAnimationId.RECOVERY.wireId());
+                    }
+                    if (tick % 4 == 0) renderInfernalForgeVulnerable(owner);
                 }
                 case ENDED -> {
                     overloadForgeTask = null;
@@ -59098,6 +59113,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return "forge-scheduler-refused";
         }
         beginOverloadSignature(boss, totalTicks);
+        sendBossAnimationVisualUpdate(owner, BossAnimationId.FORGE_CHANNEL.wireId());
         world.playSound(anchor, Sound.ENTITY_BLAZE_AMBIENT, SoundCategory.HOSTILE, 1.4F, 0.5F);
         getLogger().info("BOSS_SPELL_INFERNAL_FORGE event=" + eventId + " " + InfernalForgePolicy.describe());
         return null;
@@ -59113,16 +59129,25 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void renderInfernalForgeGather(LivingEntity owner, int tick) {
         Location core = owner.getLocation().add(0.0D, 1.0D, 0.0D);
-        int radius = (int) Math.floor(Math.max(2.0D,
-                Math.min(config.arenaRadius(), boundedCombatRadius(config.arenaRadius()))));
-        // Molten streams run inward toward the body; the ring closes as heat is
-        // gathered, so the pull is readable rather than a static glow.
-        int ring = Math.max(1, radius - (tick / 6));
-        for (int step = 0; step < 12; step++) {
-            double angle = Math.toRadians(step * 30.0D + tick * 8.0D);
-            Location point = core.clone().add(Math.cos(angle) * ring, 0.0D, Math.sin(angle) * ring);
-            spawnEventParticle(point, step % 2 == 0 ? Particle.LAVA : Particle.FLAME,
-                    2, 0.1D, 0.1D, 0.1D, 0.0D);
+        double maxRadius = boundedCombatRadius(config.arenaRadius());
+        double fraction = (double) tick / InfernalForgePolicy.GATHER_TICKS;
+        var amber = new Particle.DustOptions(Color.fromRGB(0xFF8727), 1.35F);
+        for (int stream = 0; stream < 8; stream++) {
+            for (int ember = 0; ember < 4; ember++) {
+                double offset = (ember + stream % 2 * .5D) / 4D;
+                double travel = (fraction + offset) % 1D;
+                double radius = Math.max(1.2D, maxRadius * (1D - travel));
+                double angle = stream * Math.PI / 4D + radius * .048D;
+                Location point = core.clone().add(Math.cos(angle) * radius,
+                        -.75D + .45D * travel * travel, Math.sin(angle) * radius);
+                if (!isArenaLocation(point) || protectedLastSealCell(point) || !point.getBlock().isPassable()) continue;
+                spawnEventParticle(point, Particle.DUST, 2, .14D, .08D, .14D, 0D, amber);
+                if (ember == 0) spawnEventParticle(point, Particle.FLAME, 1, .07D, .15D, .07D, .012D);
+            }
+        }
+        if (tick % 15 == 0) {
+            core.getWorld().playSound(core, Sound.BLOCK_BLASTFURNACE_FIRE_CRACKLE,
+                    SoundCategory.HOSTILE, 1.5F, (float) (.52D + fraction * .38D));
         }
     }
 
@@ -59139,14 +59164,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void renderForgeCone(LivingEntity owner, Vector facing, boolean impact) {
         Location origin = owner.getLocation().add(0D, 1D, 0D);
-        Particle kind = impact ? Particle.FLAME : Particle.SMALL_FLAME;
+        var heat = new Particle.DustOptions(Color.fromRGB(impact ? 0xFFD36B : 0xEF6D2F), impact ? 1.65F : 1.05F);
         for (int branch = -2; branch <= 2; branch++) {
             double angle = Math.toRadians(branch * InfernalForgePolicy.IMPULSE_HALF_ANGLE_DEGREES / 2D);
             Vector ray = facing.clone().rotateAroundY(angle);
             for (int step = 2; step <= InfernalForgePolicy.IMPULSE_REACH_BLOCKS; step += 2) {
                 Location point = origin.clone().add(ray.clone().multiply(step));
-                if (!isArenaLocation(point) || !hasProjectileBlockLineOfSight(origin, point)) break;
-                spawnEventParticle(point, kind, impact ? 4 : 1, .14D, impact ? .5D : .06D, .14D, .01D);
+                if (!isArenaLocation(point) || protectedLastSealCell(point)
+                        || !hasProjectileBlockLineOfSight(origin, point)) break;
+                Location seam = point.clone().subtract(0D, .74D, 0D);
+                spawnEventParticle(seam, Particle.DUST, 2, .13D, .05D, .13D, 0D, heat);
+                if (impact) {
+                    double rise = .35D + .11D * step;
+                    spawnEventParticle(seam.add(0D, rise, 0D), Particle.FLAME, 3,
+                            .18D, rise * .28D, .18D, .027D);
+                }
             }
         }
     }
@@ -59154,7 +59186,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void fireForgeImpulse(LivingEntity owner, Vector facing) {
         World world = owner.getWorld();
         Location origin = owner.getLocation().add(0.0D, 1.0D, 0.0D);
-        world.playSound(origin, Sound.ENTITY_BLAZE_SHOOT, SoundCategory.HOSTILE, 1.0F, 1.1F);
+        world.playSound(origin, Sound.ENTITY_BLAZE_SHOOT, SoundCategory.HOSTILE, 1.35F, .82F);
+        world.playSound(origin, Sound.BLOCK_ANVIL_LAND, SoundCategory.HOSTILE, .85F, .55F);
         renderForgeCone(owner, facing, true);
         for (Player player : activeBossParticipants()) {
             if (player == null || !player.getWorld().equals(world)
@@ -59179,7 +59212,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             double angle = index * Math.PI / 16D;
             Location edge = centre.clone().add(Math.cos(angle) * InfernalForgePolicy.SLAM_RADIUS, .12D,
                     Math.sin(angle) * InfernalForgePolicy.SLAM_RADIUS);
-            if (isArenaLocation(edge) && hasProjectileBlockLineOfSight(centre, edge))
+            if (isArenaLocation(edge) && !protectedLastSealCell(edge)
+                    && hasProjectileBlockLineOfSight(centre.clone().add(0, .35D, 0), edge))
                 spawnEventParticle(edge, particle, 2, .14D, .18D, .14D, .02D);
         }
     }
@@ -59192,7 +59226,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location centre = owner.getLocation();
         world.playSound(centre, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.HOSTILE, 1.6F, 0.6F);
         renderForgeSlamEdge(centre, Particle.LAVA);
-        spawnEventParticle(centre, Particle.LARGE_SMOKE, 20, .8D, .55D, .8D, .05D);
+        world.playSound(centre, Sound.BLOCK_ANVIL_LAND, SoundCategory.HOSTILE, 2F, .48F);
+        var sparks = new Particle.DustOptions(Color.fromRGB(0xFFB338), 1.75F);
+        for (int ray = 0; ray < 12; ray++) {
+            double angle = ray * Math.PI / 6D;
+            for (double range : new double[]{1.6D, 3.2D, 4.8D}) {
+                Location point = centre.clone().add(Math.cos(angle) * range, .15D, Math.sin(angle) * range);
+                if (!isArenaLocation(point) || protectedLastSealCell(point)
+                        || !hasProjectileBlockLineOfSight(centre.clone().add(0, .35D, 0), point)) break;
+                spawnEventParticle(point, Particle.DUST, 3, .15D, .12D, .15D, 0D, sparks);
+                spawnEventParticle(point.clone().add(0, .42D, 0), Particle.LARGE_SMOKE,
+                        3, .22D, .45D, .22D, .055D);
+            }
+        }
         for (Player player : activeBossParticipants()) {
             if (player == null || !player.getWorld().equals(world)
                     || !isArenaLocation(player.getLocation()) || isProtectedInfernoPlayer(player)) {

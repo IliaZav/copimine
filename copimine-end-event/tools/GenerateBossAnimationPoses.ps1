@@ -32,6 +32,8 @@ $clips = @(
   [ordered]@{ File = 'cocoon_fall.animation.json'; Id = 'COCOON_FALL'; Loop = $false },
   [ordered]@{ File = 'cocoon_land.animation.json'; Id = 'COCOON_LAND'; Loop = $false },
   [ordered]@{ File = 'cast_charge.animation.json'; Id = 'CAST_CHARGE'; Loop = $false },
+  [ordered]@{ File = 'forge_channel.animation.json'; Id = 'FORGE_CHANNEL'; Loop = $false },
+  [ordered]@{ File = 'forge_slam.animation.json'; Id = 'FORGE_SLAM'; Loop = $false },
   [ordered]@{ File = 'cast_release.animation.json'; Id = 'CAST_RELEASE'; Loop = $false },
   [ordered]@{ File = 'cast_recovery.animation.json'; Id = 'RECOVERY'; Loop = $false },
   [ordered]@{ File = 'final_strike.animation.json'; Id = 'FINAL_STRIKE'; Loop = $false },

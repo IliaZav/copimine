@@ -15,6 +15,8 @@ public final class BossAnimationPriorityPolicy {
                 && current != BossAnimationId.PHASE_TRANSITION
                 && current != BossAnimationId.COCOON_FALL
                 && current != BossAnimationId.COCOON_LAND
+                && current != BossAnimationId.FORGE_CHANNEL
+                && current != BossAnimationId.FORGE_SLAM
                 && current != BossAnimationId.GROUND_SLAM
                 && current != BossAnimationId.MELEE_SWIPE
                 && current != BossAnimationId.CHEST_STRIKE;

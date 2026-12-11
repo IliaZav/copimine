@@ -60,6 +60,8 @@ public abstract class RiftRamModelAnimationMixin {
         float ease = p * p * (3 - 2 * p);
         float age = state.ageInTicks;
         String pose = bound.copimine$wavePose();
+        float armorClock = state.walkAnimationPos;
+        float armorSpeed = state.walkAnimationSpeed;
         // Keep the head aimed forward while the server owns the committed
         // direction. The native head look returns during ordinary pursuit.
         if ("WAVE_CHARGE".equals(pose) || "WAVE_WINDUP".equals(pose)) {
@@ -108,8 +110,11 @@ public abstract class RiftRamModelAnimationMixin {
                 body.zRot += cross * .055F * energy;
             }
             case "WAVE_CHARGE" -> {
-                float stride = state.walkAnimationPos * .78F;
-                float drive = Math.clamp(state.walkAnimationSpeed * 2.6F, .08F, 1F);
+                // A server-stepped charge may lack a vanilla walk cycle. Its visual clock still gallops.
+                float stride = age * .93F;
+                float drive = .42F + .58F * Math.clamp(p * 7F, 0F, 1F);
+                armorClock = stride / .6662F;
+                armorSpeed = drive;
                 float fore = (float) Math.cos(stride);
                 float hind = (float) Math.cos(stride + 1.85F);
                 frontRight.xRot = drive * (.48F * fore - .16F);
@@ -122,7 +127,9 @@ public abstract class RiftRamModelAnimationMixin {
                 head.xRot -= .32F;
                 body.y -= drive * (1.25F - .75F * fore);
                 body.xRot += .10F + .08F * hind * drive;
-                jaw.xRot += .22F * drive;
+                jaw.xRot += drive * (.24F + .10F * Math.max(0F, fore));
+                body.zRot += (float) Math.sin(stride) * .065F * drive;
+                head.zRot -= (float) Math.sin(stride) * .042F * drive;
             }
             case "WAVE_MISS" -> {
                 float brake = (float) Math.sin(Math.PI * Math.min(1F, p / .65F));
@@ -204,7 +211,7 @@ public abstract class RiftRamModelAnimationMixin {
         // Absolute plate poses: the chain shock and the loosening rattle are
         // applied after the body pose, so they ride the real joints.
         RiftRamArmorGeometry.animate(root, stage, sinceBreak,
-                state.walkAnimationPos, state.walkAnimationSpeed);
+                armorClock, armorSpeed);
     }
 
     /**

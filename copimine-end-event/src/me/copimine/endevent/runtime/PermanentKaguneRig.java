@@ -47,14 +47,10 @@ public final class PermanentKaguneRig {
         return samplePose(root, pose, role);
     }
 
-    private static List<Section> samplePose(Location root, TentaclePose pose, String role) {
-        return samplePose(root, pose, role, 1F);
-    }
-
-    public static List<Section> samplePose(Location root, TentaclePose pose, String role, float verticalStretch) {
+    public static List<Section> samplePose(Location root, TentaclePose pose, String role) {
         float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), role);
         float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), role);
-        Matrix4f rootMatrix = new Matrix4f().scale(1F, verticalStretch, 1F).rotateY((float) Math.toRadians(-root.getYaw()))
+        Matrix4f rootMatrix = new Matrix4f().rotateY((float) Math.toRadians(-root.getYaw()))
                 .rotateX((float) Math.toRadians(root.getPitch()))
                 .scale(width, height, width).mul(delta(pose.root(), Vec3.ZERO, Vec3.ZERO));
         Map<String, Matrix4f> matrices = new HashMap<>();

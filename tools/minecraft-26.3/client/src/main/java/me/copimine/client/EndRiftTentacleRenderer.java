@@ -242,7 +242,6 @@ public final class EndRiftTentacleRenderer {
                 EndRiftTentacleAnimator.stableSeed(display.getUUID().toString()));
         matrices.pushPose();
         matrices.translate(origin.x, origin.y, origin.z);
-        matrices.scale(1F, EndRiftTentacleAnimator.sweepVerticalStretch(age), 1F);
         matrices.rotate(Axis.YP, (float) Math.toRadians(-EndRiftTentacleAnimator.sweepYaw(heading, age)));
         matrices.rotate(Axis.XP, (float) Math.toRadians(EndRiftTentacleAnimator.sweepPitch(age)));
         float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), "PERMANENT");
@@ -382,9 +381,7 @@ public final class EndRiftTentacleRenderer {
             matrices.translate(origin.x + Math.cos(angle) * radius,
                     origin.y-KaguneRingFrame.HEIGHT*(1D-instanceRise), origin.z + Math.sin(angle) * radius);
             matrices.rotate(Axis.YP, (float) (-angle + Math.PI / 2D));
-            double crest = frame.stage() == KaguneRingFrame.TRAVEL
-                    ? frame.stemHeightScale(i, frame.strike()) : 1D;
-            matrices.scale(width, (float) (height * crest), width);
+            matrices.scale(width, height, width);
             RIG.render(matrices, vertices, pose, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
             matrices.popPose();
         }

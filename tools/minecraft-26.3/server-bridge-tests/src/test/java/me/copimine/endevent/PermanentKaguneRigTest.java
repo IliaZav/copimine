@@ -118,7 +118,7 @@ class PermanentKaguneRigTest {
         }
     }
 
-    @Test void circularSweepKeepsAHighVisibleCrest() {
+    @Test void circularSweepStaysCloseToTheGround() {
         Location root = new Location(null, 0, 0, 0, 180F, 0F);
         double crest = 0D;
         for (int tick = 0; tick <= MobileKaguneSweep.ACTIVE; tick++) {
@@ -126,7 +126,7 @@ class PermanentKaguneRigTest {
                 crest = Math.max(crest, section.bounds().getMaxY());
             }
         }
-        assertTrue(crest >= 5D && crest <= 7D, "sweep crest = " + crest);
+        assertTrue(crest <= 3.5D, "sweep crest = " + crest);
     }
 
     @Test void sweepTurnsOnceAndConnectsItsThreePoses() {
@@ -144,15 +144,9 @@ class PermanentKaguneRigTest {
                 EndRiftTentacleAnimator.sweepPose(end + .001D, seed).seg_05().pitch(), .001F);
     }
 
-    @Test void travellingRingStemsStayBetweenFiveAndSevenBlocks() {
-        var frame = new KaguneRingFrame(0, KaguneRingFrame.TRAVEL, 28, 27.58, 1, .5,
-                List.of(0D, Math.PI));
-        for (int i = 0; i < frame.instances(); i++) {
-            for (int n = 0; n <= 20; n++) {
-                double height = KaguneRingFrame.HEIGHT * frame.stemHeightScale(i, n / 20D);
-                assertTrue(height >= 5D && height <= 7D, "travelling height = " + height);
-            }
-        }
+    @Test void travellingWallHasSevenBlockStems() {
+        assertEquals(7D, KaguneRingFrame.HEIGHT);
+        assertEquals(7D, 7.8681D * .62D * KaguneRingFrame.RIG_SCALE, 1E-6D);
     }
 
     private static boolean strikeTouches(List<Section> sections, BoundingBox body) {

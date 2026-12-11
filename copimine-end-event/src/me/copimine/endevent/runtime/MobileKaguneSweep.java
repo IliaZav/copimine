@@ -100,8 +100,7 @@ public final class MobileKaguneSweep {
         pose.setYaw(EndRiftTentacleAnimator.sweepYaw(root.getYaw(), age));
         pose.setPitch(EndRiftTentacleAnimator.sweepPitch(age));
         return PermanentKaguneRig.samplePose(pose, EndRiftTentacleAnimator.sweepPose(age,
-                EndRiftTentacleAnimator.stableSeed(carrier.toString())), "PERMANENT",
-                EndRiftTentacleAnimator.sweepVerticalStretch(age));
+                EndRiftTentacleAnimator.stableSeed(carrier.toString())), "PERMANENT");
     }
 
     private static TentacleAnimationPolicy.State stateAt(int age) {

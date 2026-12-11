@@ -66,6 +66,10 @@ public final class RiftGuardianModelRenderer {
     };
 
     public Identifier textureForState(String phaseId, String animationId) {
+        if (phaseId != null && Phase.fromWireId(phaseId) == Phase.OVERLOAD
+                && ("FORGE_CHANNEL".equals(animationId) || "FORGE_SLAM".equals(animationId))) {
+            return texture("end_rift_guardian_forge.png");
+        }
         return texture(STAGE_TEXTURES[stageFor(phaseId)]);
     }
 

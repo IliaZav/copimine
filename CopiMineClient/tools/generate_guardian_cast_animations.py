@@ -33,6 +33,36 @@ CLIPS={
         (2.0,pose(22,-15,-42,10,20)),(2.3,FOLLOW)]),
 }
 
+def forge_pose(body, drop, head, arms, spread, forearms, bend, twist=0):
+    frame=pose(body,head,arms,spread,forearms)
+    frame["body"]={"rotation":[body,twist,0],"position":[0,drop,0]}
+    frame["left_hand"]["rotation"][0]+=twist
+    frame["right_hand"]["rotation"][0]-=twist
+    frame["group5"]={"rotation":[bend,0,0]}
+    frame["group6"]={"rotation":[bend,0,0]}
+    frame["group"]={"rotation":[-bend*1.35,0,0]}
+    frame["group2"]={"rotation":[-bend*1.35,0,0]}
+    return frame
+
+
+CLIPS["forge_channel"]=(3.0,[
+    (0,NEUTRAL),(.35,forge_pose(8,-.4,-5,-22,13,-12,7)),
+    (.95,forge_pose(-8,0,6,-57,30,-32,4,-8)),
+    (1.55,forge_pose(-14,.5,10,-74,33,-40,1,7)),
+    (2.24,forge_pose(9,-1,-5,-47,20,-42,13,-4)),
+    (2.75,forge_pose(-15,.7,9,-90,26,-32,0)),
+    (3.0,CHARGED),
+])
+CLIPS["forge_slam"]=(1.95,[
+    (0,CHARGED),(.28,forge_pose(11,-1,-8,-56,30,-30,14)),
+    (.82,forge_pose(-15,.5,9,-115,15,-26,5)),
+    (1.31,forge_pose(-23,.8,14,-134,17,-35,7)),
+    (1.4,forge_pose(36,-4.5,-21,-31,17,28,32)),
+    (1.54,forge_pose(29,-3.9,-17,-25,19,21,26)),
+    (1.95,forge_pose(12,-1,-5,-14,9,6,9)),
+])
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check",action="store_true")

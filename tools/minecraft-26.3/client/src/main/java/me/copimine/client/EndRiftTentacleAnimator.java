@@ -27,11 +27,7 @@ public final class EndRiftTentacleAnimator {
     public static float sweepPitch(double age) {
         double tilt = age < SWEEP_WARNING ? clamp01(age / SWEEP_WARNING)
                 : 1D - clamp01((age - SWEEP_WARNING - SWEEP_ACTIVE) / SWEEP_RECOVERY);
-        return (float) (-50D * tilt * tilt * (3D - 2D * tilt));
-    }
-
-    public static float sweepVerticalStretch(double age) {
-        return 1F + .75F * -sweepPitch(age) / 50F;
+        return (float) (-62D * tilt * tilt * (3D - 2D * tilt));
     }
 
     public static EndRiftTentaclePose.TentaclePose sweepPose(double age, long seed) {

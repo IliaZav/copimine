@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Phase 4 (OVERLOAD) signature spell No.1 — the Infernal Forge ("Адская кузня").
+ * Phase 3 (OVERLOAD) signature spell No.1 — the Infernal Forge ("Адская кузня").
  *
  * <p>The Guardian pulls the arena's fire inward: molten streams run across the
  * floor to the body, the magma patches cool, and bright fire cracks appear on
@@ -26,14 +26,14 @@ public final class InfernalForgePolicy {
     /** Spacing of the strike series. */
     public static final int STRIKE_INTERVAL_TICKS = 24;
     /** A short windup before each impulse, so every one is dodgeable. */
-    public static final int IMPULSE_WINDUP_TICKS = 8;
+    public static final int IMPULSE_WINDUP_TICKS = 14;
     /** Directed fire impulse geometry. */
     public static final double IMPULSE_REACH_BLOCKS = 14.0D;
     public static final double IMPULSE_HALF_ANGLE_DEGREES = 35.0D;
     public static final double IMPULSE_DAMAGE = 10.0D;
     /** The closing two-limb slam. */
-    public static final int SLAM_WINDUP_TICKS = 20;
-    public static final double SLAM_RADIUS = 4.5D;
+    public static final int SLAM_WINDUP_TICKS = 28;
+    public static final double SLAM_RADIUS = 6.0D;
     public static final double SLAM_DAMAGE = 18.0D;
     /** The recovery window: the broken shell is briefly easier to break. */
     public static final int VULNERABLE_TICKS = 80;

@@ -386,11 +386,11 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # animated chain reaction, so the merged client moved to 30 914 801 B after
     # `build/tools/build_client_visual.ps1` on the pinned Temurin 25 toolchain.
     # 8 December: textured detached Ram armor and mobile Last Seal presentation.
-    assert artifact['size'] == 30_932_038
+    assert artifact['size'] == 30_945_379
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'a571bdcc2408a00f0fed3afbbb4a189d0c78563d0e2a05bc548a32d6d09f3690a9ec28cc3d5a759ac0583a2157d2c2c065169c7541b3303e9d2892e93854d7b1'
+        '8f95d2358a01371dd84ad9de25fab7ac1f28582e4e28c76cfd703fcd45de1db71e7e9c88d8063f4ce4696d2dc99d83490f4698d48506e7aa7a0679f80fd9662f'
     )
 
 

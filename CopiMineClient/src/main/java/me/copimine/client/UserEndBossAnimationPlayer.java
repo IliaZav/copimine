@@ -89,6 +89,8 @@ final class UserEndBossAnimationPlayer {
         load(clips, "cocoon_fall.animation.json", "COCOON_FALL", false);
         load(clips, "cocoon_land.animation.json", "COCOON_LAND", false);
         load(clips, "cast_charge.animation.json", "CAST_CHARGE", false);
+        load(clips, "forge_channel.animation.json", "FORGE_CHANNEL", false);
+        load(clips, "forge_slam.animation.json", "FORGE_SLAM", false);
         load(clips, "cast_release.animation.json", "CAST_RELEASE", false);
         load(clips, "cast_recovery.animation.json", "RECOVERY", false);
         load(clips, "final_strike.animation.json", "FINAL_STRIKE", false);

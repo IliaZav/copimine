@@ -278,6 +278,24 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
     }
 
     /** The first Observer gathers itself inside the vertical rift. */
+    void setupCouncil(EndermanRenderState state, long age, int index) {
+        setupAnim(state);
+        // Uneven neck turns travel through the council. Everyone goes still before the cry.
+        long delay = Math.floorMod(index * 317, 1060);
+        float gaze = openingEase(age, 10000L + delay, 10420L + delay);
+        float gather = openingEase(age, 11500L, 13000L);
+        float hunt = openingEase(age, 16000L, 17000L) * (1F - openingEase(age, 17000L, 18000L));
+        float sign = index % 2 == 0 ? 1F : -1F;
+        if (age >= 16000L) { gaze = 1F; gather = 0F; }
+        applyWaveTwoPose(.42F * gather + .32F * hunt, 0);
+        head.zRot += sign * (.22F * (1F - gaze) - .12F * hunt);
+        head.yRot += sign * .63F * (1F - gaze);
+        head.xRot += .52F * (1F - gaze) - .16F * gather;
+        leftArm.zRot -= .24F * gather + .14F * hunt;
+        rightArm.zRot += .24F * gather + .14F * hunt;
+        root.getChild("hat").loadPose(head.storePose());
+    }
+
     void setupWaveTwoOpening(EndermanRenderState state, long age) {
         setupAnim(state);
         float gather = openingEase(age, WaveTwoCinematicTimeline.RIFT_START_MILLIS + 250L,
@@ -293,7 +311,12 @@ public final class RiftEventEndermanModel extends EndermanModel<EndermanRenderSt
         float fall = 1F - openingEase(age, WaveTwoCinematicTimeline.SCREAM_END_MILLIS - 500L,
                 WaveTwoCinematicTimeline.SCREAM_END_MILLIS);
         float blend = rise * fall;
-        applyWaveTwoPose(blend, blend);
+        applyWaveTwoPose(blend + .42F * (1F - rise), blend);
+        float tremor = Mth.sin((age - WaveTwoCinematicTimeline.SCREAM_MILLIS) * .028F) * blend;
+        head.zRot += .048F * tremor;
+        leftArm.zRot -= .07F * tremor;
+        rightArm.zRot -= .07F * tremor;
+        root.getChild("hat").loadPose(head.storePose());
     }
 
     private void applyWaveTwoPose(float gather, float recoil) {

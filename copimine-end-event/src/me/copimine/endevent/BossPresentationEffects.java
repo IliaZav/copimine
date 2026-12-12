@@ -69,7 +69,10 @@ final class BossPresentationEffects {
                     if (spent >= budget) continue;
                     int stride = SpellVfxLodPolicy.sampleStride(SpellVfxLodPolicy.lodForViewer(
                             Math.sqrt(viewer.getLocation().distanceSquared(anchor)), viewers.size()));
-                    for (int i = 0; i < points.size() && spent < budget; i += stride) {
+                    int share = Math.max(1, budget / Math.max(1, viewers.size()));
+                    stride = Math.max(stride, (points.size() + share - 1) / share);
+                    for (int i = frame % Math.min(stride, Math.max(1, points.size()));
+                         i < points.size() && spent < budget; i += stride) {
                         var point = points.get(i);
                         Location at = anchor.clone().add(side.clone().multiply(point.x()))
                                 .add(0, point.y(), 0).add(direction.clone().multiply(point.z()));
@@ -101,7 +104,7 @@ final class BossPresentationEffects {
         if (boss == null || signature == null || signature.isBlank()
                 || origin == null || origin.getWorld() == null) return;
         Location anchor = origin.clone();
-        int frames = (int) Math.max(4L, Math.min(8L, Math.round(durationMillis / 400.0)));
+        int frames = (int) Math.max(4L, Math.min(60L, Math.round(durationMillis / 200.0)));
         Particle.DustOptions primary = new Particle.DustOptions(Color.fromRGB(rgb), 1.2F);
         Color color = Color.fromRGB(rgb);
         Particle.DustOptions accent = new Particle.DustOptions(Color.fromRGB(
@@ -126,7 +129,10 @@ final class BossPresentationEffects {
                     if (spent >= budget) continue;
                     int stride = SpellVfxLodPolicy.sampleStride(SpellVfxLodPolicy.lodForViewer(
                             Math.sqrt(viewer.getLocation().distanceSquared(anchor)), viewers.size()));
-                    for (int i = 0; i < points.size() && spent < budget; i += stride) {
+                    int share = Math.max(1, budget / Math.max(1, viewers.size()));
+                    stride = Math.max(stride, (points.size() + share - 1) / share);
+                    for (int i = frame % Math.min(stride, Math.max(1, points.size()));
+                         i < points.size() && spent < budget; i += stride) {
                         var point = points.get(i);
                         Location at = anchor.clone().add(point.x(), point.y(), point.z());
                         if (point.layer() == 2) viewer.spawnParticle(Particle.END_ROD, at, 1, 0.025, 0.025, 0.025, 0);
@@ -137,7 +143,7 @@ final class BossPresentationEffects {
                 }
                 if (++frame >= frames) cancel();
             }
-        }.runTaskTimer(plugin, 0, 8L);
+        }.runTaskTimer(plugin, 0, 4L);
         register.accept(task);
     }
 

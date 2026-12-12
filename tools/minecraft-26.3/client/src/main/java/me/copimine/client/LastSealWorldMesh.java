@@ -98,6 +98,11 @@ final class LastSealWorldMesh {
                     : rib ? RIBS[variant] : dais ? DAIS : cavity ? CAVITY_MESH : shard ? DEBRIS[variant] : ISLANDS[variant];
             int cost = 4 * mesh.length;
             if (drawn + cost > budget) break;
+            // Each rib opens on its own beat. The offset is stable across viewers.
+            double spread = entering && !planar && moving
+                    ? Math.clamp((seconds - variant * .21D) / 1.68D, 0D, 1D) : 1D;
+            double opened = spread * spread * (3D - 2D * spread);
+            double release = moving && !planar ? Math.sin(Math.PI * collapse) : 0D;
             double drift = moving && !planar ? Math.sin(lane.x() * .61 + lane.z() * .21
                     + seconds * (shard ? .87 : .43)) * (shard ? .24D : .34D) : 0;
             double separation = planar ? 0D : breakAge * breakAge * .85;
@@ -113,6 +118,10 @@ final class LastSealWorldMesh {
                 matrices.scale(lane.radius(), (float) (1 - retreat), lane.radius());
             } else {
                 matrices.translate(separation, 0, 0);
+                double hand = milestone == 1 ? -1D : 1D;
+                matrices.rotate(Axis.YP, (float) (hand * ((1D - opened) * (shard ? 1.24 : .34) + release * .26)));
+                matrices.rotate(Axis.XP, (float) (hand * ((1D - opened) * .52 + release * .21)));
+                if (shard && moving) matrices.rotate(Axis.ZP, (float) (.4 * Math.sin(seconds * .92 + variant)));
                 float size = (float) (lane.radius() * (1 - retreat * retreat) * (.62 + .38 * rise));
                 matrices.scale(size, size, size);
                 if (moving || broken || falling) {
@@ -126,6 +135,12 @@ final class LastSealWorldMesh {
                 if (dais && emissive && (broken || falling)
                         && face.a().x < Math.max(breakAge, collapse) * .88D) continue;
                 double pulse = .7 + .28 * Math.cos(seconds * 2.7 - face.a().x * 15);
+                if (emissive && moving) {
+                    double charge = Math.max(0D, 1D - Math.abs(face.a().x + .5D - opened) * 4D);
+                    pulse += .48D * charge * (1D - opened) + release * .38D;
+                    if (fault && groundCollapse > 0) pulse += .18D * (1D + Math.cos(
+                            6D * seconds - face.a().x * 13D + variant));
+                }
                 if (fault && (cast.stage() & 15) > 0 && !restoring && seconds < 1.4) {
                     pulse += .7 * Math.max(0, 1 - Math.abs(seconds * .85 - face.a().x) * 6);
                 }
@@ -136,6 +151,33 @@ final class LastSealWorldMesh {
             }
             matrices.popPose();
             drawn += cost;
+            // Small fragments peel away along ballistic arcs only while their parent is moving.
+            // Their vertices count against the same budget as the signed environment mesh.
+            if (!planar && !shard && moving && !restoring && (release > .001D || opened < 1D)) {
+                double time = release > .001D ? collapse : opened;
+                int count = rib ? 5 : 3;
+                for (int chip = 0; chip < count; chip++) {
+                    Face[] bits = DEBRIS[(variant + chip) % DEBRIS.length];
+                    int chipCost = bits.length * 4;
+                    if (drawn + chipCost > budget) break;
+                    double flight = Math.clamp((time - chip * .05D) / .78D, 0D, 1D);
+                    if (flight <= 0D || flight >= 1D) continue;
+                    double angle = chip * 2.39996D + lane.x() * .28D + lane.z();
+                    double reach = lane.radius() * (.13D + .29D * flight);
+                    double height = lane.radius() * (.34D * flight - .64D * flight * flight);
+                    float scale = (float) (lane.radius() * .135D * Math.sin(flight * Math.PI));
+                    matrices.pushPose();
+                    matrices.translate(lane.x() + Math.cos(angle) * reach, lane.y() + height - drop,
+                            lane.z() + Math.sin(angle) * reach);
+                    matrices.rotate(Axis.YP, (float) (angle + flight * 3.2D));
+                    matrices.rotate(Axis.ZP, (float) (flight * (chip % 2 == 0 ? 4D : -4D)));
+                    matrices.scale(scale, scale, scale);
+                    for (Face bit : bits) emit(vertices, matrices.last(), bit, 225,
+                            bit.material() == CRYSTAL ? FULL_BRIGHT : ROCK_LIGHT);
+                    matrices.popPose();
+                    drawn += chipCost;
+                }
+            }
         }
         return drawn;
     }

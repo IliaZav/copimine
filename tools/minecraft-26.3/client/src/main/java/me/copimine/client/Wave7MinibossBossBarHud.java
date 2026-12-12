@@ -46,7 +46,8 @@ public final class Wave7MinibossBossBarHud {
     private static final int FRAME_HEIGHT = 32;
     private static final int WIDTH = 182;
     private static final int HEIGHT = 32;
-    private static final int INNER_LEFT = 10;
+    private static final int PORTRAIT_LEFT = 10;
+    private static final int INNER_LEFT = 31;
     private static final int INNER_RIGHT = 172;
     private static final int INNER_TOP = 12;
     private static final int INNER_BOTTOM = 20;
@@ -223,6 +224,23 @@ public final class Wave7MinibossBossBarHud {
             gui.fill(x + INNER_LEFT, y + INNER_TOP, x + INNER_LEFT + filled, y + INNER_TOP + 1,
                     brighten(fillColor));
         }
+        if (filled > 0) {
+            int tip = x + INNER_LEFT + filled;
+            int edge = Math.max(x + INNER_LEFT, tip - 2);
+            gui.fill(edge, y + INNER_TOP, tip, y + INNER_BOTTOM, 0xD5F9F5FA);
+            int period = switch (style) {
+                case "sculk" -> 1680;
+                case "bone" -> 2240;
+                case "rune" -> 1960;
+                default -> 2600;
+            };
+            if (!reduced && filled > 5) {
+                int sweep = (int) (now % period * filled / period);
+                int start = x + INNER_LEFT + sweep;
+                gui.fill(start, y + INNER_TOP + 1, Math.min(tip, start + 4), y + INNER_BOTTOM,
+                        critical(progress) ? 0x68FFAB80 : 0x4AF3F8FF);
+            }
+        }
         if (chipFilled > filled) {
             long age = now - state.chipAtMillis;
             float fade = 1.0F - Math.min(1.0F, age / (float) CHIP_MILLIS);
@@ -258,10 +276,19 @@ public final class Wave7MinibossBossBarHud {
         }
 
         gui.blit(RenderPipelines.GUI_TEXTURED, portrait(style),
-                x + INNER_LEFT, y + (HEIGHT - PORTRAIT_SIZE) / 2 - 1,
+                x + PORTRAIT_LEFT, y + (HEIGHT - PORTRAIT_SIZE) / 2 - 1,
                 0F, 0F, PORTRAIT_SIZE, PORTRAIT_SIZE, 128, 128, 128, 128);
-        gui.centeredText(client.font, bar.getName(),
-                x + WIDTH / 2 + PORTRAIT_SIZE / 2, y - 10, 0xFFF2ECFA);
+        var label = bar.getName();
+        int percent = (int) Math.ceil(progress * 100D - .00001D);
+        var value = net.minecraft.network.chat.Component.literal(Math.max(0, percent) + "%");
+        if (client.font.width(label) + client.font.width(value) + 10 <= WIDTH) {
+            gui.centeredText(client.font, value, x + WIDTH - 15, y - 10,
+                    critical(progress) ? 0xFFFF9569 : brighten(fillColor));
+            gui.centeredText(client.font, label, x + WIDTH / 2 - 12, y - 10, 0xFFF2ECFA);
+        } else {
+            gui.centeredText(client.font, bar.getName(),
+                    x + WIDTH / 2 + PORTRAIT_SIZE / 2, y - 10, 0xFFF2ECFA);
+        }
         return true;
     }
 

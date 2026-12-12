@@ -79,6 +79,13 @@ public abstract class RiftRamModelAnimationMixin {
                 hindLeft.xRot += .14F * ease;
                 frontRight.xRot += .29F * ease * (float) Math.sin(age * .66F);
                 frontLeft.xRot -= .13F * ease;
+                float paw = (float) Math.sin(Math.PI * Math.min(1F, p * 1.48F));
+                frontRight.y -= 2.15F * paw;
+                frontRight.z += 1.7F * paw;
+                body.zRot -= .058F * paw;
+                neck.yRot += .055F * paw;
+                jaw.xRot += .32F * paw;
+                head.zRot += .035F * ease * (float) Math.sin(age * .85F);
             }
             case "WAVE_FROZEN" -> {
                 copimine$plant(frontRight, frontLeft, hindRight, hindLeft);
@@ -123,6 +130,16 @@ public abstract class RiftRamModelAnimationMixin {
                 body.y -= drive * (1.25F - .75F * fore);
                 body.xRot += .10F + .08F * hind * drive;
                 jaw.xRot += .22F * drive;
+                float compression = drive * (float) Math.sin(stride);
+                float rebound = drive * (float) Math.sin(stride + 1.85F);
+                frontRight.y -= Math.max(0, compression) * 1.55F;
+                frontLeft.y -= Math.max(0, drive * (float)Math.sin(stride + .86F)) * 1.55F;
+                hindRight.y -= Math.max(0, rebound) * 1.32F;
+                hindLeft.y -= Math.max(0, drive * (float)Math.sin(stride + 2.72F)) * 1.32F;
+                neck.z += .62F * compression;
+                neck.y += .78F * rebound;
+                body.zRot += .052F * compression;
+                head.zRot -= .045F * compression;
             }
             case "WAVE_MISS" -> {
                 float brake = (float) Math.sin(Math.PI * Math.min(1F, p / .65F));

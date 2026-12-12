@@ -57,6 +57,7 @@ public class MainTickWaveDispatch {
   boolean isOfficialCurrentAttempt() { return isOfficialAttempt(); }
   void tickWaveCompletion() { objectives++; }
   void tickBoss() { bosses++; }
+  void tickRiftVault() {}
   void tickWave6RitualRuntimeOnce() { wave6RuntimeTicks++; }
   void tickEventCombatProfiles() { profileTicks++; }
   void tickWave7Returns() { returnTicks++; }

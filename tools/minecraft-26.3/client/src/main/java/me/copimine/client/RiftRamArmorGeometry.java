@@ -43,7 +43,13 @@ public final class RiftRamArmorGeometry {
                                 .addBox(-1, -6.5F, -1, 2, 13, 2),
                         PartPose.offsetAndRotation(side * 1.7F, 0, 3.9F,
                                 .12F, 0, side * .05F));
-                pauldron.addOrReplaceChild("forward_flange",
+                for (int rivet = 0; rivet < 3; rivet++) {
+                pauldron.addOrReplaceChild("clasp_" + rivet,
+                        CubeListBuilder.create().texOffs(88, 104).addBox(-1, -1, -1, 2, 2, 2),
+                        PartPose.offsetAndRotation(side * 1.52F, -4F + rivet * 4F, -2.72F,
+                                .78F, 0, side * .17F));
+            }
+            pauldron.addOrReplaceChild("forward_flange",
                         CubeListBuilder.create().texOffs(110, 48)
                                 .addBox(-1.5F, -1, -3, 3, 6, 6),
                         PartPose.offsetAndRotation(side * .5F, -6.5F, .6F,

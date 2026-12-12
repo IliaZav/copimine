@@ -60,6 +60,7 @@ public class Wave4ObjectiveDispatchProbe {
       && generation > 0L && !officialRewardRoster.isEmpty(); }
   boolean isOfficialCurrentAttempt() { return isOfficialAttempt(); }
   void tickWaveCompletion() { objectives++; if (activeWave == 4) tickWave4ObeliskAssault(); }
+  void tickRiftVault() {}
   void tickWave6RitualRuntimeOnce() { wave6RuntimeTicks++; }
   void tickWave4ObeliskAssault() {
     wave4Objectives++; fireSchedules++;

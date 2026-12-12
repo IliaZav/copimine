@@ -333,6 +333,8 @@ final class LastSealArenaReveal {
         });
         long age = now - startTick;
         runRevealEffect(() -> beat(world, core, age));
+        if (age >= 10 && age <= DURATION_TICKS && age % 5 == 0)
+            runRevealEffect(() -> outerRupture(world, age, protectedCell));
         if (next < collapse.size()) {
             CollapseCell lead = collapse.get(next);
             if (lead.tick() - age >= 1 && lead.tick() - age <= 12 && age % 10 < 5)
@@ -554,6 +556,33 @@ final class LastSealArenaReveal {
     private static Sound collapseSound(boolean wall, boolean impact) {
         if (wall) return impact ? Sound.BLOCK_DEEPSLATE_BREAK : Sound.BLOCK_DEEPSLATE_HIT;
         return impact ? Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE : Sound.BLOCK_AMETHYST_BLOCK_HIT;
+    }
+
+    // Eight falling arcs fan out from the vault. When the walls open their
+    // tips race around the outer floor, then the light returns to the centre.
+    private void outerRupture(World world, long age, Predicate<Location> protectedCell) {
+        for (int arm = 0; arm < 8; arm++) {
+            for (int tail = 0; tail < 10; tail++) {
+                double time = age - tail * 2 - (arm % 2) * 6;
+                if (time < 10 || time > 216) continue;
+                double drop = Math.min(1, (time - 10) / 115);
+                double recall = Math.max(0, (time - 172) / 44);
+                double radius = (13.5 + (plan.radius() * .91 - 13.5) * drop)
+                        * (1 - recall * recall);
+                double height = Math.min(27D, square.maxY() - plan.floor() - 3D) * (1 - drop * drop) + .4 + 5 * Math.sin(Math.PI * recall);
+                double theta = arm * Math.PI / 4 + .85 * drop
+                        + Math.max(0, time - 125) * .027 + .5 * recall;
+                Location point = new Location(world, plan.x() + .5 + radius * Math.cos(theta),
+                        plan.floor() + 1 + height, plan.z() + .5 + radius * Math.sin(theta));
+                if (!plan.horizontal(point.getX(), point.getZ())
+                        || !world.isChunkLoaded(point.getBlockX() >> 4, point.getBlockZ() >> 4)
+                        || point.getY() >= square.maxY() || protects(point, owner)
+                        || protectedCell.test(point) || !point.getBlock().isPassable()) continue;
+                if (tail == 0) world.spawnParticle(Particle.END_ROD, point, 2, .08, .08, .08, .015);
+                else world.spawnParticle(Particle.DUST, point, 1, .04, .04, .04, 0,
+                        tail < 5 ? FISSURE_EDGE : FISSURE_DEPTH);
+            }
+        }
     }
 
     private void beat(World world, Location core, long age) {

@@ -282,6 +282,22 @@ public final class Wave7NamedTrialActorPolicy {
         return profile(trial) != null;
     }
 
+    /** Odd-length decks visit every move on the preserved even beats. */
+    public static Attack tacticalAttack(NamedTrial trial, long index, double range, boolean wounded) {
+        Attack authored = attackFor(trial, index);
+        if (authored == Attack.NONE || !Double.isFinite(range) || range < 0 || index < 3 || index % 2 == 0) return authored;
+        if (trial == NamedTrial.MOBILE_MARKSMAN) {
+            if (range < 5.5D) return Attack.MARKSMAN_SPREAD_SHOT;
+            if (range > 10D) return Attack.MARKSMAN_HEAVY_SHOT;
+            return wounded ? Attack.MARKSMAN_QUICK_SHOT : authored;
+        }
+        if (trial != NamedTrial.RIFT_ARCHMAGE || authored == Attack.ARCHMAGE_STEP) return authored;
+        if (range <= 3.5D) return wounded ? Attack.ARCHMAGE_STEP : Attack.ARCHMAGE_CROWN;
+        if (range <= 6.5D) return Attack.ARCHMAGE_CIRCLE;
+        if (range > 10D) return wounded ? Attack.ARCHMAGE_BEAM : Attack.ARCHMAGE_SPEAR;
+        return authored;
+    }
+
     public static Attack attackFor(NamedTrial trial, long attackIndex) {
         Profile profile = profile(trial);
         if (profile == null || attackIndex < 0L || attackIndex > 1_000_000L) return Attack.NONE;

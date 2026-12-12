@@ -115,10 +115,10 @@ public class RamVisualAdmissionProbe {
     // tiers. Stage 0 adds forge/yard/two scaffold bands/deck/four barrels/
     // column/deck/crown; stage 1 loses the barrels; stage 2 loses the bands.
     static int expectedLayers(int hit){
-        if(hit<4)return 8;
-        if(hit==4)return 14;
-        if(hit==5)return 10;
-        return 8;
+        if(hit<4)return 20;
+        if(hit==4)return 26;
+        if(hit==5)return 22;
+        return 20;
     }
     public static void main(String[] args){
         int hit=Integer.parseInt(args[0]);String mode=args[1];

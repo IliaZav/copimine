@@ -63,6 +63,7 @@ public class DisabledPacketCleanup {
     }
   }
   void recordPluginMessage() { packets++; }
+  void tickRiftVault() {}
   void tickWave6RitualRuntimeOnce() { }
   java.util.logging.Logger getLogger() { return java.util.logging.Logger.getAnonymousLogger(); }
   public static void main(String[] args) {

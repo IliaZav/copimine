@@ -915,9 +915,36 @@ public final class RiftRamEncounter {
         float cap = (finale ? RiftRamPolicy.FINAL_PILLAR_CAP_WIDTH : RiftRamPolicy.PILLAR_CAP_WIDTH) * shrink;
         int cracks = finale ? RiftRamPolicy.finalPillarStage(impacts) : 0;
         WaveSixTowerPolicy.Phase phase = WaveSixTowerPolicy.phase(cracks);
-        var layers = new ArrayList<PillarLayer>(finale ? 14 : 8);
+        var layers = new ArrayList<PillarLayer>(finale ? 26 : 20);
         layers.add(pillarTier(Material.DEEPSLATE_TILES, width * 1.08F, 0, .36F, false));
         layers.add(pillarTier(Material.POLISHED_BLACKSTONE_BRICKS, width * .94F, .36D, .29F, false));
+        // Four buttresses frame recessed panels. Their tops stay below the shooting deck.
+        int ordinal = RiftRamPolicy.pillarOrdinal(impacts);
+        Material inlay = finale ? (cracks == 0 ? Material.SHROOMLIGHT : Material.MAGMA_BLOCK)
+                : switch (ordinal) {
+                    case 1 -> Material.AMETHYST_BLOCK;
+                    case 2 -> Material.CRYING_OBSIDIAN;
+                    case 3 -> Material.GILDED_BLACKSTONE;
+                    default -> Material.MAGMA_BLOCK;
+                };
+        float post = width * .135F;
+        float reach = width * .418F;
+        for (int face = 0; face < 4; face++) {
+            double sx = face < 2 ? -1 : 1, sz = face % 2 == 0 ? -1 : 1;
+            double x = sx * reach - post * .5D, z = sz * reach - post * .5D;
+            layers.add(new PillarLayer(cracks > 0 ? Material.CRACKED_POLISHED_BLACKSTONE_BRICKS
+                    : Material.POLISHED_BLACKSTONE_BRICKS, x, .65D, z,
+                    new Vector3f(post, height * .77F, post), false));
+            layers.add(new PillarLayer(inlay, x, .65D + height * .77D, z,
+                    new Vector3f(post, height * .064F, post), true));
+            double dx = face == 0 ? -1 : face == 1 ? 1 : 0;
+            double dz = face == 2 ? -1 : face == 3 ? 1 : 0;
+            float w = (float) (width * (dx == 0 ? .112D : .055D));
+            float depth = (float) (width * (dz == 0 ? .112D : .055D));
+            layers.add(new PillarLayer(inlay, dx * width * (finale ? .35D : .39D) - w / 2,
+                    height * .32D, dz * width * (finale ? .35D : .39D) - depth / 2,
+                    new Vector3f(w, height * .255F, depth), true));
+        }
         if (finale) {
             // §6.4: four readable levels, bottom to top. Each segment is its own
             // silhouette, material and brightness, so a disabled level is visible
@@ -1087,7 +1114,7 @@ public final class RiftRamEncounter {
                 Player focus=players.stream().filter(p->p.getUniqueId().equals(chaseFocus)
                         && !p.isDead() && p.getWorld().equals(ram.getWorld())).findFirst().orElse(null);
                 if (focus==null || tick>=chaseFocusUntil) {
-                    focus=nearest(ram.getLocation(),players);
+                    focus=choosePursuitTarget(players);
                     chaseFocus=focus==null?null:focus.getUniqueId(); chaseFocusUntil=tick+60;
                 }
                 ram.setTarget(focus);
@@ -1125,7 +1152,7 @@ public final class RiftRamEncounter {
                 hold();
                 Player focus=players.stream().filter(p->p.getUniqueId().equals(target)).findFirst().orElse(null);
                 if(focus==null) { recover(); return; }
-                // Commit the last eight warning ticks so a player can dodge the
+                // Commit the end of the windup so a player can dodge the
                 // visible line without the Ram snapping its final facing after them.
                 if (chargeAim==null || tick-actionTick < Math.max(1,RiftRamPolicy.chargeWindupTicks()-RiftRamPolicy.CHARGE_LOCK_TICKS))
                     chargeAim=focus.getLocation().clone();
@@ -1210,6 +1237,31 @@ public final class RiftRamEncounter {
         lastCharge = tick;
         begin(Action.RECOVER);
     }
+    private Player choosePursuitTarget(List<Player> players) {
+        Location from = ram.getLocation();
+        Player best = null;
+        double bestScore = Double.POSITIVE_INFINITY;
+        for (Player candidate : players) {
+            if (candidate.isDead() || !candidate.isOnline() || candidate.getWorld() != from.getWorld()) continue;
+            Location at = candidate.getLocation();
+            double range = from.distance(at);
+            // Keep a player who is actively baiting a charge. Otherwise prefer visible threats
+            // and give an equally near flanker a turn after the three-second focus window.
+            double score = range + (ram.hasLineOfSight(candidate) ? 0 : 7D)
+                    + (candidate.getUniqueId().equals(chaseFocus) ? 3.5D : 0D);
+            if (pillar != null && range > 2D) {
+                double x = at.getX() - from.getX(), z = at.getZ() - from.getZ();
+                double px = pillar.getX() - from.getX(), pz = pillar.getZ() - from.getZ();
+                double length = Math.max(.1D, Math.hypot(x, z));
+                double along = (px*x + pz*z) / length;
+                double lateral = Math.abs(px*z - pz*x) / length;
+                if (along > 0D && along < length + 4D && lateral < 2.8D) score -= 6D;
+            }
+            if (score < bestScore) { bestScore = score; best = candidate; }
+        }
+        return best;
+    }
+
     private Player nearest(Location origin,List<Player> players) {
         return players.stream().filter(p->p.getWorld().equals(origin.getWorld()) && !p.isDead())
                 .min(Comparator.comparingDouble(p->p.getLocation().distanceSquared(origin))).orElse(null);
@@ -1223,6 +1275,10 @@ public final class RiftRamEncounter {
         Vector away=ram.getLocation().toVector().subtract(pillar.toVector()).setY(0);
         if(away.lengthSquared()<.01) away=new Vector(1,0,0);
         Vector tangent=new Vector(-away.getZ(),0,away.getX()).normalize().multiply(.25);
+        if (ram.getTarget() != null && ram.getTarget().getWorld() == ram.getWorld()) {
+            Vector desired = ram.getTarget().getLocation().toVector().subtract(ram.getLocation().toVector());
+            if (desired.dot(tangent) < 0D) tangent.multiply(-1);
+        }
         // N23-P1-10: the body must point along its actual translation. The old
         // code wrote a tangent velocity without reorienting, so the Ram slid
         // sideways. Rotate into the tangent first (the spec's simpler robust

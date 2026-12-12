@@ -9,6 +9,26 @@ public final class Wave7NamedTrialActorPolicyTest {
     public static void main(String[] args) {
         providesRoleSpecificPaperActorProfilesAndTelegraphedAttacks();
         keepsTargetAdmissionBoundToTheSelectedRoom();
+        var archer = NamedTrial.MOBILE_MARKSMAN;
+        var mage = NamedTrial.RIFT_ARCHMAGE;
+        check(Wave7NamedTrialActorPolicy.tacticalAttack(archer, 3, 3, false) == Attack.MARKSMAN_SPREAD_SHOT,
+                "a close rush can trigger a fan");
+        check(Wave7NamedTrialActorPolicy.tacticalAttack(archer, 3, 13, false) == Attack.MARKSMAN_HEAVY_SHOT,
+                "at distance prefer a committed heavy shot");
+        check(Wave7NamedTrialActorPolicy.tacticalAttack(mage, 7, 11, false) == Attack.ARCHMAGE_SPEAR,
+                "answer distant movement with spear");
+        check(Wave7NamedTrialActorPolicy.tacticalAttack(archer, 1_000_001, 12, true) == Attack.NONE,
+                "invalid state cannot re-enter tactical selection");
+        for (var trial : List.of(archer, mage)) {
+            var seen = java.util.EnumSet.noneOf(Attack.class);
+            for (int i = 20; i < 50; i++) {
+                Attack choice = Wave7NamedTrialActorPolicy.tacticalAttack(trial, i, 3, true);
+                if (i % 2 == 0) check(choice == Wave7NamedTrialActorPolicy.attackFor(trial, i),
+                        "every other slot preserves the authored sequence");
+                seen.add(choice);
+            }
+            check(seen.containsAll(Wave7NamedTrialActorPolicy.profile(trial).attacks()), "no starvation");
+        }
         roundTripsActorCheckpointAndRejectsForeignOrMalformedState();
         System.out.println("Wave7NamedTrialActorPolicyTest OK");
     }

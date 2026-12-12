@@ -121,6 +121,13 @@ public final class WaveTwoPhantomRenderer {
         }
         // Private cinematic sounds follow only this living marked viewer. The server owns
         // materialization warnings; these cues never repeat that combat scream.
+        if (!fresh && lastAge < WaveTwoCinematicTimeline.GAZE_START_MILLIS
+                && age >= WaveTwoCinematicTimeline.GAZE_START_MILLIS
+                && age < WaveTwoCinematicTimeline.EYES_DARKEN_MILLIS && !phantoms.isEmpty()) {
+            var witness = phantoms.get(firstObserverIndex).position();
+            world.playLocalSound(witness.x(), witness.y() + 2D, witness.z(),
+                    SoundEvents.WARDEN_HEARTBEAT, SoundSource.HOSTILE, .62F, .78F, false);
+        }
         if (!fresh && WaveTwoCinematicTimeline.screamCue(lastAge, age) && !phantoms.isEmpty()) {
             var position = phantoms.get(firstObserverIndex).position();
             world.playLocalSound(position.x(), position.y() + 2.0D, position.z(),
@@ -171,6 +178,7 @@ public final class WaveTwoPhantomRenderer {
                         MODEL_STATE.isCreepy = index == selectedActivationIndex;
                         if (scream) MODEL.setupWaveTwoScream(MODEL_STATE, age);
                         else if (opening) MODEL.setupWaveTwoOpening(MODEL_STATE, age);
+                        else if (age < WaveTwoCinematicTimeline.INTRO_MILLIS) MODEL.setupCouncil(MODEL_STATE, age, index);
                         else MODEL.setupAnim(MODEL_STATE);
                         MODEL.renderToBuffer(matrices, buffer, FULL_BRIGHT,
                                 OverlayTexture.NO_OVERLAY, PHANTOM_TINT);

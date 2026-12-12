@@ -93,6 +93,10 @@ void main() {
         // The field stays coherent when the camera turns or crosses a chunk boundary.
         float height = max(0.0, point.y - ArenaMin.y);
         vec3 drift = vec3(EyeTime.w * 0.045, 0.0, -EyeTime.w * 0.070);
+        // Shear the banks in world space so turning the camera never drags the smoke.
+        float tide = sin(point.z * 0.46 + point.x * 0.23 + EyeTime.w * 0.48);
+        float backwash = cos(point.x * 0.37 - point.z * 0.26 - EyeTime.w * 0.29);
+        drift += vec3(tide, backwash * 0.26, -tide * backwash) * 0.53;
         float ash = cloudNoise(point * vec3(0.45, 2.0, 0.52) + drift);
         float veil = cloudNoise(point * vec3(0.24, 0.38, 0.21) - drift * 0.55);
         float streamer = cloudNoise(point * vec3(1.32, 0.76, 0.53) + drift * 2.05);
@@ -110,6 +114,11 @@ void main() {
                     min(ArenaMax.z - point.z, point.z - ArenaMin.z))));
         float density = VolumeState.y * nearGain * boundary
                 * clamp(0.64 + floorLayer * 0.71 + eyeLayer * (0.44 + front * 0.65) + upperLayer * 0.46, 0.64, 1.95);
+        float curl = abs(veil - 0.48 + 0.19 * tide + 0.11 * backwash);
+        float filament = (1.0 - smoothstep(0.012, 0.086, curl)) * smoothstep(0.34, 0.79, streamer);
+        float overhead = smoothstep(1.65, 3.8, height);
+        float eddy = smoothstep(0.27, 0.86, veil * 0.6 + front * 0.4);
+        density *= mix(0.91, 1.13, eddy) + 0.13 * filament * eyeLayer;
         float extinction = 1.0 - exp(-density * stride);
         vec3 charcoal = vec3(0.010, 0.006, 0.011);
         vec3 coalAsh = vec3(0.080, 0.041, 0.026);
@@ -119,6 +128,9 @@ void main() {
         float wispCore = smoothstep(0.66, 0.90, streamer) * eyeLayer * front;
         ink += wispCore * vec3(0.14, 0.038, 0.18);
         ink *= 0.78 + 0.22 * front;
+        ink += vec3(0.039, 0.028, 0.081) * overhead * eddy;
+        ink += mix(vec3(0.135, 0.049, 0.016), vec3(0.071, 0.022, 0.118), eyeLayer)
+                * filament * (0.36 + 0.64 * eddy);
         scattered += transmittance * extinction * ink;
         transmittance *= 1.0 - extinction;
         if (transmittance < 0.004) break;

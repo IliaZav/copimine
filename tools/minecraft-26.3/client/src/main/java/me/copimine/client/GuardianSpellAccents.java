@@ -104,6 +104,9 @@ final class GuardianSpellAccents {
         double clock = calm ? 0 : pose.age() * .19;
         for (int strand = 0; strand < count; strand++) {
             double angle = TAU * strand / count;
+            double handed = (strand & 1) == 0 ? 1D : -1D;
+            double travelling = calm ? 0D : Math.sin(Math.PI * p);
+            angle += handed * travelling * (pose.stage() == 1 ? .24D : .42D);
             Vec3[] points = new Vec3[nodes];
             int[] color = new int[nodes];
             var radius = new ArrayList<Float>(nodes);
@@ -112,9 +115,12 @@ final class GuardianSpellAccents {
                 double along = Math.sin(Math.PI * t);
                 double width = profile.width * (pose.stage() == 1 ? 1.34 - .34 * gain
                         : pose.stage() == 2 ? .82 + .58 * p : 1);
+                double wave = calm ? 0D : Math.cos(t * TAU - clock * 1.65D + angle);
+                width *= 1D + .105D * wave * along * travelling;
                 points[i] = point(profile, angle, width, t, gain, clock, strand);
                 radius.add((float) (profile.thickness * (.18 + .82 * along) * (.56 + .44 * gain)));
-                double flow = calm ? 1 : .78 + .22 * Math.sin(9 * t + clock * 2.1 + angle);
+                double crest = Math.max(0D, 1D - Math.abs(t - (pose.stage() == 1 ? 1D - p : p)) * 5D);
+                double flow = calm ? 1 : Math.min(1D, .66D + .21D * wave + .35D * crest);
                 int opacity = (int) Math.clamp(alpha * flow * (.22 + .78 * along) * gain, 0, 255);
                 color[i] = opacity << 24 | mix(profile.shadow, profile.core, along * (.72 + .28 * flow));
             }

@@ -124,6 +124,8 @@ public class CocoonFallAdapterProbe {
     void tickKaguneRingCast(LivingEntity b){} void tickEchoAttackReplicas(LivingEntity b){}
     // The containment watchdog also pumps the mobile sweep; the fall clock owns
     // only the cocoon, so the sweep stays a stub here.
+    boolean guardianPhysicalMoveActive;
+    void tickGuardianCommittedMove(LivingEntity b,long now){}
     void tickMobileSweep(LivingEntity b){}
     void renderCocoonLanding(Location l){impacts++;}
     // 9G.07: the authored shell split plays before the descent. The probe

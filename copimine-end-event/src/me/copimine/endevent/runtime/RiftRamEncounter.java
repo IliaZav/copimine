@@ -2589,7 +2589,14 @@ public final class RiftRamEncounter {
                 if(!trampleRoster.contains(p.getUniqueId())
                         || !p.getWorld().equals(front.origin.getWorld())) continue;
                 double distance=Math.hypot(p.getX()-front.origin.getX(),p.getZ()-front.origin.getZ());
-                if(RamMovingEarthquakePolicy.frontHits(distance,p.getY()-host.floorY()-1,p.isOnGround(),
+                // Crossing above the crest spends this front, even if the player
+                // lands in its trailing tolerance band on the next tick.
+                double feet=p.getY()-host.floorY()-1;
+                if(distance>=front.radius && distance<=radius && (!p.isOnGround() || feet>0.55D)) {
+                    front.resolved.add(p.getUniqueId());
+                    continue;
+                }
+                if(RamMovingEarthquakePolicy.frontHits(distance,feet,p.isOnGround(),
                         front.radius,radius,front.resolved.contains(p.getUniqueId()))) {
                     // Resolve once per front, but only an ACCEPTED damage
                     // application becomes a hit: a protected or otherwise refused

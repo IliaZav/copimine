@@ -204,7 +204,7 @@ public class OccludedArchmageProbe {
     // returns early unless the actor is a Mob. The probe stubs it for the same
     // reason it stubs the Marksman's: the Step under test is
     // stepNamedTrialArchmage, which is executed for real.
-    void moveNamedTrialArchmage(LivingEntity actor){}
+    int strides; void moveNamedTrialArchmage(LivingEntity actor){strides++;}
     void renderNamedTrialTelegraph(LivingEntity a,Player p,Wave7NamedTrialActorPolicy.Attack attack,boolean sound){warnings++;}
     boolean hasNamedTrialLineOfSight(Location from,Location to){return Math.abs(to.z)<0.01?visible:pathClear;}
     Vector horizontalDirection(Location from,Location to){return new Vector(1,0,0);}
@@ -340,6 +340,21 @@ public class OccludedArchmageProbe {
             Bukkit.players.add(neighbor);
         }
         if(mode.equals("no-target"))Bukkit.players.clear();
+        if(mode.equals("stride") || mode.equals("punish-stride")){
+            p.eventTickCounter=100;
+            if(mode.equals("punish-stride"))
+                p.recordArchmageToolUse(p.actor,Wave7NamedTrialActorPolicy.Attack.ARCHMAGE_FANGS,p.generation);
+            var c=p.checkpoint();
+            p.writeNamedTrialActorCheckpoint(p.actor,new Wave7NamedTrialActorPolicy.Checkpoint(
+                c.eventId(),c.generation(),c.chamber(),c.trial(),c.actorId(),c.attackIndex(),
+                c.attack(),0L,System.currentTimeMillis()+60_000L,null,false));
+            for(;p.eventTickCounter<160;p.eventTickCounter+=5)
+                require(p.tickNamedTrialActor(p.actor,p.trial),"recovery must keep its actor");
+            require(p.strides==(mode.equals("stride")?12:0),"steady stride except during punish");
+            p.tickNamedTrialActor(p.actor,p.trial);
+            require(p.strides==(mode.equals("stride")?13:1),"resume on the first legal tick");
+            return;
+        }
         if(mode.equals("cooldown")){
             var c=p.checkpoint();
             p.writeNamedTrialActorCheckpoint(p.actor,new Wave7NamedTrialActorPolicy.Checkpoint(
@@ -423,6 +438,7 @@ public class OccludedArchmageProbe {
     "target-invalid", "target-quit", "stale-generation", "stale-checkpoint",
     "cross-room-only", "connected-other-room", "same-room-with-nearer-other-room",
     "no-target", "cooldown", "marksman-occluded", "visible-normal", "independent-cooldowns", "punish-rotation",
+    "stride", "punish-stride",
 ])
 def test_archmage_repositions_under_cover_without_bypassing_admission(occluded_archmage_probe, scenario):
     result = subprocess.run(

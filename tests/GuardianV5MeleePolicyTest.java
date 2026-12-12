@@ -81,9 +81,9 @@ public final class GuardianV5MeleePolicyTest {
                         && GuardianV5MeleePolicy.separationRadius()
                         <= GuardianV5MeleePolicy.SEPARATION_RADIUS_MAX_BLOCKS,
                 "Separation is a 4.5..5 block wave");
-        check(GuardianV5MeleePolicy.SEPARATION_PUSH_MIN_BLOCKS >= 4.0D
-                        && GuardianV5MeleePolicy.SEPARATION_PUSH_MAX_BLOCKS <= 5.0D,
-                "the push is 4..5 blocks");
+        check(GuardianV5MeleePolicy.SEPARATION_PUSH_MIN_BLOCKS == 12.0D
+                        && GuardianV5MeleePolicy.SEPARATION_PUSH_MAX_BLOCKS == 15.0D,
+                "the V7 push targets 12..15 blocks");
         check(GuardianV5MeleePolicy.separationHits(4.9D, 0.0D),
                 "a close player is displaced");
         check(!GuardianV5MeleePolicy.separationHits(5.1D, 0.0D),

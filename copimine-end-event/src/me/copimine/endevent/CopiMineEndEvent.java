@@ -2256,7 +2256,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private long guardianMoveGeneration;
     private BossPhase guardianMovePhase;
     /** Wall-clock when the committed move resolves its contact. */
-    private long guardianMoveImpactAtMillis;
+    private int guardianMoveImpactTick;
     /** Wall-clock when the committed move releases the body. */
     private long guardianMoveEndAtMillis;
     /** True once the contact of the current committed move has been resolved. */
@@ -20278,6 +20278,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (localTextureShowcase || !bootstrapped || !isEnabled()) {
             return;
         }
+        // The tactical loop runs every five ticks. Resolve the advertised
+        // contact here so a six-tick windup never rounds up to ten ticks.
+        if (guardianPhysicalMoveActive) tickGuardianCommittedMove(liveBoss(), System.currentTimeMillis());
         tickMobileSweep(liveBoss());
         boolean cocoonUpdated = tickBossCocoonPresentation();
         boolean waveCombat = isCombatPhase() || hasLiveTestWaveEntities();
@@ -41455,8 +41458,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (activeCrownChannels.contains(actor.getUniqueId())) {
             return true;
         }
+        Wave7ArchmagePunishPolicy.PunishWindow punishWindow =
+                Wave7ArchmagePunishPolicy.windowEndingAt(archmageToolTick(actor,
+                        keyWave7ArchmagePunishUntil, checkpoint.generation()));
+        // This loop advances in five-tick steps. A modulo-four gate made the
+        // mage move only once per second, including during melee openings.
         if (trial.trial() == RealitySplitTrialController.NamedTrial.RIFT_ARCHMAGE
-                && eventTickCounter % 4L == 0L) moveNamedTrialArchmage(actor);
+                && (punishWindow == null || !punishWindow.openAt(eventTickCounter))) {
+            moveNamedTrialArchmage(actor);
+        }
         if (now < checkpoint.cooldownUntilMillis()) {
             sendTrialFollowupPose(actor, "RECOVERY", 500);
             return true;
@@ -41542,9 +41552,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // and while its own cooldown runs, so a melee player who survived the
         // cast gets a real window to connect. Without this gate the mage could
         // blink away on every approach and was unkillable by melee.
-        Wave7ArchmagePunishPolicy.PunishWindow punishWindow =
-                Wave7ArchmagePunishPolicy.windowEndingAt(archmageToolTick(actor,
-                        keyWave7ArchmagePunishUntil, checkpoint.generation()));
         long lastStepTick = archmageToolTick(actor, keyWave7ArchmageStepTick,
                 checkpoint.generation());
         if (repositionForCover) {
@@ -42733,7 +42740,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
             case ARCHMAGE_REPULSE -> {
-                emitTrialParticle(actor, actor.getLocation().add(0.0D, 0.8D, 0.0D),
+                TrialAimLock lock = trialAimLocks.get(actor.getUniqueId());
+                if (lock == null) return;
+                double radius = ArchmageV5CombatPolicy.REPULSE_RADIUS_MAX;
+                for (int i = 0; i < 32; i++) {
+                    double angle = i * Math.PI / 16;
+                    Location edge = lock.casterOrigin().clone().add(
+                            radius * Math.cos(angle), .12D, radius * Math.sin(angle));
+                    emitTrialParticle(actor, edge, Particle.ELECTRIC_SPARK, 1, 0, 0, 0, 0);
+                }
+                emitTrialParticle(actor, lock.casterOrigin().clone().add(0.0D, 0.8D, 0.0D),
                         Particle.END_ROD, 22, 0.6D, 0.6D, 0.6D, 0.02D);
                 if (playWarningSound) playTrialSound(actor, actor.getLocation(),
                         Sound.ITEM_TRIDENT_RETURN, 0.6F, 1.5F);
@@ -42931,6 +42947,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * side to escape.</p>
      */
     private boolean launchPairedCrossfireVolley(LivingEntity actor, Player target) {
+        if (!hasNamedTrialLineOfSight(actor.getEyeLocation(), namedTrialAim(actor, target))) return false;
         boolean anySpawned = false;
         for (double angleDegrees : Wave7NamedTrialActorPolicy.fanAngles()) {
             double wingAngle = angleDegrees * 0.5D;
@@ -42946,6 +42963,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             Wave7NamedTrialActorPolicy.Attack attack, int fanNumber) {
         if (actor == null || target == null) return false;
         if (fanNumber < 1 || fanNumber > Wave7NamedTrialActorPolicy.MARKSMAN_FAN_COUNT) return false;
+        if (!hasNamedTrialLineOfSight(actor.getEyeLocation(), namedTrialAim(actor, target))) return false;
         if (fanNumber < Wave7NamedTrialActorPolicy.MARKSMAN_FAN_COUNT) {
             scheduleMarksmanFan(actor, target, attack, fanNumber + 1,
                     Wave7NamedTrialActorPolicy.MARKSMAN_FAN_GAP_TICKS);
@@ -43323,7 +43341,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (cueDir.lengthSquared() < 1.0E-4D) cueDir = new Vector(0.0D, 0.0D, 1.0D);
         broadcastSpellVisualCue("separation", cueSeedFor(actor.getUniqueId()),
                 center.clone(), center.clone().add(cueDir.normalize().multiply(
-                        ArchmageV5CombatPolicy.repulseRadius())), 0x7FE8FF);
+                        ArchmageV5CombatPolicy.REPULSE_RADIUS_MAX)), 0x7FE8FF);
         double damage = Wave7NamedTrialActorPolicy.scaledDamage(
                 ArchmageV5CombatPolicy.REPULSE_DAMAGE, wave7FrozenRosterSize());
         for (Player player : realitySplitTrialTargets(actor)) {
@@ -52294,7 +52312,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (bossPhase == BossPhase.OVERLOAD && eventTickCounter % 4L == 0L) {
             renderOverloadBossEmbers(boss);
         }
-        if (guardianPhysicalMoveActive && tickGuardianCommittedMove(boss, now)) return;
+        if (guardianPhysicalMoveActive) return;
         if (tickBossCastLocomotion(boss, now, finalSealPinned)) return;
         if (isMobileLastSeal(boss)) tickLastSealMajorCast(boss, now);
         maintainBossTargetSelection(boss, now);
@@ -52303,6 +52321,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             maintainBossPath(boss, now);
             detectBossStuck(boss, now);
         }
+        // Keep pursuit during a sweep or grab, without stacking a physical hit.
+        if (isMobileLastSeal(boss) && (mobileSweep != null || eventTickCounter < mobileGrabRecoveryUntil
+                || bossAmbushOwnsMajorCast())) return;
         if (tickGuardianBranch(boss, now)) return;
         if (crushingGravityBounds == null && bossAbilityState == BossAbilityState.NONE) {
             tickCrushingGravity(boss, now, finalSealPinned);
@@ -56193,7 +56214,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             double horizontal = Math.hypot(player.getLocation().getX() - origin.getX(),
                     player.getLocation().getZ() - origin.getZ());
             if (GuardianV5MeleePolicy.separationHits(horizontal,
-                    player.getLocation().getY() - origin.getY())) {
+                    player.getLocation().getY() - origin.getY())
+                    && guardianContactHasCoverClear(boss, player, origin)
+                    && !isPlayerUnderTentacleControl(player)) {
                 inRange.add(player);
             }
         }
@@ -56225,7 +56248,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 : contactFacing(boss.getLocation());
         int windup = guardianWindupTicks(move);
         int recovery = guardianRecoveryTicks(move);
-        guardianMoveImpactAtMillis = now + windup * 50L;
+        guardianMoveImpactTick = Bukkit.getCurrentTick() + windup;
         guardianMoveEndAtMillis = now + (windup + recovery) * 50L;
         nextGuardianPhysicalMillis = guardianMoveEndAtMillis + GUARDIAN_INTER_MOVE_MILLIS;
         // Each committed move owns its own cooldown so the rotation cannot
@@ -56256,25 +56279,27 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     /** Advance the committed move: hold the pose, then resolve, then release. */
-    private boolean tickGuardianCommittedMove(LivingEntity boss, long now) {
-        if (guardianMoveOrigin == null || guardianMoveGeneration != generation || guardianMovePhase != bossPhase
+    private void tickGuardianCommittedMove(LivingEntity boss, long now) {
+        if (!isBossCombatRuntimeActive(boss) || now < bossPhasePresentationUntilMillis
+                || guardianMoveOrigin == null || guardianMoveGeneration != generation || guardianMovePhase != bossPhase
                 || !boss.getUniqueId().equals(guardianMoveOwner) || boss.getWorld() != guardianMoveOrigin.getWorld()
                 || boss.getLocation().distanceSquared(guardianMoveOrigin) > 2.25D
                 || now > guardianMoveEndAtMillis + 500L) {
             clearGuardianCommittedMove(boss);
-            return false;
+            return;
         }
         faceGuardianMove(boss);
         boss.setVelocity(new Vector(0.0D, Math.min(0.0D, boss.getVelocity().getY()), 0.0D));
-        if (!guardianMoveResolved) renderGuardianMoveTelegraph(boss, guardianActiveMove);
-        if (!guardianMoveResolved && now >= guardianMoveImpactAtMillis) {
+        int remaining = guardianMoveImpactTick - Bukkit.getCurrentTick();
+        if (!guardianMoveResolved && remaining > 0 && remaining % 5 == 0)
+            renderGuardianMoveTelegraph(boss, guardianActiveMove);
+        if (!guardianMoveResolved && remaining <= 0) {
             guardianMoveResolved = true;
             resolveGuardianCommittedMove(boss, guardianActiveMove);
         }
-        if (now >= guardianMoveEndAtMillis) {
+        if (guardianMoveResolved && now >= guardianMoveEndAtMillis) {
             clearGuardianCommittedMove(boss);
         }
-        return true;
     }
 
     private void clearGuardianCommittedMove(LivingEntity boss) {
@@ -56285,7 +56310,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 case SEPARATION -> "separation";
                 default -> "";
             };
-            if (!token.isEmpty()) clearSpellVisualCue(token, cueSeedFor(boss.getUniqueId()));
+            if (!token.isEmpty() && guardianMoveOwner != null) clearSpellVisualCue(token, cueSeedFor(guardianMoveOwner));
         }
         guardianPhysicalMoveActive = false;
         guardianMoveResolved = false;
@@ -56412,10 +56437,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         renderGuardianHeavyBurst(origin, facing);
         // A committed heavy that found nobody leaves a real punish window.
         int punish = GuardianV5MeleePolicy.punishWindowTicks(hits > 0);
-        guardianMoveEndAtMillis = Math.max(guardianMoveEndAtMillis,
-                System.currentTimeMillis() + punish * 50L);
-        nextGuardianPhysicalMillis = Math.max(nextGuardianPhysicalMillis,
-                guardianMoveEndAtMillis + GUARDIAN_INTER_MOVE_MILLIS);
+        // The commit reserved the worst case. Replace that provisional
+        // deadline at contact or a clean hit also pays the entire miss window.
+        guardianMoveEndAtMillis = System.currentTimeMillis() + punish * 50L;
+        nextGuardianPhysicalMillis = guardianMoveEndAtMillis + GUARDIAN_INTER_MOVE_MILLIS;
         boss.getWorld().playSound(origin, Sound.ENTITY_IRON_GOLEM_ATTACK,
                 SoundCategory.HOSTILE, 1.0F, 0.45F);
         getLogger().info("GUARDIAN_V5_HEAVY event=" + eventId + " generation=" + generation
@@ -56432,7 +56457,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             double horizontal = Math.hypot(player.getLocation().getX() - origin.getX(),
                     player.getLocation().getZ() - origin.getZ());
             if (!GuardianV5MeleePolicy.separationHits(horizontal,
-                    player.getLocation().getY() - origin.getY())) continue;
+                    player.getLocation().getY() - origin.getY())
+                    || !guardianContactHasCoverClear(boss, player, origin)) continue;
             Vector push = new Vector(player.getLocation().getX() - origin.getX(), 0.0D,
                     player.getLocation().getZ() - origin.getZ());
             if (push.lengthSquared() < 1.0E-4D) push = facing.clone();
@@ -56447,7 +56473,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         renderGuardianSeparationBurst(origin, radius);
         boss.getWorld().playSound(origin, Sound.ENTITY_GENERIC_EXPLODE,
                 SoundCategory.HOSTILE, 0.9F, 0.8F);
-        openGuardianBranch(System.currentTimeMillis());
+        if (hits > 0) openGuardianBranch(System.currentTimeMillis());
         getLogger().info("GUARDIAN_V5_SEPARATION event=" + eventId + " generation=" + generation
                 + " hits=" + hits + " radius=" + String.format(java.util.Locale.ROOT, "%.2f", radius));
         return hits;
@@ -56455,6 +56481,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private void openGuardianBranch(long now) {
         guardianBranch.clear();
+        // Last Seal has one heavy scheduler, including its rare beam.
+        if (bossPhase == BossPhase.LAST_SEAL) return;
         List<EndRiftAiPolicy.BossSpell> pool = currentBossSpellPool();
         var strong = java.util.stream.Stream.of(EndRiftAiPolicy.BossSpell.CHEST_BEAM,
                 EndRiftAiPolicy.BossSpell.CHEST_STRIKE, EndRiftAiPolicy.BossSpell.BOSS_FIREBALL)
@@ -56462,7 +56490,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 .filter(spell -> spell != EndRiftAiPolicy.BossSpell.CHEST_BEAM
                         || chestBeamAvailable())
                 .findFirst().orElse(null);
-        if (strong != null) {
+        if (strong != null && (strong != previousBossSpell || bossPhase != BossPhase.RIFT)) {
             guardianBranch.add(strong);
         } else {
             for (var spell : List.of(EndRiftAiPolicy.BossSpell.RIFT_PROJECTILE, EndRiftAiPolicy.BossSpell.RIFT_ARROWS)) {
@@ -56470,6 +56498,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         guardianBranchUntilMillis = now + GUARDIAN_BRANCH_MILLIS;
+        nextSpellMillis = Math.max(nextSpellMillis, now + 2_000L);
     }
 
     private boolean tickGuardianBranch(LivingEntity boss, long now) {
@@ -56478,13 +56507,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             guardianBranch.clear();
             return false;
         }
-        if (bossAbilityState != BossAbilityState.NONE) return true;
+        if (bossAbilityState != BossAbilityState.NONE || now < bossSpellPauseUntilMillis) return true;
         while (!guardianBranch.isEmpty()) {
             var spell = guardianBranch.removeFirst();
             if (chooseCurrentBossDecision(boss, List.of(spell)) != null
                     && castCurrentBossSpell(boss, spell, false)) {
                 bossBrain.recordAccepted(BossAbilityId.fromSpell(spell), generation);
                 bossSpellCursor++;
+                // Give pursuit time before the ordinary spell clock can fire again.
+                nextSpellMillis = Math.max(nextSpellMillis, Math.max(now, bossSpellPauseUntilMillis) + 2_000L);
                 return true;
             }
         }
@@ -56538,8 +56569,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (boss == null || move == null || boss.getWorld() == null) return;
         Vector facing = guardianMoveFacing == null ? contactFacing(boss.getLocation()) : guardianMoveFacing;
         double progress = 1.0D - Math.max(0.0D, Math.min(1.0D,
-                (guardianMoveImpactAtMillis - System.currentTimeMillis())
-                        / (double) Math.max(1, guardianWindupTicks(move) * 50)));
+                (guardianMoveImpactTick - Bukkit.getCurrentTick())
+                        / (double) Math.max(1, guardianWindupTicks(move))));
         switch (move) {
             case FAN -> renderGuardianFanTelegraph(boss, facing, progress);
             case HEAVY -> renderGuardianHeavyTelegraph(boss, facing, progress);
@@ -56574,7 +56605,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void renderGuardianHeavyTelegraph(LivingEntity boss, Vector facing, double progress) {
-        Location base = boss.getLocation().clone().add(0.0D, 0.15D, 0.0D);
+        Location base = guardianMoveOrigin.clone().add(0.0D, 0.15D, 0.0D);
         if (eventTickCounter % 10 == 0) {
             broadcastSpellVisualCue("heavy", cueSeedFor(boss.getUniqueId()),
                     base.clone(), base.clone().add(facing.clone()
@@ -56600,7 +56631,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void renderGuardianSeparationTelegraph(LivingEntity boss, double progress) {
-        Location base = boss.getLocation().clone().add(0.0D, 0.08D, 0.0D);
+        Location base = guardianMoveOrigin.clone().add(0.0D, 0.08D, 0.0D);
         double radius = GuardianV5MeleePolicy.SEPARATION_RADIUS_MAX_BLOCKS * progress;
         if (eventTickCounter % 10 == 0) {
             broadcastSpellVisualCue("separation", cueSeedFor(boss.getUniqueId()),

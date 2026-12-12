@@ -128,9 +128,9 @@ public final class GuardianV5MeleePolicy {
     /** ~4.5..5 block real close pressure wave. */
     public static final double SEPARATION_RADIUS_MIN_BLOCKS = 4.5D;
     public static final double SEPARATION_RADIUS_MAX_BLOCKS = 5.0D;
-    /** Legal targets are displaced about 4..5 blocks. */
-    public static final double SEPARATION_PUSH_MIN_BLOCKS = 4.0D;
-    public static final double SEPARATION_PUSH_MAX_BLOCKS = 5.0D;
+    /** Legal targets are displaced about 12..15 blocks in open space. */
+    public static final double SEPARATION_PUSH_MIN_BLOCKS = 12.0D;
+    public static final double SEPARATION_PUSH_MAX_BLOCKS = 15.0D;
     /** 0.55..0.8 s warning. */
     public static final int SEPARATION_WARNING_TICKS = 13;
     public static final double SEPARATION_DAMAGE = 4.0D;
@@ -140,18 +140,17 @@ public final class GuardianV5MeleePolicy {
     public static final double SEPARATION_VERTICAL_BLOCKS = 3.0D;
 
     public static double separationRadius() {
-        return (SEPARATION_RADIUS_MIN_BLOCKS + SEPARATION_RADIUS_MAX_BLOCKS) / 2.0D;
+        return SEPARATION_RADIUS_MAX_BLOCKS;
     }
 
     public static double separationPushStrength() {
-        // Bukkit velocity units: about 0.9 horizontal velocity carries a player
-        // roughly four to five blocks with normal friction.
-        return 0.9D;
+        // Triple the old impulse. Native collision still stops travel at a wall.
+        return 2.7D;
     }
 
     public static boolean separationHits(double horizontalDistance, double verticalDistance) {
         return Double.isFinite(horizontalDistance)
-                && horizontalDistance <= SEPARATION_RADIUS_MAX_BLOCKS
+                && horizontalDistance >= 0.0D && horizontalDistance <= separationRadius()
                 && Math.abs(verticalDistance) <= SEPARATION_VERTICAL_BLOCKS;
     }
 

@@ -121,7 +121,8 @@ public class TrampleRuntimeProbe {
       Player ground=new Player(world,8), jumper=new Player(world,4),far=new Player(world,40),late=new Player(world,6);
       Player protectedPlayer=new Player(world,7);protectedPlayer.refuse=true;
       jumper.grounded=false;jumper.at.y=67.0;
-      List<Player> players=new ArrayList<>(List.of(ground,jumper,far,protectedPlayer));
+      Player landing=new Player(world,4);
+      List<Player> players=new ArrayList<>(List.of(ground,jumper,far,protectedPlayer,landing));
       while(players.size()<size)players.add(new Player(world,9));
       cast.host.roster=players;
       // The roster is frozen when the Trample opens; a late join is not in it.
@@ -129,11 +130,15 @@ public class TrampleRuntimeProbe {
       int total=RamMovingEarthquakePolicy.totalTicks(beats);
       for(int tick=0;tick<=total+2;tick++){
         cast.tick=tick;
+        // Front 0 crosses x=4 on its sixth sample. Land one tick later.
+        landing.grounded=tick>=RamMovingEarthquakePolicy.frontStartTick(0)+6;
+        landing.at.y=landing.grounded?65:66;
         cast.ram.at.x=0.8*(RamMovingEarthquakePolicy.beatIndex(beats,tick)%2);
         if(tick==total/2)players.add(late);
         cast.trample(players);
         if(tick<=1)check(ground.applications==0,"not an instant radius debuff");
       }
+      check(landing.damageTaken==beats-1,"landing behind the first crest must avoid only that beat");
       check(cast.recovered,"the cast ends into recovery");
       check(ground.applications==beats,"a grounded player is hit once per front");
       check(ground.damageTaken==beats,"a grounded player is damaged once per front");

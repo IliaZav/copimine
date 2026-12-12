@@ -16,6 +16,8 @@ SOURCE = ROOT / "copimine-end-event/src/me/copimine/endevent/CopiMineEndEvent.ja
 def test_guardian_fan_and_heavy_hit_only_the_committed_geometry(tmp_path):
     source = SOURCE.read_text(encoding="utf-8")
     production = "\n".join(extract_method(source, signature) for signature in (
+        "private void tickGuardianCommittedMove(",
+        "private int resolveGuardianSeparation(",
         "private int resolveGuardianFan(",
         "private int resolveGuardianHeavy(",
         "private boolean applyContactHit(",
@@ -40,11 +42,12 @@ public class GuardianMeleeProbe {
         final World world;double x,y,z;
         Location(World world,double x,double y,double z){this.world=world;this.x=x;this.y=y;this.z=z;}
         @Override public Location clone(){return new Location(world,x,y,z);}
+        double distanceSquared(Location p){return (x-p.x)*(x-p.x)+(y-p.y)*(y-p.y)+(z-p.z)*(z-p.z);}
         double getX(){return x;}double getY(){return y;}double getZ(){return z;}
         World getWorld(){return world;}
         Location add(double dx,double dy,double dz){return new Location(world,x+dx,y+dy,z+dz);}
     }
-    enum Sound { ENTITY_IRON_GOLEM_ATTACK }
+    enum Sound { ENTITY_GENERIC_EXPLODE, ENTITY_IRON_GOLEM_ATTACK }
     enum SoundCategory { HOSTILE }
     enum EntityEffect { HURT }
     static final class World {
@@ -96,6 +99,53 @@ public class GuardianMeleeProbe {
         Player p=new Player(world);p.x=x;p.y=y;p.z=z;players.add(p);return p;
     }
 
+    static class Bukkit {static int tick; static int getCurrentTick(){return tick;}}
+    int guardianMoveImpactTick, releases, tells;
+    long guardianMoveGeneration=7,bossPhasePresentationUntilMillis;
+    boolean guardianMoveResolved,active=true;
+    UUID guardianMoveOwner;
+    Location guardianMoveOrigin;
+    int guardianMovePhase,bossPhase,guardianActiveMove;
+    void faceGuardianMove(LivingEntity b){}
+    void clearGuardianCommittedMove(LivingEntity b){active=false;}
+    boolean isBossCombatRuntimeActive(LivingEntity b){return active;}
+    void resolveGuardianCommittedMove(LivingEntity b,int move){releases++;}
+    void renderGuardianMoveTelegraph(LivingEntity b,int move){tells++;}
+    void timing(){
+        LivingEntity boss=new LivingEntity(new World());
+        guardianMoveOwner=boss.id;
+        guardianMoveOrigin=boss.getLocation();
+        guardianMoveImpactTick=6;
+        guardianMoveEndAtMillis=700;
+        for(int i=1;i<=14;i++){
+            Bukkit.tick=i;
+            tickGuardianCommittedMove(boss,i*50L);
+            require(releases==(i<6?0:1),"six-tick contact must fire exactly once");
+        }
+        require(!active && tells<=2,"bounded telegraphs and recovery");
+        active=true; guardianMoveResolved=false; guardianMoveGeneration++;
+        tickGuardianCommittedMove(boss,710);
+        require(!active && releases==1,"old generation cannot hit");
+    }
+    int branches;
+    void openGuardianBranch(long now){branches++;}
+    void renderGuardianSeparationBurst(Location at,double radius){}
+    void separation(){
+        World world=new World();
+        LivingEntity boss=new LivingEntity(world);
+        Location origin=new Location(world,0,70,0);
+        Vector facing=new Vector(0,0,1);
+        Player sheltered=player(world,0,70,2); sheltered.covered=true;
+        Player outside=player(world,0,70,5.01);
+        require(resolveGuardianSeparation(boss,origin,facing)==0 && branches==0,"cover and miss");
+        Player open=player(world,0,70,5);
+        damageLanded=false;
+        require(resolveGuardianSeparation(boss,origin,facing)==0 && branches==0,"cancelled shove");
+        damageLanded=true;
+        require(resolveGuardianSeparation(boss,origin,facing)==1 && branches==1,"one follow-up");
+        require(Math.abs(open.velocity.z-2.7)<1e-6 && outside.hurts==0 && sheltered.hurts==0,"V7 impulse");
+    }
+
     void fan(){
         players.clear();
         World world=new World();
@@ -143,7 +193,10 @@ public class GuardianMeleeProbe {
         Player side=player(world,2.2,70,1.5);
         Player far=player(world,0,70,5.5);
         Player behind=player(world,0,70,-2);
-        guardianMoveEndAtMillis=0;nextGuardianPhysicalMillis=0;damageLanded=landed;
+        // A real commit has already reserved recovery before contact.
+        guardianMoveEndAtMillis=System.currentTimeMillis()+GuardianV5MeleePolicy.HEAVY_RECOVERY_TICKS*50L;
+        nextGuardianPhysicalMillis=guardianMoveEndAtMillis+GUARDIAN_INTER_MOVE_MILLIS;
+        damageLanded=landed;
         int hits=resolveGuardianHeavy(boss,origin,facing);
         if(landed){
             require(hits==1,"the narrow heavy wedge catches only the frontal target, got "+hits);
@@ -168,6 +221,8 @@ public class GuardianMeleeProbe {
             case "heavy-dodged" -> probe.heavy(false);
             default -> throw new AssertionError("unknown scenario "+args[0]);
         }
+        new GuardianMeleeProbe().timing();
+        new GuardianMeleeProbe().separation();
         // Punish contract: a heavy that found nobody must open the long window.
         if(args[0].startsWith("heavy")){
             GuardianMeleeProbe miss=new GuardianMeleeProbe();

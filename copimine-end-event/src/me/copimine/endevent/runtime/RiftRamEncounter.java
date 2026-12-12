@@ -1152,6 +1152,7 @@ public final class RiftRamEncounter {
                     hold();
                     ram.getWorld().playSound(ram.getLocation(), Sound.ENTITY_RAVAGER_STUNNED, 1.6F, .6F);
                 } else {
+                    if (tick%12==0 && !structures.isEmpty()) flankSiegeCover(focus);
                     tryStartStoneBarrage(focus, players);
                     avoidPillar();
                 }
@@ -1245,6 +1246,30 @@ public final class RiftRamEncounter {
         lastCharge = tick;
         begin(Action.RECOVER);
     }
+    private void flankSiegeCover(Player target) {
+        Location from=ram.getLocation(), to=target.getLocation();
+        ChargeContact hit=firstChargeContact(from,to,ram.getBoundingBox());
+        if(hit==null || hit.obstacle()==null || !hit.obstacle().wall) return;
+        Construction wall=hit.obstacle();
+        int[] first=wall.cells.getFirst(), last=wall.cells.getLast();
+        Vector axis=new Vector(last[0]-first[0],0,last[2]-first[2]);
+        if(axis.lengthSquared()<1) return;
+        axis.normalize();
+        Location best=null;
+        double cost=Double.MAX_VALUE;
+        for(int sign : new int[]{-1,1}) {
+            int[] edge=sign<0 ? first : last;
+            Location aim=new Location(from.getWorld(),edge[0]+.5,host.floorY()+1,edge[2]+.5)
+                    .add(axis.clone().multiply(sign*(ram.getWidth()*.5+1.25)));
+            if(!host.inArena(aim) || !aim.getWorld().isChunkLoaded(aim.getBlockX()>>4,aim.getBlockZ()>>4)
+                    || !aim.getBlock().isPassable() || !aim.clone().subtract(0,1,0).getBlock().getType().isSolid()
+                    || aim.getBlock().isLiquid()) continue;
+            double distance=from.distance(aim)+aim.distance(to);
+            if(distance<cost) { best=aim; cost=distance; }
+        }
+        if(best!=null) ram.getPathfinder().moveTo(best,1.08D);
+    }
+
     private Player choosePursuitTarget(List<Player> players) {
         Location from = ram.getLocation();
         Player best = null;
@@ -1264,6 +1289,12 @@ public final class RiftRamEncounter {
                 double along = (px*x + pz*z) / length;
                 double lateral = Math.abs(px*z - pz*x) / length;
                 if (along > 0D && along < length + 4D && lateral < 2.8D) score -= 6D;
+            }
+            if (!structures.isEmpty()) {
+                ChargeContact cover=firstChargeContact(from,at,ram.getBoundingBox());
+                // Never discount an unobstructed bait line through the tower. If the
+                // only route is walled, the charge can still break the obstruction.
+                if (cover!=null && cover.obstacle()!=null) score+=cover.obstacle().wall ? 5D : 3D;
             }
             if (score < bestScore) { bestScore = score; best = candidate; }
         }
@@ -1490,6 +1521,10 @@ public final class RiftRamEncounter {
                         new Quaternionf().rotateXYZ(flight * .17F, flight * .23F, flight * .13F),
                         new Vector3f(1.45F, 1.25F, 1.35F), new Quaternionf()));
                 if (flight < STONE_FLIGHT_TICKS) {
+                    if (flight % 2 == 0) {
+                        from.getWorld().spawnParticle(Particle.CAMPFIRE_COSY_SMOKE,from,1,.16,.12,.16,.008);
+                        to.getWorld().spawnParticle(Particle.FALLING_LAVA,to,2,.37,.31,.37,0);
+                    }
                     if (flight % 6 == 0) renderStoneWarning(stone.arc().landing(), true);
                     continue;
                 }
@@ -1920,7 +1955,7 @@ public final class RiftRamEncounter {
                 Location at = buildPreviewAnchor(request, point, points);
                 if (!stoneAirClear(at)) continue;
                 try {
-                    BlockDisplay preview = block(at, Material.PURPLE_STAINED_GLASS, new Vector3f(.7F, .12F, .7F));
+                    BlockDisplay preview = block(at, point%3==0 ? Material.GILDED_BLACKSTONE : Material.POLISHED_BLACKSTONE_BRICKS, new Vector3f(.7F, .12F, .7F));
                     preview.setBrightness(new Display.Brightness(12, 12));
                     risingMasonry.add(preview);
                 } catch (RuntimeException unavailable) {
@@ -1939,7 +1974,7 @@ public final class RiftRamEncounter {
             if (!preview.isValid()) continue;
             float rise = (float) Math.clamp((age - 10D - index * 1.1D) / 13D, 0D, 1D);
             preview.setTransformation(new Transformation(new Vector3f(), new Quaternionf(),
-                    new Vector3f(.7F, .12F + rise * (request.wall() ? 1.38F : 1.95F), .7F), new Quaternionf()));
+                    new Vector3f(.7F, .12F + rise * (request.wall() ? 2.72F : 3.38F), .7F), new Quaternionf()));
         }
         if (age % 9 == 0) request.centre().getWorld().playSound(request.centre(),
                 Sound.BLOCK_STONE_HIT, .72F, .58F + age * .012F);
@@ -1978,7 +2013,11 @@ public final class RiftRamEncounter {
                             floor + level, columnAt.getBlockZ());
                     if (!host.inArena(at) || !at.getBlock().isPassable()) return false;
                     cells.add(new int[]{at.getBlockX(), floor + level, at.getBlockZ()});
-                    materials.add(wallMaterial);
+                    boolean end = column==0 || column==request.length()-1;
+                    Material accent = level==0 ? Material.DEEPSLATE_TILES :
+                            level==2 ? (end ? Material.GILDED_BLACKSTONE : Material.POLISHED_BLACKSTONE_BRICKS)
+                            : end ? Material.CRYING_OBSIDIAN : column%3==1 ? Material.CHISELED_POLISHED_BLACKSTONE : null;
+                    materials.add(accent==null ? wallMaterial : accent.createBlockData().getAsString());
                 }
             }
             return placeReachableStructure(request, cells, materials, floor, request.centre());
@@ -2273,6 +2312,9 @@ public final class RiftRamEncounter {
             if (!host.inArena(at)) continue;
             at.add(0D, 1.12D, 0D);
             world.spawnParticle(Particle.SMOKE, at, 1, .24D, .04D, .24D, .01D);
+            if(index%3==0) world.spawnParticle(Particle.DUST,at,1,.05,.06,.05,0,
+                    new Particle.DustOptions(org.bukkit.Color.fromRGB(cell.depth()==WaveSixForgePolicy.MAX_DEPTH
+                            ? 0xFF501F : 0xFFD66C),1.38F));
             if (cell.depth() == WaveSixForgePolicy.MAX_DEPTH) {
                 world.spawnParticle(Particle.LAVA, at, 1, .08D, .02D, .08D, 0);
             }
@@ -2806,17 +2848,62 @@ public final class RiftRamEncounter {
         if (pillar != null) repairPillarDisplays();
     }
 
+    private void showSiegeAscent(double t) {
+        boolean main=RiftRamPolicy.pillarOrdinal(impacts)==5;
+        int n=main ? 48 : 24;
+        double height=RiftRamPolicy.pillarSilhouetteHeight(impacts);
+        World world=pillar.getWorld();
+        for(int i=0;i<n;i++) {
+            double a=2*Math.PI*i/n+2.6*t;
+            double r=(main ? 6.4 : 3.15)*(1.36-.61*t);
+            Location point=pillar.clone().add(Math.cos(a)*r,.22+height*t*(.85+.14*Math.cos(a*4)),Math.sin(a)*r);
+            if(!host.inArena(point)) continue;
+            world.spawnParticle(i%3==0 ? Particle.END_ROD : Particle.ELECTRIC_SPARK,point,1,.05,.09,.05,.008);
+            if(main && i%4==0) {
+                Location column=pillar.clone().add(Math.cos(a)*r,.18,Math.sin(a)*r);
+                world.spawnParticle(Particle.FLAME,column,3,.12,.68,.12,.045);
+            }
+        }
+        if(main && t>=.99D) world.playSound(pillar,Sound.BLOCK_END_PORTAL_SPAWN,1.8F,.52F);
+    }
+
+    private void siegeAccent() {
+        if(tick%3!=0 || !ram.isValid()) return;
+        Location base=ram.getLocation();
+        double a=Math.toRadians(base.getYaw());
+        double size=ram.getWidth()*.47;
+        boolean drive=action==Action.CHARGE || action==Action.CHARGE_WARNING;
+        boolean earth=action==Action.TRAMPLE || action==Action.TRAMPLE_WARN;
+        if(!drive && !earth && action!=Action.STUN && action!=Action.BARRIER_HIT) return;
+        for(int i=0;i<16;i++) {
+            double angle=i*Math.PI/8+tick*.19;
+            double radius=earth ? size*(1.12+.31*Math.cos((tick-actionTick)*.29)) : size;
+            double side=drive ? (i%2==0?1:-1)*radius : Math.cos(angle)*radius;
+            double fore=drive ? size*(1.15D-i*.1D) : Math.sin(angle)*radius;
+            double y=drive ? .35+ram.getHeight()*(1-i/16D)*.65 : earth ? .19 : ram.getHeight()+.28*Math.sin(angle*3);
+            Location at=base.clone().add(Math.cos(a)*side-Math.sin(a)*fore,y,Math.sin(a)*side+Math.cos(a)*fore);
+            base.getWorld().spawnParticle(drive?Particle.FLAME:earth?Particle.CRIT:Particle.ELECTRIC_SPARK,
+                    at,1,.055,.09,.055,.018);
+        }
+    }
+
     private void updateDisplays() {
+        siegeAccent();
         if(pillar!=null && tick-nextPillarTick<=20) {
             double progress=Math.clamp((tick-nextPillarTick)/20D,0D,1D);
-            double eased=progress*progress*(3D-2D*progress);
+            if(tick%2==0) showSiegeAscent(progress);
             for(BlockDisplay display:pillarDisplays) {
                 Location rest=pillarRestPositions.get(display.getUniqueId());
                 // A cosmetic emergence frame must never abort the encounter: a
                 // refused move is retried, and a display whose rest transform was
                 // lost is simply skipped.
                 if(rest==null) continue;
-                Location target=rest.clone().add(0,-3D*(1D-eased),0);
+                double tier = Math.clamp((rest.getY()-pillar.getY()) /
+                        Math.max(1D,RiftRamPolicy.pillarSilhouetteHeight(impacts)),0D,1D);
+                double lift = Math.clamp((progress-tier*.29D)/.71D,0D,1D);
+                double shift = (1-lift*lift*(3-2*lift));
+                Location target=rest.clone().add((rest.getX()-pillar.getX())*.25D*shift,
+                        -(3D+5*tier)*shift,(rest.getZ()-pillar.getZ())*.25D*shift);
                 if(!host.move(display,target) && progress>=1D) {
                     // The LAST frame is the one that matters: if it is refused the
                     // display would stay underground for the pillar's whole life,
@@ -3197,6 +3284,7 @@ public final class RiftRamEncounter {
                 entity.getAttribute(Attribute.GENERIC_SCALE)
                         .setBaseValue(WaveSixPillarSkeletonPolicy.SCALE);
                 entity.setHealth(WaveSixPillarSkeletonPolicy.HEALTH);
+                entity.setGlowing(true);
                 entity.getEquipment().setItemInMainHand(new org.bukkit.inventory.ItemStack(Material.BOW));
                 entity.getEquipment().setItemInMainHandDropChance(0f);
             });
@@ -3431,6 +3519,28 @@ public final class RiftRamEncounter {
     }
 
     private void presentSpireCharge(List<Player> players, SpireCast cast) {
+        if (tick%3==0) {
+            Location eye=pillarSkeleton.getEyeLocation();
+            double remaining=Math.clamp((cast.releaseTick()-tick)/34D,0D,1D);
+            int kind=switch(cast.ability()) {
+                case SKY_HAIL -> 6;
+                case BONE_RAIN -> 5;
+                case TRIPLE_SHOT -> 3;
+                default -> 4;
+            };
+            var ink=new Particle.DustOptions(org.bukkit.Color.fromRGB(switch(kind) {
+                case 3 -> 0xFFE599;
+                case 4 -> 0xFF482C;
+                case 5 -> 0xABDFFF;
+                default -> 0xE287FF;
+            }),1.42F);
+            for(int i=0;i<kind*4;i++) {
+                double a=i*Math.PI*2/(kind*4)+tick*.12;
+                double r=(.63D+remaining)*(.75+.23*Math.cos(a*kind-tick*.12*kind));
+                Location point=eye.clone().add(r*Math.cos(a),.73D+.27*Math.sin(kind*a),r*Math.sin(a));
+                eye.getWorld().spawnParticle(Particle.DUST,point,1,.02,.02,.02,0,ink);
+            }
+        }
         boolean hail = cast.ability() == WaveSixPillarSkeletonPolicy.Ability.SKY_HAIL;
         boolean rain = cast.ability() == WaveSixPillarSkeletonPolicy.Ability.BONE_RAIN;
         boolean heavy = cast.ability() == WaveSixPillarSkeletonPolicy.Ability.RUPTURE_ARROW
@@ -3814,6 +3924,28 @@ public final class RiftRamEncounter {
         }
         if (!ruptureBolts.isEmpty()) tickRuptureBolts();
         spireTripleArrows.removeIf(arrow -> !arrow.isValid() || arrow.isDead());
+        if (tick % 2 == 0) {
+            for (RuptureBolt bolt : ruptureBolts) traceSpireShot(bolt.arrow, 0xFF542B);
+            for (Arrow shot : spireTripleArrows) traceSpireShot(shot, 0xFFDA72);
+            int budget = 8;
+            for (HailDrop drop : hailDrops) {
+                if ((drop.arrow().getEntityId() + tick / 2) % 3 != 0) continue;
+                traceSpireShot(drop.arrow(), 0x83EFFF);
+                if (--budget == 0) break;
+            }
+        }
+    }
+
+    private void traceSpireShot(Arrow arrow, int rgb) {
+        Vector velocity = arrow.getVelocity();
+        if (velocity.lengthSquared() < .01 || arrow.isInBlock()) return;
+        Location point = arrow.getLocation();
+        Vector step = velocity.normalize().multiply(-.42);
+        for (int i = 0; i < 3; i++) {
+            point.add(step);
+            point.getWorld().spawnParticle(Particle.DUST, point, 1, .015, .015, .015, 0,
+                    new Particle.DustOptions(Color.fromRGB(rgb), 1.18F - i * .32F));
+        }
     }
 
     /** Cancel every arrow this marksman still owns (death, transition, cleanup). */
@@ -3896,10 +4028,10 @@ public final class RiftRamEncounter {
         World world = at.getWorld();
         if (world == null || at.getY() < world.getMinHeight() || at.getY() + 2.8D >= world.getMaxHeight())
             return false;
-        // The scaled skeleton is 0.84 blocks wide and about 2.8 blocks tall.
-        for (double dx : new double[]{-.43D, .43D}) {
-            for (double dz : new double[]{-.43D, .43D}) {
-                for (double dy : new double[]{.02D, .95D, 1.9D, 2.79D}) {
+        // A double-scale skeleton needs a 1.2 by 3.98 block clearance envelope.
+        for (double dx : new double[]{-.61D, 0D, .61D}) {
+            for (double dz : new double[]{-.61D, 0D, .61D}) {
+                for (double dy : new double[]{.02D, .95D, 1.9D, 2.85D, 3.99D}) {
                     if (!drySkeletonCell(at.clone().add(dx, dy, dz))) return false;
                 }
             }
@@ -3917,8 +4049,8 @@ public final class RiftRamEncounter {
     private boolean drySkeletonFloor(Location at) {
         if (Math.abs(at.getY() - (host.floorY() + 1D)) > WaveSixPillarSkeletonPolicy.POSITION_TOLERANCE
                 || !host.inArena(at) || !skeletonBodyClear(at)) return false;
-        for (double dx : new double[]{-.43D, .43D}) {
-            for (double dz : new double[]{-.43D, .43D}) {
+        for (double dx : new double[]{-.61D, 0D, .61D}) {
+            for (double dz : new double[]{-.61D, 0D, .61D}) {
                 Block support = at.clone().add(dx, -.13D, dz).getBlock();
                 if (!support.getType().isOccluding() || support.getType() == Material.MAGMA_BLOCK) return false;
             }

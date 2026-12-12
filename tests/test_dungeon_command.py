@@ -104,6 +104,14 @@ public class DungeonCommandProbe {
     }
 
     static void tree() {
+        Rig coordinates = new Rig();
+        EditorSession selection = coordinates.sessions.session(BUILDER);
+        for (String line : List.of("pos1 -7 0 2", "pos2 11 63 8", "nudge1 1 0 0", "nudge2 0 0 -2", "shift 0 4 0"))
+            check(coordinates.run(line).success(), line);
+        for (String line : List.of("shift 1 2048 0", "pos1 0 0", "nudge2 0 0 2147483647"))
+            check(!coordinates.run(line).success(), line);
+        check(java.util.Arrays.equals(selection.corner1(), new int[]{-6,4,2}), "corner A changed");
+        check(java.util.Arrays.equals(selection.corner2(), new int[]{11,67,6}), "corner B changed");
         Rig rig = new Rig();
         String[][] commands = {
                 {"help", "help"},

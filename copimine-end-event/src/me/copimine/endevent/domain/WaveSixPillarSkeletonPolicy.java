@@ -19,7 +19,7 @@ public final class WaveSixPillarSkeletonPolicy {
     /** Where the skeleton stands, measured from the final pillar's centre. */
     public enum Movement { PLATFORM, FALLING, GROUNDED }
 
-    public static final double SCALE = 1.4D;
+    public static final double SCALE = 2.0D;
     public static final double PATROL_SPEED = .14D;
     public static final double POSITION_TOLERANCE = .06D;
     public static final int LANDING_SEARCH_RADIUS = 12;

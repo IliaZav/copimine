@@ -6979,6 +6979,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // here can ever tick. Raise the flag first: the Last Seal restore below
         // still puts the original blocks back, but it must not create a task.
         pluginDisabling = true;
+        stopTributePreview();
+        for(BlockDisplay piece:fallingObeliskShards) piece.remove();
+        fallingObeliskShards.clear();
         riftVault.clear();
         if (phase == EventPhase.BOSS_ACTIVE && mobileLastSeal != null
                 && (mobileLastSeal.stage() == MobileLastSeal.Stage.REVEAL
@@ -7709,6 +7712,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return true;
         }
         switch (group) {
+            case "preview" -> handleTributePreview(sender,args);
             case "core" -> handleCore(sender, args);
             case "arena", "gate", "door", "portalroom" -> handleLayout(sender, group, args);
             case "resources" -> handleResources(sender, args);
@@ -17994,6 +17998,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return item;
         }
         meta.setCustomModelData(customModelData);
+        if (customModelData == MODEL_RIFT_GATE || customModelData == MODEL_PORTAL_INNER_OVERLAY
+                || customModelData == MODEL_PORTAL_SHARD_OVERLAY || customModelData == MODEL_RIFT_FIREBALL
+                || customModelData == MODEL_RIFT_OBELISK_FULL || customModelData == MODEL_RIFT_OBELISK_DAMAGED
+                || customModelData == MODEL_RIFT_OBELISK_CRITICAL) {
+            me.copimine.endevent.presentation.ItemPresentationComponents.setItemModel(
+                    meta, new NamespacedKey("copimineclient", modelId));
+        }
         if (customModelData == MODEL_ELITE_RIFT_BOLT
                 || customModelData == MODEL_ELITE_VOID_BURST
                 || customModelData == MODEL_ELITE_DRAGON_BREATH
@@ -40969,6 +40980,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean sight = carrier.hasLineOfSight(owner);
         boolean shield = owner.isBlocking();
         double handed = ((eventTickCounter / 35L + cell.ordinal()) & 1L) == 0 ? 1D : -1D;
+        // Choose the open shoulder from the actual guard orientation. A turn by
+        // the owner changes the next route, never an attack already committed.
+        if (shield && sight) {
+            double guardSide = owner.getEyeLocation().getDirection().dot(lateral);
+            if (Math.abs(guardSide)>.18D) handed=guardSide>0 ? -1D : 1D;
+        }
         // Approach around a raised shield, change shoulders when the first arc is blocked.
         Vector preferred = switch (intent) {
             case APPROACH -> toOwner.clone().add(lateral.clone().multiply(
@@ -40987,7 +41004,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             Vector stride = preferred.clone().normalize().rotateAroundY(turn).multiply(.5D);
             Location step = from.clone();
             boolean clear = true;
-            for (int i = 0; i < 5; i++) {
+            int strides = intent == EchoDuelCombatRuntimeAdapter.MovementIntent.APPROACH
+                    ? Math.clamp((int)((from.distance(owner.getLocation())-1.6D)*2),1,5) : 5;
+            for (int i = 0; i < strides; i++) {
                 step.add(stride);
                 if (!Wave7EchoDuelCellPolicy.allowsSharedRegionAccess(cells, cell.owner(),
                         step.getX() - core.getX(), step.getZ() - core.getZ())
@@ -42666,14 +42685,22 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if ((eventTickCounter / (desperate ? 35L : 60L)) % 2 == 1) side.multiply(-1);
         Vector primary = distance < reach * .4D ? toward.clone().multiply(-1).add(side.clone().multiply(.6D))
                 : distance > reach * .83D ? side.clone().add(toward.clone().multiply(.6D)) : side;
-        for (Vector step : List.of(primary.normalize(), side, side.clone().multiply(-1), toward)) {
+        Vector bestStep=null;
+        double bestScore=-Double.MAX_VALUE;
+        boolean pinned=target.isBlocking();
+        for (Vector step : List.of(primary.normalize(), side, side.clone().multiply(-1), toward,
+                toward.clone().multiply(-1))) {
             Location next = actor.getLocation().clone().add(step.clone().multiply(.6D));
             if (!isSafeCombatEntityLocation(next, actor)
                     || !isRealitySplitDestinationAllowed(target.getUniqueId(), next,
                             realitySplitChamberController.assignment())) continue;
-            applySteadyMinibossMove(actor, mob, step, desperate ? .225D : .18D);
-            return;
+            double remaining=Math.sqrt(horizontalDistanceSquared(next,target.getLocation()));
+            double score=step.dot(primary)-Math.abs(remaining-reach*(desperate?.76D:.61D));
+            if(hasNamedTrialLineOfSight(actor.getEyeLocation().clone().add(step),target.getEyeLocation())) score+=2.6;
+            if(pinned) score+=Math.abs(step.dot(side))*.8D;
+            if(score>bestScore) { bestScore=score; bestStep=step; }
         }
+        if(bestStep!=null) applySteadyMinibossMove(actor,mob,bestStep,desperate?.225D:.18D);
     }
 
     private void moveNamedTrialMarksman(LivingEntity actor, int chamber) {
@@ -42725,6 +42752,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             boolean projectedVisible = hasNamedTrialLineOfSight(projectedEye, target.getEyeLocation());
             if (seekCover ? !projectedVisible : projectedVisible) {
                 double score = movement.dot(laneStep) * 3D;
+                Vector run=target.getVelocity().clone().setY(0);
+                if(run.lengthSquared()>.015D) score+=movement.dot(run.normalize())*(lane==0?.58D:-.58D);
+                if(target.isBlocking()) score+=Math.abs(movement.dot(side))*.82D;
                 for (LivingEntity ally : squad) {
                     if (ally == actor || ally.getWorld() != next.getWorld()) continue;
                     score -= Math.max(0, 5D - Math.sqrt(horizontalDistanceSquared(next, ally.getLocation())));
@@ -42896,6 +42926,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (direction.lengthSquared() < .0001D) return;
         Vector up = direction.clone().crossProduct(side).normalize();
         int head = (int) (eventTickCounter / 5L % 4L);
+        for(int i=0;i<14;i++) {
+            double a=i*Math.PI/7-eventTickCounter*.17;
+            double size=.28+width*.48+.07*Math.cos(3*a);
+            Location iris=origin.clone().add(direction.clone().multiply(.88))
+                    .add(side.clone().multiply(Math.cos(a)*size)).add(up.clone().multiply(Math.sin(a)*size));
+            emitTrialParticle(actor,iris,i%4==0?Particle.END_ROD:particle,1,0,0,0,0);
+        }
         for (int step=1; step<=12; step++) {
             Location center=origin.clone().add(direction.clone().multiply(length*step/12D));
             if (step % 4 == head) {
@@ -44388,6 +44425,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!closeThreat && beginWardenSculkTrace(warden, state)) return;
         if (eventTickCounter - state.lastSweepTick < WardenV5CombatPolicy.SWEEP_COOLDOWN_TICKS) return;
         Player target = realitySplitTrialTarget(warden, state.chamber, state.target, state.attackCount);
+        if (closeThreat && target!=null && canStartWardenSweep(warden,target)) {
+            // Prefer a sweep facing a cluster over turning away for an isolated runner.
+            List<Player> candidates=realitySplitTrialTargets(warden).stream()
+                    .filter(p -> canStartWardenSweep(warden,p)).toList();
+            double best=-1;
+            for(Player lead:candidates) {
+                Vector heading=horizontalDirection(warden.getLocation(),lead.getLocation());
+                double score=lead==target?.32:0;
+                for(Player other:candidates)
+                    if(heading.dot(horizontalDirection(warden.getLocation(),other.getLocation()))>.67D) score++;
+                if(score>best) { best=score; target=lead; }
+            }
+        }
         if (!canStartWardenSweep(warden, target)) {
             target = realitySplitTrialTargets(warden).stream()
                     .filter(player -> canStartWardenSweep(warden, player))
@@ -48708,13 +48758,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             // Only the shard and inner layers turn. The solid frame is a gate
             // post: rotating it would make the whole portal look like debris.
-            float yaw = layer == PortalVisualLayer.FRAME
-                    ? (float) (idleSpin * 0.18D) : (float) spin;
+            float yaw = (float) (idleSpin * .18D);
+            float roll = switch (layer) {
+                case FRAME -> 0F;
+                case INNER -> (float) (spin * .67D);
+                case SHARD -> (float) (-spin * 1.47D);
+            };
+            if (!completed && layer != PortalVisualLayer.FRAME) {
+                scale *= 1F + .043F * (float) Math.sin(now * .0032D + index * 2.1D);
+            }
             display.setBrightness(new Display.Brightness(frame.brightness(), frame.brightness()));
             display.setTransformation(new Transformation(
                     new Vector3f(0.0F, translateY, 0.0F),
                     new AxisAngle4f(yaw, 0.0F, 1.0F, 0.0F),
-                    new Vector3f(scale, scale, scale), new AxisAngle4f()));
+                    new Vector3f(scale, scale, scale), new AxisAngle4f(roll, 0, 0, 1)));
         }
     }
 
@@ -55023,6 +55080,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (boss == null || boss.getWorld() == null) {
             return;
         }
+        RiftTribute.corona(boss.getLocation(),elapsedTicks);
         BossDefeatSequencePolicy.Stage stage = BossDefeatSequencePolicy.stageAt(elapsedTicks);
         double progress = BossDefeatSequencePolicy.stageProgress(elapsedTicks);
         Location center = boss.getLocation().clone().add(0.0D, 0.12D, 0.0D);
@@ -66955,12 +67013,71 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * damages blocks and never damages players. World mutation stays with the
      * hazard journal so the arena is restored exactly as it was.</p>
      */
+    private final Set<BlockDisplay> fallingObeliskShards = new HashSet<>();
+
+    private void fractureObelisk(Location base) {
+        if(fallingObeliskShards.size()>=48) return;
+        long serial=generation;
+        List<BlockDisplay> shards=new ArrayList<>();
+        for(int i=0;i<16;i++) {
+            double a=i*2.399963D;
+            Location at=base.clone().add(Math.cos(a)*.59,.18+i*.19,Math.sin(a)*.59);
+            if(!at.getWorld().isChunkLoaded(at.getBlockX()>>4,at.getBlockZ()>>4)) continue;
+            Material material=switch(i%4) {
+                case 0 -> Material.AMETHYST_BLOCK;
+                case 1 -> Material.GILDED_BLACKSTONE;
+                case 2 -> Material.CRYING_OBSIDIAN;
+                default -> Material.DEEPSLATE_TILES;
+            };
+            BlockDisplay piece=at.getWorld().spawn(at,BlockDisplay.class, b -> {
+                b.setPersistent(false);
+                b.setBlock(material.createBlockData());
+                b.setGravity(false);
+                b.setTransformation(new Transformation(new Vector3f(),new org.joml.Quaternionf(),
+                        new Vector3f(.33F,.72F,.33F),new org.joml.Quaternionf()));
+            });
+            shards.add(piece);
+            fallingObeliskShards.add(piece);
+        }
+        new org.bukkit.scheduler.BukkitRunnable() {
+            int age;
+            public void run() {
+                if(age>=32 || generation!=serial || phase!=EventPhase.WAVE_4 && !testWave4ObeliskMode) {
+                    for(BlockDisplay piece:shards) { piece.remove(); fallingObeliskShards.remove(piece); }
+                    cancel();
+                    return;
+                }
+                for(int i=0;i<shards.size();i++) {
+                    BlockDisplay piece=shards.get(i);
+                    if(!piece.isValid()) continue;
+                    float t=Math.clamp((age-i%4)/26F,0F,1F);
+                    double a=i*2.399963D;
+                    float r=t*(1.55F+i%5*.43F);
+                    float y=4F*t*(1F-t)*(1.4F+i%4*.44F) - t*(1.05F+i*.19F);
+                    float size=.36F*(1-t*t*t);
+                    piece.setInterpolationDuration(2);
+                    piece.setInterpolationDelay(0);
+                    piece.setTransformation(new Transformation(new Vector3f((float)Math.cos(a)*r,y,(float)Math.sin(a)*r),
+                            new org.joml.Quaternionf().rotateX(t*(3+i%4)).rotateZ(t*5),
+                            new Vector3f(size,size*(1+i%3),size),new org.joml.Quaternionf()));
+                }
+                age+=2;
+            }
+        }.runTaskTimer(this,1L,2L);
+    }
+
     private void renderObeliskDestruction(Wave4ObeliskRuntimeState state) {
         if (state == null || state.base() == null || state.base().getWorld() == null) {
             return;
         }
         Location base = state.base().clone().add(0.0D, 1.1D, 0.0D);
         World world = base.getWorld();
+        try { fractureObelisk(base); }
+        catch(RuntimeException failure) {
+            for(BlockDisplay piece:fallingObeliskShards) piece.remove();
+            fallingObeliskShards.clear();
+            getLogger().log(Level.WARNING,"RIFT_OBELISK_SHARDS",failure);
+        }
         // A bright core flash, then a purple/cyan shockwave ring that reads even
         // at arena distance, then collapsing debris.
         spawnEventParticle(base, Particle.EXPLOSION_EMITTER, 1, 0.0D, 0.0D, 0.0D, 0.0D);
@@ -67561,6 +67678,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     applyCurrentReflectedObeliskHit(currentObelisk, state);
                     cleanupRiftFireball(state.entityId(), "current-obelisk-proximity-hit");
                     continue;
+                }
+            }
+            Location previous=state.lastLocation();
+            if(previous!=null && previous.getWorld()==point.getWorld() && previous.distanceSquared(point)<144D) {
+                Vector line=point.toVector().subtract(previous.toVector());
+                if(line.lengthSquared()>.02D) {
+                    Vector tangent=line.clone().normalize();
+                    Vector right=tangent.clone().crossProduct(Math.abs(tangent.getY())>.95
+                            ? new Vector(1,0,0) : new Vector(0,1,0)).normalize();
+                    Vector normal=tangent.clone().crossProduct(right);
+                    for(int i=0;i<10;i++) {
+                        double u=i*.1, angle=(state.ageTicks()-5+u*5)*.8D;
+                        Location at=previous.clone().add(line.clone().multiply(u))
+                                .add(right.clone().multiply(.22D*Math.cos(angle)))
+                                .add(normal.clone().multiply(.22D*Math.sin(angle)));
+                        spawnEventParticle(at,state.reflected()?Particle.END_ROD:Particle.SOUL_FIRE_FLAME,1,0,0,0,0);
+                    }
                 }
             }
             state.lastLocation(point);
@@ -69529,6 +69663,123 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return String.join(", ", CoreMemorialLayoutPolicy.canonicalNames(victoryMemorialNameList()));
     }
 
+    private RiftTribute tributePreview;
+    private BukkitTask tributeClock;
+    private final List<ItemDisplay> previewRelics = new ArrayList<>();
+
+    private void stopTributePreview() {
+        if (tributeClock != null) tributeClock.cancel();
+        tributeClock = null;
+        if (tributePreview != null) tributePreview.clear();
+        tributePreview = null;
+        for (ItemDisplay relic : previewRelics) relic.remove();
+        previewRelics.clear();
+    }
+
+    private List<RiftTribute.Winner> tributeWinners() {
+        List<RiftTribute.Winner> result = new ArrayList<>();
+        if (retainVictoryMemorial()) {
+            for (var entry : recordedMemorialWinners) {
+                UUID who = parseUuidOrNull(entry.uuid());
+                if (who != null) result.add(new RiftTribute.Winner(who, entry.nickname()));
+            }
+        } else {
+            for (UUID who : officialRewardRoster.isEmpty() ? participantUuids : officialRewardRoster) {
+                String name = offlineName(who);
+                if (name != null && !name.isBlank()) result.add(new RiftTribute.Winner(who,name));
+            }
+        }
+        return result;
+    }
+
+    private void handleTributePreview(CommandSender sender, String[] args) {
+        if (args.length == 2 && "stop".equalsIgnoreCase(args[1])) {
+            stopTributePreview();
+            message(sender,"&aПросмотр завершён.");
+            return;
+        }
+        if (!(sender instanceof Player player) || args.length!=2 || !"finale".equalsIgnoreCase(args[1])) {
+            message(sender,"&e/cmend preview finale | stop");
+            return;
+        }
+        if (isOfficialAttemptActive() || isCombatPhase() || testCombatAiMode || victoryCeremonyTask!=null) {
+            message(sender,"&cДождись завершения боя или церемонии.");
+            return;
+        }
+        stopTributePreview();
+        Location origin=player.getLocation();
+        Location anchor=origin.clone().add(0,0,-8);
+        anchor.setYaw(0);
+        anchor.setPitch(0);
+        if (!anchor.getWorld().isChunkLoaded(anchor.getBlockX()>>4,anchor.getBlockZ()>>4)) {
+            message(sender,"&cПлощадка не загружена.");
+            return;
+        }
+        List<RiftTribute.Winner> cast = tributeWinners();
+        if (cast.isEmpty()) {
+            cast.add(new RiftTribute.Winner(player.getUniqueId(),player.getName()));
+            for (Player other : player.getWorld().getPlayers()) {
+                if (other!=player && player.canSee(other) && cast.size()<9
+                        && other.getLocation().distanceSquared(origin)<32*32)
+                    cast.add(new RiftTribute.Winner(other.getUniqueId(),other.getName()));
+            }
+        }
+        List<VictoryCeremonyPolicy.Entry> entries=VictoryCeremonyPolicy.entries(Math.max(1,cast.size()),1,true);
+        long owner=generation;
+        int[] elapsed={0};
+        tributePreview=new RiftTribute(anchor,e -> {});
+        message(sender,"&bФинал · смотри на север (−Z), в восьми блоках. Только визуал. /cmend preview stop");
+        tributeClock=Bukkit.getScheduler().runTaskTimer(this, () -> {
+            try {
+                int t=elapsed[0];
+                elapsed[0]+=2;
+                if (!player.isOnline() || player.getWorld()!=anchor.getWorld()
+                        || player.getLocation().distanceSquared(anchor)>64*64 || generation!=owner
+                        || isOfficialAttemptActive() || isCombatPhase() || testCombatAiMode
+                        || t>=BossDefeatSequencePolicy.TOTAL_TICKS+VictoryCeremonyPolicy.TOTAL_TICKS+240) {
+                    stopTributePreview();
+                    return;
+                }
+                if(t==0) tributePreview.silhouette();
+                tributePreview.kneel(t);
+                RiftTribute.corona(anchor,t);
+                int local=t-BossDefeatSequencePolicy.TOTAL_TICKS;
+                if(local<0) return;
+                if(local==0) tributePreview.monument(cast);
+                var stage=VictoryCeremonyPolicy.stageAt(local);
+                if(local < VictoryCeremonyPolicy.artifactsAppearAt()) {
+                    renderVictoryCoreAwakening(anchor,local,stage);
+                    return;
+                }
+                if(local==VictoryCeremonyPolicy.artifactsAppearAt()) {
+                    for(var entry:entries) {
+                        ItemDisplay display=anchor.getWorld().spawn(anchor,ItemDisplay.class);
+                        previewRelics.add(display);
+                        display.setPersistent(false);
+                        display.setItemStack(victoryCeremonyItem(entry.artifact()));
+                        display.setBrightness(new Display.Brightness(15,15));
+                        display.setTeleportDuration(2);
+                    }
+                }
+                if(local>=VictoryCeremonyPolicy.TOTAL_TICKS) {
+                    for(ItemDisplay display:previewRelics) display.remove();
+                    previewRelics.clear();
+                    return;
+                }
+                if(local==VictoryCeremonyPolicy.rareFocusAt()) renderVictoryRareAccent(anchor);
+                for(int i=0;i<previewRelics.size();i++) {
+                    double a=VictoryCeremonyPolicy.orbitAngle(i,previewRelics.size(),local);
+                    ItemDisplay display=previewRelics.get(i);
+                    display.teleport(anchor.clone().add(2.6*Math.cos(a),2.1+VictoryCeremonyPolicy.bobOffset(i,local),2.6*Math.sin(a)));
+                    display.setTransformation(victoryCeremonyTransform(entries.get(i),local));
+                }
+            } catch(RuntimeException failure) {
+                stopTributePreview();
+                getLogger().log(Level.WARNING,"RIFT_TRIBUTE_PREVIEW",failure);
+            }
+        },1L,2L);
+    }
+
     private void spawnVictoryMemorialVisuals(World world) {
         if (world == null || !shouldShowVictoryMemorial()) {
             return;
@@ -69542,6 +69793,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location location = new Location(world, coreX + 0.5D, coreY + 2.25D, coreZ + 0.5D);
         TextDisplay display = world.spawn(location, TextDisplay.class);
         tag(display, EVENT_KIND_MEMORIAL, 0, false);
+        RiftTribute monument=new RiftTribute(coreLocation(),entity -> tag(entity,EVENT_KIND_MEMORIAL,0,false));
+        try {
+            monument.monument(tributeWinners());
+        } catch(RuntimeException unavailable) {
+            monument.clear();
+            getLogger().log(Level.WARNING,"RIFT_TRIBUTE_DECOR",unavailable);
+        }
         // V6 Phase 4 (CoreMemorialService): a raid roster is bounded instead of
         // joined into one ever-growing line. The viewport packs names three per
         // line, caps the block, and replaces the last line with "…и ещё N" when
@@ -69652,6 +69910,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (world == null) {
             return;
         }
+        if (tick % 2 == 0) {
+            for (int i=0;i<16;i++) {
+                double a = Math.PI*i/8 + tick*.09D;
+                double r = .55D + 3.8D*Math.sin(Math.PI*tick/160D);
+                Location glow=anchor.clone().add(r*Math.cos(a),.3+tick*.036D+Math.sin(a*4)*.37,r*Math.sin(a));
+                world.spawnParticle(Particle.END_ROD,glow,1,.04,.04,.04,.01);
+            }
+        }
         double progress = stage == VictoryCeremonyPolicy.Stage.CORE_AWAKEN
                 ? tick / (double) VictoryCeremonyPolicy.CORE_AWAKEN_TICKS
                 : 1.0D;
@@ -69761,7 +70027,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private Transformation victoryCeremonyTransform(
             VictoryCeremonyPolicy.Entry entry, long tick) {
-        float scale = entry.rare() ? 0.72F : 0.52F;
+        float rise = Math.clamp((tick - VictoryCeremonyPolicy.artifactsAppearAt()) / 23F, 0F, 1F);
+        float exit = Math.clamp((VictoryCeremonyPolicy.TOTAL_TICKS - tick) / 22F, 0F, 1F);
+        float scale = (entry.rare() ? 1.16F : .82F) * (.04F + .96F * rise * exit);
+        scale *= 1F + .28F * (float)Math.sin(Math.PI * rise);
         if (entry.rare()
                 && VictoryCeremonyPolicy.stageAt(tick) == VictoryCeremonyPolicy.Stage.RARE_FOCUS) {
             double pulse = 0.5D + 0.5D * Math.sin(tick * 0.35D);
@@ -73350,11 +73619,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         String[] normalizedArgs = BossCommandPolicy.normalize(args);
         if (normalizedArgs != args) return onTabComplete(sender, command, alias, normalizedArgs);
         if (args.length == 1) {
-            return List.of("status", "return", "debug", "recovery", "core", "arena", "gate", "door", "portalroom", "resources", "ritual", "wave", "boss", "spawn", "client", "test", "cleanup", "reset", "unlock").stream()
+            return List.of("status", "return", "debug", "recovery", "preview", "core", "arena", "gate", "door", "portalroom", "resources", "ritual", "wave", "boss", "spawn", "client", "test", "cleanup", "reset", "unlock").stream()
                     .filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
         }
         if (args.length == 2) {
             return switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "preview" -> List.of("finale","stop");
                 case "return" -> List.of("enter");
                 case "debug" -> List.of("status", "dump", "capture", "invariants", "packets", "objectives", "hazards", "perf", "ai", "trace", "bosshitbox", "bosshp");
                 case "core" -> List.of("set", "setat", "info", "rebuild", "remove");

@@ -102,6 +102,34 @@ final class WaveTwoObserverDeathRenderer {
             count += 4;
         }
         matrices.popPose();
+        // A second, delayed wave shears across the equator. Wedges bend
+        // away from the core while the leading rim cools from white to indigo.
+        if (bursting && !reduced) {
+            for (int band = 0; band < 2; band++) {
+                float t = Math.clamp((after - band * .15F) / .81F, 0F, 1F);
+                if (t <= 0 || t >= 1) continue;
+                matrices.pushPose();
+                matrices.translate(lane.x(), lane.y() + lane.length(), lane.z());
+                matrices.rotateDegrees(Axis.XP, band == 0 ? 32F : -43F);
+                matrices.rotateDegrees(Axis.YP, (band == 0 ? 1 : -1) * (38F + t * 88F));
+                double outer = (.25D + (1 - Math.pow(1-t, 3)) * (band == 0 ? 6.3 : 4.8));
+                for (int i = 0; i < 28 && count+4 <= budget; i++) {
+                    double a = i * Math.PI / 14, b = a + .2D;
+                    double inner = outer * (.65 + t * .3 + .04 * Math.sin(i*3.1));
+                    double y = Math.sin(i*2.7 + t*8) * .43 * (1-t);
+                    int hot = color((1-t)*.87F, band==0 ? 0xFFE5AD : 0x87FBFF);
+                    int cold = color((1-t)*.31F, 0x8935EF);
+                    SpellVisualRenderer.quad(buffer, matrices.last(),
+                            new Vec3(inner*Math.cos(a),y,inner*Math.sin(a)),
+                            new Vec3(inner*Math.cos(b),y,inner*Math.sin(b)),
+                            new Vec3(outer*Math.cos(b),0,outer*Math.sin(b)),
+                            new Vec3(outer*Math.cos(a),0,outer*Math.sin(a)),
+                            new Vec3(0,1,0),hot,cold);
+                    count+=4;
+                }
+                matrices.popPose();
+            }
+        }
         if (bursting && count + 16 <= budget && after < .75F) {
             matrices.pushPose();
             matrices.translate(lane.x(), lane.y() + lane.length(), lane.z());
@@ -142,20 +170,23 @@ final class WaveTwoObserverDeathRenderer {
                 matrices.popPose();
             }
         }
-        if (bursting && after < .8F && count + DEBRIS_SHARDS * (SHARD.length * 4) <= budget) {
-            for (int shard = 0; shard < DEBRIS_SHARDS; shard++) {
+        if (bursting && !reduced && after < .92F) {
+            for (int shard = 0; shard < DEBRIS_SHARDS && count + SHARD.length*4 <= budget; shard++) {
                 double yaw = ((cast.seed() >>> (shard % 32)) & 0xFF) * (Math.PI * 2 / 256) + shard * .41D;
                 double pitch = -.55D + ((shard * 37) % 100) * .021D;
                 double speed = 1.2D + (shard % 7) * .32D;
                 double travel = speed * spread * SHARD_SPREAD;
                 double x = Math.cos(yaw) * travel;
                 double z = Math.sin(yaw) * travel;
-                double y = Math.max(-2.2D, Math.sin(pitch) * travel) + .35D - after * 1.1D;
+                double y = Math.max(-2.2D, Math.sin(pitch) * travel) + .35D + after * .8D - after * after * 3.8D;
                 matrices.pushPose();
                 matrices.translate(lane.x() + x, lane.y() + lane.length() + y, lane.z() + z);
                 matrices.rotateDegrees(Axis.YP, (float)(yaw * 57.2957795D));
                 matrices.rotateDegrees(Axis.XP, (float)(pitch * 57.2957795D));
-                matrices.scale(.09F, .09F, .09F);                int tint = color((1 - after) * .8F, shard % 3 == 0 ? 0xE7B9FF : 0x9E7BFF);
+                matrices.rotateDegrees(Axis.ZP, after * (shard % 2 == 0 ? 480 : -360));
+                float size = (.09F + .026F * (shard%4)) * (1-after*after);
+                matrices.scale(size, size*2.3F, size);
+                int tint = color((1 - after) * .8F, shard % 3 == 0 ? 0xE7B9FF : 0x9E7BFF);
                 for (Facet facet : SHARD) {
                     SpellVisualRenderer.quad(buffer, matrices.last(), facet.a(), facet.b(), facet.c(),
                             facet.d(), facet.normal(), tint, tint & 0x22FFFFFF);

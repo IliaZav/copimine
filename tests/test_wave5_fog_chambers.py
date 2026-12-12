@@ -39,7 +39,7 @@ public class Probe {
         check(miss.y<miss.x);
         Vec2 hit=arenaSpan(new Vec3(-4,2,5),new Vec3(1,0,0));
         check(Math.min(hit.y,3)<hit.x); // opaque terrain before arena entrance
-        check(BlackFogVolumePolicy.FOG_HEIGHT==4);
+        check(BlackFogVolumePolicy.FOG_HEIGHT==11);
         check(BlackFogVolumePolicy.CHAMBER_HEIGHT==3);
         check(BlackFogSmokePolicy.budget(255,true)==1);
         check(BlackFogSmokePolicy.budget(256,false)==0);

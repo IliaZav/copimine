@@ -213,6 +213,7 @@ public final class EditorSessionListener implements Listener {
                 p.sendActionBar(Component.text("Режим " + mode.label() + " · ЛКМ точка 1 · ПКМ точка 2"));
             });
         }
+        menu.button(19, Material.SPYGLASS, "Точные координаты", p -> openPrecision(p, session, 1));
         menu.button(18, Material.COMPASS, "Выбрать комнату", p -> openRoomMenu(p, session, 0));
         menu.button(20, Material.GLOW_INK_SAC, session.overlayVisible() ? "Скрыть рамки" : "Показать рамки", p -> {
             session.setOverlayVisible(!session.overlayVisible());
@@ -362,6 +363,38 @@ public final class EditorSessionListener implements Listener {
             openToolMenu(p, session);
         });
         menu.button(13, Material.ARROW, "Назад", p -> openToolMenu(p, session));
+        player.openInventory(menu.inventory);
+    }
+
+    private void openPrecision(Player player, EditorSession session, int step) {
+        Menu menu = new Menu(player.getUniqueId(), 36, "Координаты · шаг " + step);
+        for (int row=0; row<3; row++) {
+            int[] corner = row==0 ? session.corner1() : session.corner2();
+            String label = row==2 ? "Вся область" : "Угол " + (row+1) + " · "
+                    + (corner==null ? "выбрать" : java.util.Arrays.toString(corner));
+            String action = row==2 ? "shift" : "nudge"+(row+1);
+            String position = "pos"+(row+1);
+            menu.button(row*9, row==0 ? Material.CYAN_CONCRETE : row==1 ? Material.ORANGE_CONCRETE : Material.COMPASS,
+                    label, p -> {
+                        if (!action.equals("shift")) p.performCommand("cmdungeon "+position);
+                        openPrecision(p,session,step);
+                    });
+            for(int col=0;col<6;col++) {
+                int axis=col/2, delta=col%2==0 ? -step : step;
+                String command = "cmdungeon "+action+" "+(axis==0?delta:0)+" "+(axis==1?delta:0)+" "+(axis==2?delta:0);
+                menu.button(9*row+2+col, delta<0 ? Material.RED_DYE : Material.LIME_DYE,
+                        label+" · "+"XYZ".charAt(axis)+(delta>0?"+":"")+delta, p -> {
+                            p.performCommand(command);
+                            openPrecision(p,session,step);
+                        });
+            }
+        }
+        menu.button(27, Material.ARROW, "Назад", p -> openToolMenu(p,session));
+        menu.button(29, Material.REPEATER, "Сменить шаг · 1 / 4 / 16", p ->
+                openPrecision(p,session,step==1 ? 4 : step==4 ? 16 : 1));
+        menu.button(31, Material.ENDER_EYE, "Посмотреть в мире", Player::closeInventory);
+        if(session.selection()!=null) menu.button(35, Material.EMERALD, "Применить · "+dimensions(session.selection()),
+                p -> openSelectionMenu(p,session));
         player.openInventory(menu.inventory);
     }
 
@@ -826,6 +859,10 @@ public final class EditorSessionListener implements Listener {
             if (!session.overlayVisible()) continue;
             Location eye = player.getEyeLocation();
             double range = session.overlayRangeBlocks();
+            if (player.getWorld().getName().equals(session.world())) {
+                showCorner(player, session.corner1(), range, 0x43F6E9);
+                showCorner(player, session.corner2(), range, 0xFFAE58);
+            }
             String previewZoneId = session.previewZoneId();
             if (previewZoneId != null) {
                 var zone = sessions.inventory(id).find(previewZoneId).orElse(null);
@@ -861,6 +898,18 @@ public final class EditorSessionListener implements Listener {
                 remaining -= drawOutline(player, entry.bounds(), eye, range, budget,
                         Color.fromRGB(entry.type().color()), active);
             }
+        }
+    }
+
+    private static void showCorner(Player player, int[] pos, double range, int rgb) {
+        if (pos==null) return;
+        Location center=new Location(player.getWorld(),pos[0]+.5,pos[1]+.5,pos[2]+.5);
+        if (center.distanceSquared(player.getEyeLocation())>range*range) return;
+        var dust=new Particle.DustOptions(Color.fromRGB(rgb),1.65F);
+        for(int i=-4;i<=4;i++) for(int axis=0;axis<3;axis++) {
+            double v=i*.19;
+            player.spawnParticle(Particle.DUST,center.clone().add(axis==0?v:0,axis==1?v:0,axis==2?v:0),
+                    1,0,0,0,0,dust,true);
         }
     }
 

@@ -351,7 +351,7 @@ final class LastSealArenaReveal {
                     throw new IOException("site was modified during reveal at " + cell);
                 if (i % 96 == 0)
                     runRevealEffect(() -> crumble(world, cell.at(world).add(0, .55, 0), change.wall(), true));
-                if (fragments.size() < 56 && ((next & 3) == 0 || !change.wall() && (next & 1) == 0))
+                if (fragments.size() < 72 && ((next & 3) == 0 || !change.wall() && (next & 1) == 0))
                     runRevealEffect(() -> animate(world, block, change.wall(), now));
                 block.setType(Material.AIR, false);
                 next++;
@@ -380,7 +380,8 @@ final class LastSealArenaReveal {
         }
         if (open) {
             runRevealEffect(() -> environment.tick(now, Bukkit.getLogger()));
-            if (age % 12 == 0) runRevealEffect(() -> renderOpenFissures(world, age, protectedCell));
+            if (age % 10 == 0) runRevealEffect(() -> renderOpenFissures(world, age, protectedCell));
+            if (age % 5 == 0 && age >= 110) runRevealEffect(() -> horizon(world,age,protectedCell));
         }
         if (age >= 100) {
             for (Player player : world.getPlayers()) {
@@ -560,6 +561,33 @@ final class LastSealArenaReveal {
 
     // Eight falling arcs fan out from the vault. When the walls open their
     // tips race around the outer floor, then the light returns to the centre.
+    // Two counter-rotating crowns above the outer ring. The arcs grow upwards
+    // from the exposed wall line and never mark the floor as a damaging zone.
+    private void horizon(World world, long age, Predicate<Location> protectedCell) {
+        double reveal=Math.clamp((age-110)/105D,0,1);
+        double h=Math.min(24D,square.maxY()-plan.floor()-4D);
+        if(h<8) return;
+        int pillars=12;
+        for(int i=0;i<pillars;i++) {
+            double phase=Math.PI*2*i/pillars;
+            double wave=age*.037+phase*3;
+            double lift=Math.clamp(reveal*1.35-.32*(i%3)*.5,0,1);
+            int steps=age<=240 ? 9 : 5;
+            for(int j=0;j<steps;j++) {
+                double u=(j+((age/5)%4)*.25)/steps;
+                double r=plan.radius()*(.956-.22*u*u);
+                double angle=phase+Math.pow(u,2)*.48*(i%2==0?1:-1)+.07*Math.sin(wave)*u;
+                double y=4+h*(.8+.12*Math.sin(wave))*u*lift;
+                Location point=new Location(world,plan.x()+.5+Math.cos(angle)*r,plan.floor()+y,
+                        plan.z()+.5+Math.sin(angle)*r);
+                if(!world.isChunkLoaded(point.getBlockX()>>4,point.getBlockZ()>>4)
+                        || protects(point,owner) || protectedCell.test(point) || !point.getBlock().isPassable()) continue;
+                if(j==steps-1) world.spawnParticle(Particle.END_ROD,point,2,.08,.08,.08,.009);
+                else world.spawnParticle(Particle.DUST,point,1,.04,.05,.04,0,i%2==0?FISSURE_EDGE:FISSURE_DEPTH);
+            }
+        }
+    }
+
     private void outerRupture(World world, long age, Predicate<Location> protectedCell) {
         for (int arm = 0; arm < 8; arm++) {
             for (int tail = 0; tail < 10; tail++) {
@@ -631,7 +659,7 @@ final class LastSealArenaReveal {
         int hash = Math.floorMod(block.getX() * 31 + block.getY() * 17 + block.getZ() * 13, 11);
         float drift = (hash - 5) * .19F;
         float rise = wall ? Math.max(0, Math.min(1.4F + hash * .13F, square.maxY() - block.getY() - 2)) : .65F;
-        float travel = wall ? 1.15F : .38F;
+        float travel = wall ? 1.48F + .13F * hash : .64F;
         var axis = new Vector3f(nz, .3F, -nx).normalize();
         var lift = new Transformation(new Vector3f(nx * travel - nz * drift, rise, nz * travel + nx * drift),
                 new Quaternionf().rotateAxis(.48F + hash * .05F, axis), new Vector3f(.91F), new Quaternionf());

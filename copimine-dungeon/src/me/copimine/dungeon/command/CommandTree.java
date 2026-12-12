@@ -240,8 +240,13 @@ public final class CommandTree {
         children.add(zone);
         children.add(target);
         children.add(editor);
-        children.add(playerCmd("pos1", builder));
-        children.add(playerCmd("pos2", builder));
+        for (String action : List.of("pos1","pos2","nudge1","nudge2","shift")) {
+            CommandNode xyz = CommandNode.argument(CommandNode.ArgType.INTEGER, "x", builder,
+                    CommandNode.argument(CommandNode.ArgType.INTEGER, "y", builder,
+                            CommandNode.number("z", -29999984, 29999984, builder).asCommand()));
+            CommandNode operation = CommandNode.literal(action, builder, false, false, true, xyz);
+            children.add(action.startsWith("pos") ? operation.asCommand() : operation);
+        }
         children.add(CommandNode.literal("select", builder, false, false, false,
                 argCmd(CommandNode.ArgType.ROOM_ID, "roomId", builder)));
         children.add(CommandNode.literal("create", builder, false, false, false,

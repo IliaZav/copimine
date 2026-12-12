@@ -9,7 +9,7 @@ class BlackFogVolumePolicyTest {
         // Actual GLSL envelope is executed in test_wave5_uniform_volume.py.
         assertTrue(BlackFogVolumePolicy.EXTINCTION_PER_BLOCK >= 2.0F
                 && BlackFogVolumePolicy.EXTINCTION_PER_BLOCK <= 2.5F);
-        assertEquals(4.0F, BlackFogVolumePolicy.FOG_HEIGHT);
+        assertEquals(11.0F, BlackFogVolumePolicy.FOG_HEIGHT);
     }
     @Test void everyPositionOnPlatformFindsItsExactClearBox() {
         for (int x = 0; x < 3; x++) for (int z = 0; z < 3; z++) {

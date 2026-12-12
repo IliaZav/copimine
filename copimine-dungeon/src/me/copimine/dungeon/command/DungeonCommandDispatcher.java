@@ -304,24 +304,40 @@ public final class DungeonCommandDispatcher {
                 lines.add("Режим редактора: " + mode.label() + " (" + mode.token() + ").");
                 return CommandResponse.ok(lines);
             }
-            case "pos1" -> {
+            case "pos1", "pos2", "nudge1", "nudge2", "shift" -> {
+                if (actor.console() || !actor.explicitPosition()) return CommandResponse.fail("Нужен игрок в мире.");
                 EditorSession session = requireSession(actor, lines);
-                if (session == null) {
-                    return CommandResponse.fail(lines);
+                if (session == null) return CommandResponse.fail(lines);
+                int[] input = route.argument("x") == null ? actor.position() : new int[]{
+                        Integer.parseInt(route.argument("x")), Integer.parseInt(route.argument("y")),
+                        Integer.parseInt(route.argument("z"))};
+                boolean absolute = path.startsWith("pos");
+                boolean first = !path.endsWith("2"), second = !path.endsWith("1");
+                int[] a = session.corner1(), b = session.corner2();
+                if (!absolute && (!actor.world().equals(session.world()) || first && a==null || second && b==null))
+                    return CommandResponse.fail("Сначала выберите нужные углы в текущем мире.");
+                for (int i=0;i<3;i++) {
+                    int limit = i==1 ? 2048 : 29999984;
+                    long v1 = input[i] + (absolute || !first ? 0L : (long)a[i]);
+                    long v2 = input[i] + (absolute || !second ? 0L : (long)b[i]);
+                    if (first && Math.abs(v1)>limit || second && Math.abs(v2)>limit)
+                        return CommandResponse.fail("Координата за пределами мира. Выделение сохранено.");
+                    if (!absolute && first) a[i]=(int)v1;
+                    if (!absolute && second) b[i]=(int)v2;
                 }
                 session.setWorld(actor.world());
-                session.setCorner1(actor.x(), actor.y(), actor.z());
-                lines.add("Точка 1: " + format(actor.position()) + " в мире '" + actor.world() + "'.");
-                return CommandResponse.ok(lines);
-            }
-            case "pos2" -> {
-                EditorSession session = requireSession(actor, lines);
-                if (session == null) {
-                    return CommandResponse.fail(lines);
+                if (first) {
+                    int[] pos=absolute ? input : a;
+                    session.setCorner1(pos[0],pos[1],pos[2]);
+                    lines.add("Точка 1: " + format(pos));
                 }
-                session.setWorld(actor.world());
-                session.setCorner2(actor.x(), actor.y(), actor.z());
-                lines.add("Точка 2: " + format(actor.position()) + " в мире '" + actor.world() + "'.");
+                if (second) {
+                    int[] pos=absolute ? input : b;
+                    session.setCorner2(pos[0],pos[1],pos[2]);
+                    lines.add("Точка 2: " + format(pos));
+                }
+                session.setOverlayVisible(true);
+                if (session.selection()!=null) lines.add(actor.world()+" · "+session.selection().describe());
                 return CommandResponse.ok(lines);
             }
             case "select" -> {

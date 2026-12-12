@@ -7,7 +7,7 @@ import java.util.Set;
 /** Uniform arena fog tuning plus legacy bounded platform geometry helpers. */
 public final class BlackFogVolumePolicy {
     public static final float EXTINCTION_PER_BLOCK = 2.2F;
-    public static final float FOG_HEIGHT = 4.0F;
+    public static final float FOG_HEIGHT = 11.0F;
     public static final float CHAMBER_HEIGHT = 3.0F;
     private BlackFogVolumePolicy() {}
     public record Cell(int x, int z) {}

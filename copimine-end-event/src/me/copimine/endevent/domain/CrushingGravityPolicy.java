@@ -17,7 +17,7 @@ public final class CrushingGravityPolicy {
     /** Windup 1.6..2.2 s. */
     public static final int WARNING_MIN_TICKS = 32;
     public static final int WARNING_MAX_TICKS = 44;
-    public static final int WARNING_TICKS = 38;
+    public static final int WARNING_TICKS = 40;
     /** Live field 5..7 s, plus a 1..2 s visible collapse at the end. */
     public static final int ACTIVE_MIN_TICKS = 100;
     public static final int ACTIVE_MAX_TICKS = 140;
@@ -60,14 +60,14 @@ public final class CrushingGravityPolicy {
         VOID_MARK_CHAIN
     }
 
-    /** Controlled phases: Rift, Overload, and a grounded final stand. */
+    /** Controlled phases: Rift and Overload. */
     public static boolean phaseEligible(BossPhase phase, boolean cocoonIntact) {
         if (phase == null || cocoonIntact) {
             return false;
         }
         return switch (phase) {
-            case AWAKENING -> false;
-            case RIFT, OVERLOAD, LAST_SEAL -> true;
+            case AWAKENING, LAST_SEAL -> false;
+            case RIFT, OVERLOAD -> true;
         };
     }
 

@@ -27,7 +27,7 @@ public class FractureRestoreProbe {
   UUID id(){return id;}World world(){return world;}
   Map<BlockCellKey,String> originals(){return Map.of(key,"original[axis=x]");}
   List<BlockCellKey> cells(){return List.of(key);}}
- String eventId="test";long generation=8,nextCurrentRiftFractureBatchTick=90,lastSuperGeyserTick,riftClusterSinceTick;
+ String eventId="test";long generation=8,nextCurrentRiftFractureBatchTick=90,lastSuperGeyserTick,riftClusterSinceTick,superGeyserRetryAt;
  Set<UUID> riftClusterPair=new HashSet<>();int waveRetired;
  void retireRiftGeyserWave(){waveRetired++;}
  int currentRiftFractureCursor=2;Map<UUID,RiftFractureRuntimeState> activeCurrentRiftFractures=new HashMap<>();

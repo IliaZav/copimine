@@ -30,7 +30,9 @@ public class Wave7WarningAudioProbe {
         ENTITY_ENDERMAN_STARE, ENTITY_SKELETON_SHOOT,
         BLOCK_RESPAWN_ANCHOR_CHARGE, ITEM_TRIDENT_RETURN }
     static class Wave7NamedTrialActorPolicy {
-        enum Attack { MARKSMAN_QUICK_SHOT, MARKSMAN_HEAVY_SHOT, MARKSMAN_SPREAD_SHOT,
+        static final int MARKSMAN_ARROWS_PER_FAN=8;
+        static final double MARKSMAN_FAN_SPREAD_DEGREES=2.2D;
+        enum Attack { MARKSMAN_QUICK_SHOT, MARKSMAN_HEAVY_SHOT, MARKSMAN_SPREAD_SHOT, MARKSMAN_PAIRED_CROSSFIRE,
             MARKSMAN_SKY_HAIL,
             MARKSMAN_SUPPORT, ARCHMAGE_FANGS, ARCHMAGE_SPEAR, ARCHMAGE_STEP,
             ARCHMAGE_BEAM, ARCHMAGE_CIRCLE, ARCHMAGE_CROWN, ARCHMAGE_REPULSE, NONE }
@@ -160,6 +162,7 @@ public class Wave7WarningAudioProbe {
                 Wave7NamedTrialActorPolicy.Attack.MARKSMAN_QUICK_SHOT,
                 Wave7NamedTrialActorPolicy.Attack.MARKSMAN_HEAVY_SHOT,
                 Wave7NamedTrialActorPolicy.Attack.MARKSMAN_SPREAD_SHOT,
+                Wave7NamedTrialActorPolicy.Attack.MARKSMAN_PAIRED_CROSSFIRE,
                 Wave7NamedTrialActorPolicy.Attack.MARKSMAN_SUPPORT,
                 Wave7NamedTrialActorPolicy.Attack.ARCHMAGE_FANGS,
                 Wave7NamedTrialActorPolicy.Attack.ARCHMAGE_SPEAR,
@@ -170,7 +173,7 @@ public class Wave7WarningAudioProbe {
                 Wave7NamedTrialActorPolicy.Attack.ARCHMAGE_REPULSE)) {
             runtime.verify(a);
         }
-        System.out.println("PASS 11 named trial attacks: one sound on cast, repeated visual warning");
+        System.out.println("PASS 12 named trial attacks: one sound on cast, repeated visual warning");
     }
 }
 """

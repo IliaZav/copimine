@@ -1,5 +1,6 @@
 package me.copimine.endevent.runtime;
 
+import me.copimine.endevent.domain.BossAnimationId;
 import java.util.EnumMap;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -27,6 +28,8 @@ public final class MobileLastSeal {
     private long nextHeavyAt;
     private Heavy active;
     private int cursor;
+    private int accepted;
+    private boolean resumeRotation;
     private int milestone;
     private long resumeHeavyDelay;
     private long[] resumeCooldowns;
@@ -43,6 +46,17 @@ public final class MobileLastSeal {
     public UUID boss() { return boss; }
     public Stage stage() { return stage; }
     public long age(long tick) { return Math.max(0, tick - started); }
+    public BossAnimationId revealPose(long tick) {
+        long elapsed = age(tick);
+        if (elapsed < 25) return BossAnimationId.PHASE_TRANSITION;
+        if (elapsed < 60) return BossAnimationId.CAST_CHARGE;
+        if (elapsed < 95) return BossAnimationId.GROUND_SLAM;
+        if (elapsed < 150) return BossAnimationId.SUMMON_CHANNEL;
+        if (elapsed < 175) return BossAnimationId.CAST_RELEASE;
+        if (elapsed < 230) return BossAnimationId.LAST_STAND_INTRO;
+        return BossAnimationId.IDLE_BREATH;
+    }
+
     public int milestone() { return milestone; }
     public Heavy active() { return active; }
 
@@ -70,14 +84,30 @@ public final class MobileLastSeal {
     public void restore() { stage = Stage.RESTORE; }
 
     public boolean tryHeavy(long tick, Predicate<Heavy> start) {
+        return tryHeavy(tick, () -> null, start);
+    }
+
+    /** One formation response may interrupt the rotation. The displaced slot goes first next time. */
+    public boolean tryHeavy(long tick, java.util.function.Supplier<Heavy> formation, Predicate<Heavy> start) {
         if (stage != Stage.MOBILE_COMBAT || active != null || tick < nextHeavyAt) return false;
         Heavy[] families = Heavy.values();
+        Heavy response = accepted >= 2 && !resumeRotation ? formation.get() : null;
+        if (response != null && response.ordinal() != cursor && tick >= ready.getOrDefault(response, 0L)) {
+            if (start.test(response)) {
+                active = response;
+                resumeRotation = true;
+                return true;
+            }
+            ready.put(response, tick + 20);
+        }
         for (int offset = 0; offset < families.length; offset++) {
             int index = (cursor + offset) % families.length;
             Heavy family = families[index];
             if (tick < ready.getOrDefault(family, 0L)) continue;
             if (start.test(family)) {
                 active = family;
+                accepted++;
+                resumeRotation = false;
                 cursor = (index + 1) % families.length;
                 return true;
             }

@@ -41,8 +41,9 @@ public final class CrushingGravityPolicyTest {
                 "Rift is the first eligible band");
         check(CrushingGravityPolicy.phaseEligible(BossPhase.OVERLOAD, false),
                 "Overload is eligible");
-        check(CrushingGravityPolicy.phaseEligible(BossPhase.LAST_SEAL, false),
-                "a grounded final stand is eligible");
+        check(!CrushingGravityPolicy.phaseEligible(BossPhase.LAST_SEAL, false),
+                "final stand has its own heavy rotation");
+        check(CrushingGravityPolicy.WARNING_TICKS % 5 == 0, "live beat aligns with render cadence");
         for (BossPhase phase : BossPhase.values()) {
             check(!CrushingGravityPolicy.phaseEligible(phase, true),
                     "an intact cocoon blocks Gravity in " + phase);

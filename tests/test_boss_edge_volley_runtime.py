@@ -87,7 +87,7 @@ public class BossEdgeVolleyRuntimeProbe {
     void stopCocoonBeam(String reason){}
     // V5.1: cancelBossCastForPhaseChange also resets the Guardian physical
     // melee / Crushing Gravity state, so the slice needs the seam.
-    void resetGuardianV5State(){}
+    Object crushingGravityBounds; long crushingGravityReadyAtMillis; void endCrushingGravity(String reason){} void resetGuardianV5State(){}
     void clearArenaInferno(){}
     // Owner request (V6 Phase 4): each signature spell is a once-per-HP-threshold
     // cast for one phase generation. Leaving OVERLOAD retires both ledgers and

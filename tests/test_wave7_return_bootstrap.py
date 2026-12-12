@@ -189,7 +189,7 @@ public class Wave7ReturnBootstrapProbe {
         "domain/wave7/EchoBehaviorStrategy.java", "domain/wave7/EchoLoadoutState.java",
         "runtime/RealitySplitChamberController.java",
         "runtime/RealitySplitTrialController.java", "runtime/RealitySplitEchoDuelState.java",
-        "runtime/AttemptLifecycleController.java", "runtime/MobileLastSeal.java",
+        "runtime/AttemptLifecycleController.java", "runtime/MobileLastSeal.java", "domain/BossAnimationId.java",
     )
     compile_result = subprocess.run(
         ["javac", str(ROOT / "tools/minecraft-26.3/protocol/src/main/java/me/copimine/protocol/EncounterGenerationPolicy.java"), "-encoding", "UTF-8", "-d", str(tmp_path), *(str(SOURCE / path) for path in paths), str(probe)],

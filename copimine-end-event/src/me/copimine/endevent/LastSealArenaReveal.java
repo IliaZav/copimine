@@ -91,7 +91,7 @@ final class LastSealArenaReveal {
         }
     }
     private record CollapseCell(Change change, int tick) { }
-    private record Fragment(BlockDisplay display, Transformation fall, long start, long end) { }
+    private record Fragment(BlockDisplay display, Transformation lift, Transformation fall, long start, long end) { }
 
     private final Path planPath;
     private final Path coreVisuals;
@@ -311,10 +311,20 @@ final class LastSealArenaReveal {
         if (!active(generation)) return;
         if (!world.getUID().equals(plan.worldId())) throw new IOException("arena world changed");
         fragments.removeIf(fragment -> {
-            if (fragment.display().isValid() && now >= fragment.start() && fragment.display().getInterpolationDelay() != 0) {
-                runRevealEffect(() -> {
+            if (fragment.display().isValid() && now >= fragment.start()) {
+                long elapsed = now - fragment.start();
+                boolean lift = elapsed < 10;
+                int duration = lift ? 10 : FALL_TICKS;
+                if (fragment.display().getInterpolationDuration() != duration) runRevealEffect(() -> {
                     fragment.display().setInterpolationDelay(0);
-                    fragment.display().setTransformation(fragment.fall());
+                    fragment.display().setInterpolationDuration(duration);
+                    fragment.display().setTransformation(lift ? fragment.lift() : fragment.fall());
+                    if (!lift) {
+                        Location tip = fragment.display().getLocation().add(
+                                fragment.lift().getTranslation().x, fragment.lift().getTranslation().y,
+                                fragment.lift().getTranslation().z);
+                        world.spawnParticle(Particle.END_ROD, tip, 2, .14, .14, .14, .03);
+                    }
                 });
             }
             if (fragment.end() > now) return false;
@@ -548,6 +558,21 @@ final class LastSealArenaReveal {
 
     private void beat(World world, Location core, long age) {
         int beat = open && age >= DURATION_TICKS - 20 ? 4 : open ? 3 : age >= 82 ? 2 : age >= 24 ? 1 : 0;
+        // Two counter-wound streams climb from the Core as the wall gives way.
+        if (age >= 15 && age <= 165) {
+            double progress = (age - 15) / 150D;
+            double height = Math.min(27D, square.maxY() - core.getY() - 2);
+            for (int arm = 0; arm < 2; arm++) for (int i = 0; i < 16; i++) {
+                double t = progress - i * .009D;
+                if (t <= 0 || height < 8) continue;
+                double yaw = arm * Math.PI + t * Math.PI * 4;
+                double radius = 2 + 8 * Math.sin(Math.PI * t);
+                Location at = core.clone().add(radius * Math.cos(yaw), height * t, radius * Math.sin(yaw));
+                if (!world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4) || !at.getBlock().isPassable()) continue;
+                world.spawnParticle(Particle.DUST, at, 1, .06, .06, .06, 0,
+                        new Particle.DustOptions(Color.fromRGB(i < 4 ? 0xffe6ad : 0xb682ff), 1.9F - i * .06F));
+            }
+        }
         if (beat <= lastBeat) return;
         lastBeat = beat;
         Sound cue = switch (beat) {
@@ -567,15 +592,22 @@ final class LastSealArenaReveal {
             display.setPersistent(false);
             display.setBrightness(new Display.Brightness(12, 12));
             display.setViewRange(1.15f);
-            display.setInterpolationDuration(FALL_TICKS);
+            display.setInterpolationDuration(0);
             display.setInterpolationDelay(-1);
         });
         double dx = at.getX() - plan.x(), dz = at.getZ() - plan.z();
         double length = Math.max(1, Math.hypot(dx, dz));
         float nx = (float) (dx / length), nz = (float) (dz / length);
-        var fall = new Transformation(new Vector3f(nx * 2.2f, wall ? -2.6f : -4f, nz * 2.2f),
-                new Quaternionf().rotateAxis(1.18f, nz, .15f, -nx), new Vector3f(.72f), new Quaternionf());
-        fragments.add(new Fragment(shard, fall, tick + 5, tick + FALL_TICKS + 6));
+        int hash = Math.floorMod(block.getX() * 31 + block.getY() * 17 + block.getZ() * 13, 11);
+        float drift = (hash - 5) * .19F;
+        float rise = wall ? Math.max(0, Math.min(1.4F + hash * .13F, square.maxY() - block.getY() - 2)) : .65F;
+        float travel = wall ? 1.15F : .38F;
+        var axis = new Vector3f(nz, .3F, -nx).normalize();
+        var lift = new Transformation(new Vector3f(nx * travel - nz * drift, rise, nz * travel + nx * drift),
+                new Quaternionf().rotateAxis(.48F + hash * .05F, axis), new Vector3f(.91F), new Quaternionf());
+        var fall = new Transformation(new Vector3f(nx * 2.2F - nz * drift, wall ? -2.6F : -4F, nz * 2.2F + nx * drift),
+                new Quaternionf().rotateAxis(1.95F + hash * .08F, axis), new Vector3f(.38F), new Quaternionf());
+        fragments.add(new Fragment(shard, lift, fall, tick + 5, tick + FALL_TICKS + 16));
         world.spawnParticle(Particle.BLOCK, at.clone().add(.5, .5, .5), 10,
                 .34, .30, .34, .035, block.getBlockData());
         if (!wall) world.spawnParticle(Particle.DUST, at.clone().add(.5, .2, .5), 12,

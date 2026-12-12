@@ -128,6 +128,7 @@ public final class RiftRamPolicy {
      */
     public static final double CHARGE_SPEED_EXPOSED = 1.45D;
     /** How close the Ravager must come to a player to hit during a charge. */
+    public static final int CHARGE_LOCK_TICKS = 14;
     public static final double CHARGE_HIT_RADIUS = 1.6D;
     /** Horizontal distance at which a charging Ravager counts as hitting the pillar. */
     public static final double PILLAR_IMPACT_RADIUS = 2.4D;

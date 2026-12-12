@@ -6,6 +6,26 @@ import me.copimine.endevent.runtime.MobileLastSeal;
 public final class MobileLastSealTest {
     public static void main(String[] args) {
         UUID boss = new UUID(0, 4);
+        var intro = new MobileLastSeal(7, boss, 50);
+        List<String> beats = new ArrayList<>();
+        for (long tick = 50; tick < 290; tick += 5) {
+            var pose = intro.revealPose(tick).wireId();
+            if (beats.isEmpty() || !beats.getLast().equals(pose)) beats.add(pose);
+        }
+        check(beats.equals(List.of("PHASE_TRANSITION", "CAST_CHARGE", "GROUND_SLAM",
+                "SUMMON_CHANNEL", "CAST_RELEASE", "LAST_STAND_INTRO", "IDLE_BREATH")),
+                "the reveal resolves before combat");
+        var adaptive = new MobileLastSeal(7, boss, 0);
+        adaptive.open(true, 240);
+        List<MobileLastSeal.Heavy> order = new ArrayList<>();
+        for (long tick = 260; tick <= 8260; tick += 500) {
+            check(adaptive.tryHeavy(tick, () -> MobileLastSeal.Heavy.RINGS, order::add), "ready cast");
+            adaptive.finishHeavy(tick);
+        }
+        check(order.get(0) == MobileLastSeal.Heavy.SWEEP && order.get(1) == MobileLastSeal.Heavy.GRAB
+                && order.get(2) == MobileLastSeal.Heavy.RINGS, "formation steers after opening");
+        check(order.get(3) == MobileLastSeal.Heavy.ERUPTION, "displaced cast keeps priority");
+        check(order.containsAll(List.of(MobileLastSeal.Heavy.values())), "preference cannot starve the rotation");
         var seal = new MobileLastSeal(7, boss, 10);
         check(!seal.open(true, 245), "reveal holds until its tick deadline");
         check(!seal.open(false, 250), "physical terrain must be open");

@@ -1127,7 +1127,7 @@ public final class RiftRamEncounter {
                 if(focus==null) { recover(); return; }
                 // Commit the last eight warning ticks so a player can dodge the
                 // visible line without the Ram snapping its final facing after them.
-                if (chargeAim==null || tick-actionTick < Math.max(1,RiftRamPolicy.chargeWindupTicks()-8))
+                if (chargeAim==null || tick-actionTick < Math.max(1,RiftRamPolicy.chargeWindupTicks()-RiftRamPolicy.CHARGE_LOCK_TICKS))
                     chargeAim=focus.getLocation().clone();
                 face(chargeAim);
                 chargeTell(focus, tick-actionTick);
@@ -1260,6 +1260,30 @@ public final class RiftRamEncounter {
                 : new Vector(focus.getX() - ram.getX(), 0, focus.getZ() - ram.getZ());
         if (heading.lengthSquared() < 1.0E-4D) heading = new Vector(0, 0, 1);
         heading.normalize();
+        int commit = windup - RiftRamPolicy.CHARGE_LOCK_TICKS;
+        if (focus != null && action != Action.CHARGE && (elapsed % 4 == 0 || elapsed == commit)) {
+            boolean locked = elapsed >= commit;
+            if (elapsed == commit)
+                ram.getWorld().playSound(ram.getLocation(), Sound.BLOCK_ANVIL_LAND, 1.4F, 1.35F);
+            var border = new Particle.DustOptions(Color.fromRGB(locked ? 0xFF763E : 0xBA8BFF), locked ? 1.35F : 1F);
+            Location center = ram.getLocation().clone();
+            center.setY(host.floorY() + 1.14D);
+            Vector side = new Vector(-heading.getZ(), 0, heading.getX()).multiply(RiftRamPolicy.CHARGE_HIT_RADIUS);
+            for (int step = 1; step <= 24; step++) {
+                center.add(heading);
+                if (!host.inArena(center) || !center.getWorld().isChunkLoaded(center.getBlockX() >> 4, center.getBlockZ() >> 4)
+                        || !center.getBlock().isPassable()) break;
+                if ((step & 1) != 0) continue;
+                for (int sign : new int[]{-1, 1}) {
+                    Location rail = center.clone().add(side.clone().multiply(sign));
+                    if (host.inArena(rail) && rail.getWorld().isChunkLoaded(rail.getBlockX() >> 4, rail.getBlockZ() >> 4)
+                            && rail.getBlock().isPassable())
+                        rail.getWorld().spawnParticle(Particle.DUST, rail, 1, 0, 0, 0, 0, border);
+                }
+                if (locked && step % 8 == ((elapsed - commit) / 2) % 8)
+                    center.getWorld().spawnParticle(Particle.CRIT, center, 3, .15D, .12D, .15D, .02D);
+            }
+        }
         Location eyes = ram.getLocation().clone().add(heading.clone().multiply(1.05D * bodyScale))
                 .add(0, 1.75D * bodyScale, 0);
         Vector eyeSide = new Vector(-heading.getZ(), 0, heading.getX()).multiply(0.3D * bodyScale);
@@ -2571,7 +2595,7 @@ public final class RiftRamEncounter {
             trampleFronts.add(new TrampleFront(contact,beat,elapsed));
             dust(contact,90,1.5,.3);
             ram.getWorld().playSound(contact,Sound.ENTITY_RAVAGER_STEP,2.1f,.5f);
-            ram.getWorld().playSound(contact,Sound.BLOCK_ANVIL_LAND,1.4f,.55f);
+            ram.getWorld().playSound(contact,Sound.BLOCK_ANVIL_LAND,1.4f,beat == trampleBeats - 1 ? .35f : .55f + beat * .08f);
         }
         Set<UUID> eligible=new HashSet<>();
         for(Player p:players) eligible.add(p.getUniqueId());
@@ -2650,14 +2674,15 @@ public final class RiftRamEncounter {
                 (int)Math.ceil(2*Math.PI*Math.max(1.0D,radius)/.65)));
         double floor = host.floorY() + 1.0D;
         var stone = Material.DEEPSLATE.createBlockData();
-        var hotSeam = new Particle.DustOptions(Color.fromRGB(0xD48DFF), 1.1F);
+        boolean finale = front.beat == trampleBeats - 1;
+        var hotSeam = new Particle.DustOptions(Color.fromRGB(finale ? 0xFFAD42 : 0xD48DFF), finale ? 1.5F : 1.1F);
         List<Player> nearby = viewers.stream().filter(viewer -> viewer.getWorld().equals(front.origin.getWorld()))
                 .filter(viewer -> viewer.getLocation().distanceSquared(front.origin) <= (radius + 36) * (radius + 36))
                 .toList();
         for (int i = 0; i < samples; i++) {
             double angle = 2 * Math.PI * i / samples;
             double cos = Math.cos(angle), sin = Math.sin(angle);
-            double crest = .36D + .23D * Math.abs(Math.sin(angle * 5 + front.beat * .8D));
+            double crest = (finale ? .64D : .36D) + .23D * Math.abs(Math.sin(angle * 5 + front.beat * .8D));
             Location seam = new Location(front.origin.getWorld(),
                     front.origin.getX() + cos * radius, floor + .08D, front.origin.getZ() + sin * radius);
             if (!host.inArena(seam)) continue;

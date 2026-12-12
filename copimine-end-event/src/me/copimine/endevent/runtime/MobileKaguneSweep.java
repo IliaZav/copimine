@@ -41,6 +41,7 @@ public final class MobileKaguneSweep {
         boolean hit(Player target);
     }
 
+    public int age(int tick) { return tick - started; }
     public Location root() { return root.clone(); }
     public ItemDisplay carrier() { return carrier; }
 

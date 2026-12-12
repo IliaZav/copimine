@@ -1469,6 +1469,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** One committed aim per cast. A restart cancels it rather than silently retargeting. */
     private record TrialAimLock(long generation, String event, long cast, Location point,
             Map<UUID, Location> fangMarks, Location floor, Location casterOrigin) { }
+    private final Map<UUID, Long> fanHoldUntil = new HashMap<>();
     private final Map<UUID, TrialAimLock> trialAimLocks = new HashMap<>();
     private record TrialFocus(UUID target, long untilTick) { }
     private final Map<UUID, TrialFocus> trialMovementFocus = new HashMap<>();
@@ -1737,6 +1738,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private static final int WAVE_SIX_STRUCTURE_JOURNAL_SLOTS = 7;
     private final List<HazardMutationJournal> riftFractureJournals = new ArrayList<>(RIFT_FRACTURE_JOURNAL_SLOTS);
     private long lastSuperGeyserTick = -1L;
+    private long superGeyserRetryAt;
     private long riftClusterSinceTick = -1L;
     private Set<UUID> riftClusterPair = Set.of();
     private int currentRiftFractureCursor;
@@ -5045,6 +5047,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         wardenEmergences.clear();
         trialPoseEmissions.clear();
         trialAimLocks.clear();
+        fanHoldUntil.clear();
         trialMovementFocus.clear();
         realitySplitTrialNextFireballTick.clear();
         realitySplitOrphanedSinceMillis.clear();
@@ -5071,6 +5074,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         tentaclePoseCapablePlayers.clear();
         trialPoseEmissions.clear();
         trialAimLocks.clear();
+        fanHoldUntil.clear();
         trialMovementFocus.clear();
         echoPresentationCapablePlayers.clear();
         ritualPrisonerAnchor = null;
@@ -6975,6 +6979,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // here can ever tick. Raise the flag first: the Last Seal restore below
         // still puts the original blocks back, but it must not create a task.
         pluginDisabling = true;
+        riftVault.clear();
         if (phase == EventPhase.BOSS_ACTIVE && mobileLastSeal != null
                 && (mobileLastSeal.stage() == MobileLastSeal.Stage.REVEAL
                     || mobileLastSeal.stage() == MobileLastSeal.Stage.MOBILE_COMBAT)) {
@@ -8965,6 +8970,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     ? pendingMobileLastSealResume : new MobileLastSeal(generation, boss.getUniqueId(), eventTickCounter);
             pendingMobileLastSealResume = null;
             lastSealGroundCollapse = mobileLastSeal.milestone();
+            lastSealRevealPose = null;
             lastSealScenePublishTick = Long.MIN_VALUE;
             freezeLastSealActor(boss);
             getLogger().info("LAST_SEAL_REVEAL_BEGIN generation=" + generation + " plan=" + site.digest());
@@ -9026,6 +9032,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private boolean tickLastSealGroundCollapse(LivingEntity boss) {
         if (!isMobileLastSeal(boss)) return true;
+        if (eventTickCounter < nextLastSealGroundCollapseTick) return true;
         Integer milestone = mobileLastSeal.nextMilestone(boss.getHealth(), bossMaxHealth(boss));
         if (milestone == null) return true;
         lastSealGroundCollapse = milestone;
@@ -9034,6 +9041,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             lastSealGroundCollapse--;
             return true;
         }
+        nextLastSealGroundCollapseTick = eventTickCounter + 30L;
         lastSealScenePublishTick = Long.MIN_VALUE;
         publishLastSealEnvironment(false, false);
         var scene = lastSealArena == null ? null : lastSealArena.environment();
@@ -9048,7 +9056,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             != lastSealGroundCollapse) continue;
                     var lane = cue.lanes().get(i);
                     Location at = new Location(origin.getWorld(), lane.x(), lane.y(), lane.z());
-                    spawnEventParticle(at, Particle.CLOUD, 28, 1.8D, 1.1D, 1.8D, .12D);
+                    spawnEventParticle(at, Particle.CLOUD, 20, 1.8D, 1.1D, 1.8D, .12D);
+                    spawnEventParticle(at, lastSealGroundCollapse == 1 ? Particle.ELECTRIC_SPARK : Particle.END_ROD,
+                            12, 1.2D, 2.4D, 1.2D, .17D);
                     at.getWorld().playSound(at, Sound.BLOCK_DEEPSLATE_BREAK, SoundCategory.BLOCKS, 1.6F, .55F);
                 }
             }
@@ -9152,6 +9162,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 throw new java.io.IOException("arena did not open by its reveal deadline");
             }
             freezeLastSealActor(boss);
+            try {
+                animateLastSealReveal(boss);
+            } catch (RuntimeException visualFailure) {
+                if (lastSealRevealPose != BossAnimationId.UNKNOWN)
+                    getLogger().log(Level.WARNING, "LAST_SEAL_INTRO_VISUAL_DEGRADED", visualFailure);
+                lastSealRevealPose = BossAnimationId.UNKNOWN;
+            }
             updateBossBar(boss);
             return true;
         } catch (java.io.IOException | RuntimeException error) {
@@ -9159,6 +9176,35 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             restoreLastSealArena();
             blockOfficialLastSeal(boss, "reveal-aborted");
             return true;
+        }
+    }
+
+    private BossAnimationId lastSealRevealPose;
+
+    private void animateLastSealReveal(LivingEntity boss) {
+        if (lastSealRevealPose == BossAnimationId.UNKNOWN) return;
+        BossAnimationId pose = mobileLastSeal.revealPose(eventTickCounter);
+        Location chest = boss.getLocation().add(0, boss.getHeight() * .64D, 0);
+        if (lastSealRevealPose != pose) {
+            lastSealRevealPose = pose;
+            sendBossAnimationVisualUpdate(boss, pose.wireId());
+            if (pose == BossAnimationId.CAST_RELEASE) {
+                chest.getWorld().playSound(chest, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.HOSTILE, 1.8F, .72F);
+                spawnEventParticle(chest, Particle.END_ROD, 44, .7D, .75D, .7D, .24D);
+            }
+        }
+        long age = mobileLastSeal.age(eventTickCounter);
+        if (age >= 95 && age < 150) {
+            // Converging strands return the energy of the opening vault to the chest.
+            for (int arm = 0; arm < 4; arm++) for (int sample = 0; sample < 7; sample++) {
+                double t = Math.clamp((150 - age + sample * 1.6D) / 55D, 0D, 1D);
+                double angle = arm * Math.PI / 2 + t * Math.PI;
+                Location point = chest.clone().add(6 * t * Math.cos(angle), 14 * t, 6 * t * Math.sin(angle));
+                if (isArenaLocation(point) && point.getWorld().isChunkLoaded(point.getBlockX() >> 4, point.getBlockZ() >> 4)
+                        && point.getBlock().isPassable())
+                    spawnEventParticle(point, sample == 0 ? Particle.END_ROD : Particle.ELECTRIC_SPARK,
+                            1, .05D, .05D, .05D, 0);
+            }
         }
     }
 
@@ -18905,6 +18951,32 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
+    private final RiftVault riftVault = new RiftVault();
+    private long vaultRetryTick;
+
+    private void tickRiftVault() {
+        if (eventTickCounter < vaultRetryTick) return;
+        try {
+            Location floor = (isOfficialAttemptActive() || testCombatAiMode || mobileLastSeal != null
+                    && mobileLastSeal.stage() == MobileLastSeal.Stage.REVEAL)
+                    && isConfigured() && phase != EventPhase.VICTORY_PROCESSING ? coreCombatAnchorLocation() : null;
+            if (floor == null) {
+                riftVault.clear();
+                return;
+            }
+            var protectedCell = lastSealProtectedCells();
+            riftVault.tick(floor, arenaMaxY, generation, eventTickCounter,
+                    mobileLastSeal == null ? -1 : mobileLastSeal.age(eventTickCounter),
+                    mobileLastSeal == null ? 0 : lastSealGroundCollapse,
+                    at -> at.getBlockX() < arenaMinX || at.getBlockX() > arenaMaxX
+                            || at.getBlockZ() < arenaMinZ || at.getBlockZ() > arenaMaxZ || protectedCell.test(at));
+        } catch (RuntimeException failure) {
+            vaultRetryTick = eventTickCounter + 600;
+            riftVault.clear();
+            getLogger().log(Level.WARNING, "RIFT_VAULT_VISUAL_DEGRADED", failure);
+        }
+    }
+
     private void tick() {
         if (!bootstrapped || !isEnabled()) {
             return;
@@ -18914,6 +18986,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         lastMainThreadWave = activeWave;
         lastMainThreadGeneration = generation;
         eventTickCounter += 5L;
+        tickRiftVault();
         tickWave6RitualRuntimeOnce();
         tickUncommittedRealitySplitBoundaryRollbacks();
         tickEventCombatProfiles();
@@ -28943,6 +29016,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         wardenEmergences.clear();
         trialPoseEmissions.clear();
         trialAimLocks.clear();
+        fanHoldUntil.clear();
         trialMovementFocus.clear();
         realitySplitTrialNextFireballTick.clear();
         realitySplitOrphanedSinceMillis.clear();
@@ -42431,6 +42505,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private void moveNamedTrialMarksman(LivingEntity actor, int chamber) {
+        if (eventTickCounter <= fanHoldUntil.getOrDefault(actor.getUniqueId(), -1L)) {
+            actor.setVelocity(new Vector(0, actor.getVelocity().getY(), 0));
+            return;
+        }
+        fanHoldUntil.remove(actor.getUniqueId());
         if (actor == null || !(actor instanceof Mob mob)) return;
         Player target = namedTrialMovementTarget(actor);
         if (target == null) return;
@@ -42670,11 +42749,28 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 if (playWarningSound) playTrialSound(actor, actor.getLocation(),
                         Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.55F, 0.7F);
             }
-            case MARKSMAN_SPREAD_SHOT -> {
-                renderNamedTrialAim(actor, actor.getEyeLocation(), direction,
-                        8.0D, 1.35D, Particle.CRIT);
+            case MARKSMAN_SPREAD_SHOT, MARKSMAN_PAIRED_CROSSFIRE -> {
+                boolean paired = attack == Wave7NamedTrialActorPolicy.Attack.MARKSMAN_PAIRED_CROSSFIRE;
+                Location bow = actor.getEyeLocation();
+                Location aim = namedTrialAim(actor, target);
+                Vector ray = aim.toVector().subtract(bow.toVector());
+                double half = (Wave7NamedTrialActorPolicy.MARKSMAN_ARROWS_PER_FAN - 1)
+                        * Wave7NamedTrialActorPolicy.MARKSMAN_FAN_SPREAD_DEGREES / 2D;
+                double spread = Math.toRadians(paired ? half * .5D : half * 1.35D + 3.5D);
+                for (int wing = -1; wing <= 1; wing++) {
+                    double c = Math.cos(wing * spread), s = Math.sin(wing * spread);
+                    Vector edge = new Vector(ray.getX() * c + ray.getZ() * s, aim.getY() - bow.getY(),
+                            ray.getZ() * c - ray.getX() * s);
+                    for (int i = 0; i < 8; i++) {
+                        double t = (i + .25D + (eventTickCounter / 5L % 4) * .2D) / 8D;
+                        emitTrialParticle(actor, bow.clone().add(edge.clone().multiply(t)),
+                                wing == 0 ? Particle.END_ROD : paired ? Particle.ELECTRIC_SPARK : Particle.CRIT,
+                                1, 0, 0, 0, 0);
+                    }
+                }
+                emitTrialParticle(actor, aim, Particle.CRIT, 4, .18D, .18D, .18D, .02D);
                 if (playWarningSound) playTrialSound(actor, actor.getLocation(),
-                        Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.6F, 1.0F);
+                        Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.6F, paired ? 1.55F : 1.0F);
             }
             case MARKSMAN_SKY_HAIL -> { /* The squad owns the locked area warning. */ }
             case MARKSMAN_SUPPORT -> {
@@ -42997,6 +43093,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         String scheduledEventId = eventId;
         int scheduledChamber = realitySplitChamberId(actor);
         TrialAimLock scheduledAim = trialAimLocks.get(actorId);
+        fanHoldUntil.put(actorId, eventTickCounter + delayTicks);
         Bukkit.getScheduler().runTaskLater(this, () -> {
             if (scheduledGeneration != generation || !scheduledEventId.equals(eventId)) return;
             Entity liveActor = Bukkit.getEntity(actorId);
@@ -53100,7 +53197,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         releaseBossCastMobility(boss, "phase-change");
         // V5.1: a phase change restores the Guardian melee clocks and ends any
         // running Crushing Gravity field so no old field survives the transition.
+        if (crushingGravityBounds != null) endCrushingGravity("phase-change");
+        long gravityCooldown = crushingGravityReadyAtMillis;
         resetGuardianV5State();
+        crushingGravityReadyAtMillis = gravityCooldown;
         if (bossPhase != BossPhase.OVERLOAD) {
             clearArenaInferno();
             overloadSignatures.reset();
@@ -56766,7 +56866,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         List<CrushingGravityPolicy.Hazard> hazards = activeCrushingGravityHazards();
         if (!CrushingGravityPolicy.mayCast(bossPhase, false, now,
                 crushingGravityReadyAtMillis, hazards)) return;
-        if (eventTickCounter % 40L != 0L) return;
+        if (bossAbilityPhaseTicks < 140L || bossAbilityPhaseTicks % 10L != 0L) return;
         var bounds = crushingGravityArenaBounds(boss);
         if (bounds == null) return;
         int exits = gravityEscapeRoutes(bounds, activeBossParticipants());
@@ -56999,6 +57099,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         break;
                     }
                 }
+                if (open && !arenaInfernoBlocks.isEmpty() && !arenaInfernoSafeBlocks.containsKey(
+                        new HazardPlanner.Point(at.getBlockX(), at.getBlockZ()))) open = false;
                 if (open && activeVoidMarkCenters.values().stream().noneMatch(mark ->
                         mark.getWorld() == at.getWorld() && mark.distanceSquared(at) < 9.0D)) available++;
             }
@@ -57011,8 +57113,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private List<CrushingGravityPolicy.Hazard> activeCrushingGravityHazards() {
         List<CrushingGravityPolicy.Hazard> hazards = new ArrayList<>();
         if (bossChestBeam != null) hazards.add(CrushingGravityPolicy.Hazard.CHEST_BEAM);
-        if (!arenaInfernoBlocks.isEmpty()) hazards.add(CrushingGravityPolicy.Hazard.ARENA_INFERNO);
-        if (!activeCurrentRiftFractures.isEmpty()) hazards.add(CrushingGravityPolicy.Hazard.END_GEYSER);
+        if ((!arenaInfernoBlocks.isEmpty() && arenaInfernoSafeBlocks.isEmpty())
+                || overloadFireRingTask != null || overloadForgeTask != null
+                || bossPhase == BossPhase.OVERLOAD && overloadSignatures.pending(bossAbilityPhaseTicks))
+            hazards.add(CrushingGravityPolicy.Hazard.ARENA_INFERNO);
+        if (riftGeyserWaveTask != null || !activeCurrentRiftFractures.isEmpty())
+            hazards.add(CrushingGravityPolicy.Hazard.END_GEYSER);
         if (bossFinalStrikeTask != null) hazards.add(CrushingGravityPolicy.Hazard.FINAL_STRIKE);
         if (isKaguneRingCastActive()) hazards.add(CrushingGravityPolicy.Hazard.KAGUNE_VOID_GAP);
         if (!activeVoidMarkCenters.isEmpty()) hazards.add(CrushingGravityPolicy.Hazard.VOID_MARK_CHAIN);
@@ -60509,7 +60615,52 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         && applyBossAbilityDamage(boss, target, 8D) && isActiveBossParticipant(target);
             }
         };
+        int age = cast.age(Bukkit.getCurrentTick());
+        int left = MobileKaguneSweep.WARNING - age;
+        if (age >= 0 && left >= 0 && left % 5 == 0 && host.active()) {
+            double radius = MobileKaguneSweep.RADIUS;
+            double pulse = radius * age / MobileKaguneSweep.WARNING;
+            for (int i = 0; i < 32; i++) {
+                double angle = i * Math.PI / 16D + age * .035D;
+                double x = Math.cos(angle), z = Math.sin(angle);
+                Location edge = root.clone().add(radius * x, .18D, radius * z);
+                if (!edge.getWorld().isChunkLoaded(edge.getBlockX() >> 4, edge.getBlockZ() >> 4)) continue;
+                spawnEventParticle(edge, left <= 15 ? Particle.END_ROD : Particle.WITCH, 1, 0, 0, 0, 0);
+                if (i % 2 == 0 && pulse > 0 && left > 0)
+                    spawnEventParticle(root.clone().add(pulse * x, .25D, pulse * z),
+                            Particle.ELECTRIC_SPARK, 1, 0, 0, 0, 0);
+            }
+            if (left % 15 == 0 && left < MobileKaguneSweep.WARNING)
+                root.getWorld().playSound(root, left == 0 ? Sound.ENTITY_PLAYER_ATTACK_SWEEP
+                        : Sound.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.HOSTILE, 1.3F, 1.5F - left * .025F);
+        }
         if (!cast.advance(Bukkit.getCurrentTick(), host) && mobileSweep == cast) stopMobileSweep("terminal");
+    }
+
+    private MobileLastSeal.Heavy preferredLastSealAttack(LivingEntity boss) {
+        Location center = boss.getLocation();
+        List<Location> visible = new ArrayList<>();
+        int close = 0;
+        double farthest = 0;
+        boolean cluster = false;
+        for (Player player : activeBossParticipants()) {
+            if (!isLastSealMajorTarget(player) || player.getWorld() != boss.getWorld()
+                    || !boss.hasLineOfSight(player)) continue;
+            Location at = player.getLocation();
+            double range = Math.hypot(at.getX() - center.getX(), at.getZ() - center.getZ());
+            if (range <= MobileKaguneSweep.RADIUS) close++;
+            farthest = Math.max(farthest, range);
+            for (Location other : visible) {
+                if (other.distanceSquared(at) <= 25D) cluster = true;
+            }
+            visible.add(at);
+        }
+        if (close >= 2) return MobileLastSeal.Heavy.SWEEP;
+        if (cluster) return MobileLastSeal.Heavy.ERUPTION;
+        if (farthest >= 18D) return MobileLastSeal.Heavy.BEAM;
+        if (visible.size() >= 3) return MobileLastSeal.Heavy.RINGS;
+        if (visible.size() == 2) return MobileLastSeal.Heavy.SCATTER;
+        return close == 1 ? MobileLastSeal.Heavy.GRAB : null;
     }
 
     private void tickLastSealMajorCast(LivingEntity boss, long now) {
@@ -60519,9 +60670,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || isKaguneRingCastActive() || hasActiveConstructLane() || bossAmbushOwnsMajorCast()
                 || bossChestBeam != null || eventTickCounter < mobileGrabRecoveryUntil;
         if (busy) return;
-        mobileLastSeal.finishHeavy(eventTickCounter);
+        if (mobileLastSeal.active() != null) {
+            nextGuardianPhysicalMillis = Math.max(nextGuardianPhysicalMillis, now + 750L);
+            mobileLastSeal.finishHeavy(eventTickCounter);
+        }
         if (now < bossSpellPauseUntilMillis || activeBossParticipants().isEmpty()) return;
-        mobileLastSeal.tryHeavy(eventTickCounter, family -> {
+        mobileLastSeal.tryHeavy(eventTickCounter, () -> preferredLastSealAttack(boss), family -> {
             if (family == MobileLastSeal.Heavy.SWEEP) return startMobileSweep(boss);
             EndRiftAiPolicy.BossSpell spell = switch (family) {
                 case GRAB -> EndRiftAiPolicy.BossSpell.AMBUSH_GRAB;
@@ -63980,13 +64134,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         long seed = riftFractureBatchSeed(participants.size());
-        boolean superGeyser = RiftFractureEruptionPolicy.superDue(
-                eventTickCounter, lastSuperGeyserTick, riftClusterSinceTick);
-        long deadline = lastSuperGeyserTick + RiftFractureEruptionPolicy.SUPER_INTERVAL_TICKS;
-        if (!superGeyser && deadline - eventTickCounter < RiftFractureEruptionPolicy.rapidBatchGap(participants.size())) {
-            nextCurrentRiftFractureBatchTick = deadline;
-            return;
-        }
+        boolean superGeyser = superGeyserReady();
+        // A rejected R8 footprint near a wall or the core must yield to the
+        // ordinary batches and the travelling strip. Only a journalled cast
+        // consumes the full cooldown. No catch-up burst on a late tick.
+        if (superGeyser) superGeyserRetryAt = eventTickCounter + RiftFractureEruptionPolicy.SUPER_RETRY_TICKS;
+        else wanted = Math.min(wanted, RiftFractureEruptionPolicy.MAX_SIMULTANEOUS / 2);
         int floorY = combatFloorY();
         Set<RiftFractureEruptionPolicy.TargetTile> targetTiles = new HashSet<>();
         Set<RiftFractureEruptionPolicy.TargetTile> clusteredTiles = new HashSet<>();
@@ -64000,10 +64153,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
         }
         Map<BlockCellKey, String> originals = new LinkedHashMap<>();
-        List<RiftFractureEruptionPolicy.Cell> cells = superGeyser && !clusteredTiles.isEmpty()
-                ? selectRiftFractureCells(world, anchor, 1, seed, originals, clusteredTiles) : List.of();
-        if (cells.isEmpty())
-            cells = selectRiftFractureCells(world, anchor, superGeyser ? 1 : wanted, seed, originals, targetTiles);
+        List<RiftFractureEruptionPolicy.Cell> cells = selectRiftFractureCells(world, anchor,
+                RiftFractureEruptionPolicy.MAX_SIMULTANEOUS, seed, originals, targetTiles);
+        if (superGeyser && !clusteredTiles.isEmpty()) {
+            cells = new ArrayList<>(cells);
+            cells.sort(java.util.Comparator.comparing(cell -> !clusteredTiles.contains(
+                    new RiftFractureEruptionPolicy.TargetTile(cell.x(), cell.z()))));
+        }
         if (cells.isEmpty()) {
             nextCurrentRiftFractureBatchTick = eventTickCounter + 20L;
             return;
@@ -64012,11 +64168,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Map<BlockCellKey, RiftGeyser> owners = new LinkedHashMap<>();
         List<RiftGeyser> geysers = new ArrayList<>();
         for (RiftFractureEruptionPolicy.Cell cell : cells) {
+            if (geysers.size() >= (superGeyser ? 1 : wanted)) break;
             long cue = seed + geysers.size() * 53L;
             var shape = superGeyser ? RiftFractureEruptionPolicy.Footprint.SUPER
                     : (cue & 1L) == 0L ? RiftFractureEruptionPolicy.Footprint.ROUND
                     : RiftFractureEruptionPolicy.Footprint.SQUARE;
-            double offset = superGeyser ? 0D : .5D;
+            double offset = shape.centerOffset(cue);
             Location center = new Location(world, cell.x() + offset, floorY + 1D, cell.z() + offset);
             Map<BlockCellKey, String> footprint = captureRiftGeyserFootprint(center, floorY, shape, cue);
             if (footprint.isEmpty() || footprint.keySet().stream().anyMatch(owners::containsKey)) continue;
@@ -64041,7 +64198,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             nextCurrentRiftFractureBatchTick = eventTickCounter + 20L;
             return;
         }
-        int batchGapTicks = RiftFractureEruptionPolicy.rapidBatchGap(participants.size());
+        int batchGapTicks = superGeyser ? RiftFractureEruptionPolicy.SUPER_WARNING_TICKS + 10
+                : RiftFractureEruptionPolicy.rapidBatchGap(participants.size());
         RiftFractureRuntimeState state = new RiftFractureRuntimeState(
                 UUID.randomUUID(), geysers, owners, selectedOriginals, eventTickCounter, batch);
         int warningTicks = state.geysers.getFirst().stage.warningTicks(eventTickCounter);
@@ -64062,6 +64220,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         if (superGeyser) {
+            superGeyserRetryAt = 0L;
             lastSuperGeyserTick = eventTickCounter;
             riftClusterSinceTick = eventTickCounter;
         }
@@ -64343,7 +64502,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 || bossAbilityState != BossAbilityState.NONE || guardianPhysicalMoveActive
                 || bossHazardReservationId != null || crushingGravityBounds != null
                 || !activeCurrentRiftFractures.isEmpty()
-                || RiftFractureEruptionPolicy.superDue(eventTickCounter, lastSuperGeyserTick, riftClusterSinceTick)) return;
+                || superGeyserReady()) return;
         var settings = getConfig().getConfigurationSection("boss.geyser-wave");
         int warning = settings == null ? 14 : Math.clamp(settings.getInt("warning-ticks", 14), 10, 80);
         int spacing = settings == null ? 5 : Math.clamp(settings.getInt("section-interval-ticks", 5), 3, 20);
@@ -64533,13 +64692,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         updateGeyserCluster(participants);
         if (riftGeyserWaveTask != null && riftGeyserWaveTask.isCancelled()) retireRiftGeyserWave();
         tryStartRiftGeyserWave(boss, participants);
-        boolean superDue = RiftFractureEruptionPolicy.superDue(eventTickCounter, lastSuperGeyserTick, riftClusterSinceTick);
+        boolean superDue = superGeyserReady();
         // Let existing erupting batches finish when the next directional cast is due.
         // A due super geyser retains priority over this drain.
         boolean drainForWave = !superDue && !activeCurrentRiftFractures.isEmpty()
                 && eventTickCounter >= riftGeyserWaveNextTick
                 && activeCurrentRiftFractures.values().stream().noneMatch(state -> state.restorationPending);
-        if (!drainForWave && riftGeyserWaveTask == null
+        boolean drainForGravity = bossAbilityPhaseTicks % 600L >= 440L && bossAbilityPhaseTicks % 600L < 560L
+                && System.currentTimeMillis() >= crushingGravityReadyAtMillis && !superDue;
+        if (!drainForWave && !drainForGravity && crushingGravityBounds == null && riftGeyserWaveTask == null
                 && activeCurrentRiftFractures.size() < RIFT_FRACTURE_JOURNAL_SLOTS
                 && (eventTickCounter >= nextCurrentRiftFractureBatchTick
                 || superDue && nextCurrentRiftFractureBatchTick - eventTickCounter <= 16L)) {
@@ -64562,10 +64723,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
+    private boolean superGeyserReady() {
+        return eventTickCounter >= superGeyserRetryAt
+                && RiftFractureEruptionPolicy.superDue(eventTickCounter, lastSuperGeyserTick, riftClusterSinceTick);
+    }
+
     private void updateGeyserCluster(List<Player> participants) {
         if (lastSuperGeyserTick == -1L) {
             // Make the first supergeyser reachable within a regular solo phase.
-            // Subsequent eruptions still use the normal 60-second interval.
+            // First opportunity after 12.5 to 17.5 seconds, then 30 to 35 seconds.
             lastSuperGeyserTick = eventTickCounter - RiftFractureEruptionPolicy.SUPER_INTERVAL_TICKS / 2L;
             if (lastSuperGeyserTick == -1L) lastSuperGeyserTick = -2L;
         }
@@ -64705,8 +64871,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         center.clone().add(0.0D, 0.12D, 0.0D),
                         3 + (int) (progress * 6.0D),
                         progress * 1.4D, 0.03D, progress * 1.4D, 0.0D, dust);
-                for (int edge = 0; edge < 12; edge++) {
-                    double angle = Math.PI * edge / 6.0D;
+                int samples = geyser.shape == RiftFractureEruptionPolicy.Footprint.SUPER ? 48 : 12;
+                for (int edge = 0; edge < samples; edge++) {
+                    double angle = 2 * Math.PI * edge / samples;
                     double x = Math.cos(angle), z = Math.sin(angle);
                     double extent = geyser.shape.isSquare()
                             ? radius / Math.max(Math.abs(x), Math.abs(z)) : radius;
@@ -64769,6 +64936,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             currentRiftFractureCells.clear();
             nextCurrentRiftFractureBatchTick = 0L;
             lastSuperGeyserTick = -1L;
+            superGeyserRetryAt = 0L;
             riftClusterSinceTick = -1L;
             riftClusterPair = Set.of();
             currentRiftFractureCursor = 0;

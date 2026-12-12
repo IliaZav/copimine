@@ -228,6 +228,7 @@ public record EndRiftPresentationEnvelope(Context context, String planDigest) {
                production / "domain/Wave7EchoDuelCellPolicy.java",
                production / "runtime/RealitySplitEchoDuelState.java",
                production / "runtime/MobileLastSeal.java",
+               production / "domain/BossAnimationId.java",
                production / "domain/ChestBeamPolicy.java",
                production / "domain/BossCastTimelinePolicy.java",
                production / "domain/OverloadSignatureSchedule.java",

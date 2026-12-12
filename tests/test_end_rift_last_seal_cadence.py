@@ -24,6 +24,8 @@ public class MobileSealDispatchProbe {
     static class LivingEntity {}
     enum BossAbilityState { NONE }
     final UUID owner = new UUID(0, 1);
+    long nextGuardianPhysicalMillis;
+    MobileLastSeal.Heavy preferredLastSealAttack(LivingEntity boss) { return null; }
     final MobileLastSeal mobileLastSeal = new MobileLastSeal(7, owner, 0);
     final long generation = 7;
     final String eventId = "probe";

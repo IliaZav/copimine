@@ -50,9 +50,12 @@ public final class RiftFractureEruptionPolicy {
     public static final double MINIMUM_SAFE_RATIO = 0.34D;
     /** The damage volume of the column. Matches the visible 8-12 block pillar. */
     public static final double GEYSER_RADIUS_BLOCKS = 1.9D;
-    public static final int SUPER_INTERVAL_TICKS = 1_200;
+    public static final int SUPER_INTERVAL_TICKS = 700;
     public static final int CLUSTER_HOLD_TICKS = 45;
-    public static final int CLUSTER_SUPER_MIN_INTERVAL_TICKS = 240;
+    public static final int CLUSTER_SUPER_MIN_INTERVAL_TICKS = 600;
+    public static final int SUPER_RETRY_TICKS = 80;
+    // R8 plus a player's half-width at walking speed, with a reaction margin.
+    public static final int SUPER_WARNING_TICKS = 50;
     private static final int MIN_RAPID_WARNING_TICKS = 14;
 
     public enum Footprint {
@@ -67,8 +70,13 @@ public final class RiftFractureEruptionPolicy {
             // 10x10 square is retired; only the ordinary eruption may be
             // square, and the super is always the round footprint.
             if (this == SUPER) return SUPER_RADIUS;
-            double minimum = this == SQUARE ? 1.5D : 2.15D;
-            return minimum + Math.floorMod(seed >>> 7, 4) * .16D;
+            if (this == SQUARE) return (seed & 128L) == 0 ? 1.5D : 2.0D;
+            return 2.15D + Math.floorMod(seed >>> 7, 4) * .16D;
+        }
+
+        /** Even widths straddle a block corner. Odd widths sit on a block centre. */
+        public double centerOffset(long seed) {
+            return this == SUPER || this == SQUARE && radius(seed) == 2D ? 0D : .5D;
         }
 
         /** True only for the ordinary square eruption. The super is round. */
@@ -91,7 +99,7 @@ public final class RiftFractureEruptionPolicy {
     }
 
     public static int rapidBatchGap(int players) {
-        return 10 + batchSizeForPlayers(players) / 2;
+        return players <= 4 ? 45 : players <= 10 ? 40 : 35;
     }
 
     public static boolean superDue(long tick, long lastSuper, long clusterSince) {
@@ -211,8 +219,9 @@ public final class RiftFractureEruptionPolicy {
             footprint = footprint == null ? Footprint.ROUND : footprint;
             long prepare = Math.max(0L, preparedAt);
             long warning = Math.max(prepare, warningStart);
-            long band = Math.max(rapid ? MIN_RAPID_WARNING_TICKS : MIN_WARNING_TICKS,
-                    Math.min(MAX_WARNING_TICKS, eruptionTick - warning));
+            long band = footprint == Footprint.SUPER ? SUPER_WARNING_TICKS
+                    : Math.max(rapid ? MIN_RAPID_WARNING_TICKS : MIN_WARNING_TICKS,
+                            Math.min(MAX_WARNING_TICKS, eruptionTick - warning));
             long erupt = warning + band;
             long collapse = Math.max(erupt + 1L,
                     Math.min(erupt + ERUPT_TICKS, collapseStart));
@@ -239,8 +248,9 @@ public final class RiftFractureEruptionPolicy {
         }
 
         public static Stage rapid(long batchStart, long seed, int order, Footprint footprint) {
-            long start = Math.max(0L, batchStart) + 3L * Math.max(0, order);
-            int warning = footprint == Footprint.SUPER ? 22 : MIN_RAPID_WARNING_TICKS + Math.floorMod(seed, 5);
+            // All roots in a batch expose the same response window on the 5-tick clock.
+            long start = Math.max(0L, batchStart);
+            int warning = footprint == Footprint.SUPER ? SUPER_WARNING_TICKS : MIN_WARNING_TICKS;
             int eruption = footprint == Footprint.SUPER ? 36 : 26;
             return new Stage(start, start, start + warning, start + warning + eruption,
                     start + warning + eruption + COLLAPSE_TICKS, true, footprint);

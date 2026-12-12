@@ -386,11 +386,16 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # animated chain reaction, so the merged client moved to 30 914 801 B after
     # `build/tools/build_client_visual.ps1` on the pinned Temurin 25 toolchain.
     # 8 December: textured detached Ram armor and mobile Last Seal presentation.
-    assert artifact['size'] == 30_944_984
+    # 12 December: the mobile Kagune sweep and the travelling ring now share one
+    # 20 Hz pose between Paper and Fabric (SWEEP_MARKER rendering plus the exact
+    # 7-block ring stems), so the merged client moved. Repinned from two
+    # independent `gradle test jar` builds that agreed byte for byte
+    # (30 948 724 B).
+    assert artifact['size'] == 30_948_724
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'b6e632c841830b8d939d8ae8c29a901d57eb64698adf938ed2921ab41149bc867c06ab42c81cc9b0abbbb11d2dd9e1ea10690861acf4a0977e67df3c89634604'
+        'b4b3798385f503cc9b189709121a7e34de28b9e470aa0644e5e10e34fc5cb027763bd4ba118bf5eb6d23df1353c037cd85b72e7540683106f43bc3e2a4de622b'
     )
 
 

@@ -14,6 +14,34 @@ public final class EndRiftTentacleAnimator {
     private static final float SOCKET_Y = 6.3125F;
     private static final java.util.Set<String> HOLD_CLIPS = java.util.Set.of("hold");
 
+    public static final int SWEEP_MARKER = 830119;
+    public static final int SWEEP_WARNING = 45, SWEEP_ACTIVE = 30, SWEEP_RECOVERY = 20;
+    public static final int SWEEP_DURATION = SWEEP_WARNING + SWEEP_ACTIVE + SWEEP_RECOVERY;
+
+    public static float sweepYaw(float heading, double age) {
+        double t = clamp01((age - SWEEP_WARNING) / SWEEP_ACTIVE);
+        // Keep the tell, strike and recovery continuous while retaining speed through the middle.
+        return heading + (float) (360D * t * t * (3D - 2D * t));
+    }
+
+    public static float sweepPitch(double age) {
+        double tilt = age < SWEEP_WARNING ? clamp01(age / SWEEP_WARNING)
+                : 1D - clamp01((age - SWEEP_WARNING - SWEEP_ACTIVE) / SWEEP_RECOVERY);
+        return (float) (-62D * tilt * tilt * (3D - 2D * tilt));
+    }
+
+    public static EndRiftTentaclePose.TentaclePose sweepPose(double age, long seed) {
+        if (age < SWEEP_WARNING) {
+            double t = clamp01(age / SWEEP_WARNING);
+            return poseFor("SMALL_WINDUP", (float) (t * t * (3D - 2D * t)), seed);
+        }
+        if (age <= SWEEP_WARNING + SWEEP_ACTIVE) {
+            return poseFor("SMALL_STRIKE", (float) ((age - SWEEP_WARNING) / SWEEP_ACTIVE), seed);
+        }
+        double t = clamp01((age - SWEEP_WARNING - SWEEP_ACTIVE) / SWEEP_RECOVERY);
+        return poseFor("SMALL_RECOVERY", (float) (t * t * (3D - 2D * t)), seed);
+    }
+
     private EndRiftTentacleAnimator() {
     }
 

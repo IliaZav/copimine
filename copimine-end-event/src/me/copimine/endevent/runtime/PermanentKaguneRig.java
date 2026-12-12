@@ -44,6 +44,11 @@ public final class PermanentKaguneRig {
         long seed = EndRiftTentacleAnimator.stableSeed(id.toString());
         TentaclePose pose = EndRiftTentacleAnimator.poseAt(
                 animation, Math.round(Math.max(0D, elapsedTicks) * 50D), durationTicks * 50L, seed);
+        return samplePose(root, pose, role);
+    }
+
+    /** Project an already-sampled pose, so the server sweep and its client share one bend. */
+    public static List<Section> samplePose(Location root, TentaclePose pose, String role) {
         float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), role);
         float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), role);
         Matrix4f rootMatrix = new Matrix4f().rotateY((float) Math.toRadians(-root.getYaw()))

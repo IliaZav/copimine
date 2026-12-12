@@ -12,8 +12,8 @@ public record KaguneRingFrame(int row, int stage, double radius, double previous
     public static final int EMERGE = 0, TRAVEL = 1, RETRACT = 2;
     public static final int EMERGE_TICKS = 20, TRAVEL_TICKS = 40, RETRACT_TICKS = 18, GAP_TICKS = 8;
     public static final double GAP_WIDTH = 2.6D;
-    public static final double RIG_SCALE = 1.4D;
-    public static final double HEIGHT = 7.8681D * .62D * RIG_SCALE;
+    public static final double HEIGHT = 7D;
+    public static final double RIG_SCALE = HEIGHT / (7.8681D * .62D);
     public static final double CONTACT_RADIUS = .75D;
     private static final int BASE_INSTANCES = 24;
     public static final int MAX_INSTANCES = 192;

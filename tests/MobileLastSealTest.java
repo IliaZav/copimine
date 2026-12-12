@@ -76,6 +76,94 @@ public final class MobileLastSealTest {
                 "old absolute tick never resets or instantly grants the committed cast");
         check(resumed.tryHeavy(560L, family -> family == MobileLastSeal.Heavy.SWEEP),
                 "remaining cooldown uses the new server clock");
+
+        checkpointKeepsTheFormationGate(boss);
+        legacyCheckpointStillResumes(boss);
+    }
+
+    /**
+     * A restarted fight must reproduce the uninterrupted cast order.  Losing
+     * {@code accepted} silently retires the formation response; losing
+     * {@code resumeRotation} spends the displaced slot one beat early.
+     */
+    private static void checkpointKeepsTheFormationGate(UUID boss) {
+        var uninterrupted = new MobileLastSeal(12, boss, 0L);
+        check(uninterrupted.open(true, REVEAL), "fresh fight opens");
+        List<String> warmup = new ArrayList<>();
+        play(uninterrupted, REVEAL, 500L, warmup);
+        check(warmup.stream().anyMatch(cast -> cast.endsWith(":" + MobileLastSeal.Heavy.SCATTER)),
+                "the warmed fight spends the formation response: " + warmup);
+        String checkpoint = uninterrupted.checkpoint(520L);
+        var restarted = MobileLastSeal.resume(checkpoint, 12, 0L);
+        String[] original = checkpoint.split("\\|", -1);
+        String[] roundTrip = restarted.checkpoint(520L).split("\\|", -1);
+        check(original.length == roundTrip.length, "checkpoint keeps its field count");
+        for (int index = 0; index < original.length; index++) {
+            if (index == 3) {
+                continue; // resume deliberately replays the reveal stage
+            }
+            check(original[index].equals(roundTrip[index]), "checkpoint field " + index
+                    + " did not survive the restart: " + checkpoint + " vs " + restarted.checkpoint(520L));
+        }
+        check("MOBILE_COMBAT".equals(original[3]) && "REVEAL".equals(roundTrip[3]),
+                "restart re-runs the reveal before ground combat");
+        check(restarted.open(true, REVEAL), "restart rechecks physical terrain");
+
+        List<String> baseline = new ArrayList<>();
+        play(uninterrupted, 520L, 2440L, baseline);
+        List<String> again = new ArrayList<>();
+        play(restarted, REVEAL, 2160L, again);
+
+        check(!baseline.isEmpty() && baseline.size() == again.size(),
+                "restarted schedule keeps every cast: " + baseline + " vs " + again);
+        long offset = 520L - REVEAL;
+        for (int index = 0; index < baseline.size(); index++) {
+            String[] left = baseline.get(index).split(":");
+            String[] right = again.get(index).split(":");
+            check(left[1].equals(right[1]), "restart changed the cast order at " + index
+                    + ": " + baseline + " vs " + again);
+            check(Long.parseLong(left[0]) - Long.parseLong(right[0]) == offset,
+                    "restart shifted the cast cadence at " + index);
+        }
+    }
+
+    private static void legacyCheckpointStillResumes(UUID boss) {
+        var legacy = new MobileLastSeal(13, boss, 0L);
+        legacy.open(true, REVEAL);
+        String resumed = "13|" + boss + "|MOBILE_COMBAT|0|0|60|0|0|0|0|0|0";
+        var seal = MobileLastSeal.resume(resumed, 13, 0L);
+        check(seal.open(true, REVEAL), "a v2 checkpoint still admits the fight");
+        check(!seal.tryHeavy(REVEAL + 40L, ignored -> true), "v2 spacing is preserved");
+        check(seal.tryHeavy(REVEAL + 60L, family -> family == MobileLastSeal.Heavy.SWEEP),
+                "v2 checkpoint keeps the rotation");
+        boolean rejected = false;
+        try {
+            MobileLastSeal.resume("13|" + boss + "|OUTCOME|0|0|60|0|0|0|0|0|0", 13, 0L);
+        } catch (IllegalArgumentException expected) {
+            rejected = true;
+        }
+        check(rejected, "a terminal checkpoint is refused");
+        boolean ownerRejected = false;
+        try {
+            MobileLastSeal.resume(resumed, 14, 0L);
+        } catch (IllegalArgumentException expected) {
+            ownerRejected = true;
+        }
+        check(ownerRejected, "a foreign generation is refused");
+    }
+
+    private static final long REVEAL = MobileLastSeal.REVEAL_TICKS;
+
+    private static void play(MobileLastSeal seal, long from, long to, List<String> casts) {
+        for (long tick = from; tick <= to; tick += 20L) {
+            if (seal.active() != null) {
+                seal.finishHeavy(tick);
+                continue;
+            }
+            if (seal.tryHeavy(tick, () -> MobileLastSeal.Heavy.SCATTER, ignored -> true)) {
+                casts.add(tick + ":" + seal.active());
+            }
+        }
     }
 
     private static void check(boolean condition, String reason) {

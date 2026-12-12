@@ -47,6 +47,21 @@ public final class RiftRamRecoveryPolicy {
                 && (!current || !ramDefeated || !defeated)) {
             throw new IllegalArgumentException("unproven-completion-receipt");
         }
+        if (explicitMovement && "true".equals(data.get("ram.complete"))) {
+            if (data.containsKey("ram.active-swarm")) {
+                throw new IllegalArgumentException("completion-with-live-reinforcements");
+            }
+            for (int ordinal = 1; ordinal <= RiftRamPolicy.PILLAR_COUNT; ordinal++) {
+                String release = data.get("ram.swarm." + ordinal);
+                String[] fields = release == null ? new String[0] : release.split(",", -1);
+                if (fields.length != 5) throw new IllegalArgumentException("completion-with-missing-release");
+                int booked = Integer.parseInt(fields[3]);
+                int admitted = Integer.parseInt(fields[4]);
+                if (booked < 0 || booked > RiftRamPolicy.SWARM_MAX || admitted != booked) {
+                    throw new IllegalArgumentException("completion-with-pending-reinforcements");
+                }
+            }
+        }
         return new Actors(ramDefeated, spawned, defeated, movement, skeletonId);
     }
 

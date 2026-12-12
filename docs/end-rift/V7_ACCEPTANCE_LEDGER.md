@@ -2997,3 +2997,57 @@ cancel.» (`run2-01-2026-12-12_01.43.51.png`). Второго `CREATIVE_TEST_STA
 | Полный 7-волновой официальный бой и награды `V7-25`/`V7-78` | `BLOCKED` | нужен официальный roster и полноразмерная арена |
 | Урон снарядами по Kagune (`setCollidable(false)`) | `BLOCKED` | прямое попадание снаряда в щупальце нативно не воспроизведено |
 | Серверный рестарт посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся; холодный рестарт с остатками волн проверен 2026-12-06 (`Done (43.900s)`, 0 SEVERE/ERROR) |
+
+## Реконсиляция Codex-кандидатов 2026-12-12
+
+База реконсиляции — `5deaad9e` (ветка `deepseek/end-rift-v7-full-rework`).
+Шесть кандидатов (`db8bc5b5`, `5cf91e88`, `2d7e3d43`, `06b5038b`, `9e5f0a48`,
+`fb6566f9`) не являются предками HEAD; их общая база `f3549055` — предок HEAD.
+Поэтому переносились только функциональные дефект-фиксы и общий код, а
+самостоятельно перереализованный в HEAD визуал считался superseded.
+
+| Коммит | Тема | Решение | Что именно перенесено |
+|---|---|---|---|
+| `db8bc5b5` | Восстановление хитбоксов Стража | **PORTED** | `BossHitboxController`: `MAX_PROXY_REPAIR_ATTEMPTS=3`, `PROXY_REPAIR_INTERVAL_TICKS=20`, `proxyRepairFailures`/`nextProxyRepairTick`, откат частичного рига и `cleanupWorlds` в `finishAdmission`; `BOSS_HITBOX_REPAIR_EXHAUSTED` в `CopiMineEndEvent` (официальный ивент → `freezeLastSealActor`+`RECOVERY_REQUIRED`, тест → `clearBossOnly`) |
+| `5cf91e88` | Чекпоинт мобильной Печати v3 | **PORTED** | `MobileLastSeal.CHECKPOINT_VERSION=3`, `FORMATION_GATE=2`, поля `accepted`/`resumeRotation`/`heavyDelay`; v2 читается как legacy |
+| `2d7e3d43` | Рой и завершение Тарана | **PORTED** (функциональная часть) | `RiftRamEncounter`: `SwarmRelease.nextAttempt`, throttle `tick < nextAttempt` + `nextAttempt = tick+10`, периметр-поиск `swarmSpawnSite` (81 кандидат), отказ `missing-swarm-receipt:N` при schema 4; `RiftRamRecoveryPolicy`: `completion-with-live/missing/pending-reinforcements` |
+| `06b5038b` | Плавный помах Кагуне и маршрут Тарана | **PARTIAL** | Перенесён общий помах: `EndRiftTentacleAnimator` SWEEP_* и `sweepPose/sweepYaw/sweepPitch`, `SWEEP_MARKER` в клиентском `EndRiftTentacleRenderer`, `MobileKaguneSweep` публикует только часы помаха (`ItemPresentationComponents.setFloats`), `PermanentKaguneRig.samplePose`, тик кольца на 20 Гц (`Bukkit.getCurrentTick`) и контакт на каждом 4-м тике, `KaguneRingFrame.HEIGHT=7` |
+| `9e5f0a48` | «Заземлить» помах и кузня | **PARTIAL** | Перенесены: финальная геометрия кольца (`HEIGHT=7`, `RIG_SCALE` из неё), отсутствие вертикального stretch у помаха, `InfernalForgePolicy` (импульс 8→14 тиков, удар 20→28 тиков, радиус 4.5→6.0). Кузнечные анимации и текстуры считаются superseded: в HEAD уже есть `ForgeRamAtlas`/`RiftRamArmorGeometry` |
+| `fb6566f9` | Анимация осадных башен и марксман шпиля | **NOT PORTED (feature)** | Требует одновременно расширить настил башни в `RiftRamEncounter` (+193 строки), новые item-модели/текстуру осадной башни и `platformDeckWidth/firingPerch`; без всего этого `onPlatform` начал бы разрешать стойку в воздухе. В HEAD работает узкая платформа; подтверждённого дефекта нет, а визуальная приёмка требует двух игроков |
+
+Часть `06b5038b` про маршрут Тарана (`pursue`/`canTelegraphCharge`/`avoidPillar`)
+не переносилась: HEAD уже содержит собственную переработку погони
+(`choosePursuitTarget` со скорингом вдоль коридора башни) и `avoidPillar` с
+разворотом корпуса по касательной (`N23-P1-10`), то есть кандидатская правка
+здесь superseded, а не дефект.
+
+### Доказательства реконсиляции
+
+- Полный `python -m pytest -q -rs tests`: **4015 passed, 11 skipped** (локально,
+  2026-12-12). Пропуски — только POSIX-права, Postgres DSN, симлинки и
+  отсутствующий локальный GrimAC-фикстур.
+- `PermanentKaguneRigTest` (server-bridge, запущен без Gradle через
+  рефлексивный раннер на Temurin 25): **8 passed, 0 failed**, включая новые
+  `circularSweepStaysCloseToTheGround` (crest = 2.50 ≤ 3.5),
+  `sweepTurnsOnceAndConnectsItsThreePoses` (355°→715°, стыки поз 0.000) и
+  `travellingWallHasSevenBlockStems` (`HEIGHT=7`).
+- `copimine-end-event/build-plugin.ps1 -CompileOnly` на Temurin 25.0.4.1:
+  `error: 0`.
+- Клиент собран дважды (`gradle --no-daemon ... test jar`, второй раз с
+  `--rerun-tasks`) на Gradle 9.8.1 / Temurin 25: оба раза
+  `CopiMineClient-0.1.5+26.3.jar` = **30 948 724 B**, SHA-512
+  `b4b37983…e2a4de622b`. Пин обновлён вместе с `thirdparty`-артефактом,
+  `thirdparty_manifest.json`, `checksums.txt`, `profile.lock.json`,
+  `docs/minecraft-26.3/README.md` и литералами
+  `tests/test_minecraft_migration_profile.py`.
+
+### Что осталось открытым после реконсиляции
+
+| Пункт | Статус | Причина |
+|---|---|---|
+| `fb6566f9` (широкий настил + марксман шпиля) | `NOT PORTED` | отдельная фича с новыми клиентскими ассетами; автономно не проверяется визуально |
+| Урон снарядами по видимым секциям Кагуне | `BLOCKED` | носители `setCollidable(false)`; прямое попадание стрелы нативно не воспроизведено |
+| Официальный ивент 2 игрока, волны 4–7, награды | `BLOCKED` | `requiredPlayers=2`; Creative full-run не входит в официальный roster |
+| Рестарт сервера посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся |
+
+Ни один из этих пунктов не выдан за pass.

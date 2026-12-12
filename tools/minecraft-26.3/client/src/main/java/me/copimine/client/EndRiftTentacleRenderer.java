@@ -129,6 +129,10 @@ public final class EndRiftTentacleRenderer {
                 Entity entity = ((ClientWorldAccessor) world).copimine$getEntities().get(entityUuid);
                 if (!(entity instanceof Display.ItemDisplay display)
                         || entity.isRemoved() || entity.getUUID() == null || !isTentacleCarrier(display)) continue;
+                if (componentMarker(display) == EndRiftTentacleAnimator.SWEEP_MARKER) {
+                    renderSweep(matrices, buffer, display, tickDelta, world);
+                    continue;
+                }
                 if (componentMarker(display) == KaguneSpellFrame.MARKER) {
                     KaguneSpellFrame frame = spellFrame(display);
                     if (frame != null) renderSpell(matrices, buffer, display, frame, tickDelta, world);
@@ -258,6 +262,33 @@ public final class EndRiftTentacleRenderer {
                     frame.kind() == KaguneSpellFrame.STAB ? 0xFFE0BCFF : 0xFFB8A7DC);
             matrices.popPose();
         }
+    }
+
+    /** Paper publishes only the sweep clock; this rebuilds the identical bend locally. */
+    private static void renderSweep(PoseStack matrices, VertexConsumer vertices,
+                                    Display.ItemDisplay display, float partialTick, ClientLevel world) {
+        CustomModelData data = display.getItemStack().get(DataComponents.CUSTOM_MODEL_DATA);
+        if (data == null) return;
+        Float heading = data.getFloat(2), previous = data.getFloat(3), current = data.getFloat(4);
+        if (heading == null || previous == null || current == null || !Float.isFinite(heading)
+                || !Float.isFinite(previous) || !Float.isFinite(current)
+                || previous < 0F || current < previous
+                || current > EndRiftTentacleAnimator.SWEEP_DURATION) return;
+        double age = previous + (current - previous) * Math.max(0F, Math.min(1F, partialTick));
+        Vec3 origin = display.getPosition(partialTick);
+        if (!finite(origin)) return;
+        var pose = EndRiftTentacleAnimator.sweepPose(age,
+                EndRiftTentacleAnimator.stableSeed(display.getUUID().toString()));
+        int light = net.minecraft.util.LightCoordsUtil.getLightCoords(world, display.blockPosition());
+        float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), "PERMANENT");
+        float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), "PERMANENT");
+        matrices.pushPose();
+        matrices.translate(origin.x, origin.y, origin.z);
+        matrices.rotate(Axis.YP, (float) Math.toRadians(-EndRiftTentacleAnimator.sweepYaw(heading, age)));
+        matrices.rotate(Axis.XP, (float) Math.toRadians(EndRiftTentacleAnimator.sweepPitch(age)));
+        matrices.scale(width, height, width);
+        RIG.render(matrices, vertices, pose, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF, true);
+        matrices.popPose();
     }
 
     private static boolean isRingCarrier(Display.ItemDisplay display) {

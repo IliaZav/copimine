@@ -25,7 +25,7 @@ def test_spire_casts_release_physical_arrows_and_resolve_once(tmp_path):
         "boolean ownsSpireAreaProjectile(Arrow arrow)", "void spireProjectileImpact(Arrow arrow, Location at)",
         "boolean anchorInArena(Location at)", "boolean spireImpactCanHit(Location at, Player player, double radius)",
         "void detonateRupture(Location at, List<Player> players, RuptureBolt bolt)",
-        "void tickSkeletonProjectiles()", "void cancelSkeletonProjectiles()",
+        "void traceSpireShot(Arrow arrow, int rgb)", "void tickSkeletonProjectiles()", "void cancelSkeletonProjectiles()",
     ))
     methods += "\n" + extract(adapter, "void onEventArrowHit(ProjectileHitEvent event)")
     probe = tmp_path / "SpireProjectileProbe.java"
@@ -46,7 +46,10 @@ import java.util.*;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.*;
 public class SpireProjectileProbe {
-    enum Particle { CRIT, SMOKE, EXPLOSION_EMITTER, LARGE_SMOKE }
+    record Color(int rgb) { static Color fromRGB(int rgb){return new Color(rgb);} }
+    enum Particle { CRIT, SMOKE, EXPLOSION_EMITTER, LARGE_SMOKE, DUST;
+        record DustOptions(Color color,float size){}
+    }
     enum Sound {
         BLOCK_BEACON_POWER_SELECT, BLOCK_AMETHYST_BLOCK_BREAK, BLOCK_BONE_BLOCK_BREAK,
         ENTITY_ENDER_DRAGON_SHOOT, ENTITY_SKELETON_SHOOT, ENTITY_ARROW_SHOOT,
@@ -64,6 +67,9 @@ public class SpireProjectileProbe {
         Vector subtract(Vector other){x-=other.x;y-=other.y;z-=other.z;return this;}
     }
     static class World {
+        final List<Particle.DustOptions> dust = new ArrayList<>();
+        void spawnParticle(Particle particle,Location at,int count,double x,double y,double z,double speed,
+                           Particle.DustOptions ink){dust.add(ink);}
         boolean cover;
         void playSound(Location at,Sound sound,float volume,float pitch){}
         void spawnParticle(Particle particle,Location at,int count,double x,double y,double z,double speed){}
@@ -79,6 +85,7 @@ public class SpireProjectileProbe {
         final World world; double x,y,z;
         Location(World world,double x,double y,double z){this.world=world;this.x=x;this.y=y;this.z=z;}
         public Location clone(){return new Location(world,x,y,z);}
+        Location add(Vector delta){return add(delta.x,delta.y,delta.z);}
         Location add(double dx,double dy,double dz){x+=dx;y+=dy;z+=dz;return this;}
         void setY(double value){y=value;}
         double getX(){return x;} double getY(){return y;} double getZ(){return z;}
@@ -103,6 +110,9 @@ public class SpireProjectileProbe {
     static class Arrow {
         final UUID id=UUID.randomUUID(); Location at; ArrowKind kind; Vector direction;
         boolean live=true; double damage; Skeleton shooter;
+        int getEntityId(){return id.hashCode();}
+        boolean isInBlock(){return false;}
+        Vector getVelocity(){return new Vector(direction.x,direction.y,direction.z);}
         Arrow(Location at,Vector direction){this.at=at;this.direction=direction;}
         boolean isValid(){return live;} boolean isDead(){return !live;}
         void setShooter(Skeleton skeleton){shooter=skeleton;}
@@ -186,6 +196,10 @@ public class SpireProjectileProbe {
         check(test.spireTripleArrows.size()==3,"all triple arrows launched");
         check(test.spireTripleArrows.stream().allMatch(a->a.kind==ArrowKind.TRIPLE
                 && a.damage>0 && a.shooter==test.pillarSkeleton),"explicit owned direct projectiles");
+        test.tickSkeletonProjectiles();
+        var trail = test.spireTripleArrows.get(0).at.world.dust;
+        check(trail.size()==9 && trail.stream().allMatch(d->d.color().rgb()==0xFFDA72)
+                && trail.get(0).size()>trail.get(2).size(), "three tapered gold trails");
         test.commit(Ability.SKY_HAIL,100);
         test.releaseAt(84);
         check(test.host.poses.contains("WAVE_HAIL_CHARGE")&&test.hailVolleys.isEmpty(),"late sample opens full hold");

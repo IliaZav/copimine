@@ -389,7 +389,7 @@ public class GuardianRespawnRecoveryProbe {
         "domain/CocoonFallPolicy", "domain/BossFinalSealAnchorPolicy",
         "domain/EndRiftAiPolicy",
         "domain/SmallKaguneSpawnPolicy", "domain/SmallKaguneCadence",
-        "runtime/MobileLastSeal", "domain/ChestBeamPolicy", "domain/BossCastTimelinePolicy",
+        "runtime/MobileLastSeal", "domain/BossAnimationId", "domain/ChestBeamPolicy", "domain/BossCastTimelinePolicy",
     )]
     result = subprocess.run(["javac", "-encoding", "UTF-8", "-d", str(tmp_path),
                              *map(str, classes), str(probe)], capture_output=True, text=True)

@@ -151,6 +151,56 @@ class PermanentKaguneRigTest {
         assertEquals(7D, 7.8681D * .62D * KaguneRingFrame.RIG_SCALE, 1E-6D);
     }
 
+    /**
+     * Paper hands the projectile route one segment per tick, and a fast arrow
+     * may travel several blocks between two samples. A segment that starts and
+     * ends outside the cuboid must still register, otherwise shots tunnel
+     * through a thin travelling stem and the hit is silently lost.
+     */
+    @Test void fastProjectileSegmentCannotTunnelThroughASection() {
+        Location root = new Location(null, 0, 0, 0, 180F, 0F);
+        for (Section section : MobileKaguneSweep.activePose(root, ID, MobileKaguneSweep.ACTIVE / 2)) {
+            BoundingBox bounds = section.bounds();
+            Vector centre = bounds.getCenter();
+            Vector axis = new Vector(1, 0.25D, 0).normalize().multiply(6D);
+            assertFalse(bounds.contains(centre.clone().subtract(axis)),
+                    "the probe must start outside the cuboid");
+            assertFalse(bounds.contains(centre.clone().add(axis)),
+                    "the probe must end outside the cuboid");
+            assertTrue(section.intersects(centre.clone().subtract(axis), centre.clone().add(axis)),
+                    "segment through section " + section.index() + " was missed");
+        }
+    }
+
+    /** A miss must stay a miss: no phantom hits from the pick margin. */
+    @Test void segmentBesideTheRigDoesNotRegister() {
+        Location root = new Location(null, 0, 0, 0, 180F, 0F);
+        for (Section section : MobileKaguneSweep.activePose(root, ID, MobileKaguneSweep.ACTIVE / 2)) {
+            BoundingBox bounds = section.bounds();
+            double clearance = Math.max(bounds.getWidthX(), bounds.getWidthZ()) + 4D;
+            Vector centre = bounds.getCenter();
+            Vector offset = new Vector(clearance, 0, 0);
+            assertFalse(section.intersects(centre.clone().add(offset).subtract(new Vector(0, 0, 6)),
+                            centre.clone().add(offset).add(new Vector(0, 0, 6))),
+                    "a segment " + clearance + " blocks beside section " + section.index()
+                            + " must not register");
+        }
+    }
+
+    /** Every visible section of the sweep is individually aimable. */
+    @Test void everySweepSectionOwnsAReachableHitSegment() {
+        Location root = new Location(null, 0, 0, 0, 180F, 0F);
+        for (int tick = 0; tick <= MobileKaguneSweep.ACTIVE; tick++) {
+            for (Section section : MobileKaguneSweep.activePose(root, ID, tick)) {
+                BoundingBox bounds = section.bounds();
+                Vector centre = bounds.getCenter();
+                Vector ahead = new Vector(0, 0, 1).multiply(bounds.getWidthZ() + 3D);
+                assertTrue(section.intersects(centre.clone().subtract(ahead), centre.clone().add(ahead)),
+                        "section " + section.index() + " at tick " + tick + " has no hit segment");
+            }
+        }
+    }
+
     private static boolean strikeTouches(List<Section> sections, BoundingBox body) {
         return sections.stream().filter(section -> section.index() >= PermanentKaguneRig.BODY_SECTION)
                 .anyMatch(section -> section.overlaps(body));

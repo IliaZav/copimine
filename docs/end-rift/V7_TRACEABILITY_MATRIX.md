@@ -457,7 +457,7 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 | V7-62 four phases and HP | `BOSS_STATS … total_attack=18.0 players=2 hp=6000`; `4140 → 2940 → 1740`; `GUARDIAN_V5_MOVE move=FAN half_angle=62.5`; `PHASE4_TRANSITION_CINEMATIC_START total_ticks=64` | `NATIVE_VERIFIED` |
 | V7-63 real damage on the carrier | real `player_attack` → `RIFT_TENTACLE_DAMAGE … damage=100.000 health_before=180.000 health_after=80.000` → `RIFT_TENTACLE_DAMAGE_ROUTE region=0`; the hit was injected with an explicit entity selector, so routing and per-section HP are verified | `NATIVE_VERIFIED` (command-injected) |
 | V7-63 client targeting of a section | the client's own aim-and-strike on a chosen Kagune section was not exercised | `OWNER_TEST_REQUIRED` |
-| V7-63 projectile damage | carriers are `setCollidable(false)`, so an arrow cannot select the hitbox | `BLOCKED` |
+| V7-63 projectile damage | the carriers are non-collidable but stay `pickable` (`canBeHitByProjectile = isAlive && isPickable`, `LivingEntity.isPickable = !isRemoved`), so an arrow does select the carrier; the swept route rejects outside-rig segments | `OWNER_TEST_REQUIRED` — geometry unit-tested, no live player shot |
 | V7-67 round scene composition | `LAST_SEAL_SCENE planned=50 accepted=49 rejected=1 islands=4 debris=25 ribs=7 fractures=5 seal_sectors=8 signed_batches=31`; `LAST_SEAL_FALLBACK rendered_entities=8 planned=8` | `NATIVE_VERIFIED` (server composition), client render `BLOCKED` |
 | V7-69/V7-77 shield → collapse → landing | six `RIFT_GUARDIAN_DESTROYED` → `RIFT_COCOON_BROKEN_PERMANENT destroyed=6` → `fall_ticks=40` / `plates=18` / `RIFT_COCOON_LANDING x=0 y=65 z=0` → `MELEE_FURY` → `RIFT_GUARDIAN_SHIELD_BROKEN duration_ms=15000` | `NATIVE_VERIFIED` |
 | V7-72 reveal composition | `LAST_SEAL_COCOON_ADMITTED … radius=10.25`; the 12–16 s reveal duration itself was not measured | `PARTIAL` |
@@ -489,7 +489,7 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 | Требование | Где | Статус на кандидате |
 |---|---|---|
 | V7-23/V7-73 индивидуальные HP Kagune 200–1000, 6 носителей, мультипарт | `PermanentKaguneRig`, `RiftTentacleDamageRoute`, `tests/test_end_rift_tentacle_multipart_hitboxes.py` | `INTEGRATION_VERIFIED` (серверные строки `RIFT_TENTACLE_REGIONS`/`RIFT_TENTACLE_DAMAGE` в §L); клиентский прицел по секции — `OWNER_TEST_REQUIRED` |
-| V7-63/§L урон снарядами по Kagune | носители `setCollidable(false)` | `BLOCKED`: стрела не может выбрать хитбокс; ближний бой доказан |
+| V7-63/§L урон снарядами по Kagune | носители не коллизионны, но `pickable`; `permanentKaguneContact` проверяет swept-сегмент по видимым секциям | `OWNER_TEST_REQUIRED`: маршрут и геометрия (туннелирование/промах/все секции) покрыты тестами; выстрел живого игрока не выполнялся |
 | V7-67/V7-69/V7-72 кокон, четыре способности, кольца, посадка в центр | `LastSealConstructRuntime`, `LastSealRingRuntime`, `BossBrain` ranking, `pinBossToFinalSealCore` | `INTEGRATION_VERIFIED` по серверным кастам §L; визуал кольца/кокона — `BLOCKED` (чёрный кадр захвата) |
 | V7-24/V7-77 повреждённый Страж, прогрессивное разрушение, восстановление | `CopiMineEndEvent`, `ChameleonGuardianGeometry`, `RESTORATION_SEAL_ACTIVE` | `INTEGRATION_VERIFIED` (disposable fail в §L); официальная победа/награды — `BLOCKED`/`OWNER_TEST_REQUIRED` |
 | V7-10/V7-11/V7-52 осада Волны 6, Таран, лучник, траншеи | `RiftRamEncounter`, `RiftRamPolicy`, `RiftRamArmorGeometry` | `INTEGRATION_VERIFIED` (политика + рантайм-тесты); полный цикл стадий — `OWNER_TEST_REQUIRED` |
@@ -529,7 +529,7 @@ Evidence and exact console lines are in `V7_ACCEPTANCE_LEDGER.md`, section
 |---|---|---|
 | V7-25/V7-78 официальный ивент, 7 волн, награды | `BLOCKED` | `requiredPlayers=2`; второй живой игрок автономно недоступен, Creative full-run — диагностический путь и не входит в roster |
 | V7-13/V7-60 боевые предупреждения и урон Warden | `BLOCKED` (как было) | в Creative full-run волна 7 не участвует |
-| V7-63 урон снарядами по Kagune | `BLOCKED` | носители `setCollidable(false)`: стрела не выбирает хитбокс; нативно не воспроизведено |
+| V7-63 урон снарядами по Kagune | `OWNER_TEST_REQUIRED` | носители не коллизионны, но `pickable`, поэтому стрела выбирает носитель; swept-геометрия покрыта тестами; выстрел живого игрока не воспроизведён |
 | V7-06 три реальные доставки зарядов | `BLOCKED` | в Creative full-run доставки не разыгрываются |
 | Серверный рестарт посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся |
 

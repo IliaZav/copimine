@@ -388,14 +388,18 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # 8 December: textured detached Ram armor and mobile Last Seal presentation.
     # 12 December: the mobile Kagune sweep and the travelling ring now share one
     # 20 Hz pose between Paper and Fabric (SWEEP_MARKER rendering plus the exact
-    # 7-block ring stems), so the merged client moved. Repinned from two
-    # independent `gradle test jar` builds that agreed byte for byte
-    # (30 948 724 B).
-    assert artifact['size'] == 30_948_724
+    # 7-block ring stems), so the merged client moved. Repinned from the clean
+    # tracked-tree build that agreed with CI byte for byte
+    # (`PrepareMigrationCandidates.ps1` built the same archive on a hosted runner:
+    # 30 945 767 B). An untracked `sounds/score/wave_1.ogg` in the local client
+    # resources tree is owner work in progress and is held out of that build;
+    # commit it (and its sounds.json entry) before re-pinning.
+    assert artifact['size'] == 30_945_767
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'b4b3798385f503cc9b189709121a7e34de28b9e470aa0644e5e10e34fc5cb027763bd4ba118bf5eb6d23df1353c037cd85b72e7540683106f43bc3e2a4de622b'
+        'ce55ae6731c8ddec25348b0c0b99dd3ecef52d7ea5216e3df5f9183c9a3fd706'
+        'a59aa731a56e5bb6d5e6936be1e3967e6bc3b82c6bccb2090b0b87dc60b08483'
     )
 
 

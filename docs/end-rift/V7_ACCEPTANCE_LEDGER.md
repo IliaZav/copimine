@@ -2826,11 +2826,11 @@ merge-коммита `67b89395…` побайтно совпадает с дер
 | Слияние | `c62222ca`; CI `48738414447` — success |
 | End Event в проде | `a132c4ae…`, 3 319 461 B |
 | Dungeon в проде | `46e31b06…`, 315 154 B |
-| Клиент у владельца | `CopiMineClient-0.1.5+26.3.jar` `d4f4f33a…`, 30 930 868 B; совпадает с `thirdparty/checksums.txt` и `build/minecraft-26.3/client/libs` |
+| Клиент у владельца | `CopiMineClient-0.1.5+26.3.jar`, 30 944 984 B, SHA-256 `5dd1bfce…` / SHA-512 `b6e632c8…`; тот же файл лежал в инстансе во время прогона (повторное измерение 2026-12-12 подтвердило; прежняя запись `d4f4f33a…` не воспроизводится) |
 | Служба | `active` с `2026-12-11 13:29:55 +07`, `NRestarts=0`, `SEVERE\|ERROR = 0` |
 | Бэкап/откат | `end-rift-v7-merge-20261211T062952Z` |
 | Нативная/визуальная приёмка | `OWNER_TEST_REQUIRED` |
-| Урон снарядами по Kagune (`setCollidable(false)`) | `BLOCKED` — прямое попадание снаряда в щупальце нативно не проверено |
+| Урон снарядами по Kagune (`setCollidable(false)`) | `OWNER_TEST_REQUIRED` — маршрут существует и покрыт геометрией; выстрел живого игрока не выполнялся |
 
 Наблюдение на проде: в `event-state.yml` сохранён незавершённый ивент
 `3e99a842` (`generation=50`, фаза `COLLECTING`, депозиты 0, `required-players=2`,
@@ -2995,7 +2995,7 @@ cancel.» (`run2-01-2026-12-12_01.43.51.png`). Второго `CREATIVE_TEST_STA
 |---|---|---|
 | Официальный ивент 2 игрока (`requiredPlayers=2`) | `BLOCKED` | автономно второго живого игрока нет; Creative full-run — это отдельный диагностический путь |
 | Полный 7-волновой официальный бой и награды `V7-25`/`V7-78` | `BLOCKED` | нужен официальный roster и полноразмерная арена |
-| Урон снарядами по Kagune (`setCollidable(false)`) | `BLOCKED` | прямое попадание снаряда в щупальце нативно не воспроизведено |
+| Урон снарядами по Kagune (`setCollidable(false)`) | `OWNER_TEST_REQUIRED` | маршрут `onTentacleGuardianDamage` + `permanentKaguneContact` подтверждён байткодом `canBeHitByProjectile = isAlive && isPickable`, `LivingEntity.isPickable = !isRemoved`; геометрия (туннелирование, промах, все секции) покрыта тестами; выстрел живого игрока не выполнялся |
 | Серверный рестарт посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся; холодный рестарт с остатками волн проверен 2026-12-06 (`Done (43.900s)`, 0 SEVERE/ERROR) |
 
 ## Реконсиляция Codex-кандидатов 2026-12-12
@@ -3033,21 +3033,52 @@ cancel.» (`run2-01-2026-12-12_01.43.51.png`). Второго `CREATIVE_TEST_STA
   `travellingWallHasSevenBlockStems` (`HEIGHT=7`).
 - `copimine-end-event/build-plugin.ps1 -CompileOnly` на Temurin 25.0.4.1:
   `error: 0`.
-- Клиент собран дважды (`gradle --no-daemon ... test jar`, второй раз с
-  `--rerun-tasks`) на Gradle 9.8.1 / Temurin 25: оба раза
-  `CopiMineClient-0.1.5+26.3.jar` = **30 948 724 B**, SHA-512
-  `b4b37983…e2a4de622b`. Пин обновлён вместе с `thirdparty`-артефактом,
+- Клиент собран заново из чистого дерева отслеживаемых файлов (Gradle 9.8.1 /
+  Temurin 25, `gradle --no-daemon ... test jar`) и совпал с чистым прогоном CI
+  байт в байт: `CopiMineClient-0.1.5+26.3.jar` = **30 945 767 B**, SHA-512
+  `ce55ae67…0b08483`. Первый локальный пин (`30 948 724 B`) включал
+  неотслеживаемый `sounds/score/wave_1.ogg` — работу владельца, не входящую в
+  V7; файл не удалён и не закоммичен, а сборка для пина выполнена с временно
+  отложенным каталогом. Пин обновлён вместе с `thirdparty`-артефактом,
   `thirdparty_manifest.json`, `checksums.txt`, `profile.lock.json`,
   `docs/minecraft-26.3/README.md` и литералами
   `tests/test_minecraft_migration_profile.py`.
+
+- Swept-урон снарядами: байткод `ProjectileUtil`/`Entity`/`LivingEntity` из
+  `build/minecraft-26.3/toolchain/minecraft-26.3-client.jar` показывает
+  `canBeHitByProjectile() = isAlive() && isPickable()` и
+  `LivingEntity.isPickable() = !isRemoved()`, то есть невидимый носитель
+  остаётся целью стрелы; `setCollidable(false)` отключает только физическое
+  столкновение. Добавлены тесты `fastProjectileSegmentCannotTunnelThroughASection`,
+  `segmentBesideTheRigDoesNotRegister`, `everySweepSectionOwnsAReachableHitSegment`
+  (11/11 passed). Живой выстрел игрока по щупальцу не выполнялся —
+  `OWNER_TEST_REQUIRED`.
 
 ### Что осталось открытым после реконсиляции
 
 | Пункт | Статус | Причина |
 |---|---|---|
 | `fb6566f9` (широкий настил + марксман шпиля) | `NOT PORTED` | отдельная фича с новыми клиентскими ассетами; автономно не проверяется визуально |
-| Урон снарядами по видимым секциям Кагуне | `BLOCKED` | носители `setCollidable(false)`; прямое попадание стрелы нативно не воспроизведено |
+| Урон снарядами по видимым секциям Кагуне | `OWNER_TEST_REQUIRED` | носители не коллизионны, но остаются `pickable`, поэтому стрела выбирает носитель; общий swept-маршрут и три новых геометрических теста проходят, выстрел живого игрока не выполнялся |
 | Официальный ивент 2 игрока, волны 4–7, награды | `BLOCKED` | `requiredPlayers=2`; Creative full-run не входит в официальный roster |
 | Рестарт сервера посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся |
 
 Ни один из этих пунктов не выдан за pass.
+
+### Состояние клиента после пересборки
+
+Измерено 2026-12-12:
+
+| Артефакт | SHA-1 | SHA-256 | Размер | Где |
+|---|---|---|---|---|
+| Установленный клиент инстанса | `429df56a…` | `5dd1bfce…` (SHA-512 `b6e632c8…`) | 30 944 984 B | `ElyPrismLauncher/instances/Copimine/minecraft/mods` |
+| Новый собранный кандидат | `475e3d63…` | `a1a6d5ae…` (SHA-512 `ce55ae67…`) | 30 945 767 B | `build/minecraft-26.3/client/libs`, `thirdparty/client-mods` |
+
+Прогон 2026-12-12 шёл именно на установленном файле (`b6e632c8…`), то есть
+на прежнем пине.
+
+Новый кандидат содержит 20-Гц общий помах и кольцо из семи блоков, но в
+инстанс владельца ещё не установлен: визуальная проверка нового рендера
+помаха не выполнялась и остаётся `OWNER_TEST_REQUIRED`. Прежние кадры
+`artifacts/end-rift-visual/2026-12-12/` сняты на установленном клиенте и
+описывают только уже доставленную версию.

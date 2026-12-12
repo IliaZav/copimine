@@ -49,62 +49,266 @@
   },
   "spell.fangline": {
     "sounds": [
-      { "name": "copimineclient:spell/fangline", "volume": 0.9, "pitch": 1.0, "attenuation_distance": 48 }
+      {
+        "name": "copimineclient:spell/fangline",
+        "volume": 0.9,
+        "pitch": 1.0,
+        "attenuation_distance": 48
+      }
     ]
   },
   "spell.circle": {
     "sounds": [
-      { "name": "copimineclient:spell/circle", "volume": 0.9, "pitch": 1.0, "attenuation_distance": 40 }
+      {
+        "name": "copimineclient:spell/circle",
+        "volume": 0.9,
+        "pitch": 1.0,
+        "attenuation_distance": 40
+      }
     ]
   },
   "spell.crown": {
     "sounds": [
-      { "name": "copimineclient:spell/crown", "volume": 0.9, "pitch": 1.0, "attenuation_distance": 44 }
+      {
+        "name": "copimineclient:spell/crown",
+        "volume": 0.9,
+        "pitch": 1.0,
+        "attenuation_distance": 44
+      }
     ]
   },
   "spell.separation": {
     "sounds": [
-      { "name": "copimineclient:spell/separation", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 40 }
+      {
+        "name": "copimineclient:spell/separation",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "attenuation_distance": 40
+      }
     ]
   },
   "spell.sphere": {
     "sounds": [
-      { "name": "copimineclient:spell/sphere", "volume": 0.9, "pitch": 1.0, "attenuation_distance": 44 }
+      {
+        "name": "copimineclient:spell/sphere",
+        "volume": 0.9,
+        "pitch": 1.0,
+        "attenuation_distance": 44
+      }
     ]
   },
   "spell.sweep": {
     "sounds": [
-      { "name": "copimineclient:spell/sweep", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 40 }
+      {
+        "name": "copimineclient:spell/sweep",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "attenuation_distance": 40
+      }
     ]
   },
   "spell.sculk": {
     "sounds": [
-      { "name": "copimineclient:spell/sculk", "volume": 0.9, "pitch": 1.0, "attenuation_distance": 40 }
+      {
+        "name": "copimineclient:spell/sculk",
+        "volume": 0.9,
+        "pitch": 1.0,
+        "attenuation_distance": 40
+      }
     ]
   },
   "spell.fan": {
     "sounds": [
-      { "name": "copimineclient:spell/fan", "volume": 0.95, "pitch": 1.0, "attenuation_distance": 44 }
+      {
+        "name": "copimineclient:spell/fan",
+        "volume": 0.95,
+        "pitch": 1.0,
+        "attenuation_distance": 44
+      }
     ]
   },
   "spell.heavy": {
     "sounds": [
-      { "name": "copimineclient:spell/heavy", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 44 }
+      {
+        "name": "copimineclient:spell/heavy",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "attenuation_distance": 44
+      }
     ]
   },
   "spell.gravity": {
     "sounds": [
-      { "name": "copimineclient:spell/gravity", "volume": 0.95, "pitch": 1.0, "attenuation_distance": 56 }
+      {
+        "name": "copimineclient:spell/gravity",
+        "volume": 0.95,
+        "pitch": 1.0,
+        "attenuation_distance": 56
+      }
     ]
   },
   "spell.beam": {
     "sounds": [
-      { "name": "copimineclient:spell/beam", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 64 }
+      {
+        "name": "copimineclient:spell/beam",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "attenuation_distance": 64
+      }
     ]
   },
   "spell.geyser": {
     "sounds": [
-      { "name": "copimineclient:spell/geyser", "volume": 1.0, "pitch": 1.0, "attenuation_distance": 48 }
+      {
+        "name": "copimineclient:spell/geyser",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "score/wave_1": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/wave_1",
+        "stream": true
+      }
+    ]
+  },
+  "score/wave_2": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/wave_2",
+        "stream": true
+      }
+    ]
+  },
+  "score/wave_3": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/wave_3",
+        "stream": true
+      }
+    ]
+  },
+  "score/wave_4": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/wave_4",
+        "stream": true
+      }
+    ]
+  },
+  "score/wave_5": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/wave_5",
+        "stream": true
+      }
+    ]
+  },
+  "score/wave_6_ram": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/wave_6_ram",
+        "stream": true
+      }
+    ]
+  },
+  "score/wave_7_chambers": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/wave_7_chambers",
+        "stream": true
+      }
+    ]
+  },
+  "score/boss_awakening": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/boss_awakening",
+        "stream": true
+      }
+    ]
+  },
+  "score/boss_rift": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/boss_rift",
+        "stream": true
+      }
+    ]
+  },
+  "score/boss_overload": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/boss_overload",
+        "stream": true
+      }
+    ]
+  },
+  "score/boss_last_seal": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/boss_last_seal",
+        "stream": true
+      }
+    ]
+  },
+  "score/boss_melee_fury": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/boss_melee_fury",
+        "stream": true
+      }
+    ]
+  },
+  "score/shield": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/shield",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "score/rise": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/rise",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "score/crumble": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/crumble",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "score/phantom": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/phantom",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "score/vault": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/vault",
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "score/cleave": {
+    "sounds": [
+      {
+        "name": "copimineclient:score/cleave",
+        "attenuation_distance": 48
+      }
     ]
   }
 }

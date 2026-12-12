@@ -837,7 +837,14 @@ public final class RiftRamEncounter {
         pillarImpacts = 0;
         pillarSettlePending = false;
         pillarColliderPending = false;
-        return buildPillar();
+        if (!buildPillar()) return false;
+        // Only a new tower gets the ascent cue. Rebuilding displays on resume is silent.
+        for (Player viewer : host.players()) {
+            if (viewer.getWorld().equals(site.getWorld()) && viewer.getLocation().distanceSquared(site) < 48 * 48)
+                viewer.playSound(site, "copimineclient:score/rise", org.bukkit.SoundCategory.BLOCKS,
+                        .92F, .84F + .05F * RiftRamPolicy.pillarOrdinal(impacts));
+        }
+        return true;
     }
 
     private boolean buildPillar() {
@@ -2769,6 +2776,10 @@ public final class RiftRamEncounter {
                 viewer.spawnParticle(Particle.DUST, seam, 2, .08D, .04D, .08D, 0D, color);
                 viewer.spawnParticle(Particle.ELECTRIC_SPARK, debris, 2, .18D, .23D, .18D, .04D);
             }
+        }
+        for (Player viewer : nearby) {
+            viewer.playSound(struck, collapsed ? "copimineclient:score/crumble" : "copimineclient:score/cleave",
+                    org.bukkit.SoundCategory.BLOCKS, collapsed ? 1.05F : .74F, finalCollapse ? .78F : 1F);
         }
         struck.getWorld().playSound(struck, finalCollapse ? Sound.ENTITY_WARDEN_SONIC_BOOM
                 : Sound.BLOCK_AMETHYST_CLUSTER_BREAK, finalCollapse ? 2.1F : 1.15F, collapsed ? .53F : .88F);

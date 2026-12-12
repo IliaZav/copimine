@@ -12,6 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SoundEngine.class)
 public abstract class WaveMusicMixMixin {
+    @Inject(method = "play", at = @At("RETURN"))
+    private void copimine$trackScore(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> result) {
+        if (result.getReturnValue() == SoundEngine.PlayResult.STARTED) WaveMusicMix.started(sound);
+    }
+
     @Inject(method = "calculateVolume(Lnet/minecraft/client/resources/sounds/SoundInstance;)F", at = @At("RETURN"), cancellable = true)
     private void copimine$mixFogMusic(SoundInstance sound, CallbackInfoReturnable<Float> cir) {
         if (sound == null || sound.getIdentifier() == null) return;

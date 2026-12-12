@@ -611,6 +611,7 @@ final class LastSealArenaReveal {
             case 3 -> Sound.ENTITY_WARDEN_ROAR;
             default -> Sound.BLOCK_BEACON_POWER_SELECT;
         };
+        if (beat == 2) world.playSound(core, "copimineclient:score/vault", SoundCategory.HOSTILE, 1.35F, .87F);
         world.playSound(core, cue, SoundCategory.HOSTILE, beat == 1 ? 2.5f : 1.4f, .66f + .07f * beat);
     }
 

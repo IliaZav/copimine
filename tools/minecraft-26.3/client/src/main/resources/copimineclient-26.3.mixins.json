@@ -21,6 +21,8 @@
     "EchoPlayerRendererMixin",
     "EchoCarrierUnloadMixin",
     "WaveMusicMixMixin",
+    "RiftScoreMixin",
+    "RiftMusicManagerMixin",
     "EntityBoundingBoxMixin",
     "LivingEntityHealthProjectionMixin",
     "DisplayEntityRendererMixin",

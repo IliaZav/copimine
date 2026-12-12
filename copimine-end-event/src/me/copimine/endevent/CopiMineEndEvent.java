@@ -7384,6 +7384,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                             0.28D, 0.38D, 0.28D, 0.0D);
                 }
                 if (feedback.shieldParticles()) {
+                    viewer.playSound(point, "copimineclient:score/shield", SoundCategory.HOSTILE, .57F,
+                            source instanceof Projectile ? 1.22F : .89F);
                     viewer.spawnParticle(Particle.CRIT, point, 8,
                             0.34D, 0.42D, 0.34D, 0.02D);
                     viewer.spawnParticle(Particle.ENCHANT, point, 5,
@@ -14258,6 +14260,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean projectile = source instanceof Projectile;
         for (Player viewer : eventAudience()) {
             if (!isEventParticleViewer(viewer, impact)) continue;
+            viewer.playSound(impact, "copimineclient:score/shield", SoundCategory.HOSTILE, .58F,
+                    projectile ? 1.3F : 1.04F);
             viewer.playSound(impact, Sound.BLOCK_METAL_HIT, SoundCategory.HOSTILE, 0.75F,
                     projectile ? 1.6F : 0.85F);
             viewer.playSound(impact, projectile ? Sound.ENTITY_ARROW_HIT : Sound.ITEM_SHIELD_BLOCK,

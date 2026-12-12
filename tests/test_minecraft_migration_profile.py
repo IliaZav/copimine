@@ -391,15 +391,13 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # 7-block ring stems), so the merged client moved. Repinned from the clean
     # tracked-tree build that agreed with CI byte for byte
     # (`PrepareMigrationCandidates.ps1` built the same archive on a hosted runner:
-    # 30 945 767 B). An untracked `sounds/score/wave_1.ogg` in the local client
-    # resources tree is owner work in progress and is held out of that build;
-    # commit it (and its sounds.json entry) before re-pinning.
-    assert artifact['size'] == 30_945_767
+    # 30 945 767 B). This release also ships the full score and spatial effects.
+    assert artifact['size'] == 39_574_388
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'ce55ae6731c8ddec25348b0c0b99dd3ecef52d7ea5216e3df5f9183c9a3fd706'
-        'a59aa731a56e5bb6d5e6936be1e3967e6bc3b82c6bccb2090b0b87dc60b08483'
+        'e487492f49397907d4f88e1a50d2e609db6a5718ffc832b09bda967e93f5d3af'
+        '34e997ebc59ae7875fa1d4a971143b291575fb455dcc5874982a2df387ef61c4'
     )
 
 

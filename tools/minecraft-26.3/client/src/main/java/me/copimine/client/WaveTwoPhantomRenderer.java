@@ -140,7 +140,9 @@ public final class WaveTwoPhantomRenderer {
                 if (materializedPhantomIds.contains(phantom.id())) continue;
                 var position = phantom.position();
                 world.playLocalSound(position.x(), position.y() + 1.5D, position.z(),
-                        SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 0.16F,
+                        net.minecraft.sounds.SoundEvent.createVariableRangeEvent(
+                                net.minecraft.resources.Identifier.fromNamespaceAndPath("copimineclient", "score/phantom")),
+                        SoundSource.HOSTILE, 0.38F,
                         0.9F + (index % 5) * 0.04F, false);
                 nextAppearanceSoundMillis = nowMillis + 300L;
                 break;

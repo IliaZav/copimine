@@ -132,6 +132,7 @@ public class OccludedArchmageProbe {
         Vector setY(double y){this.y=y;return this;} double lengthSquared(){return x*x+y*y+z*z;}
     }
     static class Location {
+        Vector getDirection(){return new Vector(0,0,1);}
         double x,y,z;Location(double x,double y,double z){this.x=x;this.y=y;this.z=z;}
         public Location clone(){return new Location(x,y,z);}
         Location add(Vector v){return add(v.x,v.y,v.z);}
@@ -222,6 +223,11 @@ public class OccludedArchmageProbe {
     record TrialAimLock(long generation,String event,long cast,Location point,
             Map<UUID,Location> fangMarks){}
     final Map<UUID,TrialAimLock> trialAimLocks=new HashMap<>();
+    Wave7NamedTrialActorPolicy.Attack readTrialFight(LivingEntity a,Player t,
+            RealitySplitTrialController.NamedTrialState trial,long turn){
+        return Wave7NamedTrialActorPolicy.readFight(trial.trial(),turn,
+            Math.sqrt(a.getLocation().distanceSquared(t.getLocation())),false,false,false,0,0,1,0,null);
+    }
     void lockNamedTrialAim(LivingEntity actor,Player target,
             Wave7NamedTrialActorPolicy.Attack attack,long cast){
         // The non-fang attacks lock the single target's eye; the fang fan is not

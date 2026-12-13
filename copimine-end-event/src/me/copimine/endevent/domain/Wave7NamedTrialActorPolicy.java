@@ -283,6 +283,51 @@ public final class Wave7NamedTrialActorPolicy {
     }
 
     /** Odd-length decks visit every move on the preserved even beats. */
+    /** Counterplay is chosen before the tell. Every fourth turn is reserved for the normal deck. */
+    public static Attack readFight(NamedTrial trial, long turn, double distance, boolean wounded,
+            boolean guarding, boolean healing, double closing, double lateral, int grouped,
+            int lane, Attack last) {
+        Attack deck = tacticalAttack(trial,turn,distance,wounded);
+        if (deck==Attack.NONE || !Double.isFinite(distance) || distance<0) return deck;
+        Attack answer = deck;
+        if (trial==NamedTrial.MOBILE_MARKSMAN) {
+            if (turn%4==0) answer=attackFor(trial,turn+lane);
+            else if (distance<4.8 || grouped>=2 || closing>.16) answer=Attack.MARKSMAN_SPREAD_SHOT;
+            else if (healing || lateral>.14) answer=Attack.MARKSMAN_QUICK_SHOT;
+            else if (guarding || distance>10) answer=Attack.MARKSMAN_HEAVY_SHOT;
+            if (answer==last) answer=last==Attack.MARKSMAN_QUICK_SHOT
+                    ? (distance<7 ? Attack.MARKSMAN_SPREAD_SHOT : Attack.MARKSMAN_HEAVY_SHOT)
+                    : Attack.MARKSMAN_QUICK_SHOT;
+        } else if (trial==NamedTrial.RIFT_ARCHMAGE) {
+            if (distance>ARCHMAGE_ENGAGE_BLOCKS) {
+                answer=last==Attack.ARCHMAGE_SPEAR ? Attack.ARCHMAGE_BEAM :
+                        last==Attack.ARCHMAGE_BEAM ? Attack.ARCHMAGE_SPEAR :
+                        lateral>.12 ? Attack.ARCHMAGE_SPEAR : Attack.ARCHMAGE_BEAM;
+            } else if (turn%4!=0) {
+                if (healing || grouped>=2) answer=Attack.ARCHMAGE_FANGS;
+                else if (distance<4 && closing>.10) answer=Attack.ARCHMAGE_CROWN;
+                else if (guarding) answer=Attack.ARCHMAGE_CIRCLE;
+                else if (lateral>.16) answer=Attack.ARCHMAGE_SPEAR;
+                else if (distance>6 && Math.abs(closing)<.05) answer=Attack.ARCHMAGE_BEAM;
+            }
+            if (answer==last) answer=last==Attack.ARCHMAGE_FANGS ? Attack.ARCHMAGE_SPEAR : Attack.ARCHMAGE_FANGS;
+        }
+        return answer;
+    }
+
+    /** Bounded lead only at commitment. Turning after the tell beats prediction. */
+    public static double leadTicks(Attack attack, double speed) {
+        if (!Double.isFinite(speed) || speed<.045) return 0;
+        double ticks=switch (attack) {
+            case MARKSMAN_QUICK_SHOT -> 3;
+            case MARKSMAN_HEAVY_SHOT -> 5;
+            case ARCHMAGE_SPEAR -> 6;
+            case MARKSMAN_PAIRED_CROSSFIRE -> 3.5;
+            default -> 0;
+        };
+        return Math.min(ticks,1.35/speed);
+    }
+
     public static Attack tacticalAttack(NamedTrial trial, long index, double range, boolean wounded) {
         Attack authored = attackFor(trial, index);
         if (authored == Attack.NONE || !Double.isFinite(range) || range < 0 || index < 3 || index % 2 == 0) return authored;

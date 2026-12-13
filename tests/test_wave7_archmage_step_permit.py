@@ -53,6 +53,7 @@ public class ArchmageStepPermitProbe {
         public Vector clone(){return new Vector(x,y,z);}
     }
     static final class Location implements Cloneable {
+        Vector getDirection(){return new Vector(0,0,1);}
         final World world; double x,y,z;
         Location(World world,double x,double y,double z){this.world=world;this.x=x;this.y=y;this.z=z;}
         Location add(Vector v){x+=v.x;y+=v.y;z+=v.z;return this;}

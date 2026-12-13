@@ -1469,6 +1469,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     /** One committed aim per cast. A restart cancels it rather than silently retargeting. */
     private record TrialAimLock(long generation, String event, long cast, Location point,
             Map<UUID, Location> fangMarks, Location floor, Location casterOrigin) { }
+    private final Map<UUID, Wave7NamedTrialActorPolicy.Attack> trialLastCast = new HashMap<>();
     private final Map<UUID, Long> fanHoldUntil = new HashMap<>();
     private final Map<UUID, TrialAimLock> trialAimLocks = new HashMap<>();
     private record TrialFocus(UUID target, long untilTick) { }
@@ -1515,6 +1516,52 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 ? lock.point().clone() : target.getEyeLocation().clone();
     }
 
+    private Wave7NamedTrialActorPolicy.Attack readTrialFight(LivingEntity actor, Player target,
+            RealitySplitTrialController.NamedTrialState trial, long turn) {
+        Vector velocity=target.getVelocity().clone().setY(0);
+        Vector axis=horizontalDirection(actor.getLocation(),target.getLocation());
+        int grouped=0;
+        for (Player p : realitySplitTrialTargets(actor)) {
+            if (p.getLocation().distanceSquared(target.getLocation())<=9D && ++grouped==2) break;
+        }
+        int lane=trial.trial()==RealitySplitTrialController.NamedTrial.MOBILE_MARKSMAN
+                ? Math.max(0,liveMarksmanSquad(trial.chamber()).indexOf(actor)) : 0;
+        return Wave7NamedTrialActorPolicy.readFight(trial.trial(),turn,
+                actor.getLocation().distance(target.getLocation()),actor.getHealth()<=actor.getMaxHealth()*.35,
+                target.isBlocking(),target.isHandRaised() && target.getActiveItem().getType().isEdible(),
+                -velocity.dot(axis),Math.abs(axis.getX()*velocity.getZ()-axis.getZ()*velocity.getX()),
+                grouped,lane,trialLastCast.get(actor.getUniqueId()));
+    }
+
+    private Location trialLead(LivingEntity actor,Player target,Wave7NamedTrialActorPolicy.Attack attack) {
+        Location eye=target.getEyeLocation();
+        Vector flow=target.getVelocity().clone().setY(0);
+        double t=Wave7NamedTrialActorPolicy.leadTicks(attack,flow.length());
+        if (t<=0) return eye;
+        Location predicted=eye.clone().add(flow.multiply(t));
+        return isArenaLocation(predicted) && hasNamedTrialLineOfSight(actor.getEyeLocation(),predicted)
+                ? predicted : eye;
+    }
+
+    // Aim the escape sector at traversable floor, not the victim's arbitrary camera yaw.
+    private Location lockedTrialFloor(Player target,Wave7NamedTrialActorPolicy.Attack attack) {
+        Location floor=target.getLocation().clone();
+        if (attack!=Wave7NamedTrialActorPolicy.Attack.ARCHMAGE_CIRCLE) return floor;
+        double start=floor.getYaw()+90D;
+        for (int i=0;i<12;i++) {
+            double degrees=start+(i%2==0?1:-1)*30*((i+1)/2);
+            double a=Math.toRadians(degrees);
+            boolean clear=true;
+            for (double r : new double[]{5.8,7.5,8.6}) {
+                Location step=floor.clone().add(Math.cos(a)*r,0,Math.sin(a)*r);
+                if (!isArenaLocation(step) || !step.getWorld().isChunkLoaded(step.getBlockX()>>4,step.getBlockZ()>>4)
+                        || !isSafeCombatEntityLocation(step,target)) { clear=false; break; }
+            }
+            if (clear) { floor.setYaw((float)degrees); break; }
+        }
+        return floor;
+    }
+
     private void lockNamedTrialAim(LivingEntity actor, Player target,
             Wave7NamedTrialActorPolicy.Attack attack, long cast) {
         Map<UUID, Location> marks = new LinkedHashMap<>();
@@ -1523,9 +1570,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     ARCHMAGE_FANG_RANGE, ARCHMAGE_FANG_MAX_TARGETS))
                 marks.put(victim.getUniqueId(), victim.getLocation().clone());
         }
+        trialLastCast.put(actor.getUniqueId(),attack);
         trialAimLocks.put(actor.getUniqueId(), new TrialAimLock(generation, eventId, cast,
-                target.getEyeLocation().clone(), Map.copyOf(marks),
-                target.getLocation().clone(), actor.getLocation().clone()));
+                trialLead(actor,target,attack), Map.copyOf(marks),
+                lockedTrialFloor(target,attack), actor.getLocation().clone()));
     }
 
     private boolean isTrialViewer(Entity actor, Player viewer, Location at) {
@@ -5057,7 +5105,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         trialPoseEmissions.clear();
         trialAimLocks.clear();
         fanHoldUntil.clear();
-        trialMovementFocus.clear();
+        trialMovementFocus.clear(); trialLastCast.clear();
         realitySplitTrialNextFireballTick.clear();
         realitySplitOrphanedSinceMillis.clear();
         currentCollapsedRings = 0;
@@ -5084,7 +5132,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         trialPoseEmissions.clear();
         trialAimLocks.clear();
         fanHoldUntil.clear();
-        trialMovementFocus.clear();
+        trialMovementFocus.clear(); trialLastCast.clear();
         echoPresentationCapablePlayers.clear();
         ritualPrisonerAnchor = null;
         ritualSphereVisualUuid = null;
@@ -29173,7 +29221,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         trialPoseEmissions.clear();
         trialAimLocks.clear();
         fanHoldUntil.clear();
-        trialMovementFocus.clear();
+        trialMovementFocus.clear(); trialLastCast.clear();
         realitySplitTrialNextFireballTick.clear();
         realitySplitOrphanedSinceMillis.clear();
         // W7-02: partner pairing and steering memory are per-encounter. A second
@@ -40986,6 +41034,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Vector lateral = new Vector(-toOwner.getZ(), 0, toOwner.getX());
         boolean sight = carrier.hasLineOfSight(owner);
         boolean shield = owner.isBlocking();
+        var cadence = namedEchoCombatListeners.get(carrier.getUniqueId());
+        long since = cadence==null ? -1L : cadence.ticksSinceOwnerStrike(eventTickCounter);
+        long interval = cadence==null ? -1L : cadence.ownerStrikeIntervalTicks();
+        boolean justSwung = since>=0 && since<=5 && interval>=8;
+        boolean due = since>=0 && interval>=8 && interval-since>=0 && interval-since<=4;
+        boolean drinking=owner.isHandRaised() && !shield && owner.getActiveItem().getType().isEdible();
+        double range=owner.getLocation().distance(carrier.getLocation());
+        Vector flow=owner.getVelocity().clone().setY(0);
+        double lateralSpeed=flow.dot(lateral);
         double handed = ((eventTickCounter / 35L + cell.ordinal()) & 1L) == 0 ? 1D : -1D;
         // Choose the open shoulder from the actual guard orientation. A turn by
         // the owner changes the next route, never an attack already committed.
@@ -41004,9 +41061,25 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             default -> null;
         };
         if (preferred == null || !carrier.isOnGround()) return;
+        // Never interrupt a committed use or HOLD. Approach the exit shoulder of
+        // a circling owner, bait their measured swing, then contest the opening.
+        if (sight && intent!=EchoDuelCombatRuntimeAdapter.MovementIntent.KITE) {
+            if (shield && range<4.8D) {
+                preferred=lateral.clone().multiply(handed).add(toOwner.clone().multiply(range>3 ? .55 : -.18));
+            } else if (drinking || (justSwung && range>2.3D)) {
+                preferred=toOwner.clone().add(lateral.clone().multiply(Math.clamp(lateralSpeed*2,-.55,.55)));
+            } else if (due && range<3.6D) {
+                preferred=lateral.clone().multiply(handed).subtract(toOwner.clone().multiply(.5));
+            } else if (intent==EchoDuelCombatRuntimeAdapter.MovementIntent.APPROACH && range>4) {
+                preferred.add(lateral.clone().multiply(Math.clamp(lateralSpeed*3,-.74,.74)));
+            }
+        }
+        if (shield && range<4.8 && intent==EchoDuelCombatRuntimeAdapter.MovementIntent.KITE)
+            preferred.add(lateral.clone().multiply(handed*.7D));
         Location from = carrier.getLocation();
         var cells = sharedEchoCells(cell);
-        double speed = EchoDuelCombatRuntimeAdapter.sneaking(intent, sight) ? .42D : 1.05D;
+        double speed = EchoDuelCombatRuntimeAdapter.sneaking(intent, sight) ? .42D :
+                justSwung || drinking ? 1.15D : 1.05D;
         for (double turn : new double[]{0D, .82D * handed, -.82D * handed, 1.5D * handed, -1.5D * handed}) {
             Vector stride = preferred.clone().normalize().rotateAroundY(turn).multiply(.5D);
             Location step = from.clone();
@@ -41369,6 +41442,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     }
                     float speed = decision.actionItem().kind()
                             == me.copimine.endevent.domain.wave7.EchoLoadoutState.Kind.CROSSBOW ? 3.0F : 2.0F;
+                    // A ballistic estimate at release only. The copy must still draw, spend
+                    // its own ammunition and register an ordinary dodgeable arrow.
+                    double flight=Math.min(9D,direction.length()/speed);
+                    Vector lead=owner.getVelocity().clone().setY(0).multiply(.68D*flight);
+                    if (lead.lengthSquared()>1.44D) lead.normalize().multiply(1.2D);
+                    Location aim=owner.getEyeLocation().clone().add(lead).add(0,.022D*flight*flight-.19D,0);
+                    if (isArenaLocation(aim) && hasNamedTrialLineOfSight(origin,aim))
+                        direction=aim.toVector().subtract(origin.toVector());
                     arrow.setVelocity(direction.normalize().multiply(speed));
                     Vector velocity = arrow.getVelocity();
                     if (!arrow.isValid() || !world.equals(arrow.getWorld())
@@ -41782,7 +41863,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             double gap = Math.hypot(
                     target.getLocation().getX() - actor.getLocation().getX(),
                     target.getLocation().getZ() - actor.getLocation().getZ());
-            if (gap > Wave7NamedTrialActorPolicy.ARCHMAGE_ENGAGE_BLOCKS) {
+            // The outer pocket is only for beam/spear. Walking into ten blocks first
+            // made the entire long-range branch unreachable.
+            if (gap > 13.5D) {
                 pursueNamedTrialTarget(actor, target,
                         Wave7NamedTrialActorPolicy.ARCHMAGE_ENGAGE_BLOCKS);
                 return true;
@@ -41822,9 +41905,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // SUPERSEDED (spec MARK-002/MARK-007): the Marksman keeps firing its
             // authored fans; support is the one-time Giant defender above, not a
             // bonus attack that interrupts the rotation.
-            attack = Wave7NamedTrialActorPolicy.tacticalAttack(trial.trial(), rotationIndex,
-                    Math.sqrt(actor.getLocation().distanceSquared(target.getLocation())),
-                    actor.getHealth() <= actor.getMaxHealth() * .35D);
+            attack = readTrialFight(actor,target,trial,rotationIndex);
             if (trial.trial() == RealitySplitTrialController.NamedTrial.RIFT_ARCHMAGE) {
                 var repulse = Wave7NamedTrialActorPolicy.Attack.ARCHMAGE_REPULSE;
                 long crowd = realitySplitTrialTargets(actor).stream()
@@ -41841,6 +41922,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
         }
+        if (trial.trial()==RealitySplitTrialController.NamedTrial.RIFT_ARCHMAGE
+                && !archmageCastReady(actor,attack,checkpoint.generation(),lastStepTick,punishWindow)) return true;
         if (attack == Wave7NamedTrialActorPolicy.Attack.NONE || rotationIndex >= 1_000_000L) return false;
         long deadline = now + Wave7NamedTrialActorPolicy.telegraphTicks(attack) * 50L;
         Wave7NamedTrialActorPolicy.Checkpoint started = new Wave7NamedTrialActorPolicy.Checkpoint(
@@ -42370,8 +42453,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private List<MarksmanHailLane> planMarksmanHailLanes(Location ground, int wave) {
         List<MarksmanHailLane> lanes = new ArrayList<>(12);
         for (int i = 0; i < 12; i++) {
-            double theta = i * Math.PI * (3 - Math.sqrt(5)) + wave * .88;
-            double radius = 4.8D * Math.sqrt((i + .5D) / 12);
+            // Each volley closes the previous refuge. Actual arrows and tells share this plan.
+            double theta = i * Math.PI / 6D + wave * Math.PI / 12D;
+            double radius = wave==0 ? (i%3==0 ? 1.2D : 4.1D) : (i%3==0 ? .68D : 2.55D);
             Location impact = marksmanHailFloor(
                     ground.clone().add(Math.cos(theta) * radius, 1, Math.sin(theta) * radius), 2);
             if (impact == null) continue;
@@ -42684,7 +42768,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (target == null || !isCurrentRealitySplitTrialTarget(actor, target)) return;
         double reach = Wave7NamedTrialActorPolicy.ARCHMAGE_ENGAGE_BLOCKS;
         double distance = Math.sqrt(horizontalDistanceSquared(actor.getLocation(), target.getLocation()));
-        if (distance > reach) { pursueNamedTrialTarget(actor, target, reach); return; }
+        if (distance > 13.5D) { pursueNamedTrialTarget(actor, target, reach); return; }
+        if (distance > reach) return;
         Vector toward = horizontalDirection(actor.getLocation(), target.getLocation());
         double sign = (actor.getUniqueId().getLeastSignificantBits() & 1L) == 0L ? 1D : -1D;
         Vector side = new Vector(-toward.getZ(), 0, toward.getX()).multiply(sign);
@@ -42724,6 +42809,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Vector side = new Vector(-toward.getZ(), 0.0D, toward.getX());
         List<LivingEntity> squad = liveMarksmanSquad(chamber);
         int lane = squad.size() < 2 ? 0 : squad.indexOf(actor);
+        if (squad.size()>1 && lane>=0) {
+            int role=Math.floorMod(eventTickCounter/140L,squad.size());
+            lane=(lane+role)%squad.size();
+        }
         double distanceSquared = horizontalDistanceSquared(actor.getLocation(), target.getLocation());
         Vector laneStep;
         if (distanceSquared < 25D) {
@@ -43320,9 +43409,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         boolean anySpawned = false;
         double sweep = switch (fanNumber) { case 2 -> -3.5D; case 3 -> 3.5D; default -> 0.0D; };
+        double opening = fanNumber==1 ? 1.35D : fanNumber==2 ? 1D : .72D;
         for (double angleDegrees : Wave7NamedTrialActorPolicy.fanAngles()) {
             if (!launchNamedTrialArrow(actor, target, attack, 1.45F,
-                    (float) Math.toRadians(angleDegrees * 1.35D + sweep), false, false)) {
+                    (float) Math.toRadians(angleDegrees * opening + sweep), false, false)) {
                 // One rejected arrow must not abort the fan; the remaining
                 // arrows still give the player the readable pattern.
                 continue;
@@ -43585,7 +43675,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     }
 
     private List<Location> namedTrialCrownPoints(LivingEntity actor, Location base, int elapsed) {
-        double length = ArchmageV5CombatPolicy.CROWN_LENGTH_MAX;
+        // Contract and reopen over six pulses. Same five arms, fixed hub and safe inner pocket.
+        double length=8D+Math.cos(Math.PI*elapsed/45D);
         int teeth = Math.min(3, ArchmageV5CombatPolicy.crownTeeth(length));
         double[] angles = ArchmageV5CombatPolicy.crownSpokeAnglesDegrees(elapsed,
                 ArchmageV5CombatPolicy.crownRotation(10.0D), base.getYaw() + 90.0D);
@@ -43709,8 +43800,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (push.lengthSquared() < 1.0E-4D) push = new Vector(0.0D, 0.0D, 1.0D);
             if (!applyWaveAbilityDamage(actor, player, damage)) continue;
             if (!player.isDead()) {
+                boolean braced=player.isSneaking() && player.isOnGround();
                 player.setVelocity(push.normalize()
-                        .multiply(ArchmageV5CombatPolicy.repulsePush() * 0.30D).setY(0.42D));
+                        .multiply(ArchmageV5CombatPolicy.repulsePush() * (braced ? .14D : .30D))
+                        .setY(braced ? .12D : .42D));
             }
         }
         return true;
@@ -43821,8 +43914,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location origin = actor.getLocation().clone();
         Vector direction = horizontalDirection(actor.getLocation(), namedTrialAim(actor, target));
         Vector side = new Vector(-direction.getZ(), 0.0D, direction.getX());
-        for (double offset : new double[]{3.0D, -3.0D, 2.0D, -2.0D}) {
-            Location destination = target.getLocation().clone().add(side.clone().multiply(offset));
+        // Escape on the committed shoulder. Walking after the cue cannot tow the caster.
+        Location pivot=namedTrialAim(actor,target);
+        double first=direction.getX()*pivot.getDirection().getZ()-direction.getZ()*pivot.getDirection().getX()>0 ? -1 : 1;
+        for (double offset : new double[]{4*first,-4*first,3*first,-3*first,2*first,-2*first}) {
+            Location destination = pivot.clone().add(side.clone().multiply(offset));
             destination.setY(actor.getLocation().getY());
             if (!isRealitySplitDestinationAllowed(target.getUniqueId(), destination,
                     realitySplitChamberController.assignment())
@@ -43854,14 +43950,23 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (length < 0.1D) return;
         direction.normalize();
         World world = actor.getWorld();
-        for (Player target : realitySplitTrialTargets(actor)) {
+        List<Player> interceptors=new ArrayList<>(realitySplitTrialTargets(actor));
+        interceptors.sort(Comparator.comparingDouble(p -> p.getEyeLocation().toVector()
+                .subtract(start.toVector()).dot(direction)));
+        for (Player target : interceptors) {
             if (!isCurrentRealitySplitTrialTarget(actor, target)) continue;
             Vector point = target.getEyeLocation().toVector();
+            if (point.clone().subtract(start.toVector()).dot(direction)<0) continue;
             if (distanceSquaredToSegment(point, start.toVector(),
                     start.toVector().add(direction.clone().multiply(length))) > 0.72D * 0.72D) continue;
             double distance = start.distance(target.getEyeLocation());
             if (world.rayTraceBlocks(start, direction, Math.max(0.0D, distance - 0.5D),
                     org.bukkit.FluidCollisionMode.NEVER, true) != null) continue;
+            // The first player can intercept for teammates by holding a shield toward the caster.
+            if (target.isBlocking() && target.getEyeLocation().getDirection().dot(direction)<-.5D) {
+                playTrialSound(actor,target.getEyeLocation(),Sound.ITEM_SHIELD_BLOCK,.8F,.78F);
+                break;
+            }
             if (!applyWaveAbilityDamage(actor, target, 9.0D)) continue;
             target.addPotionEffect(new org.bukkit.potion.PotionEffect(
                     org.bukkit.potion.PotionEffectType.BLINDNESS, 36, 0, true, true, true));
@@ -44387,6 +44492,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!(warden instanceof org.bukkit.entity.Warden nativeWarden) || !warden.isValid()
                 || warden.isDead() || state == null || advanceWardenEmergence(warden)) return;
         recordWardenFootsteps();
+        if (eventTickCounter < state.wardenExposedUntil) {
+            if (nativeWarden.isAware()) nativeWarden.setAware(false);
+            return;
+        }
         if (state.action != 0) {
             if (state.castOrigin == null || state.castOrigin.getWorld() != warden.getWorld()
                     || warden.getLocation().distanceSquared(state.castOrigin) > 0.9D) {
@@ -44434,10 +44543,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean closeThreat = eventTickCounter - state.lastSweepTick >= WardenV5CombatPolicy.SWEEP_COOLDOWN_TICKS
                 && realitySplitTrialTargets(warden).stream().anyMatch(player -> canStartWardenSweep(warden, player)
                 && warden.getLocation().distanceSquared(player.getLocation()) <= 25D);
-        if (!closeThreat && beginWardenSculkTrace(warden, state)) return;
+        boolean baited=state.lastMissedPattern==WARDEN_SWEEP_PATTERN;
+        if ((!closeThreat || baited) && beginWardenSculkTrace(warden, state)) return;
         if (eventTickCounter - state.lastSweepTick < WardenV5CombatPolicy.SWEEP_COOLDOWN_TICKS) return;
         Player target = realitySplitTrialTarget(warden, state.chamber, state.target, state.attackCount);
-        if (closeThreat && target!=null && canStartWardenSweep(warden,target)) {
+        if (closeThreat) {
             // Prefer a sweep facing a cluster over turning away for an isolated runner.
             List<Player> candidates=realitySplitTrialTargets(warden).stream()
                     .filter(p -> canStartWardenSweep(warden,p)).toList();
@@ -44445,8 +44555,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             for(Player lead:candidates) {
                 Vector heading=horizontalDirection(warden.getLocation(),lead.getLocation());
                 double score=lead==target?.32:0;
-                for(Player other:candidates)
-                    if(heading.dot(horizontalDirection(warden.getLocation(),other.getLocation()))>.67D) score++;
+                for(Player other:candidates) {
+                    Vector rel=other.getLocation().toVector().subtract(warden.getLocation().toVector());
+                    double along=rel.dot(heading);
+                    double across=Math.abs(rel.getX()*heading.getZ()-rel.getZ()*heading.getX());
+                    if (along>=0 && along<=WardenV5CombatPolicy.SWEEP_FORWARD_BLOCKS
+                            && across<=WardenV5CombatPolicy.SWEEP_HALF_WIDTH_BLOCKS) {
+                        score+=1D+(other.isSprinting()?.15D:0D);
+                        if (other.isHandRaised() && !other.isBlocking()) score+=.24D;
+                    }
+                }
                 if(score>best) { best=score; target=lead; }
             }
         }
@@ -44499,9 +44617,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         state.traceSegments = List.of();
         state.traceOwners.clear();
         state.castOrigin = null;
-        finishTrialAttack(state, WardenV5CombatPolicy.specialRecoveryTicks(realitySplitTrialTargets(warden).size()));
+        // Preserve the hit receipt until the recovery has been chosen.
+        boolean missed=state.hitPlayers.isEmpty();
+        state.lastMissedPattern=missed ? state.attackPattern : -1;
+        int opening=!missed ? 0 : state.attackPattern==WARDEN_SLAM_PATTERN ? 25 :
+                state.attackPattern==WARDEN_SWEEP_PATTERN ? 20 : 15;
+        state.wardenExposedUntil=eventTickCounter+opening;
+        finishTrialAttack(state, WardenV5CombatPolicy.specialRecoveryTicks(realitySplitTrialTargets(warden).size())+opening);
         warden.setAI(true);
-        warden.setAware(true);
+        warden.setAware(!missed);
+        if (missed) sendTrialFollowupPose(warden,"RECOVERY",opening*50);
     }
 
     private static long wardenTelegraphTicks(int pattern) {
@@ -50564,6 +50689,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         trialArrivals.remove(entityId);
         trialDeathVisuals.remove(entityId);
         trialAimLocks.remove(entityId);
+        trialLastCast.remove(entityId);
         spellCasts.cancelActor(entityId, generation, eventAudience(), this::sendSpellCast);
         trialMovementFocus.remove(entityId);
         trialPoseEmissions.remove(entityId);
@@ -68542,6 +68668,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         private long lastSweepTick = Long.MIN_VALUE / 2L;
         /** Tick of the last Sculk Resonance, so the footsteps stay a rare beat. */
         private long lastTraceTick = Long.MIN_VALUE / 2L;
+        private long wardenExposedUntil;
+        private int lastMissedPattern = -1;
         /** Frozen Sculk corridors for the active trace: {fromX, fromZ, toX, toZ}. */
         private List<double[]> traceSegments = List.of();
         private Location castOrigin;

@@ -188,6 +188,13 @@ public class ArchmageFangsProbe {
     record TrialAimLock(long generation,UUID event,long cast,Location point,
             Map<UUID,Location> fangMarks,Location floor,Location casterOrigin){}
     final Map<UUID,TrialAimLock> trialAimLocks=new HashMap<>();
+    final Map<UUID,Wave7NamedTrialActorPolicy.Attack> trialLastCast=new HashMap<>();
+    Location trialLead(LivingEntity actor,Player target,Wave7NamedTrialActorPolicy.Attack attack){
+        return target.getEyeLocation().clone();
+    }
+    Location lockedTrialFloor(Player target,Wave7NamedTrialActorPolicy.Attack attack){
+        return target.getLocation().clone();
+    }
     Location namedTrialAim(LivingEntity a,Player p){
         TrialAimLock lock=trialAimLocks.get(a.getUniqueId());
         return lock!=null?lock.point().clone():p.getEyeLocation();

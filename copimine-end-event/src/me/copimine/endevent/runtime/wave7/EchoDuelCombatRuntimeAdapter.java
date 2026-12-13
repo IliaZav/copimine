@@ -552,6 +552,12 @@ public final class EchoDuelCombatRuntimeAdapter {
             long actorPhase = actorPhase(duel.duelId(), duel.actor().actorUuid());
             MovementIntent intent = movementIntent(duel.behaviorStrategy(), observation, wounded,
                     canHeal, rangedAvailable, actorPhase);
+            if (!wounded && observation.lineOfSight() && observation.ownerBlocking()
+                    && observation.distanceSquared()<=23D && meleeSlot>=0
+                    && duel.actor().pendingUseUntilTick()<=observation.tick()
+                    && duel.actor().rangedChargeUntilTick()==0) {
+                intent=MovementIntent.APPROACH;
+            }
             // E-05: a bow draw / crossbow load started on an earlier tick resolves
             // HERE, at its own persisted deadline. The arrow leaves only now, so
             // the copy can never fire a max-power shot on the tick it decided to
@@ -716,8 +722,11 @@ public final class EchoDuelCombatRuntimeAdapter {
                             strikeSlot, -1, item, intent);
                 }
             }
-            if (inMeleeRange && meleeSlot >= 0 && !swapsToRanged
-                    && duel.behaviorStrategy().meleePermille() >= duel.behaviorStrategy().rangedPermille()) {
+            boolean riposte=inMeleeRange && meleeSlot>=0 && observation.ownerStrikeIntervalTicks()>=8
+                    && observation.ticksSinceOwnerStrike()>=0 && observation.ticksSinceOwnerStrike()<=5
+                    && !observation.ownerBlocking();
+            if (inMeleeRange && meleeSlot >= 0 && (riposte || !swapsToRanged
+                    && duel.behaviorStrategy().meleePermille() >= duel.behaviorStrategy().rangedPermille())) {
                 EchoLoadoutState.Item item = replica.item(meleeSlot);
                 Optional<ActorState> actor = EchoDuelCombatPolicy.tryStartMelee(
                         duel.actor(), observation.tick(), cooldowns);

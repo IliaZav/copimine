@@ -11,6 +11,18 @@ public final class Wave7NamedTrialActorPolicyTest {
         keepsTargetAdmissionBoundToTheSelectedRoom();
         var archer = NamedTrial.MOBILE_MARKSMAN;
         var mage = NamedTrial.RIFT_ARCHMAGE;
+        check(Wave7NamedTrialActorPolicy.readFight(mage,5,12,false,false,false,0,.2,1,0,null)
+                == Attack.ARCHMAGE_SPEAR, "intercept a crossing target from the outer pocket");
+        check(Wave7NamedTrialActorPolicy.readFight(mage,6,12,false,false,false,0,.2,1,0,Attack.ARCHMAGE_SPEAR)
+                == Attack.ARCHMAGE_BEAM, "never chain the same ranged response");
+        check(Wave7NamedTrialActorPolicy.readFight(archer,5,8,false,false,false,.25,0,1,0,null)
+                == Attack.MARKSMAN_SPREAD_SHOT, "meet a closing opponent with the fan");
+        check(Wave7NamedTrialActorPolicy.readFight(mage,3,7,false,true,false,0,0,1,0,null)
+                == Attack.ARCHMAGE_CIRCLE, "pressure a shield with a dodgeable area");
+        check(Wave7NamedTrialActorPolicy.leadTicks(Attack.ARCHMAGE_SPEAR,3)*3<=1.351,
+                "knockback cannot project aim outside lead cap");
+        check(Wave7NamedTrialActorPolicy.leadTicks(Attack.ARCHMAGE_FANGS,.25)==0,
+                "fang marks remain locked on the floor");
         check(Wave7NamedTrialActorPolicy.tacticalAttack(archer, 3, 3, false) == Attack.MARKSMAN_SPREAD_SHOT,
                 "a close rush can trigger a fan");
         check(Wave7NamedTrialActorPolicy.tacticalAttack(archer, 3, 13, false) == Attack.MARKSMAN_HEAVY_SHOT,

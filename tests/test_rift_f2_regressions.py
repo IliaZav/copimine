@@ -48,6 +48,12 @@ def test_relief_covers_the_exact_closed_gate_in_both_orientations(tmp_path):
     subprocess.run(['java', str(path)], check=True)
 
 
+def test_gate_has_its_own_cold_start_chunks():
+    overlay = PLUGIN.split('private void ensureOverlayChunksLoaded(World world)', 1)[1].split('for (String key : requiredChunks)', 1)[0]
+    assert 'gate.layersDescending().get(0).blocks()' in overlay
+    assert 'requiredChunks.add((cell.x() >> 4) + ":" + (cell.z() >> 4))' in overlay
+
+
 def test_hail_uses_projectile_hit_handler_and_reserved_children():
     host = PLUGIN[PLUGIN.index('private UUID hailGroup;'):PLUGIN.index('public boolean canLaunchBoneArrow(')]
     assert 'tag(arrow, EVENT_KIND_PROJECTILE, 6,' in host
@@ -60,4 +66,4 @@ def test_warden_warning_only_has_one_producer():
     body = PLUGIN[PLUGIN.index('state.attackPattern = WARDEN_SLAM_PATTERN;'):
                   PLUGIN.index('private void finishWardenSlam(')]
     assert 'broadcastSpellVisualCue("sphere"' not in body
-    assert 'eventTickCounter % 4' in body and 'spawnPatternRing' in body
+    assert 'eventTickCounter % 10' in body and 'spawnPatternRing' in body

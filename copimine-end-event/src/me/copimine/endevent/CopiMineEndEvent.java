@@ -17677,6 +17677,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (EventSnapshot.PadSnapshot pad : pads) {
             requiredChunks.add((pad.x() >> 4) + ":" + (pad.z() >> 4));
         }
+        // The entrance can straddle two chunks outside the core and pad tickets.
+        // Load both before inspecting the masonry, even with no nearby players.
+        if (isGateConfigured() && world.getName().equalsIgnoreCase(layoutState.gatePos1().world())
+                && !"OPENED".equals(layoutState.gateStatus())) {
+            GateOpeningPlan gate = gateOpeningPlan(null);
+            if (gate != null) {
+                for (GateOpeningPlan.Point cell : gate.layersDescending().get(0).blocks()) {
+                    requiredChunks.add((cell.x() >> 4) + ":" + (cell.z() >> 4));
+                }
+            }
+        }
         if (shouldRetainWave7ActorChunksLoaded()) {
             Location core = coreCombatAnchorLocation();
             if (core != null && core.getWorld() != null && core.getWorld().equals(world)) {
@@ -19157,6 +19168,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         lastMainThreadWave = activeWave;
         lastMainThreadGeneration = generation;
         eventTickCounter += 5L;
+        if (eventTickCounter % 100 == 0 && phase == EventPhase.COLLECTING && isGateConfigured()
+                && gateModelVisuals.size() != 18) ensureGateModelVisual();
         tickRiftVault();
         tickWave6RitualRuntimeOnce();
         tickUncommittedRealitySplitBoundaryRollbacks();
@@ -44097,7 +44110,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void renderWardenSlamTelegraph(Location center, double progress) {
         if (center == null || center.getWorld() == null) return;
         double t = Math.clamp(progress, 0, 1);
-        if (progress > 0 && eventTickCounter % 4 != 0) return;
+        if (progress > 0 && eventTickCounter % 10 != 0) return;
         double reach = WARDEN_SLAM_RADIUS;
         for (Player viewer : eventAudience()) {
             if (!isEventParticleViewer(viewer, center)) continue;

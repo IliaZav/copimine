@@ -20,6 +20,7 @@ def test_spire_casts_release_physical_arrows_and_resolve_once(tmp_path):
         "boolean releaseSpireArrow(List<Arrow> volley, Location origin, Vector direction,",
         "boolean scheduleSkyHail(Location centre)", "Location hailLanding(Location centre, double[] offset)",
         "Location hailSpawn(Location landing)", "void releaseHailVolley(HailVolley volley)",
+        "void releaseReservedHail(HailVolley volley)", "void spawnHailFlash(Location spawn)",
         "void resolveHailImpact(HailDrop drop, Location at, List<Player> players)",
         "boolean fireRuptureBolt(Location target)", "void tickRuptureBolts()",
         "boolean ownsSpireAreaProjectile(Arrow arrow)", "void spireProjectileImpact(Arrow arrow, Location at)",
@@ -47,7 +48,7 @@ import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy;
 import me.copimine.endevent.domain.WaveSixPillarSkeletonPolicy.*;
 public class SpireProjectileProbe {
     record Color(int rgb) { static Color fromRGB(int rgb){return new Color(rgb);} }
-    enum Particle { CRIT, SMOKE, EXPLOSION_EMITTER, LARGE_SMOKE, DUST;
+    enum Particle { END_ROD, CRIT, SMOKE, EXPLOSION_EMITTER, LARGE_SMOKE, DUST;
         record DustOptions(Color color,float size){}
     }
     enum Sound {
@@ -148,7 +149,13 @@ public class SpireProjectileProbe {
     class Host {
         final List<Arrow> arrows=new ArrayList<>();
         final List<String> poses=new ArrayList<>();
-        int attempts,accepted;
+        int attempts,accepted,leases,closedLeases;
+        boolean beginHail(int count){
+            check(count==6 && leases==closedLeases,"reserve a full solo fan once");
+            leases++;
+            return true;
+        }
+        void endHail(){ closedLeases++; }
         boolean damageAllowed=true, owns=true;
         boolean active(){return true;} boolean owns(Object entity){return owns;}
         void pose(Skeleton skeleton,String pose,int ticks){poses.add(pose);}
@@ -214,6 +221,7 @@ public class SpireProjectileProbe {
         }
         check(test.hailDrops.stream().allMatch(d->d.arrow().kind==ArrowKind.RAIN&&d.arrow().direction.y<0),
                 "hail arrows fall instead of using the triple fan");
+        check(test.host.leases==3 && test.host.closedLeases==3,"each fan returns unused slots");
         var first=test.hailDrops.get(0);
         var second=test.hailDrops.get(1);
         test.host.damageAllowed=false;

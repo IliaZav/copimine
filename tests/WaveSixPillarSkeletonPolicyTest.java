@@ -17,6 +17,10 @@ public final class WaveSixPillarSkeletonPolicyTest {
     }
 
     public static void main(String[] args) {
+        check("edge behind cover", WaveSixPillarSkeletonPolicy.overhead(1,-1,-1,46)==Ability.SKY_HAIL);
+        check("short rain during hail cooldown", WaveSixPillarSkeletonPolicy.overhead(100,50,-1,15)==Ability.BONE_RAIN);
+        check("no spam", WaveSixPillarSkeletonPolicy.overhead(110,50,100,15)==Ability.NONE);
+        check("range bound", WaveSixPillarSkeletonPolicy.overhead(110,-1,-1,49)==Ability.NONE);
         theTwoVolleysAreDistinct();
         noTargetNoShot();
         cooldownsGateEachVolleyIndependently();

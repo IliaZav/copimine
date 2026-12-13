@@ -3,6 +3,7 @@
   "package": "me.copimine.client.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "RiftTransformMixin",
     "ArmorFeatureRendererMixin",
     "EquipmentLayerRendererTextureMixin",
     "CustomDataReadAccessMixin",

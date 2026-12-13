@@ -134,6 +134,13 @@ public final class WaveSixPillarSkeletonPolicy {
      */
     public enum ArrowKind { TRIPLE, RAIN, RUPTURE }
 
+    /** Cover stops direct fire. A roof still blocks each overhead landing independently. */
+    public static Ability overhead(int now, int lastHail, int lastBone, double range) {
+        if (now < 0 || !Double.isFinite(range) || range < 0 || range > 48) return Ability.NONE;
+        if (elapsed(now, lastHail) >= SKY_HAIL_COOLDOWN_TICKS) return Ability.SKY_HAIL;
+        return elapsed(now, lastBone) >= BONE_RAIN_COOLDOWN_TICKS ? Ability.BONE_RAIN : Ability.NONE;
+    }
+
     public static int warningTicks(Ability ability) {
         return switch (ability) {
             case SKY_HAIL -> SKY_HAIL_AIM_TICKS + SKY_HAIL_HOLD_TICKS;

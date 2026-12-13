@@ -59,6 +59,8 @@ public final class RiftRamEncounter {
          * flight controller. The kind is explicit: the §6.7 arrow types must not
          * be inferred from a damage threshold.
          */
+        default boolean beginHail(int count) { return true; }
+        default void endHail() { }
         default boolean prepareBoneArrow(Arrow arrow, ArrowKind kind) { return true; }
         default boolean canLaunchBoneArrow(Location origin) { return true; }
         /**
@@ -114,7 +116,7 @@ public final class RiftRamEncounter {
     private boolean chargeMissed;
 
     private enum Action { AWAKENING, CHASE, CHARGE_WARNING, CHARGE, STUN, BARRIER_HIT, TRAMPLE_WARN, TRAMPLE, RECOVER, DEAD }
-    private static final int BARRIER_HIT_RECOVERY_TICKS = 20;
+    private static final int BARRIER_HIT_RECOVERY_TICKS = 32;
     private record PlateSocket(String model, Vector offset, Vector3f size) {}
     private static final List<PlateSocket> PLATE_SOCKETS = List.of(
             new PlateSocket("pauldron", new Vector(-1.35D, 2.2D, .3D), new Vector3f(.55F, 1.75F, 2.35F)),
@@ -989,10 +991,31 @@ public final class RiftRamEncounter {
                     false));
             if (WaveSixTowerPolicy.cannonsActive(phase)) {
                 for (double[] offset : WaveSixTowerPolicy.cannonOffsets()) {
-                    layers.add(new PillarLayer(Material.MAGMA_BLOCK,
-                            offset[0] * scale - .55D, WaveSixTowerPolicy.CANNON_MUZZLE_Y * scale - .55D,
-                            offset[1] * scale - .55D,
-                            new Vector3f(1.1F, 1.1F, 1.1F), true));
+                    // Socket, tapered body, two raised bindings and a recessed luminous eye.
+                    double y = WaveSixTowerPolicy.CANNON_MUZZLE_Y * scale;
+                    for (int band = 0; band < 5; band++) {
+                        Material stone = switch (band) {
+                            case 0 -> Material.CHISELED_POLISHED_BLACKSTONE;
+                            case 1 -> Material.DEEPSLATE_TILES;
+                            case 2 -> Material.GILDED_BLACKSTONE;
+                            case 3 -> Material.POLISHED_BLACKSTONE_BRICKS;
+                            default -> Material.SHROOMLIGHT;
+                        };
+                        float size = switch (band) {
+                            case 0 -> 2.15F; case 1 -> 1.27F; case 2 -> 1.73F; case 3 -> 1.58F; default -> .84F;
+                        };
+                        float length = switch (band) {
+                            case 0 -> .92F; case 1 -> 2.10F; case 2 -> .32F; case 3 -> .43F; default -> .18F;
+                        };
+                        double shift = switch (band) {
+                            case 0 -> -1.02; case 1 -> -.08; case 2 -> -.39; case 3 -> .82; default -> 1.06;
+                        };
+                        float w = offset[0] == 0 ? size : length;
+                        float depth = offset[1] == 0 ? size : length;
+                        layers.add(new PillarLayer(stone, offset[0]*scale + Math.signum(offset[0])*shift - w/2,
+                                y-size/2, offset[1]*scale + Math.signum(offset[1])*shift - depth/2,
+                                new Vector3f(w,size,depth), band == 4 || band == 2));
+                    }
                 }
             }
             // The marksman's platform: a real support column up to a wide deck,
@@ -1650,18 +1673,16 @@ public final class RiftRamEncounter {
         if (!forgeLive()) return;
         pillar.getWorld().playSound(pillar, Sound.BLOCK_LAVA_AMBIENT, 2.0F, .45F);
         pillar.getWorld().playSound(pillar, Sound.BLOCK_FURNACE_FIRE_CRACKLE, 1.8F, .5F);
-        double radius = WaveSixForgePolicy.maxRadius(live) * .75D;
-        for (int point = 0; point < 32; point++) {
-            double angle = Math.PI * 2D * point / 32D;
-            Location at = pillar.clone().add(Math.cos(angle) * radius, .2D,
-                    Math.sin(angle) * radius);
-            if (host.inArena(at)) at.getWorld().spawnParticle(Particle.LAVA, at, 2, .2D, .1D, .2D, 0);
-        }
+        showForgeVents(live, true);
         for (Player player : players) {
             if (player == null || player.isDead() || !player.getWorld().equals(pillar.getWorld())) continue;
             if (!burnsInstalledRelief(player, live)) continue;
             if (host.damage(ram, player, WaveSixTowerPolicy.forgeDamage(live))) {
                 player.setFireTicks(Math.max(player.getFireTicks(), 60));
+                Vector lift = player.getVelocity();
+                lift.setY(Math.max(.68, lift.getY()));
+                player.setVelocity(lift);
+                player.getWorld().spawnParticle(Particle.FLAME, player.getLocation(), 14,.32,.6,.32,.08);
             }
         }
     }
@@ -1673,8 +1694,8 @@ public final class RiftRamEncounter {
                 WaveSixTowerPolicy.CANNON_COUNT)];
         double scale = RiftRamPolicy.pillarSilhouetteHeight(impacts)
                 / RiftRamPolicy.FINAL_PILLAR_HEIGHT;
-        return pillar.clone().add(offset[0] * scale,
-                WaveSixTowerPolicy.CANNON_MUZZLE_Y * scale, offset[1] * scale);
+        return pillar.clone().add(offset[0] * scale + Math.signum(offset[0])*1.15,
+                WaveSixTowerPolicy.CANNON_MUZZLE_Y * scale, offset[1] * scale + Math.signum(offset[1])*1.15);
     }
 
     private void tryStartCannonVolley(List<Player> players) {
@@ -1791,9 +1812,9 @@ public final class RiftRamEncounter {
                 WaveSixTowerPolicy.CANNON_COUNT)];
         Vector outward = new Vector(offset[0], 0, offset[1]).normalize();
         try {
-            BlockDisplay kick = block(muzzle, Material.CRACKED_POLISHED_BLACKSTONE_BRICKS,
-                    new Vector3f(1.15F, 1.15F, 1.15F));
-            cannonRecoils.add(new Recoil(kick, muzzle.clone(), outward, tick));
+            BlockDisplay kick = block(muzzle.clone().subtract(.39,.39,.39), Material.SHROOMLIGHT,
+                    new Vector3f(.78F, .78F, .78F));
+            cannonRecoils.add(new Recoil(kick, muzzle.clone().subtract(.39,.39,.39), outward, tick));
         } catch (RuntimeException refused) {
             // The shot is already paid for; a missing flash must not stop it.
         }
@@ -2009,6 +2030,9 @@ public final class RiftRamEncounter {
                 double along = column - (request.length() - 1) / 2D;
                 Location columnAt = request.centre().clone().add(tangent.clone().multiply(along));
                 for (int level = 0; level < WaveSixTowerPolicy.WALL_HEIGHT; level++) {
+                    // Crenellated shoulders and a jumpable centre sill.
+                    if (Math.abs(along) <= .51 && level > 0) continue;
+                    if (level == 2 && column != 0 && column != request.length()-1 && column%2 == 1) continue;
                     Location at = new Location(columnAt.getWorld(), columnAt.getBlockX(),
                             floor + level, columnAt.getBlockZ());
                     if (!host.inArena(at) || !at.getBlock().isPassable()) return false;
@@ -2026,7 +2050,16 @@ public final class RiftRamEncounter {
         for (int dx = 0; dx < base; dx++) {
             for (int dz = 0; dz < base; dz++) {
                 cells.add(new int[]{request.centre().getBlockX() + dx, floor, request.centre().getBlockZ() + dz});
-                materials.add(Material.DEEPSLATE_BRICKS.createBlockData().getAsString());
+                boolean corner = dx != base/2 && dz != base/2;
+                materials.add((corner ? Material.CHISELED_DEEPSLATE : Material.DEEPSLATE_BRICKS)
+                        .createBlockData().getAsString());
+                if (Math.abs(dx-base/2)+Math.abs(dz-base/2)==1) {
+                    for (int level : new int[]{1, WaveSixTowerPolicy.TURRET_HEIGHT-2}) {
+                        cells.add(new int[]{request.centre().getBlockX()+dx, floor+level, request.centre().getBlockZ()+dz});
+                        materials.add((level==1 ? Material.POLISHED_BLACKSTONE_BRICKS : Material.GILDED_BLACKSTONE)
+                                .createBlockData().getAsString());
+                    }
+                }
             }
         }
         // The turret's core column is centred on the footprint so its silhouette
@@ -2036,8 +2069,8 @@ public final class RiftRamEncounter {
         for (int level = 1; level < WaveSixTowerPolicy.TURRET_HEIGHT; level++) {
             cells.add(new int[]{coreX, floor + level, coreZ});
             materials.add(level == WaveSixTowerPolicy.TURRET_HEIGHT - 1
-                    ? Material.CRYING_OBSIDIAN.createBlockData().getAsString()
-                    : Material.POLISHED_BLACKSTONE.createBlockData().getAsString());
+                    ? Material.SHROOMLIGHT.createBlockData().getAsString()
+                    : Material.CHISELED_POLISHED_BLACKSTONE.createBlockData().getAsString());
         }
         return placeReachableStructure(request, cells, materials, floor,
                 request.centre().clone().add(base / 2D, 0, base / 2D));
@@ -2487,8 +2520,8 @@ public final class RiftRamEncounter {
     private boolean burnsInstalledRelief(Player player, WaveSixTowerPolicy.Phase phase) {
         if (player == null || pillar == null || phase == null) return false;
         Location at = player.getLocation();
-        double dx = at.getX() - pillar.getX();
-        double dz = at.getZ() - pillar.getZ();
+        double dx = at.getBlockX() - pillar.getBlockX();
+        double dz = at.getBlockZ() - pillar.getBlockZ();
         if (!WaveSixForgePolicy.burns(phase, dx, dz, at.getY() - (host.floorY() + 1.0D))) {
             return false;
         }
@@ -2516,7 +2549,22 @@ public final class RiftRamEncounter {
      * relief is actually present, so a refused build can never burn a player
      * through a dry floor.</p>
      */
+    private void showForgeVents(WaveSixTowerPolicy.Phase live, boolean burst) {
+        int count = forgePlan.size();
+        if (count == 0) return;
+        int samples = Math.min(count, burst ? 32 : 12);
+        for (int i=0; i<samples; i++) {
+            var cell = forgePlan.get((i*count/samples + tick/4) % count);
+            Location vent = new Location(pillar.getWorld(), pillar.getBlockX()+cell.dx()+.5,
+                    host.floorY()+1.04, pillar.getBlockZ()+cell.dz()+.5);
+            if (!isCarvedForgeColumn(vent, live)) continue;
+            vent.getWorld().spawnParticle(Particle.FLAME, vent, burst ? 6 : 2, .16,.07,.16, burst ? .14 : .025);
+            if (burst) vent.getWorld().spawnParticle(Particle.LAVA, vent, 1, .1,.05,.1, 0);
+        }
+    }
+
     private void tickForge(List<Player> players, WaveSixTowerPolicy.Phase phase) {
+        if (tick % 6 == 0 && forgeLive()) showForgeVents(forgeInstalledPhase, false);
         WaveSixTowerPolicy.Phase live = forgeInstalledPhase;
         if (!forgeLive() || tick % WaveSixTowerPolicy.FORGE_PULSE_TICKS != 0) {
             return;
@@ -2564,7 +2612,19 @@ public final class RiftRamEncounter {
         if (contact != null) {
             Construction obstacle = contact.obstacle();
             if (obstacle != null) {
-                if (retireStructure(obstacle)) structures.remove(obstacle);
+                if (retireStructure(obstacle)) {
+                    structures.remove(obstacle);
+                    // Bait a charge into a signal pylon to interrupt the next barrage.
+                    if (!obstacle.wall && skeletonAlive()) {
+                        skeletonCast = null;
+                        hailVolleys.clear();
+                        skeletonNextCastTick = Math.max(skeletonNextCastTick, tick + 80);
+                        host.pose(pillarSkeleton, "WAVE_RECOVER", 20);
+                        pillarSkeleton.getWorld().playSound(pillarSkeleton.getLocation(),
+                                Sound.BLOCK_AMETHYST_BLOCK_BREAK, 2F, .58F);
+                    }
+                    nextTowerActionTick = Math.max(nextTowerActionTick, tick + 50);
+                }
                 lastCharge = tick;
                 begin(Action.BARRIER_HIT);
             } else if (!banked && tick - nextPillarTick >= 20) impact();
@@ -3410,7 +3470,17 @@ public final class RiftRamEncounter {
         }
         // Only a standing platform owns the elevated patrol. Once landed the
         // same actor keeps its normal pathing and its authored ranged attacks.
-        if (skeletonMovement == Movement.PLATFORM) tickSkeletonPatrol();
+        if (skeletonMovement == Movement.PLATFORM) {
+            if (target != null && (!hasTarget || tick % 10 == 0)) {
+                Vector line = target.getLocation().toVector().subtract(pillar.toVector()).setY(0);
+                if (line.lengthSquared() > .01D) {
+                    skeletonPatrolGoal = pillar.clone().add(0, standingPillarPlatformHeight(), 0)
+                            .add(line.normalize().multiply(WaveSixPillarSkeletonPolicy.platformPatrolRadius(impacts)));
+                    skeletonLastMove = tick;
+                }
+            }
+            tickSkeletonPatrol();
+        }
         // N23-P1-10: the marksman keeps firing through the Ram's moving quake, so
         // the Trample window is a genuinely coordinated dangerous window instead
         // of a quiet gap in the pressure. Only a committed charge pauses it.
@@ -3419,6 +3489,8 @@ public final class RiftRamEncounter {
         WaveSixPillarSkeletonPolicy.Ability ability = WaveSixPillarSkeletonPolicy.nextAbility(
                 tick, skeletonLastTriple, skeletonLastBone, skeletonLastHail,
                 skeletonLastRupture, hasTarget, range);
+        if (ability == WaveSixPillarSkeletonPolicy.Ability.NONE && skeletonMovement == Movement.PLATFORM)
+            ability = WaveSixPillarSkeletonPolicy.overhead(tick, skeletonLastHail, skeletonLastBone, range);
         if (ability == WaveSixPillarSkeletonPolicy.Ability.NONE) return;
         int warning = WaveSixPillarSkeletonPolicy.warningTicks(ability);
         Location locked = target.getLocation().clone();
@@ -3484,17 +3556,17 @@ public final class RiftRamEncounter {
             }
             case SKY_HAIL -> {
                 accepted = scheduleSkyHail(locked);
-                skeletonLastHail = tick;
+                if (accepted) skeletonLastHail = tick;
             }
             case TRIPLE_SHOT -> {
                 accepted = fireBoneVolley(locked, WaveSixPillarSkeletonPolicy.tripleShotDirections(
                         locked.getX() - pillarSkeleton.getX(), locked.getZ() - pillarSkeleton.getZ()),
                         WaveSixPillarSkeletonPolicy.TRIPLE_SHOT_SPEED, WaveSixPillarSkeletonPolicy.ARROW_DAMAGE);
-                skeletonLastTriple = tick;
+                if (accepted) skeletonLastTriple = tick;
             }
             case RUPTURE_ARROW, SPIRE_LANCE -> {
                 accepted = fireRuptureBolt(locked);
-                skeletonLastRupture = tick;
+                if (accepted) skeletonLastRupture = tick;
             }
             default -> { return; }
         }
@@ -3620,10 +3692,13 @@ public final class RiftRamEncounter {
         if (world == null || !world.equals(pillarSkeleton.getWorld())) return false;
         List<Arrow> volley = new ArrayList<>(WaveSixPillarSkeletonPolicy.BONE_RAIN_ARROWS);
         for (double[] offset : WaveSixPillarSkeletonPolicy.boneRainOffsets()) {
-            Location origin = new Location(world,
-                    target.getX() + offset[0],
-                    target.getY() + WaveSixPillarSkeletonPolicy.BONE_RAIN_HEIGHT,
-                    target.getZ() + offset[1]);
+            Location landing = hailLanding(target, offset);
+            Location origin = landing == null ? null : hailSpawn(landing);
+            if (origin == null || origin.getY() < landing.getY() + 3) {
+                volley.forEach(host::remove);
+                return false;
+            }
+            origin.setY(Math.min(origin.getY(), target.getY() + WaveSixPillarSkeletonPolicy.BONE_RAIN_HEIGHT));
             if (!releaseSpireArrow(volley, origin, new Vector(0, -1, 0),
                     WaveSixPillarSkeletonPolicy.BONE_RAIN_SPEED, WaveSixPillarSkeletonPolicy.ARROW_DAMAGE,
                     ArrowKind.RAIN))
@@ -3745,12 +3820,24 @@ public final class RiftRamEncounter {
                     Math.max(1.0D, y - WaveSixPillarSkeletonPolicy.SKY_HAIL_CEILING_MARGIN), 0);
             break;
         }
-        return host.canLaunchBoneArrow(spawn) ? spawn : null;
+        return spawn.getY() >= landing.getY() + 3 && host.canLaunchBoneArrow(spawn) ? spawn : null;
     }
 
     private void releaseHailVolley(HailVolley volley) {
         volley.released = true;
         if (pillarSkeleton == null || !skeletonAlive()) return;
+        if (!host.beginHail(volley.offsets.length)) {
+            host.log("RIFT_SKELETON_HAIL_VOLLEY_REFUSED wave6 capacity volley=" + volley.volley);
+            return;
+        }
+        try {
+            releaseReservedHail(volley);
+        } finally {
+            host.endHail();
+        }
+    }
+
+    private void releaseReservedHail(HailVolley volley) {
         int released = 0;
         for (double[] offset : volley.offsets) {
             Location landing = hailLanding(volley.centre, offset);
@@ -3766,6 +3853,7 @@ public final class RiftRamEncounter {
                     continue;
                 }
                 arrow.setShooter(pillarSkeleton);
+                spawnHailFlash(spawn);
                 volley.arrows.add(arrow);
                 hailDrops.add(new HailDrop(tick + WaveSixPillarSkeletonPolicy.PROJECTILE_LIFETIME_TICKS,
                         volley, arrow));
@@ -3781,6 +3869,10 @@ public final class RiftRamEncounter {
         volley.centre.getWorld().playSound(volley.centre, Sound.ENTITY_ARROW_SHOOT, 1.2F, .5F);
         host.log("RIFT_SKELETON_HAIL_VOLLEY wave6 volley=" + volley.volley
                 + " arrows=" + released);
+    }
+
+    private void spawnHailFlash(Location spawn) {
+        spawn.getWorld().spawnParticle(Particle.END_ROD, spawn, 3, .11, .16, .11, .025);
     }
 
     private void resolveHailImpact(HailDrop drop, Location at, List<Player> players) {
@@ -3924,12 +4016,12 @@ public final class RiftRamEncounter {
         }
         if (!ruptureBolts.isEmpty()) tickRuptureBolts();
         spireTripleArrows.removeIf(arrow -> !arrow.isValid() || arrow.isDead());
-        if (tick % 2 == 0) {
+        if (!spireTripleArrows.isEmpty() || tick % 2 == 0) {
             for (RuptureBolt bolt : ruptureBolts) traceSpireShot(bolt.arrow, 0xFF542B);
             for (Arrow shot : spireTripleArrows) traceSpireShot(shot, 0xFFDA72);
             int budget = 8;
             for (HailDrop drop : hailDrops) {
-                if ((drop.arrow().getEntityId() + tick / 2) % 3 != 0) continue;
+                if ((drop.arrow().getEntityId() + tick / 2) % 2 != 0) continue;
                 traceSpireShot(drop.arrow(), 0x83EFFF);
                 if (--budget == 0) break;
             }
@@ -3940,7 +4032,7 @@ public final class RiftRamEncounter {
         Vector velocity = arrow.getVelocity();
         if (velocity.lengthSquared() < .01 || arrow.isInBlock()) return;
         Location point = arrow.getLocation();
-        Vector step = velocity.normalize().multiply(-.42);
+        Vector step = velocity.normalize().multiply(-.58);
         for (int i = 0; i < 3; i++) {
             point.add(step);
             point.getWorld().spawnParticle(Particle.DUST, point, 1, .015, .015, .015, 0,

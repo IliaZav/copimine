@@ -116,7 +116,7 @@ public class RamVisualAdmissionProbe {
     // column/deck/crown; stage 1 loses the barrels; stage 2 loses the bands.
     static int expectedLayers(int hit){
         if(hit<4)return 20;
-        if(hit==4)return 26;
+        if(hit==4)return 22 + 4 * 5; // Each of the four emitters has five parts.
         if(hit==5)return 22;
         return 20;
     }

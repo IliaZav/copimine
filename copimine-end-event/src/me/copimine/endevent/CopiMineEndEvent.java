@@ -10673,49 +10673,68 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return;
         }
         GateVisualGeometry geometry = gateVisualGeometry(world, first, second);
-        ItemDisplay display = null;
-        for (UUID id : new LinkedHashSet<>(gateModelVisuals)) {
-            Entity candidate = Bukkit.getEntity(id);
-            if (display == null && candidate instanceof ItemDisplay itemDisplay
-                    && itemDisplay.isValid() && !itemDisplay.isDead()) {
-                display = itemDisplay;
-                continue;
+        if (Set.of("OPENING", "CLOSING").contains(layoutState.gateStatus())) {
+            clearGateModelVisual();
+            return;
+        }
+        // Never paint a solid door over a passable opening. The real masonry
+        // is authoritative, including after a partially restored snapshot.
+        Location base = geometry.origin();
+        for (int u = 0; u < geometry.width(); u++)
+            for (int v = 0; v < geometry.height(); v++)
+                for (int w = 0; w < geometry.depth(); w++) {
+                    if (!world.isChunkLoaded((base.getBlockX()+u)>>4, (base.getBlockZ()+w)>>4)) return;
+                    if (world.getBlockAt(base.getBlockX()+u, base.getBlockY()+v,
+                            base.getBlockZ()+w).isPassable()) {
+                        clearGateModelVisual();
+                        return;
+                    }
+                }
+        if (geometry.equals(lastGateGeometry) && gateModelVisuals.size() == 18
+                && gateModelVisuals.stream().allMatch(id -> Bukkit.getEntity(id) instanceof BlockDisplay b
+                        && b.isValid())) return;
+        clearGateModelVisual();
+        gatePiece(geometry, Material.POLISHED_BLACKSTONE_BRICKS, 0, 0, 1, 1, .018);
+        gatePiece(geometry, Material.CRYING_OBSIDIAN, .48, .02, .04, .96, .047);
+        for (int side = 0; side < 2; side++) {
+            double left = side == 0 ? .10 : .52;
+            gatePiece(geometry, Material.OBSIDIAN, left, .09, .38, .82, .038);
+            gatePiece(geometry, Material.CHISELED_DEEPSLATE, side*.9, 0, .1, 1, .105);
+            gatePiece(geometry, Material.POLISHED_BLACKSTONE, .1, side*.91, .8, .09, .09);
+            for (double y : new double[]{.18,.75}) {
+                gatePiece(geometry, Material.GILDED_BLACKSTONE, left, y, .38, .07, .084);
+                gatePiece(geometry, Material.CHISELED_POLISHED_BLACKSTONE, side*.86, y-.035, .14, .14, .145);
             }
-            if (candidate != null && candidate.isValid() && !candidate.isDead()) {
-                candidate.remove();
-            }
-            unregisterOwnedEntity(id, "gate-model-reconcile");
-            gateModelVisuals.remove(id);
+            gatePiece(geometry, Material.AMETHYST_BLOCK, side == 0 ? .419 : .521, .38, .06, .24, .136);
         }
-        boolean spawned = display == null;
-        if (display == null) {
-            display = world.spawn(geometry.origin(), ItemDisplay.class, value -> {
-                value.setItemStack(overlayItem(MODEL_LAYOUT_GATE, "end_event_layout_gate"));
-                value.setBrightness(new Display.Brightness(15, 15));
-                value.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
-                value.setBillboard(Display.Billboard.FIXED);
-                value.setViewRange(96.0F);
-                value.setDisplayWidth(Math.max(2.0F, Math.max(geometry.width(), geometry.depth()) + 1.0F));
-                value.setDisplayHeight(geometry.height() + 1.0F);
-                value.setPersistent(true);
-                value.setGravity(false);
-                value.setInvulnerable(true);
-                value.setShadowRadius(0.0F);
-            });
-            tag(display, EVENT_KIND_DISPLAY, 3, false);
-            gateModelVisuals.add(display.getUniqueId());
-        }
-        display.teleport(geometry.origin());
-        display.setItemStack(overlayItem(MODEL_LAYOUT_GATE, "end_event_layout_gate"));
-        display.setTransformation(gateModelTransformation(geometry));
-        registerOwnedEntity(display);
-        if (spawned) {
-            getLogger().info("END_EVENT_GATE_MODEL_READY event=" + eventId
-                    + " model=end_event_rift_gate custom_model_data=" + MODEL_RIFT_GATE
-                    + " origin=" + formatLocation(geometry.origin())
-                    + " size=" + geometry.width() + "x" + geometry.height() + "x" + geometry.depth()
-                    + " collision=real_gate_blocks");
-        }
+        lastGateGeometry = geometry;
+        getLogger().info("END_EVENT_GATE_MODEL_READY event=" + eventId + " origin=" + formatLocation(base)
+                + " collision=real_gate_blocks");
+    }
+
+    private GateVisualGeometry lastGateGeometry;
+
+    // Normalised double leaf relief on both sides, anchored at the block minimum.
+    private void gatePiece(GateVisualGeometry g, Material material, double u, double v,
+                           double width, double height, double relief) {
+        boolean alongX = g.width() >= g.depth();
+        double span = Math.max(g.width(), g.depth());
+        double thick = Math.min(g.width(), g.depth()) + 2 * relief;
+        Location corner = g.origin().clone().add(alongX ? u*span : -relief, v*g.height(),
+                alongX ? -relief : u*span);
+        BlockDisplay piece = corner.getWorld().spawn(corner, BlockDisplay.class, b -> {
+            b.setBlock(material.createBlockData());
+            b.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(),
+                    new Vector3f((float)(alongX ? width*span : thick), (float)(height*g.height()),
+                            (float)(alongX ? thick : width*span)), new AxisAngle4f()));
+            b.setPersistent(false);
+            b.setGravity(false);
+            b.setInvulnerable(true);
+            if (material == Material.AMETHYST_BLOCK) b.setBrightness(new Display.Brightness(15,15));
+        });
+        tag(piece, EVENT_KIND_DISPLAY, 3, false);
+        gateModelVisuals.add(piece.getUniqueId());
+        registerOwnedEntity(piece);
     }
 
     private GateVisualGeometry gateVisualGeometry(World world,
@@ -10727,19 +10746,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         int width = Math.abs(first.x() - second.x()) + 1;
         int height = Math.abs(first.y() - second.y()) + 1;
         int depth = Math.abs(first.z() - second.z()) + 1;
-        return new GateVisualGeometry(new Location(world, minX + 0.5D, minY, minZ + 0.5D),
+        return new GateVisualGeometry(new Location(world, minX, minY, minZ),
                 width, height, depth);
-    }
-
-    private Transformation gateModelTransformation(GateVisualGeometry geometry) {
-        // end_event_rift_gate occupies x=0..16, y=0..16 and z=2..14 in the
-        // normalized model.  The translation anchors its lower corner to the
-        // first block while the non-uniform scale fills the bounded cuboid.
-        float depthScale = geometry.depth() / 0.75F;
-        return new Transformation(
-                new Vector3f(-0.5F, 0.0F, -0.5F - geometry.depth() / 6.0F), new AxisAngle4f(),
-                new Vector3f(geometry.width(), geometry.height(), depthScale),
-                new AxisAngle4f());
     }
 
     private void clearGateModelVisual() {
@@ -16058,7 +16066,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         PersistentDataType.STRING, arrowId.toString());
             }
             activeEliteArrowVisuals.put(arrowId, display.getUniqueId());
-            arrow.setVisibleByDefault(false);
+            // Keep the physical Spire projectile visible for clients without the item pack.
+            arrow.setVisibleByDefault(readInt(arrow, keyWave, 0) == 6 && riftRam != null);
         } catch (RuntimeException failure) {
             removeEliteArrowVisual(arrowId);
             if (pendingDisplay != null) {
@@ -30999,6 +31008,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     skeleton.getEquipment().setItemInMainHand(new ItemStack(Material.BOW));
             }
             public void remove(Entity entity) {
+                if (entity instanceof Arrow && activeEventArrowAges.containsKey(entity.getUniqueId()))
+                    cleanupEventArrow(entity.getUniqueId());
                 unregisterOwnedEntity(entity.getUniqueId(), "rift-ram-cleanup");
                 if (entity.isValid()) entity.remove();
             }
@@ -31027,6 +31038,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 // as the Ram, so both obey one eligibility and accounting rule.
                 return applyWaveAbilityDamage(source, player, amount);
             }
+            private UUID hailGroup;
+            public boolean beginHail(int count) {
+                UUID group = UUID.randomUUID();
+                if (hailGroup != null || !reserveWaveProjectileGroup(group, count, false, true)) return false;
+                hailGroup = group;
+                return true;
+            }
+            public void endHail() {
+                waveProjectileAdmission.releaseUnspawnedReservations(hailGroup);
+                hailGroup = null;
+            }
             public Arrow spawnBoneArrow(Location origin, Vector direction, double speed, double damage) {
                 // A real, visible, event-owned arrow. Bukkit spawns arrows hidden,
                 // so the visibility flag is part of the contract, not a nicety.
@@ -31036,7 +31058,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 // not droop, while the falling rain volley must obey gravity.
                 arrow.setDamage(damage);
                 arrow.setPersistent(false);
-                tag(arrow, EVENT_KIND_WAVE_MOB, 6, isOfficialCurrentAttempt());
+                tag(arrow, EVENT_KIND_PROJECTILE, 6, isOfficialCurrentAttempt());
                 arrow.addScoreboardTag("clearlag_exclude");
                 return arrow;
             }
@@ -31048,6 +31070,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     case RUPTURE -> "end_rift_rift_bolt";
                     default -> "end_rift_triple_arrow";
                 };
+                if (hailGroup != null && kind == WaveSixPillarSkeletonPolicy.ArrowKind.RAIN)
+                    tagEventArrowVolley(arrow, hailGroup);
                 tagEliteArrowModel(arrow, model);
                 arrow.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
                 // Only hail falls. The locked triple and heavy shot travel
@@ -44053,8 +44077,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         freezeWardenCast(warden, state);
         state.phaseUntilTick = eventTickCounter + WARDEN_SLAM_TELEGRAPH_TICKS;
         state.hitPlayers.clear();
-        broadcastSpellVisualCue("sphere", cueSeedFor(warden.getUniqueId()),
-                state.castOrigin.clone(), state.castOrigin.clone().add(WARDEN_SLAM_RADIUS, 0, 0), 0x62FFE0);
+        // A single spatial cue producer: avoid stacking the generic sphere over the moving fronts.
         renderWardenSlamTelegraph(state.castOrigin, 0.0D);
         playTrialSound(warden, state.castOrigin, Sound.ENTITY_WARDEN_ROAR, .85F, .55F);
         getLogger().info("WAVE7_WARDEN_SLAM event=" + eventId + " generation=" + generation
@@ -44074,18 +44097,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void renderWardenSlamTelegraph(Location center, double progress) {
         if (center == null || center.getWorld() == null) return;
         double t = Math.clamp(progress, 0, 1);
+        if (progress > 0 && eventTickCounter % 4 != 0) return;
         double reach = WARDEN_SLAM_RADIUS;
         for (Player viewer : eventAudience()) {
             if (!isEventParticleViewer(viewer, center)) continue;
             spawnPatternRing(viewer, center.clone().add(0, .12D, 0), new Vector(1, 0, 0),
-                    new Vector(0, 0, 1), reach, 24, 0, Particle.SOUL);
+                    new Vector(0, 0, 1), reach, 18, 0, Particle.SOUL);
             for (int front = 0; front < 3; front++) {
                 double angle = front * Math.PI / 3 + t * .5D;
                 Vector horizontal = new Vector(Math.cos(angle), 0, Math.sin(angle));
                 Vector incline = new Vector(-Math.sin(angle) * .68D, .74D, Math.cos(angle) * .68D);
                 double radius = Math.max(.3D, reach * (1 - t) - front * .7D);
                 spawnPatternRing(viewer, center.clone().add(0, .82D, 0), horizontal, incline,
-                        radius, 13, t * 2.5D, front == 0 ? Particle.SCULK_SOUL : Particle.SCULK_CHARGE_POP);
+                        radius, 9, t * 2.5D, front == 0 ? Particle.SCULK_SOUL : Particle.SCULK_CHARGE_POP);
             }
         }
     }

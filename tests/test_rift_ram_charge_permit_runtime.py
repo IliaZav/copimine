@@ -85,7 +85,7 @@ public class RamChargePermitProbe {
     RamChargePermitProbe.Entity getEntity(){return (RamChargePermitProbe.Entity)entity;}
     Location getTo(){return to;}void setCancelled(boolean v){cancelled=v;}
   }
-  enum Sound {ENTITY_RAVAGER_ATTACK,ENTITY_RAVAGER_STEP}
+  enum Sound {BLOCK_AMETHYST_BLOCK_BREAK,ENTITY_RAVAGER_ATTACK,ENTITY_RAVAGER_STEP}
   enum PotionEffectType {BLINDNESS,SLOWNESS}
   record PotionEffect(PotionEffectType type,int ticks,int amp){}
   static class World {
@@ -97,7 +97,13 @@ public class RamChargePermitProbe {
   boolean isWaveCombatKind(String kind){return true;}
   boolean isOwnedRitualSphereDestination(Entity e,Location at){return false;}
   Logger getLogger(){return Logger.getLogger("RamChargePermitProbe");}
+  Entity pillarSkeleton=new Entity();
+  Object skeletonCast=new Object();
+  boolean skeletonAlive(){return true;}
+  List<Object> hailVolleys=new ArrayList<>();
+  int skeletonNextCastTick,nextTowerActionTick;
   class Host {
+    void pose(Entity e,String pose,int ticks){}
     int moves,damages;boolean refuse;final Set<Integer> ownedColliderColumns=new HashSet<>();
     boolean ownsStructureCollider(int batchId,World world,int[] cell){return ownedColliderColumns.contains(cell[0]);}
     // The encounter host reports whether the run is still live; a closed
@@ -124,7 +130,7 @@ public class RamChargePermitProbe {
   final Map<UUID,ChargeStun> chargeStuns=new HashMap<>();
   boolean walkLineOpen(Location from,Location to,BoundingBox body,Set<?> blocked){return !obstructed;}
   void recover(){recoveries++;}void impact(){impacts++;}
-  static class Construction {int batchId;boolean retirePending;List<int[]> cells=List.of();}
+  static class Construction {boolean wall=true;int batchId;boolean retirePending;List<int[]> cells=List.of();}
   record ChargeContact(double entry,Construction obstacle){}
   final List<Construction> structures=new ArrayList<>();
   boolean retireStructure(Construction obstacle){return true;}
@@ -163,6 +169,7 @@ public class RamChargePermitProbe {
     Player behind=barrier.new Player();behind.at=new Location(1.5,65,0);
     barrier.charge(List.of(behind));
     check(barrier.action==Action.BARRIER_HIT&&barrier.structures.isEmpty(),"auxiliary wall plays the short hit recovery");
+    check(barrier.nextTowerActionTick==barrier.tick+50 && barrier.skeletonCast!=null,"cover delays tower");
     check(barrier.impacts==0&&barrier.host.damages==0,"a wall stops the sweep before the victim and primary tower");
     RamChargePermitProbe restored=new RamChargePermitProbe();restored.ownedEntities.put(restored.ram.uuid,restored.ram);
     restored.structures.add(wall);restored.pillarEntry=.7;restored.nextPillarTick=-100;

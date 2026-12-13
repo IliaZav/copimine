@@ -392,12 +392,12 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # tracked-tree build that agreed with CI byte for byte
     # (`PrepareMigrationCandidates.ps1` built the same archive on a hosted runner:
     # 30 945 767 B). This release also ships the full score and spatial effects.
-    assert artifact['size'] == 40_560_169
+    assert artifact['size'] == 40_562_374
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'c4211725544463d88d69e74edf91f854af571ef024a6811bb4617d174f8b194e'
-        '9803c428d3167f3d7f77c3cdd5ae0365072f09fbb3015c28402267ba489391b8'
+        'cc701c8d94b3ec7cbbd04e12759aeff686eec2cca53611934a1f10704a3b215d'
+        'c55a6a4b9342f08a94e4d56ac7751fe223091cacfd9aa3aa5e319e251eae7bca'
     )
 
 

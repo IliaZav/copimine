@@ -5,6 +5,22 @@ import me.copimine.endevent.domain.WaveProjectileAdmissionController;
 public final class WaveProjectileAdmissionControllerTest {
     public static void main(String[] args) {
         WaveProjectileAdmissionController admission = new WaveProjectileAdmissionController();
+        UUID other = UUID.randomUUID();
+        check(admission.reserveGroup(other,2,4), "fill ordinary lane as in solo Spire encounter");
+        for (int fan=0;fan<3;fan++) {
+            UUID group=UUID.randomUUID();
+            check(admission.reserveEliteVolley(group,2,6), "reserve six even with four ordinary arrows");
+            Set<UUID> arrows=new java.util.HashSet<>();
+            for (int slot=0;slot<6;slot++) {
+                UUID child=UUID.randomUUID();
+                check(admission.trackProjectile(group,child), "track fan child");
+                arrows.add(child);
+            }
+            check(!admission.reserveEliteVolley(UUID.randomUUID(),2,6),"no overlapping elite volleys");
+            for (UUID child:arrows) check(admission.releaseProjectile(child),"return arrow lease");
+        }
+        check(admission.releaseUnspawnedReservations(other)==4 && admission.activeProjectileCount()==0,
+                "three volleys leave no pressure behind");
         UUID rain = UUID.randomUUID();
         check(!admission.reserveGroup(UUID.randomUUID(), 2, 5),
                 "generic groups cannot use the named five-arrow rain exception");

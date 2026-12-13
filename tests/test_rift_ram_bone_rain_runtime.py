@@ -42,6 +42,8 @@ public class RamBoneRainProbe {
         World world;double x,y,z;
         Location(World w,double x,double y,double z){world=w;this.x=x;this.y=y;this.z=z;}
         public Location clone(){return new Location(world,x,y,z);}
+        void setY(double height){y=height;}
+        Block getBlock(){return new Block();}
         Location add(double dx,double dy,double dz){x+=dx;y+=dy;z+=dz;return this;}
         Vector toVector(){return new Vector(x,y,z);}
         World getWorld(){return world;}
@@ -78,7 +80,10 @@ public class RamBoneRainProbe {
     int tick;
     boolean prepareResult=true;
     int rejectAt=-1;
+    static class Block { boolean isPassable(){return true;} }
+    boolean stoneAirClear(Location at){return true;}
     class Host {
+        int floorY(){return 68;}
         Arrow spawnBoneArrow(Location o,Vector d,double speed,double damage){
             Arrow a=new Arrow(o,d);arrows.add(a);return a;
         }
@@ -165,6 +170,7 @@ def build_probe(tmp_path):
     source = RUNTIME.read_text("utf-8")
     methods = "\n".join(extract(source, signature) for signature in (
         "boolean fireBoneRain(Location target)",
+        "Location hailLanding(Location centre, double[] offset)", "Location hailSpawn(Location landing)",
         "boolean fireBoneVolley(Location target, double[][] directions, double speed, double damage)",
         "boolean releaseSpireArrow(List<Arrow> volley,",
         "boolean fireRuptureBolt(Location target)",

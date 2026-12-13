@@ -29,6 +29,8 @@ public final class LastSealRingRuntime {
         boolean hit(LivingEntity boss, Player player, double damage);
         void finished(Scope scope, String reason);
         void failed(String reason);
+        default boolean undertow() { return false; }
+        default void preview(Location origin, List<Double> gaps, double radius, int ticksLeft) { }
         default void repelPrelude(Location origin, double progress, boolean release) { }
         default boolean contactAllowed(Location ringPoint, Player player) { return true; }
         default double liftSpeed(Player player) { return .98D; }
@@ -50,7 +52,8 @@ public final class LastSealRingRuntime {
     private boolean active, cleanupFailureReported;
     private long nextCleanupTick;
     private long preludeTick = -1L;
-    private boolean repelled;
+    private boolean repelled, undertow;
+    private static final int RETURN_WARNING = 32;
     private double travelBlocks;
     private int travelTicks, rowTicks;
     private int previousRow = -1, previousStage = -1;
@@ -91,6 +94,7 @@ public final class LastSealRingRuntime {
         double innerRadius = KaguneRingGapPolicy.ROW_EMERGE_RADIUS[0];
         double outerRadius = host.combatRadius(at);
         if (!Double.isFinite(outerRadius) || outerRadius <= innerRadius || outerRadius > KaguneRingFrame.MAX_RADIUS) return false;
+        undertow = host.undertow();
         travelBlocks = outerRadius - innerRadius;
         travelTicks = Math.max(TRAVEL_TICKS, (int) Math.ceil(travelBlocks / .42D));
         rowTicks = EMERGE_TICKS + travelTicks + RETRACT_TICKS + GAP_TICKS;
@@ -153,14 +157,35 @@ public final class LastSealRingRuntime {
             return;
         }
         long elapsed = tick - startedTick;
-        if (elapsed >= rowTicks * KaguneRingGapPolicy.ROW_COUNT) { cancel("complete"); return; }
+        boolean inbound = elapsed >= rowTicks * KaguneRingGapPolicy.ROW_COUNT;
+        long returnAge = elapsed - (long)rowTicks * KaguneRingGapPolicy.ROW_COUNT;
+        if (inbound && (!undertow || returnAge >= rowTicks + RETURN_WARNING)) { cancel("complete"); return; }
         int row = (int) (elapsed / rowTicks), age = (int) (elapsed % rowTicks);
+        if (inbound) {
+            // Reuse the validated first passage set after the third has fully withdrawn.
+            // One cast owns both directions, including its original contact ledger.
+            row = 0;
+            age = (int)Math.max(0,returnAge-RETURN_WARNING);
+        }
         int priorAge = priorTick < startedTick ? age - 1
                 : (int) Math.max(0L, priorTick - startedTick - (long) row * rowTicks);
+        if (inbound) priorAge = Math.max(0,age-1);
         KaguneRingFrame frame = frame(row, age, priorAge);
+        if (inbound) {
+            double sum = 2*KaguneRingGapPolicy.ROW_EMERGE_RADIUS[0] + travelBlocks;
+            frame = new KaguneRingFrame(0,frame.stage(),sum-frame.radius(),sum-frame.previousRadius(),
+                    frame.rise(),frame.strike(),frame.gaps());
+        }
         try {
             // Publish first. A failed frame cannot deal invisible damage.
             host.publish(carrier, frame);
+            if (inbound && returnAge < RETURN_WARNING && returnAge % 4 == 0) {
+                host.preview(origin.clone(),frame.gaps(),frame.radius(),RETURN_WARNING-(int)returnAge);
+            } else if (!inbound && row+1 < KaguneRingGapPolicy.ROW_COUNT
+                    && rowTicks-age <= 24 && age%4==0) {
+                host.preview(origin.clone(),Arrays.stream(layout.row(row+1).gapCentres()).boxed().toList(),
+                        KaguneRingGapPolicy.ROW_EMERGE_RADIUS[0], rowTicks-age);
+            }
             host.present(origin, frame, previousRow != frame.row() || previousStage != frame.stage());
             previousRow = frame.row();
             previousStage = frame.stage();

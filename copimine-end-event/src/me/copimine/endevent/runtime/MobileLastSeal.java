@@ -50,6 +50,25 @@ public final class MobileLastSeal {
     }
     public record Offset(double x, double z) {}
 
+    /** Polar offsets in arena coordinates. The incoming player bearing is frozen at admission. */
+    public static Offset fault(double dx,double dz,double rim,int stage,int beat,int hand) {
+        double angle = Math.atan2(dz,dx), r = Math.hypot(dx,dz);
+        if (stage >= 2 && r >= 9) {
+            // Alternating jaws close the two tangential routes. The radial route stays open.
+            angle += (beat==1 ? hand : -hand) * 2*Math.asin(Math.min(.8,3.55/r));
+        } else {
+            // Chase a runner toward the larger free part of the radius.
+            r += (r > rim*.5 ? -1 : 1)*beat*7;
+        }
+        return new Offset(r*Math.cos(angle),r*Math.sin(angle));
+    }
+
+    public static Offset rake(double bearing,double rim,int slot,int count,int hand) {
+        double angle=bearing+hand*slot*Math.PI*2/count;
+        double radius=rim*(slot%2==0 ? .48 : .88);
+        return new Offset(radius*Math.cos(angle),radius*Math.sin(angle));
+    }
+
     private final long generation;
     private final UUID boss;
     private final long started;

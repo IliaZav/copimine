@@ -130,6 +130,31 @@ final class LastSealWorldMesh {
                     - (planar ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
             matrices.rotate(Axis.YP, (float) (-Math.atan2(lane.dz(), lane.dx())
                     + (moving ? drift * .09 : 0) + separation * .36));
+            // The central seal is assembled sector by sector as the square falls away.
+            // Keep the walkable inlay in place, moving only its separated stone splinters.
+            if (dais && entering && moving && seconds < 3.8) {
+                double delay = Math.floorMod(cast.seed(),8)*.16 + variant*.09;
+                double t = Math.clamp((seconds-delay)/2.25,0,1);
+                int budgetLeft = budget-drawn-cost;
+                if (t>0 && t<1) for (int splinter=0;splinter<3;splinter++) {
+                    Face[] bits = DEBRIS[(variant+splinter)%3];
+                    if (bits.length*4>budgetLeft) break;
+                    double arc = Math.sin(t*Math.PI);
+                    double sign = splinter==1 ? -1 : 1;
+                    float size = (float)((.45+splinter*.16)*Math.sqrt(arc));
+                    matrices.pushPose();
+                    matrices.translate(lane.length()*(splinter+1)/4D,
+                            .2+arc*(2.5+splinter*1.7),sign*arc*(.8+1.55*t));
+                    matrices.rotate(Axis.ZP,(float)(sign*t*5.7));
+                    matrices.rotate(Axis.YP,(float)(variant+sign*t*3.4));
+                    matrices.scale(size,size,size);
+                    for (Face bit: bits) emit(vertices,matrices.last(),bit,224,
+                            bit.material()==CRYSTAL ? FULL_BRIGHT : ROCK_LIGHT);
+                    matrices.popPose();
+                    budgetLeft-=bits.length*4;
+                    drawn+=bits.length*4;
+                }
+            }
             if (dais || fault) {
                 matrices.scale(lane.length(), (float) (1 - retreat), lane.radius());
             } else if (cavity) {
@@ -154,6 +179,10 @@ final class LastSealWorldMesh {
                         && face.a().x < Math.max(breakAge, collapse) * .88D) continue;
                 double pulse = .7 + .28 * Math.cos(seconds * 2.7 - face.a().x * 15);
                 if (emissive && moving) {
+                    if ((dais || fault) && entering && seconds < 4.5) {
+                        double wave = seconds*.46 - Math.floorMod(cast.seed(),8)*.075;
+                        pulse += .8 * Math.max(0,1-Math.abs(face.a().x-wave)*5);
+                    }
                     double charge = Math.max(0D, 1D - Math.abs(face.a().x + .5D - opened) * 4D);
                     pulse += .48D * charge * (1D - opened) + release * .38D;
                     if (fault && groundCollapse > 0) pulse += .18D * (1D + Math.cos(

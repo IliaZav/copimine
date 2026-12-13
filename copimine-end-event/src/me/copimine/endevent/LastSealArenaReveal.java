@@ -91,7 +91,7 @@ final class LastSealArenaReveal {
         }
     }
     private record CollapseCell(Change change, int tick) { }
-    private record Fragment(BlockDisplay display, Transformation lift, Transformation fall, long start, long end) { }
+    private record Fragment(BlockDisplay display, Transformation lift, Transformation apex, Transformation fall, long start, long end) { }
 
     private final Path planPath;
     private final Path coreVisuals;
@@ -314,12 +314,13 @@ final class LastSealArenaReveal {
             if (fragment.display().isValid() && now >= fragment.start()) {
                 long elapsed = now - fragment.start();
                 boolean lift = elapsed < 10;
-                int duration = lift ? 10 : FALL_TICKS;
+                boolean suspend = !lift && elapsed < 20;
+                int duration = lift ? 10 : suspend ? 9 : FALL_TICKS;
                 if (fragment.display().getInterpolationDuration() != duration) runRevealEffect(() -> {
                     fragment.display().setInterpolationDelay(0);
                     fragment.display().setInterpolationDuration(duration);
-                    fragment.display().setTransformation(lift ? fragment.lift() : fragment.fall());
-                    if (!lift) {
+                    fragment.display().setTransformation(lift ? fragment.lift() : suspend ? fragment.apex() : fragment.fall());
+                    if (suspend) {
                         Location tip = fragment.display().getLocation().add(
                                 fragment.lift().getTranslation().x, fragment.lift().getTranslation().y,
                                 fragment.lift().getTranslation().z);
@@ -332,7 +333,7 @@ final class LastSealArenaReveal {
             return true;
         });
         long age = now - startTick;
-        runRevealEffect(() -> beat(world, core, age));
+        runRevealEffect(() -> beat(world, core, age, protectedCell));
         if (age >= 10 && age <= DURATION_TICKS && age % 5 == 0)
             runRevealEffect(() -> outerRupture(world, age, protectedCell));
         if (next < collapse.size()) {
@@ -613,7 +614,7 @@ final class LastSealArenaReveal {
         }
     }
 
-    private void beat(World world, Location core, long age) {
+    private void beat(World world, Location core, long age, Predicate<Location> protectedCell) {
         int beat = open && age >= DURATION_TICKS - 20 ? 4 : open ? 3 : age >= 82 ? 2 : age >= 24 ? 1 : 0;
         // Two counter-wound streams climb from the Core as the wall gives way.
         if (age >= 15 && age <= 165) {
@@ -628,6 +629,21 @@ final class LastSealArenaReveal {
                 if (!world.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4) || !at.getBlock().isPassable()) continue;
                 world.spawnParticle(Particle.DUST, at, 1, .06, .06, .06, 0,
                         new Particle.DustOptions(Color.fromRGB(i < 4 ? 0xffe6ad : 0xb682ff), 1.9F - i * .06F));
+            }
+        }
+        // Match the slam and chest release. One bounded non-damaging front per beat.
+        if ((age >= 60 && age <= 95) || (age >= 150 && age <= 205)) {
+            double phase = age<100 ? (age-60)/35D : (age-150)/55D;
+            double radius = 2+(age<100 ? 1-Math.pow(1-phase,2) : phase)*(plan.radius()-3);
+            for (int i=0;i<48;i++) {
+                double angle = (i+phase)*Math.PI/24;
+                double y = .2 + (age<100 ? .5 : 3.8)*Math.sin(Math.PI*phase)
+                        * (.70+.30*Math.cos(8*angle));
+                Location at = new Location(world,plan.x()+.5+radius*Math.cos(angle),
+                        plan.floor()+1+y,plan.z()+.5+radius*Math.sin(angle));
+                if (!world.isChunkLoaded(at.getBlockX()>>4,at.getBlockZ()>>4)
+                        || !at.getBlock().isPassable() || protectedCell.test(at)) continue;
+                world.spawnParticle(Particle.DUST,at,1,.04,.05,.04,0,age<100 ? FISSURE_DEPTH : FISSURE_EDGE);
             }
         }
         if (beat <= lastBeat) return;
@@ -665,7 +681,12 @@ final class LastSealArenaReveal {
                 new Quaternionf().rotateAxis(.48F + hash * .05F, axis), new Vector3f(.91F), new Quaternionf());
         var fall = new Transformation(new Vector3f(nx * 2.2F - nz * drift, wall ? -2.6F : -4F, nz * 2.2F + nx * drift),
                 new Quaternionf().rotateAxis(1.95F + hash * .08F, axis), new Vector3f(.38F), new Quaternionf());
-        fragments.add(new Fragment(shard, lift, fall, tick + 5, tick + FALL_TICKS + 16));
+        // Each wall peels in a tangent, hangs for a beat, then drops through the breach.
+        float shear = Math.copySign(wall ? 1.65F : .84F, nx*nz);
+        float crest = Math.min(rise + (wall ? 1.25F : .85F), Math.max(0,square.maxY()-block.getY()-2));
+        var apex = new Transformation(new Vector3f(nx*travel-nz*shear,crest,nz*travel+nx*shear),
+                new Quaternionf().rotateAxis(1.13F+hash*.062F,axis),new Vector3f(.83F),new Quaternionf());
+        fragments.add(new Fragment(shard, lift, apex, fall, tick + 5, tick + FALL_TICKS + 26));
         world.spawnParticle(Particle.BLOCK, at.clone().add(.5, .5, .5), 10,
                 .34, .30, .34, .035, block.getBlockData());
         if (!wall) world.spawnParticle(Particle.DUST, at.clone().add(.5, .2, .5), 12,

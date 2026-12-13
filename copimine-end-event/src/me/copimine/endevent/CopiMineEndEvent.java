@@ -55773,20 +55773,31 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             for (Player lane : lanes) {
                 if (newConstructLane(accepted).start(boss, lane, kind, eventTickCounter)) committed++;
             }
-            if (kind == me.copimine.protocol.KaguneSpellFrame.STAB && !lanes.isEmpty()) {
-                int desired = scatteredCarrierCount();
-                Location centre = coreCombatAnchorLocation();
-                for (int attempt = 0; committed < desired && attempt < desired * 2; attempt++) {
-                    Player anchor = lanes.get(attempt % lanes.size());
-                    Location point = anchor.getLocation().clone();
-                    double angle = attempt * Math.PI * .618D;
-                    Vector side = new Vector(Math.cos(angle), 0D, Math.sin(angle));
-                    if (centre != null && horizontalDistance(centre, point) > 10D) {
-                        side = centre.toVector().subtract(point.toVector()).setY(0D)
-                                .normalize().rotateAroundY(angle * .3D);
+            var arena = lastSealArena == null ? null : lastSealArena.opened(generation);
+            if (arena != null && isMobileLastSeal(boss) && committed>0) {
+                Location centre=new Location(boss.getWorld(),arena.x()+.5,arena.floor()+1,arena.z()+.5);
+                double dx=target.getX()-centre.getX(), dz=target.getZ()-centre.getZ();
+                double rim=arena.radius()-3.5;
+                int hand=((eventTickCounter/5+generation)&1)==0 ? 1 : -1;
+                if (kind==me.copimine.protocol.KaguneSpellFrame.ERUPTION) {
+                    // The initial square and both aftershocks share a single hit and launch.
+                    for (int beat=1;beat<=2;beat++) {
+                        var point=MobileLastSeal.fault(dx,dz,rim,lastSealGroundCollapse,beat,hand);
+                        double r=Math.hypot(point.x(),point.z());
+                        if (r>rim || r<3.5) continue;
+                        Location at=centre.clone().add(point.x(),0,point.z());
+                        if (newConstructLane(accepted).startDelayed(boss,target,kind,eventTickCounter,at,
+                                beat*(lastSealGroundCollapse==2 ? 12 : 17))) committed++;
                     }
-                    point.add(side.multiply(3.75D + .5D * (attempt / lanes.size())));
-                    if (newConstructLane(accepted).start(boss, anchor, kind, eventTickCounter, point)) committed++;
+                } else {
+                    int desired=scatteredCarrierCount();
+                    for (int slot=1;committed<desired && slot<=desired*2;slot++) {
+                        double bearing=Math.atan2(dz,dx)+(slot>=desired ? Math.PI/desired : 0);
+                        var point=MobileLastSeal.rake(bearing,rim,slot,desired,hand);
+                        Location at=centre.clone().add(point.x(),0,point.z());
+                        if (newConstructLane(accepted).startDelayed(boss,target,kind,eventTickCounter,at,
+                                Math.min(30,committed*6))) committed++;
+                    }
                 }
             }
             if (committed > 0) {
@@ -60987,9 +60998,25 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         EndRiftAiPolicy.BossSpell.SMALL_KAGUNE);
                 return applyBossAbilityDamage(boss, player, damage);
             }
+            public boolean undertow() { return lastSealGroundCollapse >= 1; }
+            public void preview(Location origin, List<Double> gaps, double radius, int ticksLeft) {
+                boolean returning = radius > 8D;
+                if (returning && ticksLeft==32) {
+                    origin.getWorld().playSound(origin,Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE,
+                            SoundCategory.HOSTILE,2.4F,.53F);
+                }
+                var guide = new Particle.DustOptions(Color.fromRGB(100,255,209),1.25F);
+                for (double gap : gaps) {
+                    for (int i=0;i<6;i++) {
+                        double r = radius + (returning ? -1 : 1)*(i*1.65 + (32-ticksLeft)%8*.18);
+                        Location mark=origin.clone().add(Math.cos(gap)*r,.16,Math.sin(gap)*r);
+                        if (traversable(mark)) spawnEventParticle(mark,Particle.DUST,2,.08,.08,.08,0,guide);
+                    }
+                }
+            }
             public void repelPrelude(Location origin, double progress, boolean release) {
                 Location ground = origin.clone().add(0D, .12D, 0D);
-                if (!release && eventTickCounter % 2L == 0L && progress < 1D) {
+                if (!release && Bukkit.getCurrentTick() % 3 == 0 && progress < 1D) {
                     double radius = .8D + progress * 3.7D;
                     for (int i = 0; i < 20; i++) {
                         double angle = Math.PI * 2D * i / 20D;
@@ -61414,10 +61441,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 Location at = near.clone(); at.setY(combatFloorY() + 1D); return at;
             }
             public boolean traversable(Location feet) {
-                return isArenaLocation(feet) && feet.getBlock().isPassable()
+                return isArenaLocation(feet) && feet.getWorld().isChunkLoaded(feet.getBlockX() >> 4, feet.getBlockZ() >> 4)
+                        && feet.getBlock().isPassable() && !feet.getBlock().isLiquid()
                         && feet.clone().add(0, 1, 0).getBlock().isPassable()
                         && feet.clone().add(0, -1, 0).getBlock().getType().isSolid();
             }
+            public long animationTick(long ignored) { return Bukkit.getCurrentTick(); }
             public boolean eruptionStemClear(Location feet) {
                 double height = me.copimine.protocol.KaguneSpellFrame.HEIGHT
                         * me.copimine.protocol.KaguneSpellFrame.ERUPTION_SCALE;
@@ -61561,8 +61590,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private boolean startKaguneRingCast(LivingEntity boss) {
         if (hasActiveConstructLane()) return false;
-        if (!ringRuntime().start(boss, eventScalePlayers(), Bukkit.getCurrentTick(),
-                eventTickCounter * 31L ^ generation)) return false;
+        long seed = eventTickCounter * 31L ^ generation;
+        boolean admitted = lastSealGroundCollapse >= 2
+                ? ringRuntime().startWithRepel(boss,eventScalePlayers(),Bukkit.getCurrentTick(),seed)
+                : ringRuntime().start(boss,eventScalePlayers(),Bukkit.getCurrentTick(),seed);
+        if (!admitted) return false;
         playBossSpellModel(boss, "ring_of_kagune", boss.getLocation(), 16, false);
         return true;
     }

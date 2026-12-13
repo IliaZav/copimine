@@ -17,6 +17,7 @@ public final class LastSealConstructRuntime {
         List<Player> participants();
         Location floor(Location near);
         boolean traversable(Location feet);
+        default long animationTick(long tick) { return tick; }
         default boolean eruptionStemClear(Location feet) { return traversable(feet); }
         default double liftSpeed(Player player) { return .98D; }
         ItemDisplay create(Location origin, KaguneSpellFrame initial);
@@ -59,6 +60,12 @@ public final class LastSealConstructRuntime {
     }
 
     public boolean start(LivingEntity boss, Player target, int kind, long tick, Location lockedLanding) {
+        return startDelayed(boss,target,kind,tick,lockedLanding,0);
+    }
+
+    /** Publish the footprint immediately. Delay only the emergence, never retarget. */
+    public boolean startDelayed(LivingEntity boss, Player target, int kind, long tick, Location lockedLanding, int delay) {
+        if (delay < 0 || delay > 36) return false;
         if (active || boss == null || target == null || !host.active(boss)
                 || kind < KaguneSpellFrame.STAB || kind > KaguneSpellFrame.ERUPTION) return false;
         if (!retire()) return false;
@@ -71,7 +78,7 @@ public final class LastSealConstructRuntime {
             Location at = ground.clone();
             double angle;
             if (kind == KaguneSpellFrame.STAB) {
-                Vector approach = target.getLocation().toVector().subtract(boss.getLocation().toVector()).setY(0);
+                Vector approach = ground.toVector().subtract(boss.getLocation().toVector()).setY(0);
                 if (approach.lengthSquared() < .01D) approach = new Vector(0, 0, 1);
                 approach.normalize();
                 at = host.floor(ground.clone().subtract(approach.clone().multiply(2.5D)));
@@ -90,7 +97,7 @@ public final class LastSealConstructRuntime {
             List<KaguneSpellFrame.Point> planned = kind == KaguneSpellFrame.STAB
                     ? List.of(new KaguneSpellFrame.Point(0, 0, 0)) : ERUPTION_STEMS;
             scope = owner; origin = at; points = List.copyOf(planned); this.kind = kind; heading = angle;
-            started = tick; lastTick = Long.MIN_VALUE; hits.clear(); previousPlayers.clear(); impactPlayed = false;
+            started = host.animationTick(tick); staggerTicks = delay; lastTick = Long.MIN_VALUE; hits.clear(); previousPlayers.clear(); impactPlayed = false;
             falls.values().removeIf(lease -> System.nanoTime() >= lease.expiresNanos());
             carrier = host.create(origin, frame(0));
             if (carrier == null || !carrier.isValid()) throw new IllegalStateException("construct-carrier-refused");
@@ -128,7 +135,10 @@ public final class LastSealConstructRuntime {
         return true;
     }
 
+    private int staggerTicks;
+
     public void tick(LivingEntity boss, long tick) {
+        tick = host.animationTick(tick);
         if (!active) {
             if (carrier != null && tick >= nextCleanup) { nextCleanup = tick + 20L; retire(); }
             return;
@@ -139,7 +149,8 @@ public final class LastSealConstructRuntime {
             cancel("owner-or-clock-lost"); return;
         }
         lastTick = tick;
-        int age = (int) Math.min(1000L, tick - started);
+        int age = (int) Math.min(1000L, tick - started - staggerTicks);
+        if (age < 0) return;
         if (age >= 76) { cancel("complete"); return; }
         try {
             KaguneSpellFrame current = frame(age);

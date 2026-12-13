@@ -39,6 +39,9 @@ public class RingRuntimeProbe implements LastSealRingRuntime.Host {
  boolean blockedRemoval;double hitRadius;ItemDisplay carrier;KaguneRingFrame frame;
  final Map<Integer,List<Double>> frozen=new HashMap<>();
  RingRuntimeProbe(String mode,int row){this.mode=mode;wanted=row;}
+ public boolean undertow(){return mode.startsWith("return");}
+ int previews;
+ public void preview(Location at,List<Double> gaps,double r,int ticks){if(r>8)previews++;}
  public LastSealRingRuntime.Scope scope(LivingEntity b){return new LastSealRingRuntime.Scope("event",generation,b.getUniqueId());}
  public boolean active(LivingEntity b){return b.valid;}
  public Location floorOrigin(LivingEntity b){return b.getLocation();}
@@ -46,7 +49,7 @@ public class RingRuntimeProbe implements LastSealRingRuntime.Host {
  public boolean traversable(Location p){return true;}
  public boolean contactAllowed(Location p,Player player){
   hitRadius=Math.hypot(p.getX(),p.getZ());
-  check(hitRadius>=frame.previousRadius()-1E-8&&hitRadius<=frame.radius()+1E-8,"cover ray left the swept front");
+  check(hitRadius>=Math.min(frame.previousRadius(),frame.radius())-1E-8&&hitRadius<=Math.max(frame.previousRadius(),frame.radius())+1E-8,"cover ray left the swept front");
   return !mode.equals("cover");
  }
  public double liftSpeed(Player player){return mode.equals("low-ceiling")?0:.98;}
@@ -56,7 +59,12 @@ public class RingRuntimeProbe implements LastSealRingRuntime.Host {
   check(old==null||old.equals(f.gaps()),"gaps changed after publication");
   if(mode.equals("publish") && f.canDamage())throw new IllegalStateException("failed-frame");
   player.at=new Location(world,0,64,0);
-  if(mode.equals("gap"))place(f.gaps().getFirst(),f.radius());
+  if(undertow()&&f.canDamage()&&f.previousRadius()>f.radius()){
+   if(mode.equals("return-gap"))place(f.gaps().getFirst(),f.radius());
+   else {int i=0;while(!f.drawsInstance(i))i++;place(f.direction(i),f.radius());}
+  }
+  else if(undertow()&&!mode.equals("return-all"))return;
+  else if(mode.equals("gap"))place(f.gaps().getFirst(),f.radius());
   else if((mode.equals("all")||mode.equals("cancelled")||mode.equals("sweep")||f.row()==wanted)&&f.canDamage()){
    int i=0;while(!f.drawsInstance(i))i++;place(f.direction(i),mode.equals("sweep")?9:f.radius());
   }
@@ -85,9 +93,10 @@ public class RingRuntimeProbe implements LastSealRingRuntime.Host {
   }
   // The boss moves away; the cast and its visible collision stay at the old origin.
   h.boss.at.x=40;
-  for(int t=0;t<=LastSealRingRuntime.CAST_TICKS;t++){r.tick(h.boss,t);r.tick(h.boss,t);}
+  for(int t=0;t<=LastSealRingRuntime.CAST_TICKS+(h.undertow()?LastSealRingRuntime.ROW_TICKS+32:0);t++){r.tick(h.boss,t);r.tick(h.boss,t);}
   check(!r.active()&&!h.carrier.valid&&h.finishes==1,"cast did not retire exactly once");
-  if(mode.equals("gap")||mode.equals("publish")||mode.equals("cover"))check(h.hits==0,"gap, cover or failed frame caused damage");
+  if(h.undertow())check(h.previews==8,"inward warning missing");
+  if(mode.equals("return-gap")||mode.equals("gap")||mode.equals("publish")||mode.equals("cover"))check(h.hits==0,"gap, cover or failed frame caused damage");
   else if(mode.equals("low-ceiling")) {
    check(h.hits==1&&h.player.launched==null&&!r.consumeFall(h.player,7),"no ceiling clearance should refuse only the lift");
   }
@@ -126,6 +135,6 @@ def run_ring(out,mode,row=0,party=2):
 def test_each_real_row_contacts_only_after_its_visible_emergence(ring_runtime,row,party):
     run_ring(ring_runtime,'row',row,party)
 
-@pytest.mark.parametrize('mode',['all','cancelled','gap','owner','publish','cleanup','sweep','cover','low-ceiling'])
+@pytest.mark.parametrize('mode',['all','cancelled','gap','owner','publish','cleanup','sweep','cover','low-ceiling','return-gap','return-hit','return-all'])
 def test_cast_receipts_motion_gaps_and_cancellation(ring_runtime,mode):
     run_ring(ring_runtime,mode)

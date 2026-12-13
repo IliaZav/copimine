@@ -166,6 +166,21 @@ public final class LastSealContactProbe {
         check(host.successfulHits == 1, "the same player was damaged twice in one cast");
         check(runtime.active(), "cast ended early");
 
+        var echo = new Host();
+        echo.acceptHit = true;
+        var delayed = new LastSealConstructRuntime(echo);
+        check(!delayed.startDelayed(echo.boss,echo.player,KaguneSpellFrame.ERUPTION,0,null,37),
+                "delay beyond the admission budget");
+        check(delayed.startDelayed(echo.boss,echo.player,KaguneSpellFrame.ERUPTION,0,null,34),
+                "aftershock refused");
+        check(echo.published.stage()==KaguneSpellFrame.WARNING,"aftershock must mark immediately");
+        for (int tick=0;tick<80;tick++) delayed.tick(echo.boss,tick);
+        check(echo.hitCalls==0,"aftershock struck early");
+        delayed.tick(echo.boss,80);
+        check(echo.successfulHits==1,"aftershock missed contact");
+        delayed.tick(echo.boss,110);
+        check(!delayed.active(),"aftershock did not retire");
+
         var partyHost = new Host();
         var second = new Player(partyHost.world, 6, 0, 0);
         var overlapping = new Player(partyHost.world, .8, 0, 0);

@@ -13,6 +13,19 @@ public final class MobileLastSealTest {
         check(MobileLastSeal.Track.sample(runner,10,20,20).vx()==0, "discard teleport");
         check(MobileLastSeal.Track.sample(runner,20,0,2).vz()==0, "discard stale");
         check(MobileLastSeal.Track.sample(runner,7,0,2)==runner, "keep sample interval");
+        var a = MobileLastSeal.fault(22,0,31,2,1,-1);
+        var b = MobileLastSeal.fault(22,0,31,2,2,-1);
+        check(a.z()<0 && b.z()>0 && Math.abs(Math.hypot(a.x()-22,a.z())-7.1)<1e-6,
+                "pincer leaves a radial escape");
+        check(MobileLastSeal.fault(23,0,31,0,2,1).x()==9,"rim chain travels inward");
+        check(MobileLastSeal.fault(4,0,31,1,2,1).x()==18,"central chain travels outward");
+        for (int count : new int[]{3,4,6}) {
+            for (int i=1;i<count;i++) {
+                var point=MobileLastSeal.rake(.5,31,i,count,1);
+                check(Math.abs(Math.hypot(point.x(),point.z())-31*(i%2==0?.48:.88))<1e-6,
+                        "scatter uses both annuli");
+            }
+        }
         UUID boss = new UUID(0, 4);
         var intro = new MobileLastSeal(7, boss, 50);
         List<String> beats = new ArrayList<>();

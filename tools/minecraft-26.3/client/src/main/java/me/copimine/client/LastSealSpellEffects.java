@@ -22,6 +22,21 @@ final class LastSealSpellEffects {
         boolean spear = frame.kind() == KaguneSpellFrame.STAB;
         boolean warning = frame.stage() == KaguneSpellFrame.WARNING;
         double fade = frame.stage() == KaguneSpellFrame.RETRACTING ? 1D - progress : 1D;
+        // The entire square is hazardous, including the space between the five roots.
+        // Trace the fixed perimeter while the aftershocks are still counting down.
+        if (!spear && warning) {
+            double edge=KaguneSpellFrame.ERUPTION_HALF_WIDTH;
+            for (int face=0; face<4; face++) {
+                double angle=face*Math.PI*.5;
+                for (int i=0;i<5;i++) {
+                    double t=(i-2)*edge*.4;
+                    boolean charged=progress*5>=i+1;
+                    mesh(pose,buffer,"fault_fragment",Math.cos(angle)*edge-Math.sin(angle)*t,
+                            .09D,Math.sin(angle)*edge+Math.cos(angle)*t,angle+Math.PI*.5,0F,
+                            .90F,.085F,.19F,charged ? 0xff9261 : 0x9159cb,charged ? 232 : 125);
+                }
+            }
+        }
         for (var point : frame.points()) {
             pose.pushPose();
             pose.translate(point.x(), point.y(), point.z());

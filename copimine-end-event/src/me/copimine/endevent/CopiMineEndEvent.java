@@ -2216,6 +2216,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean coreCharged;
     private final Set<Integer> waveRewardsIssued = new LinkedHashSet<>();
     private boolean endUnlocked;
+
+    /** Read-only integration for the dungeon's pre-victory building protection. */
+    public boolean dungeonProtectionReleased() {
+        return endUnlocked && worldAccessService != null && worldAccessService.isEndEnabled();
+    }
+
+    public boolean ownsEventMusic(Player player) {
+        return isEventMusicPhase() && isEventVisualViewer(player);
+    }
     private boolean officialBossDeathCommitted;
     private boolean bossLootCommitted;
     private String bossRewardStatus = BOSS_REWARDS_PENDING;
@@ -17921,7 +17930,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (world == null || floor == null) {
             return null;
         }
-        for (Entity entity : world.getEntities()) {
+        for (Entity entity : world.getNearbyEntities(runeOverlayLocation(floor), 1.1, 1.1, 1.1)) {
             if (entity instanceof ItemDisplay display
                     && EVENT_KIND_PAD.equals(readString(entity, keyKind))
                     && ownedBySession(entity, eventId, generation)
@@ -17932,7 +17941,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return null;
     }
 
+    private boolean runesHiddenForWave;
+
+    private boolean suppressRunePresentation() {
+        return activeWave >= 1 && activeWave <= 7 && (testWaveFrontVisualMode
+                || phase != null && phase.name().startsWith("WAVE_"));
+    }
+
     private ItemStack runeOverlayItem(EventSnapshot.PadSnapshot pad) {
+        if (suppressRunePresentation()) return new ItemStack(Material.AIR);
         String key = padKey(pad);
         boolean occupied = runeVisualOccupants.containsKey(key);
         TransitionRuneController.RenderState state = transitionRuneRenderStates.getOrDefault(
@@ -17967,6 +17984,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * creates a second floating pad or mutates the arena.
      */
     private void renderRitualZoneVisuals(long now) {
+        boolean hide = suppressRunePresentation();
+        if (hide != runesHiddenForWave) {
+            runesHiddenForWave = hide;
+            refreshRuneOverlayVisuals();
+        }
+        if (hide) return;
         if (!coreCharged || (phase != EventPhase.READY_FOR_PLAYERS
                 && phase != EventPhase.START_RITUAL
                 && !isTransitionRunePhase(phase))) {
@@ -18005,7 +18028,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return item;
         }
         meta.setCustomModelData(customModelData);
-        if (customModelData == MODEL_RIFT_GATE || customModelData == MODEL_PORTAL_INNER_OVERLAY
+        if (customModelData == MODEL_CORE_OVERLAY || customModelData == MODEL_CORE_CHARGED_OVERLAY
+                || customModelData == MODEL_RUNE_OVERLAY || customModelData == MODEL_RUNE_OVERLAY_OCCUPIED
+                || customModelData == MODEL_RUNE_OVERLAY_CHARGING || customModelData == MODEL_RUNE_OVERLAY_COMPLETE
+                || customModelData == MODEL_RIFT_GATE || customModelData == MODEL_PORTAL_INNER_OVERLAY
                 || customModelData == MODEL_PORTAL_SHARD_OVERLAY || customModelData == MODEL_RIFT_FIREBALL
                 || customModelData == MODEL_RIFT_OBELISK_FULL || customModelData == MODEL_RIFT_OBELISK_DAMAGED
                 || customModelData == MODEL_RIFT_OBELISK_CRITICAL) {
@@ -60971,19 +60997,31 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         int close = 0;
         double farthest = 0;
         boolean cluster = false;
+        int guarding = 0, circling = 0, retreating = 0;
         for (Player player : activeBossParticipants()) {
             if (!isLastSealMajorTarget(player) || player.getWorld() != boss.getWorld()
                     || !boss.hasLineOfSight(player)) continue;
             Location at = player.getLocation();
             double range = Math.hypot(at.getX() - center.getX(), at.getZ() - center.getZ());
             if (range <= MobileKaguneSweep.RADIUS) close++;
+            if (player.isBlocking() && range < 12D) guarding++;
+            if (range > 1D) {
+                Vector velocity = player.getVelocity();
+                double dx = (at.getX()-center.getX())/range, dz = (at.getZ()-center.getZ())/range;
+                if (Math.abs(dx*velocity.getZ()-dz*velocity.getX()) > .14D) circling++;
+                if (dx*velocity.getX()+dz*velocity.getZ() > .13D && range > 10D) retreating++;
+            }
             farthest = Math.max(farthest, range);
             for (Location other : visible) {
                 if (other.distanceSquared(at) <= 25D) cluster = true;
             }
             visible.add(at);
         }
+        // Only suggest a family; the normal rotation, cooldown and hit checks still apply.
         if (close >= 2) return MobileLastSeal.Heavy.SWEEP;
+        if (guarding > 0 && close == 1) return MobileLastSeal.Heavy.GRAB;
+        if (circling > 0 && circling * 2 >= visible.size()) return MobileLastSeal.Heavy.RINGS;
+        if (retreating > 0 && close == 0) return MobileLastSeal.Heavy.SCATTER;
         if (cluster) return MobileLastSeal.Heavy.ERUPTION;
         // Respond to a split party before tunnelling on the furthest runner.
         if (close == 1 && farthest >= 18D) return MobileLastSeal.Heavy.SCATTER;
@@ -66655,8 +66693,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         value.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
                         value.setBillboard(Display.Billboard.FIXED);
                         value.setViewRange(64.0F);
-                        value.setDisplayWidth(ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS);
-                        value.setDisplayHeight(ObeliskGeometryPolicy.VISUAL_FULL_HEIGHT_BLOCKS);
+                        value.setDisplayWidth(ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS * 1.18F);
+                        value.setDisplayHeight(ObeliskGeometryPolicy.VISUAL_FULL_HEIGHT_BLOCKS * 1.32F);
                         value.setPersistent(false);
                         value.setGravity(false);
                         value.setInvulnerable(true);
@@ -66665,6 +66703,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             state.visualIds().put(ObeliskGeometryPolicy.VISUAL_DISPLAY_KEY,
                     display.getUniqueId());
         }
+        if (visualId != null && visualId.equals(state.displayedId) && existing != null
+                && existing.isValid() && !existing.isDead() && state.displayedLayer == highestLayer
+                && state.displayedHealth == state.health()) return;
         updateObeliskVisuals(state, highestLayer);
     }
 
@@ -66773,11 +66814,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 continue;
             }
             display.setItemStack(overlayItem(model, modelId));
-            float visibleHeight = ObeliskGeometryPolicy.visualHeightBlocks(highestLayer);
+            float visibleHeight = ObeliskGeometryPolicy.visualHeightBlocks(highestLayer) * 1.32F;
+            float width = ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS * 1.18F;
             display.setTransformation(new Transformation(
-                    new Vector3f(0.0F, ObeliskGeometryPolicy.visualCenterY(highestLayer), 0.0F), new AxisAngle4f(),
-                    new Vector3f(ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS, visibleHeight,
-                            ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS),
+                    new Vector3f(0.0F, visibleHeight * .5F, 0.0F), new AxisAngle4f(),
+                    new Vector3f(width, visibleHeight, width),
                     new AxisAngle4f()));
             display.getPersistentDataContainer().set(keyObeliskHealth,
                     PersistentDataType.INTEGER, state.health());
@@ -66785,6 +66826,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     PersistentDataType.STRING,
                     ObeliskIntegrityPolicy.state(state.health(), state.maxHealth()).name());
             registerOwnedEntity(display);
+            state.displayedId = display.getUniqueId();
+            state.displayedLayer = highestLayer;
+            state.displayedHealth = state.health();
         }
     }
 
@@ -67677,12 +67721,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     Vector right=tangent.clone().crossProduct(Math.abs(tangent.getY())>.95
                             ? new Vector(1,0,0) : new Vector(0,1,0)).normalize();
                     Vector normal=tangent.clone().crossProduct(right);
-                    for(int i=0;i<10;i++) {
-                        double u=i*.1, angle=(state.ageTicks()-5+u*5)*.8D;
+                    int samples = Math.clamp((int)Math.ceil(line.length()*1.5D), 1, 4);
+                    var viewers = eventAudience();
+                    for(int i=0;i<samples;i++) {
+                        double u=(i+.5D)/samples, angle=(state.ageTicks()-5+u*5)*.8D;
                         Location at=previous.clone().add(line.clone().multiply(u))
                                 .add(right.clone().multiply(.22D*Math.cos(angle)))
                                 .add(normal.clone().multiply(.22D*Math.sin(angle)));
-                        spawnEventParticle(at,state.reflected()?Particle.END_ROD:Particle.SOUL_FIRE_FLAME,1,0,0,0,0);
+                        for (Player viewer : viewers) if (isEventParticleViewer(viewer, at))
+                            spawnTypedParticle(viewer, state.reflected()?Particle.END_ROD:Particle.SOUL_FIRE_FLAME,
+                                    at,1,0,0,0,0);
                     }
                 }
             }
@@ -68311,6 +68359,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         private final List<BlockCellKey> cells;
         private final Map<BlockCellKey, String> originals;
         private final Set<BlockCellKey> appliedCells = new LinkedHashSet<>();
+        private UUID displayedId;
+        private int displayedLayer = -1;
+        private int displayedHealth = -1;
         private final Map<Integer, UUID> visualIds = new LinkedHashMap<>();
         private final int ordinal;
         private long emergenceStartTick;

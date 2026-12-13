@@ -52,15 +52,84 @@ class Sculpture:
             part.update(shade=False,light_emission=15)
         self.parts.append(part)
 
-    def save(self,name):
+    def save(self,name,atlas="rift_lapidary"):
         key="copimineclient:item/"+name
         for file,obj in [(ROOT/"items"/(name+".json"),{"model":{"type":"minecraft:model","model":key}}),
-                         (ROOT/"models/item"/(name+".json"),{"textures":{"stone":"copimineclient:item/rift_lapidary",
+                         (ROOT/"models/item"/(name+".json"),{"textures":{"stone":"copimineclient:item/"+atlas,
                           "particle":"#stone"},"elements":self.parts})]:
             file.write_bytes((json.dumps(obj,separators=(",",":"))+"\n").encode())
 
 
+def mineral(name, colors):
+    # Eight vertical strips. Cut veins shift across the four interpolated frames.
+    data=bytearray()
+    for f in range(4):
+        for y in range(64):
+            data.append(0)
+            for x in range(64):
+                i,u=divmod(x,8)
+                edge=min(u,7-u)
+                n=((y*93+x*257)^(x*y*87))%19-9
+                vein=(y+u*3+(y//7)*5)%23
+                v=n+(-22 if not edge else 10 if edge==1 else 0)
+                if i<4:
+                    v+=25 if vein<2 else -12 if vein==2 else 0
+                else:
+                    v+=round(32*math.sin(math.pi*f/2+y*.19+i)+edge*8)
+                data.extend(max(0,min(255,t+v)) for t in colors[i])
+                data.append(255)
+    path=ROOT/"textures/item"/(name+".png")
+    path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",64,256,8,6,0,0,0))
+                     +chunk(b"IDAT",zlib.compress(data,9))+chunk(b"IEND",b""))
+    path.with_suffix(".png.mcmeta").write_bytes(b'{"animation":{"frametime":6,"interpolate":true}}\n')
+
+
+def relics():
+    mineral("rift_regalia",[(19,18,37),(49,43,79),(111,86,138),(193,137,68),
+                            (121,61,198),(67,214,234),(240,168,53),(217,249,250)])
+    for charged in (False,True):
+        shell=Sculpture()
+        shell.block(8,8,8,16,16,16,0)
+        for side in (-1,1):
+            for corner in (-1,1):
+                shell.block(8+side*7.26,8,8+corner*7.26,1.94,16.54,1.94,3)
+            for axis in (0,1,2):
+                def face(u,v,depth,w,h,l,m):
+                    a=[8+u,8+v,8+side*depth]
+                    b=[w,h,l]
+                    shell.block(*(a[axis:]+a[:axis]),*(b[axis:]+b[:axis]),m)
+                for k in (-1,1):
+                    face(0,k*6.67,8.06,12.4,.74,.34,3)
+                    face(k*6.67,0,8.06,.74,12.4,.34,3)
+                    face(0,k*4.97,8.12,.66,2.7,.34,5 if charged else 4)
+                for t in range(-3,4):
+                    width=2*(4-abs(t))
+                    face(0,t,8.22,width,1,.46,3)
+                    face(0,t,8.49,width-.94,1,.26,5 if charged else 4)
+                face(0,0,8.67,1.48,4,.27,7 if charged else 0)
+        shell.save("end_event_core"+("_charged" if charged else ""),"rift_regalia")
+    for state,suffix in enumerate(("", "_occupied", "_charging", "_complete")):
+        pad=Sculpture()
+        glow=4+state
+        pad.block(8,8.16,8,10,.32,10,0)
+        for i in range(16):
+            a=math.pi*i/8
+            x,z=math.sin(a),math.cos(a)
+            rot=((i+2)%4-2)*22.5
+            w,h=(2.84,1.15) if (i+2)//4%2==0 else (1.15,2.84)
+            pad.block(8+6.6*x,8.25,8+6.6*z,w,.5,h,3 if i%4==0 else 1,rot,"y")
+            pad.block(8+6.6*x,8.55,8+6.6*z,w*.79,.12,h*.79,glow,rot,"y")
+            if i%2==0:
+                pad.block(8+4*x,8.43,8+4*z,.85,.25,.85,glow if i%4==0 else 3,45,"y")
+        pad.block(8,8.45,8,4,.3,4,3,45,"y")
+        pad.block(8,8.64,8,3,.18,3,glow,45,"y")
+        pad.block(8,8.8,8,1,.2,1,7 if state else 0,45,"y")
+        pad.save("end_event_pad"+suffix,"rift_regalia")
+
+
 def portal():
+    mineral("rift_maw",[(12,6,22),(36,17,50),(74,33,78),(152,101,80),
+                        (151,24,57),(120,16,95),(231,37,77),(255,167,92)])
     frame,iris,sparks=Sculpture(),Sculpture(),Sculpture()
     for sign in (-1,1):
         for layer in range(3):
@@ -85,11 +154,22 @@ def portal():
     for i in range(8):
         a=i*math.pi/4
         iris.block(8+5*math.cos(a),8+5*math.sin(a),8,1,1,1.6,6,45)
-    iris.block(8,8,8,4,4,2.4,5,45)
-    iris.block(8,8,8,2,2,2.8,7,45)
-    frame.save("end_event_rift_gate")
-    iris.save("end_event_portal_inner")
-    sparks.save("end_event_portal_shard")
+    for s in (-1,1):
+        for n in range(4):
+            frame.block(8+s*(10+n*1.15),18+n*3.1,8,4.4-.92*n,4,4.6-.9*n,
+                        3 if n==3 else 0,-s*22.5)
+        for k in range(-3,4):
+            a=k*.265
+            r=10.05
+            tooth=2.3+(k%2)*1.25
+            frame.block(8+r*math.sin(a),8+s*r*math.cos(a),8,1.35,tooth,3.8,3,
+                        -s*k*15 if abs(k)==3 else -s*k*22.5)
+        for i in range(-3,4):
+            iris.block(8+i*1.25,8+s*(2.5-.46*abs(i)),8,1.3,.73,1.92,6)
+    iris.block(8,8,8,3.45,3.45,2.2,7,45)
+    iris.block(8,8,8,1.02,4.15,2.5,0)
+    for part,key in [(frame,"rift_gate"),(iris,"portal_inner"),(sparks,"portal_shard")]:
+        part.save("end_event_"+key,"rift_maw")
 
 
 def obelisk(stage):
@@ -130,6 +210,7 @@ def bolt():
 
 if __name__=="__main__":
     atlas()
+    relics()
     portal()
     for damage in range(3):
         obelisk(damage)

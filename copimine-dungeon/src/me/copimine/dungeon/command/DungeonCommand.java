@@ -40,6 +40,11 @@ public final class DungeonCommand implements CommandExecutor, TabCompleter {
             return true;
         }
         CommandActor actor = actorOf(sender);
+        if (args.length > 0 && ("protect".equalsIgnoreCase(args[0]) || "music".equalsIgnoreCase(args[0]))
+                && plugin instanceof me.copimine.dungeon.CopiMineDungeon dungeon && dungeon.areas()!=null) {
+            dungeon.areas().command(sender,args);
+            return true;
+        }
         CommandResponse response = dispatcher.execute(actor, List.of(args));
         for (String line : response.lines()) {
             if (line != null && !line.isBlank()) {
@@ -52,7 +57,9 @@ public final class DungeonCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         CommandActor actor = actorOf(sender);
-        List<String> candidates = dispatcher.complete(actor, List.of(args));
+        List<String> candidates = new ArrayList<>(dispatcher.complete(actor, List.of(args)));
+        if (args.length>0 && plugin instanceof me.copimine.dungeon.CopiMineDungeon dungeon && dungeon.areas()!=null)
+            candidates.addAll(dungeon.areas().options(sender,args));
         if (args.length == 0) {
             return candidates;
         }

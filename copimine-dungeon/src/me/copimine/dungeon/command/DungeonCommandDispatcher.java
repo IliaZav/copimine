@@ -374,6 +374,16 @@ public final class DungeonCommandDispatcher {
             case "room info", "room edit", "room show" -> {
                 return describeRoom(route.argument("roomId"), lines);
             }
+            case "room entry" -> {
+                String id = route.argument("roomId");
+                DungeonRoomDefinition room = store.catalog().room(id);
+                if (room == null || actor.console() || !actor.explicitPosition()
+                        || !room.world().equals(actor.world())) return CommandResponse.fail("Встаньте внутри комнаты.");
+                Cuboid entry = Cuboid.fromCorners(actor.position(), actor.position());
+                if (room.bounds() == null || !room.bounds().contains(entry))
+                    return CommandResponse.fail("Точка входа должна находиться внутри границ комнаты.");
+                return roomMutate(id, lines, b -> b.trigger(entry), "Вход по блоку " + entry.describe());
+            }
             case "room bounds", "room trigger" -> {
                 String id = route.argument("roomId");
                 DungeonRoomDefinition room = store.catalog().room(id);
@@ -467,8 +477,8 @@ public final class DungeonCommandDispatcher {
                 lines.add("Дальность оверлея: " + session.overlayRangeBlocks() + " блоков.");
                 return CommandResponse.ok(lines);
             }
-            case "gate add" -> {
-                return gateAdd(actor, route, lines);
+            case "gate add", "gate entrance" -> {
+                return gateAdd(actor, route, lines, path.endsWith("entrance"));
             }
             case "gate bounds" -> {
                 String id = route.argument("gateId");
@@ -810,7 +820,7 @@ public final class DungeonCommandDispatcher {
         return session != null && world.equals(session.world()) ? session.selection() : null;
     }
 
-    private CommandResponse gateAdd(CommandActor actor, CommandRegistry.Route route, List<String> lines) {
+    private CommandResponse gateAdd(CommandActor actor, CommandRegistry.Route route, List<String> lines, boolean entrance) {
         String gateId = route.argument("gateId");
         if (store.catalog().gate(gateId) != null) {
             return CommandResponse.fail("Этот идентификатор уже занят: " + gateId);
@@ -825,8 +835,10 @@ public final class DungeonCommandDispatcher {
             return CommandResponse.fail("Сначала выберите комнату (/cmdungeon select <roomId>).");
         }
         String world = session.world() != null ? session.world() : actor.world();
+        if (!world.equals(store.catalog().room(roomId).world()))
+            return CommandResponse.fail("Дверь и комната должны находиться в одном мире.");
         GateDefinition gate = new GateDefinition(gateId, roomId, GateStyle.ASSEMBLING_SEAL,
-                UnlockMode.ON_ROOM_CLEAR, world, mask, "auto", false);
+                UnlockMode.ON_ROOM_CLEAR, world, mask, "auto", entrance);
         store.applyEdit(catalog -> {
             catalog.putGate(gate);
             DungeonCatalog working = catalog;

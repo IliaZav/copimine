@@ -173,10 +173,20 @@ def effects():
         mix.save(name,False)
 
 
+def dungeon():
+    compose(12,("dungeon",72,24,5,32,[0,3,-2,0,5,1,-2,-5],
+                [12,7,15,14,7,10,19,15,5,2],"glass",[0,6,9]))
+    path=ROOT/"sounds.json"
+    sounds=json.loads(path.read_bytes())
+    sounds["score/dungeon"]={"sounds":[{"name":"copimineclient:score/dungeon","stream":True}]}
+    path.write_bytes((json.dumps(sounds,indent=2,ensure_ascii=False)+"\n").encode())
+
+
 if __name__=="__main__":
     for i,spec in enumerate(SCORES):
         compose(i,spec)
     effects()
+    dungeon()
     path = ROOT/"sounds.json"
     sounds = json.loads(path.read_text(encoding="utf-8"))
     for name in [s[0] for s in SCORES]+["shield","rise","crumble","phantom","vault","cleave"]:

@@ -227,6 +227,10 @@ public final class DungeonRuntime implements Listener {
                 && room.pendingRewards.isEmpty() && room.life == null && room.playtestStarter == null;
     }
 
+    public boolean containsPublishedRoom(Location at) {
+        return rooms.values().stream().anyMatch(r -> inside(at,r.room.world(),r.room.bounds()));
+    }
+
     public int roomCount() {
         return rooms.size();
     }

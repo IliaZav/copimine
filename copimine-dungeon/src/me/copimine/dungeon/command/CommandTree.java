@@ -59,6 +59,8 @@ public final class CommandTree {
                         argCmd(CommandNode.ArgType.ROOM_ID, "roomId", builder)),
                 CommandNode.literal("bounds", builder, false, false, true,
                         argCmd(CommandNode.ArgType.ROOM_ID, "roomId", builder)),
+                CommandNode.literal("entry", builder, false, false, false,
+                        argCmd(CommandNode.ArgType.ROOM_ID, "roomId", builder)),
                 CommandNode.literal("trigger", builder, false, false, true,
                         argCmd(CommandNode.ArgType.ROOM_ID, "roomId", builder)),
                 CommandNode.literal("validate", builder, false, false, false,
@@ -93,6 +95,8 @@ public final class CommandTree {
                                 CommandNode.number("seconds", 1, 600, builder).asCommand())));
 
         CommandNode gate = CommandNode.literal("gate", builder, false, false, false,
+                CommandNode.literal("entrance", builder, false, false, true,
+                        argCmd(CommandNode.ArgType.GATE_ID_NEW, "gateId", builder)),
                 CommandNode.literal("add", builder, false, false, false,
                         argCmd(CommandNode.ArgType.GATE_ID_NEW, "gateId", builder)),
                 CommandNode.literal("bounds", builder, false, false, true,

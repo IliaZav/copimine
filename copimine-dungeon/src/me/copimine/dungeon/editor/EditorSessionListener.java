@@ -213,6 +213,7 @@ public final class EditorSessionListener implements Listener {
                 p.sendActionBar(Component.text("Режим " + mode.label() + " · ЛКМ точка 1 · ПКМ точка 2"));
             });
         }
+        menu.button(21, Material.IRON_DOOR, "Вход, защита и музыка", p -> openEntrance(p, session));
         menu.button(19, Material.SPYGLASS, "Точные координаты", p -> openPrecision(p, session, 1));
         menu.button(18, Material.COMPASS, "Выбрать комнату", p -> openRoomMenu(p, session, 0));
         menu.button(20, Material.GLOW_INK_SAC, session.overlayVisible() ? "Скрыть рамки" : "Показать рамки", p -> {
@@ -363,6 +364,42 @@ public final class EditorSessionListener implements Listener {
             openToolMenu(p, session);
         });
         menu.button(13, Material.ARROW, "Назад", p -> openToolMenu(p, session));
+        player.openInventory(menu.inventory);
+    }
+
+    private void openEntrance(Player player, EditorSession session) {
+        Menu menu = new Menu(player.getUniqueId(), 27, "Настройки данжа");
+        String id = session.selectedRoomId();
+        if (id != null) {
+            menu.button(10, Material.LODESTONE, "Вход под ногами · " + id, p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon room entry " + id);
+            });
+            menu.button(11, Material.TRIPWIRE_HOOK, "Вход по выделенной области", p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon room trigger " + id);
+            });
+            menu.button(12, Material.IRON_DOOR, "Входная дверь из выделения", p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon gate entrance " + id + "_in");
+            });
+        } else menu.button(11, Material.COMPASS, "Выбрать комнату", p -> openRoomMenu(p, session, 0));
+        if (player.hasPermission(EditorPermissions.ADMIN)) {
+            String key = id == null ? "main" : id;
+            menu.button(14, Material.SHIELD, "Защитить выделение до победы · " + key, p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon protect add " + key);
+            });
+            menu.button(15, Material.MAP, "Показать область · " + key, p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon protect show " + key);
+            });
+            menu.button(16, Material.JUKEBOX, "Переключить музыку данжа", p -> {
+                p.closeInventory();
+                p.performCommand("cmdungeon music toggle");
+            });
+        }
+        menu.button(18, Material.ARROW, "Назад", p -> openToolMenu(p, session));
         player.openInventory(menu.inventory);
     }
 

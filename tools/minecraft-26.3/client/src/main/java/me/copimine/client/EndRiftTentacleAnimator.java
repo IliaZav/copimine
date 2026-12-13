@@ -62,7 +62,7 @@ public final class EndRiftTentacleAnimator {
                     ? EndRiftTentaclePose.TentaclePose.lerp(poseFor("EMERGE",p,0L),coil,ease)
                     : poseFor("EMERGE",p,0L);
             case KaguneSpellFrame.STRIKING -> frame.kind()==KaguneSpellFrame.STAB && p<.25F
-                    ? EndRiftTentaclePose.TentaclePose.lerp(coil,upright,Math.min(1F,p*4F)) : upright;
+                    ? EndRiftTentaclePose.TentaclePose.lerp(coil,upright,(float)Math.pow(Math.sin(p*Math.TAU),2)) : upright;
             case KaguneSpellFrame.RETRACTING -> EndRiftTentaclePose.TentaclePose.lerp(
                     upright,poseFor("RETRACT",p,0L),ease);
             default -> upright;
@@ -283,6 +283,29 @@ public final class EndRiftTentacleAnimator {
         EndRiftTentaclePose.BoneTransform seg05 = transform(clip, "3layer2", sampleProgress);
         EndRiftTentaclePose.BoneTransform identity = EndRiftTentaclePose.BoneTransform.identity();
 
+        // Waves of torsion pass down the chain. Equal opposite turns on adjacent
+        // bones keep the tip near the authored line and preserve the root socket.
+        float t = clamp(progress);
+        double strength = switch (clipName) {
+            case "telegraph_grab" -> .080;
+            case "grab_success", "trow" -> .054;
+            case "hold" -> .021;
+            case "emerge", "spawn_under_player" -> .072;
+            case "grab_miss", "retract", "death", "hurt" -> -.065;
+            case "idle" -> .022;
+            default -> 0;
+        };
+        if (strength != 0 && t > 0 && t < 1) {
+            double phase = t * Math.TAU * (clipName.equals("hold") ? 2 : 1);
+            double amp = strength * Math.pow(Math.sin(Math.PI*t),2);
+            float lead = (float)(amp * Math.sin(phase));
+            float tip = (float)(amp * Math.sin(phase - 1.25));
+            seg02 = twist(seg02,lead);
+            seg03 = twist(seg03,-lead);
+            seg04 = twist(seg04,tip);
+            seg05 = twist(seg05,-tip);
+        }
+
         // Socket is a legacy client API. Gameplay capture/contact remains
         // server-authoritative and does not use this render-only marker.
         EndRiftTentaclePose.Socket socket = new EndRiftTentaclePose.Socket(0.0F, SOCKET_Y, 0.0F);
@@ -321,6 +344,11 @@ public final class EndRiftTentacleAnimator {
     }
 
     /** Latest keyframe time of a clip across every bone and channel. */
+    private static EndRiftTentaclePose.BoneTransform twist(EndRiftTentaclePose.BoneTransform bone, float amount) {
+        return new EndRiftTentaclePose.BoneTransform(bone.translationX(),bone.translationY(),bone.translationZ(),
+                bone.pitch(),bone.yaw()+amount,bone.roll()+amount*.44F,bone.scaleX(),bone.scaleY(),bone.scaleZ());
+    }
+
     static double keyframedExtent(KaguneModelImporter.Animation clip) {
         if (clip == null) {
             return 0.0D;

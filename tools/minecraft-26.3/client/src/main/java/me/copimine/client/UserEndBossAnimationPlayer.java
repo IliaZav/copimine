@@ -157,7 +157,63 @@ final class UserEndBossAnimationPlayer {
                     point(rotation, 0.0F, 0.0F, 0.0F),
                     point(scale, 1.0F, 1.0F, 1.0F)));
         }
+        if (!clip.loop() && clip.lengthSeconds() > 0) {
+            // The release track holds its last authored key beyond the 8-tick
+            // handoff. End the added motion at that key, before recovery takes over.
+            String id = canonical(animationId);
+            float progress = switch (id) {
+                case "CAST_RELEASE", "CAST_IMPACT" -> animationProgressTicks / 8F;
+                case "CAST_CHARGE" -> animationProgressTicks / 20F;
+                case "RECOVERY" -> animationProgressTicks / 12F;
+                default -> time / clip.lengthSeconds();
+            };
+            accentAttack(deltas, id, progress);
+        }
         return ChameleonGuardianGeometry.GuardianPose.of(deltas);
+    }
+
+    // Add weight transfer to the authored track. Preserve its duration, root and end poses.
+    private static void accentAttack(Map<String, ChameleonGuardianGeometry.BoneDelta> pose,
+                                     String id, float t) {
+        if (t <= 0 || t >= 1) return;
+        float turn, dip, open, hit;
+        switch (id) {
+            case "MELEE_SWIPE", "TELEPORT_RIP" -> { turn=14; dip=4; open=6; hit=.46F; }
+            case "CHEST_STRIKE", "SPELL_VOID_BLAST" -> { turn=0; dip=10; open=16; hit=.55F; }
+            case "GROUND_SLAM", "FINAL_STRIKE", "SPELL_ARENA_INFERNO" -> { turn=3; dip=14; open=9; hit=.63F; }
+            case "SPELL_RIFT_PROJECTILE", "SPELL_RIFT_ARROWS", "SPELL_ARROW_SALVO" -> {
+                turn=-10; dip=5; open=11; hit=.42F;
+            }
+            case "SPELL_SUMMON_SERVANTS", "SPELL_SUMMON", "SPELL_RIFT_OBELISKS", "SUMMON_CHANNEL" -> {
+                turn=-3; dip=7; open=18; hit=.69F;
+            }
+            case "MARK_CONTROL", "SPELL_VOID_MARK", "CAST_CHARGE" -> { turn=8; dip=6; open=10; hit=.74F; }
+            case "CAST_RELEASE", "CAST_IMPACT", "RECOVERY" -> { turn=-4; dip=7; open=8; hit=.28F; }
+            default -> { return; }
+        }
+        float weight = beat(t,hit);
+        float follow = beat(t,hit+.07F);
+        rotate(pose,"body",-dip*weight,turn*weight,-turn*.28F*weight);
+        rotate(pose,"head",dip*.63F*weight,-turn*.74F*weight,0);
+        rotate(pose,"left_hand",dip*weight,open*weight,open*.52F*weight);
+        rotate(pose,"right_hand",dip*weight,-open*weight,-open*.52F*weight);
+        rotate(pose,"left_hand_low",-dip*follow,open*.65F*follow,-open*follow);
+        rotate(pose,"right_hand_low",-dip*follow,-open*.65F*follow,open*follow);
+    }
+
+    private static float beat(float t, float hit) {
+        double u=t<hit ? t/hit : (t-hit)/(1-hit);
+        double arc=Math.sin(Math.PI*u);
+        return (float)(arc*arc*(t<hit ? 1 : -.62));
+    }
+
+    private static void rotate(Map<String, ChameleonGuardianGeometry.BoneDelta> pose,
+                               String bone, float pitch, float yaw, float roll) {
+        var old = pose.get(bone);
+        if (old == null) return;
+        var r = old.rotation();
+        pose.put(bone,new ChameleonGuardianGeometry.BoneDelta(old.translation(),
+                new ChameleonGuardianGeometry.Point(r.x()+pitch,r.y()+yaw,r.z()+roll),old.scale()));
     }
 
     private static ChameleonGuardianGeometry.Point point(Vector value,

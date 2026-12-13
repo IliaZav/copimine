@@ -13,7 +13,8 @@ public final class WaveMusicMix {
     public static void started(SoundInstance sound) {
         if (sound == null || sound.getSource() != SoundSource.MUSIC) return;
         var id = sound.getIdentifier();
-        if (id != null && id.getNamespace().equals("copimine") && id.getPath().startsWith("end_rift/")) {
+        if (id != null && ((id.getNamespace().equals("copimine") && id.getPath().startsWith("end_rift/"))
+                || (id.getNamespace().equals("copimineclient") && id.getPath().equals("score/dungeon")))) {
             score = sound;
         }
     }

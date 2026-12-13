@@ -104,6 +104,18 @@ public class DungeonCommandProbe {
     }
 
     static void tree() {
+        Rig door = new Rig();
+        check(!door.run("room entry rose").success(), "outside point must fail");
+        CommandActor inside = CommandActor.player(BUILDER,"Builder","world",5,2,9,Set.of(EditorPermissions.ADMIN),false);
+        check(door.dispatcher.execute(inside,List.of("room","entry","rose")).success(),"entry point");
+        Cuboid entryPoint = door.store.catalog().room("rose").trigger();
+        check(entryPoint.volume()==1 && entryPoint.contains(5,2,9),"exact entry block");
+        check(door.run("select rose").success(),"select door owner");
+        var entrance = door.run("gate entrance rose_in");
+        check(entrance.success(),"entrance role "+entrance.lines());
+        var gate = door.store.catalog().gate("rose_in");
+        check(gate.initialOpen() && gate.unlock()==UnlockMode.ON_ROOM_CLEAR && gate.roomId().equals("rose"),
+                "close on activation and reopen on clear");
         Rig coordinates = new Rig();
         EditorSession selection = coordinates.sessions.session(BUILDER);
         for (String line : List.of("pos1 -7 0 2", "pos2 11 63 8", "nudge1 1 0 0", "nudge2 0 0 -2", "shift 0 4 0"))

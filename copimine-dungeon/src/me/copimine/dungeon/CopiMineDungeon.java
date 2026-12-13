@@ -40,6 +40,8 @@ import java.util.logging.Level;
 public final class CopiMineDungeon extends JavaPlugin {
 
     private DungeonDefinitionStore store;
+    private DungeonAreas areas;
+    public DungeonAreas areas() {return areas;}
     private EditorSessionManager sessions;
     private AuditLog audit;
     private DungeonCommandDispatcher dispatcher;
@@ -109,6 +111,7 @@ public final class CopiMineDungeon extends JavaPlugin {
         getServer().getScheduler().runTaskTimer(this, editor::drawOverlays, 5L, 5L);
         runtime = new DungeonRuntime(this, getConfig().getBoolean("dungeons.runtime.enabled", false));
         runtime.start(published);
+        areas = new DungeonAreas(this,runtime);
         java.util.function.Predicate<String> roomReadiness = runtime::officialRoomReady;
         getServer().getServicesManager().register(java.util.function.Predicate.class, roomReadiness,
                 this, org.bukkit.plugin.ServicePriority.Normal);
@@ -121,6 +124,7 @@ public final class CopiMineDungeon extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (areas != null) areas.close();
         if (runtime != null) {
             runtime.stop();
             runtime = null;

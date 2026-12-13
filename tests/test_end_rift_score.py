@@ -20,6 +20,8 @@ def test_score_follows_production_clock_and_effects_are_spatial():
         "wave_6_ram", "wave_7_chambers", "boss_awakening", "boss_rift",
         "boss_overload", "boss_last_seal", "boss_melee_fury",
     }
+    themes.add("dungeon")
+    clock["dungeon"] = 72
     hashed = set()
     for name in themes | {"shield", "cleave", "crumble", "rise", "phantom", "vault"}:
         key = "score/" + name
@@ -42,7 +44,7 @@ def test_score_follows_production_clock_and_effects_are_spatial():
         else:
             assert 0 < granule < 5 * rate
         hashed.add(hashlib.sha256(data[4096:]).digest())
-    assert len(hashed) == 18
+    assert len(hashed) == 19
 
 
 def test_vanilla_music_stops_once_then_resumes_after_intro_or_track(tmp_path):
@@ -101,6 +103,8 @@ public class Probe {
         WaveMusicMix.started(new SoundInstance(SoundSource.MUSIC,id));
         p.check(mc,2100,true,3);
         p.check(null,2200,false,3);
+        WaveMusicMix.started(new SoundInstance(SoundSource.MUSIC,new Id("copimineclient","score/dungeon")));
+        p.check(mc,2300,true,4);
     }
 ''' + "static " + source + hold
     path = tmp_path / "Probe.java"

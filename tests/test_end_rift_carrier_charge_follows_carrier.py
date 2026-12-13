@@ -33,36 +33,11 @@ def test_the_carrier_charge_is_bound_to_the_carrier_not_the_floor():
     )
 
     tick = method(root, 'private void tickCurrentCarrierObjective(')
-    assert 'carrierAnchor' in tick, (
-        'the tick must compute an anchor above the living carrier'
-    )
-    assert 'currentCarrierState.carrier()' in tick, (
-        'the anchor is derived from the carrier the policy selected'
-    )
-    assert 'teleportCombatEntity(liveChargeOnCarrier, carrierAnchor)' in tick, (
-        'the charge has to be moved onto the carrier every tick, through the '
-        'combat teleport permit so the anti-escape guard does not revert it'
-    )
-
-
-def test_the_charge_anchor_sits_above_the_carrier_body():
-    root = SRC.read_text(encoding='utf-8')
-    tick = method(root, 'private void tickCurrentCarrierObjective(')
-    anchor = tick[tick.index('carrierAnchor'):tick.index('carrierAnchor') + 260]
-
-    # Above the head keeps the model clear of the mob's own body; 1.35 blocks is
-    # the height the carried-charge path already uses for the player.
-    assert 'activeCarrier.getHeight() + .65D' in anchor, (
-        'the charge must float above the carrier, clear of its body'
-    )
-
-
-def test_charge_reposition_does_not_thrash_the_entity():
-    root = SRC.read_text(encoding='utf-8')
-    tick = method(root, 'private void tickCurrentCarrierObjective(')
-
-    # Teleporting every tick regardless of distance fights the client's
-    # interpolation and makes the item stutter. Only correct real drift.
-    assert 'distanceSquared(carrierAnchor) > 0.0625D' in tick, (
-        'only a real drift may trigger a teleport, otherwise the charge jitters'
-    )
+    assert "updateCurrentCarrierMarker(livingCarrier)" in tick
+    assert "if (!isLiveOwnedEntity(currentCarrierState.carrier()))" in tick
+    assert "spawnCurrentCarrierCharge(carrierChargeSpot)" not in tick
+    marker = method(root, "private void updateCurrentCarrierMarker(")
+    assert "carrier.getHeight() + .65D" in marker
+    assert "distanceSquared(anchor) > .0625D" in marker
+    assert "spawn(anchor, ItemDisplay.class" in marker
+    assert "spawnCurrentCarrierCharge" not in marker

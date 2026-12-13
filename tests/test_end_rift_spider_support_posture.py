@@ -52,7 +52,8 @@ def test_web_support_spiders_do_not_activate_vanilla_player_pursuit() -> None:
     spell_end = source.index("private void telegraphMiniBossSpell(", spell_start)
     spell_logic = source[spell_start:spell_end]
 
-    assert "if (supportSpider || targetChanged) mob.setTarget(supportSpider ? null : target)" in ai_logic
+    assert "if (mob.getTarget() != null) mob.setTarget(null)" in ai_logic
+    assert "else if (targetChanged || previousTargetId == null) mob.setTarget(target)" in ai_logic
     assert "usesWaveCombatCoordination(entity) && !supportSpider" in ai_logic
     assert "? mostRecentWaveTarget(entity.getUniqueId()) : previousTargetId" in ai_logic
     assert "!isEliteSpiderWebSupport(mob, readString(mob, keyKind))" in spell_logic

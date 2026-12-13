@@ -123,7 +123,7 @@ public final class MobileLastSeal {
 
     public void finishHeavy(long tick) {
         if (active == null) return;
-        ready.put(active, tick + (active == Heavy.BEAM ? 0 : active.cooldown));
+        ready.put(active, tick + active.cooldown);
         active = null;
         nextHeavyAt = tick + HEAVY_SPACING;
     }
@@ -151,7 +151,7 @@ public final class MobileLastSeal {
 
     private long remainingCooldown(Heavy family, long tick) {
         return resumeCooldowns != null ? resumeCooldowns[family.ordinal()]
-                : family == active && family != Heavy.BEAM ? family.cooldown
+                : family == active ? family.cooldown
                 : Math.max(0, ready.getOrDefault(family, 0L) - tick);
     }
 

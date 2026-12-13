@@ -2868,7 +2868,7 @@ public final class RiftRamEncounter {
     }
 
     private void siegeAccent() {
-        if(tick%3!=0 || !ram.isValid()) return;
+        if (ram == null || !ram.isValid() || ram.isDead() || tick % 3 != 0) return;
         Location base=ram.getLocation();
         double a=Math.toRadians(base.getYaw());
         double size=ram.getWidth()*.47;

@@ -6738,6 +6738,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private EventConfig.MusicTrack musicForPhase() {
         if (isBossHarnessMusicActive()) return currentBossMusic();
+        // A disposable wave keeps the durable lobby phase, including READY_FOR_PLAYERS.
+        if (testWaveFrontVisualMode && activeWave >= 1 && activeWave <= 7) {
+            return activeWave == 2 && !waveTwoIntroReady() ? null : config.phaseMusic("wave-" + activeWave);
+        }
         return switch (phase) {
             case READY_FOR_PLAYERS -> config.ritualWaitMusic();
             case START_RITUAL -> config.ritualWaitMusic();
@@ -6894,6 +6898,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (!EventMusicLoopPolicy.shouldRepeat(now, nextLoopMillis[0])) return;
             nextLoopMillis[0] = now + EventMusicLoopPolicy.loopDelayMillis(track.loopSeconds());
             for (Player player : eventMusicAudience()) {
+                // A late joiner may still have a nearly full track playing at this global boundary.
+                player.stopSound(track.soundId(), SoundCategory.MUSIC);
+                eventMusicSyncPolicy.markSynchronized(player.getUniqueId(), track.soundId());
                 player.playSound(player.getLocation(), track.soundId(), SoundCategory.MUSIC,
                         (float) config.musicVolume(), 1.0F);
             }
@@ -19685,7 +19692,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             if (target != null && isWaveTargetAllowed(entity, target)) {
                 boolean supportSpider = isEliteSpiderWebSupport(mob, kind);
-                UUID previousAssignedTargetId = supportSpider
+                // Vanilla may drop a target between two AI passes. Reacquire it
+                // without invalidating the squad route or its pathfinding throttle.
+                UUID previousAssignedTargetId = supportSpider || previousTargetId == null
                         ? mostRecentWaveTarget(entity.getUniqueId()) : previousTargetId;
                 boolean targetChanged = previousAssignedTargetId == null
                         || !previousAssignedTargetId.equals(target.getUniqueId());
@@ -19702,7 +19711,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
                 // Support spiders keep a player assignment for pathing and spell
                 // targeting, but never activate vanilla melee pursuit.
-                if (supportSpider || targetChanged) mob.setTarget(supportSpider ? null : target);
+                if (supportSpider) {
+                    if (mob.getTarget() != null) mob.setTarget(null);
+                } else if (targetChanged || previousTargetId == null) mob.setTarget(target);
             } else {
                 target = null;
                 mob.setTarget(null);
@@ -28439,7 +28450,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // ECHO-011: the copy is built from the owner's stable maximum health at
         // admission and scaled by EchoScalingPolicy (3.0x, the raised Wave 7
         // value), so it outlasts the player it mirrors.
-        double copyMaximumHealth = me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(ownerMaximumHealth);
+        double copyMaximumHealth = planned
+                ? me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(ownerMaximumHealth)
+                : duel.actor().maximumHealth();
         if (copyMaximumHealth <= 0.0D) return false;
         me.copimine.endevent.runtime.RealitySplitEchoDuelState.DuelRecord checkpoint = duel;
         long runtimeGeneration = duel.runtimeGeneration();
@@ -29516,39 +29529,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     && (activation.phase() == WaveTwoPhantomMaterializationPolicy.Phase.WARNING
                     || activation.phase() == WaveTwoPhantomMaterializationPolicy.Phase.TARGETABLE)) {
                 return false;
-            } else if (groupNumber > 1 && !tryBeginWaveTwoPhantomActivation(world, core, group, groupNumber)) {
-                // The layout only resolves for a marked player standing on a
-                // legal phantom position, so the opening subwaves can be
-                // cleared before that settles. Record the shortfall as a debt
-                // the hunt tick drains instead of spawning the late group with
-                // no phantoms at all: that left the whole wave without a veil.
-                if (waveTwoPhantomActivationPendingGroup != groupNumber) {
-                    getLogger().warning("WAVE_TWO_PHANTOM_ACTIVATION_UNAVAILABLE event=" + eventId
-                            + " generation=" + generation + " group=" + groupNumber
-                            + " marked=" + waveTwoMarkedParticipants.size()
-                            + " action=defer-until-hunt-tick");
-                }
-                waveTwoPhantomActivationPendingGroup = groupNumber;
-                if (!waveTwoMarkedParticipants.isEmpty() && ++waveTwoPhantomAdmissionFailures >= 12) {
-                    // A cosmetic veil must never take the whole event down. The
-                    // old path forced RECOVERY_REQUIRED here, so a bounded
-                    // presentation problem locked Wave 2 out of play and spun on
-                    // the recovery phase every tick. Degrade instead: forget the
-                    // reservation and let this group spawn without its phantom
-                    // pre-veil, then let the next group try again from scratch.
-                    getLogger().warning("WAVE_TWO_PHANTOM_ACTIVATION_DEGRADED event=" + eventId
-                            + " generation=" + generation + " group=" + groupNumber
-                            + " reason=no-valid-materialization-observer"
-                            + " action=spawn-without-veil");
-                    waveTwoPhantomAdmissionFailures = 0;
-                    waveTwoPhantomActivationPendingGroup = 0;
-                } else {
-                    return false;
-                }
-            } else if (groupNumber > 1) {
-                waveTwoPhantomAdmissionFailures = 0;
-                return false;
             }
+            // Only the opening cinematic reserves a phantom. Reinforcements
+            // materialise as a full counted group on the roster-clear tick.
         }
         Set<UUID> waveTwoEntitiesBeforeSpawn = new HashSet<>();
         if (waveSpawnWave == 2) {
@@ -32193,34 +32176,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (currentCarrierState.phase() == RiftCarrierPolicy.Phase.CARRIER_ACTIVE) {
             Location fallback = currentCarrierChargeLocation == null
                     ? coreCombatAnchorLocation() : currentCarrierChargeLocation.clone();
-            // Hold the charge on the living carrier. The drop has gravity off
-            // so it does not settle, but something still has to carry it: the
-            // player must see which Enderman owns the charge, and a charge left
-            // at the spot where the pack was first created tells them nothing
-            // once the carrier walks away.
-            Entity activeCarrier = ownedEntities.get(currentCarrierState.carrier());
-            Entity liveChargeOnCarrier = currentCarrierChargeEntity();
-            if (activeCarrier != null && activeCarrier.isValid()
-                    && liveChargeOnCarrier != null && liveChargeOnCarrier.isValid()
-                    && activeCarrier.getWorld() != null
-                    && activeCarrier.getWorld().equals(liveChargeOnCarrier.getWorld())) {
-                Location carrierAnchor = activeCarrier.getLocation().clone()
-                        .add(0.0D, activeCarrier.getHeight() + .65D, 0.0D);
-                if (liveChargeOnCarrier.getLocation().distanceSquared(carrierAnchor) > 0.0625D) {
-                    teleportCombatEntity(liveChargeOnCarrier, carrierAnchor);
-                    currentCarrierChargeLocation = liveChargeOnCarrier.getLocation().clone();
-                }
-            }
-            boolean carrierAlive = isLiveOwnedEntity(currentCarrierState.carrier());
-            Entity liveCharge = currentCarrierChargeEntity();
-            if (fallback != null && (liveCharge == null || !liveCharge.isValid())) {
-                // The exchange must never lose its charge. Either the chosen
-                // carrier is gone, or it is still standing while the drop was
-                // removed, unpersisted, or rebuilt underneath it; both ends the
-                // same way for the player, whose pack is now empty. Dropping
-                // the charge here also hands it back when a carrier that was
-                // reclaimed during one tick reads as alive again on the next.
-                spawnCurrentCarrierCharge(fallback);
+            // A live carrier already owns a glowing crest. Never put an uncollectable
+            // Item on the floor, even if a legacy attachment was restored.
+            if (!isLiveOwnedEntity(currentCarrierState.carrier())) {
+                if (fallback != null) spawnCurrentCarrierCharge(fallback);
+            } else {
+                if (currentCarrierChargeEntity() != null) removeCurrentCarrierChargeVisual();
+                Entity livingCarrier = ownedEntities.get(currentCarrierState.carrier());
+                currentCarrierChargeLocation = livingCarrier.getLocation().clone();
+                updateCurrentCarrierMarker(livingCarrier);
             }
         }
         if (currentCarrierState.phase() == RiftCarrierPolicy.Phase.CHARGE_DROPPED) {
@@ -32311,12 +32275,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 currentCarrierState = RiftCarrierPolicy.selectCarrier(currentCarrierState,
                         generation, next.getUniqueId());
                 syncCurrentCarrierFields();
-                // Selecting a carrier drops its charge in the SAME tick: the player
-                // must never be told the exchange started while asking every viewer
-                // of the log where the pack went.
-                Location carrierChargeSpot = next.getLocation() == null
-                        ? coreCombatAnchorLocation() : next.getLocation().clone();
-                spawnCurrentCarrierCharge(carrierChargeSpot);
+                currentCarrierChargeLocation = next.getLocation().clone();
                 saveStateAsync();
                 getLogger().info("END_RIFT_CARRIER_SELECTED event=" + eventId
                         + " entity=" + next.getUniqueId()
@@ -32432,16 +32391,31 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     /** One authored three-dimensional charge crest follows only the selected carrier. */
     private void updateCurrentCarrierMarker(Entity carrier) {
-        // The objective's existing charge is the sole crest. A second display
-        // used to duplicate it while the real item remained at chest height.
+        if (!(carrier instanceof LivingEntity) || !isLiveOwnedEntity(carrier.getUniqueId())) {
+            removeCurrentCarrierMarker();
+            return;
+        }
+        Location anchor = carrier.getLocation().clone().add(0.0D, carrier.getHeight() + .65D, 0.0D);
+        Entity marker = currentCarrierMarkerUuid == null ? null : ownedEntities.get(currentCarrierMarkerUuid);
+        if (marker instanceof ItemDisplay && marker.isValid()) {
+            if (marker.getLocation().distanceSquared(anchor) > .0625D) teleportCombatEntity(marker, anchor);
+            return;
+        }
         removeCurrentCarrierMarker();
-        Entity charge = currentCarrierChargeEntity();
-        if (!(carrier instanceof LivingEntity) || !isLiveOwnedEntity(carrier.getUniqueId())
-                || charge == null || !charge.isValid()) return;
-        Location position = carrier.getLocation().clone().add(0.0D,
-                carrier.getHeight() + .65D, 0.0D);
-        teleportCombatEntity(charge, position);
-        currentCarrierChargeLocation = charge.getLocation().clone();
+        ItemDisplay crest = carrier.getWorld().spawn(anchor, ItemDisplay.class, display -> {
+            display.setItemStack(overlayItem(MODEL_CARRIER_CHARGE, "end_event_carrier_charge"));
+            display.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            display.setBrightness(new Display.Brightness(15, 15));
+            display.setTeleportDuration(3);
+            display.setGravity(false);
+            display.setInvulnerable(true);
+            display.setPersistent(false);
+            display.setGlowing(true);
+        });
+        tag(crest, EVENT_KIND_DISPLAY, 1, !testWaveFrontVisualMode);
+        registerOwnedEntity(crest);
+        currentCarrierMarkerUuid = crest.getUniqueId();
+        waveObjectiveVisuals.add(currentCarrierMarkerUuid);
     }
 
     private void removeCurrentCarrierMarker() {
@@ -40115,6 +40089,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             return false;
         }
         long tick = eventTickCounter;
+        // The sandbox has no official return timer. Charge the admission deadline
+        // only while the owner is present; the empty-arena watchdog still owns cleanup.
+        if (testWaveFrontVisualMode && activeWaveParticipants().isEmpty()) {
+            wave7Handoff = new Wave7Handoff(generation, handoff.trial(), handoff.opensAt(),
+                    Math.max(handoff.expiresAt(), tick + 200L), handoff.nextAttemptAt());
+            return true;
+        }
         if (tick >= handoff.expiresAt()) {
             wave7Handoff = null;
             enterNamedRealitySplitRecovery("WAVE7_SEQUENTIAL_NEXT_ACTOR_TIMEOUT:" + handoff.trial());
@@ -44171,6 +44152,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         for (int r = 0; r <= rows; r++) {
             double f = forward * r / rows;
             for (int c = 0; c <= cols; c++) {
+                // Keep the entire hit boundary. Interleave interior samples
+                // instead of sending a solid particle grid every combat tick.
+                if (r > 0 && r < rows && c > 0 && c < cols
+                        && (r + 2 * c + eventTickCounter / 5L) % 4L != 0L) continue;
                 double lat = -half + (2.0D * half) * c / cols;
                 Location point = base.clone().add(dir.clone().multiply(f))
                         .add(side.clone().multiply(lat));
@@ -44182,7 +44167,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double remaining = Math.max(0.0D, (state.phaseUntilTick - eventTickCounter)
                 / (double) Math.max(1, WardenV5CombatPolicy.SWEEP_PREP_TICKS));
         double front = forward * (1.0D - remaining);
-        int frontSteps = Math.max(8, cols);
+        int frontSteps = Math.max(6, cols / 2);
         for (int c = 0; c <= frontSteps; c++) {
             double lat = -half + (2.0D * half) * c / frontSteps;
             spawnEventParticle(base.clone().add(dir.clone().multiply(front))
@@ -44316,6 +44301,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             int steps = Math.max(2, (int) Math.ceil(length / 0.55D));
             int crest = (int) Math.floorMod((state.phaseUntilTick - eventTickCounter) / 5L, steps + 1);
             for (int i = 0; i <= steps; i++) {
+                if (i != crest && i != 0 && i != steps && ((i + eventTickCounter / 5L) & 1L) != 0L) continue;
                 double t = i / (double) steps;
                 Location point = new Location(warden.getWorld(),
                         seg[0] + (seg[3] - seg[0]) * t, seg[1] + (seg[4] - seg[1]) * t + .12D,
@@ -48417,7 +48403,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         : layer == PortalVisualLayer.INNER ? MODEL_PORTAL_INNER_OVERLAY : MODEL_PORTAL_SHARD_OVERLAY;
                 String name = layer == PortalVisualLayer.FRAME ? "end_event_rift_gate"
                         : layer == PortalVisualLayer.INNER ? "end_event_portal_inner" : "end_event_portal_shard";
-                ItemDisplay display = spawnPortalModelLayer(world, portal, model, name, layer, 2.24F, portalIndex);
+                ItemDisplay display = spawnPortalModelLayer(world, portal, model, name, layer, 6.72F, portalIndex);
                 if (display != null) ids.add(display.getUniqueId());
                 List<PortalCapturePolicy.PortalState> states = portalCaptureStates.getOrDefault(3, List.of());
                 if (generation != expectedGeneration || portalVisualGeneration != expectedGeneration
@@ -48488,8 +48474,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 entity.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
                 entity.setBillboard(Display.Billboard.FIXED);
                 entity.setViewRange(64.0F);
-                entity.setDisplayWidth(4.6F);
-                entity.setDisplayHeight(6.0F);
+                entity.setDisplayWidth(14.0F);
+                entity.setDisplayHeight(18.0F);
                 entity.setInterpolationDelay(0);
                 entity.setInterpolationDuration(5);
                 entity.setPersistent(true);
@@ -48497,7 +48483,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 entity.setInvulnerable(true);
                 entity.setShadowRadius(0.0F);
                 entity.setTransformation(new Transformation(
-                        new Vector3f(0.0F, 2.8F - scale * .25F, 0.0F), new AxisAngle4f(),
+                        new Vector3f(0.0F, 6.72F, 0.0F), new AxisAngle4f(),
                         new Vector3f(scale, scale, scale), new AxisAngle4f()));
                 entity.addScoreboardTag("copimine_portal:" + portalIndex + ":" + layer.name());
             });
@@ -60999,7 +60985,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         if (close >= 2) return MobileLastSeal.Heavy.SWEEP;
         if (cluster) return MobileLastSeal.Heavy.ERUPTION;
+        // Respond to a split party before tunnelling on the furthest runner.
+        if (close == 1 && farthest >= 18D) return MobileLastSeal.Heavy.SCATTER;
         if (farthest >= 18D) return MobileLastSeal.Heavy.BEAM;
+        if (visible.size() == 1 && close == 0) return MobileLastSeal.Heavy.ERUPTION;
         if (visible.size() >= 3) return MobileLastSeal.Heavy.RINGS;
         if (visible.size() == 2) return MobileLastSeal.Heavy.SCATTER;
         return close == 1 ? MobileLastSeal.Heavy.GRAB : null;
@@ -68990,6 +68979,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // The charge is a separate server-owned display.  It is created
             // before the mob is removed, so a carrier death can never be
             // mistaken for a delivery by the objective tick.
+            removeCurrentCarrierMarker();
             spawnCurrentCarrierCharge(entity.getLocation());
         }
         if ((isOfficialCurrentAttempt() || testWaveFrontVisualMode) && activeWave == 1) {
@@ -70184,6 +70174,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         recoverUnresolvedDepositsFor(player);
         resumeVictorySaga();
+        invalidateViewerPresentation(playerUuid);
         boolean clientBindingsRequired = ClientBindingReconnectPolicy.prepareForPlayerJoin(
                 clientBindingReadyPlayers, playerUuid, isCombatPhase(), isEventMusicPhase(),
                 testCombatAiMode, liveBoss() != null);
@@ -70194,6 +70185,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             BukkitTask retry = Bukkit.getScheduler().runTaskLater(this, () -> {
                 Player retryPlayer = Bukkit.getPlayer(playerUuid);
                 if (retryPlayer != null && retryPlayer.isOnline() && generation == joinGeneration) {
+                    invalidateViewerPresentation(playerUuid);
                     refreshClientBindingsForPlayer(retryPlayer);
                 }
             }, retryDelayTicks);
@@ -70270,7 +70262,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 saveStateAsync();
             }
         }
-        clientBindingReadyPlayers.remove(uuid);
+        invalidateViewerPresentation(uuid);
         eventMusicSyncPolicy.clearPlayer(uuid);
         cancelShardChannel(uuid);
         removeShardPassiveEffects(event.getPlayer());

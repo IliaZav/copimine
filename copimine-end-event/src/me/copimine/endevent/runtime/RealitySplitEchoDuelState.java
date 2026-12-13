@@ -178,8 +178,10 @@ public final class RealitySplitEchoDuelState {
                 if (behaviorStrategy == null) {
                     throw new IllegalArgumentException("active Echo duel requires its frozen owner behavior profile");
                 }
-                if (actor.maximumHealth() != ownerMaximumHealth) {
-                    throw new IllegalArgumentException("Echo actor maximum health must match its owner");
+                // Existing persisted duels use 1:1 health. New ECHO-011 actors use 3:1.
+                if (actor.maximumHealth() != ownerMaximumHealth
+                        && actor.maximumHealth() != ownerMaximumHealth * 3.0D) {
+                    throw new IllegalArgumentException("Invalid Echo maximum health for owner");
                 }
                 validateReplica(eventId, attemptGeneration, duelId, ownerUuid,
                         replicaRevision, replicaState);

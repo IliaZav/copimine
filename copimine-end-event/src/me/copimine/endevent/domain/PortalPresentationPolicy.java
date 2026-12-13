@@ -110,8 +110,8 @@ public final class PortalPresentationPolicy {
             case INNER -> frame.scale();
             case SHARD -> 1.0D - frame.progress() * .25D;
         };
-        float scale = (float) (2.24D * Math.max(0.0D, factor));
+        float scale = (float) (6.72D * Math.max(0.0D, factor));
         // Contract energy about the membrane's centre; the solid frame stays grounded.
-        return new Placement(scale, 2.8F - scale * .25F);
+        return new Placement(scale, 6.72F);
     }
 }

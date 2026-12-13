@@ -37,7 +37,8 @@ public class Wave7AdvanceAdapterProbe {
  long eventTickCounter=0L;
  record Wave7Handoff(long generation,RealitySplitTrialController.NamedTrial trial,long opensAt,long expiresAt,long nextAttemptAt){}
  Wave7Handoff wave7Handoff;
- boolean refuseActor;
+ boolean refuseActor, testWaveFrontVisualMode, absent;
+ List<Integer> activeWaveParticipants(){return absent?List.of():List.of(1);}
  int handoffAttempts;
  /** Open the Warden handoff through the real receipt path and drive the live clock. */
  long openWardenHandoff(){
@@ -111,10 +112,10 @@ public class Wave7AdvanceAdapterProbe {
     duel.eventId(),duel.attemptGeneration(),duel.duelId(),duel.ownerUuid(),source,0);
   double copyMax=me.copimine.endevent.domain.EchoScalingPolicy.copyMaxHealth(20.0D);
   var actor=new me.copimine.endevent.runtime.RealitySplitEchoDuelState.ActorState(
-    UUID.randomUUID(),20.0D,copyMax,me.copimine.endevent.runtime.RealitySplitEchoDuelState.ActorLifecycle.ALIVE,
+    UUID.randomUUID(),copyMax,copyMax,me.copimine.endevent.runtime.RealitySplitEchoDuelState.ActorLifecycle.ALIVE,
     0L,1L,0L,0L,0L,0L,0L,0L,0L,0L);
   var admitted=duel.withActor(duel.runtimeGeneration(),20.0D,
-    copyMax,0L,actor,
+    20.0D,0L,actor,
     duel.revision()+1L,duel.replicaRevision(),replica.encode(),
     me.copimine.endevent.domain.wave7.EchoBehaviorStrategy.from(
       new me.copimine.endevent.domain.wave7.EchoBehaviorStrategy.ProfileCounts(
@@ -136,6 +137,12 @@ public class Wave7AdvanceAdapterProbe {
    check(probe.phase==EventPhase.WAVE_7,"a due admission is not a timeout: "+probe.recoveryReason);
    check(probe.eventTickCounter>=opened,"the clock really reached the due time");
   }
+  var reconnect=new Wave7AdvanceAdapterProbe();reconnect.begin(2);
+  reconnect.testWaveFrontVisualMode=true; reconnect.absent=true;
+  reconnect.openWardenHandoff();
+  check(reconnect.wave7Handoff!=null&&reconnect.starts==0,"no sandbox admission while offline");
+  reconnect.absent=false;reconnect.driveLiveClock(8);
+  check(reconnect.wave7Handoff==null&&reconnect.starts==1,"one admission after reconnect");
   var timeout=new Wave7AdvanceAdapterProbe();timeout.begin(2);
   timeout.refuseActor=true;
   long deadline=timeout.openWardenHandoff();

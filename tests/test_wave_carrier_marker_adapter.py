@@ -22,6 +22,7 @@ public class CarrierMarkerProbe {
   Map<UUID,Entity> ownedEntities=new HashMap<>(); Set<UUID> waveObjectiveVisuals=new HashSet<>();
   class Location { double x,y,z; float yaw; Location(double x,double y,double z){this.x=x;this.y=y;this.z=z;}
     public Location clone(){return new Location(x,y,z);} Location add(double x,double y,double z){this.x+=x;this.y+=y;this.z+=z;return this;}
+    double distanceSquared(Location b){return Math.pow(x-b.x,2)+Math.pow(y-b.y,2)+Math.pow(z-b.z,2);}
     void setYaw(float y){yaw=y;} void setPitch(float p){} }
   class Entity { UUID id=UUID.randomUUID(); boolean valid=true; Location pos=new Location(0,68,0);
     UUID getUniqueId(){return id;} boolean isValid(){return valid;} Location getLocation(){return pos;}
@@ -49,19 +50,20 @@ public class CarrierMarkerProbe {
   boolean teleportCombatEntity(Entity e,Location pos){e.pos=pos;moves++;return true;}
   public static void main(String[] args){
     var p=new CarrierMarkerProbe(); var carrier=p.new LivingEntity();p.ownedEntities.put(carrier.id,carrier);
+    p.updateCurrentCarrierMarker(carrier);
+    var id=p.currentCarrierMarkerUuid;
+    if(!(p.ownedEntities.get(id) instanceof ItemDisplay marker)||marker.model!=830029||!marker.bright
+        ||p.spawns!=1||p.charge!=null||Math.abs(marker.pos.y-71.55)>.001)throw new AssertionError("one crest only");
+    p.updateCurrentCarrierMarker(carrier);
+    if(p.moves!=0||p.spawns!=1)throw new AssertionError("stationary marker churn");
+    carrier.pos.x=9;
+    p.updateCurrentCarrierMarker(carrier);
+    if(p.moves!=1||marker.pos.x!=9||p.spawns!=1)throw new AssertionError("marker did not follow");
     p.charge=p.new Entity();p.ownedEntities.put(p.charge.id,p.charge);
-    var id=p.charge.id;
-    p.updateCurrentCarrierMarker(carrier);
-    if(p.spawns!=0||p.currentCarrierMarkerUuid!=null)throw new AssertionError("must reuse the one charge, never spawn a duplicate crest");
-    if(p.charge.pos.y<=carrier.pos.y+carrier.getHeight())throw new AssertionError("charge must sit above the carrier's head");
-    carrier.pos.x=9;p.updateCurrentCarrierMarker(carrier);
-    if(p.spawns!=0||p.charge.pos.x!=9||!id.equals(p.charge.id))throw new AssertionError("movement changed charge identity or created another model");
-    var legacy=p.new ItemDisplay();p.currentCarrierMarkerUuid=legacy.id;p.ownedEntities.put(legacy.id,legacy);p.waveObjectiveVisuals.add(legacy.id);
-    p.updateCurrentCarrierMarker(carrier);
-    if(legacy.valid||p.ownedEntities.containsKey(legacy.id)||p.removed!=1)throw new AssertionError("old duplicate marker must be removed");
     carrier.valid=false;p.updateCurrentCarrierMarker(carrier);
-    if(!p.charge.valid||!p.ownedEntities.containsKey(id))throw new AssertionError("carrier death must retain the authentic dropped charge");
-    p.removeCurrentCarrierMarker();if(p.removed!=1)throw new AssertionError("cleanup removed the true charge or double removed a marker");
+    p.removeCurrentCarrierMarker();
+    if(p.removed!=1||marker.valid||p.waveObjectiveVisuals.contains(id)||p.ownedEntities.containsKey(id)
+       ||!p.charge.valid||!p.ownedEntities.containsKey(p.charge.id))throw new AssertionError("cleanup lost real charge");
   }
 ''' + adapter + "\n}\n", encoding="utf-8")
     compiled = subprocess.run(["javac", "-J-Xmx128m", "-d", str(tmp_path), str(java)], capture_output=True, text=True)

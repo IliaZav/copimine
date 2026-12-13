@@ -94,7 +94,7 @@ def test_portal_displays_keep_the_authored_yaw_with_a_fixed_billboard():
     assert "entity.setBillboard(Display.Billboard.FIXED)" in spawn, (
         "a fixed billboard applies the entity yaw; a centered one discards it"
     )
-    assert ("new Vector3f(0.0F, 2.8F - scale * .25F, 0.0F), new AxisAngle4f(),"
+    assert ("new Vector3f(0.0F, 6.72F, 0.0F), new AxisAngle4f(),"
             in spawn), "the spawn transform must not bake or zero the yaw"
     assert "new AxisAngle4f(yaw, 0.0F, 1.0F, 0.0F)" in source, (
         "the idle spin must be an additive Y rotation on top of the entity yaw"

@@ -17,7 +17,7 @@ public final class WaveTwoStagePolicy {
     public static final int MAX_ACTIVE_GROUP_MOBS =
             (MAX_TOTAL_MOBS - LATE_REINFORCEMENT_BUDGET + 1) / OPENING_GROUP_COUNT;
     /** The next subwave starts this long after the previous finite roster is cleared. */
-    public static final long NEXT_GROUP_PAUSE_MILLIS = 5_000L;
+    public static final long NEXT_GROUP_PAUSE_MILLIS = 0L;
 
     private WaveTwoStagePolicy() { }
 

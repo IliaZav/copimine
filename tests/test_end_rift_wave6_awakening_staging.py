@@ -135,3 +135,12 @@ def test_display_ticking_is_null_safe_before_the_ram_exists():
     assert 'ram.getLocation()' not in displays
     # The tower emergence animation keeps running during the opening.
     assert 'pillarSettlePending' in update
+
+
+def test_siege_effects_are_safe_before_ram_materialises():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] /
+              "copimine-end-event/src/me/copimine/endevent/runtime/RiftRamEncounter.java").read_text("utf8")
+    accent = source.split("private void siegeAccent() {", 1)[1].split("}", 1)[0]
+    assert accent.strip().startswith("if (ram == null || !ram.isValid() || ram.isDead()")
+    assert accent.index("return;") < accent.index("ram.getLocation()")

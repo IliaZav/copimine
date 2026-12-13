@@ -568,13 +568,13 @@ case "immediate-initial-mark" -> {
                         "next group receives a new target, field and identity");
                 check(h.currentHuntCycles==0,"presentation cannot complete a group");
             }
-            case "five-second-gap" -> {
-                check(WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS == 5_000L,
-                        "the approved subwave cadence is five seconds");
-                check(WaveTwoStagePolicy.nextGroupSpawnAt(42_000L) == 47_000L,
+            case "no-subwave-gap" -> {
+                check(WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS == 0L,
+                        "the approved subwave cadence is immediate");
+                check(WaveTwoStagePolicy.nextGroupSpawnAt(42_000L) == 42_000L,
                         "the pause starts when the previous finite roster cleared");
-                check(WaveTwoStagePolicy.nextGroupSpawnAt(0L) == 5_000L,
-                        "a zero clear timestamp still yields an exact five-second pause");
+                check(WaveTwoStagePolicy.nextGroupSpawnAt(0L) == 0L,
+                        "a zero clear timestamp still yields no pause");
             }
             case "three-subwaves-required" -> {
                 h.resetHuntStageForProbe(); h.startHunt(start);
@@ -597,33 +597,16 @@ case "immediate-initial-mark" -> {
                 Mob fighter = h.addWaveTwoFighter(1);
                 check(h.confirmWaveTwoFighterDeath(fighter), "confirmed death retires the subwave roster");
                 h.tickCurrentHuntObjective(firstClear);
-                check(h.currentHuntCycles == 1 && h.spawnedWaveGroups.size() == 1,
-                        "one cleared subwave alone is never the approved hunt");
-                h.tickCurrentHuntObjective(firstClear + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS - 1L);
-                check(h.spawnedWaveGroups.size() == 1,
-                        "no subwave may start before the full five-second gap elapses");
-                h.tickCurrentHuntObjective(firstClear + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS);
-                // The group that owns Endermen runs its own warning first,
-                // so the booking lands on the tick after the warning ends.
-                if (h.waveSpawnGroupIndex == 1) {
-                    h.finishPhantomWarning();
-                    h.tickCurrentHuntObjective(firstClear + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS);
-                }
+                check(h.currentHuntCycles == 1, "exactly one cleared roster");
                 check(h.spawnedWaveGroups.size() == 2 && h.waveSpawnGroupIndex == 2,
-                        "the second subwave starts exactly five seconds after the roster cleared");
+                        "the second subwave starts immediately after the roster cleared");
                 check(h.currentHuntCycles < h.waveSpawnSchedule.size(),
                         "two cleared subwaves remain incomplete");
                 fighter = h.addWaveTwoFighter(2);
                 check(h.confirmWaveTwoFighterDeath(fighter), "second subwave roster retires on confirmed death");
                 long secondClear = firstClear + 20_000L;
                 h.tickCurrentHuntObjective(secondClear);
-                check(h.currentHuntCycles == 2 && h.spawnedWaveGroups.size() == 2,
-                        "two cleared subwaves alone are never the approved hunt");
-                h.tickCurrentHuntObjective(secondClear + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS);
-                if (h.waveSpawnGroupIndex == 2) {
-                    h.finishPhantomWarning();
-                    h.tickCurrentHuntObjective(secondClear + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS);
-                }
+                check(h.currentHuntCycles == 2, "two completed groups");
                 check(h.spawnedWaveGroups.size() == 3 && h.waveSpawnGroupIndex == 3,
                         "the third subwave is the final reserve");
                 fighter = h.addWaveTwoFighter(3);
@@ -803,21 +786,9 @@ case "immediate-initial-mark" -> {
                         "duplicate death callbacks do not checkpoint or retire the fighter twice");
                 long clearedAt = unloadedAt + 1L;
                 h.tickCurrentHuntObjective(clearedAt);
-                check(h.waveTwoGroupCleared && h.currentHuntCycles == 1
-                                && h.spawnedWaveGroups.size() == 1,
-                        "the group clears immediately on its final UUID death and waits the approved gap");
-                h.tickCurrentHuntObjective(clearedAt + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS - 1L);
-                check(h.spawnedWaveGroups.size() == 1,
-                        "an extra tick before the five-second gap cannot start the second subwave");
-                h.tickCurrentHuntObjective(clearedAt + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS);
-                // The next group owns Endermen, so it runs its own warning
-                // before the booking lands on the following tick.
-                if (h.waveSpawnGroupIndex == 1) {
-                    h.finishPhantomWarning();
-                    h.tickCurrentHuntObjective(clearedAt + WaveTwoStagePolicy.NEXT_GROUP_PAUSE_MILLIS);
-                }
+                check(h.currentHuntCycles == 1 && !h.waveTwoGroupCleared, "second group is now active");
                 check(h.spawnedWaveGroups.size() == 2,
-                        "the second subwave starts exactly five seconds after the clear");
+                        "the second subwave starts immediately after the clear");
             }
 
             case "sandbox-confirmed-death" -> {
@@ -1758,7 +1729,7 @@ def test_wave2_bounded_group_spawn_contracts(wave2_spawn_harness, scenario):
 
 
 @pytest.mark.parametrize("scenario", [
-    "rotation-respects-warning-and-group", "five-second-gap", "three-subwaves-required", "unloaded-group-roster",
+    "rotation-respects-warning-and-group", "no-subwave-gap", "three-subwaves-required", "unloaded-group-roster",
     "sandbox-confirmed-death", "materialized-elite-death", "wave2-edge-spawns", "wave2-edge-spawns-respect-bounds",
     "assignment-id-exhaustion",
     "privacy-hide-not-unpublished", "late-join-does-not-expand-frozen-mark-roster",

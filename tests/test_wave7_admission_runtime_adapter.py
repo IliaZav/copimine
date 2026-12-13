@@ -72,10 +72,10 @@ public class Wave7AdmissionRuntimeChecks {
         var planned = trials.namedSnapshot().personalEchoDuels().get(1).get(B);
         var loadout = EchoLoadoutState.create(EVENT, GEN, planned.duelId(), B,
                 Collections.nCopies(41, EchoLoadoutState.Item.empty()), 0);
-        var actor = new RealitySplitEchoDuelState.ActorState(ECHO, 20.0D, 20.0D,
+        var actor = new RealitySplitEchoDuelState.ActorState(ECHO, 60.0D, 60.0D,
                 RealitySplitEchoDuelState.ActorLifecycle.ALIVE, 0L, 0L, 0L, 0L, 0L, 0L);
         var strategy = new EchoBehaviorStrategy(500, 500, 500, 500, 500, 500, 0, true);
-        require(trials.registerPersonalEchoDuel(planned.withActor(GEN, 20.0D, 20.0D, 0L,
+        require(trials.registerPersonalEchoDuel(planned.withActor(GEN, 13.0D, 20.0D, 0L,
                 actor, 1L, 0L, loadout.encode(), strategy)), "Echo replica must bind to its owner duel");
     }
 

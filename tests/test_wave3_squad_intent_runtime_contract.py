@@ -71,7 +71,8 @@ def test_gate_defenders_keep_player_targets_instead_of_attacking_portals():
     reconcile = _declaration(source, "private void reconcileWave3GateSquadIntents(")
 
     assert "target = Bukkit.getPlayer(plannedTargetId)" in tick
-    assert "if (supportSpider || targetChanged) mob.setTarget(supportSpider ? null : target)" in tick
+    assert "if (mob.getTarget() != null) mob.setTarget(null)" in tick
+    assert "else if (targetChanged || previousTargetId == null) mob.setTarget(target)" in tick
     assert "mob.setTarget(portal" not in reconcile
     assert "updatePortalObjective(" not in reconcile
 

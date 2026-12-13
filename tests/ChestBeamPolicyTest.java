@@ -15,6 +15,10 @@ public final class ChestBeamPolicyTest {
     }
 
     public static void main(String[] args) {
+        for (int tick=0;tick<ChestBeamPolicy.TOTAL_TICKS;tick++) {
+            boolean fixed=tick>=40 && tick<50 || tick>=50 && tick<210 && (tick-50)%40<14;
+            if (ChestBeamPolicy.committed(tick)!=fixed) throw new AssertionError("beam lock "+tick);
+        }
         laneBudgetScalesWithRosterAndStaysBounded();
         lanesAreDistinctAndSeeded();
         theRayIsFiniteAndDirectional();

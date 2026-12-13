@@ -55879,6 +55879,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             releaseBossHazardReservation("ambush-spawn-failed");
             return false;
         }
+        // Fix the trap heading before the warning. A sidestep must not rotate the jaws.
+        Vector out=ground.toVector().subtract(boss.getLocation().toVector()).setY(0D);
+        if (out.lengthSquared()>.001D)
+            display.setRotation(KaguneGuardianFightPolicy.permanentModelYaw(ground.clone().setDirection(out).getYaw()),0F);
         tentacleAmbushTargetMillis.put(target.getUniqueId(), now);
         setTentacleState(display, TentacleAnimationPolicy.State.TELEGRAPH_GRAB,
                 target.getUniqueId());
@@ -58042,8 +58046,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (tick > 0 && !ChestBeamPolicy.aftermathAt(tick)) {
             Location torso = bossTargetTorso(target);
             cast.aim = chestBeamAimAtSocket(cast.aim, chest);
-            cast.aim = ChestBeamPolicy.trackToward(cast.aim, torso.getX(), torso.getY(), torso.getZ(),
-                    ChestBeamPolicy.maxTurn(chest.distance(torso)));
+            // Ducking behind cover breaks tracking. The current ray still ends at solid blocks.
+            if (cast.phase != BossPhase.LAST_SEAL || !ChestBeamPolicy.committed(tick)
+                    && hasProjectileBlockLineOfSight(chest,torso)) {
+                cast.aim = ChestBeamPolicy.trackToward(cast.aim, torso.getX(), torso.getY(), torso.getZ(),
+                        ChestBeamPolicy.maxTurn(chest.distance(torso)));
+            }
         }
         Vector facing = new Vector(cast.aim.dx(), cast.aim.dy(), cast.aim.dz());
         if (facing.getX() * facing.getX() + facing.getZ() * facing.getZ() > 0.001D) {
@@ -58078,6 +58086,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             } else {
                 spellCasts.cancel(cast.cue, cast.generation, eventAudience(), this::sendSpellCast);
             }
+        }
+        if (cast.phase==BossPhase.LAST_SEAL && length>0 && ChestBeamPolicy.damagesAt(tick)
+                && (tick-ChestBeamPolicy.CHARGE_TICKS)%40==0) {
+            Location end=chest.clone().add(facing.clone().multiply(length));
+            chest.getWorld().playSound(chest,Sound.ENTITY_WARDEN_SONIC_BOOM,SoundCategory.HOSTILE,1.9F,
+                    .64F+.08F*((tick-ChestBeamPolicy.CHARGE_TICKS)/40));
+            spawnEventParticle(end,Particle.ELECTRIC_SPARK,32,.48,.48,.48,.17);
+            spawnEventParticle(chest,Particle.REVERSE_PORTAL,21,.58,.58,.58,.04);
         }
         if (length > 0D && ChestBeamPolicy.damagesAt(tick)) applyChestBeamContacts(cast, chest, length, tick);
     }
@@ -58137,8 +58153,24 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             cast.attempted++;
             if (applyBossAbilityDamage(cast.boss, player, ChestBeamPolicy.DAMAGE)) {
                 cast.accepted++;
-                if (bossChestBeam == cast)
+                if (bossChestBeam == cast) {
                     renderBossContactImpact(cast.boss, player, EndRiftAiPolicy.BossSpell.CHEST_BEAM);
+                    if (cast.phase==BossPhase.LAST_SEAL && ChestBeamPolicy.committed(tick)
+                            && isActiveBossParticipant(player) && player.isOnGround() && !player.isSneaking()
+                            && player.getWorld()==chest.getWorld()) {
+                        Vector push=new Vector(cast.aim.dx(),0,cast.aim.dz());
+                        if (push.lengthSquared()<.01) continue;
+                        push.normalize();
+                        Location feet=player.getLocation();
+                        boolean safe=true;
+                        for (int step=1;step<=6;step++) {
+                            if (!isSafeCombatParticipantLocation(feet.clone().add(push.clone().multiply(step*.5)),player)) {
+                                safe=false; break;
+                            }
+                        }
+                        if (safe) player.setVelocity(push.multiply(.38).setY(.12));
+                    }
+                }
             }
         }
     }
@@ -61182,6 +61214,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         new Particle.DustOptions(Color.fromRGB(0xDB8CFF), 1.35F));
                 spawnEventParticle(at, Particle.END_ROD, 1, .08D, .08D, .08D, .015D);
             }
+            public boolean parry(Player player,Location origin) {
+                if (!player.isBlocking() || !player.isSneaking() || !player.isOnGround()
+                        || !isActiveBossParticipant(player)) return false;
+                Vector inward=origin.toVector().subtract(player.getLocation().toVector()).setY(0);
+                if (inward.lengthSquared()<1 || inward.normalize().dot(player.getLocation().getDirection())<.68) return false;
+                Location guard=player.getEyeLocation().subtract(0,.35,0).add(inward.multiply(.52));
+                guard.getWorld().playSound(guard,Sound.ITEM_SHIELD_BLOCK,SoundCategory.HOSTILE,1.8F,.65F);
+                spawnEventParticle(guard,Particle.ELECTRIC_SPARK,24,.25,.25,.25,.18);
+                return true;
+            }
             public boolean hit(Player target) {
                 return canReceiveMobileKagune(target) && isActiveBossParticipant(target)
                         && applyBossAbilityDamage(boss, target, 8D) && isActiveBossParticipant(target);
@@ -61192,6 +61234,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (age >= 0 && left >= 0 && left % 5 == 0 && host.active()) {
             double radius = MobileKaguneSweep.RADIUS;
             double pulse = radius * age / MobileKaguneSweep.WARNING;
+            int hand=EndRiftTentacleAnimator.sweepHand(EndRiftTentacleAnimator.stableSeed(cast.carrier().getUniqueId().toString()));
+            var tint=new Particle.DustOptions(Color.fromRGB(hand>0 ? 0xFF754E : 0x75CCFF),1.6F);
+            for (int tail=0;tail<12;tail++) {
+                double a=Math.toRadians(root.getYaw()+90)+hand*(age*.14-tail*.085);
+                Location head=root.clone().add(radius*Math.cos(a),.25+.04*(12-tail),radius*Math.sin(a));
+                if (isArenaLocation(head)) spawnEventParticle(head,Particle.DUST,1,.02,.02,.02,0,tint);
+            }
             for (int i = 0; i < 32; i++) {
                 double angle = i * Math.PI / 16D + age * .035D;
                 double x = Math.cos(angle), z = Math.sin(angle);
@@ -63323,6 +63372,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private Location tentacleGrabSocket(ItemDisplay display, Player target) {
         Location root = display.getLocation();
         List<PermanentKaguneRig.Section> sections = tentacleRigSections.get(display.getUniqueId());
+        var visual = tentacleController.state(display.getUniqueId());
+        if (visual!=null && visual.kind()==TentacleAnimationPolicy.Kind.UNDER_PLAYER) {
+            // Temporary actors do not own permanent hit proxies. Follow their actual cage.
+            sections=PermanentKaguneRig.sample(root,display.getUniqueId(),
+                    TentacleAnimationPolicy.wireName(visual.state()), Math.max(0,eventTickCounter-visual.startedTick()),
+                    guardianAttackDuration(display.getUniqueId(),visual.state()),"UNDER_PLAYER");
+        }
         if (sections == null) {
             return root.add(0.0D, TENTACLE_GRAB_SOCKET_HEIGHT, 0.0D);
         }
@@ -63505,6 +63561,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
             case TELEGRAPH_GRAB -> {
+                if (state.kind()==TentacleAnimationPolicy.Kind.UNDER_PLAYER && elapsed<=30) {
+                    Location mark=display.getLocation();
+                    for (int i=0;i<24;i++) {
+                        double a=i*Math.PI/12+elapsed*.07;
+                        double r=i%2==0?TENTACLE_MAX_GRAB_RANGE:3-.08*elapsed;
+                        spawnEventParticle(mark.clone().add(Math.cos(a)*r,.12,Math.sin(a)*r),
+                                i%2==0?Particle.SOUL_FIRE_FLAME:Particle.END_ROD,1,.02,.02,.02,0);
+                    }
+                    if (elapsed==20) mark.getWorld().playSound(mark,Sound.BLOCK_RESPAWN_ANCHOR_CHARGE,
+                            SoundCategory.HOSTILE,1.35F,.76F);
+                }
                 if (elapsed >= guardianAttackDuration(display.getUniqueId(), animation)) {
                     Player target = playerForTentacle(state.target(), participants);
                     if (target == null) {
@@ -63583,6 +63650,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         setTentacleState(display, TentacleAnimationPolicy.State.RECOVERY, null);
                         return;
                     }
+                    if (state.kind()==TentacleAnimationPolicy.Kind.UNDER_PLAYER) {
+                        Location grip=target.getLocation().add(0,target.getHeight()*.5,0);
+                        for (int i=0;i<16;i++) {
+                            double angle=elapsed*.18+i*Math.PI/8;
+                            double r=1.3-.014*Math.min(40,elapsed);
+                            spawnEventParticle(grip.clone().add(r*Math.cos(angle),.65*Math.sin(2*angle),r*Math.sin(angle)),
+                                    Particle.REVERSE_PORTAL,2,.03,.03,.03,.015);
+                        }
+                        if (elapsed==20 || elapsed==35) grip.getWorld().playSound(grip,
+                                Sound.BLOCK_AMETHYST_BLOCK_RESONATE,SoundCategory.HOSTILE,1.4F,elapsed==20?.64F:1.2F);
+                    }
                     if (elapsed >= guardianAttackDuration(display.getUniqueId(), animation)) {
                         // §12.2: the permanent hold is the policy's 44-tick
                         // window (2.2 s), not a separate hardcoded clock.
@@ -63603,8 +63681,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     // §12.2: the release reads as a powerful whip before the
                     // ballistic launch. Visuals live in the animation dispatch,
                     // so the combat/protection path stays side-effect free.
-                    renderTentacleThrowRelease(display, target,
-                            tentacleThrowLaunches.get(display.getUniqueId()));
+                    if (state.kind()!=TentacleAnimationPolicy.Kind.UNDER_PLAYER)
+                        renderTentacleThrowRelease(display, target,tentacleThrowLaunches.get(display.getUniqueId()));
                     releaseTentaclePlayer(display, target);
                 } else if (target != null && !tentacleReleaseResolved.contains(display.getUniqueId())) {
                     if (!lockTentaclePlayer(display, target)) {
@@ -64007,10 +64085,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private boolean mobileAmbushOverlaps(ItemDisplay display, Player target, long elapsed) {
         if (!hasMobileKagunePresentation(target) || target.getWorld() != display.getWorld()) return false;
         Location root = display.getLocation();
-        Vector heading = target.getLocation().toVector().subtract(root.toVector()).setY(0D);
-        if (heading.lengthSquared() > .001D) {
-            root.setYaw(KaguneGuardianFightPolicy.permanentModelYaw(root.clone().setDirection(heading).getYaw()));
-        }
         root.setPitch(0F);
         var rig = PermanentKaguneRig.sample(root, display.getUniqueId(), "GRAB_SUCCESS",
                 elapsed, guardianAttackDuration(display.getUniqueId(), TentacleAnimationPolicy.State.GRAB_SUCCESS),
@@ -64113,6 +64187,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * a short trail along the authored launch heading. Pure presentation; damage
      * and the fall lease stay in {@link #releaseTentaclePlayer}.
      */
+    private void renderMobileThrowArc(ItemDisplay display,Player target,TentacleThrowPolicy.Launch launch) {
+        Location start=target.getLocation();
+        renderTentacleThrowRelease(display,target,launch);
+        start.getWorld().playSound(start,Sound.ENTITY_WARDEN_SONIC_BOOM,SoundCategory.HOSTILE,1.4F,1.35F);
+        // Trace the exact chosen trajectory, including drag, gravity and floor height.
+        int[] step={0};
+        TentacleThrowPolicy.hasSafeFlight(launch,combatFloorY()+1D-start.getY(),(x,y,z,land)->{
+            if (!land && ++step[0]%5!=0) return true;
+            Location at=start.clone().add(x,y+.12,z);
+            if (land) {
+                for (int i=0;i<24;i++) {
+                    double a=i*Math.PI/12;
+                    spawnEventParticle(at.clone().add(1.25*Math.cos(a),0,1.25*Math.sin(a)),
+                            Particle.SOUL_FIRE_FLAME,2,.03,.1,.03,.01);
+                }
+            } else spawnEventParticle(at,Particle.END_ROD,1,.04,.04,.04,0);
+            return true;
+        });
+    }
+
     private void renderTentacleThrowRelease(ItemDisplay display, Player target,
                                             TentacleThrowPolicy.Launch launch) {
         if (display == null || target == null || !display.isValid()) return;
@@ -64155,6 +64249,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         boolean mobileGrab = role != null && role.kind() == TentacleAnimationPolicy.Kind.UNDER_PLAYER;
         if (mobileGrab) {
             launch = chooseOutwardTentacleThrow(liveBoss(), target);
+            if (launch!=null) renderMobileThrowArc(display,target,launch);
         } else if (launch == null || !launch.isFinite()) {
             Location arenaCenter = coreCombatAnchorLocation();
             launch = arenaCenter == null
@@ -72544,7 +72639,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 ? "PERMANENT" : visual.kind().name();
         double roleScale = visual == null ? 1.0D : switch (visual.kind()) {
             case SMALL -> config.smallKaguneTuning().scale();
-            case UNDER_PLAYER -> 0.55D;
+            case UNDER_PLAYER -> 1.0D;
             case TEMPORARY -> 0.75D;
             default -> 1.0D;
         };

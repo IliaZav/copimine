@@ -18,28 +18,71 @@ public final class EndRiftTentacleAnimator {
     public static final int SWEEP_WARNING = 45, SWEEP_ACTIVE = 30, SWEEP_RECOVERY = 20;
     public static final int SWEEP_DURATION = SWEEP_WARNING + SWEEP_ACTIVE + SWEEP_RECOVERY;
 
-    public static float sweepYaw(float heading, double age) {
-        double t = clamp01((age - SWEEP_WARNING) / SWEEP_ACTIVE);
-        // Keep the tell, strike and recovery continuous while retaining speed through the middle.
-        return heading + (float) (360D * t * t * (3D - 2D * t));
+    public static float sweepYaw(float heading,double age) { return sweepYaw(heading,age,0L); }
+
+    public static int sweepHand(long seed) { return (seed & 1L)==0 ? 1 : -1; }
+
+    /** Wind back, accelerate through two opposing sectors, then carry momentum into recovery. */
+    public static float sweepYaw(float heading, double age, long seed) {
+        double t = clamp01((age-SWEEP_WARNING)/SWEEP_ACTIVE);
+        double angle = 360*t - 90/Math.PI*Math.sin(4*Math.PI*t);
+        if (age<SWEEP_WARNING) {
+            double pull = clamp01(age/SWEEP_WARNING);
+            angle = 74*(1-pull*pull*(3-2*pull));
+        } else if (age>SWEEP_WARNING+SWEEP_ACTIVE) {
+            double settle = clamp01((age-SWEEP_WARNING-SWEEP_ACTIVE)/SWEEP_RECOVERY);
+            angle += 32*settle*(2-settle);
+        }
+        return heading + (float)(sweepHand(seed)*angle);
     }
 
     public static float sweepPitch(double age) {
+        double t=clamp01((age-SWEEP_WARNING)/SWEEP_ACTIVE);
         double tilt = age < SWEEP_WARNING ? clamp01(age / SWEEP_WARNING)
                 : 1D - clamp01((age - SWEEP_WARNING - SWEEP_ACTIVE) / SWEEP_RECOVERY);
-        return (float) (-62D * tilt * tilt * (3D - 2D * tilt));
+        return (float) ((-62D-2*Math.pow(Math.sin(2*Math.PI*t),2))*tilt*tilt*(3D-2D*tilt));
+    }
+
+    private static EndRiftTentaclePose.TentaclePose flex(EndRiftTentaclePose.TentaclePose p,
+                                                              float bow, float whip, float grip) {
+        return new EndRiftTentaclePose.TentaclePose(p.root(),p.base(),curl(p.seg_01(),bow),
+                curl(p.seg_02(),bow*.6F),curl(p.seg_03(),-bow*.72F),curl(p.seg_04(),whip),
+                curl(p.seg_05(),whip*.72F),curl(p.seg_06(),-whip),p.tip(),
+                curl(p.tip_claw_1(),grip),curl(p.tip_claw_2(),grip),
+                curl(p.tip_claw_3(),grip),curl(p.tip_claw_4(),grip),p.grab_socket(),p.rigScale());
     }
 
     public static EndRiftTentaclePose.TentaclePose sweepPose(double age, long seed) {
         if (age < SWEEP_WARNING) {
             double t = clamp01(age / SWEEP_WARNING);
-            return poseFor("SMALL_WINDUP", (float) (t * t * (3D - 2D * t)), seed);
+            float coil=(float)Math.sin(t*Math.PI);
+            return flex(poseFor("SMALL_WINDUP",(float)(t*t*(3-2*t)),seed),-.21F*coil,.32F*coil,.14F*coil);
         }
         if (age <= SWEEP_WARNING + SWEEP_ACTIVE) {
-            return poseFor("SMALL_STRIKE", (float) ((age - SWEEP_WARNING) / SWEEP_ACTIVE), seed);
+            float t=(float)((age-SWEEP_WARNING)/SWEEP_ACTIVE);
+            float wave=(float)(Math.sin(t*Math.PI)*Math.sin(t*4*Math.PI));
+            return flex(poseFor("SMALL_STRIKE",t,seed),.022F*wave,-.05F*wave,-.07F*wave);
         }
         double t = clamp01((age - SWEEP_WARNING - SWEEP_ACTIVE) / SWEEP_RECOVERY);
-        return poseFor("SMALL_RECOVERY", (float) (t * t * (3D - 2D * t)), seed);
+        float rebound=(float)(Math.sin(2*Math.PI*t)*(1-t));
+        return flex(poseFor("SMALL_RECOVERY",(float)(t*t*(3-2*t)),seed),.13F*rebound,-.23F*rebound,0);
+    }
+
+    /** One shared physical pose for the underfoot trap, grip socket and visible claws. */
+    public static EndRiftTentaclePose.TentaclePose ambushPose(String state, long ageMs, long durationMs,long seed) {
+        var pose=poseAt(state,ageMs,durationMs,seed);
+        double t=clamp01(ageMs/(double)Math.max(1L,durationMs));
+        float bend=(float)Math.sin(Math.PI*t);
+        return switch (normalize(state)) {
+            case "TELEGRAPH_GRAB" -> flex(pose,-.10F*bend,.20F*bend,-.33F*bend);
+            case "GRAB_SUCCESS" -> flex(pose,.09F*bend,-.12F*bend,.25F*bend);
+            case "HOLD" -> flex(pose,-.12F*bend,.15F*bend,.18F*bend);
+            case "THROW" -> {
+                float snap=(float)(Math.sin(2*Math.PI*t)*bend);
+                yield flex(pose,-.20F*snap,.28F*snap,-.26F*bend);
+            }
+            default -> pose;
+        };
     }
 
     private EndRiftTentacleAnimator() {

@@ -679,6 +679,9 @@ public final class EndEventClientState {
         EndRiftTentaclePose.TentaclePose current = EndRiftTentacleRenderer.poseForAt(
                 visualId, binding.animationId(), elapsedMillis,
                 binding.durationMillis(), seed);
+        if ("UNDER_PLAYER".equals(binding.role())) {
+            current=EndRiftTentacleAnimator.ambushPose(binding.animationId(),elapsedMillis,binding.durationMillis(),seed);
+        }
         if (binding.blendFromPose() == null || binding.blendDurationMillis() <= 0L) {
             return current.withRigScale(binding.roleScale());
         }
@@ -770,7 +773,7 @@ public final class EndEventClientState {
             } else if (tentacleVisual && part.startsWith("scale=")) {
                 try {
                     float candidate = Float.parseFloat(part.substring("scale=".length()));
-                    if (Float.isFinite(candidate) && candidate >= 0.2F && candidate <= 0.9F) {
+                    if (Float.isFinite(candidate) && candidate >= 0.2F && candidate <= 1.0F) {
                         roleScale = candidate;
                     }
                 } catch (NumberFormatException ignored) {

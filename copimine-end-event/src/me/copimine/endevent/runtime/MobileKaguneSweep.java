@@ -39,6 +39,7 @@ public final class MobileKaguneSweep {
 
     public interface Host {
         boolean active();
+        default boolean parry(Player player, Location origin) { return false; }
         List<Player> targets(Location root);
         void phase(TentacleAnimationPolicy.State state);
         boolean hit(Player target);
@@ -87,11 +88,16 @@ public final class MobileKaguneSweep {
                         || sections.stream().filter(section -> section.index() >= PermanentKaguneRig.BODY_SECTION)
                                 .noneMatch(section -> section.overlaps(player.getBoundingBox()))) continue;
                 attempted.add(id);
+                if (host.parry(player,root())) {
+                    accepted.add(id);
+                    continue;
+                }
                 if (host.hit(player) && host.active()) {
                     accepted.add(id);
                     Vector outward = player.getLocation().toVector().subtract(root.toVector()).setY(0D);
                     if (outward.lengthSquared() > .001D) {
-                        player.setVelocity(outward.normalize().multiply(.7D).setY(.20D));
+                        int hand=EndRiftTentacleAnimator.sweepHand(EndRiftTentacleAnimator.stableSeed(carrier.getUniqueId().toString()));
+                        player.setVelocity(outward.normalize().rotateAroundY(-hand*.48D).multiply(.7D).setY(.20D));
                     }
                 }
             }
@@ -102,7 +108,7 @@ public final class MobileKaguneSweep {
     public static List<PermanentKaguneRig.Section> activePose(Location root, UUID carrier, double elapsed) {
         Location pose = root.clone();
         double age = WARNING + Math.clamp(elapsed, 0D, ACTIVE);
-        pose.setYaw(EndRiftTentacleAnimator.sweepYaw(root.getYaw(), age));
+        pose.setYaw(EndRiftTentacleAnimator.sweepYaw(root.getYaw(), age, EndRiftTentacleAnimator.stableSeed(carrier.toString())));
         pose.setPitch(EndRiftTentacleAnimator.sweepPitch(age));
         return PermanentKaguneRig.samplePose(pose, EndRiftTentacleAnimator.sweepPose(age,
                 EndRiftTentacleAnimator.stableSeed(carrier.toString())), "PERMANENT");

@@ -95,6 +95,7 @@ public class TentacleThrowProtectionProbe {
     void dropHeldTentaclePlayer(UUID id,String reason){safeDrops++;}
     int safeDrops;
     TentacleThrowPolicy.Launch safeTentacleThrowLaunch(ItemDisplay d,Player p,TentacleThrowPolicy.Launch launch){return launch;}
+    void renderMobileThrowArc(ItemDisplay d,Player p,TentacleThrowPolicy.Launch launch){}
     TentacleThrowPolicy.Launch chooseOutwardTentacleThrow(LivingEntity b,Player p){
         return TentacleThrowPolicy.launch(0,0,2,3);
     }

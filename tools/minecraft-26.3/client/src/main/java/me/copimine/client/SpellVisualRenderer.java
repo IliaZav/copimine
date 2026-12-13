@@ -154,6 +154,33 @@ public final class SpellVisualRenderer {
                 }
             }
         }
+        if (!cocoon && !cooling) {
+            // Compress the iris during the wind-up. The four waves stay inside the
+            // server-clipped ray and never draw a second damaging-looking line.
+            double phase = reducedMotion ? .5 : charging ? Math.clamp(elapsed/2500D,0,1) : elapsed%2000L/2000D;
+            int bands = tier==SpellVisualGeometry.Quality.REDUCED ? 3 : 7;
+            for (int i=0;i<bands;i++) {
+                if (budget-count-2*vertices<section.length*8) break;
+                double t=(i+phase)/bands;
+                double pulse=Math.pow(Math.sin(Math.PI*t),2);
+                double depth=charging ? Math.min(lane.length(),2.8)*(1-t) : lane.length()*t;
+                double r=lane.radius()*(charging ? 1+(1-phase)*(.42+.78*pulse) : .93+.13*pulse);
+                int color=charging ? 0x94c181ff : i%2==0 ? 0xcaffc379 : 0xb5e1b4ff;
+                count+=drawCollar(pose,buffer,origin.add(forward.scale(depth)),normal,binormal,r,
+                        charging ? .042F : .084F,color,section,budget-count-2*vertices);
+            }
+            if (!charging) {
+                Vec3 end=origin.add(forward.scale(lane.length()));
+                for (int i=0;i<12 && budget-count-2*vertices>=8;i++) {
+                    double turn=i*Math.PI/6+phase*.85;
+                    Vec3 radial=normal.scale(Math.cos(turn)).add(binormal.scale(Math.sin(turn)));
+                    double reach=lane.radius()*(.65+.35*Math.sin(phase*Math.PI));
+                    Vec3 tip=end.add(radial.scale(reach)).subtract(forward.scale(Math.min(lane.length(),.45+.32*(i%3))));
+                    ribbon(buffer,pose,end,tip,forward.cross(radial),.14F,.012F,0xecfff2d2,0x24ff66ca);
+                    count+=8;
+                }
+            }
+        }
         if (cocoon && !charging && !cooling) {
             // Pressure rings travel back into the chest while the finite beam ends at real cover.
             int rings = tier == SpellVisualGeometry.Quality.REDUCED ? 3 : 7;

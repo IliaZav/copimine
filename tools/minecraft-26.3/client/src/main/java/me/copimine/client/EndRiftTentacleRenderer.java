@@ -163,7 +163,7 @@ public final class EndRiftTentacleRenderer {
                 String role = ClientBridgeProtocol.endEventState().tentacleRoleForEntity(uuid);
                 boolean permanent = EndRiftTentacleWorldScalePolicy.isPermanentDefender(role);
                 float yaw = (float) Math.toRadians(permanent ? -entity.getYRot(tickDelta) : -entity.getYRot());
-                if ("UNDER_PLAYER".equals(role) || "TEMPORARY".equals(role)) {
+                if ("TEMPORARY".equals(role)) {
                     Entity target = targetEntity(world, uuid);
                     Vec3 targetPosition = target == null ? null : target.getPosition(tickDelta);
                     yaw = facingYaw(entityUuid, animation, position, targetPosition, nowMillis);
@@ -277,17 +277,21 @@ public final class EndRiftTentacleRenderer {
         double age = previous + (current - previous) * Math.max(0F, Math.min(1F, partialTick));
         Vec3 origin = display.getPosition(partialTick);
         if (!finite(origin)) return;
-        var pose = EndRiftTentacleAnimator.sweepPose(age,
-                EndRiftTentacleAnimator.stableSeed(display.getUUID().toString()));
+        long seed=EndRiftTentacleAnimator.stableSeed(display.getUUID().toString());
+        var pose = EndRiftTentacleAnimator.sweepPose(age,seed);
         int light = net.minecraft.util.LightCoordsUtil.getLightCoords(world, display.blockPosition());
         float width = EndRiftTentacleWorldScalePolicy.widthScaleForRole(pose.rigScale(), "PERMANENT");
         float height = EndRiftTentacleWorldScalePolicy.lengthScaleForRole(pose.rigScale(), "PERMANENT");
         matrices.pushPose();
         matrices.translate(origin.x, origin.y, origin.z);
-        matrices.rotate(Axis.YP, (float) Math.toRadians(-EndRiftTentacleAnimator.sweepYaw(heading, age)));
+        matrices.rotate(Axis.YP, (float) Math.toRadians(-EndRiftTentacleAnimator.sweepYaw(heading, age, seed)));
         matrices.rotate(Axis.XP, (float) Math.toRadians(EndRiftTentacleAnimator.sweepPitch(age)));
         matrices.scale(width, height, width);
-        RIG.render(matrices, vertices, pose, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF, true);
+        boolean contact = age>=EndRiftTentacleAnimator.SWEEP_WARNING
+                && age<EndRiftTentacleAnimator.SWEEP_WARNING+EndRiftTentacleAnimator.SWEEP_ACTIVE;
+        int tint=EndRiftTentacleAnimator.sweepHand(seed)>0 ? 0xFFFF9985 : 0xFFA6DBFF;
+        RIG.render(matrices, vertices, pose, contact ? 0xf000f0 : light, OverlayTexture.NO_OVERLAY,
+                contact ? tint : 0xFFFFFFFF, true);
         matrices.popPose();
     }
 

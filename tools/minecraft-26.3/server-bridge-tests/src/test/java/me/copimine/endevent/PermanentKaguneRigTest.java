@@ -118,6 +118,45 @@ class PermanentKaguneRigTest {
         }
     }
 
+    @Test void bothWindupsTurnExactlyOnceWithoutReversing() {
+        for (long seed:new long[]{0L,1L}) {
+            float last=0;
+            int sign=EndRiftTentacleAnimator.sweepHand(seed);
+            for (int i=0;i<=180;i++) {
+                float yaw=EndRiftTentacleAnimator.sweepYaw(0,MobileKaguneSweep.WARNING+i/6D,seed)*sign;
+                assertTrue(yaw>=last-.001F && yaw-last<4.2F);
+                last=yaw;
+            }
+            assertEquals(360F,last,.001F);
+        }
+    }
+
+    @Test void underfootTrapCanCatchAStationaryPlayerAndMissADodge() {
+        var root=new Location(null,0,0,0,0,0);
+        var feet=new BoundingBox(-.3,0,-.3,.3,1.8,.3);
+        var dodge=new BoundingBox(3.1,0,-.3,3.7,1.8,.3);
+        boolean touches=false;
+        for (int tick:new int[]{5,10}) {
+            var rig=PermanentKaguneRig.sample(root,ID,"GRAB_SUCCESS",tick,17,"UNDER_PLAYER");
+            touches|=rig.stream().anyMatch(section->section.overlaps(feet));
+            assertFalse(rig.stream().anyMatch(section->section.overlaps(dodge)));
+        }
+        assertTrue(touches,"stationary target must be capturable");
+    }
+
+    @Test void ambushGripFollowsTheVisibleCage() {
+        var root=new Location(null,0,0,0,0,0);
+        for (String state:new String[]{"GRAB_SUCCESS","HOLD","THROW"}) {
+            int duration=state.equals("HOLD")?40:14;
+            for (int tick=state.equals("GRAB_SUCCESS")?5:0;tick<=duration;tick++) {
+                if (state.equals("THROW") && tick>=9) break;
+                var socket=PermanentKaguneRig.sample(root,ID,state,tick,duration,"UNDER_PLAYER")
+                        .get(PermanentKaguneRig.GRIP_SECTION).sectionCenter();
+                assertTrue(socket.getY()>.91 && socket.getY()<8,state+" unsafe socket at "+tick+" "+socket);
+            }
+        }
+    }
+
     @Test void circularSweepStaysCloseToTheGround() {
         Location root = new Location(null, 0, 0, 0, 180F, 0F);
         double crest = 0D;

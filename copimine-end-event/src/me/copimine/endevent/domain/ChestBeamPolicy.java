@@ -74,6 +74,13 @@ public final class ChestBeamPolicy {
     /** No pull is applied within this horizontal distance of the Core. */
     public static final double PULL_MIN_DISTANCE = 3.0D;
 
+    /** Four two-second burns. Aim is committed through each discharge.
+     * Charge telegraphs the first lock before contact is possible. */
+    public static boolean committed(int age) {
+        if (age < CHARGE_TICKS) return age >= CHARGE_TICKS - 10;
+        return damagesAt(age) && (age-CHARGE_TICKS)%40 < 14;
+    }
+
     private ChestBeamPolicy() {
     }
 

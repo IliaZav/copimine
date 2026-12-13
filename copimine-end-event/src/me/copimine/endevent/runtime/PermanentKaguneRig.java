@@ -44,6 +44,10 @@ public final class PermanentKaguneRig {
         long seed = EndRiftTentacleAnimator.stableSeed(id.toString());
         TentaclePose pose = EndRiftTentacleAnimator.poseAt(
                 animation, Math.round(Math.max(0D, elapsedTicks) * 50D), durationTicks * 50L, seed);
+        if ("UNDER_PLAYER".equals(role)) {
+            pose=EndRiftTentacleAnimator.ambushPose(animation,Math.round(Math.max(0D,elapsedTicks)*50D),
+                    durationTicks*50L,seed);
+        }
         return samplePose(root, pose, role);
     }
 

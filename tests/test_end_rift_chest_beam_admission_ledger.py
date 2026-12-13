@@ -17,17 +17,37 @@ public class GuardianBeamContactProbe {
     static final class EndRiftAiPolicy {
         enum BossSpell { CHEST_BEAM }
     }
+    enum BossPhase { LAST_SEAL }
+    record Vector(double x,double y,double z) {
+        double lengthSquared(){return x*x+y*y+z*z;}
+        Vector normalize(){return multiply(1/Math.sqrt(lengthSquared()));}
+        public Vector clone(){return this;}
+        Vector multiply(double m){return new Vector(x*m,y*m,z*m);}
+        Vector setY(double h){return new Vector(x,h,z);}
+    }
+    boolean clear=true;
+    boolean isSafeCombatParticipantLocation(Location loc, Player player){return clear;}
+    boolean isActiveBossParticipant(Player player){return player.allowed;}
     record Location(String world, double x, double y, double z) {
+        public Location clone(){return this;}
+        Location add(Vector v){return new Location(world,x+v.x,y+v.y,z+v.z);}
         String getWorld() { return world; }
         double getX() { return x; }
         double getY() { return y; }
         double getZ() { return z; }
     }
     record Player(UUID id, Location torso, boolean allowed) {
+        static int pushes;
+        static boolean brace;
+        boolean isOnGround(){return true;}
+        boolean isSneaking(){return brace;}
+        Location getLocation(){return torso;}
+        void setVelocity(Vector v){check(v.z>0 && v.y>0,"outward impulse");pushes++;}
         UUID getUniqueId() { return id; }
         String getWorld() { return torso.world; }
     }
     static final class ChestBeamCast {
+        final BossPhase phase=BossPhase.LAST_SEAL;
         final Object boss = new Object();
         final Map<UUID, Integer> nextHitAttempt = new HashMap<>();
         final ChestBeamPolicy.Aim aim = ChestBeamPolicy.aimAt(0, 0, 0, 0, 0, 26);
@@ -60,7 +80,14 @@ public class GuardianBeamContactProbe {
         check(cast.attempted == 2 && cast.accepted == 1, "a rejected hit cannot retry every server tick");
         probe.applyChestBeamContacts(cast, chest, 8, 70);
         check(cast.attempted == 4 && cast.accepted == 2, "new interval records a fresh attempt");
+        check(Player.pushes==1,"only the committed pulse can push");
         probe.bossChestBeam = new ChestBeamCast();
+        probe.clear=false;
+        probe.applyChestBeamContacts(probe.bossChestBeam,chest,8,90);
+        probe.clear=true;
+        Player.brace=true;
+        probe.applyChestBeamContacts(probe.bossChestBeam,chest,8,130);
+        check(Player.pushes==1,"blocked or braced player was pushed");
         probe.applyChestBeamContacts(cast, chest, 8, 90);
         check(cast.attempted == 4 && cast.accepted == 2, "stale ownership supplies no more contacts");
     }

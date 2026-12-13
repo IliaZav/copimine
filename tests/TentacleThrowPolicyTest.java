@@ -4,6 +4,13 @@ import java.lang.reflect.Method;
 
 public final class TentacleThrowPolicyTest {
     public static void main(String[] args) throws Exception {
+        var clear=TentacleThrowPolicy.outward(1,0,0,0,TentacleThrowPolicy::estimatedHorizontalTravel);
+        if (clear==null || clear.y()<1.7 || clear.x()<=0) throw new AssertionError("open high arc");
+        var low=TentacleThrowPolicy.outward(1,0,0,0,a->a.y()<.9?12:-1);
+        if (low==null || low.y()>=.9 || low.x()<=0) throw new AssertionError("low ceiling");
+        int[] probes={0};
+        if (TentacleThrowPolicy.outward(1,0,0,0,a->{probes[0]++;return 5;})!=null || probes[0]>42)
+            throw new AssertionError("short or unbounded throw");
         testReleaseDamageSupportsOnlyActiveCombatAndLocalTestShowroom();
         testReleaseDamageRemovesExactlyFiveHearts();
         testThrowTravelsAwayFromTheTentacleWithReadableLift();

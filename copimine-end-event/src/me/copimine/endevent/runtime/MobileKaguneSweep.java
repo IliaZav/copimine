@@ -45,6 +45,10 @@ public final class MobileKaguneSweep {
         default void streak(Location at) { }
     }
 
+    public boolean cleanDodge(int tick) {
+        return age(tick) > WARNING + ACTIVE + RECOVERY && accepted.isEmpty();
+    }
+
     public int age(int tick) { return tick - started; }
     public Location root() { return root.clone(); }
     public ItemDisplay carrier() { return carrier; }

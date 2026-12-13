@@ -8892,10 +8892,26 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
     private LastSealArenaReveal lastSealArena;
     private MobileLastSeal mobileLastSeal;
+    private final Map<UUID, MobileLastSeal.Track> sealTracks = new java.util.HashMap<>();
+
+    private void sampleSealFootwork(LivingEntity boss) {
+        sealTracks.entrySet().removeIf(e -> eventTickCounter - e.getValue().tick() > 12);
+        for (Player player : activeBossParticipants()) {
+            UUID id = player.getUniqueId();
+            if (player.getWorld() != boss.getWorld() || !isCombatTarget(player)
+                    || isPlayerUnderTentacleControl(player) || !boss.hasLineOfSight(player)) {
+                sealTracks.remove(id);
+                continue;
+            }
+            sealTracks.put(id, MobileLastSeal.Track.sample(sealTracks.get(id), eventTickCounter,
+                    player.getX(), player.getZ()));
+        }
+    }
     private MobileLastSeal pendingMobileLastSealResume;
     private String shutdownMobileLastSealCheckpoint;
     private MobileKaguneSweep mobileSweep;
     private long mobileGrabRecoveryUntil;
+    private long sealStaggerUntil;
     private record MobileThrowLease(UUID world, long expiresAt, long landedAt) {}
     private final Map<UUID, MobileThrowLease> mobileThrowLeases = new HashMap<>();
     private Location lastSealAscentOrigin;
@@ -9035,6 +9051,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             lastSealArena.begin(site, lastSealSquare(), approved, generation, eventTickCounter);
             stopEventMusic();
+            sealTracks.clear();
+            sealStaggerUntil = 0L;
             mobileLastSeal = pendingMobileLastSealResume != null
                     && pendingMobileLastSealResume.owns(generation, boss.getUniqueId())
                     ? pendingMobileLastSealResume : new MobileLastSeal(generation, boss.getUniqueId(), eventTickCounter);
@@ -52507,8 +52525,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private void clearBossOnly() {
         bossSealEntry = null;
         restoreLastSealArena();
+        sealTracks.clear();
         mobileLastSeal = null;
         mobileGrabRecoveryUntil = 0L;
+        sealStaggerUntil = 0L;
         clearBossSpellModels();
         bossPhasePresentationUntilMillis = 0L;
         bossBrain.reset();
@@ -52759,6 +52779,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (!isBossCombatRuntimeActive(boss)) return;
         }
         if (tickLastSealArenaReveal(boss)) return;
+        if (isMobileLastSeal(boss)) {
+            sampleSealFootwork(boss);
+            if (eventTickCounter < sealStaggerUntil) {
+                if (boss instanceof Mob mob) mob.getPathfinder().stopPathfinding();
+                Vector motion = boss.getVelocity();
+                boss.setVelocity(motion.setX(0).setZ(0));
+                return;
+            }
+        }
         if (bossPhase == BossPhase.LAST_SEAL && !isMobileLastSeal(boss)) return;
         // Spec 3.2: sample the formation every tick so the 2-3 s dwell is real,
         // not a sampling artefact of the spell cooldown.
@@ -56130,6 +56159,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (isCoreBlockPosition(target.getLocation())) {
             preferred = stableCombatRingLocation(anchor, boss, 7.5D, 10.0D);
         } else {
+            var track = sealTracks.get(target.getUniqueId());
+            if (isMobileLastSeal(boss) && track != null && track.tick() == eventTickCounter
+                    && bossAbilityState == BossAbilityState.NONE && mobileSweep == null
+                    && !bossAmbushOwnsMajorCast() && mobileLastSeal.active() == null) {
+                double dx = target.getX()-boss.getX(), dz = target.getZ()-boss.getZ();
+                double range = Math.hypot(dx,dz);
+                if (range > 3 && range < 32) {
+                    var lead = track.intercept(dx/range, dz/range, range, lastSealGroundCollapse,
+                            target.isBlocking(), (guardianCommittedIndex & 1) == 0 ? 1 : -1);
+                    Location cut = findSafeCombatLocation(anchor, target.getLocation().add(lead.x(),0,lead.z()),
+                            bossArenaRadius()-1D, MIN_BOSS_CORE_DISTANCE_BLOCKS);
+                    if (cut != null) return cut;
+                }
+            }
             preferred = switch (plan.tactic()) {
                 case MELEE_PRESSURE -> bossContactApproachLocation(boss, target, plan.preferredDistance());
                 case RING_ORBIT -> bossFlankTargetLocation(anchor,boss,target,
@@ -56719,7 +56762,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     return GuardianV5MeleePolicy.fanHits(dx * facing.getX() + dz * facing.getZ(),
                             Math.abs(dx * facing.getZ() - dz * facing.getX()));
                 }).limit(2).count();
-        GuardianV5MeleePolicy.Move preferred = exposed >= 2 ? GuardianV5MeleePolicy.Move.FAN
+        var track = sealTracks.get(target.getUniqueId());
+        boolean circle = isMobileLastSeal(boss) && track != null && eventTickCounter-track.tick() < 5
+                && Math.abs(track.lateral(facing.getX(), facing.getZ())) > .115;
+        GuardianV5MeleePolicy.Move preferred = exposed >= 2 || circle ? GuardianV5MeleePolicy.Move.FAN
                 : bossPhase == BossPhase.LAST_SEAL
                     ? GuardianV5MeleePolicy.Move.HEAVY : rotation.get(guardianCommittedIndex % rotation.size());
         int first = rotation.indexOf(preferred);
@@ -56875,7 +56921,15 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         switch (move) {
             case BASIC_LEFT, BASIC_RIGHT -> resolveGuardianBasic(boss, origin, facing);
-            case FAN -> resolveGuardianFan(boss, origin, facing);
+            case FAN -> {
+                if (resolveGuardianFan(boss, origin, facing) == 0 && isMobileLastSeal(boss)) {
+                    // A clean dodge buys time to step inside. Never delay a cast already in flight.
+                    guardianMoveEndAtMillis += 450L;
+                    nextGuardianPhysicalMillis = Math.max(nextGuardianPhysicalMillis,
+                            guardianMoveEndAtMillis + GUARDIAN_INTER_MOVE_MILLIS);
+                    bossSpellPauseUntilMillis = Math.max(bossSpellPauseUntilMillis,guardianMoveEndAtMillis);
+                }
+            }
             case HEAVY -> resolveGuardianHeavy(boss, origin, facing);
             case SEPARATION -> resolveGuardianSeparation(boss, origin, facing);
         }
@@ -61126,7 +61180,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         : Sound.BLOCK_AMETHYST_BLOCK_CHIME, SoundCategory.HOSTILE, 1.3F, 1.5F - left * .025F);
         }
         try {
-            if (!cast.advance(Bukkit.getCurrentTick(), host) && mobileSweep == cast) stopMobileSweep("terminal");
+            int tick = Bukkit.getCurrentTick();
+            if (!cast.advance(tick, host) && mobileSweep == cast) {
+                boolean stagger = host.active() && cast.cleanDodge(tick);
+                stopMobileSweep("terminal");
+                if (stagger && isMobileLastSeal(boss)) {
+                    // A party-wide dodge breaks pursuit for a second, even in fury.
+                    sealStaggerUntil = eventTickCounter + 20;
+                    Location foot = boss.getLocation();
+                    boss.getWorld().playSound(foot, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE,
+                            SoundCategory.HOSTILE, 1.4F, .72F);
+                    spawnEventParticle(foot, Particle.REVERSE_PORTAL, 24, .8, .35, .8, .035);
+                }
+            }
         } catch (RuntimeException failure) {
             if (mobileSweep == cast) stopMobileSweep("presentation-failed");
             getLogger().warning("MOBILE_KAGUNE_SWEEP_ABORTED " + failure.getMessage());
@@ -61148,7 +61214,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (range <= MobileKaguneSweep.RADIUS) close++;
             if (player.isBlocking() && range < 12D) guarding++;
             if (range > 1D) {
-                Vector velocity = player.getVelocity();
+                var track = sealTracks.get(player.getUniqueId());
+                Vector velocity = track == null || eventTickCounter-track.tick() >= 5
+                        ? new Vector() : new Vector(track.vx(),0,track.vz());
                 double dx = (at.getX()-center.getX())/range, dz = (at.getZ()-center.getZ())/range;
                 if (Math.abs(dx*velocity.getZ()-dz*velocity.getX()) > .14D) circling++;
                 if (dx*velocity.getX()+dz*velocity.getZ() > .13D && range > 10D) retreating++;
@@ -61160,6 +61228,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             visible.add(at);
         }
         // Only suggest a family; the normal rotation, cooldown and hit checks still apply.
+        // The first collapse punishes stationary packs. In the final ring a split
+        // formation can bait the long line by leaving a single distant runner.
+        if (lastSealGroundCollapse >= 2 && close == 1 && farthest >= 18D && !cluster)
+            return MobileLastSeal.Heavy.BEAM;
+        if (lastSealGroundCollapse >= 1 && cluster && circling == 0 && guarding == 0)
+            return MobileLastSeal.Heavy.ERUPTION;
         if (close >= 2) return MobileLastSeal.Heavy.SWEEP;
         if (guarding > 0 && close == 1) return MobileLastSeal.Heavy.GRAB;
         if (circling > 0 && circling * 2 >= visible.size()) return MobileLastSeal.Heavy.RINGS;

@@ -123,6 +123,28 @@ enum SpellContactMesh {
         double fade = Math.min(reveal, (1 - time) * 6);
         double spin = calm ? 0 : time * TAU * 0.67;
         int emitted = 0;
+        // A furnace iris viewed from directly below. Each tooth descends as the
+        // aperture closes. Leave room for at least two of the rising columns.
+        int teeth = quality == SpellVisualGeometry.Quality.REDUCED ? 6 : 10;
+        int count = 4*teeth + 1;
+        double breath = calm ? .5 : Math.sin(Math.PI * time);
+        for (int rim = 0; rim < 2 && emitted + (count+1)*section.length*4 + 2*required <= budget; rim++) {
+            Vec3[] path = new Vec3[count];
+            var widths = new ArrayList<Float>(count);
+            int[] tint = new int[count];
+            for (int i=0; i<count; i++) {
+                double angle = TAU*i/(count-1) + (rim == 0 ? spin : -spin*.57);
+                double notch = i%4 == 2 ? 1 : (i%2 == 1 ? .24 : 0);
+                double r = radius * (rim == 0 ? .50-.21*breath-.12*notch : .79-.095*notch);
+                double y = height * (rim == 0 ? .37+.10*breath : .78)
+                        - height * notch * (.09+.16*breath);
+                path[i] = origin.add(r*Math.cos(angle),y,r*Math.sin(angle));
+                widths.add((float)((rim==0 ? .24 : .42) * (1-.76*notch) * reveal + .015));
+                tint[i] = argb(notch==1 ? 0xfff0aa : rim==0 ? 0xff9926 : 0xb42318, 210*fade);
+            }
+            emitted += SpellVisualRenderer.tube(buffer,pose,path,widths,tint,section);
+            if (quality == SpellVisualGeometry.Quality.REDUCED) break;
+        }
         for (int arm = 0; arm < strands && emitted + required <= budget; arm++) {
             Vec3[] centers = new Vec3[nodes];
             int[] colors = new int[nodes];

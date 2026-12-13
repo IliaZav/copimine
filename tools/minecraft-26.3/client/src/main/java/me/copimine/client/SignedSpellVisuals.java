@@ -103,6 +103,16 @@ final class SignedSpellVisuals {
         long expire = start + duration;
         active.values().removeIf(scene -> scene.expiryMillis() <= now);
         if (expire <= now || active.size() >= MAX_ACTIVE && !active.containsKey(id)) return;
+        // A lease renewal extends the scene without replaying the collapse.
+        // Bit 16 only marks a settled entrance. Preserve the actual expiry above.
+        if (previous != null && previous.expiryMillis() > now
+                && LastSealWorldMesh.isEnvironment(cast.spellId())
+                && previous.cast().spellId().equals(cast.spellId())
+                && previous.cast().seed()==cast.seed()
+                && (previous.cast().stage() | 16)==(cast.stage() | 16)
+                && previous.cast().lanes().equals(cast.lanes())) {
+            start = Math.min(start, previous.startMillis());
+        }
         active.put(id, new Scene(id, body.subjectOrMode(), cast, start, expire, sentAt));
     }
 

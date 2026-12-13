@@ -24,6 +24,32 @@ public final class MobileLastSeal {
         Heavy(int cooldown) { this.cooldown = cooldown; }
     }
 
+    /** Ephemeral observations. A checkpoint cannot carry a player's old trajectory. */
+    public record Track(long tick, double x, double z, double vx, double vz) {
+        public static Track sample(Track old, long tick, double x, double z) {
+            if (old != null && tick >= old.tick && tick - old.tick < 5) return old;
+            if (old == null || tick <= old.tick || tick - old.tick > 12)
+                return new Track(tick,x,z,0,0);
+            double dx = (x-old.x)/(tick-old.tick), dz = (z-old.z)/(tick-old.tick);
+            if (Math.hypot(dx,dz) > .52) return new Track(tick,x,z,0,0);
+            return new Track(tick,x,z,dx,dz);
+        }
+
+        public double lateral(double nx, double nz) { return nx*vz - nz*vx; }
+        /** Project onto the running lane. Approach a held shield from one stable side. */
+        public Offset intercept(double nx, double nz, double range, int stage, boolean guard, int hand) {
+            double side = lateral(nx,nz);
+            double forward = nx*vx + nz*vz;
+            double horizon = Math.min(range * .85, 5 + stage*2);
+            double cut = Math.clamp(side*horizon, -2.6, 2.6);
+            if (guard && Math.abs(side) < .09 && range < 11)
+                cut = Math.copySign(Math.min(2.2,range*.26),hand);
+            double along = Math.clamp(forward*horizon,-1.1,1.8) - (guard ? 1.15 : 2.05);
+            return new Offset(nx*along - nz*cut, nz*along + nx*cut);
+        }
+    }
+    public record Offset(double x, double z) {}
+
     private final long generation;
     private final UUID boss;
     private final long started;

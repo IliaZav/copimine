@@ -31,6 +31,24 @@ final class LastSealWorldMesh {
     private static final Face[][] DEBRIS = { debris(11), debris(29), debris(61) };
     private static final Face[][] RIBS = { rib(0), rib(1), rib(2) };
     private static final Face[] DAIS = dais();
+    private static final Face[] DIADEM = diadem();
+
+    /** Broken double-sided enamel arcs around each keystone, baked once. */
+    private static Face[] diadem() {
+        var mesh = new ArrayList<Face>();
+        for (int sector=0; sector<12; sector++) {
+            double a=sector*Math.PI/6, b=a+.39;
+            double outer=sector%3==0 ? .304 : .25;
+            Vec3 l=new Vec3(.20*Math.cos(a),.20*Math.sin(a),0);
+            Vec3 r=new Vec3(.20*Math.cos(b),.20*Math.sin(b),0);
+            Vec3 u=new Vec3(outer*Math.cos(a),outer*Math.sin(a),0);
+            Vec3 v=new Vec3(.25*Math.cos(b),.25*Math.sin(b),0);
+            int material=sector%3==0 ? CRYSTAL : VEIN;
+            face(mesh,material,l,u,v,r);
+            face(mesh,material,r,v,u,l);
+        }
+        return mesh.toArray(Face[]::new);
+    }
     private static final Face[] CAVITY_MESH = cavity();
     private static final Face[][] SHELL = { shell(6), shell(7), shell(8) };
     private static final Face[][] FRACTURES = { fracture(2), fracture(3), fracture(4) };
@@ -148,6 +166,25 @@ final class LastSealWorldMesh {
                         * (broken ? .55 : 1) * (1 - collapse * .48) : 1 - retreat * .4;
                 emit(vertices, pose, face, Math.clamp((int) (255 * intensity), 32, 255),
                         emissive ? FULL_BRIGHT : ROCK_LIGHT);
+            }
+            if (rib) {
+                int rings = groundCollapse == 0 ? 1 : 2;
+                for (int ring=0; ring<rings && drawn+cost+DIADEM.length*4<=budget; ring++) {
+                    matrices.pushPose();
+                    matrices.translate(variant==1 ? .13 : -.08, .68-collapse*.31, -.155);
+                    double turn = !moving ? 0 : seconds*(.46+.18*groundCollapse);
+                    matrices.rotate(Axis.YP, (float)(ring==0 ? .29 : -1.02));
+                    matrices.rotate(Axis.ZP, (float)(variant+(ring==0 ? turn : -turn)+collapse*1.6));
+                    float size=(float)((ring==0 ? 1 : .79)*(1-.68*collapse));
+                    matrices.scale(size,size,size);
+                    for (int i=0; i<DIADEM.length; i++) {
+                        if (collapse>.5 && (i/2)%2==0) continue;
+                        double glow=moving ? .76+.23*Math.cos(turn*3-i/2) : .85;
+                        emit(vertices, matrices.last(), DIADEM[i], (int)(255*glow*(1-retreat)),FULL_BRIGHT);
+                    }
+                    matrices.popPose();
+                    drawn+=DIADEM.length*4;
+                }
             }
             matrices.popPose();
             drawn += cost;

@@ -5,6 +5,14 @@ import me.copimine.endevent.runtime.MobileLastSeal;
 
 public final class MobileLastSealTest {
     public static void main(String[] args) {
+        var start = MobileLastSeal.Track.sample(null,0,0,0);
+        var runner = MobileLastSeal.Track.sample(start,5,0,1.5);
+        check(runner.intercept(1,0,16,2,false,1).z() == 2.6, "late pursuit capped");
+        check(runner.intercept(1,0,16,0,false,1).z() == 1.5, "earlier pursuit shorter");
+        check(start.intercept(1,0,8,2,true,-1).z() < 0, "approach guard on chosen side");
+        check(MobileLastSeal.Track.sample(runner,10,20,20).vx()==0, "discard teleport");
+        check(MobileLastSeal.Track.sample(runner,20,0,2).vz()==0, "discard stale");
+        check(MobileLastSeal.Track.sample(runner,7,0,2)==runner, "keep sample interval");
         UUID boss = new UUID(0, 4);
         var intro = new MobileLastSeal(7, boss, 50);
         List<String> beats = new ArrayList<>();

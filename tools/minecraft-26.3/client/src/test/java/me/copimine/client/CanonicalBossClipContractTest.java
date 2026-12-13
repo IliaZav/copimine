@@ -69,6 +69,19 @@ class CanonicalBossClipContractTest {
     }
 
     @Test
+    void slamKeepsLegsPlantedWhileBeamUsesTheDeepBrace() {
+        for (int tick=0;tick<185;tick++) {
+            var slam = UserEndBossAnimationPlayer.sample("GROUND_SLAM",tick);
+            for (String side : new String[]{"left_leg_low","right_leg_low"}) {
+                float angle = slam.deltas().get(side).rotation().x();
+                assertEquals(0F,angle,9.01F);
+                var beam = UserEndBossAnimationPlayer.braceBeam(slam,1F);
+                assertEquals(112.5F,beam.deltas().get(side).rotation().x(),EPSILON);
+            }
+        }
+    }
+
+    @Test
     void unknownWireNamesStillMapToARealPoseInsteadOfTheBindPose() {
         ChameleonGuardianGeometry.GuardianPose pose = UserEndBossAnimationPlayer.sample("NOT_A_CLIP", 8.0F);
         assertNotNull(pose);

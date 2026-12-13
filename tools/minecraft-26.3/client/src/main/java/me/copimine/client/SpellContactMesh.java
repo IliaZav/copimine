@@ -99,7 +99,8 @@ enum SpellContactMesh {
             for (int i = 0; i < nodes; i++) {
                 double t = i / (double) (nodes - 1);
                 double oscillation = Math.sin(heading + 5 * t - (calm ? 0 : time * 12));
-                double shift = lane.radius() * .28 * oscillation * t;
+                double shift = lane.radius() * (this==INFERNO_VENT ? .48 : .23) * oscillation * t;
+                heading += (this==INFERNO_VENT ? .24 : .06);
                 centers[i] = new Vec3(lane.x() + shift * Math.cos(heading), lane.y() + lane.length() * t * rise,
                         lane.z() + shift * Math.sin(heading));
                 radii.add((float) (lane.radius() * (.04 + .82 * Math.pow(1 - t, .65))));
@@ -130,13 +131,19 @@ enum SpellContactMesh {
             for (int i = 0; i < nodes; i++) {
                 double t = i / (double) (nodes - 1);
                 double taper = Math.sin(Math.PI * t);
-                double heading = TAU * arm / strands + spin + t * TAU * (ash ? .9 : 1.2);
+                double heading = TAU * arm / strands + (ash ? -spin*.72 : spin) + t * TAU * (ash ? -.9 : 1.2);
                 double opening = radius * (.19 + .81 * Math.pow(t, .88)) * (.75 + .25 * reveal);
+                // Ash falls from the perimeter while hot arcs climb from the centre.
+                double tooth = Math.pow(Math.max(0,Math.cos(heading*7)),4);
                 double lift = height * (.12 + .82 * t) + height * .035 * taper * Math.sin(heading * 2);
+                if (ash) {
+                    opening = radius*(.86+.10*Math.sin(heading*3)*taper);
+                    lift = height*(.92-.44*t-.3*tooth*taper);
+                }
                 centers[i] = origin.add(Math.cos(heading) * opening, lift, Math.sin(heading) * opening);
-                radii.add((float) ((.12 + .88 * taper) * (ash ? .66 : .34) * reveal + .02));
+                radii.add((float) ((.12 + .88 * taper) * (ash ? .78+tooth*.74 : .37) * reveal + .02));
                 double ember = calm ? taper : taper * (.5 + .5 * Math.sin(t * 17 - spin * 2 + arm));
-                colors[i] = argb(ash ? body : ember > .55 ? 0xffe5a3 : core,
+                colors[i] = argb(ash ? (tooth>.45 ? 0xff4420 : 0x51132e) : ember > .55 ? 0xffe5a3 : core,
                         (ash ? 102 : 209) * taper * fade);
             }
             emitted += SpellVisualRenderer.tube(buffer, pose, centers, radii, colors, section);

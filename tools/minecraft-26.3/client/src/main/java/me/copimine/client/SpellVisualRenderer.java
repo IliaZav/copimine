@@ -255,6 +255,9 @@ public final class SpellVisualRenderer {
         };
         double phase = reducedMotion ? 0 : age * .009;
         if (superGeyser && tier != SpellVisualGeometry.Quality.REDUCED) tongues += 2;
+        // Anchor the vent shape to its floor cell, not to the render frame or packet refresh.
+        int vent = Math.floorMod(31*(int)Math.floor(root.x)+(int)Math.floor(root.z),3);
+        double eruption = reducedMotion || warning || collapsing ? 1 : Math.min(1, age/205D);
         double pressure = Math.min(1D, age / (superGeyser ? 1050D : 660D));
         double height = warning ? .18 + 1.3 * Math.pow(pressure, 3) : lane.length();
         double fade = Math.min(1D, remaining / 100D) * (collapsing ? Math.max(.2D, 1 - age / 650D) : 1D);
@@ -269,6 +272,22 @@ public final class SpellVisualRenderer {
                 double radial = warning ? radius * (.91 - .83 * t) :
                         strand == 0 ? radius * .09 * t : radius * (.48 + .25 * t);
                 double lift = warning ? height * Math.pow(t, 2.4) : height * t;
+                if (!warning && strand != 0) {
+                    double pulse = Math.sin(t*9-phase+heading);
+                    double bloom = Math.sin(t*Math.PI);
+                    if (vent==0) { // Braided, alternating hot and dark ribbons.
+                        angle = heading + ((strand&1)==0 ? 1 : -1)*(t*4.6-phase*.63);
+                        radial = radius*(.42+.32*bloom+.09*pulse);
+                    } else if (vent==1) { // Forking jets, breaking outward at the crown.
+                        radial = radius*(.22+.66*t*t);
+                        angle = heading+.27*pulse;
+                        lift *= 1-.27*t*t;
+                    } else { // Pressure knots racing up a narrow chimney.
+                        radial = radius*(.48+.22*pulse);
+                        angle = heading+t*2+phase*.32;
+                    }
+                    lift *= (.84+.16*Math.cos(heading+phase*.38))*(.2+.8*eruption);
+                }
                 double x = Math.cos(angle), z = Math.sin(angle);
                 double boundary = square ? Math.max(Math.abs(x), Math.abs(z)) : 1D;
                 centers[n] = root.add(axis.scale(x * radial / boundary))
@@ -277,7 +296,8 @@ public final class SpellVisualRenderer {
                 radii.add((float) (.018 + radius * taper * (warning ? .045 : strand == 0 ? .38 : .105)));
                 int hue = warning ? (superGeyser ? 0xffc74a : 0xf58054)
                         : strand == 0 ? (t < .65 ? 0xffedbb : 0xff7541)
-                        : (strand & 1) == 0 ? 0x702451 : 0xff6d28;
+                        : (strand & 1) == 0 ? (vent==1 ? 0xba2336 : 0x702451)
+                        : vent==2 ? 0xffb629 : vent==1 ? 0xff6023 : 0xf13e28;
                 int alpha = (int) ((warning ? 150 + 70 * pressure : strand == 0 ? 238 : 162) * fade * (.24 + .76 * taper));
                 colors[n] = alpha << 24 | hue;
             }

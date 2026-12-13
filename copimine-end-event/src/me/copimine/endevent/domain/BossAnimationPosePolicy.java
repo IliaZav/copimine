@@ -56,6 +56,11 @@ public final class BossAnimationPosePolicy {
      */
     public static Map<BossHitboxProfile.PartKey, BossHitboxPose> sampleSegments(
             String animationId, double elapsedTicks) {
+        return sampleSegments(animationId,elapsedTicks,0D);
+    }
+
+    public static Map<BossHitboxProfile.PartKey, BossHitboxPose> sampleSegments(
+            String animationId, double elapsedTicks, double beamWeight) {
         if (!Double.isFinite(elapsedTicks) || elapsedTicks < 0.0D) {
             throw new IllegalArgumentException("elapsedTicks must be finite and non-negative");
         }
@@ -79,9 +84,9 @@ public final class BossAnimationPosePolicy {
         Map<String, Affine> bindCache = new HashMap<>();
         for (Map.Entry<BossHitboxProfile.PartKey, String> entry : SOURCE_BONES.entrySet()) {
             BossHitboxProfile.Part part = partFor(entry.getKey());
-            Affine animated = composedTransform(entry.getValue(), clip, time,
+            Affine animated = composedTransform(entry.getValue(), clip, time, canonical==BossAnimationId.CHEST_STRIKE ? smooth(beamWeight) : 0D,
                     animatedCache, new HashSet<>());
-            Affine bind = composedTransform(entry.getValue(), null, 0.0D,
+            Affine bind = composedTransform(entry.getValue(), null, 0.0D, 0D,
                     bindCache, new HashSet<>());
             if (part != null && animated != null && bind != null) {
                 result.put(entry.getKey(), toPose(part, animated.compose(bind.inverse())));
@@ -137,10 +142,37 @@ public final class BossAnimationPosePolicy {
         }
     }
 
+    private static double smooth(double x) {
+        double t=Math.min(1,Math.max(0,x));
+        return t*t*(3-2*t);
+    }
+
+    // Mirrors UserEndBossAnimationPlayer.standingSlam at the authored 20 Hz clock.
+    private static GeneratedBossAnimationPoses.Vec3 slamRotation(String bone, double time) {
+        double coil=smooth(time/2.3)*(1-smooth((time-3.8)/1.45));
+        double lift=smooth((time-1.6)/3.35)*(1-smooth((time-4.95)/.55));
+        double hit=smooth((time-5)/.5)*(1-smooth((time-5.8)/2.8));
+        double echo=smooth((time-5.25)/.48)*(1-smooth((time-5.9)/1.7));
+        int sign=bone.startsWith("right_") ? -1 : 1;
+        return switch (bone) {
+            case "body" -> new GeneratedBossAnimationPoses.Vec3(9*coil-21*lift+54*hit,24*coil-8*hit,4*coil);
+            case "head" -> new GeneratedBossAnimationPoses.Vec3(-6*coil+13*lift-30*hit,-20*coil+5*hit,0);
+            case "left_leg", "right_leg" -> new GeneratedBossAnimationPoses.Vec3(-7*hit,sign*4*coil,0);
+            case "left_leg_low", "right_leg_low" -> new GeneratedBossAnimationPoses.Vec3(9*hit,0,0);
+            case "left_hand", "right_hand" -> new GeneratedBossAnimationPoses.Vec3(-124*lift-32*hit,sign*12*coil,sign*(31*coil+13*lift));
+            case "left_hand_low", "right_hand_low" -> new GeneratedBossAnimationPoses.Vec3(-78*lift+12*echo,sign*26*lift,sign*(43*coil-10*echo));
+            default -> new GeneratedBossAnimationPoses.Vec3(0,0,0);
+        };
+    }
+
+    private static GeneratedBossAnimationPoses.Vec3 weighted(GeneratedBossAnimationPoses.Vec3 v,double weight) {
+        return new GeneratedBossAnimationPoses.Vec3(v.x()*weight,v.y()*weight,v.z()*weight);
+    }
+
     private static Affine composedTransform(
             String boneName,
             GeneratedBossAnimationPoses.Clip clip,
-            double time,
+            double time, double beamWeight,
             Map<String, Affine> cache,
             Set<String> visiting) {
         Affine cached = cache.get(boneName);
@@ -158,6 +190,16 @@ public final class BossAnimationPosePolicy {
                 track == null ? null : track.rotation(), time);
         GeneratedBossAnimationPoses.Vec3 position = sample(
                 track == null ? null : track.position(), time);
+        if (clip!=null && clip==GeneratedBossAnimationPoses.clip("GROUND_SLAM")) {
+            animationRotation=slamRotation(boneName,time/20D);
+            position=new GeneratedBossAnimationPoses.Vec3(0,0,0);
+        } else if (beamWeight>0 && (boneName.contains("leg") || boneName.startsWith("group"))) {
+            var brace=GeneratedBossAnimationPoses.clip("GROUND_SLAM").bones().get(boneName);
+            if (brace!=null) {
+                animationRotation=weighted(sample(brace.rotation(),60D),beamWeight);
+                position=weighted(sample(brace.position(),60D),beamWeight);
+            }
+        }
         BossOrientedHitboxPolicy.Matrix3 localRotation = BossOrientedHitboxPolicy.Matrix3.euler(
                 new BossOrientedHitboxPolicy.Euler(
                         component(bindRotation, 0) + component(animationRotation, 0),
@@ -172,7 +214,7 @@ public final class BossAnimationPosePolicy {
         if (definition.parent() == null) {
             result = local;
         } else {
-            Affine parent = composedTransform(definition.parent(), clip, time, cache, visiting);
+            Affine parent = composedTransform(definition.parent(), clip, time, beamWeight, cache, visiting);
             if (parent == null) {
                 visiting.remove(boneName);
                 return null;

@@ -34,6 +34,12 @@ public final class DungeonAreas implements Listener {
     private boolean music = true;
     private boolean released;
 
+    public void visit(String world, java.util.function.BiConsumer<String,Cuboid> visitor) {
+        areas.forEach((name,area) -> {
+            if (area.world().equals(world)) visitor.accept(name,area.box());
+        });
+    }
+
     DungeonAreas(CopiMineDungeon plugin, DungeonRuntime runtime) {
         this.plugin=plugin;
         this.runtime=runtime;

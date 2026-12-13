@@ -123,11 +123,11 @@ SPECS: tuple[Spec, ...] = (
     ),
     Spec(
         name="end_rift_wave7_warden",
-        stops=(rgb("#04060A"), rgb("#0B1420"), rgb("#16303F"), rgb("#2F6A72"), rgb("#7FE0CE")),
-        seed=0x7A2DE,
-        motif="hide",
-        accent=rgb("#63F2D0"),
-        accent2=rgb("#8E6BFF"),
+        stops=(rgb("#050d19"), rgb("#102134"), rgb("#13545c"), rgb("#36abaab"), rgb("#b9ffe4")),
+        seed=0x46ffe4,
+        motif="chitin",
+        accent=rgb("#46ffe4"),
+        accent2=rgb("#d8a657"),
         contrast=1.18,
         pattern=0.13,
         runes=9,
@@ -137,11 +137,11 @@ SPECS: tuple[Spec, ...] = (
     ),
     Spec(
         name="end_rift_wave7_archmage",
-        stops=(rgb("#0A0614"), rgb("#1E1030"), rgb("#3A1D5C"), rgb("#6B3AA8"), rgb("#B98CFF")),
-        seed=0xA4C4E,
+        stops=(rgb("#100b28"), rgb("#2f1952"), rgb("#672b89"), rgb("#b75799"), rgb("#ffa7bf")),
+        seed=0xffda79,
         motif="weave",
-        accent=rgb("#D8B45E"),
-        accent2=rgb("#74F0E0"),
+        accent=rgb("#ffda79"),
+        accent2=rgb("#fff4c6"),
         contrast=1.12,
         pattern=0.12,
         runes=7,
@@ -150,11 +150,11 @@ SPECS: tuple[Spec, ...] = (
     ),
     Spec(
         name="end_rift_wave7_marksman",
-        stops=(rgb("#140F0A"), rgb("#3A2A1C"), rgb("#6B4B2E"), rgb("#A9814F"), rgb("#D6BC8A")),
-        seed=0x4A2C5,
-        motif="leather",
-        accent=rgb("#6EE7C8"),
-        accent2=rgb("#B98CFF"),
+        stops=(rgb("#0c1022"), rgb("#212a43"), rgb("#464766"), rgb("#937365"), rgb("#ffd18c")),
+        seed=0xff6529,
+        motif="armor",
+        accent=rgb("#ff6529"),
+        accent2=rgb("#ffc566"),
         contrast=1.10,
         pattern=0.14,
         runes=5,
@@ -513,10 +513,57 @@ def paint_spire_atlas(atlas: Image.Image) -> Image.Image:
     return atlas
 
 
+def trial_inlay(atlas: Image.Image, spec: Spec) -> Image.Image:
+    """Hand-positioned heraldry over the armour, keeping all UV cutouts intact."""
+    pixels = atlas.load()
+    for y in range(atlas.height):
+        for x in range(atlas.width):
+            r, g, b, alpha = pixels[x, y]
+            if not alpha:
+                continue
+            base = (r, g, b)
+            gold = spec.accent2
+            fire = spec.accent
+            if spec.name.endswith("warden"):
+                # Nested ribs running into the vent on the chest plate.
+                if 73 <= x <= 82 and 13 <= y <= 19:
+                    u, v = abs(x-77.5), y-13
+                    base = fire if u < 1 else gold if (v+int(u)) % 3 == 0 else spec.stops[1]
+                elif 73 <= x <= 76 and 25 <= y <= 28:
+                    base = spec.stops[4] if 74 <= x <= 75 else fire
+                elif (y+abs(x%16-8)//2)%13 == 0:
+                    base = mix(base,fire,.48)
+            elif spec.name.endswith("archmage"):
+                # Brocade diamonds, enamel mask, sunstone hanging from the sash.
+                if y>=26 and (abs(x%8-4)+abs(y%10-5)) == 4:
+                    base = mix(base,gold,.64)
+                if 40<=x<48 and 8<=y<18:
+                    base = spec.stops[0] if 41<=x<=46 and 10<=y<=15 else spec.stops[3]
+                    if y==12 and x in (41,42,45,46):
+                        base = gold
+                if 48<=x<52 and 20<=y<25:
+                    base = gold if abs(x-49.5)+abs(y-22)<2 else fire
+            else:
+                # Burnished split visor, riveted blue-steel scales, amber sight.
+                if y>=16 and (y+abs(x%6-3))%5==0:
+                    base = mix(base,gold,.58)
+                if 8<=x<16 and 8<=y<16:
+                    if y in (10,11,12):
+                        base = spec.stops[0]
+                    if y==11 and x in (9,10,13,14):
+                        base = gold if x==14 else fire
+                    if y==9 or (x in (11,12) and y>=12):
+                        base = mix(base,gold,.73)
+            pixels[x,y] = (*base,alpha)
+    return atlas
+
+
 def all_outputs() -> dict[str, Image.Image]:
     outputs: dict[str, Image.Image] = {}
     for spec in SPECS:
         atlas = paint(Image.open(SOURCES[spec.name]), spec)
+        if spec.name.startswith("end_rift_wave7_"):
+            atlas = trial_inlay(atlas, spec)
         outputs[spec.name] = paint_spire_atlas(atlas) if spec.name == "end_rift_spire_harbinger" else atlas
 
     master = paint(Image.open(SOURCES["end_rift_user_boss"]), BOSS)

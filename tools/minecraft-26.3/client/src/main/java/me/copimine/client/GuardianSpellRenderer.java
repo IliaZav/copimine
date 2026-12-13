@@ -169,8 +169,8 @@ public final class GuardianSpellRenderer {
             case "rift_lance" -> new Motion(1F, 1F, 1F + .15F * release, .08F, release, 0xD8DCFF);
             case "echo_shard" -> new Motion(.70F + .30F * charge, 1F, 1F + .12F * release,
                     -.19F, release, 0xC6F0FF);
-            case "final_seal" -> new Motion(1F - .16F * charge, 1F + .19F * charge,
-                    1F - .16F * charge, .11F, heartbeat, 0xFFD7F3);
+            case "final_seal" -> new Motion(1.25F - .48F * charge, .84F + .68F * charge,
+                    1.25F - .48F * charge, .12F + .34F*charge, heartbeat, 0xFF6847);
             case "chest_iris" -> new Motion(.79F + .21F * charge, .79F + .21F * charge,
                     1F + .11F * release, 0F, heartbeat, 0xFFDFBC);
             case "kagune_splinter" -> new Motion(1F, .80F + .20F * charge, 1F,

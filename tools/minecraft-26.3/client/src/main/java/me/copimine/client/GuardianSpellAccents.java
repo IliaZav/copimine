@@ -8,7 +8,7 @@ import java.util.ArrayList;
 
 /** Local-space energy around the authored Guardian bodies. The entity owns the world transform. */
 final class GuardianSpellAccents {
-    private enum Shape { ORBIT, WAKE, ROOT, ARCH, BARB, FRACTURE }
+    private enum Shape { ORBIT, WAKE, ROOT, ARCH, BARB, FRACTURE, TALON }
 
     private record Profile(Shape shape, int count, double width, double height, double twist,
                            double thickness, int shadow, int core) { }
@@ -19,7 +19,7 @@ final class GuardianSpellAccents {
             entry("inferno_core", Shape.WAKE, 5, .35, 2.65, 2.7, .09, 0xee3916, 0xffdb73),
             entry("rift_lance", Shape.WAKE, 3, .18, 1.9, -4.9, .045, 0x315bff, 0xc4faff),
             entry("echo_shard", Shape.ORBIT, 3, .69, .59, -2.0, .05, 0x017687, 0xb0fff8),
-            entry("final_seal", Shape.ARCH, 5, 1.15, 1.76, .5, .09, 0xc31e7b, 0xffc7ef),
+            entry("final_seal", Shape.TALON, 6, 1.4, 3.2, .5, .13, 0x800629, 0xffe3a8),
             entry("chest_iris", Shape.ARCH, 4, .88, .9, 1.3, .09, 0x9635d9, 0xffeda8),
             entry("kagune_splinter", Shape.ROOT, 4, .66, 1.43, 1.0, .10, 0x572268, 0xf4a2ff),
             entry("fault_fragment", Shape.FRACTURE, 4, 1.20, .4, .8, .10, 0xba3919, 0xffdc9c),
@@ -152,6 +152,11 @@ final class GuardianSpellAccents {
                 double radial = width * (.29 + .71 * Math.pow(t, .66));
                 double lift = h * (t + .33 * wave) * (.49 + .51 * gain);
                 yield new Vec3(Math.cos(turn) * radial, -.32 + lift, Math.sin(turn) * radial);
+            }
+            case TALON -> {
+                double inward = width * (.12 + .88*Math.sin(t*2.6)) * (1-.42*gain);
+                double heading = angle + .45*wave + .07*clock;
+                yield new Vec3(Math.cos(heading)*inward, h*(1-t)-.45, Math.sin(heading)*inward);
             }
             case ARCH -> {
                 double turn = Math.PI * t;

@@ -226,6 +226,11 @@ public final class Wave7ArchmageModel extends EntityModel<EvokerRenderState> {
             // "ring visible" is a reliable read of "a spell is coming".
             sigilRing.yScale = 1.0F + Math.abs(spellPulse) * 3.4F;
             sigilRing.yRot = age * 0.22F;
+            sigilRing.xRot = .36F*Mth.cos(age*.13F);
+            sigilRing.zRot = .18F*Mth.sin(age*.26F);
+            body.yRot -= .16F;
+            head.yRot += .11F;
+            focusOrb.yRot = -age*.19F;
             sigilRing.visible = true;
             leftRuneHand.yScale = 1.0F + Math.abs(channel) * 6.0F;
             if (releasing) {

@@ -40,6 +40,7 @@ import java.util.logging.Level;
 public final class CopiMineDungeon extends JavaPlugin {
 
     private DungeonDefinitionStore store;
+    private EditorSessionListener editor;
     private DungeonAreas areas;
     public DungeonAreas areas() {return areas;}
     private EditorSessionManager sessions;
@@ -106,7 +107,7 @@ public final class CopiMineDungeon extends JavaPlugin {
         } else {
             getLogger().warning("Command /cmdungeon is not declared in plugin.yml; editor disabled.");
         }
-        EditorSessionListener editor = new EditorSessionListener(sessions, wand, store);
+        editor = new EditorSessionListener(sessions, wand, store);
         getServer().getPluginManager().registerEvents(editor, this);
         getServer().getScheduler().runTaskTimer(this, editor::drawOverlays, 5L, 5L);
         runtime = new DungeonRuntime(this, getConfig().getBoolean("dungeons.runtime.enabled", false));
@@ -124,6 +125,7 @@ public final class CopiMineDungeon extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (editor != null) editor.clearFrames();
         if (areas != null) areas.close();
         if (runtime != null) {
             runtime.stop();

@@ -100,7 +100,10 @@ public final class EditorSessionListener implements Listener {
         Action action = event.getAction();
         if (wand == null || event.getHand() == null
                 || (action != Action.LEFT_CLICK_BLOCK && action != Action.RIGHT_CLICK_BLOCK
-                    && action != Action.RIGHT_CLICK_AIR)) return;
+                    && action != Action.RIGHT_CLICK_AIR && action != Action.LEFT_CLICK_AIR)) return;
+        boolean left = action==Action.LEFT_CLICK_BLOCK || action==Action.LEFT_CLICK_AIR;
+        boolean far = distant.contains(player.getUniqueId());
+        if (action==Action.LEFT_CLICK_AIR && !far) return;
         ItemStack tool = heldWand(player);
         if (tool == null) return;
         event.setCancelled(true);
@@ -115,8 +118,8 @@ public final class EditorSessionListener implements Listener {
         }
         // Paper can report one right-click for both hands. Left-click is
         // normally reported for the main hand even when the tool is offhand.
-        if (action == Action.LEFT_CLICK_BLOCK && event.getHand() != EquipmentSlot.HAND) return;
-        if (action != Action.LEFT_CLICK_BLOCK) {
+        if (left && event.getHand() != EquipmentSlot.HAND) return;
+        if (!left) {
             int tick = Bukkit.getCurrentTick();
             if (java.util.Objects.equals(lastRightClickTick.put(player.getUniqueId(), tick), tick)) return;
         }
@@ -129,12 +132,16 @@ public final class EditorSessionListener implements Listener {
             // still opens the tool menu.
             return;
         }
-        if (action == Action.RIGHT_CLICK_AIR || action == Action.RIGHT_CLICK_BLOCK && player.isSneaking()) {
+        if (!left && (player.isSneaking() || action == Action.RIGHT_CLICK_AIR && !far)) {
             openToolMenu(player, session);
             return;
         }
         var block = event.getClickedBlock();
-        if (block == null) return;
+        if (block == null && far) block = player.getTargetBlockExact(Math.min(64,session.overlayRangeBlocks()));
+        if (block == null) {
+            if (!left) openToolMenu(player,session);
+            return;
+        }
         String world = block.getWorld().getName();
         if (!world.equals(session.world())) {
             session.clearSelection();
@@ -144,7 +151,10 @@ public final class EditorSessionListener implements Listener {
             player.sendActionBar(Component.text("Режим осмотра арены. Выберите режим выделения через Shift+ПКМ."));
             return;
         }
-        boolean first = action == Action.LEFT_CLICK_BLOCK;
+        session.previewZone(null);
+        boolean first = left;
+        remember(player, session);
+        session.setOverlayVisible(true);
         if (first) session.setCorner1(block.getX(), block.getY(), block.getZ());
         else session.setCorner2(block.getX(), block.getY(), block.getZ());
         Cuboid selection = session.selection();
@@ -199,8 +209,53 @@ public final class EditorSessionListener implements Listener {
         return wand.looksLikeWand(off) ? off : null;
     }
 
+    private record Corners(String world, int[] a, int[] b) {}
+    private final java.util.Set<UUID> distant = new java.util.HashSet<>();
+    private final Map<UUID,Corners> previous = new LinkedHashMap<>();
+
+    private void remember(Player player, EditorSession session) {
+        previous.put(player.getUniqueId(), new Corners(session.world(),session.corner1(),session.corner2()));
+    }
+
+    private static String point(int[] pos) {
+        return pos == null ? "не задана" : pos[0] + "  " + pos[1] + "  " + pos[2];
+    }
+
     private void openToolMenu(Player player, EditorSession session) {
-        Menu menu = new Menu(player.getUniqueId(), 36, "Жезл строителя · " + session.mode().label());
+        Menu menu = new Menu(player.getUniqueId(), 45, "Данж · " + (session.selectedRoomId() == null ? "выберите комнату" : session.selectedRoomId()));
+        Cuboid box = session.selection();
+        mapButton(menu, 10, Material.CYAN_CONCRETE, "А   " + point(session.corner1()),
+                "ЛКМ по блоку или нажмите для правки", p -> openPrecision(p, session, 1));
+        mapButton(menu, 12, Material.ORANGE_CONCRETE, "Б   " + point(session.corner2()),
+                "ПКМ по блоку или нажмите для правки", p -> openPrecision(p, session, 1));
+        mapButton(menu, 14, Material.SCAFFOLDING, box == null ? "Укажите оба угла" : dimensions(box) + " · " + box.volume() + " блоков",
+                "Режим · " + session.mode().label(), p -> {
+                    if (session.selection() != null) openSelectionMenu(p, session);
+                    else p.closeInventory();
+                });
+        Corners last = previous.get(player.getUniqueId());
+        if (last != null && player.getWorld().getName().equals(last.world())) {
+            mapButton(menu,16,Material.CLOCK,"Вернуть выделение","Отмена или повтор последнего клика",p -> {
+                remember(p,session);
+                session.clearSelection();
+                session.setWorld(last.world());
+                if (last.a()!=null) session.setCorner1(last.a()[0],last.a()[1],last.a()[2]);
+                if (last.b()!=null) session.setCorner2(last.b()[0],last.b()[1],last.b()[2]);
+                openToolMenu(p,session);
+            });
+        }
+        mapButton(menu, 37, Material.BOOK, "Как выделить участок", "ЛКМ — А • ПКМ — Б • Shift+ПКМ — меню", Player::closeInventory);
+        mapButton(menu, 40, Material.GLASS, simple.contains(player.getUniqueId()) ? "Только частицы" : "Объёмные рамки",
+                "Сменить вид границ только для себя", p -> {
+                    if (!simple.add(p.getUniqueId())) simple.remove(p.getUniqueId());
+                    openToolMenu(p,session);
+                });
+        mapButton(menu, 39, Material.SPYGLASS, distant.contains(player.getUniqueId()) ? "Дальний выбор включён" : "Ближний выбор",
+                "До 64 блоков по прицелу • Shift+ПКМ для меню", p -> {
+                    if (!distant.add(p.getUniqueId())) distant.remove(p.getUniqueId());
+                    openToolMenu(p,session);
+                });
+        menu.button(43,Material.ARROW,"Вернуться к стройке",Player::closeInventory);
         Material[] icons = {Material.STONE_BRICKS, Material.TARGET, Material.IRON_DOOR,
                 Material.CHISELED_STONE_BRICKS, Material.SPAWNER, Material.CHEST, Material.CAMPFIRE,
                 Material.FILLED_MAP, Material.ENDER_EYE};
@@ -221,6 +276,7 @@ public final class EditorSessionListener implements Listener {
             openToolMenu(p, session);
         });
         menu.button(22, Material.STRUCTURE_VOID, "Очистить выделение", p -> {
+            remember(p,session);
             session.clearSelection();
             p.closeInventory();
         });
@@ -237,7 +293,7 @@ public final class EditorSessionListener implements Listener {
             }
         }
         var focused = focus(player, nearbyObjects(player, session), session.overlayRangeBlocks());
-        if (focused != null && focused.type() != OverlayType.DRAFT) {
+        if (focused != null && focused.type() != OverlayType.DRAFT && focused.type() != OverlayType.PROTECTED) {
             menu.button(28, Material.SPYGLASS, "Настройки · " + focused.id(),
                     p -> openObjectMenu(p, session, focused));
         }
@@ -316,6 +372,25 @@ public final class EditorSessionListener implements Listener {
                 p.performCommand("cmdungeon " + zone.owner().kind().token() + " show " + zone.owner().id());
             });
         }
+        mapButton(menu,14,Material.CYAN_CONCRETE,"Загрузить оба угла","Редактировать копию выделения",p -> {
+            if (!zone.world().equals(p.getWorld().getName())) {
+                p.sendMessage("Перейдите в мир " + zone.world());
+                return;
+            }
+            remember(p,session);
+            session.setWorld(zone.world());
+            Cuboid b = zone.bounds();
+            session.setCorner1(b.minX(),b.minY(),b.minZ());
+            session.setCorner2(b.maxX(),b.maxY(),b.maxZ());
+            session.previewZone(null);
+            session.setOverlayVisible(true);
+            if (session.mode().readOnly()) session.setMode(EditorMode.ROOM);
+            openPrecision(p,session,1);
+        });
+        menu.button(16,Material.ENDER_EYE,"Показать в мире",p -> {
+            session.setOverlayVisible(true);
+            p.closeInventory();
+        });
         menu.button(15, Material.BARRIER, "Удалить зону", p -> {
             p.closeInventory();
             p.performCommand("cmdungeon zone remove " + zone.id());
@@ -413,7 +488,7 @@ public final class EditorSessionListener implements Listener {
             String position = "pos"+(row+1);
             menu.button(row*9, row==0 ? Material.CYAN_CONCRETE : row==1 ? Material.ORANGE_CONCRETE : Material.COMPASS,
                     label, p -> {
-                        if (!action.equals("shift")) p.performCommand("cmdungeon "+position);
+                        if (!action.equals("shift")) { remember(p,session); p.performCommand("cmdungeon "+position); }
                         openPrecision(p,session,step);
                     });
             for(int col=0;col<6;col++) {
@@ -421,6 +496,7 @@ public final class EditorSessionListener implements Listener {
                 String command = "cmdungeon "+action+" "+(axis==0?delta:0)+" "+(axis==1?delta:0)+" "+(axis==2?delta:0);
                 menu.button(9*row+2+col, delta<0 ? Material.RED_DYE : Material.LIME_DYE,
                         label+" · "+"XYZ".charAt(axis)+(delta>0?"+":"")+delta, p -> {
+                            remember(p,session);
                             p.performCommand(command);
                             openPrecision(p,session,step);
                         });
@@ -861,7 +937,14 @@ public final class EditorSessionListener implements Listener {
         private void button(int slot, Material material, String text, Consumer<Player> action) {
             ItemStack item = new ItemStack(material);
             var meta = item.getItemMeta();
-            meta.displayName(Component.text(text));
+            var color = switch (material) {
+                case CYAN_CONCRETE, SEA_LANTERN -> net.kyori.adventure.text.format.NamedTextColor.AQUA;
+                case ORANGE_CONCRETE, CLOCK -> net.kyori.adventure.text.format.NamedTextColor.GOLD;
+                case BARRIER, RED_DYE, STRUCTURE_VOID -> net.kyori.adventure.text.format.NamedTextColor.RED;
+                case LIME_DYE, LIME_CONCRETE, EMERALD -> net.kyori.adventure.text.format.NamedTextColor.GREEN;
+                default -> net.kyori.adventure.text.format.NamedTextColor.WHITE;
+            };
+            meta.displayName(Component.text(text,color).decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC,false));
             item.setItemMeta(meta);
             inventory.setItem(slot, item);
             actions.put(slot, action);
@@ -873,6 +956,71 @@ public final class EditorSessionListener implements Listener {
     }
 
     private record Inspect(OverlayType type, String id, String room, Cuboid bounds, String details, boolean selected) { }
+
+    private record Frame(OverlayType type, Cuboid box) {}
+    private record Border(List<Frame> layout, List<org.bukkit.entity.BlockDisplay> parts) {}
+    private final Map<UUID,Border> borders = new LinkedHashMap<>();
+    private final java.util.Set<UUID> simple = new java.util.HashSet<>();
+
+    private void discard(UUID id) {
+        Border border = borders.remove(id);
+        if (border != null) border.parts().forEach(org.bukkit.entity.Entity::remove);
+    }
+
+    public void clearFrames() {
+        List.copyOf(borders.keySet()).forEach(this::discard);
+    }
+
+    private void renderFrames(Player player, List<Inspect> entries) {
+        UUID id = player.getUniqueId();
+        if (simple.contains(id) || entries.isEmpty()) { discard(id); return; }
+        var layout = entries.stream().limit(2).map(i -> new Frame(i.type(),i.bounds())).distinct().toList();
+        Border old = borders.get(id);
+        if (old != null && old.layout().equals(layout) && !old.parts().isEmpty()
+                && old.parts().getFirst().getWorld()==player.getWorld()
+                && old.parts().getFirst().getLocation().distanceSquared(player.getLocation())<24*24
+                && old.parts().stream().allMatch(org.bukkit.entity.Entity::isValid)) return;
+        discard(id);
+        List<org.bukkit.entity.BlockDisplay> parts = new ArrayList<>();
+        borders.put(id,new Border(layout,parts));
+        var world = player.getWorld();
+        for (Frame frame : layout) {
+            Cuboid b = frame.box();
+            Material material = switch (frame.type()) {
+                case DRAFT -> Material.SEA_LANTERN;
+                case PROTECTED -> Material.RED_STAINED_GLASS;
+                case ROOM -> Material.CYAN_STAINED_GLASS;
+                case GATE, REWARD -> Material.HONEY_BLOCK;
+                case TRIGGER, REST -> Material.LIME_STAINED_GLASS;
+                default -> Material.AMETHYST_BLOCK;
+            };
+            float width = frame.type()==OverlayType.DRAFT ? .085f : .055f;
+            int[] lo = {b.minX(),b.minY(),b.minZ()};
+            int[] hi = {b.maxX()+1,b.maxY()+1,b.maxZ()+1};
+            // Track from the builder's loaded chunk. Never load a distant corner to draw a line.
+            Location origin = player.getLocation();
+            for (int axis=0;axis<3;axis++) for (int mask=0;mask<4;mask++) {
+                int a=(axis+1)%3, z=(axis+2)%3;
+                int[] start=lo.clone();
+                if ((mask&1)!=0) start[a]=hi[a];
+                if ((mask&2)!=0) start[z]=hi[z];
+                var offset = new org.joml.Vector3f((float)(start[0]-origin.getX()),(float)(start[1]-origin.getY()),
+                        (float)(start[2]-origin.getZ())).sub(width/2,width/2,width/2);
+                var scale = new org.joml.Vector3f(width).setComponent(axis,hi[axis]-lo[axis]+width);
+                var edge = world.spawn(origin,org.bukkit.entity.BlockDisplay.class, display -> {
+                    display.setVisibleByDefault(false);
+                    display.setPersistent(false);
+                    display.setInvulnerable(true);
+                    display.setBlock(material.createBlockData());
+                    display.setBrightness(new org.bukkit.entity.Display.Brightness(15,15));
+                    display.setTransformation(new org.bukkit.util.Transformation(offset,new org.joml.Quaternionf(),
+                            scale,new org.joml.Quaternionf()));
+                });
+                parts.add(edge);
+                player.showEntity(wand.plugin(),edge);
+            }
+        }
+    }
 
     public void drawOverlays() {
         if (wand == null || store == null) return;
@@ -889,28 +1037,31 @@ public final class EditorSessionListener implements Listener {
                 }
             }
             if (!mayEdit(player) || !wand.isAuthentic(heldWand(player), id)) {
+                discard(id);
+                previous.remove(id);
                 if (sessions.hasSession(id)) sessions.close(id);
                 continue;
             }
             EditorSession session = sessions.open(id, player.getName());
-            if (!session.overlayVisible()) continue;
+            if (!session.overlayVisible()) { discard(id); continue; }
             Location eye = player.getEyeLocation();
             double range = session.overlayRangeBlocks();
             if (player.getWorld().getName().equals(session.world())) {
                 showCorner(player, session.corner1(), range, 0x43F6E9);
                 showCorner(player, session.corner2(), range, 0xFFAE58);
             }
+            Inspect previewBox = null;
             String previewZoneId = session.previewZoneId();
             if (previewZoneId != null) {
                 var zone = sessions.inventory(id).find(previewZoneId).orElse(null);
                 if (zone != null && zone.world().equals(player.getWorld().getName())) {
-                    drawOutline(player, zone.bounds(), eye, 96D, 200,
-                            Color.fromRGB(OverlayType.DRAFT.color()), true);
+                    previewBox = new Inspect(OverlayType.DRAFT,zone.label(),null,zone.bounds(),"просмотр зоны",true);
                 } else {
                     session.previewZone(null);
                 }
             }
-            List<Inspect> objects = nearbyObjects(player, session);
+            List<Inspect> objects = new ArrayList<>(nearbyObjects(player, session));
+            if (previewBox != null) objects.add(0,previewBox);
             Inspect focused = focus(player, objects, session.overlayRangeBlocks());
             if (focused != null) {
                 player.sendActionBar(Component.text(focused.type().label() + " · " + focused.id()
@@ -920,13 +1071,15 @@ public final class EditorSessionListener implements Listener {
                 player.sendActionBar(Component.text("В радиусе " + (int) range + " блоков нет зон"
                         + (session.overlayFilter() == null ? "" : " · фильтр " + session.overlayFilter().label())));
             }
+            Inspect previewSelection = previewBox;
             var entries = objects.stream()
-                    .sorted(Comparator.comparingInt((Inspect entry) -> entry.type() == OverlayType.DRAFT
+                    .sorted(Comparator.comparingInt((Inspect entry) -> entry==previewSelection ? -1 : entry.type() == OverlayType.DRAFT
                                     ? 0 : entry == focused ? 1 : entry.selected() ? 2 : 3)
                             .thenComparingDouble(entry -> distanceToBoundsSquared(eye, entry.bounds())))
                     .limit(10)
                     .toList();
-            int remaining = 640;
+            renderFrames(player,entries);
+            int remaining = simple.contains(id) ? 640 : 260;
             for (int index = 0; index < entries.size() && remaining > 0; index++) {
                 Inspect entry = entries.get(index);
                 boolean active = entry == focused || entry.selected() || entry.type() == OverlayType.DRAFT;
@@ -1021,8 +1174,11 @@ public final class EditorSessionListener implements Listener {
                     anchor.bounds(),
                     "комната " + anchor.roomId(), false));
         }
+        if (wand.plugin() instanceof me.copimine.dungeon.CopiMineDungeon plugin && plugin.areas()!=null)
+            plugin.areas().visit(world,(name,box) -> entries.add(new Inspect(OverlayType.PROTECTED,
+                    name,null,box,"границы защиты",false)));
         return entries.stream().filter(entry -> entry.bounds() != null
-                && (session.overlayFilter() == null || session.overlayFilter() == entry.type())
+                && (entry.type()==OverlayType.DRAFT || session.overlayFilter() == null || session.overlayFilter() == entry.type())
                 && distanceToBoundsSquared(eye, entry.bounds()) <= range * range).toList();
     }
 
@@ -1084,6 +1240,10 @@ public final class EditorSessionListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
+        discard(event.getPlayer().getUniqueId());
+        previous.remove(event.getPlayer().getUniqueId());
+        distant.remove(event.getPlayer().getUniqueId());
+        simple.remove(event.getPlayer().getUniqueId());
         lastRightClickTick.remove(event.getPlayer().getUniqueId());
         gatePreviews.remove(event.getPlayer().getUniqueId());
         sessions.close(event.getPlayer().getUniqueId());
@@ -1091,12 +1251,16 @@ public final class EditorSessionListener implements Listener {
 
     @EventHandler
     public void onWorldChange(PlayerChangedWorldEvent event) {
+        discard(event.getPlayer().getUniqueId());
+        previous.remove(event.getPlayer().getUniqueId());
         gatePreviews.remove(event.getPlayer().getUniqueId());
         sessions.close(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
+        discard(event.getPlayer().getUniqueId());
+        previous.remove(event.getPlayer().getUniqueId());
         Player player = event.getEntity();
         gatePreviews.remove(player.getUniqueId());
         sessions.close(player.getUniqueId());

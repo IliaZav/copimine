@@ -52899,7 +52899,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 (System.currentTimeMillis() - bossHitboxAnimationStartedMillis) / 50.0D);
         return BossAnimationPosePolicy.sampleSegments(bossHitboxAnimationId,
                 me.copimine.protocol.BossAnimationPlayback.authoredTicks(
-                        bossHitboxAnimationId, elapsedTicks));
+                        bossHitboxAnimationId, elapsedTicks),
+                bossChestBeam==null ? 0D : bossChestBeam.age*.09D);
     }
 
     private void startBossHitboxAnimation(String animationId) {
@@ -53611,9 +53612,21 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 progress, config.finalStrikeTuning().radius());
         BossSpellPresentationEffects.frame(mark.clone().add(0,.08D,0),
                 mark.toVector().subtract(boss.getLocation().toVector()), points,
-                impact ? 0xF4DBFF : 0xE449FF,
+                impact ? 0xFFF4BB : 0xED154B,
                 BossSpellVisualCompositionPolicy.composition("final_strike"), progress,
                 eventAudience(), this::isEventParticleViewer);
+        // The descending crown converges on the committed mark, never a moving target.
+        if (!impact && progress >= .35D) {
+            double remaining = (1D-progress)/.65D;
+            double radius = config.finalStrikeTuning().radius() * (.13D+.8D*remaining);
+            var brand = new Particle.DustOptions(Color.fromRGB(255,60,55),1.45F);
+            for (int i=0;i<8;i++) {
+                double a = i*Math.PI/4D + progress*2.7D;
+                Location point = mark.clone().add(radius*Math.cos(a),
+                        .35D + 7.5D*remaining*remaining + (i%2)*.38D, radius*Math.sin(a));
+                spawnEventParticle(point,Particle.DUST,2,.03D,.19D,.03D,0D,brand);
+            }
+        }
         // One intermediate charge cue; the controller already owns the first
         // warning and actual impact. No per-tick beam packets or layered tells.
         if (elapsedTicks == BossFinalStrikePolicy.TELEGRAPH_TICKS) {
@@ -60733,6 +60746,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         default -> Sound.BLOCK_DEEPSLATE_BREAK;
                     };
                     origin.getWorld().playSound(origin, sound, SoundCategory.HOSTILE, 2F, .66F);
+                    if (frame.stage() == me.copimine.protocol.KaguneRingFrame.TRAVEL)
+                        origin.getWorld().playSound(origin, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.HOSTILE, 1.15F, .62F);
                 }
                 if (frame.stage() == me.copimine.protocol.KaguneRingFrame.RETRACT
                         || Bukkit.getCurrentTick() % 4 != 0) return;
@@ -60741,7 +60756,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 double margin = KaguneRingGapPolicy.halfWidthRad(radius);
                 var glow = new Particle.DustOptions(Color.fromRGB(116, 225, 202), .72F);
                 // Keep the moving front visible even before the client carrier is bound.
-                var front = new Particle.DustOptions(Color.fromRGB(150, 70, 223), 1.25F);
+                var front = new Particle.DustOptions(Color.fromRGB(201, 34, 102), 1.35F);
                 int samples = Math.min(80, Math.max(16, (int) Math.ceil(radius * 1.4D)));
                 for (int sample = 0; sample < samples; sample++) {
                     double angle = sample * Math.PI * 2D / samples;
@@ -60758,7 +60773,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     if (!traversable(mark)) continue;
                     spawnEventParticle(mark, Particle.DUST, 1, 0D, 0D, 0D, 0D, front);
                     if ((sample & 3) == 0)
-                        spawnEventParticle(mark.add(0, .55D, 0), Particle.END_ROD, 2, .08D, .22D, .08D, .015D);
+                        spawnEventParticle(mark.add(0, .42D + .85D * Math.pow(Math.sin(angle * 3D
+                                - frame.strike() * Math.PI * 2D), 2), 0), Particle.END_ROD, 2, .06D, .27D, .06D, .015D);
                 }
                 for (double gap : frame.gaps()) {
                     for (double side : new double[]{-margin, margin}) {

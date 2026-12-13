@@ -34,6 +34,14 @@ final class SignedSpellVisuals {
     private record Scene(String id, String dimension, SpellCastPacket cast, long startMillis,
                          long expiryMillis, long bodyTime) { }
 
+    synchronized boolean hasChestBeam(long now) {
+        if (suspended) return false;
+        for (Scene scene : active.values()) {
+            if ("beam".equals(scene.cast().spellId()) && scene.expiryMillis()>now) return true;
+        }
+        return false;
+    }
+
     synchronized void bind(EndEventBridgeBodyCodec.Body bind, long now) {
         var next = EndEventBridgeBodyCodec.arenaBoundsFromContextBind(bind);
         if (!next.equals(arena)) {

@@ -167,9 +167,55 @@ final class UserEndBossAnimationPlayer {
                 case "RECOVERY" -> animationProgressTicks / 12F;
                 default -> time / clip.lengthSeconds();
             };
+            if ("GROUND_SLAM".equals(id)) return standingSlam(time);
             accentAttack(deltas, id, progress);
         }
         return ChameleonGuardianGeometry.GuardianPose.of(deltas);
+    }
+
+    private static float smooth(float x) {
+        float t = Math.clamp(x,0F,1F);
+        return t*t*(3-2*t);
+    }
+
+    // Same 110th authored tick of contact, both feet planted. Lead with the
+    // shoulders, then bring the lower hands down a fraction of a beat later.
+    private static ChameleonGuardianGeometry.GuardianPose standingSlam(float time) {
+        Map<String, ChameleonGuardianGeometry.BoneDelta> pose = new HashMap<>();
+        float coil = smooth(time/2.3F)*(1-smooth((time-3.8F)/1.45F));
+        float lift = smooth((time-1.6F)/3.35F)*(1-smooth((time-4.95F)/.55F));
+        float hit = smooth((time-5F)/.5F)*(1-smooth((time-5.8F)/2.8F));
+        float echo = smooth((time-5.25F)/.48F)*(1-smooth((time-5.9F)/1.7F));
+        rotate(pose,"body",9*coil-21*lift+54*hit,24*coil-8*hit,4*coil);
+        rotate(pose,"head",-6*coil+13*lift-30*hit,-20*coil+5*hit,0);
+        for (int sign : new int[]{-1,1}) {
+            String side = sign<0 ? "right_" : "left_";
+            rotate(pose,side+"leg",-7*hit,sign*4*coil,0);
+            rotate(pose,side+"leg_low",9*hit,0,0);
+            rotate(pose,side+"hand",-124*lift-32*hit,sign*12*coil,sign*(31*coil+13*lift));
+            rotate(pose,side+"hand_low",-78*lift+12*echo,sign*26*lift,sign*(43*coil-10*echo));
+        }
+        return ChameleonGuardianGeometry.GuardianPose.of(pose);
+    }
+
+    static ChameleonGuardianGeometry.GuardianPose braceBeam(ChameleonGuardianGeometry.GuardianPose source,
+                                                            float weight) {
+        if (weight<=0) return source;
+        var pose = new HashMap<>(source.deltas());
+        // Reuse the authored kneeling lower body, leaving the firing socket and aim intact.
+        for (var entry : CLIPS.get("GROUND_SLAM").bones().entrySet()) {
+            String bone = entry.getKey();
+            if (!bone.contains("leg") && !bone.startsWith("group")) continue;
+            BoneTrack track = entry.getValue();
+            pose.put(bone,new ChameleonGuardianGeometry.BoneDelta(
+                    point(track.position().sample(3F),0,0,0),point(track.rotation().sample(3F),0,0,0),null));
+        }
+        rotate(pose,"left_hand_low",18,22,32);
+        rotate(pose,"right_hand_low",18,-22,-32);
+        var base = new HashMap<>(source.deltas());
+        pose.keySet().forEach(b -> base.putIfAbsent(b,new ChameleonGuardianGeometry.BoneDelta(null,null,null)));
+        return blend(ChameleonGuardianGeometry.GuardianPose.of(base),
+                ChameleonGuardianGeometry.GuardianPose.of(pose),smooth(weight));
     }
 
     // Add weight transfer to the authored track. Preserve its duration, root and end poses.
@@ -180,7 +226,10 @@ final class UserEndBossAnimationPlayer {
         switch (id) {
             case "MELEE_SWIPE", "TELEPORT_RIP" -> { turn=14; dip=4; open=6; hit=.46F; }
             case "CHEST_STRIKE", "SPELL_VOID_BLAST" -> { turn=0; dip=10; open=16; hit=.55F; }
-            case "GROUND_SLAM", "FINAL_STRIKE", "SPELL_ARENA_INFERNO" -> { turn=3; dip=14; open=9; hit=.63F; }
+            case "FINAL_STRIKE" -> { turn=18; dip=24; open=26; hit=.72F; }
+            case "PHASE_TRANSITION" -> { turn=-12; dip=10; open=22; hit=.47F; }
+            case "LAST_STAND_INTRO" -> { turn=16; dip=17; open=27; hit=.59F; }
+            case "SPELL_ARENA_INFERNO" -> { turn=6; dip=18; open=28; hit=.63F; }
             case "SPELL_RIFT_PROJECTILE", "SPELL_RIFT_ARROWS", "SPELL_ARROW_SALVO" -> {
                 turn=-10; dip=5; open=11; hit=.42F;
             }
@@ -210,7 +259,7 @@ final class UserEndBossAnimationPlayer {
     private static void rotate(Map<String, ChameleonGuardianGeometry.BoneDelta> pose,
                                String bone, float pitch, float yaw, float roll) {
         var old = pose.get(bone);
-        if (old == null) return;
+        if (old == null) old = new ChameleonGuardianGeometry.BoneDelta(null,null,null);
         var r = old.rotation();
         pose.put(bone,new ChameleonGuardianGeometry.BoneDelta(old.translation(),
                 new ChameleonGuardianGeometry.Point(r.x()+pitch,r.y()+yaw,r.z()+roll),old.scale()));

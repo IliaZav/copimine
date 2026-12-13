@@ -127,6 +127,11 @@ public final class Wave7WardenModel extends WardenModel {
             // arm, and the shards spread wide so the silhouette itself reads as
             // "something is coming" even before the warning particles land.
             float coil = 0.10F + Mth.sin(age * 0.30F) * 0.02F;
+            body.yRot -= .32F;
+            head.yRot += .22F;
+            rightArm.zRot += .38F;
+            riftCore.xScale *= 1.24F;
+            riftCore.yScale *= 1.24F;
             body.xRot -= coil;
             head.xRot += coil * 0.6F;
             leftArm.xRot -= 0.55F;
@@ -136,7 +141,10 @@ public final class Wave7WardenModel extends WardenModel {
             backSpines.xRot -= 0.10F;
         } else if (releasing) {
             // Commit: the whole body drives forward through the swing.
-            body.xRot += 0.16F;
+            body.yRot += .28F;
+            leftArm.zRot -= .32F;
+            head.yRot -= .18F;
+            body.xRot += 0.25F;
             head.xRot += 0.10F;
             leftArm.xRot += 0.85F;
             rightArm.xRot += 0.85F;

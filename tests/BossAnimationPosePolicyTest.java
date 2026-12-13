@@ -124,7 +124,7 @@ public final class BossAnimationPosePolicyTest {
                 "legacy Euler view must round-trip a combined bind-relative rotation");
 
         Map<BossHitboxProfile.PartKey, BossHitboxPose> slam =
-                BossAnimationPosePolicy.sampleSegments("GROUND_SLAM", 50.0D);
+                BossAnimationPosePolicy.sampleSegments("GROUND_SLAM", 110.0D);
         BossHitboxPose upperLeg = slam.get(
                 new BossHitboxProfile.PartKey(BossHitboxProfile.PartId.LEFT_LEG, 0));
         BossHitboxPose lowerLeg = slam.get(
@@ -132,6 +132,12 @@ public final class BossAnimationPosePolicyTest {
         require(upperLeg != null && lowerLeg != null, "both authored leg segments are required");
         require(!same(upperLeg, lowerLeg),
                 "the lower leg segment must compose its own authored child track");
+        var shin = new BossHitboxProfile.PartKey(BossHitboxProfile.PartId.LEFT_LEG, 1);
+        require(!same(BossAnimationPosePolicy.sampleSegments("CHEST_STRIKE",50D,1D).get(shin),
+                       BossAnimationPosePolicy.sampleSegments("CHEST_STRIKE",50D).get(shin)),
+                "beam brace must be separate from a standing chest attack");
+        require(!same(BossAnimationPosePolicy.sampleSegments("GROUND_SLAM",50D).get(shin),lowerLeg),
+                "standing windup and contact must differ");
         System.out.println("BossAnimationPosePolicyTest OK");
     }
 

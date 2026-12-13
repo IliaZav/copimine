@@ -140,15 +140,18 @@ public final class Wave7AbilityEffectRuntime {
             // renderWave7AbilityBurst and aborted the Wave 7 combat tick.
             Color colour = primary == Particle.DUST ? colour(pass.accentParticle()) : null;
             if (primary == Particle.DUST && colour == null) colour = DEFAULT_DUST;
-            renderPass(pass, primary, colour, actorEye == null ? actorFeet : actorEye,
+            renderPass(abilityId, pass, primary, colour, actorEye == null ? actorFeet : actorEye,
                     actorFeet, direction, impact, emitter);
         }
         return true;
     }
 
-    private static void renderPass(Pass pass, Particle particle, Color colour,
+    private static void renderPass(String ability, Pass pass, Particle particle, Color colour,
                                    Location eye, Location feet, Vector direction,
                                    Location impact, Emitter emitter) {
+        boolean archer = ability.startsWith("MARKSMAN");
+        boolean mage = ability.startsWith("ARCHMAGE");
+        boolean warden = ability.contains("WARDEN");
         World world = feet.getWorld();
         double extra = pass.spread();
         switch (pass.shape()) {
@@ -157,7 +160,9 @@ public final class Wave7AbilityEffectRuntime {
                 int steps = Math.max(6, Math.min(32, pass.count()));
                 for (int i = 0; i < steps; i++) {
                     double angle = i * (Math.PI * 2.0D / steps);
-                    Location point = feet.clone().add(Math.cos(angle) * radius, 0.12D,
+                    double scallop = warden ? .29D*(1+Math.cos(6*angle)) :
+                            mage ? .36D*Math.pow(Math.sin(4*angle), 4) : .03D;
+                    Location point = feet.clone().add(Math.cos(angle) * radius, .09D+scallop,
                             Math.sin(angle) * radius);
                     if (finite(point)) emitter.emit(particle, point, 1, 0.0D, extra, colour);
                 }
@@ -185,6 +190,14 @@ public final class Wave7AbilityEffectRuntime {
                 for (int i=0; i<points; i++) {
                     double u = i/(double)(points-1), angle=u*Math.PI*4;
                     double r=radius*Math.sin(Math.PI*u);
+                    if (archer) {
+                        // Fletching on either side of the muzzle, no false line to the target.
+                        angle=(i&1)*Math.PI;
+                        r*=2.3D*(1-u);
+                    } else if (warden) {
+                        angle=u*Math.PI*6;
+                        r*=.55D+u;
+                    } else if (mage) angle+=(i&1)*Math.PI;
                     Location point=eye.clone().add(direction.clone().multiply(length*u))
                             .add(side.clone().multiply(Math.cos(angle)*r))
                             .add(normal.clone().multiply(Math.sin(angle)*r));
@@ -197,9 +210,10 @@ public final class Wave7AbilityEffectRuntime {
                 int points = Math.max(4, Math.min(40, pass.count()));
                 for (int i = 0; i < points; i++) {
                     double t = i / (double) points;
-                    double angle = t * Math.PI * 4.0D;
+                    double angle = t * Math.PI * 4.0D + (mage ? (i&1)*Math.PI : 0);
+                    double reach = radius * (mage ? .6D+.55D*Math.sin(t*Math.PI) : 1D);
                     Location point = feet.clone()
-                            .add(Math.cos(angle) * radius, 0.2D + t * height, Math.sin(angle) * radius);
+                            .add(Math.cos(angle) * reach, 0.2D + t * height, Math.sin(angle) * reach);
                     if (finite(point)) emitter.emit(particle, point, 1, 0.0D, extra, colour);
                 }
             }
@@ -225,7 +239,7 @@ public final class Wave7AbilityEffectRuntime {
                 for (int i = 0; i < points; i++) {
                     double angle = i * (Math.PI * 2.0D / points);
                     Location point = feet.clone()
-                            .add(Math.cos(angle) * radius, height, Math.sin(angle) * radius);
+                            .add(Math.cos(angle) * radius, height + (archer ? .29D*Math.sin(angle) : .19D*Math.cos(3*angle)), Math.sin(angle) * radius);
                     if (finite(point)) emitter.emit(particle, point, 1, 0.0D, extra, colour);
                 }
             }

@@ -484,7 +484,10 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
             // what reads as strain rather than as a static model.
             rightArm.zRot = Mth.sin(animationProgress * 0.45F) * 0.035F;
             head.xRot += 0.05F;
-            body.yRot = 0.06F;
+            head.zRot -= .11F;
+            body.yRot = .21F;
+            body.xRot += .08F;
+            leftArm.yRot -= .15F;
         } else if (loosing) {
             // The single frame the arrow leaves: the draw snaps open, the
             // string hand kicks back and the whole body takes the recoil. This
@@ -496,7 +499,9 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
             rightArm.yRot = 0.22F;
             rightArm.zRot = 0.10F;
             head.xRot -= 0.04F;
-            body.yRot = 0.02F;
+            body.yRot = -.14F;
+            body.xRot -= .12F;
+            rightArm.zRot += .24F;
         } else if (recovering) {
             // Follow-through: the draw releases and the arms drop past neutral.
             leftArm.xRot = -0.55F + stride * Mth.cos(animationProgress * 0.5F) * 0.25F;

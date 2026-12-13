@@ -806,6 +806,10 @@ public final class ClientBridgeProtocol {
         return elapsedMillis / 50.0F;
     }
 
+    static boolean firingBeam(String uuid) {
+        return uuid.equals(END_EVENT_STATE.bossUuid()) && END_SPELL_VISUALS.hasChestBeam(System.currentTimeMillis());
+    }
+
     public static String bossCastStateForEntity(String uuid) {
         return END_EVENT_STATE.bossCastStateForEntity(uuid);
     }

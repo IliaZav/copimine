@@ -53,6 +53,8 @@ public final class RiftGuardianModel extends EntityModel<LivingEntityRenderState
         private String animationId = BossAnimationId.IDLE_BREATH.wireId();
         private ChameleonGuardianGeometry.GuardianPose blendFromPose;
         private float blendDurationTicks;
+        private float beamWeight;
+        private long beamClock;
         private ChameleonGuardianGeometry.GuardianPose lastPose =
                 ChameleonGuardianGeometry.GuardianPose.identity();
     }
@@ -194,6 +196,12 @@ public final class RiftGuardianModel extends EntityModel<LivingEntityRenderState
                 clip.blendDurationTicks = 0.0F;
             }
         }
+        long now = System.nanoTime();
+        float elapsed = clip.beamClock == 0 ? 0 : Math.clamp((now-clip.beamClock)*1e-9F,0F,.1F);
+        clip.beamClock = now;
+        boolean beam = "CHEST_STRIKE".equals(clip.animationId) && ClientBridgeProtocol.firingBeam(activeClipKey);
+        clip.beamWeight = Math.clamp(clip.beamWeight + elapsed*(beam ? 1.8F : -2.35F),0F,1F);
+        target = UserEndBossAnimationPlayer.braceBeam(target,clip.beamWeight);
         clip.lastPose = target;
         currentPose = target;
     }

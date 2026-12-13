@@ -152,11 +152,15 @@ public final class EndRiftTentacleAnimator {
         // TRAVEL: the distal joints carry a travelling curl so the tips ripple
         // around the circle while the stems themselves stay at contact height.
         double phase=count<=0?0D:(double)Math.floorMod(index,count)/count;
-        float ripple=(float)(Math.sin((phase-frame.strike())*Math.PI*2D)*.16D);
+        double sweep=(phase*3-frame.strike())*Math.PI*2D;
+        float ripple=(float)(Math.sin(sweep)*.21D);
+        float lash=(float)(Math.sin(sweep-.84)*.18D);
+        float grip=(float)(.13+.12*Math.cos(sweep-1.4));
         return new EndRiftTentaclePose.TentaclePose(upright.root(),upright.base(),upright.seg_01(),
                 upright.seg_02(),upright.seg_03(),curl(upright.seg_04(),ripple),
-                curl(upright.seg_05(),-ripple),upright.seg_06(),upright.tip(),
-                upright.tip_claw_1(),upright.tip_claw_2(),upright.tip_claw_3(),upright.tip_claw_4(),
+                curl(upright.seg_05(),-ripple),curl(upright.seg_06(),lash),curl(upright.tip(),-lash),
+                curl(upright.tip_claw_1(),grip),curl(upright.tip_claw_2(),-grip),
+                curl(upright.tip_claw_3(),grip),curl(upright.tip_claw_4(),-grip),
                 upright.grab_socket(),upright.rigScale());
     }
 

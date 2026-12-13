@@ -78,3 +78,8 @@ CopiMineClient/src/main/resources -text
 # Detached siege armor assets are packaged verbatim in the pinned 26.3 client.
 tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/items/ram_plate_*.json text eol=lf
 tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/models/item/ram_plate_*.json text eol=lf
+
+# Generated Rift model metadata must match the pinned client on Windows.
+tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/items/end_event_*.json text eol=lf
+tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/models/item/end_event_*.json text eol=lf
+tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/textures/item/rift_*.png.mcmeta text eol=lf

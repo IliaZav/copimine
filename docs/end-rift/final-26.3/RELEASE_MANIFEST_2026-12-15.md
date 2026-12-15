@@ -64,13 +64,13 @@ data и DB не затрагиваются).
 
 | Поле | Значение |
 |---|---|
-| Бэкап | `/opt/copimine-game/backups/end-rift-v7-merge-20261215T123503Z` |
-| `previous_end` | `62c26f57…` |
-| `installed_end` | `c9b9b8313a7a5751f7cad4a085e71d247d0ba819c0216df891cd6ef43feaa6ce` |
+| Бэкап | `/opt/copimine-game/backups/end-rift-v7-merge-20261215T140713Z` |
+| `previous_end` | `c9b9b831…` |
+| `installed_end` | `d15b8e00947c6bc686f3d846b5fba9a83825c43afaef6fd5ecb504338c8fa8b4` |
 | `installed_dun` | `48c6fb4e1ad67670d41a97a695b37880d38f54f1c27aa7271fd67f412d55eb1b` |
-| Boot | `Enabling CopiMineEndEvent v0.1.0`, `Enabling CopiMineDungeon v1.0.0`, `Done (46.608s)!` |
+| Boot | `Enabling CopiMineEndEvent v0.1.0`, `Enabling CopiMineDungeon v1.0.0`, `Done (46.954s)!` |
 | Health | `severe_or_error_count=0`, `service_active=active` |
-| На диске | оба хеша совпали, mtime jar 2026-12-15 19:35:03 +07 |
+| На диске | оба хеша совпали, mtime jar 2026-12-15 21:07:14 +07 |
 | Служба | `active`, `NRestarts=0` |
 | Smoke (`cmend status` через RCON) | `state=COLLECTING`, `requiredPlayers=2`, арена на месте, ресурсы 0, `wave=0`, `event-mobs=0`, `boss=none`, `endUnlocked=false`, `victory=NONE` |
 

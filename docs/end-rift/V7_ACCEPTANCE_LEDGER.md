@@ -3236,7 +3236,23 @@ SHA-256 `d15b8e00…38c8fa8b4`, SHA-512 `5e03c33a…eeb86973`;
 `replaceSha256` 361 запись, старый `c9b9b831…` остался в списке замен;
 `OWN_PLUGIN_INVENTORY.json`, receipt и локальный рантайм обновлены
 (`--stage-only` + установщик: «Installed and verified 31 plugins»);
-контракт пина 144 passed / 1 skipped.
+контракт пина 144 passed / 1 skipped. CI `49547429383` на `07e1610a` —
+полностью зелёный, включая шаг сборки/сверки пина.
+
+### Выкладка фикса возврата (2026-12-15 21:08 +07): DEPLOY_OK
+
+| Поле | Значение |
+|---|---|
+| Бэкап | `/opt/copimine-game/backups/end-rift-v7-merge-20261215T140713Z` |
+| `previous_end` | `c9b9b831…` |
+| `installed_end` | `d15b8e00…` (3 386 887 B, mtime 21:07:14 +07) |
+| `installed_dun` | `48c6fb4e…` (без изменений) |
+| Boot | `Enabling CopiMineEndEvent v0.1.0`, `Done (46.954s)!` |
+| Health | `severe_or_error_count=0`, служба `active` |
+| Smoke | `state=COLLECTING`, `requiredPlayers=2`, арена и портал на месте, recovery нет |
+
+Игроков на момент рестарта не было (`pings=none`), событие было в
+`COLLECTING`, поэтому рестарт не прерывал бой.
 
 
 ## Реконсиляция Codex-кандидатов 2026-12-12

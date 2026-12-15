@@ -453,6 +453,7 @@ import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
 import org.bukkit.event.player.PlayerPickupItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -2022,6 +2023,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Map<UUID, EchoCombatAdmissionListener> namedEchoCombatListeners = new LinkedHashMap<>();
     private final Map<UUID, me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell> namedEchoCells = new LinkedHashMap<>();
     private final Map<UUID, String> namedEchoBridgeSessions = new LinkedHashMap<>();
+    /**
+     * P0-ECHO-RETURN: an async pre-login that authenticated but has not reached
+     * the world yet (configuration/handshake). Such a connection is a live
+     * return attempt, not an abandonment, and is cleared on join or quit.
+     */
+    private static final long NAMED_ECHO_LOGIN_PENDING_MILLIS = 180_000L;
+    private final Map<UUID, Long> namedEchoLoginPending = new LinkedHashMap<>();
+    /** P0-ECHO-RETURN: bounded count of Echo return-window re-arms per duel id. */
+    private final Map<UUID, Integer> namedEchoReturnRearms = new LinkedHashMap<>();
+    private static final int NAMED_ECHO_RETURN_NONE = 0;
+    private static final int NAMED_ECHO_RETURN_EXTENDED = 1;
+    private static final int NAMED_ECHO_RETURN_ROSTER_WIPE = 2;
+    private static final int NAMED_ECHO_RETURN_RECOVERY = 3;
     /**
      * E-06: per-actor throttle for the named Echo decision failure channel so a
      * permanently broken body cannot write a diagnostic every single tick.
@@ -39935,6 +39949,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
         namedEchoCells.clear();
         namedEchoBridgeSessions.clear();
+        namedEchoReturnRearms.clear();
         namedEchoCombatDiagnosticThrottle.clear();
         // ECHO-002/ECHO-004: the realm split dies with the stage, and the limbo
         // mirror is put back exactly as it was authored.
@@ -40291,6 +40306,77 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         return true;
     }
 
+    /**
+     * P0-ECHO-RETURN: keeps an expired Personal Echo return window from turning
+     * a routine logout or a slow login into terminal recovery.
+     *
+     * <p>The owner's stage is derived from server facts (OFFLINE,
+     * LOGIN_HANDSHAKE, WORLD_READY, RETURN_STAGING, RETURN_ADMITTED). While a
+     * live connection is still completing login, world entry, the documented
+     * {@code /cmend return} staging or admission, the window is re-armed a
+     * bounded number of times. A genuinely gone owner is handed to the existing
+     * official roster policy (its own wipe/return grace) instead of failing
+     * only this duel; when another living participant keeps the roster wipe
+     * inapplicable, the previous fail-closed behaviour is preserved so the
+     * slot is never held forever.</p>
+     */
+    private int reconcileNamedEchoOwnerReturns(World world,
+            List<me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell> cells,
+            Map<UUID, me.copimine.endevent.runtime.RealitySplitEchoDuelState.DuelRecord> duels) {
+        long now = System.currentTimeMillis();
+        boolean extended = false;
+        for (var cell : cells) {
+            var duel = duels.get(cell.owner());
+            if (duel == null
+                    || duel.lifecycle() != me.copimine.endevent.runtime.RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
+                    || now < duel.returnDeadlineMillis()) continue;
+            Player owner = Bukkit.getPlayer(cell.owner());
+            boolean online = owner != null && owner.isOnline();
+            boolean inWorld = online && owner.getWorld() != null && owner.getWorld().equals(world);
+            boolean clientReady = online && namedEchoCombatClientReady(owner);
+            boolean admitted = namedEchoOwnerAdmitted(cell.owner());
+            boolean staging = isOfficialWave7ReturnContext()
+                    && attemptLifecycle.isReturnPending(cell.owner(), generation);
+            Long loginSince = namedEchoLoginPending.get(cell.owner());
+            boolean loginPending = loginSince != null
+                    && now - loginSince <= NAMED_ECHO_LOGIN_PENDING_MILLIS;
+            var state = me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.classify(
+                    online, inWorld, clientReady, admitted, staging, loginPending);
+            int rearms = namedEchoReturnRearms.getOrDefault(duel.duelId(), 0);
+            if (me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.mayRearm(state, rearms)) {
+                long newDeadline = Math.max(now, duel.returnDeadlineMillis()) + wave7ReturnGraceMillis();
+                if (newDeadline <= duel.returnDeadlineMillis()
+                        || newDeadline > me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_RETURN_DEADLINE_MILLIS
+                        || duel.revision() >= me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_COUNTER) {
+                    return NAMED_ECHO_RETURN_RECOVERY;
+                }
+                var extendedRecord = duel.extendOwnerReturnDeadline(newDeadline, duel.revision() + 1L);
+                if (!realitySplitTrialController.registerPersonalEchoDuel(extendedRecord) || !saveStateSync()) {
+                    return NAMED_ECHO_RETURN_RECOVERY;
+                }
+                namedEchoReturnRearms.put(duel.duelId(), rearms + 1);
+                getLogger().info("WAVE7_ECHO_OWNER_RETURN_REARMED event=" + eventId
+                        + " generation=" + generation + " owner=" + cell.owner()
+                        + " duel=" + duel.duelId() + " state=" + state
+                        + " rearms=" + (rearms + 1) + " deadline=" + newDeadline);
+                extended = true;
+                continue;
+            }
+            if (!isOfficialWave7ReturnContext()
+                    || !attemptLifecycle.owns(generation)
+                    || !officialRewardRoster.contains(cell.owner())
+                    || !attemptLifecycle.living().isEmpty()) {
+                return NAMED_ECHO_RETURN_RECOVERY;
+            }
+            getLogger().warning("WAVE7_ECHO_OWNER_RETURN_EXPIRED event=" + eventId
+                    + " generation=" + generation + " owner=" + cell.owner()
+                    + " state=" + state + " rearms=" + rearms);
+            wipeOfficialAttemptIfAllDead("Wave 7 Echo owner return window expired");
+            return NAMED_ECHO_RETURN_ROSTER_WIPE;
+        }
+        return extended ? NAMED_ECHO_RETURN_EXTENDED : NAMED_ECHO_RETURN_NONE;
+    }
+
     private void tickRealitySplitTrialRuntimes() {
         if (!isRealitySplitTrialRuntimeActive()
                 || !realitySplitTrialController.owns(generation)) return;
@@ -40314,6 +40400,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     }
                     List<me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell> cells =
                             realitySplitTrialController.echoDuelCells(trial.chamber());
+                    int ownerReturn = reconcileNamedEchoOwnerReturns(namedWorld, cells, duels);
+                    if (ownerReturn == NAMED_ECHO_RETURN_RECOVERY) {
+                        enterNamedRealitySplitRecovery(
+                                "WAVE7_NAMED_ECHO_RETURN_STATE_FAILED:" + trial.chamber());
+                        return;
+                    }
+                    if (ownerReturn == NAMED_ECHO_RETURN_ROSTER_WIPE) return;
+                    if (ownerReturn == NAMED_ECHO_RETURN_EXTENDED) {
+                        duels = realitySplitTrialController.namedSnapshot().personalEchoDuels().get(trial.chamber());
+                        if (duels == null) {
+                            enterNamedRealitySplitRecovery("WAVE7_NAMED_ECHO_STATE_MISSING:" + trial.chamber());
+                            return;
+                        }
+                    }
                     if (!checkpointNamedEchoHealthChanges(namedWorld, namedCore, trial, cells, duels)) {
                         enterNamedRealitySplitRecovery(
                                 "WAVE7_NAMED_ECHO_HEALTH_CHECKPOINT_FAILED:" + trial.chamber());
@@ -70621,11 +70721,31 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
     }
 
+    /**
+     * P0-ECHO-RETURN: records a connection that passed authentication and is
+     * still configuring before it can enter the world. The Personal Echo return
+     * window treats this as LOGIN_HANDSHAKE instead of OFFLINE, so a normal slow
+     * login is never scored as an abandonment.
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onNamedEchoAsyncPreLogin(AsyncPlayerPreLoginEvent event) {
+        if (event.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) return;
+        UUID uuid = event.getUniqueId();
+        if (uuid == null) return;
+        long now = System.currentTimeMillis();
+        namedEchoLoginPending.put(uuid, now);
+        if (namedEchoLoginPending.size() > 64) {
+            namedEchoLoginPending.entrySet().removeIf(
+                    entry -> now - entry.getValue() > NAMED_ECHO_LOGIN_PENDING_MILLIS);
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         updateCurrentCarrierSlowness(player, false);
         UUID playerUuid = player.getUniqueId();
+        namedEchoLoginPending.remove(playerUuid);
         if (restorationSealBounds != null && restorationSealTicksRemaining > 0
                 && player.getWorld() != null
                 && player.getWorld().getName().equalsIgnoreCase(worldName)
@@ -70727,6 +70847,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         releaseBlackFogEffects(event.getPlayer());
         updateCurrentCarrierSlowness(event.getPlayer(), false);
         UUID uuid = event.getPlayer().getUniqueId();
+        namedEchoLoginPending.remove(uuid);
         dropTentacleHoldsForPlayer(uuid, "disconnect");
         reassignWaveTwoEntitiesFor(uuid, "disconnect");
         releaseSpiderPotionLeases(event.getPlayer());

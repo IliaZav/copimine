@@ -231,6 +231,27 @@ public final class RealitySplitEchoDuelState {
                     newReplicaState, frozenBehaviorStrategy);
         }
 
+        /**
+         * P0-ECHO-RETURN: re-arms the offline window for an owner whose live
+         * connection is still finishing login, world entry, return staging or
+         * admission. The deadline only moves forward, so a late callback or a
+         * restart can never shorten a granted window.
+         */
+        public DuelRecord extendOwnerReturnDeadline(long newDeadlineMillis, long newRevision) {
+            if (lifecycle != Lifecycle.OWNER_OFFLINE
+                    || newRevision <= revision
+                    || newRevision > MAX_COUNTER
+                    || newDeadlineMillis <= returnDeadlineMillis
+                    || newDeadlineMillis < MIN_RETURN_DEADLINE_MILLIS
+                    || newDeadlineMillis > MAX_RETURN_DEADLINE_MILLIS) {
+                throw new IllegalArgumentException("invalid Echo owner return deadline extension");
+            }
+            return new DuelRecord(eventId, attemptGeneration, runtimeGeneration, room,
+                    duelId, ownerUuid, Lifecycle.OWNER_OFFLINE, ownerStartingHealth,
+                    ownerMaximumHealth, newDeadlineMillis, newRevision, actor,
+                    replicaRevision, replicaState, behaviorStrategy);
+        }
+
         public DuelRecord ownerOffline(long originalDeadlineMillis, long newRevision) {
             if (lifecycle != Lifecycle.ACTIVE || originalDeadlineMillis <= 0L
                     || newRevision <= revision || originalDeadlineMillis != 0L

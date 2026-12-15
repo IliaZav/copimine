@@ -3187,6 +3187,57 @@ endUnlocked=false victory=NONE
 SHA-512 `57f095c5…9f8de`, тогда как кандидат — 40 575 993 B,
 SHA-512 `9ebc8a87…fe9e14e`. Установку клиента выполняет владелец.
 
+## P0-ECHO-RETURN (спека 15.12, §7.3): разделение стадий возврата
+
+**Проблема:** `tickNamedEchoDuel` на истечении 120-секундного окна возврата
+возвращал `false`, `tickRealitySplitTrialRuntimes` переводил всю волну в
+`RECOVERY_REQUIRED` (`WAVE7_NAMED_ECHO_RUNTIME_FAILED`), и событие само не
+поднималось. В инциденте 15.12 владелец уже был онлайн (login/handshake) за
+5 с до входа в мир.
+
+**Реализация (`CODE_IMPLEMENTED`, `AUTOMATED_TEST_PASS`):**
+
+* `domain/Wave7EchoOwnerReturnPolicy` — чистые стадии возврата `OFFLINE`,
+  `LOGIN_HANDSHAKE`, `WORLD_READY`, `RETURN_STAGING`, `RETURN_ADMITTED`;
+  `holdsDuelOpen`, `mayRearm(state, rearmsUsed)`, `expiresThroughRoster`;
+  `MAX_REENTRY_REARMS = 2` (граница против бессрочного удержания слота).
+* `RealitySplitEchoDuelState.DuelRecord.extendOwnerReturnDeadline(newDeadline,
+  newRevision)` — дедлайн только вперёд, строго новая ревизия, в пределах
+  `MAX_RETURN_DEADLINE_MILLIS`; актёр, дуэль и стадия `OWNER_OFFLINE`
+  сохраняются.
+* `CopiMineEndEvent`:
+  * `onNamedEchoAsyncPreLogin` запоминает подключение после аутентификации до
+    входа в мир (очищается в join/quit, ограничено 64 записями и 180 с) — это
+    отличает handshake от настоящего offline;
+  * `reconcileNamedEchoOwnerReturns` вызывается перед checkpoint/тиком дуэли:
+    при истёкшем окне и живой стадии возврата окно перевзводится на
+    `wave7ReturnGraceMillis()` (по умолчанию 120 с) с записью
+    `WAVE7_ECHO_OWNER_RETURN_REARMED` и счётчиком на дуэль;
+  * при настоящем истечении (offline или исчерпаны re-arm) в официальном
+    контексте вызывается штатный `wipeOfficialAttemptIfAllDead("Wave 7 Echo
+    owner return window expired")` (запись `WAVE7_ECHO_OWNER_RETURN_EXPIRED`)
+    вместо падения одного дуэля; если в ростере остались живые участники и
+    wipe неприменим, сохраняется прежнее fail-closed поведение — слот не
+    удерживается вечно;
+  * счётчик re-arm очищается вместе с остальными named Echo runtime-картами
+    в `releaseCompletedNamedEchoStage`.
+
+**Тесты:** `Wave7EchoDuelLifecyclePolicyTest` (5 стадий, границы re-arm,
+roster-исход) и `EchoDuelCombatPolicyTest` (переход дедлайна вперёд, запрет
+назад/без ревизии/для ACTIVE/за пределы эпохи). Локально pure Java: **284/284**.
+
+**Статус: открыт до нативной проверки** (спека §7.3). Сценарии смерть→return,
+logout→relogin, медленный handshake через 120 с, смена мира, истечение в
+настоящем offline, повторный вход и рестарт покрыты политикой и сборкой, но в
+живой игре не прогонялись.
+
+**Перепин после правки:** `CopiMineEndEvent-26.3.jar` 3 386 887 B,
+SHA-256 `d15b8e00…38c8fa8b4`, SHA-512 `5e03c33a…eeb86973`;
+`replaceSha256` 361 запись, старый `c9b9b831…` остался в списке замен;
+`OWN_PLUGIN_INVENTORY.json`, receipt и локальный рантайм обновлены
+(`--stage-only` + установщик: «Installed and verified 31 plugins»);
+контракт пина 144 passed / 1 skipped.
+
 
 ## Реконсиляция Codex-кандидатов 2026-12-12
 

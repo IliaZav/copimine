@@ -7,7 +7,48 @@ public final class Wave7EchoDuelLifecyclePolicyTest {
         reconnectAndRepeatedDisconnectKeepOriginalDeadline();
         expiredDeadlineCannotBeExtended();
         onlineButUnadmittedOwnerStillExpires();
+        ownerReturnStagesFollowRealReadiness();
         System.out.println("Wave7EchoDuelLifecyclePolicyTest OK");
+    }
+
+    private static void ownerReturnStagesFollowRealReadiness() {
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.classify(
+                        true, true, true, true, false, false)
+                        == me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.State.RETURN_ADMITTED,
+                "an admitted, ready owner is RETURN_ADMITTED");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.classify(
+                        true, true, true, false, true, false)
+                        == me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.State.RETURN_STAGING,
+                "a staged return is RETURN_STAGING even before admission");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.classify(
+                        true, true, false, false, false, false)
+                        == me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.State.WORLD_READY,
+                "an owner in the world without admission is WORLD_READY");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.classify(
+                        false, false, false, false, false, true)
+                        == me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.State.LOGIN_HANDSHAKE,
+                "a pre-login connection crossing the window is LOGIN_HANDSHAKE, not OFFLINE");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.classify(
+                        false, false, false, false, false, false)
+                        == me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.State.OFFLINE,
+                "no connection at all is OFFLINE");
+
+        var login = me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.State.LOGIN_HANDSHAKE;
+        var offline = me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.State.OFFLINE;
+        int max = me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.MAX_REENTRY_REARMS;
+        check(max > 0 && max <= 3, "re-entry re-arms are bounded and cover a slow handshake");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.mayRearm(login, 0),
+                "a live login may re-arm the expired window once");
+        check(!me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.mayRearm(offline, 0),
+                "a genuinely offline owner never re-arms");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.mayRearm(login, max - 1),
+                "the last allowed re-arm is still inside the budget");
+        check(!me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.mayRearm(login, max),
+                "an online owner that never reaches admission cannot hold the slot forever");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.expiresThroughRoster(offline, 0),
+                "genuine expiry goes to the roster policy");
+        check(me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.expiresThroughRoster(login, max),
+                "exhausted re-arms also expire through the roster policy");
     }
 
     private static void bedRespawnRequiresExplicitCombatAdmission() {

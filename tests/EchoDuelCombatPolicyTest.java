@@ -29,6 +29,7 @@ public final class EchoDuelCombatPolicyTest {
         actionCooldownsGateAndRestore();
         rangedDrawLifecycleCancelsAndCharges();
         rejectInvalidInputsWithoutSpending();
+        ownerReturnWindowRearmsOnlyForward();
         System.out.println("EchoDuelCombatPolicyTest OK assertions=" + assertions);
     }
 
@@ -258,6 +259,31 @@ public final class EchoDuelCombatPolicyTest {
         ActorState dead = fixture.duel().actor().died(1);
         check(EchoDuelCombatPolicy.tryStartMelee(dead, 100, cooldowns()).isEmpty(),
                 "dead actor cannot begin another action");
+    }
+
+    private static void ownerReturnWindowRearmsOnlyForward() {
+        DuelRecord active = activeFixture().duel();
+        long firstDeadline = 1_800_000_120_000L;
+        DuelRecord offline = active.ownerOffline(firstDeadline, active.revision() + 1L);
+        long extendedDeadline = firstDeadline + 120_000L;
+        DuelRecord extended = offline.extendOwnerReturnDeadline(extendedDeadline, offline.revision() + 1L);
+        check(extended.lifecycle() == Lifecycle.OWNER_OFFLINE, "re-arm keeps the owner offline stage");
+        check(extended.returnDeadlineMillis() == extendedDeadline, "re-arm moves the deadline forward");
+        check(extended.revision() == offline.revision() + 1L, "re-arm advances the revision once");
+        check(extended.actor().actorUuid().equals(offline.actor().actorUuid()),
+                "re-arm keeps the same Echo actor");
+        check(extended.duelId().equals(offline.duelId()), "re-arm keeps the duel identity");
+        expectRejected(() -> offline.extendOwnerReturnDeadline(firstDeadline, offline.revision() + 1L),
+                "re-arm cannot keep the same deadline");
+        expectRejected(() -> offline.extendOwnerReturnDeadline(firstDeadline - 1L, offline.revision() + 1L),
+                "re-arm cannot shorten the deadline");
+        expectRejected(() -> offline.extendOwnerReturnDeadline(extendedDeadline, offline.revision()),
+                "re-arm requires a strictly newer revision");
+        expectRejected(() -> active.extendOwnerReturnDeadline(firstDeadline, active.revision() + 1L),
+                "an active duel has no offline return window to re-arm");
+        expectRejected(() -> offline.extendOwnerReturnDeadline(
+                        RealitySplitEchoDuelState.MAX_RETURN_DEADLINE_MILLIS + 1L, offline.revision() + 1L),
+                "re-arm cannot overflow the supported epoch range");
     }
 
     private static Fixture activeFixture() {

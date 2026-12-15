@@ -53,8 +53,15 @@ echo "installed_dun=$LIVE_DUN"
 [ "$LIVE_END" = "$EXPECT_END" ] || fail "installed end-event hash mismatch"
 [ "$LIVE_DUN" = "$EXPECT_DUN" ] || fail "installed dungeon hash mismatch"
 
-START_EPOCH=$(date +%s)
 systemctl restart "$SERVICE"
+# The health window must start AFTER the new boot begins. Setting the epoch
+# before `systemctl restart` let old-process shutdown logs (an RCON async
+# error from the previous MainPID during teardown, observed 2026-12-15) count
+# as post-boot failures and forced a false rollback even though the new boot
+# was clean. Restarting is synchronous for Type=simple: when it returns, the
+# old process is gone and the new one is forked, so the epoch below covers
+# exactly the new boot.
+START_EPOCH=$(date +%s)
 
 boot_ok() {
     local waited=0

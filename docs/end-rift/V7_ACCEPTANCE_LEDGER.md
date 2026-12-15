@@ -3098,6 +3098,52 @@ resets/rebuilds it.` (`CopiMineEndEvent.java`, ветка
 повтора. Обе правки меняют игровую механику Стража/Эха и требуют нативной
 проверки, поэтому в этот релиз они не входят.
 
+### Сброс застрявшего события (2026-12-15 19:06 +07)
+
+Выполнен по прямому разрешению владельца через локальный RCON
+(`/cmend reset confirm`), скрипт `.opencode/tools/reset_end_rift_event.sh`
+читает пароль из `server.properties` и его не печатает. Ответ сервера:
+`Сброшен только event progress; world и player data не затронуты.`
+
+| Факт | Значение |
+|---|---|
+| Фаза после сброса | `COLLECTING`, `recovery-reason: ''` |
+| `event-state.yml` | перезаписан 2026-12-15 19:06:04 +07 |
+| Убрано reset-ом | `WAVE6_LEGACY_WAVE7_ARTIFACTS_PURGED displays=0 blocks=0`, `WAVE6_LEGACY_WAVE3_PORTALS_PURGED displays=18` |
+
+### Первая выкладка (2026-12-15 19:07 +07): установка прошла, откат по ложному признаку
+
+| Шаг | Факт |
+|---|---|
+| Staging на сервере | `c9b9b831…` 3 383 788 B, `48c6fb4e…` 339 001 B — хеши сверены `sha256sum` на хосте |
+| Резервная копия | `/opt/copimine-game/backups/end-rift-v7-merge-20261215T120632Z`, `previous_end=62c26f57…` |
+| Установка | `installed_end=c9b9b831…`, `installed_dun=48c6fb4e…` |
+| Новый boot | `Enabling CopiMineEndEvent v0.1.0`, `Enabling CopiMineDungeon v1.0.0`, `Done (45.392s)!` |
+| Health | `severe_or_error_count=1` → скрипт откатился |
+| Откат | `62c26f57…` / `48c6fb4e…` восстановлены, `service_active=active` |
+
+Единственная строка, из-за которой сработал откат, относится к **старому**
+процессу, а не к новому boot'у:
+
+```
+[19:06:33] [Server thread/ERROR]: Thread RCON Client /127.0.0.1 #43962
+    failed main thread check: Cannot perform command async
+    at net.minecraft.server.rcon.thread.RconClient.run(RconClient.java:74)
+```
+
+`java[4065418]` — прежний процесс, новый — `java[632459]`. Скрипт ставил
+`START_EPOCH` до `systemctl restart`, поэтому окно проверки включало ~20–30 с
+остановки старого процесса, куда и попал RCON-шум (тот же `ERROR` встречается в
+обычной работе: 2026-12-14 00:41:34).
+
+Правка: `START_EPOCH` берётся после `systemctl restart`. Unit имеет
+`Type=simple`, поэтому рестарт возвращается сразу после форка нового процесса, и
+окно покрывает ровно новый boot. Проверка не ослаблена — по-прежнему требуется
+нуль `SEVERE|ERROR` и строка `Done`, просто без чужих строк teardown'а.
+
+Важный вывод для артефакта: сам кандидат `c9b9b831…` на проде загрузился без
+ошибок; откат был процедурным, а не из-за дефекта сборки.
+
 
 ## Реконсиляция Codex-кандидатов 2026-12-12
 

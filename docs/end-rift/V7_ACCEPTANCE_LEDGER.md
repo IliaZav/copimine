@@ -3037,10 +3037,66 @@ cancel.» (`run2-01-2026-12-12_01.43.51.png`). Второго `CREATIVE_TEST_STA
 
 Статус: `PRODUCTION_VERIFIED` для факта (лог и хеши сняты с прода),
 `BLOCKED` для игрового прогона. Это P1-дефект персонального Эха при
-переподключении владельца, а не дефект клиентского рендера; на HEAD он не
-исправлен — код `tickNamedEchoDuel`/`enterNamedRealitySplitRecovery` не менялся
-после сборки установленного jar. Выкладка нового кандидата сама по себе его не
+переподключении владельца, а не дефект клиентского рендера. На HEAD он не
+исправлен, и это проверено, а не предположено: `git blame` по
+`tickNamedEchoDuel` (40472–40510) и `enterNamedRealitySplitRecovery`
+(27735–27755) показывает единственного автора последних правок — `68b74298`
+(2026-12-09), который является предком установленной сборки; более поздние
+коммиты этих функций не касались. Выкладка нового кандидата сама по себе его не
 лечит и не должна подаваться как лечение.
+
+#### Состояние на диске подтверждает, что событие не поднимется само
+
+`plugins/CopiMineEndEvent/event-state.yml` (read-only через `sudo -n`):
+
+```yaml
+event:
+  event-id: 9d9555be-e330-426a-911f-7c604ead3ded
+  generation: 64
+  phase: RECOVERY_REQUIRED
+  recovery-reason: WAVE7_NAMED_ECHO_RUNTIME_FAILED:c88df564-4edb-3c73-89cc-842f480e454d
+participants:
+  official-roster: []
+  all: []
+```
+
+В файле нет ни записи о испытаниях, ни ростера, ни checkpoint'а дуэли, а
+`phase` уже сохранён как `RECOVERY_REQUIRED`. Поэтому перезапуск службы ничего
+не возобновит: сам плагин на загрузке пишет
+`End Rift state requires recovery; no gameplay session will start until an admin
+resets/rebuilds it.` (`CopiMineEndEvent.java`, ветка
+`phase == EventPhase.RECOVERY_REQUIRED` в `start()`).
+
+Единственный штатный выход — админ-команда `/cmend reset confirm`
+(`handleReset` → `resetEventSafely`; сообщение плагина: «End world, player data
+и DB не затрагиваются»). Это действие на живом сервере я не выполнял и не буду
+без явного слова владельца.
+
+Механика отказа, насколько она восстанавливается по коду и логу:
+
+* `tickNamedEchoDuel` при `!ownerReady` проверяет
+  `ownerReturnDeadlineExpired(lifecycle, returnDeadlineMillis, now)`; при
+  истечении возвращает `false` **без промежуточного состояния**;
+* вызывающий `tickRealitySplitTrialRuntimes` на любой `false` сразу зовёт
+  `enterNamedRealitySplitRecovery`, который жёстко ставит
+  `RECOVERY_REQUIRED`;
+* `RealitySplitRuntimePolicy.allowsRuntime` разрешает runtime только в
+  `WAVE_7`, поэтому ни `startNamedRealitySplitTrials`, ни
+  `tickRealitySplitTrialRuntimes` в `RECOVERY_REQUIRED` больше не вызываются —
+  восстановление терминально, комментарий «recovery-retry pass» в
+  `enterNamedRealitySplitRecovery` не имеет соответствующего пути исполнения.
+
+Окно возврата владельца задаётся `ownerOfflineDeadlineMillis(..., 120_000L)`,
+то есть 120 секунд, и оно стартует на переходе в `OWNER_OFFLINE`. Владелец
+переподключился в `01:01:50`, клиент сконфигурировался в `01:01:51`, а в мир он
+вошёл в `01:02:24`; дедлайн истёк в `01:02:19`, за пять секунд до фактического
+входа. То есть обычный перезаход игрока (или его смерть с последующим возвратом
+через `/cmend return`) наказывается необратимой остановкой всего события.
+
+Это отдельная работа: продлить/не запускать окно, пока владелец онлайн и
+проходит handshake, и дать `RECOVERY_REQUIRED` для Wave 7 реальный путь
+повтора. Обе правки меняют игровую механику Стража/Эха и требуют нативной
+проверки, поэтому в этот релиз они не входят.
 
 
 ## Реконсиляция Codex-кандидатов 2026-12-12

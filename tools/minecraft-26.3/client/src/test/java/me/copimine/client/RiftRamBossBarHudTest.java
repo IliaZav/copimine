@@ -2,6 +2,12 @@ package me.copimine.client;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class RiftRamBossBarHudTest {
+    @Test void tracksPlatesBeforeBindingsArrive() {
+        assertEquals(0,RiftRamBossBarHud.impactsFromTitle("Таран Разлома — плит осталось: 7 · опора 1/5"));
+        assertEquals(6,RiftRamBossBarHud.impactsFromTitle("Таран Разлома — опора треснула 2/3"));
+        assertEquals(7,RiftRamBossBarHud.impactsFromTitle("Таран Разлома — броня сбита"));
+        assertEquals(-1,RiftRamBossBarHud.impactsFromTitle("Другой босс"));
+    }
     /**
      * The Ram carries seven plates: four minor pillars plus three hits on the
      * final pillar ({@code RiftRamPolicy.REQUIRED_IMPACTS}). This test used to

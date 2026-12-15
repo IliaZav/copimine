@@ -278,11 +278,11 @@ def test_server_wiring_for_the_new_owner_directives():
     assert "Particle.SWEEP_ATTACK, ring, 1," in source
 
 
-def test_client_boss_bar_has_the_phase_six_shield_readout():
+def test_client_boss_bar_has_the_last_seal_shield_readout():
     source = CLIENT_HUD.read_text(encoding="utf-8")
-    # The owner rejected the perpetual breathing coil: Phase 6 shows the real
-    # server shield ledger as pips, and reduced motion only suppresses the
-    # one-shot phase sweep.
+    # The owner rejected the perpetual breathing coil: the grounded Last Seal
+    # form shows the real server shield ledger as pips, and reduced motion only
+    # suppresses the one-shot phase sweep.
     assert "drawLastSealAccents(" not in source
     assert "lastSealPulse(" not in source
     assert "coilOffset(" not in source
@@ -292,8 +292,15 @@ def test_client_boss_bar_has_the_phase_six_shield_readout():
     assert "MAX_SHIELD_PIPS = 8" in source
     # Reduced motion must suppress the whole accent.
     assert "if (!reduced && phaseChangedAtMillis > 0L)" in source
-    # Phase 6 is the LAST_SEAL index in the authored atlas.
-    assert 'case "LAST_SEAL" -> 5;' in source
+    # The four approved ground phases make LAST_SEAL the fourth form, and the
+    # pips belong to that form — not to a legacy six-phase atlas index.
+    assert 'case "LAST_SEAL" -> 3;' in source
+    assert "phase == 3 && state.shieldTotal() > 0" in source, (
+        "the shield ledger must be drawn on the grounded Last Seal form only"
+    )
+    assert 'case "HUNT" ->' not in source and 'case "RAGE" ->' not in source, (
+        "the removed six-phase ladder must not survive in the client bar"
+    )
 
 
 def test_phase5_player_echo_copies_reproduce_victim_and_chest_beam(tmp_path):

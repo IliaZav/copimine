@@ -84,6 +84,11 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
         bound.copimine$bindTrialFrame(ClientBridgeProtocol.endEventState().trialFrame(uuid, System.currentTimeMillis()));
         String visual = ClientBridgeProtocol.endEventVisualForEntity(uuid);
         var customName = entity.getCustomName();
+        if (state instanceof net.minecraft.client.renderer.entity.state.RavagerRenderState
+                && customName != null && customName.getContents() instanceof
+                net.minecraft.network.chat.contents.TranslatableContents ramName) {
+            visual = me.copimine.client.RiftRamVisualPolicy.resolveVisual(visual, ramName.getKey());
+        }
         if ((visual == null || visual.isBlank()) && state instanceof WardenRenderState
                 && customName != null && customName.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents translated
                 && translated.getKey().equals("copimine.dungeon.arena_warden")) {
@@ -181,7 +186,10 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
     private void copimine$tintDetachedEcho(LivingEntityRenderState state,
                                             CallbackInfoReturnable<Integer> cir) {
         if (state instanceof EndRiftRenderStateAccess bound && bound.copimine$isEcho()) {
-            int tint = 0xff946bb8;
+            // The drain rides in the base model tint: one submission per copy,
+            // and the copy's equipment stays readable instead of sitting under
+            // a second translucent body pass.
+            int tint = me.copimine.client.EchoVanillaRenderer.ECHO_BODY_TINT;
             // V6 Phase 5: a RAGE player copy keeps this drained violet body, but
             // the alpha rides in the tint ARGB so the translucent render type
             // actually draws it semi-transparent instead of opaque.

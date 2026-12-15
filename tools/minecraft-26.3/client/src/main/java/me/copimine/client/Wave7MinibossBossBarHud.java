@@ -42,6 +42,7 @@ public final class Wave7MinibossBossBarHud {
     private static final Identifier PORTRAIT_ARCHMAGE = texture("wave7v2_portrait_archmage");
     private static final Identifier PORTRAIT_ECHO = texture("wave7v2_portrait_echo");
 
+    private static final Identifier SIGILS = texture("rift_trial_sigils");
     private static final int FRAME_WIDTH = 256;
     private static final int FRAME_HEIGHT = 32;
     private static final int WIDTH = 182;
@@ -278,6 +279,23 @@ public final class Wave7MinibossBossBarHud {
         gui.blit(RenderPipelines.GUI_TEXTURED, portrait(style),
                 x + PORTRAIT_LEFT, y + (HEIGHT - PORTRAIT_SIZE) / 2 - 1,
                 0F, 0F, PORTRAIT_SIZE, PORTRAIT_SIZE, 128, 128, 128, 128);
+        int glyph = "bone".equals(style)?0:"sculk".equals(style)?1:2;
+        int pulse = reduced ? 0 : (int)(1.5+1.5*Math.sin(now/(critical(progress)?86D:225D)));
+        gui.blit(RenderPipelines.GUI_TEXTURED,SIGILS,x+WIDTH-14-pulse,y+10-pulse,
+                glyph*16F,0F,12+2*pulse,12+2*pulse,16,16,64,16);
+        // A short hit response, specific to each trial's material.
+        if (!reduced && now-state.flashAtMillis<320) {
+            double t=Math.clamp((now-state.flashAtMillis)/320D,0,1);
+            for (int n=0;n<6;n++) {
+                int px=x+INNER_LEFT+(int)((innerWidth-3)*(n+t)/6);
+                int rise=switch(style) {
+                    case "bone" -> (n%2+1)*2;
+                    case "sculk" -> (int)(3+2*Math.sin(n*2+t*6));
+                    default -> (int)(2+4*Math.sin(Math.PI*t));
+                };
+                gui.fill(px,y+INNER_TOP-rise,px+2,y+INNER_TOP,((int)(220*(1-t))<<24)|(fillColor&0xffffff));
+            }
+        }
         var label = bar.getName();
         int percent = (int) Math.ceil(progress * 100D - .00001D);
         var value = net.minecraft.network.chat.Component.literal(Math.max(0, percent) + "%");

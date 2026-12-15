@@ -64,6 +64,11 @@ public final class Wave7WardenModel extends WardenModel {
         riftCrown.xRot = breath * 0.018F;
         chestPlate.yScale = 1.0F + Math.abs(pulse) * 0.055F;
         chestPlate.xRot = breath * 0.012F;
+        ModelPart chest = root().getChild("bone").getChild("body");
+        var frame = ((EndRiftRenderStateAccess) state).copimine$trialFrame();
+        float flare = frame == null ? .055F : .28F;
+        chest.getChild("west_mantle").zRot = -.26F - flare*(1+pulse);
+        chest.getChild("east_mantle").zRot = .26F + flare*(1+pulse);
         backSpines.zRot = pulse * 0.025F;
         backSpines.xRot = -0.04F + breath * 0.02F;
         // The shards fan outward on the breath and pull back on the beat, which
@@ -171,6 +176,19 @@ public final class Wave7WardenModel extends WardenModel {
 
         private static void addWardenDetails(net.minecraft.client.model.geom.builders.PartDefinition root) {
             var body = root.getChild("bone").getChild("body");
+            for (int side : new int[]{-1,1}) {
+                var mantle = body.addOrReplaceChild(side<0 ? "west_mantle":"east_mantle",
+                        CubeListBuilder.create().texOffs(0, 0).mirror(side>0)
+                                .addBox(-3,-2,-5,6,6,10), PartPose.offsetAndRotation(side*9,-19,0,0,0,side*.26F));
+                for (int i=0;i<3;i++) {
+                    mantle.addOrReplaceChild("resonator_"+i, CubeListBuilder.create().texOffs(4,4)
+                            .addBox(-1,-8-i*2,-1,2,9+i*2,2),
+                            PartPose.offsetAndRotation(side*(i+1),0,-3+i*3,-.24F*i,0,side*(.35F+i*.19F)));
+                    body.addOrReplaceChild("rib_"+side+"_"+i,CubeListBuilder.create().texOffs(12,6)
+                            .addBox(-4,-1,-1,8,2,2),
+                            PartPose.offsetAndRotation(side*(5+i),-9-i*3,-6,0,side*.18F,-side*.35F));
+                }
+            }
             body.getChild("head").addOrReplaceChild("rift_crown",
                     CubeListBuilder.create().texOffs(72, 0)
                             .addBox(-4.0F, -20.0F, -1.5F, 8.0F, 4.0F, 3.0F),

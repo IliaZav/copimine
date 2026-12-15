@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -259,10 +260,30 @@ def test_guardian_hud_preserves_thresholds_and_adds_phase_state():
     # Exact HP readout with a thousands separator and explicit HP suffix.
     assert '"%s / %s HP"' in source
     assert "groupDigits(" in source
-    # The six canonical thresholds are still exact and ordered.
-    assert "PHASE_MARKERS = {0.20F, 0.30F, 0.45F, 0.60F, 0.80F}" in source
-    for phase in ("AWAKENING", "HUNT", "RIFT", "OVERLOAD", "RAGE", "LAST_SEAL"):
-        assert phase in source
+    # The four approved ground phases give exactly three markers, and the
+    # numbers must be the server's own bands, not a client guess.
+    literal = re.search(r"PHASE_MARKERS = \{([^}]*)\}", source)
+    assert literal, "the compact bar must declare its phase markers"
+    markers = sorted(float(value.strip().rstrip("F"))
+                     for value in literal.group(1).split(",") if value.strip())
+    server = (ROOT / "copimine-end-event/src/me/copimine/endevent/domain/BossPhase.java"
+              ).read_text(encoding="utf-8")
+    bounds = {name: float(upper) for name, upper in
+              re.findall(r"^\s*([A-Z_]+)\((\d+\.\d+)D,", server, re.MULTILINE)}
+    assert bounds == {"AWAKENING": 1.0, "RIFT": 0.7, "OVERLOAD": 0.5, "LAST_SEAL": 0.3}, bounds
+    assert markers == [bounds["LAST_SEAL"], bounds["OVERLOAD"], bounds["RIFT"]], (
+        "client phase markers drifted from the server bands: "
+        f"{markers} vs 30/50/70 percent"
+    )
+    # Four forms, in rank order, and no survivor of the removed six-phase ladder.
+    for form in ("ПРОБУЖДЕНИЕ", "РАЗЛОМ", "ПЕРЕГРУЗКА", "ПОСЛЕДНЯЯ ПЕЧАТЬ"):
+        assert form in source, f"the {form} form name is missing"
+    assert "ОХОТА" not in source and "ЯРОСТЬ" not in source
+    assert '"HUNT"' not in source and '"RAGE"' not in source
+    # The Last Seal shield ledger is drawn on the fourth (grounded) form only.
+    assert "phase == 3 && state.shieldTotal() > 0" in source, (
+        "the shield pips must belong to the Last Seal form, not a legacy index"
+    )
     # Phase 6 shows the real server shield ledger, never an invented count.
     assert "state.shieldLiving()" in source
     assert "state.shieldTotal()" in source

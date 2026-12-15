@@ -71,6 +71,9 @@ public class Wave4PackRuntimeProbe {
     }
     static class Wave4ObeliskRuntimeState {
         UUID id = UUID.randomUUID(); ObeliskFireDirectorPolicy.FireSequence fireLease;
+        // Production staggers per-obelisk cues off this authored index, so the
+        // stub has to carry it or the extracted methods will not compile.
+        int ordinal;
         Object pulseLease, fireAim;
         ObeliskStage stage = ObeliskStage.ACTIVE;
         int currentHealth = 3, maxHealth = 3;

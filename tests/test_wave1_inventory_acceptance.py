@@ -536,32 +536,33 @@ def test_hoppers_cannot_move_or_collect_wave1_charge_tokens_into_unobserved_stor
 
 
 
-def test_live_carrier_never_leaves_the_pack_without_a_visible_charge():
-    """W305: a live carrier in CARRIER_ACTIVE must not be the only place the charge exists.
+def test_a_live_carrier_owns_the_charge_instead_of_a_floor_item():
+    """W305: a live carrier shows the charge on itself, never as a dead drop.
 
     The player clears the pack, sees no charge anywhere, and reads the wave as
     broken, because the drop only ever appeared after that one carrier died.
-    A charge the server believes in but the world does not hold is not a
-    hidden clue: it is a defect. The tick has to keep the two in agreement.
+    The approved answer is not a second floor item: the living carrier wears the
+    glow and the floor charge is spawned only when the carrier is gone.
     """
     tick = declaration(EVENT.read_text(encoding="utf-8"), 'private void tickCurrentCarrierObjective(')
     guard = tick.index('if (currentCarrierState.phase() == RiftCarrierPolicy.Phase.CARRIER_ACTIVE')
     end = tick.index('currentCarrierState.phase() == RiftCarrierPolicy.Phase.CHARGE_DROPPED', guard)
     window = tick[guard:end]
-    assert 'Entity liveCharge = currentCarrierChargeEntity();' in window, (
-        'an active carrier must guarantee a present charge even while it lives'
+    assert 'if (!isLiveOwnedEntity(currentCarrierState.carrier()))' in window, (
+        'the floor charge has to be gated on a carrier that is really gone'
     )
-    assert 'spawnCurrentCarrierCharge' in window
-    assert 'currentCarrierChargeEntity()' in window
-    # The invariant is the CHARGE, not the carrier: gating the drop on the
-    # carrier alone left the pack empty whenever a carrier read alive while its
-    # drop was gone (removed, never persisted, or a fresh carrier chosen in the
-    # same tick its predecessor died).
-    assert 'liveCharge == null || !liveCharge.isValid()' in window, (
-        'the drop must be restored whenever the world holds no live charge'
+    assert 'spawnCurrentCarrierCharge(fallback);' in window, (
+        'a carrier that died must leave a real, collectable drop'
     )
-    guard_call = window.index('spawnCurrentCarrierCharge(fallback);')
-    charge_guard = window.index('liveCharge == null || !liveCharge.isValid()')
-    assert charge_guard < guard_call, (
-        'the charge presence check has to gate the spawn, not follow it'
+    assert 'removeCurrentCarrierChargeVisual()' in window, (
+        'a live carrier must not keep a duplicate uncollectable item on the floor'
     )
+    assert 'updateCurrentCarrierMarker(livingCarrier)' in window, (
+        'the living carrier is where the charge stays visible'
+    )
+    assert 'currentCarrierChargeLocation = livingCarrier.getLocation().clone()' in window, (
+        'the fallback drop point must follow the carrier'
+    )
+    assert window.index('!isLiveOwnedEntity(currentCarrierState.carrier())') < window.index(
+        'spawnCurrentCarrierCharge(fallback);'
+    ), 'the carrier liveness check has to gate the spawn, not follow it'

@@ -1,0 +1,72 @@
+// Standalone pixel art for the four Guardian HUD forms and siege effects.
+const fs = require('node:fs'), zlib = require('node:zlib'), path = require('node:path');
+const dir=path.resolve(__dirname,'../../tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/textures/gui');
+fs.mkdirSync(dir,{recursive:true});
+function sheet(file, n, size, draw) {
+  const width=n*size, stride=1+4*width, buf=Buffer.alloc(size*stride);
+  const num=v=>{const b=Buffer.alloc(4);b.writeUInt32BE(v>>>0);return b};
+  function chunk(name,data){
+    const value=Buffer.concat([Buffer.from(name),data]);
+    let crc=-1;
+    for(const byte of value){crc^=byte;for(let i=8;i--;)crc=crc>>>1^((crc&1)?0xedb88320:0)}
+    return Buffer.concat([num(data.length),value,num(~crc)]);
+  }
+  for(let i=0;i<n;i++)draw(i,(x,y,color)=>{
+    if(x>=0&&y>=0&&x<size&&y<size)buf.writeUInt32BE((color*256+255)>>>0,y*stride+1+(i*size+x)*4);
+  });
+  fs.writeFileSync(path.join(dir,file+'.png'),Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
+    chunk('IHDR',Buffer.concat([num(width),num(size),Buffer.from([8,6,0,0,0])])),
+    chunk('IDAT',zlib.deflateSync(buf)),chunk('IEND',Buffer.alloc(0))]));
+}
+sheet('rift_four_crowns',4,32,(i,p)=>{
+ const light=[0xe6bbff,0xa6ffff,0xffef91,0xfef5ff][i],mid=[0x9357ec,0x268bb9,0xf85721,0xd644f2][i],
+       dark=[0x3c2562,0x16465c,0x792522,0x69158f][i];
+ for(let y=0;y<32;y++)for(let x=0;x<32;x++){
+   const d=Math.hypot(x-15.5,y-16);
+   if(d<15)p(x,y,d>14?mid:d>12?dark:0x100b1f);
+ }
+ for(let side of [-1,1]){
+   const dot=(x,y,c)=>p(side<0?15-x:16+x,y,c);
+   for(let y=0;y<17;y++){
+     const x=Math.round(6+Math.sin(y*.12)*6+(i===1?Math.sin(y*.4)*2:0));
+     for(let k=-2;k<=2;k++)dot(x+k,16-y,k===-2?0x0b0716:y>13?light:k===1?mid:dark);
+     if(i===2 && y>3&&y<13)dot(x-3,16-y,light);
+     if(i===3 && y>4){dot(5+Math.round(y*.21),18-y,mid);dot(4+Math.round(y*.21),18-y,light)}
+   }
+   for(let y=10;y<30;y++)for(let x=0;x<10;x++){
+     const edge=y<13?6+y-10:y>21?9-Math.floor((y-21)*.65):9;
+     if(x<=edge)dot(x,y,x===edge?0x080614:y===10||x===edge-1?dark:(x+y)%11===0?0x302344:0x191329);
+   }
+   for(let x=1;x<9;x++){
+     const y=19-Math.floor(x/3);
+     dot(x,y-2,dark);dot(x,y-1,mid);dot(x,y,light);dot(x,y+1,x>2&&x<7?0xffffff:mid);
+     if(i===2||i===3)dot(x,23+Math.floor(x/3),x%2?light:mid);
+     if(i===1)dot(x,14-Math.floor(x/3),light);
+   }
+   for(let y=0;y<9;y++){
+     dot(Math.round(1.7*Math.sin(y*.39)),10+y,mid);
+     dot(0,12+y%4,light);
+     if(i===3)dot(8+Math.round(3*Math.sin(y*.67)),22+y,y%3?mid:light);
+     if(i===2)dot(3+(y%3),7+y,mid);
+   }
+ }
+});
+sheet('rift_trial_sigils',4,16,(i,p)=>{
+ const light=[0xffe6be,0x97fffd,0xffc7ff,0xe3abff][i],mid=[0xb87150,0x22bda7,0xde3bc3,0x8946dc][i];
+ for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+   const a=Math.abs(x-7.5),b=Math.abs(y-7.5);
+   const v=[a===b||a<2&&b>4||b<2&&a>4,b<1.5||a%3===.5&&b<8-a,
+            a+b===7||a+b===4||a<1&&b<2,a+b<=8&&b<6][i];
+   if(v)p(x,y,a+b<6?light:mid);
+ }
+});
+
+ // Faceted obsidian with two braided, tapering veins for the siege and trial meshes.
+sheet('rift_veins',1,64,(_,pixel)=>{
+  for(let y=0;y<64;y++)for(let x=0;x<64;x++){
+    const wave=16*Math.sin(x*Math.PI/16), d=Math.abs(Math.abs(y-31.5)-Math.abs(wave));
+    const grain=(x*13+y*7+(x^y)*11)%23;
+    const value=d<1.6||y<2||y>61?255:d<4?215:134+grain+((x>>3^y>>3)&1)*26;
+    pixel(x,y,value*0x010101);
+  }
+});

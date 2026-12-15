@@ -28628,7 +28628,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         int main = replicaState.find(strategy.rangedPermille() >= strategy.meleePermille()
                 ? me.copimine.endevent.domain.wave7.EchoLoadoutState.Kind.CROSSBOW
                 : me.copimine.endevent.domain.wave7.EchoLoadoutState.Kind.MELEE);
+        if (main < 0) main = replicaState.findPreferredMelee(false);
         if (main < 0) main = replicaState.selectedSlot();
+        carrier.setGlowing(false);
         replica.equip(carrier.getEquipment(), main, 40);
         carrier.setCustomName(ChatColor.DARK_PURPLE + "Echo " + ownerName(cell.owner()));
         carrier.setCustomNameVisible(false);
@@ -30973,7 +30975,28 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         riftRamLastRoarImpact = -1;
         riftRam = new me.copimine.endevent.runtime.RiftRamEncounter(
                 new me.copimine.endevent.runtime.RiftRamEncounter.Host() {
+            private int markedStage = -1;
+            private UUID markedRam;
+            private void ensureRamStage(Ravager actor) {
+                if (actor == null || riftRam == null || !actor.isValid()) return;
+                int stage = Math.clamp(riftRam.impacts(),0,7);
+                if (stage == markedStage && actor.getUniqueId().equals(markedRam)) return;
+                actor.customName(net.kyori.adventure.text.Component.translatable(
+                        "copimine.rift.ram.stage." + stage, "Таран Разлома"));
+                markedStage = stage;
+                markedRam = actor.getUniqueId();
+                bindEventEntityClientForOnlinePlayers(actor, true);
+            }
+            public void footfall(Ravager actor, Location origin, boolean finale) {
+                Location ground = origin.clone();
+                ground.setY(floorY()+1.0);
+                publishSpellContact(finale ? "ram_finish" : "ram_quake", actor, UUID.randomUUID(),
+                        ground, new Vector(1,0,0),
+                        me.copimine.endevent.domain.RamMovingEarthquakePolicy.FRONT_MAX_RADIUS, 1,
+                        me.copimine.endevent.domain.RamMovingEarthquakePolicy.BEAT_FRONT_TICKS);
+            }
             public void pose(Ravager actor, String pose, int durationTicks) {
+                ensureRamStage(actor);
                 sendWaveMobPose(actor,pose,Math.max(50L,durationTicks*50L));
             }
             public void pose(Skeleton actor, String pose, int durationTicks) {
@@ -30985,7 +31008,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             public void abilitySound(Ravager actor, String cue) {
                 playEncounterAbilityAudio(actor, cue);
                 if ("ram_stomp".equals(cue)) playCasterSpellBody(actor, null, cue, actor.getLocation(), 14);
-                if ("ram_charge".equals(cue)) playCasterSpellBody(actor, null, "hunt_dash", actor.getLocation(), 14);
+                if ("ram_charge".equals(cue) || "ram_impact".equals(cue)) {
+                    boolean drive = "ram_charge".equals(cue);
+                    Vector heading = actor.getLocation().getDirection().setY(0);
+                    if (heading.lengthSquared() < .001) heading = new Vector(1,0,0);
+                    publishSpellContact(drive ? "ram_drive" : "ram_impact", actor, actor.getUniqueId(),
+                            actor.getLocation(), heading.normalize(), drive ? 4.8 : 5.6, 1,
+                            drive ? me.copimine.endevent.domain.RiftRamPolicy.chargeWindupTicks() : 12);
+                }
             }
             public boolean active() {
                 return activeWave == 6 && ownerGeneration == generation
@@ -31160,6 +31190,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 return saveStateSync();
             }
             public void visualsChanged() {
+                if (riftRam != null && riftRam.id() != null && Bukkit.getEntity(riftRam.id()) instanceof Ravager actor)
+                    ensureRamStage(actor);
                 for (Player viewer : activeWaveParticipants()) refreshClientBindingsForPlayer(viewer);
             }
             public void log(String message) {
@@ -32041,7 +32073,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     continue;
                 }
                 String role = readString(actor, keyTrialRole);
-                if (!Wave7MinibossBossBarPolicy.ownsBar(role)) {
+                if (!Wave7MinibossBossBarPolicy.ownsBar(role) || "PERSONAL_ECHO".equals(role) || "ECHO".equals(role)) {
                     continue;
                 }
                 alive.add(actorId);
@@ -33025,8 +33057,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 // Reuse the last second of the scene for the first body warning.
                 // The callback may reserve a body early; admission stays gated at 360t.
                 long warningAt = WaveTwoCinematicPolicy.INTRO_MILLIS - WAVE_TWO_PHANTOM_WARNING_TICKS * 50L;
-                if (waveTwoIntroAgeMillis() == warningAt && !waveSpawnSchedule.isEmpty()
-                        && waveSpawnSchedule.getFirst().endermen() > 0 && waveTwoPhantomWarningTask == null) {
+                if (waveTwoIntroAgeMillis() >= warningAt && !waveSpawnSchedule.isEmpty()
+                        && waveSpawnSchedule.getFirst().endermen() > 0 && waveTwoPhantomWarningTask == null
+                        && waveTwoPhantomActivationState == null) {
                     tryBeginWaveTwoPhantomActivation(core.getWorld(), core, waveSpawnSchedule.getFirst(), 1);
                 }
                 return;
@@ -40535,6 +40568,17 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         namedEchoReplicas.put(carrier.getUniqueId(), replica);
         if (!synchronizeNamedEchoShield(carrier, current, replica)) return false;
+        if (carrier.isGlowing()) carrier.setGlowing(false);
+        var gear = carrier.getEquipment();
+        if (gear != null && !carrier.hasActiveItem()) {
+            int melee = replica.state().findPreferredMelee(false);
+            if (gear.getItemInMainHand().getType().isAir() && melee >= 0)
+                gear.setItemInMainHand(replica.stack(melee));
+            if (gear.getBoots() == null || gear.getBoots().getType().isAir()) gear.setBoots(replica.stack(36));
+            if (gear.getLeggings() == null || gear.getLeggings().getType().isAir()) gear.setLeggings(replica.stack(37));
+            if (gear.getChestplate() == null || gear.getChestplate().getType().isAir()) gear.setChestplate(replica.stack(38));
+            if (gear.getHelmet() == null || gear.getHelmet().getType().isAir()) gear.setHelmet(replica.stack(39));
+        }
         boolean sameWorld = owner.getWorld().equals(world) && carrier.getWorld().equals(world);
         // Audit ECHO error 6: combat admission used to require BOTH bodies inside
         // this owner's own radial wedge, so a legitimate duel broke the moment the
@@ -40543,11 +40587,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         java.util.List<Wave7EchoDuelCellPolicy.Cell> sharedCells =
                 realitySplitTrialController.echoDuelCells(cell.chamber());
         boolean ownerInCell = sameWorld && Wave7EchoDuelCellPolicy.allowsSharedRegionAccess(
-                sharedCells, cell.owner(), owner.getLocation().getX() - core.getX(),
-                owner.getLocation().getZ() - core.getZ());
+                sharedCells, cell.owner(), owner.getLocation().getX() - realmCore.getX(),
+                owner.getLocation().getZ() - realmCore.getZ());
         boolean actorInCell = sameWorld && Wave7EchoDuelCellPolicy.allowsSharedRegionAccess(
-                sharedCells, cell.owner(), carrier.getLocation().getX() - core.getX(),
-                carrier.getLocation().getZ() - core.getZ());
+                sharedCells, cell.owner(), carrier.getLocation().getX() - realmCore.getX(),
+                carrier.getLocation().getZ() - realmCore.getZ());
         double distanceSquared = carrier.getLocation().distanceSquared(owner.getLocation());
         EchoDuelCombatRuntimeAdapter.Scope scope;
         try {
@@ -40583,11 +40627,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             // Restore the controller receipt so no uncommitted quantity leaks through the cache.
             return restoreNamedEchoReplica(carrier, current);
         }
-        if (!commitNamedEchoCombatAction(world, core, trial, cell, owner, carrier, replica, decision.get())) {
+        if (!commitNamedEchoCombatAction(world, realmCore, trial, cell, owner, carrier, replica, decision.get())) {
             return false;
         }
         showEchoCommitment(carrier, owner, decision.get().action());
-        driveNamedEchoMovement(carrier, owner, core, cell, decision.get().intent());
+        driveNamedEchoMovement(carrier, owner, realmCore, cell, decision.get().intent());
         driveNamedEchoGait(carrier, decision.get(), carrier.hasLineOfSight(owner));
         sendNamedEchoView(carrier.getUniqueId(), "END_ECHO_STATE");
         return true;
@@ -41119,7 +41163,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // Never interrupt a committed use or HOLD. Approach the exit shoulder of
         // a circling owner, bait their measured swing, then contest the opening.
         if (sight && intent!=EchoDuelCombatRuntimeAdapter.MovementIntent.KITE) {
-            if (shield && range<4.8D) {
+            if (sight && owner.isHandRaised() && !shield && !drinking && range > 2.6 && range < 10)
+            preferred = lateral.clone().multiply(handed).add(toOwner.clone().multiply(.38));
+        if (shield && range<4.8D) {
                 preferred=lateral.clone().multiply(handed).add(toOwner.clone().multiply(range>3 ? .55 : -.18));
             } else if (drinking || (justSwung && range>2.3D)) {
                 preferred=toOwner.clone().add(lateral.clone().multiply(Math.clamp(lateralSpeed*2,-.55,.55)));
@@ -41152,6 +41198,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
             if (!clear || !isNamedEchoCellTransitionAllowed(cell.owner(), from, step, core)) continue;
+            if (sight && range < 6.0 && carrier.isOnGround() && !carrier.hasActiveItem()) {
+                Vector motion = carrier.getVelocity();
+                if (motion.getX()*motion.getX()+motion.getZ()*motion.getZ() < .1024) {
+                    carrier.getPathfinder().stopPathfinding();
+                    Vector push = stride.clone().multiply(justSwung || due ? .34 : .26);
+                    carrier.setVelocity(new Vector(motion.getX()*.36 + push.getX(), motion.getY(),
+                            motion.getZ()*.36 + push.getZ()));
+                    Location gaze = from.clone().setDirection(owner.getEyeLocation().toVector()
+                            .subtract(carrier.getEyeLocation().toVector()));
+                    carrier.setRotation(gaze.getYaw(), gaze.getPitch());
+                    return;
+                }
+            }
             if (carrier.getPathfinder().moveTo(step, speed)) return;
         }
         carrier.getPathfinder().stopPathfinding();
@@ -46685,6 +46744,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 me.copimine.protocol.Wave7AnimationFrame.Action.valueOf(action),
                 me.copimine.protocol.Wave7AnimationFrame.Stage.valueOf(stage), cast, elapsed, duration); }
         catch (IllegalArgumentException unsupported) { return; }
+        if (!same && actor instanceof LivingEntity living && ("WINDUP".equals(stage) || "RELEASE".equals(stage))) {
+            boolean launch = "RELEASE".equals(stage);
+            boolean bass = action.startsWith("WARDEN_"), bow = action.startsWith("MARKSMAN_");
+            Sound cue = bass ? (launch ? Sound.ENTITY_WARDEN_SONIC_BOOM : Sound.BLOCK_SCULK_SENSOR_CLICKING)
+                    : bow ? (launch ? Sound.ENTITY_ARROW_SHOOT : Sound.ITEM_CROSSBOW_LOADING_START)
+                    : (launch ? Sound.BLOCK_RESPAWN_ANCHOR_CHARGE : Sound.BLOCK_AMETHYST_BLOCK_CHIME);
+            playTrialSound(actor, actor.getLocation(), cue, launch ? .49F : .34F,
+                    (bass ? .7F : 1.05F) + frame.action().ordinal()%5 * .075F);
+            if (launch) publishSpellContact(bass ? "trial_sculk" : bow ? "trial_volley" : "trial_prism",
+                    living, actor.getUniqueId(), living.getEyeLocation(), living.getEyeLocation().getDirection(),
+                    bass ? 2.35 : 1.45, bow ? 3.5 : 2.2, 11);
+        }
         trialPoseEmissions.put(actor.getUniqueId(), new TrialPoseEmission(generation, eventId, cast, action,
                 stage, same ? previous.startedTick() : eventTickCounter - elapsed / 50L, duration, eventTickCounter));
         if (instance == null) return;
@@ -66563,7 +66634,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 allActive = false;
                 continue;
             }
-            if (eventTickCounter % 10L == 0L) {
+            if (Math.floorMod(eventTickCounter / 5 + state.ordinal, 4) == 0) {
                 renderObeliskActive(state);
             }
             // Continue the exact in-flight owner before selecting a new action.
@@ -67072,7 +67143,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         value.setBrightness(new Display.Brightness(15, 15));
                         value.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
                         value.setBillboard(Display.Billboard.FIXED);
-                        value.setViewRange(64.0F);
+                        value.setViewRange(1.25F);
                         value.setDisplayWidth(ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS * 1.18F);
                         value.setDisplayHeight(ObeliskGeometryPolicy.VISUAL_FULL_HEIGHT_BLOCKS * 1.32F);
                         value.setPersistent(false);
@@ -67373,7 +67444,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Location from = ability.equals("pulse") ? state.base().clone().add(0, .05D, 0) : crown;
         // Reflection is warned at the crown. Keep the locked aim server-side;
         // the client must not reveal the future projectile trajectory.
-        Location to = ability.equals("reflect") ? from.clone()
+        Location to = ability.equals("reflect") ? from.clone().add(0, .45D, 0)
                 : ability.equals("pulse") ? from.clone().add(Math.min(5, Math.max(0, radius)), 0, 0) : mark;
         for (Player viewer : eventAudience()) if (isEventParticleViewer(viewer, from))
             sendWorldBeamPacket(viewer, key, from, to, stage.equals("charge") ? 0xD19AFF : 0xFCDBFF, .12F);
@@ -67429,12 +67500,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
     private final Set<BlockDisplay> fallingObeliskShards = new HashSet<>();
 
     private void fractureObelisk(Location base) {
-        if(fallingObeliskShards.size()>=48) return;
+        int slots = Math.min(8, 16 - fallingObeliskShards.size());
+        if(slots <= 0) return;
         long serial=generation;
         List<BlockDisplay> shards=new ArrayList<>();
-        for(int i=0;i<16;i++) {
+        for(int i=0;i<slots;i++) {
             double a=i*2.399963D;
-            Location at=base.clone().add(Math.cos(a)*.59,.18+i*.19,Math.sin(a)*.59);
+            Location at=base.clone().add(Math.cos(a)*.59,.18+i*.38,Math.sin(a)*.59);
             if(!at.getWorld().isChunkLoaded(at.getBlockX()>>4,at.getBlockZ()>>4)) continue;
             Material material=switch(i%4) {
                 case 0 -> Material.AMETHYST_BLOCK;
@@ -67466,17 +67538,22 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     float t=Math.clamp((age-i%4)/26F,0F,1F);
                     double a=i*2.399963D;
                     float r=t*(1.55F+i%5*.43F);
-                    float y=4F*t*(1F-t)*(1.4F+i%4*.44F) - t*(1.05F+i*.19F);
-                    float size=.36F*(1-t*t*t);
-                    piece.setInterpolationDuration(2);
+                    float y=4F*t*(1F-t)*(1.4F+i%4*.44F) - t*(1.05F+i*.38F);
+                    if (t >= 1F) {
+                        piece.remove();
+                        fallingObeliskShards.remove(piece);
+                        continue;
+                    }
+                    float size=Math.max(.035F,.42F*(1-t*t*t));
+                    piece.setInterpolationDuration(4);
                     piece.setInterpolationDelay(0);
                     piece.setTransformation(new Transformation(new Vector3f((float)Math.cos(a)*r,y,(float)Math.sin(a)*r),
                             new org.joml.Quaternionf().rotateX(t*(3+i%4)).rotateZ(t*5),
                             new Vector3f(size,size*(1+i%3),size),new org.joml.Quaternionf()));
                 }
-                age+=2;
+                age+=4;
             }
-        }.runTaskTimer(this,1L,2L);
+        }.runTaskTimer(this,1L,4L);
     }
 
     private void renderObeliskDestruction(Wave4ObeliskRuntimeState state) {
@@ -67493,11 +67570,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         }
         // A bright core flash, then a purple/cyan shockwave ring that reads even
         // at arena distance, then collapsing debris.
-        spawnEventParticle(base, Particle.EXPLOSION_EMITTER, 1, 0.0D, 0.0D, 0.0D, 0.0D);
+        spawnEventParticle(base, Particle.EXPLOSION, 1, 0.0D, 0.0D, 0.0D, 0.0D);
         spawnEventParticle(base, Particle.FLASH, 1, 0.0D, 0.0D, 0.0D, 0.0D);
         for (int ring = 0; ring < 3; ring++) {
             double radius = 1.4D + ring * 1.1D;
-            int points = 18 + ring * 6;
+            int points = 10 + ring * 3;
             for (int i = 0; i < points; i++) {
                 double angle = Math.PI * 2.0D * i / points;
                 Location point = base.clone().add(Math.cos(angle) * radius,
@@ -67508,11 +67585,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                                 1.3F - ring * 0.15F));
             }
         }
-        spawnEventParticle(base, Particle.END_ROD, 40, 0.9D, 1.2D, 0.9D, 0.22D);
-        spawnEventParticle(base, Particle.REVERSE_PORTAL, 30, 0.8D, 1.0D, 0.8D, 0.06D);
-        spawnEventParticle(base, Particle.SOUL_FIRE_FLAME, 24, 0.7D, 0.9D, 0.7D, 0.08D);
+        spawnEventParticle(base, Particle.END_ROD, 10, 0.9D, 1.2D, 0.9D, 0.22D);
+        spawnEventParticle(base, Particle.REVERSE_PORTAL, 12, 0.8D, 1.0D, 0.8D, 0.06D);
+        spawnEventParticle(base, Particle.SOUL_FIRE_FLAME, 8, 0.7D, 0.9D, 0.7D, 0.08D);
         // Debris falls rather than hovers, so the tower reads as having come apart.
-        spawnEventParticle(base.clone().add(0.0D, 1.2D, 0.0D), Particle.CRIT, 36,
+        spawnEventParticle(base.clone().add(0.0D, 1.2D, 0.0D), Particle.CRIT, 12,
                 1.1D, 0.4D, 1.1D, 0.18D);
         world.playSound(base, Sound.ENTITY_ENDER_DRAGON_HURT, SoundCategory.HOSTILE, 0.9F, 0.55F);
         world.playSound(base, Sound.BLOCK_AMETHYST_BLOCK_BREAK, SoundCategory.BLOCKS, 1.0F, 0.6F);
@@ -68101,7 +68178,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     Vector right=tangent.clone().crossProduct(Math.abs(tangent.getY())>.95
                             ? new Vector(1,0,0) : new Vector(0,1,0)).normalize();
                     Vector normal=tangent.clone().crossProduct(right);
-                    int samples = Math.clamp((int)Math.ceil(line.length()*1.5D), 1, 4);
+                    int samples = Math.clamp((int)Math.ceil(line.length()), 1, 2);
                     var viewers = eventAudience();
                     for(int i=0;i<samples;i++) {
                         double u=(i+.5D)/samples, angle=(state.ageTicks()-5+u*5)*.8D;
@@ -68115,7 +68192,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
             state.lastLocation(point);
-            if (state.ageTicks() % 5 == 0) {
+            if (state.ageTicks() % 10 == 0) {
                 renderRiftFireballTrail(point, state.reflected());
             }
         }
@@ -73496,7 +73573,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         var lane = spellLane(origin, direction, (float) radius, (float) reach);
         var viewers = eventAudience().stream()
                 .filter(viewer -> isEventParticleViewer(viewer, origin)
-                        && (!"warden_echo_contact".equals(token) || isTrialViewer(actor, viewer, origin)))
+                        && (!(token.startsWith("trial_") || "warden_echo_contact".equals(token)) || isTrialViewer(actor, viewer, origin)))
                 .toList();
         if (viewers.isEmpty()) return;
         spellCasts.publishScoped(new me.copimine.endevent.runtime.SpellCastRuntime.CastKey(

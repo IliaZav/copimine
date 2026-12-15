@@ -42,7 +42,7 @@ public final class EndRiftBossBarHud {
     private static final int PORTRAIT_Y = 2;
     private static final int PORTRAIT_SIZE = 20;
     private static final int TITLE_Y = 1;
-    private static final int STATUS_Y = 15;
+    private static final int STATUS_Y = 18;
     private static final int INNER_LEFT = 26;
     private static final int INNER_RIGHT = 218;
     private static final int INNER_TOP = 11;
@@ -54,26 +54,29 @@ public final class EndRiftBossBarHud {
     private static final int MAX_SHIELD_PIPS = 8;
     private static final int SHIELD_PIP_STEP = 6;
 
-    /** Health thresholds for the five transitions between six boss phases. */
-    private static final float[] PHASE_MARKERS = {0.20F, 0.30F, 0.45F, 0.60F, 0.80F};
+    /** Server BossPhasePolicy thresholds, sorted left to right. */
+    private static final float[] PHASE_MARKERS = {0.30F, 0.50F, 0.70F};
+    private static final Identifier CROWNS = Identifier.fromNamespaceAndPath(
+            "copimineclient","textures/gui/rift_four_crowns.png");
+    private static final String[] FORM_NAMES = {"I   ПРОБУЖДЕНИЕ","II   РАЗЛОМ","III   ПЕРЕГРУЗКА","IV   ПОСЛЕДНЯЯ ПЕЧАТЬ"};
+    /**
+     * The four approved ground phases, in server rank order.
+     *
+     * <p>{@link #phaseIndex(String)} already returns that rank, so the form is a
+     * plain clamp: the legacy six-phase ladder is gone and must not come back
+     * through an index table.</p>
+     */
+    static int form(int phase) { return Math.max(0, Math.min(FORM_NAMES.length - 1, phase)); }
     /** Pre-built text nodes: render() runs every frame and must not allocate. */
     private static final Component TITLE_COMPONENT = Component.literal("СТРАЖ РАЗЛОМА");
-    private static final String[] SHORT_PHASE_LABELS =
-            {"ПРОБУЖДЕНИЕ", "ОХОТА", "РАЗЛОМ", "ПЕРЕГРУЗКА", "ЯРОСТЬ", "ПЕЧАТЬ"};
-    private static final Component[] PHASE_COMPONENTS =
-            new Component[SHORT_PHASE_LABELS.length];
     private static final Component CAST_COMBAT = Component.literal(castLabel(""));
     private static final Component CAST_CHANNEL = Component.literal(castLabel("TELEGRAPHING"));
     private static final Component CAST_ATTACK = Component.literal(castLabel("EXECUTING"));
     private static final Component CAST_RECOVERY = Component.literal(castLabel("RECOVERY"));
 
     static {
-        for (int i = 0; i < PHASE_COMPONENTS.length; i++) {
-            PHASE_COMPONENTS[i] = Component.literal(
-                    SHORT_PHASE_LABELS[Math.min(i, SHORT_PHASE_LABELS.length - 1)]);
-        }
-        if (PHASE_MARKERS.length != 5) {
-            throw new IllegalStateException("End Rift phase markers must be five");
+        if (PHASE_MARKERS.length != FORM_NAMES.length - 1) {
+            throw new IllegalStateException("End Rift phase markers must be three");
         }
     }
 
@@ -242,15 +245,29 @@ public final class EndRiftBossBarHud {
         }
 
         // Real supplied 37-cube head, exactly as extracted from the model.
-        context.blit(RenderPipelines.GUI_TEXTURED, PORTRAIT,
-                x + PORTRAIT_X, y + PORTRAIT_Y,
-                0F, 0F, PORTRAIT_SIZE, PORTRAIT_SIZE, 128, 128, 128, 128);
+        int form = form(phase);
+        double transition = reduced || phaseChangedAtMillis==0 ? 1 :
+                Math.clamp((now-phaseChangedAtMillis)/700D,0,1);
+        int pop = (int)Math.round(Math.sin(Math.PI*transition)*3);
+        context.blit(RenderPipelines.GUI_TEXTURED,CROWNS, x-pop, y-pop,
+                form*32F,0F,24+2*pop,24+2*pop,32,32,128,32);
+        context.fill(x+INNER_LEFT,y+16,x+INNER_RIGHT,y+26,0xBB100B1F);
+        context.text(client.font, FORM_NAMES[form], x+INNER_LEFT+2,y+17,brighten(phaseColor));
+        if (form!=3 || state.shieldTotal()==0) {
+            var action = castComponent(state.castState());
+            if (client.font.width(action)+client.font.width(FORM_NAMES[form])+8 < trackWidth)
+                context.text(client.font,action,x+INNER_RIGHT-client.font.width(action)-2,y+17,0xFFF2ECFF);
+        }
+        for(int i=0;i<4;i++) {
+            int px=x+2+i*6;
+            context.fill(px,y+24,px+4,y+26,i<=form ? phaseColor : 0xFF382445);
+        }
         context.text(client.font, TITLE_COMPONENT, x + INNER_LEFT, y + TITLE_Y, 0xFFF6E8FF);
         Component healthLabel = healthComponent(state.health(), state.maxHealth());
         context.text(client.font, healthLabel,
                 x + INNER_RIGHT - client.font.width(cachedHealthText),
                 y + TITLE_Y, 0xFFE7E8F2);
-        if (phase == 5 && state.shieldTotal() > 0) {
+        if (phase == 3 && state.shieldTotal() > 0) {
             drawShieldPips(context, x, y, state.shieldLiving(), state.shieldTotal());
         }
     }
@@ -380,13 +397,10 @@ public final class EndRiftBossBarHud {
 
     private static int phaseColor(String phaseId) {
         return switch (phaseId) {
-            case "AWAKENING" -> 0xFF9A62FF;
-            case "HUNT" -> 0xFF42C9FF;
-            case "RIFT" -> 0xFFF34CDB;
-            case "OVERLOAD" -> 0xFFFFC857;
-            case "RAGE" -> 0xFFFF4F61;
-            case "LAST_SEAL" -> 0xFFF4F4FF;
-            default -> 0xFFB56CFF;
+            case "RIFT" -> 0xFF40DDEC;
+            case "OVERLOAD" -> 0xFFFF7238;
+            case "LAST_SEAL" -> 0xFFDF71FF;
+            default -> 0xFF9A62FF;
         };
     }
 
@@ -408,14 +422,12 @@ public final class EndRiftBossBarHud {
         cachedBossUuid = null;
     }
 
-    /** Index into the six-frame phase aura/glyph atlases. */
+    /** Rank of the four approved ground phases; unknown ids read as AWAKENING. */
     static int phaseIndex(String phaseId) {
         return switch (phaseId == null ? "" : phaseId) {
-            case "HUNT" -> 1;
-            case "RIFT" -> 2;
-            case "OVERLOAD" -> 3;
-            case "RAGE" -> 4;
-            case "LAST_SEAL" -> 5;
+            case "RIFT" -> 1;
+            case "OVERLOAD" -> 2;
+            case "LAST_SEAL" -> 3;
             default -> 0;
         };
     }

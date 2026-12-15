@@ -41,6 +41,11 @@ public class MainTickWaveDispatch {
   String lastMainThreadPhase; int lastMainThreadWave, activeWave, objectives, bosses, profileTicks, returnTicks,
       echoTicks, wave6RuntimeTicks;
   EventPhase phase = EventPhase.READY_FOR_PLAYERS; Object boss;
+  // Gate visuals are presentation only; the probe keeps them inert so the
+  // twice-per-100-ticks guard never allocates or touches Bukkit.
+  java.util.Set<java.util.UUID> gateModelVisuals = new java.util.LinkedHashSet<>();
+  boolean isGateConfigured() { return false; }
+  void ensureGateModelVisual() { }
   static class BridgeTicker { int ticks; void tick() { ticks++; } }
   boolean isEnabled() { return enabled; }
   Object liveBoss() { return boss; }

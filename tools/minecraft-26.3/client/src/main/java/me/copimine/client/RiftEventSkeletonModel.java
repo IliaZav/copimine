@@ -182,8 +182,11 @@ public final class RiftEventSkeletonModel extends SkeletonModel<SkeletonRenderSt
                         new ModelUvBounds.Box(56, 16, 2.0F, -10.0F, -1.0F,
                                 1.0F, 3.0F, 1.0F)),
                 PartPose.ZERO);
-        head.addOrReplaceChild("marksman_sight", cube(48, 16,
-                        -2.0F, -10.0F, -4.25F, 4.0F, 2.0F, 0.75F),
+        head.addOrReplaceChild("marksman_sight", ModelUvBounds.boxes(TEXTURE_WIDTH, TEXTURE_HEIGHT,
+                        new ModelUvBounds.Box(40, 16, -4.4F, -6.1F, -4.45F, 8.8F, 1.4F, .6F),
+                        new ModelUvBounds.Box(48, 16, -3.2F, -5.7F, -5.25F, 2.4F, 2.4F, 1F),
+                        new ModelUvBounds.Box(48, 16,
+                        -2.0F, -10.0F, -4.25F, 4.0F, 2.0F, 0.75F)),
                 PartPose.ZERO);
         body.addOrReplaceChild("marksman_quiver", ModelUvBounds.boxes(TEXTURE_WIDTH, TEXTURE_HEIGHT,
                         new ModelUvBounds.Box(40, 20, 1.8F, 1F, 1.9F, 2.4F, 8F, 2F),

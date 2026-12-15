@@ -48,21 +48,42 @@ def test_compact_frame_is_the_real_transparent_hud_resource():
     assert "REAL HP" not in source, "implementation jargon leaked into the player HUD"
 
 
-def test_portrait_is_rendered_from_the_actual_supplied_head():
-    import hashlib
-    import json
-    assets = ROOT / "CopiMineClient/src/main/resources/assets/copimineclient"
-    portrait = assets / "textures/gui/end_rift_guardian_head_portrait.png"
-    manifest = json.loads(portrait.with_suffix(".manifest.json").read_text())
-    assert manifest["bone"] == "head" and manifest["cubes"] == 37
-    assert manifest["geometrySha256"] == hashlib.sha256((assets / "models/entity/end_rift_guardian/geometry.json").read_bytes()).hexdigest()
-    assert manifest["textureSha256"] == hashlib.sha256((assets / "textures/entity/end_rift_user_boss.png").read_bytes()).hexdigest()
-    assert manifest["portraitSha256"] == hashlib.sha256(portrait.read_bytes()).hexdigest()
-    image = Image.open(portrait)
-    assert image.size == (128, 128) and image.mode == "RGBA"
-    assert image.getchannel("A").getextrema() == (0, 255)
+def test_the_four_crowns_atlas_is_the_real_shipped_form_indicator():
+    """The compact bar shows one authored crown per approved ground phase.
+
+    The 2026-11-29 redesign replaced the 128x128 head portrait with a four-form
+    crown sheet. The sampling rectangle in the renderer and the shipped PNG
+    must describe the same grid: a five-frame sheet or a stale 32-pixel step
+    would silently shift every form after the first, and a missing file would
+    leave the bar with no phase mark at all.
+    """
     source = HUD.read_text(encoding="utf-8")
-    assert portrait.name in source and 'GUI_TEXTURED, PORTRAIT' in source
+    name = "rift_four_crowns.png"
+    assert name in source, "the crown atlas is not sampled by the actual HUD"
+    assert re.search(r"GUI_TEXTURED\s*,\s*CROWNS", source), (
+        "the HUD must blit the crown atlas, not a removed portrait")
+    grid = re.search(r"(\d+)\+2\*pop,(\d+)\+2\*pop,(\d+),(\d+),(\d+),(\d+)\);", source)
+    assert grid, "the crown blit must keep an explicit sampling rectangle"
+    size, y, frame_w, frame_h, sheet_w, sheet_h = (int(value) for value in grid.groups())
+
+    asset = (ROOT / "tools/minecraft-26.3/client/src/main/resources/assets"
+             / "copimineclient/textures/gui" / name)
+    image = Image.open(asset)
+    assert image.mode == "RGBA"
+    assert image.size == (sheet_w, sheet_h), (
+        f"the HUD samples {sheet_w}x{sheet_h} but the sheet ships as {image.size}")
+    assert sheet_h == frame_h == 32 and sheet_w == 4 * frame_w, (
+        "the sheet must hold exactly four 32-pixel crown frames")
+
+    # Four authored marks, not one hue-swapped cell repeated across the sheet.
+    cells = {image.crop((index * frame_w, 0, index * frame_w + frame_w, frame_h)).tobytes()
+             for index in range(4)}
+    assert len(cells) == 4, "the four phase forms are a hue swap, not authored marks"
+    assert image.getchannel("A").getextrema() == (0, 255), (
+        "the crown marks must be cut out, not a solid plate over the frame")
+
+    forms = re.findall(r'"(?:I|II|III|IV)\s+[А-ЯЁ ]+"', source)
+    assert len(forms) == 4, f"four form names must pair with four frames, got {forms}"
 
 
 def test_compact_bossbar_renderer_is_reachable_from_the_vanilla_slot():

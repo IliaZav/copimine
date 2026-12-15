@@ -43,8 +43,12 @@ public class WaveTwoClearCheckpointProbe {
     boolean waveTwoIntroReady(){return true;}
     long waveTwoIntroAgeMillis(){return WaveTwoCinematicPolicy.INTRO_MILLIS;}
     Object waveTwoPhantomWarningTask;
+    Object waveTwoPhantomActivationState;
     boolean tryBeginWaveTwoPhantomActivation(World w,Location l,WaveMechanicsPolicy.WaveCounts g,int n){return false;}
-    boolean spawnNextWaveGroup(World w,Location l){spawns++;waveSpawnGroupIndex++;return true;}
+    boolean spawnNextWaveGroup(World w,Location l){spawns++;waveSpawnGroupIndex++;
+        // A real materialisation fills the finite roster, so the next tick sees
+        // a living group instead of clearing a phantom-empty one.
+        waveTwoOutstandingEntityUuids.add(UUID.randomUUID());return true;}
     void updateMarkedTargetObjective(long now){newMarks++;}
     // The hunt tick also drains an owed phantom activation; this probe only
     // exercises the checkpoint gate, so the retry is inert here.
@@ -68,10 +72,11 @@ public class WaveTwoClearCheckpointProbe {
         passed.tickCurrentHuntObjective(11_000L);
         check(passed.phase==EventPhase.WAVE_2&&passed.newMarks==1&&passed.currentHuntCycles==1,
                 "a durable clear keeps normal progression and the current mark");
-        check(passed.spawns==0,"the next subwave waits for the five-second post-clear pause");
+        check(passed.spawns==1&&passed.waveSpawnGroupIndex==2,
+                "the approved post-clear pacing releases the next subwave once the clear is durable");
         passed.tickCurrentHuntObjective(16_000L);
         check(passed.spawns==1&&passed.waveSpawnGroupIndex==2,
-                "the follow-up tick starts the next subwave once the pause elapses");
+                "a living next group must not release another subwave");
         var diagnostic=new WaveTwoClearCheckpointProbe();diagnostic.official=false;
         diagnostic.tickCurrentHuntObjective(11_000L);
         check(diagnostic.saves==0&&diagnostic.newMarks==1,

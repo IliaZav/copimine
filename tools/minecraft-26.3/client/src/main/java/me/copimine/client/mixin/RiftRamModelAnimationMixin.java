@@ -99,6 +99,16 @@ public abstract class RiftRamModelAnimationMixin {
             case "WAVE_RELEASE" -> {
                 // Leave the native walk clock running through the entire
                 // moving stomp. Cue weight at successive front-leg plants.
+                // Server footfalls are sixteen ticks apart. Keep the impact readable
+                // even during a pathfinding pause where native walk speed falls to zero.
+                float beat = (age % 16F) / 16F;
+                float raise = (float)Math.pow(Math.max(0, Math.sin(Math.PI*beat/.68)),2);
+                float strike = (float)Math.exp(-180*(beat-.75F)*(beat-.75F));
+                frontRight.y -= 3.2F*raise;
+                frontLeft.y -= 2.4F*raise;
+                body.y += 1.65F*strike - 1.25F*raise;
+                neck.y += 2.5F*strike - 1.7F*raise;
+                jaw.xRot += .52F*raise;
                 float stride = state.walkAnimationPos * .6662F;
                 float cross = (float) Math.cos(stride);
                 float load = cross * cross;

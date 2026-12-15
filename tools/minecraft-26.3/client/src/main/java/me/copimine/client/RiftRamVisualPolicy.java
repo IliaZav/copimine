@@ -26,6 +26,16 @@ public final class RiftRamVisualPolicy {
         return visualId == null ? -1 : VISUALS.indexOf(visualId.trim().toUpperCase(Locale.ROOT));
     }
 
+    /** Vanilla entity metadata is available on first tracking, before the bridge heartbeat. */
+    public static String resolveVisual(String signedVisual, String translationKey) {
+        if (signedVisual != null && !signedVisual.isBlank()) return signedVisual;
+        String prefix = "copimine.rift.ram.stage.";
+        if (translationKey == null || !translationKey.startsWith(prefix)
+                || translationKey.length() != prefix.length()+1) return "";
+        int stage = translationKey.charAt(prefix.length()) - '0';
+        return stage >= 0 && stage < VISUALS.size() ? VISUALS.get(stage) : "";
+    }
+
     public static boolean isRiftRamVisual(String visualId) {
         return stageForVisual(visualId) >= 0;
     }

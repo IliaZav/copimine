@@ -234,17 +234,22 @@ def test_the_eyes_light_up_gradually_and_stay_dark_at_first():
     assert "copimine$echoEyeGlow()" in eyes, (
         "the eye layer must read the glow"
     )
-    assert "EchoEyePassPlan.passes(glow)" in eyes, (
-        "the eye/body passes must come from the tested pass plan"
+    assert "EchoEyePassPlan.eyesVisible(glow)" in eyes, (
+        "the eye islands must come from the tested ramp policy"
     )
-    assert re.search(r"if \(EchoEyePassPlan\.includes\(passes, EchoEyePassPlan\.EYES\)\)", eyes), (
+    assert re.search(r"if \(!EchoEyePassPlan\.eyesVisible\(glow\)\) return;", eyes), (
         "the eye pass must be skipped while the eyes are still dark"
     )
-    assert re.search(r"if \(EchoEyePassPlan\.includes\(passes, EchoEyePassPlan\.BODY\)\)", eyes), (
-        "the body drain must be its own pass, independent of the eye glow"
+    # The drain is not part of this ramp: it is the base model tint, applied to
+    # every echo from its first frame, so an eye skip cannot brighten the body.
+    mixin = (CLIENT / "mixin/LivingEntityRendererMixin.java").read_text(encoding="utf-8")
+    tint_window = mixin[mixin.index('method = "getModelTint"'):
+                        mixin.index("cir.setReturnValue(tint);")]
+    assert "EchoVanillaRenderer.ECHO_BODY_TINT" in tint_window, (
+        "the body drain has to be applied by the base pass"
     )
-    assert "if (glow <= 0.02F) return;" not in eyes, (
-        "an early return before the body pass skips the drain on a fresh copy"
+    assert "echoEyeGlow" not in tint_window, (
+        "a dark-eyed copy must still wear the drained body"
     )
     assert re.search(r"Math\.round\(255\.0F \* Math\.min\(1\.0F, glow\)\)", eyes), (
         "the eye tint alpha must ramp with the glow"

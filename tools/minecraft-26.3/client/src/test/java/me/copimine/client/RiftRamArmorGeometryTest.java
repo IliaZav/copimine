@@ -11,6 +11,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RiftRamArmorGeometryTest {
     @Test
+    void firstTrackingUsesStageOnlyForAnExplicitRamKey() {
+        var root = RiftRamArmorGeometry.layer().bakeRoot();
+        var visor = root.getChild("neck").getChild("head").getChild("rift_visor");
+        for (int i=0;i<8;i++) {
+            var id = RiftRamVisualPolicy.resolveVisual("", "copimine.rift.ram.stage."+i);
+            assertEquals(i, RiftRamVisualPolicy.stageForVisual(id));
+            RiftRamArmorGeometry.applyStage(root,i);
+            assertEquals(i<7,visor.visible);
+        }
+        RiftRamArmorGeometry.applyStage(root,-1);
+        assertFalse(visor.visible);
+        assertEquals("", RiftRamVisualPolicy.resolveVisual("", "copimine.rift.ram.stage.9"));
+        assertEquals("", RiftRamVisualPolicy.resolveVisual("", "entity.minecraft.ravager"));
+        assertEquals("bound", RiftRamVisualPolicy.resolveVisual("bound","copimine.rift.ram.stage.2"));
+    }
+
+    @Test
     void sevenJointAttachedPlatesLeaveInImpactOrder() {
         ModelPart root = RiftRamArmorGeometry.layer().bakeRoot();
         ModelPart body = root.getChild("body");

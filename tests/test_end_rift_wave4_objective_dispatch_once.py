@@ -43,6 +43,10 @@ public class Wave4ObjectiveDispatchProbe {
   int lastMainThreadWave, activeWave = 4, objectives, wave4Objectives, fireSchedules, wave6RuntimeTicks;
   boolean cancelInAi, restartInObjective, cancelInObjective;
   EventPhase phase = EventPhase.READY_FOR_PLAYERS;
+  // Gate visuals are presentation only; the probe keeps them inert.
+  java.util.Set<java.util.UUID> gateModelVisuals = new java.util.LinkedHashSet<>();
+  boolean isGateConfigured() { return false; }
+  void ensureGateModelVisual() { }
   BridgeTicker endEventBridgeV4 = new BridgeTicker();
   static class BridgeTicker { int ticks; void tick() { ticks++; } }
   boolean isEnabled() { return enabled; }

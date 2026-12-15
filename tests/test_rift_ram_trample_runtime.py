@@ -76,6 +76,7 @@ public class TrampleRuntimeProbe {
     boolean isValid(){return true;}boolean isOnGround(){return true;}void setAI(boolean b){}void setTarget(Player p){target=p;}
   }
   static class Host {
+    void footfall(Ram actor, Location origin, boolean finale) {}
     List<Player> roster=new ArrayList<>();
     int floorY(){return 64;}
     // The front is clipped to the legal arena footprint; the probe stands every

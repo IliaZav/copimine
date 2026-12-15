@@ -38,6 +38,7 @@ public final class RiftRamEncounter {
     public enum ForgeProgress { IN_PROGRESS, COMPLETE, FAILED }
     public interface Host {
         boolean active();
+        default void footfall(Ravager actor, Location origin, boolean finale) {}
         default void pose(Ravager actor,String pose,int durationTicks) { }
         default void pose(Skeleton actor, String pose, int durationTicks) { }
         default void abilitySound(Ravager actor,String cue) { }
@@ -2759,7 +2760,8 @@ public final class RiftRamEncounter {
             int beat=trampleNextFrontBeat++;
             Location contact=ram.getLocation().clone();
             trampleFronts.add(new TrampleFront(contact,beat,elapsed));
-            dust(contact,90,1.5,.3);
+            host.footfall(ram, contact, beat == trampleBeats - 1);
+            dust(contact,24,1.5,.3);
             ram.getWorld().playSound(contact,Sound.ENTITY_RAVAGER_STEP,2.1f,.5f);
             ram.getWorld().playSound(contact,Sound.BLOCK_ANVIL_LAND,1.4f,beat == trampleBeats - 1 ? .35f : .55f + beat * .08f);
         }
@@ -2836,7 +2838,8 @@ public final class RiftRamEncounter {
      */
     private void drawTrampleFront(List<Player> viewers, TrampleFront front, double radius) {
         if(front.origin==null) return;
-        int samples=Math.max(16,Math.min(Math.min(96,host.particleBudget()/3),
+        if (front.intoFront(tick-actionTick) % 2 == 0) return;
+        int samples=Math.max(12,Math.min(Math.min(36,host.particleBudget()/6),
                 (int)Math.ceil(2*Math.PI*Math.max(1.0D,radius)/.65)));
         double floor = host.floorY() + 1.0D;
         var stone = Material.DEEPSLATE.createBlockData();
@@ -2855,7 +2858,7 @@ public final class RiftRamEncounter {
             Location lip = seam.clone().add(-cos * .23D, crest, -sin * .23D);
             for (Player viewer : nearby) {
                 viewer.spawnParticle(Particle.DUST, seam, 1, .07, .06, .07, 0, hotSeam);
-                viewer.spawnParticle(Particle.BLOCK, lip, 1, .13, crest * .35, .13, .025, stone);
+                if ((i & 1) == 0) viewer.spawnParticle(Particle.BLOCK, lip, 1, .13, crest * .35, .13, .025, stone);
                 if ((i & 3) == 0) viewer.spawnParticle(Particle.ASH, lip, 2, .22, crest * .45, .22, .035);
             }
         }

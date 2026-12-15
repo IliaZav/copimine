@@ -61,6 +61,8 @@ public class ArrowVisualProbe {
     static final float ELITE_ARROW_VISUAL_SCALE=.5F;static final String EVENT_KIND_DISPLAY="display";
     Object keyEliteArrowModel="model",keyEliteProjectileVisual="owner",keyWave="wave";
     int activeWave=7;long generation=3;String eventId="event";boolean refuseTeleport,failTag;
+    // Wave 6 arrows are hidden by default; this probe runs Wave 7 with no Ram encounter.
+    Object riftRam;
     Map<UUID,UUID> activeEliteArrowVisuals=new HashMap<>();Map<UUID,Entity> ownedEntities=new HashMap<>();
     String readString(Entity e,Object key){return e.data.m.getOrDefault(key,"");}
     int readInt(Entity e,Object k,int fallback){return fallback;}

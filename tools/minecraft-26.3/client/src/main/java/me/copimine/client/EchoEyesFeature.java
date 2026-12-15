@@ -18,12 +18,11 @@ import net.minecraft.resources.Identifier;
  * additionally asked for violet eyes, so the emissive eye layer is tinted violet
  * instead of drawn at full white.</p>
  *
- * <p>Both passes are submitted here rather than in the renderer because a
- * {@link RenderLayer} can pass a colour tint to
- * {@link SubmitNodeCollector#submitModel}, while the vanilla
- * {@code AvatarRenderer.submit} overload used by the caller cannot. The body
- * tint is additive over an already drawn skin: vanilla has no negative
- * brightness, so a dark translucent pass is what actually reads as "darkened".</p>
+ * <p>Both presentation marks are still rendered, but by different owners: the
+ * base player pass multiplies the skin by
+ * {@link EchoVanillaRenderer#ECHO_BODY_TINT}, and this layer adds only the
+ * emissive eye islands. Submitting a second darkened body here would double the
+ * skin submission and cover the copy's equipment, so it does not.</p>
  */
 public final class EchoEyesFeature extends RenderLayer<AvatarRenderState, PlayerModel> {
     private static final Identifier EYES = Identifier.fromNamespaceAndPath(
@@ -42,29 +41,14 @@ public final class EchoEyesFeature extends RenderLayer<AvatarRenderState, Player
         if (!(state instanceof EndRiftRenderStateAccess bound) || !bound.copimine$isEcho()) return;
         // A freshly materialised copy keeps its eyes dark for a moment and then
         // lights them up, so it arrives looking like a player before it stares.
-        // The plan keeps the body drain independent of that ramp.
+        // The drain is not part of that ramp: the base player pass already
+        // multiplies the skin by EchoVanillaRenderer.ECHO_BODY_TINT, so this
+        // layer adds only the eye islands and never a second body submission.
         float glow = bound.copimine$echoEyeGlow();
-        int passes = EchoEyePassPlan.passes(glow);
-        if (EchoEyePassPlan.includes(passes, EchoEyePassPlan.EYES)) {
-            int eyeTint = (Math.round(255.0F * Math.min(1.0F, glow)) << 24)
-                    | (ECHO_EYE_TINT & 0x00FFFFFF);
-            // Violet emissive eyes first, then the darkened body pass on top so
-            // the eye layer is not washed out by its own shadowing.
-            collector.submitModel(getParentModel(), state, matrices, RenderTypes.eyes(EYES),
-                    0x00f000f0, OverlayTexture.NO_OVERLAY, eyeTint);
-        }
-        if (EchoEyePassPlan.includes(passes, EchoEyePassPlan.BODY)) {
-            // The drain is not part of the eye ramp: a copy wears the darkened
-            // body from its first frame, even while its eyes are still dark.
-            // V6 Phase 5: a marked RAGE copy is already drawn through the
-            // translucent entity pipeline with the drain carried in its model
-            // tint, so this opaque overlay would re-opaque it. A copy therefore
-            // keeps its eye layer only; every ordinary echo gets the drain.
-            if (!(bound.copimine$echoCopyAlpha() < 1.0F)) {
-                collector.submitModel(getParentModel(), state, matrices,
-                        RenderTypes.entityTranslucent(state.skin.body().texturePath()),
-                        light, OverlayTexture.NO_OVERLAY, EchoVanillaRenderer.ECHO_BODY_TINT);
-            }
-        }
+        if (!EchoEyePassPlan.eyesVisible(glow)) return;
+        int eyeTint = (Math.round(255.0F * Math.min(1.0F, glow)) << 24)
+                | (ECHO_EYE_TINT & 0x00FFFFFF);
+        collector.submitModel(getParentModel(), state, matrices, RenderTypes.eyes(EYES),
+                0x00f000f0, OverlayTexture.NO_OVERLAY, eyeTint);
     }
 }

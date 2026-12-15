@@ -24,6 +24,12 @@ public final class ChameleonGuardianRenderer {
         // would give every decoy the pose of whichever body was submitted last.
         // Capture the immutable pose now, per submission.
         ChameleonGuardianGeometry.GuardianPose pose = guardian.currentPose();
+        if (guardian.hasMantle()) {
+            double clock = SpellVisualRenderer.reducedMotion() ? 0 : System.nanoTime()*2.2e-9;
+            double thrust = SpellVisualRenderer.reducedMotion() ? 0 : guardian.mantleStrike();
+            collector.submitCustomGeometry(matrices, RiftArenaCrown.layer(), (transform, buffer) ->
+                    RiftArenaCrown.mantle(transform, buffer, clock, thrust));
+        }
         collector.submitCustomGeometry(matrices, renderType, (transform, buffer) ->
                 emitAll(ChameleonGuardianGeometry.load().faces(pose, damageTier), vertex -> buffer
                         .addVertex(transform,

@@ -10,6 +10,10 @@ import java.util.List;
 
 /** Short meshes that start on the server's committed swing, landing or collision tick. */
 enum SpellContactMesh {
+    RAM_QUAKE("ram_quake", 0x69319e, 0xf1adff),
+    RAM_FINISH("ram_finish", 0xb23718, 0xffe699),
+    RAM_IMPACT("ram_impact", 0x962940, 0xffba57),
+    RAM_DRIVE("ram_drive", 0x751bae, 0xffddb5),
     AWAKENING("phase_awakening_contact", 0x4d2794, 0xffbbf4),
     RIFT("phase_rift_contact", 0xd84823, 0xffbc79),
     OVERLOAD("phase_overload_contact", 0xa62515, 0xffeb82),
@@ -19,6 +23,9 @@ enum SpellContactMesh {
     GUARDIAN_FIREBALL("guardian_fireball_contact", 0xba210f, 0xffde73),
     GUARDIAN_FAN("guardian_cleave_contact", 0x86eaff, 0xe3faff),
     GUARDIAN_HEAVY("guardian_heavy_contact", 0xfe8439, 0xffe7a0),
+    SCULK("trial_sculk", 0x126576, 0x78ffec),
+    VOLLEY("trial_volley", 0xf17531, 0xffef99),
+    PRISM("trial_prism", 0x9828ff, 0xffabfa),
     WARDEN_ECHO("warden_echo_contact", 0x16aeba, 0xa4fff7),
     MINI_PULSE("mini_pulse_contact", 0x3d61ca, 0xb8deff),
     SNARE("snare_contact", 0x423292, 0xcc9bff),
@@ -66,18 +73,55 @@ enum SpellContactMesh {
         Vec3 origin = new Vec3(lane.x(), lane.y(), lane.z());
         double[] progress = {Math.min(1, time * 3.1), Math.pow(1 - time, 1.35)};
         return switch (this) {
+            case RAM_QUAKE, RAM_FINISH, RAM_IMPACT, RAM_DRIVE ->
+                    drawSiege(pose, buffer, origin, lane, time, quality, reducedMotion, budget);
             case AWAKENING, RIFT, OVERLOAD, LAST_SEAL ->
                     drawPhase(pose, buffer, origin, lane.radius(), time, quality, reducedMotion, budget);
             case INFERNO_FRONT, INFERNO_VENT -> 0;
             case INFERNO_VORTEX -> drawVortex(pose, buffer, origin, lane.radius(), lane.length(),
                     time, quality, reducedMotion, budget);
-            case WARDEN_ECHO, MINI_PULSE, VOID -> drawShell(pose, buffer, origin, lane.radius(), progress,
+            case SCULK, WARDEN_ECHO, MINI_PULSE, VOID -> drawShell(pose, buffer, origin, lane.radius(), progress,
                     quality, budget);
-            case GUARDIAN_BASIC, GUARDIAN_FAN, GUARDIAN_HEAVY, WITHER -> drawCleave(pose, buffer, origin, lane,
+            case VOLLEY, GUARDIAN_BASIC, GUARDIAN_FAN, GUARDIAN_HEAVY, WITHER -> drawCleave(pose, buffer, origin, lane,
                     progress, quality, budget);
-            case GUARDIAN_LANCE, GUARDIAN_FIREBALL, MAGMA, INFERNO_CINDER, BOLT, BREATH, WEB, SNARE -> drawFilaments(pose, buffer, origin, lane.radius(),
+            case PRISM, GUARDIAN_LANCE, GUARDIAN_FIREBALL, MAGMA, INFERNO_CINDER, BOLT, BREATH, WEB, SNARE -> drawFilaments(pose, buffer, origin, lane.radius(),
                     cast.seed(), time, progress, quality, reducedMotion, budget);
         };
+    }
+
+    /** Two connected bands: a fractured stone lip and a hot sloping inner face.
+     * Each band is drawn on both sides, without spawning terrain entities. */
+    private int drawSiege(PoseStack.Pose pose, VertexConsumer out, Vec3 origin, SpellCastPacket.Lane lane,
+                          double t, SpellVisualGeometry.Quality quality, boolean calm, int budget) {
+        boolean drive = this == RAM_DRIVE;
+        boolean burst = this == RAM_IMPACT;
+        int n = Math.min(budget / 16, quality == SpellVisualGeometry.Quality.REDUCED ? 32 : 80);
+        if (n < 12) return 0;
+        double r = lane.radius() * (drive ? 1-.64*t : burst ? Math.sqrt(t) : Math.min(1,t+1./36));
+        double heading = Math.atan2(lane.dz(),lane.dx());
+        double gain = Math.min(1, (1-t)*9);
+        double height = (this == RAM_FINISH ? 1.65 : drive ? 2.2 : burst ? 2.9 : .81)
+                * (calm ? .54 : 1) * gain;
+        Vec3 oldLip=null, oldPeak=null, oldRoot=null;
+        for (int i=0;i<=n;i++) {
+            double a=heading + (drive ? 2.8*(i/(double)n-.5) : TAU*i/n);
+            double split=.5+.5*Math.cos(a*17);
+            double h=height*(.26+.74*split)*(burst ? Math.sin(Math.PI*t) : 1);
+            Vec3 radial=new Vec3(Math.cos(a),0,Math.sin(a));
+            Vec3 lip=origin.add(radial.scale(r+.09)).add(0,.08,0);
+            Vec3 peak=origin.add(radial.scale(r-.08+split*.13)).add(0,.12+h,0);
+            Vec3 root=origin.add(radial.scale(Math.max(.01,r-.56))).add(0,.055,0);
+            if(i>0) {
+                int stone=argb(0x261834,192*gain), rim=argb(core,231*gain), glow=argb(body,145*gain);
+                Vec3 back=radial.scale(-1);
+                SpellVisualRenderer.quad(out,pose,oldLip,lip,peak,oldPeak,radial,stone,rim);
+                SpellVisualRenderer.quad(out,pose,lip,oldLip,oldPeak,peak,back,stone,rim);
+                SpellVisualRenderer.quad(out,pose,oldPeak,peak,root,oldRoot,back,rim,glow);
+                SpellVisualRenderer.quad(out,pose,peak,oldPeak,oldRoot,root,radial,rim,glow);
+            }
+            oldLip=lip; oldPeak=peak; oldRoot=root;
+        }
+        return n*16;
     }
 
     private int drawFireFront(PoseStack.Pose pose, VertexConsumer buffer, SpellCastPacket cast, double time,

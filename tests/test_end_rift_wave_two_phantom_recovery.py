@@ -18,28 +18,40 @@ def method(root: str, signature: str) -> str:
 
 
 def spawn_block(root: str) -> str:
-    # The phantom reservation runs for EVERY wave 2 subwave that actually fields
-    # Endermen, not only the late one: the layout can be unresolved for the
-    # opening groups too, and that is exactly when the debt has to be recorded.
+    # Only the opening cinematic reserves a phantom slot. Reinforcements are
+    # released as a full counted group on the roster-clear tick, so the
+    # reservation below has to stay fenced to the activation that owns it.
     start = root.index('Location reservedPhantomSpawn = null;\n        if (waveSpawnWave == 2 && group.endermen() > 0)')
     return root[start:start + 2600]
 
 
-def test_a_subwave_that_spawned_without_phantoms_owes_them_later():
-    # The phantom layout only resolves once a participant is marked AND stands
-    # on a position that passes isCurrentWaveTwoPhantomPosition. A party that
-    # cleared the opening groups before that settled spawned the late group with
-    # "action=spawn-without-phantom" and never tried again, so the whole wave ran
-    # with no phantoms and no veil. The failure has to become a debt.
+def test_a_phantom_slot_is_only_reserved_by_its_own_fenced_activation():
+    # The reservation is what turns a counted Endermen body into a materialised
+    # phantom. A state left over from another group, wave, event or generation
+    # must never be adopted: that would hand the next subwave a phantom that was
+    # never authored for it.
     root = SRC.read_text(encoding='utf-8')
     block = spawn_block(root)
 
-    assert 'waveTwoPhantomActivationPendingGroup = groupNumber' in block, (
-        'a skipped activation must be remembered, not silently dropped'
+    assert 'activation.fence().equals(fence)' in block, (
+        'the reservation must be fenced to this event, generation and group'
     )
-    assert block.index('WAVE_TWO_PHANTOM_ACTIVATION_UNAVAILABLE') < block.index(
-        'waveTwoPhantomActivationPendingGroup = groupNumber'), (
-        'the debt is recorded on the unavailable path, after the diagnostic'
+    assert 'activation.phase() == WaveTwoPhantomMaterializationPolicy.Phase.TARGETABLE' in block, (
+        'only a materialised, targetable actor can be adopted'
+    )
+    assert 'waveTwoPhantomActivationGroup == groupNumber' in block, (
+        'another group\'s activation must not leak into this one'
+    )
+    assert 'waveTwoPhantomActivationLocation != null' in block, (
+        'a reservation without a location cannot place the body'
+    )
+    assert 'reservedPhantomSpawn = waveTwoPhantomActivationLocation.clone()' in block, (
+        'the adopted point must be a clone so later mutation cannot retarget it'
+    )
+    spawn = method(root, 'private boolean spawnNextWaveGroup(')
+    assert 'waveTwoPhantomActivationState = null' in spawn, (
+        'the consumed activation has to be retired whole, or a lingering '
+        'TARGETABLE refuses every later Endermen subwave'
     )
 
 

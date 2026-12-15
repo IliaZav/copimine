@@ -392,12 +392,16 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # tracked-tree build that agreed with CI byte for byte
     # (`PrepareMigrationCandidates.ps1` built the same archive on a hosted runner:
     # 30 945 767 B). This release also ships the full score and spatial effects.
-    assert artifact['size'] == 40_562_374
+    # 15 December: the Echo copy is drained by one base-pass tint instead of a
+    # second translucent body submission (EchoEyePassPlan is now the eye ramp
+    # only), and the Guardian bar samples one four-form crown atlas instead of
+    # the removed head portrait, so the compiled bytes moved.
+    assert artifact['size'] == 40_575_993
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        'cc701c8d94b3ec7cbbd04e12759aeff686eec2cca53611934a1f10704a3b215d'
-        'c55a6a4b9342f08a94e4d56ac7751fe223091cacfd9aa3aa5e319e251eae7bca'
+        '9ebc8a87c0cc431ed279af67bf517f7140dbc22ae78f48289fa9ea2837799ebb'
+        '11eac6b6ad63aead5bb33aa492c0ab9bd2e88b1499c6d06484443b254fe9e14e'
     )
 
 

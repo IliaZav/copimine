@@ -57,6 +57,7 @@ public class WaveAbilityAdmissionProbe {
         Vector setY(double d){y=d;return this;}
         Vector subtract(Vector v){x-=v.x;y-=v.y;z-=v.z;return this;}
         Vector add(Vector v){x+=v.x;y+=v.y;z+=v.z;return this;}
+        double dot(Vector v){return x*v.x+y*v.y+z*v.z;}
         public Vector clone(){return new Vector(x,y,z);}
         double getX(){return x;}double getY(){return y;}double getZ(){return z;}
     }
@@ -68,6 +69,7 @@ public class WaveAbilityAdmissionProbe {
         double getX(){return x;}double getY(){return y;}double getZ(){return z;}
         Location add(Vector v){return add(v.x,v.y,v.z);}
         double distance(Location p){return Math.sqrt(distanceSquared(p));}
+        Vector getDirection(){return new Vector(0,0,1);}
         public Location clone(){return new Location(x,y,z);}
     }
     static class Entity { final UUID id=UUID.randomUUID();UUID getUniqueId(){return id;} }
@@ -99,6 +101,7 @@ public class WaveAbilityAdmissionProbe {
         void addPotionEffect(PotionEffect effect){effects++;}
         void setVelocity(Vector v){impulses++;}
         Vector getVelocity(){return new Vector(0,0,0);}
+        boolean isBlocking(){return false;}
         Location getLocation(){return new Location(1,y,0);}
     }
     static class EntityDamageEvent {
@@ -141,6 +144,8 @@ public class WaveAbilityAdmissionProbe {
     boolean teleportCombatEntity(Entity e,Location l){return true;}
     double distanceSquaredToSegment(Vector p,Vector a,Vector b){return 0;}
     void spawnEventParticle(Location l,Particle p,int count,double x,double y,double z,double speed){}
+    static class Sound { static final Object ITEM_SHIELD_BLOCK=new Object(); }
+    void playTrialSound(Entity actor,Location at,Object sound,float volume,float pitch){}
     // The named-trial strike geometry reads the frozen aim lock; the probe's
     // lock ledger is empty, so the production fallback (the target's eye) is the
     // authored answer and that is what this stub returns.

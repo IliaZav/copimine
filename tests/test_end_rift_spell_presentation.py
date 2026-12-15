@@ -698,7 +698,14 @@ def test_the_server_emits_exactly_the_client_authored_cue_tokens() -> None:
     # different family: they are pinned against SpellContactMesh below. Leaving
     # them in the cast roster would let a contact token masquerade as a spell.
     signed = {token for token in signed if not token.endswith("_contact")}
-    assert emitted | signed == client - {"sculk"}
+    # The Warden's radius-6 echo sphere is a contact family now: the strike
+    # publishes ``warden_echo_contact`` and the cast-time ``sphere`` token is
+    # deliberately never broadcast (pinned by test_rift_f2_regressions). The
+    # client keeps the authored geometry for local preview, so it is not part of
+    # the live cast roster this test requires both trees to agree on.
+    retired = {"sphere"}
+    assert not retired & (emitted | signed), "a retired cast token must stay unbroadcast"
+    assert emitted | signed == client - {"sculk"} - retired
     contact = CLIENT_SRC / "me/copimine/client/SpellContactMesh.java"
     contact_tokens = set(re.findall(r'"([a-z_]+_contact)"', contact.read_text(encoding="utf-8")))
     emitted_contacts = set(re.findall(r'"([a-z_]+_contact)"', server_text))

@@ -66,6 +66,11 @@ public final class Wave7ArchmageModel extends EntityModel<EvokerRenderState> {
                 CubeListBuilder.create().texOffs(56, 0)
                         .addBox(-1.0F, -13.0F, -2.0F, 2.0F, 3.0F, 1.0F),
                 PartPose.ZERO);
+        for (int i = -2; i <= 2; i++) {
+            head.addOrReplaceChild("prism_" + (i+2), CubeListBuilder.create().texOffs(56,0)
+                    .addBox(-.6F,-4F,.1F,1.2F,4F,1.2F),
+                    PartPose.offsetAndRotation(i*2.7F, -10F + Math.abs(i), 3F, -.3F, 0, i*.25F));
+        }
         head.addOrReplaceChild("nose",
                 CubeListBuilder.create().texOffs(24, 0)
                         .addBox(-1.0F, -1.0F, -5.0F, 2.0F, 4.0F, 2.0F),

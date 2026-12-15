@@ -227,6 +227,10 @@ STATE_STUBS = {
             // Attacks that flow into each other are one continuous clip, so the
             // state machine must not restart the pose at the boundary.
             public static boolean continuousAttackTransition(String a, String b) { return false; }
+            // The under-player ambush pose is authored by the real animator; the
+            // pose test only needs the client state machine to resolve a clip.
+            public static EndRiftTentaclePose.TentaclePose ambushPose(String state, long ageMs,
+                    long durationMs, long seed) { return EndRiftTentaclePose.TentaclePose.identity(); }
         }
         """,
     "EndRiftTentaclePose.java": """

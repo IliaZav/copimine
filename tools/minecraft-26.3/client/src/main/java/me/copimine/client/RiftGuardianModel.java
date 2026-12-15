@@ -27,6 +27,9 @@ public final class RiftGuardianModel extends EntityModel<LivingEntityRenderState
     static final String USER_MODEL_RESOURCE = UserEndBossModelData.RESOURCE;
 
     private final ModelPart compatibilityRoot;
+    private double mantleStrike;
+    boolean hasMantle() { return phase == Phase.LAST_SEAL; }
+    double mantleStrike() { return mantleStrike; }
     private Phase phase = Phase.AWAKENING;
     private float animationElapsedTicks = Float.NaN;
     private long transitionDurationMillis;
@@ -203,6 +206,9 @@ public final class RiftGuardianModel extends EntityModel<LivingEntityRenderState
         clip.beamWeight = Math.clamp(clip.beamWeight + elapsed*(beam ? 1.8F : -2.35F),0F,1F);
         target = UserEndBossAnimationPlayer.braceBeam(target,clip.beamWeight);
         clip.lastPose = target;
+        mantleStrike = Math.max(clip.beamWeight,
+                clip.animationId.contains("IDLE") || !Float.isFinite(clipProgress) ? 0 :
+                Math.sin(Math.PI * Math.clamp(clipProgress / 18., 0., 1.)));
         currentPose = target;
     }
 }

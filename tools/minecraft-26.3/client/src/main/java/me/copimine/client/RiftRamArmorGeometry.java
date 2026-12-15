@@ -31,6 +31,17 @@ public final class RiftRamArmorGeometry {
         return RavagerModel.createBodyLayer().apply(mesh -> {
             PartDefinition root = mesh.getRoot();
             PartDefinition body = root.getChild("body");
+            PartDefinition brow = root.getChild("neck").getChild("head").addOrReplaceChild("rift_visor",
+                    CubeListBuilder.create().texOffs(62,104).addBox(-5.5F,-3,-1,11,5,2),
+                    PartPose.offset(0,-16,-14.5F));
+            brow.addOrReplaceChild("keystone", CubeListBuilder.create().texOffs(92,48)
+                    .addBox(-1.5F,-5,-1,3,7,2), PartPose.offsetAndRotation(0,0,-1.5F,-.19F,0,0));
+            for (int side : new int[]{-1,1}) {
+                brow.addOrReplaceChild(side<0 ? "west_fin":"east_fin",
+                        CubeListBuilder.create().texOffs(110,48).mirror(side>0)
+                                .addBox(-1,-7,-1.5F,2,8,3),
+                        PartPose.offsetAndRotation(side*4.4F,-1,0,-.52F,0,side*.4F));
+            }
             for (int side : new int[]{-1, 1}) {
                 int index = side < 0 ? 0 : 1;
                 PartDefinition pauldron = body.addOrReplaceChild(PLATES[index],
@@ -92,6 +103,8 @@ public final class RiftRamArmorGeometry {
     }
 
     public static void applyStage(ModelPart root, int stage) {
+        ModelPart head = root.getChild("neck").getChild("head");
+        if (head.hasChild("rift_visor")) head.getChild("rift_visor").visible = stage >= 0 && stage < 7;
         for (int i = 0; i < PLATES.length; i++) {
             var joint = root.getChild(JOINTS[i]);
             if (joint.hasChild(PLATES[i])) {

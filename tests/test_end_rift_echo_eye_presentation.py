@@ -1,10 +1,13 @@
 """Phase 5 echo copies: the eyes are violet, the body is drained.
 
 ``EchoEyesFeature`` is what makes a copy read as the owner rather than as a
-clone: it draws an emissive eye pass tinted violet, then a dark translucent body
-pass on top. The class imports Minecraft render types and cannot be compiled
-without the client jar, but every invariant that matters here is a literal in the
-source, so this test reads the source directly.
+clone: it draws an emissive eye pass tinted violet. The darkened body is the
+base player pass, which multiplies the owner's real skin by
+``EchoVanillaRenderer.ECHO_BODY_TINT``; the layer deliberately submits no second
+body, because that would double the skin draw and cover the copy's equipment.
+The class imports Minecraft render types and cannot be compiled without the
+client jar, but every invariant that matters here is a literal in the source, so
+this test reads the source directly.
 
 This is the presentation half of ECHO-003. The server half - the copy wearing the
 owner's real skin - is covered by tests/test_end_rift_echo_replica_presentation.py.
@@ -50,16 +53,27 @@ def test_the_eye_tint_is_violet_and_not_white():
     assert green <= 0x90, f"a violet keeps green low, got {green:#04x}"
 
 
-def test_the_eye_layer_is_drawn_before_the_darkening_pass():
-    """Order matters: the body tint must not wash out the eyes."""
+def test_the_eye_layer_adds_only_the_eye_islands():
+    """One extra pass, never a second body draw.
+
+    The previous design submitted the whole avatar a second time in a
+    translucent type to darken it. That doubled the per-copy skin submission and
+    painted over the copy's armour, so the drain moved into the base model tint
+    and this layer is now the eye islands only.
+    """
     text = source()
     eyes = text.find("RenderTypes.eyes(EYES)")
-    body = text.find("ECHO_BODY_TINT")
     assert eyes >= 0, "the emissive eye pass is missing"
-    assert body >= 0, "the darkening body pass is missing"
-    assert eyes < body, (
-        "the eye pass must be submitted first; drawing the darkened body over "
-        "the eyes first would dull them"
+    assert len(re.findall(r"collector\.submitModel\(", text)) == 1, (
+        "the layer must submit exactly one model: a second body draw doubles "
+        "the skin submission and hides the copy's equipment"
+    )
+    assert "entityTranslucent(state.skin.body().texturePath())" not in text, (
+        "the removed overlay body pass must not be restored"
+    )
+    mixin = (CLIENT / "mixin/LivingEntityRendererMixin.java").read_text(encoding="utf-8")
+    assert "EchoVanillaRenderer.ECHO_BODY_TINT" in mixin, (
+        "the drain has to live in the base model tint now"
     )
 
 
@@ -87,10 +101,11 @@ def test_the_eye_texture_is_a_real_asset():
 def test_the_body_tint_darkens_the_skin_and_keeps_a_violet_bias():
     """The copy wears the owner's *darkened* skin, biased violet, not grey.
 
-    The darkening is a translucent body pass, so vanilla has no negative
-    brightness and the tint has to do the work by being genuinely dark. A tint
-    that stayed bright would be invisible; a neutral one would read as a
-    different, paler player instead of a drained copy.
+    The drain is a multiply tint on the base player pass, so vanilla has no
+    negative brightness and the tint has to do the work by being genuinely dark.
+    A tint that stayed bright would be invisible; a neutral one would read as a
+    different, paler player instead of a drained copy that must never be
+    mistaken for a teammate.
     """
     match = re.search(r"ECHO_BODY_TINT\s*=\s*0x([0-9A-Fa-f]{8})", renderer_source())
     assert match, "the body tint constant must exist and be a literal"
@@ -101,14 +116,15 @@ def test_the_body_tint_darkens_the_skin_and_keeps_a_violet_bias():
     green = (argb >> 8) & 0xFF
     blue = argb & 0xFF
 
-    assert alpha == 0xFF, f"the body pass must be fully applied, alpha was {alpha:#04x}"
-    assert max(red, green, blue) <= 0x80, (
-        f"the tint must actually darken the skin, got r={red} g={green} b={blue}"
+    assert alpha == 0xFF, f"the body tint must be fully applied, alpha was {alpha:#04x}"
+    assert max(red, green, blue) <= 0xC0, (
+        f"a multiply tint at or above 75% of white reads as an ordinary player, "
+        f"got r={red} g={green} b={blue}"
     )
     assert blue > red > green, (
         f"the drain must keep the violet bias, got r={red} g={green} b={blue}"
     )
-    assert green < 0x60, f"a violet drain keeps green well down, got {green:#04x}"
+    assert green <= 0x70, f"a violet drain keeps green well down, got {green:#04x}"
 
 
 def test_the_eye_texture_namespace_resolves_to_a_shipped_pack_asset():

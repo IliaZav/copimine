@@ -63,22 +63,27 @@ public final class EndRiftBossBarChipTest {
     @Test
     void phaseMarkersStayOrdered() {
         float[] markers = EndRiftBossBarHud.phaseMarkersForTest();
-        assertEquals(5, markers.length, "six phases means five thresholds");
+        assertEquals(3, markers.length, "four live combat phases");
+        assertEquals(.3f,markers[0]); assertEquals(.5f,markers[1]); assertEquals(.7f,markers[2]);
+        int index=0;
+        for(String id : new String[]{"AWAKENING","RIFT","OVERLOAD","LAST_SEAL"})
+            assertEquals(index++, EndRiftBossBarHud.form(EndRiftBossBarHud.phaseIndex(id)));
         for (int i = 1; i < markers.length; i++) {
             assertTrue(markers[i] > markers[i - 1], "phase markers must ascend");
         }
     }
 
     @Test
-    void theStagePipsTrackTheSixAuthoredBossSheets() {
+    void theStagePipsTrackTheFourApprovedPhases() {
         assertEquals(1, EndRiftBossBarHud.stagePips(""));
         assertEquals(1, EndRiftBossBarHud.stagePips("AWAKENING"));
-        assertEquals(2, EndRiftBossBarHud.stagePips("HUNT"));
-        assertEquals(3, EndRiftBossBarHud.stagePips("RIFT"));
-        assertEquals(4, EndRiftBossBarHud.stagePips("OVERLOAD"));
-        assertEquals(5, EndRiftBossBarHud.stagePips("RAGE"));
-        assertEquals(6, EndRiftBossBarHud.stagePips("LAST_SEAL"));
+        assertEquals(2, EndRiftBossBarHud.stagePips("RIFT"));
+        assertEquals(3, EndRiftBossBarHud.stagePips("OVERLOAD"));
+        assertEquals(4, EndRiftBossBarHud.stagePips("LAST_SEAL"));
         // A wire value the client does not know must not fall off the row.
         assertEquals(1, EndRiftBossBarHud.stagePips("NOT_A_PHASE"));
+        // The removed six-phase ladder must not be reintroduced behind the bar.
+        assertEquals(1, EndRiftBossBarHud.stagePips("HUNT"));
+        assertEquals(1, EndRiftBossBarHud.stagePips("RAGE"));
     }
 }

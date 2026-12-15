@@ -89,7 +89,9 @@ public class SmallKagunePresentationPacketProbe {
             // nested-loop storm would make this 9 for three viewers.
             p.totalPackets = 0; p.perViewer.clear();
             p.sendTentacleAnimationVisualUpdate(actor, TentacleAnimationPolicy.State.READY);
-            String suffix = "|role=" + kind + "|scale=" + (switch(kind){case SMALL -> "0.4";case UNDER_PLAYER -> "0.55";case TEMPORARY -> "0.75";default -> "1.0";});
+            // UNDER_PLAYER now rides the full display envelope; its shrink moved
+            // into the client ambush pose, covered by test_wave7_miniboss_pose.
+            String suffix = "|role=" + kind + "|scale=" + (switch(kind){case SMALL -> "0.4";case TEMPORARY -> "0.75";default -> "1.0";});
             if (!p.received.equals("READY|t=34|health=DAMAGED|target=target-id" + suffix + "|hp=17.0"
                     + (kind == Kind.PERMANENT ? "|age=1700" : "")))
                 throw new AssertionError("role or config scale lost: " + p.received);

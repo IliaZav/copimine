@@ -226,11 +226,30 @@ final class SignedSpellVisuals {
                     verticesRemaining -= drawn;
                     continue;
                 }
-                if (LastSealWorldMesh.recognizes(scene.cast().spellId())) continue;
+                if (LastSealWorldMesh.recognizes(scene.cast().spellId()) ||
+                        RiftArenaCrown.etched(scene.cast().spellId())) continue;
                 verticesRemaining -= SpellVisualRenderer.drawCast(matrices, buffer, scene.cast(),
                         scene.startMillis(), scene.expiryMillis(), now, verticesRemaining);
             }
+            // Never displace damage telegraphs or submit a crown per sector.
+            if (verticesRemaining >= 4992) for (Scene scene : scenes) {
+                String id = scene.cast().spellId();
+                if (id.equals("seal_dais") || id.equals("inferno_vortex")) {
+                    RiftArenaCrown.draw(matrices.last(), buffer, scene.cast(), now, now - scene.startMillis());
+                    break;
+                }
+            }
         });
+        if (scenes.stream().anyMatch(scene -> RiftArenaCrown.etched(scene.cast().spellId()))) {
+            EndRiftRenderSubmission.submit(context, cameraAt, RiftArenaCrown.layer(), (matrices, buffer) -> {
+                int remaining = 9600;
+                for (Scene scene : scenes) {
+                    if (!RiftArenaCrown.etched(scene.cast().spellId())) continue;
+                    remaining -= SpellVisualRenderer.drawCast(matrices, buffer, scene.cast(),
+                            scene.startMillis(), scene.expiryMillis(), now, remaining);
+                }
+            });
+        }
         if (scenes.stream().anyMatch(scene -> WaveTwoObserverDeathRenderer.SPELL.equals(scene.cast().spellId()))) {
             EndRiftRenderSubmission.submit(context, cameraAt, WaveTwoObserverDeathRenderer.bodyLayer(),
                     (matrices, buffer) -> {

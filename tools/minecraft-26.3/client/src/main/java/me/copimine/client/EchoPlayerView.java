@@ -26,6 +26,23 @@ public final class EchoPlayerView extends RemotePlayer {
     private EchoPresentationState.View semantic;
     private PlayerSkin skin;
     private int equipmentVersion = -1;
+    private final java.util.EnumMap<EquipmentSlot,ItemStack> initialGear = new java.util.EnumMap<>(EquipmentSlot.class);
+
+    ItemStack resolveGear(EquipmentSlot slot, ItemStack received, net.minecraft.world.entity.player.Player owner) {
+        if (!received.isEmpty()) {
+            initialGear.put(slot, ItemStack.EMPTY);
+            return received;
+        }
+        if (owner == null || !isReplicaOf(owner.getUUID()) || slot == EquipmentSlot.OFFHAND) return received;
+        // One visual snapshot only. Never copy a later inventory change or resurrect broken gear.
+        if (!initialGear.containsKey(slot)) {
+            var stack = owner.getItemBySlot(slot);
+            if (slot == EquipmentSlot.MAINHAND && !stack.is(net.minecraft.tags.ItemTags.SWORDS))
+                stack = ItemStack.EMPTY;
+            initialGear.put(slot, stack.copy());
+        }
+        return initialGear.get(slot);
+    }
     /** Materialisation and eye-glow ramp, measured from the first drawn frame. */
     private final EchoAppearanceClock appearance = new EchoAppearanceClock();
 
@@ -113,6 +130,10 @@ public final class EchoPlayerView extends RemotePlayer {
     }
 
     /** Used by {@link EchoVanillaRenderer#projectEquipment} to write the projected version. */
+    boolean isReplicaOf(java.util.UUID owner) {
+        return semantic != null && semantic.frame().owner().equals(owner);
+    }
+
     void setEquipmentVersion(int version) { equipmentVersion = version; }
 
     @Override public PlayerSkin getSkin() { return skin == null ? super.getSkin() : skin; }

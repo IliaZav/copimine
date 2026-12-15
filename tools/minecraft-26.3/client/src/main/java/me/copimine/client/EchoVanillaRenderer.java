@@ -57,12 +57,13 @@ public final class EchoVanillaRenderer {
     /**
      * ECHO-003: the copy reads as the owner's own body, visibly drained.
      *
-     * <p>The skin is the player's real skin, only darkened, with the eyes the
-     * only thing that stays bright. This tint is applied by
-     * {@link EchoEyesFeature} on top of the drawn avatar, so the copy is
-     * recognisable but never mistaken for a teammate.</p>
+     * <p>The skin is the player's real skin, multiplied by this violet tint in
+     * the base player pass. The eyes are the only thing that stays bright (see
+     * {@link EchoEyesFeature}). Keeping the drain in the model tint means one
+     * skin submission per copy instead of two, and no overlay that would cover
+     * the copy's equipment.</p>
      */
-    static final int ECHO_BODY_TINT = 0xFF5A5268;
+    public static final int ECHO_BODY_TINT = 0xFF946BB8;
 
     private static final class CachedView {
         final LivingEntity carrier;
@@ -147,6 +148,7 @@ public final class EchoVanillaRenderer {
         copyCarrierAnimation(carrierState, echoState, semantic.frame().deathTicks());
         // Detached echo names must never compete with the carrier's normal label.
         echoState.nameTag = null;
+        echoState.outlineColor = 0;
         // The eyes light up only after the body has mostly taken shape.
         if (echoState instanceof EndRiftRenderStateAccess access) {
             access.copimine$echoEyeGlow(cached.player.eyeGlow(now));
@@ -273,6 +275,7 @@ public final class EchoVanillaRenderer {
                                  boolean force) {
         for (var slot : VISIBLE_SLOTS) {
             ItemStack nativeStack = carrier.getItemBySlot(slot);
+            nativeStack = view.resolveGear(slot, nativeStack, Minecraft.getInstance().player);
             if (force || !ItemStack.matches(view.getItemBySlot(slot), nativeStack))
                 view.setItemSlot(slot, nativeStack.copy());
         }
@@ -306,6 +309,7 @@ public final class EchoVanillaRenderer {
         return Identifier.fromNamespaceAndPath("copimine", "textures/entity/end_event_echo_eyes.png");
     }
 
+    public static boolean hasProjectedEcho() { return !VIEWS.isEmpty(); }
     public static void clear() { STATE.clear(); VIEWS.clear(); COPY_ALPHA.clear(); }
     public static void reset() { STATE.reset(); VIEWS.clear(); COPY_ALPHA.clear(); }
     public static void retire(UUID actor) {

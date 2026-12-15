@@ -100,6 +100,17 @@ public final class RiftRamBossBarHud {
         resetForTest();
     }
 
+    static int impactsFromTitle(String title) {
+        if (title==null || !title.startsWith("Таран Разлома — ")) return -1;
+        if (title.endsWith("броня сбита")) return 7;
+        String suffix = title.substring("Таран Разлома — ".length());
+        for (int i=0;i<=7;i++) {
+            if (suffix.startsWith("плит осталось: "+(7-i)+" ")) return i;
+            if (i>=4 && suffix.equals("опора треснула "+(i-4)+"/3")) return i;
+        }
+        return -1;
+    }
+
     public static boolean render(GuiGraphicsExtractor gui, int ignoredX, int y, BossEvent bar) {
         if (gui == null || bar == null || bar.getName() == null
                 || !bar.getName().getString().startsWith("Таран Разлома")) return false;
@@ -116,6 +127,11 @@ public final class RiftRamBossBarHud {
                 impacts = count;
                 break;
             }
+        }
+        int fromBar = impactsFromTitle(bar.getName().getString());
+        if (fromBar >= 0) {
+            entity = bar.getId().toString();
+            impacts = fromBar;
         }
         if (impacts < 0) {
             // Wave ended or the Ram is gone: drop all per-viewer state so a new
@@ -199,7 +215,7 @@ public final class RiftRamBossBarHud {
             int visibleImpacts = Math.min(shownImpacts, PLATE_COUNT);
             if (visibleImpacts != labelImpacts) {
                 labelImpacts = visibleImpacts;
-                labelText = "ПЕЧАТИ " + visibleImpacts + "/" + PLATE_COUNT;
+                labelText = visibleImpacts==7 ? "БРОНЯ РАЗБИТА" : "БРОНЯ " + (7-visibleImpacts) + "/7";
                 labelComponent = net.minecraft.network.chat.Component.literal(labelText);
             }
             gui.text(client.font, labelComponent,
@@ -240,6 +256,19 @@ public final class RiftRamBossBarHud {
                 offsetY = Math.round((plate >= FINAL_TOWER_FIRST_PLATE ? 9.0F : 7.0F) * progress);
             }
             playStage(client, plate, elapsed, broken);
+        }
+        if (broken && !reducedMotion) {
+            long elapsed = now - plateBrokenAt[plate];
+            if (elapsed>=crack && elapsed<drop) {
+                double t=(elapsed-crack)/(double)(drop-crack);
+                for(int bit=0;bit<8;bit++) {
+                    double a=bit*Math.PI/4+plate*.71;
+                    int sx=PLATE_X+plate*PLATE_STEP+16+(int)((9+14*t)*Math.cos(a));
+                    int sy=PLATE_Y+14+(int)(12*t*Math.sin(a)+18*t*t-6*t);
+                    int alpha=(int)(245*(1-t*t));
+                    gui.fill(sx-1,sy-1,sx+2,sy+2,alpha<<24 | (bit%2==0?0xffcc79:0xd986ff));
+                }
+            }
         }
         int cellX = plate * PLATE_SIZE;
         int cellY = variant * PLATE_SIZE;

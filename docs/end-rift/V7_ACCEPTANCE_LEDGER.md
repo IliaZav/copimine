@@ -3196,3 +3196,30 @@ cancel.» (`run2-01-2026-12-12_01.43.51.png`). Второго `CREATIVE_TEST_STA
 собран и покрыт клиентскими тестами, но реальные per-frame метрики
 (transforms/submissions/vertices/FPS/1% low) требуют запущенного клиента
 владельца: без него статус — `BLOCKED`, а не «исправлено».
+
+### Пин плагина тоже был устаревшим (2026-12-15)
+
+CI-прогон `49485604003` на `fe1ecb48` упал именно на шаге
+«Build and verify pinned Minecraft 26.3 candidates» — и это был не флейк:
+`server-plugins.lock.json` описывал jar, собранный **до** правки волны 2
+(`waveTwoIntroAgeMillis() >= warningAt`). Пересборка
+`scripts/minecraft/BuildMigrationPlugins.ps1` из закоммиченных исходников дала
+другой артефакт, то есть пин перестал быть воспроизводимым.
+
+| Что | Было | Стало |
+|---|---|---|
+| `CopiMineEndEvent-26.3.jar` | 3 383 790 B / `4b3e565b…` | **3 383 788 B** / `c9b9b831…` |
+| SHA-512 | `4cd9fe69…` | `ae235533…` |
+| `replaceSha256` | 359 записей, новый сверху = `62c26f57…` | 360 записей, сверху `4b3e565b…` |
+
+Синхронизированы `server-plugins.lock.json`, `OWN_PLUGIN_INVENTORY.json`,
+`migration-plugin-receipt.json` и оба места в
+`tests/test_minecraft_migration_server_plugins.py`, где пин выписан построчно
+(индексы `replaceSha256` сдвинуты на +1 — контракт «новое сверху» сохранён,
+а не ослаблен). Локальный рантайм обновлён штатным
+`scripts/minecraft/install_migration_server_plugins.py`: «Installed and verified
+31 plugins», установленный jar = `c9b9b831…`.
+
+Вывод на будущее: после любой правки `CopiMineEndEvent.java` пин плагина
+переснимается **сборкой**, а не подстановкой хеша. Устаревший пин опаснее
+красного теста — он тихо превращает релизный кандидат в другой артефакт.

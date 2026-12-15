@@ -3144,6 +3144,49 @@ resets/rebuilds it.` (`CopiMineEndEvent.java`, ветка
 Важный вывод для артефакта: сам кандидат `c9b9b831…` на проде загрузился без
 ошибок; откат был процедурным, а не из-за дефекта сборки.
 
+### Повторная выкладка (2026-12-15 19:35 +07): DEPLOY_OK
+
+Выполнена по прямому указанию владельца «без ci выкладывай» — то есть без
+ожидания зелёного прогона `49537260460` на коммите `2586111c`. Продуктовый
+артефакт при этом не менялся: `2586111c` трогает только
+`scripts/deploy_end_rift_candidate.sh` и этот журнал, а jar `c9b9b831…` ранее
+прошёл зелёный CI на `77e02b4c` и `e60289f2`.
+
+| Поле | Значение |
+|---|---|
+| `backup_dir` | `/opt/copimine-game/backups/end-rift-v7-merge-20261215T123503Z` |
+| `previous_end` | `62c26f57…` (3 381 403 B, 14.12 00:44 +07) |
+| `previous_dun` | `48c6fb4e…` (339 001 B, без изменений) |
+| `installed_end` | `c9b9b8313a7a5751f7cad4a085e71d247d0ba819c0216df891cd6ef43feaa6ce` |
+| `installed_dun` | `48c6fb4e1ad67670d41a97a695b37880d38f54f1c27aa7271fd67f412d55eb1b` |
+| Boot | `Enabling CopiMineEndEvent v0.1.0`, `Enabling CopiMineDungeon v1.0.0`, `Done (46.608s)!` (PID 642512) |
+| Health скрипта | `severe_or_error_count=0`, `service_active=active`, `DEPLOY_OK` |
+| На диске | оба хеша совпали с ожидаемыми, `CopiMineEndEvent.jar` 3 383 788 B, mtime 2026-12-15 19:35:03 +07 |
+| Служба | `active`, `NRestarts=0` |
+
+Повторный RCON-шум в `19:35:04` пришёл от старого PID `633210` (во время
+остановки) и в окно нового boot'а не попал — исправление из `2586111c`
+сработало: новый процесс `642512` не выдал ни одной `SEVERE|ERROR`.
+
+Smoke после рестарта через read-only RCON `cmend status`:
+
+```
+state=COLLECTING event=9d9555be-… generation=64 requiredPlayers=2
+arena=CopiMine [2014,10,2014]..[2082,134,2082] volume=595125
+resources: 0/64, 0/64, 0/100, 0/128   pads=0/2 roster=0 participants=0
+wave=0 event-mobs=0 boss=none wave7 bossPhase=AWAKENING
+endUnlocked=false victory=NONE
+```
+
+То есть событие в `COLLECTING`, recovery-причины нет, End не разблокирован,
+остатков волн и босса нет. `recovery-reason: ''` в `event-state.yml`.
+
+Клиент владельца на момент выкладки **не совпадает** с кандидатом:
+в `ElyPrismLauncher/instances/Copimine/minecraft/mods/` лежит
+`CopiMineClient-0.1.5+26.3.jar` 40 576 521 B (14.12 07:23),
+SHA-512 `57f095c5…9f8de`, тогда как кандидат — 40 575 993 B,
+SHA-512 `9ebc8a87…fe9e14e`. Установку клиента выполняет владелец.
+
 
 ## Реконсиляция Codex-кандидатов 2026-12-12
 

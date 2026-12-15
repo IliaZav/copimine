@@ -32,38 +32,56 @@
 установке). Клиент и ресурспак распространяются своим каналом; на прод-хост они
 не копируются.
 
-## Текущее состояние прода перед выкладкой
+## Что было на проде до выкладки (2026-12-15, 19:06 +07)
 
-| Файл | Установлено | Заменяется на |
+| Файл | Было | Стало |
 |---|---|---|
 | `plugins/CopiMineEndEvent.jar` | 3 381 403 B, `62c26f57…` (14.12 00:44 +07) | `c9b9b831…` |
-| `plugins/CopiMineDungeon.jar` | 339 001 B, `48c6fb4e…` | без изменений (тот же байт-в-байт) |
+| `plugins/CopiMineDungeon.jar` | 339 001 B, `48c6fb4e…` | без изменений (байт-в-байт) |
 
-Служба `copimine-game` — `active`, `NRestarts=0`. Живой ивент стоит в
+Служба `copimine-game` — `active`, `NRestarts=0`. Живой ивент стоял в
 `RECOVERY_REQUIRED` (`event=9d9555be…`, `generation=63`, причина
-`WAVE7_NAMED_ECHO_RUNTIME_FAILED:c88df564…`); см. журнал приёмки.
-**Этот кандидат данный дефект не лечит** — он про другое.
-
-Более того, `plugins/CopiMineEndEvent/event-state.yml` уже сохранён в
-`phase: RECOVERY_REQUIRED` и не содержит ни испытаний, ни ростер. Перезапуск
-службы ничего не возобновит; плагин на загрузке печатает
+`WAVE7_NAMED_ECHO_RUNTIME_FAILED:c88df564…`); см. журнал приёмки. **Кандидат
+этот дефект не лечит.** `plugins/CopiMineEndEvent/event-state.yml` был сохранён
+в `phase: RECOVERY_REQUIRED` и не содержал ни испытаний, ни ростер, поэтому
+рестарт ничего бы не возобновил, а плагин на загрузке печатает
 `End Rift state requires recovery; no gameplay session will start until an admin
 resets/rebuilds it.` Штатный выход — `/cmend reset confirm` (End world, player
-data и DB не затрагиваются). Без этой команды после выкладки на сервере будет
-новый jar и по-прежнему мёртвое событие.
+data и DB не затрагиваются).
 
-**Порядок из-за этой строки строго такой:**
+Порядок из-за этого был строгим: сначала `/cmend reset confirm` на старом jar,
+затем выкладка и рестарт. Иначе `scripts/deploy_end_rift_candidate.sh` видит
+`SEVERE` от самого плагина на загрузке и откатывается. Сброс выполнен
+2026-12-15 19:06 +07 по прямому разрешению владельца (через локальный RCON);
+ответ сервера: «Сброшен только event progress; world и player data не
+затронуты». Фаза стала `COLLECTING`, `recovery-reason: ''`.
 
-1. владелец выполняет `/cmend reset confirm` на текущем (старом) jar — команда
-   разрешена в `RECOVERY_REQUIRED` и запрещена только в `UNLOCKED` и в фазах
-   живого боя;
-2. выкладка (§ниже) и рестарт;
-3. запуск нового события и установка нового клиента.
+## Результат выкладки (2026-12-15 19:35 +07): DEPLOY_OK
 
-Обратный порядок не работает: `scripts/deploy_end_rift_candidate.sh` считает
-любую строку `SEVERE|ERROR` после рестарта провалом и откатывается, а плагин в
-состоянии `RECOVERY_REQUIRED` печатает такую строку на самой загрузке. Это
-защита скрипта, и ослаблять её ради выкладки нельзя.
+Выполнена по указанию владельца «без ci выкладывай» (`2586111c` меняет только
+скрипт выкладки и журнал; сам jar `c9b9b831…` ранее прошёл зелёный CI на
+`77e02b4c`).
+
+| Поле | Значение |
+|---|---|
+| Бэкап | `/opt/copimine-game/backups/end-rift-v7-merge-20261215T123503Z` |
+| `previous_end` | `62c26f57…` |
+| `installed_end` | `c9b9b8313a7a5751f7cad4a085e71d247d0ba819c0216df891cd6ef43feaa6ce` |
+| `installed_dun` | `48c6fb4e1ad67670d41a97a695b37880d38f54f1c27aa7271fd67f412d55eb1b` |
+| Boot | `Enabling CopiMineEndEvent v0.1.0`, `Enabling CopiMineDungeon v1.0.0`, `Done (46.608s)!` |
+| Health | `severe_or_error_count=0`, `service_active=active` |
+| На диске | оба хеша совпали, mtime jar 2026-12-15 19:35:03 +07 |
+| Служба | `active`, `NRestarts=0` |
+| Smoke (`cmend status` через RCON) | `state=COLLECTING`, `requiredPlayers=2`, арена на месте, ресурсы 0, `wave=0`, `event-mobs=0`, `boss=none`, `endUnlocked=false`, `victory=NONE` |
+
+Первая попытка в тот же день откатилась по ложному признаку: в окно health
+попала `ERROR` старого процесса (RCON async при остановке). Окно перенесено
+после `systemctl restart` (`2586111c`), проверка осталась строгой — по-прежнему
+нуль `SEVERE|ERROR` и строка `Done` для нового boot'а.
+
+Клиент владельца на момент выкладки не совпадает с кандидатом
+(40 576 521 B / `57f095c5…` против 40 575 993 B / `9ebc8a87…`); клиент ставит
+владелец.
 
 ## Порядок выкладки
 

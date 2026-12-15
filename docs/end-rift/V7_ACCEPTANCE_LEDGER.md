@@ -2998,6 +2998,51 @@ cancel.» (`run2-01-2026-12-12_01.43.51.png`). Второго `CREATIVE_TEST_STA
 | Урон снарядами по Kagune (`setCollidable(false)`) | `OWNER_TEST_REQUIRED` | маршрут `onTentacleGuardianDamage` + `permanentKaguneContact` подтверждён байткодом `canBeHitByProjectile = isAlive && isPickable`, `LivingEntity.isPickable = !isRemoved`; геометрия (туннелирование, промах, все секции) покрыта тестами; выстрел живого игрока не выполнялся |
 | Серверный рестарт посреди прогона | `BLOCKED` | рестарт прода на живом прогоне не выполнялся; холодный рестарт с остатками волн проверен 2026-12-06 (`Done (43.900s)`, 0 SEVERE/ERROR) |
 
+### Прод на 2026-12-15: живой ивент стоит в RECOVERY_REQUIRED
+
+Это не «шум логов», а текущее состояние официального события, и оно важно для
+решения о выкладке.
+
+| Факт | Значение | Как получено |
+|---|---|---|
+| Служба | `active`, `NRestarts=0`, uptime 29 дней | `systemctl is-active/show` |
+| Установленный `CopiMineEndEvent.jar` | 3 381 403 B, SHA-256 **`62c26f57…`**, mtime 2026-12-14 00:44:53 +07 | `sudo -n sha256sum/stat` |
+| Установленный `CopiMineDungeon.jar` | 339 001 B, SHA-256 `48c6fb4e…` — совпадает с кандидатом | там же |
+| Фаза события | `RECOVERY_REQUIRED`, `event=9d9555be…`, `generation=63` | `END_EVENT_RUNTIME_DIAGNOSTICS`, каждые 5 с |
+| Сущности | `owned_living=0`, `displays=4` (осиротевшие display-сущности) | там же |
+| Игроки | нет (`pings=none`) | там же |
+
+Причина входа в восстановление, дословно из
+`logs/2026-12-14-4.log.gz`:
+
+```
+[01:00:08] END_RIFT_WAVE7_STAGE_ADVANCED … completed=WARDEN next=PERSONAL_ECHO
+[01:00:09] END_RIFT_WAVE7_HANDOFF_READY … stage=PERSONAL_ECHO
+[01:00:49] SudoKillDash9 lost connection: Disconnected
+[01:01:50] UUID of player SudoKillDash9 is c88df564-…
+[01:01:51] [Emotecraft] A reply has been received from the client
+[01:02:19] END_EVENT_STATE forced=RECOVERY_REQUIRED reason=WAVE7_NAMED_ECHO_RUNTIME_FAILED:c88df564-…
+[01:02:24] SudoKillDash9 joined the game
+```
+
+То есть испытание `PERSONAL_ECHO` началось, владелец вышел, вернулся — и за
+**5 секунд до** фактического входа в мир тик дуэли объявил runtime failed.
+`tickNamedEchoDuel` (`CopiMineEndEvent.java`, ~40472) отдаёт `false` в нескольких
+местах, включая «актёр не найден/не совпал», «сессия моста не совпала» и
+`ownerReturnDeadlineExpired`, а вызывающий код на любой `false` немедленно
+зовёт `enterNamedRealitySplitRecovery`, который жёстко ставит
+`RECOVERY_REQUIRED`. Событие в этом состоянии висит уже больше суток и само не
+выходит: `startNamedRealitySplitTrials` не переигрывает этап, пока фаза
+`RECOVERY_REQUIRED`.
+
+Статус: `PRODUCTION_VERIFIED` для факта (лог и хеши сняты с прода),
+`BLOCKED` для игрового прогона. Это P1-дефект персонального Эха при
+переподключении владельца, а не дефект клиентского рендера; на HEAD он не
+исправлен — код `tickNamedEchoDuel`/`enterNamedRealitySplitRecovery` не менялся
+после сборки установленного jar. Выкладка нового кандидата сама по себе его не
+лечит и не должна подаваться как лечение.
+
+
 ## Реконсиляция Codex-кандидатов 2026-12-12
 
 База реконсиляции — `5deaad9e` (ветка `deepseek/end-rift-v7-full-rework`).

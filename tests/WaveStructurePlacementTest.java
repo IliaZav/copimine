@@ -19,8 +19,18 @@ public final class WaveStructurePlacementTest {
             var solid = PortalPresentationPolicy.placement(frame, false, PortalPresentationPolicy.Layer.FRAME);
             var inner = PortalPresentationPolicy.placement(frame, false, PortalPresentationPolicy.Layer.INNER);
             near(solid.translateY() - solid.scale(), 0, "portal frame stays on floor during capture");
-            near(solid.scale() * 2, 4.48, "frame does not falsely shrink capture boundary");
-            near(inner.translateY() + inner.scale() * .25, 2.8, "membrane contracts towards its centre");
+            // a877d864 enlarged the captured portal after the 13 December
+            // playtest, so the authored half extent is 6.72 blocks. The frame
+            // must never shrink below the ring it is meant to explain.
+            near(solid.scale(), 6.72, "authored frame half extent");
+            check(solid.scale() >= PortalCapturePolicy.CAPTURE_RADIUS_BLOCKS,
+                    "the visible frame must cover the capture ring");
+            // Both layers are placed by their centre, so an equal translateY
+            // pins the membrane's centre to the frame's and only its extent
+            // drains. It must stay inside the solid frame at every quarter.
+            check(inner.translateY() == solid.translateY(),
+                    "membrane keeps the frame's centre");
+            check(inner.scale() <= solid.scale(), "membrane stays inside the frame");
             check(inner.scale() < priorMembrane, "every quarter reduces membrane energy");
             priorMembrane = inner.scale();
         }

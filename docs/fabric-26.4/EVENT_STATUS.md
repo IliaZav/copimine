@@ -18,6 +18,7 @@
 | Луч, залпы, слэм, гейзеры | `castBossAbility` | selftest | PARTIAL |
 | Щупальца и захват | `spawnTentacles`, `TentacleRenderer` | selftest spawn | PARTIAL |
 | Смерть и награда один раз | `bossDefeated`, `finishVictory`, `RewardLedger` | нет живого прогона | PARTIAL |
+| Статуи победителей | `Statue`, `StatueRenderer`, `buildMonument` | компиляция; визуал BLOCKED | PARTIAL |
 | Музыка | `RiftSounds`, `playMusic` | JAR содержит OGG; звук в клиенте BLOCKED | PARTIAL |
 | HUD волн/босса | `EventHud` | компиляция; визуал BLOCKED | PARTIAL |
 | Туман/безопасная зона | `Fog`, `EventHud` | серверный цикл | PARTIAL |

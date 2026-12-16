@@ -1,0 +1,92 @@
+package me.copimine.client;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import me.copimine.fabric.RiftMobs;
+import net.minecraft.client.core.registries.BuiltInClientRegistries;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.monster.ravager.RavagerModel;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.*;
+import net.minecraft.client.renderer.entity.state.*;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+
+public final class NativeRenderers {
+    public static void register() {
+        bind(RiftMobs.RAM,RamRenderer::new);
+        bind(RiftMobs.ECHO,EchoRenderer::new);
+        bind(RiftMobs.GUARDIAN,GuardianRenderer::new);
+    }
+    private static <T extends Entity> void bind(EntityType<T> type,EntityRendererProvider<T> factory) {
+        Registry.register(BuiltInClientRegistries.ENTITY_RENDERER,EntityType.getKey(type),factory);
+    }
+    static Identifier skin(String id) {
+        return Identifier.fromNamespaceAndPath("copimineclient","textures/entity/"+id+".png");
+    }
+    static final class RamRenderer extends MobRenderer<RiftMobs.Ram,RavagerRenderState,RavagerModel> {
+        RamRenderer(EntityRendererProvider.Context c) {
+            super(c,new RavagerModel(RiftRamArmorGeometry.layer().bakeRoot()),1);
+            RiftRamArmorGeometry.applyStage(model.root(),0);
+        }
+        public RavagerRenderState createRenderState(){return new RavagerRenderState();}
+        public Identifier getTextureLocation(RavagerRenderState s){return skin("end_rift_ram_siege");}
+    }
+    static class EchoState extends HumanoidRenderState {
+        Identifier skin;
+    }
+    static final class EchoRenderer extends HumanoidMobRenderer<RiftMobs.Echo,EchoState,HumanoidModel<EchoState>> {
+        EchoRenderer(EntityRendererProvider.Context c) {
+            super(c,new HumanoidModel<>(c.bakeLayer(ModelLayers.PLAYER)),.5f);
+            var armor=ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR,c.getModelSet(),HumanoidModel<EchoState>::new);
+            addLayer(new net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer<>(this,armor,c.getEquipmentRenderer()));
+            addLayer(new net.minecraft.client.renderer.entity.layers.RenderLayer<EchoState,HumanoidModel<EchoState>>(this) {
+                final net.minecraft.client.renderer.rendertype.RenderType eyes=RenderTypes.eyes(
+                        Identifier.fromNamespaceAndPath("copimine","textures/entity/end_event_echo_eyes.png"));
+                public void submit(PoseStack stack,SubmitNodeCollector out,int light,EchoState s,float yaw,float pitch) {
+                    out.submitModel(getParentModel(),s,stack,eyes,0xf000f0,OverlayTexture.NO_OVERLAY,0xffb27cff);
+                }
+            });
+        }
+        public EchoState createRenderState(){return new EchoState();}
+        public void extractRenderState(RiftMobs.Echo actor,EchoState s,float partial) {
+            super.extractRenderState(actor,s,partial);
+            var p=actor.level().getEntity(actor.form()) instanceof net.minecraft.client.player.AbstractClientPlayer owner ? owner : null;
+            s.skin=(p==null ? net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin() : p.getSkin()).body().texturePath();
+        }
+        public Identifier getTextureLocation(EchoState s){return s.skin;}
+        protected int getModelTint(EchoState state){return 0xffc7bed4;}
+    }
+    static final class FormState extends LivingEntityRenderState { int phase; }
+    static final class GuardianRenderer extends EntityRenderer<RiftMobs.Guardian,FormState> {
+        GuardianRenderer(EntityRendererProvider.Context c){super(c);}
+        public FormState createRenderState(){return new FormState();}
+        public void extractRenderState(RiftMobs.Guardian actor,FormState s,float partial) {
+            super.extractRenderState(actor,s,partial);
+            s.phase=Math.clamp(actor.form(),0,3);
+            s.bodyRot=actor.getYRot();
+            s.walkAnimationSpeed=actor.walkAnimation.speed(partial);
+        }
+        public void submit(FormState s,PoseStack matrices,SubmitNodeCollector out,CameraRenderState camera) {
+            super.submit(s,matrices,out,camera);
+            var pose=UserEndBossAnimationPlayer.sample(s.walkAnimationSpeed>.05?"RUN":"IDLE_BREATH",s.ageInTicks);
+            matrices.pushPose();
+            matrices.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(180-s.bodyRot)));
+            matrices.scale(-1,-1,1);
+            matrices.translate(0,-1.501,0);
+            int light=s.lightCoords;
+            out.submitCustomGeometry(matrices,RenderTypes.entityCutout(skin("rift_sovereign_"+s.phase)),(m,b)->
+                ChameleonGuardianGeometry.load().faces(pose,0,(x,y,z,u,v,nx,ny,nz)->b
+                    .addVertex(m,x/16,y/16+EndRiftBossWorldScalePolicy.modelOriginCorrectionY(),z/16)
+                    .setColor(-1).setUv(u/128,v/128).setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(light).setNormal(m,nx,ny,nz)));
+            matrices.popPose();
+        }
+    }
+}

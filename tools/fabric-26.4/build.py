@@ -36,8 +36,17 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                 if n.startswith('META-INF/') and n.endswith('.jar'): z.extract(n,root)
     cp=os.pathsep.join(map(str,[*root.rglob('*.jar'),*Path('libraries').rglob('*.jar'),'client.jar']))
     classes=root/'out'
+    client=repo/'tools/minecraft-26.3/client/src/main'
+    shared=[client/'java/me/copimine/client'/(n+'.java') for n in
+            'RiftRamArmorGeometry RiftRamArmorAnimationPolicy UserEndBossModelData ChameleonGuardianGeometry UserEndBossAnimationPlayer BedrockAssetValidator EndRiftBossWorldScalePolicy'.split()]
+    shared.append(repo/'copimine-world-core/src/me/copimine/worldcore/api/WorldAccessResult.java')
+    shared.extend([repo/'tools/minecraft-26.3/protocol/src/main/java/me/copimine/protocol/BossAnimationPlayback.java',
+        repo/'copimine-artifacts/src/me/copimine/artifacts/BerserkerHeartPolicy.java',
+        repo/'copimine-artifacts/src/me/copimine/artifacts/NightCloakPolicy.java',
+        repo/'copimine-narcotics/src/me/copimine/visualruntime/VisualSessionCompletionPolicy.java',
+        repo/'copimine-dungeon/src/me/copimine/dungeon/domain/PhysicalGatePolicy.java'])
     domain=repo/'copimine-end-event/src/me/copimine/endevent/domain/RamMovingEarthquakePolicy.java'
-    subprocess.run(['javac','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,domain,*sorted((src/'src').glob('*.java')),src/'TrampleTest.java'],check=True)
+    subprocess.run(['javac','-sourcepath',repo/'copimine-dungeon/src','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,domain,*shared,*sorted((src/'src').glob('*.java')),src/'TrampleTest.java'],check=True)
     subprocess.run(['java','-cp',classes,'me.copimine.fabric.TrampleTest'],check=True)
     out=work/'CopiMine-26.4-preview.jar'
     with zipfile.ZipFile(out,'w') as z:
@@ -46,6 +55,17 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         add('fabric.mod.json',src/'fabric.mod.json')
         add('META-INF/jars/'+api,Path(api))
         add('assets/copimine/textures/ram_fault.png',repo/'tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/textures/entity/ram_fault.png')
+        assets=Path('assets/copimineclient')
+        original=repo/'CopiMineClient/src/main/resources'
+        for f in sorted((original/assets/'models/entity/end_rift_guardian').rglob('*.json')):
+            add(f.relative_to(original).as_posix(),f)
+        eyes='assets/copimine/textures/entity/end_event_echo_eyes.png'
+        add(eyes,original/eyes)
+        atlas=assets/'textures/entity/end_rift_user_boss.png'
+        add(atlas.as_posix(),original/atlas)
+        for name in ['end_rift_ram_siege',*[f'rift_sovereign_{i}' for i in range(4)]]:
+            rel=assets/'textures/entity'/(name+'.png')
+            add(rel.as_posix(),client/'resources'/rel)
         for f in sorted(classes.rglob('*.class')):
             if not f.name.startswith('TrampleTest'): add(f.relative_to(classes).as_posix(),f)
     with zipfile.ZipFile(out) as z:
@@ -54,4 +74,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         for entries in meta['entrypoints'].values():
             for e in entries: z.getinfo(e.replace('.','/')+'.class')
         for jar in meta['jars']: z.getinfo(jar['file'])
+    testcp=os.pathsep.join([str(out),cp,str(root/'test')])
+    subprocess.run(['javac','-proc:none','-cp',testcp,'-d',root/'test',src/'AssetTest.java'],check=True)
+    subprocess.run(['java','-Djava.awt.headless=true','-cp',testcp,'me.copimine.client.AssetTest'],check=True)
     print(out,sha256(out.read_bytes()).hexdigest())

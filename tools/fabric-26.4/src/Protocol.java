@@ -18,6 +18,7 @@ public final class Protocol implements ModInitializer {
         public Type<Shock> type() { return ID; }
     }
     public void onInitialize() {
+        RiftMobs.register();
         PayloadTypeRegistry.clientboundPlay().register(Shock.ID,CustomPacketPayload.codec(Shock::write,Shock::new));
     }
 }

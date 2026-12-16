@@ -33,6 +33,24 @@ public final class TrampleTest implements Trample.Output {
         System.out.println("roster="+size+" contacts="+contacts+" hits="+hits+" peak="+peak);
     }
     public static void main(String[] args) {
+        if(ImportChecks.election("APPLICATIONS","active").status()!=ImportChecks.AdminStatus.APPLICATIONS_OPEN)
+            throw new AssertionError();
+        try {ImportChecks.election("UNKNOWN","RESET");throw new AssertionError();}
+        catch(IllegalArgumentException expected) {}
+        var a=new ImportChecks.Account(UUID.randomUUID(),"personal","AR");
+        var b=new ImportChecks.Balance(a,50);
+        if(ImportChecks.ledger(List.of(b)).get(a)!=50 || ImportChecks.donationPack(49))throw new AssertionError();
+        try {ImportChecks.ledger(List.of(b,b));throw new AssertionError();}
+        catch(IllegalArgumentException expected) {}
+        if(ImportChecks.dimensions(Set.of("rift"),Set.of("lobby")).success())throw new AssertionError();
+        var mask=me.copimine.dungeon.domain.PhysicalGatePolicy.doorMask(
+                new me.copimine.dungeon.domain.Cuboid(4,4,0,0,0,0));
+        if(mask.size()!=25) throw new AssertionError("gate");
+        if(!me.copimine.artifacts.BerserkerHeartPolicy.shouldTrigger(1,20,1,1,false)
+                ||me.copimine.artifacts.BerserkerHeartPolicy.shouldTrigger(1,20,2,1,false))
+            throw new AssertionError("cooldown");
+        if(me.copimine.visualruntime.VisualSessionCompletionPolicy.isCurrent(UUID.randomUUID(),UUID.randomUUID()))
+            throw new AssertionError("stale visual");
         new TrampleTest().run(2);
         new TrampleTest().run(32);
     }

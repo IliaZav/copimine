@@ -1,0 +1,56 @@
+package me.copimine.fabric;
+
+import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.minecraft.core.Registry;
+import net.minecraft.network.syncher.*;
+import net.minecraft.core.registries.*;
+import net.minecraft.resources.*;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.Level;
+
+public final class RiftMobs {
+    public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f);
+    public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f);
+    public static final EntityType<Guardian> GUARDIAN=type("rift_guardian",Guardian::new,2.6f,5f);
+
+    private static <T extends Actor> EntityType<T> type(String path,EntityType.EntityFactory<T> factory,float w,float h) {
+        var key=ResourceKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath("copimine",path));
+        var type=EntityType.Builder.of(factory,MobCategory.MISC).sized(w,h).noSave()
+                .clientTrackingRange(10).updateInterval(1).build(key);
+        Registry.register(BuiltInRegistries.ENTITY_TYPE,key,type);
+        return type;
+    }
+    public static void register() {
+        attributes(RAM,180,.28,8);
+        attributes(ECHO,30,.31,4);
+        attributes(GUARDIAN,600,.24,12);
+    }
+    private static void attributes(EntityType<? extends Actor> type,double hp,double speed,double damage) {
+        FabricDefaultAttributeRegistry.register(type,Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH,hp).add(Attributes.MOVEMENT_SPEED,speed)
+                .add(Attributes.ATTACK_DAMAGE,damage).add(Attributes.FOLLOW_RANGE,48));
+    }
+    public abstract static class Actor extends PathfinderMob {
+        private static final EntityDataAccessor<Integer> FORM=SynchedEntityData.defineId(Actor.class,EntityDataSerializers.INT);
+        @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
+            super.defineSynchedData(data);
+            data.define(FORM,0);
+        }
+        public void form(int value){entityData.set(FORM,value);}
+        public int form(){return entityData.get(FORM);}
+        protected Actor(EntityType<? extends Actor> type,Level world) {
+            super(type,world);
+            setPersistenceRequired();
+        }
+    }
+    public static final class Ram extends Actor {
+        Ram(EntityType<Ram> type,Level level) {super(type,level);}
+    }
+    public static final class Echo extends Actor {
+        Echo(EntityType<Echo> type,Level level) {super(type,level);}
+    }
+    public static final class Guardian extends Actor {
+        Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
+    }
+}

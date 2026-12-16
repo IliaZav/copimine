@@ -12,12 +12,38 @@ import net.minecraft.server.permissions.Permissions;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.*;
-import net.minecraft.world.entity.monster.Ravager;
+import me.copimine.fabric.RiftMobs.Ram;
 import static net.minecraft.commands.Commands.literal;
 
 /** Isolated operator encounter. No access to Paper, production data or other players. */
 public final class RiftServer implements DedicatedServerModInitializer {
     private Trial trial;
+    private RiftMobs.Actor preview;
+    private ServerPlayer viewer;
+    private int remaining;
+    private int preview(ServerPlayer p, boolean echo, int form) {
+        if (trial!=null || preview!=null || p.isSpectator()) return 0;
+        var level=p.level();
+        var at=p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(6));
+        if(at.distanceToSqr(p.position())<25 || !level.hasChunkAt(net.minecraft.core.BlockPos.containing(at))) return 0;
+        RiftMobs.Actor actor=echo ? RiftMobs.ECHO.create(level,EntitySpawnReason.COMMAND)
+                : RiftMobs.GUARDIAN.create(level,EntitySpawnReason.COMMAND);
+        if(actor==null) return 0;
+        actor.snapTo(at,p.getYRot()+180,0);
+        actor.setNoAi(true);
+        actor.setPermanentlyInvulnerable(true);
+        actor.form(echo?p.getId():form);
+        if (echo) for (var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,
+                EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND)) {
+            actor.setItemSlot(slot,p.getItemBySlot(slot).copy());
+            actor.setDropChance(slot,0f);
+        }
+        if(!level.noCollision(actor)||!level.addFreshEntity(actor))return 0;
+        viewer=p;
+        preview=actor;
+        remaining=600;
+        return 1;
+    }
     private void stop() {
         if (trial != null) {
             trial.ram.discard();
@@ -25,6 +51,9 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 ServerPlayNetworking.send(trial.player,new Protocol.Shock(-1,0,0,0,false));
         }
         trial=null;
+        if(preview!=null) preview.discard();
+        preview=null;
+        viewer=null;
     }
     @Override public void onInitializeServer() {
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment) ->
@@ -32,21 +61,26 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
                 .then(literal("status").executes(c -> {
                     c.getSource().sendSuccess(() -> Component.literal("Fabric 26.4 / " +
-                        (trial == null ? "idle" : "trample tick "+trial.tick)),false);
+                        (preview!=null ? "preview "+remaining : trial == null ? "idle" : "trample tick "+trial.tick)),false);
                     return 1;
                 }))
                 .then(literal("stop").executes(c -> { stop(); return 1; }))
+                .then(literal("echo").executes(c -> preview(c.getSource().getPlayerOrException(),true,0)))
+                .then(literal("guardian").then(net.minecraft.commands.Commands.argument("phase",
+                        com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,4))
+                        .executes(c -> preview(c.getSource().getPlayerOrException(),false,
+                            com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"phase")-1))))
                 .then(literal("ram").executes(c -> {
                     var p=c.getSource().getPlayerOrException();
                     if (!ServerPlayNetworking.canSend(p,Protocol.Shock.ID)) {
                         c.getSource().sendFailure(Component.literal("Нужен CopiMine 26.4"));
                         return 0;
                     }
-                    if (trial!=null || !p.onGround() || p.isSpectator()) return 0;
+                    if (preview!=null || trial!=null || !p.onGround() || p.isSpectator()) return 0;
                     var level=p.level();
                     var at=p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(9));
                     if (at.distanceToSqr(p.position())<64 || !level.hasChunkAt(net.minecraft.core.BlockPos.containing(at))) return 0;
-                    var ram=EntityTypes.RAVAGER.create(level,EntitySpawnReason.COMMAND);
+                    var ram=RiftMobs.RAM.create(level,EntitySpawnReason.COMMAND);
                     if (ram==null) return 0;
                     ram.snapTo(at,p.getYRot()+180,0);
                     ram.setNoAi(true);
@@ -62,13 +96,15 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     return 1;
                 }))));
         ServerEntityEvents.ENTITY_LOAD.register((entity,world) -> {
-            if (entity instanceof Ravager && entity.entityTags().contains("copimine.trample.preview")
+            if (entity instanceof Ram && entity.entityTags().contains("copimine.trample.preview")
                     && (trial == null || trial.ram != entity))
                 world.getServer().execute(() -> {
                     if (trial == null || trial.ram != entity) entity.discard();
                 });
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (preview!=null && (--remaining<=0 || viewer.hasDisconnected() || !viewer.isAlive()
+                    || preview.level()!=viewer.level() || !preview.isAlive() || viewer.distanceToSqr(preview)>1600)) stop();
             if (trial!=null && !trial.advance(server)) stop();
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> stop());
@@ -78,11 +114,11 @@ public final class RiftServer implements DedicatedServerModInitializer {
 
     private static final class Trial implements Trample.Output {
         final ServerPlayer player;
-        final Ravager ram;
+        final Ram ram;
         final Trample cast;
         final double floor;
         int tick;
-        Trial(ServerPlayer player,Ravager ram) {
+        Trial(ServerPlayer player,Ram ram) {
             this.player=player; this.ram=ram; floor=player.getY();
             cast=new Trample(Set.of(player.getUUID()));
         }

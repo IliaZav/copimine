@@ -29,11 +29,11 @@
 | 22 | WorldEdit | dungeon editor | частично (`dungeon.*`) | да | выделение/копирование/отмена |
 | 23 | WorldGuard | dungeon protection | частично (`DungeonLayout`) | да | взрывы, жидкости, поршни |
 | 24 | CopiMineWorldCore | `WorldModule` | да | да | GUI, восстановление границ |
-| 25 | CopiMineEconomyCore | server/economy | нет | нет | PostgreSQL, счета, PIN, ATM |
-| 26 | CopiMineElectionCore | server/election | нет | нет | циклы, голоса, UI |
-| 27 | CopiMineArtifacts | server/artifacts | нет | нет | предметы, PDC, способности |
-| 28 | CopiMineNarcotics | server/narcotics | нет | нет | эффекты, шейдеры, очистка |
-| 29 | CopiMineUltimateAdminPlus | admin panel | нет | нет | все разделы и права |
+| 25 | CopiMineEconomyCore | `EconomyModule` (PostgreSQL adapter) | да | нет | проверка на копии БД, ATM/PIN/UI |
+| 26 | CopiMineElectionCore | `ElectionModule` (durable state machine) | да | да | UI, сверка с рабочей БД |
+| 27 | CopiMineArtifacts | `Artifacts` (7 нативных предметов) | да | да | полный каталог, PDC, рецепты |
+| 28 | CopiMineNarcotics | `NarcoticsModule` (9 предметов) | да | да | шейдерный мост, полный lifecycle |
+| 29 | CopiMineUltimateAdminPlus | `AdminModule` | да | да | все разделы, GUI, аудит |
 | 30 | CopiMineWebsiteBridge | website bridge | нет | нет | контракты сайта и БД |
 | 31 | CopiMineSkins | client skin resolver | частично (`EchoRenderer`) | нет | кэш, тонкие руки, статуи |
 | 32 | CopiMineDungeon | `dungeon.*` | частично | да | полный редактор и защита |

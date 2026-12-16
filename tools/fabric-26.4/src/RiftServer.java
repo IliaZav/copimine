@@ -15,6 +15,7 @@ import net.minecraft.world.entity.*;
 import me.copimine.fabric.RiftMobs.Ram;
 import me.copimine.fabric.event.RiftService;
 import static net.minecraft.commands.Commands.literal;
+import static net.minecraft.commands.Commands.argument;
 
 /** Operator surface. Every state change is authorized and executed on the server. */
 public final class RiftServer implements DedicatedServerModInitializer {
@@ -86,12 +87,36 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     return 1;
                 }))
                 .then(literal("start").executes(c->RiftService.get().start(c.getSource().getPlayerOrException())))
+                .then(literal("startempty").executes(c->{
+                    int result=RiftService.get().startEmpty(c.getSource().getServer());
+                    c.getSource().sendSuccess(()->Component.literal(result==1?"Пустая попытка запущена":"Нужна свободная арена"),false);
+                    return result;
+                }))
                 .then(literal("stop").executes(c->RiftService.get().stop(c.getSource().getPlayerOrException())))
                 .then(literal("resume").executes(c->RiftService.get().resume(c.getSource().getPlayerOrException())))
+                .then(literal("resumeempty").executes(c->{
+                    int result=RiftService.get().resumeEmpty(c.getSource().getServer());
+                    c.getSource().sendSuccess(()->Component.literal(result==1?"Попытка восстановлена":"Нет восстановления"),false);
+                    return result;
+                }))
                 .then(literal("cleanup").executes(c->{RiftService.get().cleanup(true);stop();
                     c.getSource().sendSuccess(()->Component.literal("Сцены и мобы ивента очищены."),false);return 1;}))
                 .then(literal("arena")
                     .executes(c->RiftService.get().status(c.getSource().getPlayerOrException()))
+                    .then(literal("setpos")
+                        .then(argument("x",net.minecraft.commands.arguments.DoubleArgument.doubleArg())
+                        .then(argument("y",net.minecraft.commands.arguments.DoubleArgument.doubleArg())
+                        .then(argument("z",net.minecraft.commands.arguments.DoubleArgument.doubleArg())
+                        .then(argument("radius",net.minecraft.commands.arguments.IntegerArgument.integer(16,256))
+                            .executes(c->{
+                                double x=net.minecraft.commands.arguments.DoubleArgument.getDouble(c,"x");
+                                double y=net.minecraft.commands.arguments.DoubleArgument.getDouble(c,"y");
+                                double z=net.minecraft.commands.arguments.DoubleArgument.getDouble(c,"z");
+                                int r=net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"radius");
+                                int result=RiftService.get().setArenaAt(c.getSource().getServer(),x,y,z,r);
+                                c.getSource().sendSuccess(()->Component.literal(result==1?"Арена задана":"Не удалось"),false);
+                                return result;
+                            }))))))
                     .then(literal("set").then(net.minecraft.commands.Commands.argument("radius",
                             net.minecraft.commands.arguments.IntegerArgument.integer(16,256))
                         .executes(c->RiftService.get().setArena(c.getSource().getPlayerOrException(),

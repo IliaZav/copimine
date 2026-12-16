@@ -149,6 +149,27 @@ public final class RiftService {
             return fail(player,"Не удалось сохранить арену");
         }
     }
+    public int setArenaAt(MinecraftServer server,double x,double y,double z,int radius){
+        var world=server.overworld();
+        if(active())return 0;
+        try{
+            arena=new ArenaConfig(world.dimension().identifier().toString(),x,y,z,radius,x+8,y,z);
+            arena.save(arenaFile);
+            return 1;
+        }catch(IOException e){return 0;}
+    }
+    public int startEmpty(MinecraftServer server){
+        if(active()) return 0;
+        if(arena==null||level()==null) return 0;
+        generation=System.currentTimeMillis();
+        state=RunState.fresh(generation,List.of());
+        state.wave=1;state.progress=0;state.target=targetFor(1);
+        phase=EventPhase.WAVE_1;phaseTicks=0;tick=0;waveInit=false;contacted.clear();
+        journal=new BlockJournal(journalFile);
+        try{journal.save();}catch(IOException ignored){}
+        playMusic(RiftSounds.WAVE_1);save();broadcastState(true);
+        return 1;
+    }
     public int start(ServerPlayer player){
         if(active()) return fail(player,"Попытка уже идёт: "+phase+" "+wave()+"/7");
         if(arena==null) return fail(player,"Сначала /cmrift arena set <радиус>");
@@ -195,6 +216,13 @@ public final class RiftService {
         broadcastState(true);
         player.sendSystemMessage(Component.literal("Попытка восстановлена: "+phase+" "+state.wave+"/7"));
         return 1;
+    }
+    public int resumeEmpty(MinecraftServer server){
+        if(state==null||phase!=EventPhase.RECOVERY_REQUIRED)return 0;
+        cleanup(false);
+        phase=phaseForWave(Math.max(1,state.wave));phaseTicks=0;waveInit=false;
+        journal=new BlockJournal(journalFile);state.official=true;
+        save();broadcastState(true);return 1;
     }
     public int wave(ServerPlayer player,int number){
         if(arena==null) return fail(player,"Сначала задайте арену");
@@ -379,6 +407,7 @@ public final class RiftService {
     }
 
     private void completeWave(ServerLevel world){
+        awardWave(world,state.wave);
         cleanupWave(world);
         if(state.wave>=7){
             phase=EventPhase.PRE_BOSS_COOLDOWN;
@@ -394,6 +423,46 @@ public final class RiftService {
         save();broadcastState(true);
     }
 
+    private void awardWave(ServerLevel world,int wave){
+        int count=Math.max(1,state.roster.size());int index=0;
+        for(var id:state.roster){
+            var p=player(id);if(p==null){index++;continue;}
+            String key=state.generation+":"+id+":wave:"+wave;
+            if(ledger!=null&&!ledger.paid(key)){
+                try{
+                    if(ledger.commit(key)){
+                        var bundle=WaveRewardPolicy.bundle(wave,index,count,rewardMap(wave));
+                        for(var stack:bundle.stacks()){
+                            var item=itemFor(stack.material());
+                            if(item==null)continue;
+                            var value=new ItemStack(item,stack.amount());
+                            if(!p.getInventory().add(value))dropItem(p,value);
+                        }
+                    }
+                }catch(IOException e){e.printStackTrace();}
+            }
+            index++;
+        }
+    }
+    private static Map<String,Integer> rewardMap(int wave){
+        return switch(wave){
+            case 1->Map.of("EMERALD",8);
+            case 2->Map.of("EMERALD",12,"EXPERIENCE_BOTTLE",4);
+            case 3->Map.of("DIAMOND",4,"EMERALD",16);
+            case 4->Map.of("DIAMOND",8,"GOLD_INGOT",8);
+            case 5->Map.of("DIAMOND",10,"EXPERIENCE_BOTTLE",8);
+            case 6->Map.of("NETHERITE_SCRAP",2,"DIAMOND",12);
+            default->Map.of("NETHERITE_SCRAP",4,"DIAMOND",16,"EMERALD",24);
+        };
+    }
+    private static net.minecraft.world.item.Item itemFor(String material){
+        return switch(material){
+            case "EMERALD"->Items.EMERALD;case "DIAMOND"->Items.DIAMOND;
+            case "NETHERITE_SCRAP"->Items.NETHERITE_SCRAP;case "GOLD_INGOT"->Items.GOLD_INGOT;
+            case "IRON_INGOT"->Items.IRON_INGOT;case "EXPERIENCE_BOTTLE"->Items.EXPERIENCE_BOTTLE;
+            default->null;
+        };
+    }
     private void cleanupWave(ServerLevel world){
         for(var e:eventEntities(world)) {
             if(e instanceof Guardian) continue;
@@ -609,7 +678,7 @@ public final class RiftService {
         if(phase!=EventPhase.WAVE_1||carrier.generation()!=generation)return;
         guards.remove(carrier.getUUID());
         var p=nearest(level(),carrier.getX(),carrier.getY(),carrier.getZ());
-        if(p!=null){var stack=new ItemStack(Items.ENDER_EYE,1);stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+        if(p!=null){var stack=new ItemStack(me.copimine.fabric.items.EventItems.CHARGE,1);stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
                 Component.literal("Заряд Разлома"));if(!p.getInventory().add(stack))dropItem(p,stack);}
         particles(carrier.getX(),carrier.getY()+1,carrier.getZ(),24);
         sound(carrier.getX(),carrier.getY(),carrier.getZ(),SoundEvents.ENDERMAN_DEATH,1,.7f);
@@ -617,7 +686,7 @@ public final class RiftService {
     public int deliver(ServerPlayer player){
         if(phase!=EventPhase.WAVE_1||state==null)return 0;
         if(!state.roster.contains(player.getUUID()))return fail(player,"Вы не участник попытки");
-        if(!player.getMainHandItem().is(Items.ENDER_EYE))return fail(player,"Возьмите заряд Разлома в руку");
+        if(!player.getMainHandItem().is(me.copimine.fabric.items.EventItems.CHARGE))return fail(player,"Возьмите заряд Разлома в руку");
         player.getMainHandItem().shrink(1);
         state.deliveries++;state.progress=state.deliveries;
         var core=level().getEntity(coreId);
@@ -1296,7 +1365,7 @@ public final class RiftService {
                         p.getInventory().add(new ItemStack(Items.NETHERITE_SCRAP,4));
                         p.getInventory().add(new ItemStack(Items.DIAMOND,16));
                         p.getInventory().add(new ItemStack(Items.EMERALD,24));
-                        var seal=new ItemStack(Items.NETHER_STAR,1);
+                        var seal=new ItemStack(me.copimine.fabric.items.EventItems.SEAL,1);
                         seal.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
                                 Component.literal("Печать Разлома"));
                         if(!p.getInventory().add(seal))dropItem(p,seal);

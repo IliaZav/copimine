@@ -60,5 +60,7 @@ def rune_gate(archive):
                            'item.copimine.artifact_eternal_totem':'Вечный тотем',
                            'item.copimine.artifact_signal_bell':'Сигнальный колокол',
                            'item.copimine.artifact_miner_pickaxe':'Кирка старателя',
-                           'item.copimine.artifact_lost_compass':'Компас потерянного'})
+                           'item.copimine.artifact_lost_compass':'Компас потерянного',
+                           'item.copimine.rift_charge':'Заряд Разлома',
+                           'item.copimine.rift_seal':'Печать Разлома'})
 

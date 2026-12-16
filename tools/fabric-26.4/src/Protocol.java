@@ -82,6 +82,7 @@ public final class Protocol implements ModInitializer {
     public void onInitialize() {
         RiftMobs.register();
         RiftSounds.register();
+        me.copimine.fabric.items.EventItems.register();
         RuneGate.register();
         PayloadTypeRegistry.clientboundPlay().register(EditorFrame.ID,
                 CustomPacketPayload.codec(EditorFrame::write,EditorFrame::new));

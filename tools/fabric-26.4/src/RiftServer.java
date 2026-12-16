@@ -84,7 +84,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     if (ram==null) return 0;
                     ram.snapTo(at,p.getYRot()+180,0);
                     ram.setNoAi(true);
-                    ram.beginStomp(level.getGameTime());
+                    ram.beginStomp(level.getGameTime(),1);
                     ram.setPermanentlyInvulnerable(true);
                     ram.setSilent(true);
 
@@ -132,18 +132,20 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 return true;
             }
             var direction=player.position().subtract(ram.position()).multiply(1,0,1);
-            if (direction.lengthSqr()>9) {
-                var step=direction.normalize().scale(.12);
-                ram.setYRot((float)Math.toDegrees(Math.atan2(-step.x,step.z)));
-                ram.setYBodyRot(ram.getYRot());
-                ram.move(MoverType.SELF,step);
-            }
-            return cast.advance(ram.getX(),ram.getZ(),List.of(new Trample.Body(player.getUUID(),
+            var step=RamMotion.march(ram.getYRot(),direction.x,direction.z,tick-1,ram.beats());
+            ram.setYRot(step.yaw());
+            ram.setYBodyRot(step.yaw());
+            ram.setYHeadRot(step.yaw());
+            var move=new net.minecraft.world.phys.Vec3(step.dx(),0,step.dz());
+            var next=ram.getBoundingBox().move(move);
+            if (ram.level().noCollision(ram,next) && !ram.level().noCollision(ram,next.move(0,-.1,0)))
+                ram.move(MoverType.SELF,move);
+            return cast.advance(ram.getX(),ram.getZ(),step.yaw(),List.of(new Trample.Body(player.getUUID(),
                     player.getX(),player.getZ(),player.getY()-floor,player.onGround())),this);
         }
         public void draw(Trample.Front f) {
             var level=player.level();
-            if (f.contact()) level.playSound(null,ram.blockPosition(),SoundEvents.RAVAGER_STEP,
+            if (f.contact()) level.playSound(null,f.x(),floor,f.z(),SoundEvents.RAVAGER_STEP,
                     SoundSource.HOSTILE,1.3f,f.finale()?.5f:.8f);
             if (f.contact()) ServerPlayNetworking.send(player,
                     new Protocol.Shock(level.getGameTime(),f.x(),floor,f.z(),f.finale()));

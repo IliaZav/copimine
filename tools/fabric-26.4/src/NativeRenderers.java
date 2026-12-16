@@ -39,6 +39,7 @@ public final class NativeRenderers {
             super.extractRenderState(actor,state,partial);
             var frame=(SiegeModel.Frame)state;
             frame.plates=actor.form();
+            frame.beats=actor.beats();
             frame.elapsed=actor.stompTime(partial);
         }
         public Identifier getTextureLocation(RavagerRenderState s){return skin("end_rift_ram_siege");}

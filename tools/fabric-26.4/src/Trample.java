@@ -15,6 +15,7 @@ final class Trample {
     private final int beats;
     private final double[] ox = new double[BEATS_MAX], oz = new double[BEATS_MAX];
     private final List<Set<UUID>> resolved = new ArrayList<>();
+    private final Map<UUID,Body> previous=new HashMap<>();
     private int tick;
 
     Trample(Set<UUID> players) {
@@ -25,24 +26,38 @@ final class Trample {
     }
 
     boolean advance(double x, double z, List<Body> players, Output out) {
-        if (tick >= totalTicks(beats) || !allFinite(x,z)) return false;
+        return advance(x,z,0,players,out);
+    }
+
+    boolean advance(double x,double z,float yaw,List<Body> players,Output out) {
+        if (tick >= totalTicks(beats) || !allFinite(x,z,yaw)) return false;
         for (int i=0; i<beats; i++) {
             int age = intoFront(i, tick);
             if (age < 1 || age > BEAT_FRONT_TICKS) continue;
-            if (age == 1) { ox[i]=x; oz[i]=z; }
+            if (age == 1) {
+                var contact=RamMotion.hoof(x,z,yaw,i,beats);
+                ox[i]=contact.x();
+                oz[i]=contact.z();
+            }
             double prev=frontRadius(age-1), radius=frontRadius(age);
             out.draw(new Front(i,ox[i],oz[i],radius,age==1,isFinalBeat(i,beats)));
             for (Body p:players) {
                 if (!roster.contains(p.id) || resolved.get(i).contains(p.id)) continue;
                 double d=Math.hypot(p.x-ox[i],p.z-oz[i]);
-                if (d>=prev && d<=radius && (!p.grounded || p.height>.55)) {
-                    resolved.get(i).add(p.id);
-                } else if (frontHits(d,p.height,p.grounded,prev,radius,false)) {
-                    resolved.get(i).add(p.id);
-                    out.hit(p.id,damageFor(i,beats));
+                // Resolve on the visible edge. Never borrow the policy's outer slack
+                // to damage a player before the wave arrives or after they land.
+                if (!allFinite(d,p.height) || d>radius) continue;
+                if (d<prev) {
+                    var before=previous.get(p.id);
+                    if (before==null || !(Math.hypot(before.x-ox[i],before.z-oz[i])>=prev)) continue;
                 }
+                resolved.get(i).add(p.id);
+                if (frontHits(Math.max(prev,d),p.height,p.grounded,prev,radius,false))
+                    out.hit(p.id,damageFor(i,beats));
             }
         }
+        previous.clear();
+        for (Body p:players) if (roster.contains(p.id)) previous.put(p.id,p);
         return ++tick < totalTicks(beats);
     }
 }

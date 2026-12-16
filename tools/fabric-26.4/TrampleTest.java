@@ -35,7 +35,43 @@ public final class TrampleTest implements Trample.Output {
                 || cast.advance(0,0,bodies,this)) throw new AssertionError();
         System.out.println("roster="+size+" contacts="+contacts+" hits="+hits+" peak="+peak);
     }
+    private static void verifyFootwork() {
+        var right=RamMotion.hoof(0,0,0,0,5);
+        var left=RamMotion.hoof(0,0,0,1,5);
+        var both=RamMotion.hoof(0,0,-90,4,5);
+        if(right.x()!=.5 || left.x()!=-.5 || right.z()!=5./16 ||
+                Math.abs(both.z())>1e-8 || Math.abs(both.x()-5./16)>1e-8)
+            throw new AssertionError("front joint alignment");
+        var turn=RamMotion.march(0,0,-8,20,5);
+        if(Math.abs(turn.yaw())!=6 || turn.dx()!=0 || turn.dz()!=0)
+            throw new AssertionError("sliding on reversal");
+        for(int beats:new int[]{5,6})for(int i=0;i<beats;i++){
+            var plant=RamMotion.march(15,1,9,RamMotion.WINDUP+frontStartTick(i),beats);
+            if(plant.yaw()!=15 || plant.dx()!=0 || plant.dz()!=0)
+                throw new AssertionError("sliding on impact");
+        }
+        var test=new TrampleTest();
+        var cast=new Trample(Set.of(test.jumper,test.grounded));
+        double x=right.x()+frontRadius(6)-.2;
+        for(int t=0;t<frontStartTick(1);t++) {
+            boolean jumping=t==frontStartTick(0)+5;
+            cast.advance(0,0,0,List.of(
+                new Trample.Body(test.jumper,x,right.z(),jumping?.3:0,!jumping),
+                new Trample.Body(test.grounded,x,right.z(),0,true)),test);
+            if(test.hits!=(t<frontStartTick(0)+5?0:1))throw new AssertionError("edge timing");
+        }
+        var runner=new TrampleTest();
+        var sweep=new Trample(Set.of(runner.grounded));
+        for(int t=0;t<frontStartTick(1);t++) {
+            double gap=t<frontStartTick(0)+5?.1:-.1;
+            sweep.advance(0,0,0,List.of(new Trample.Body(runner.grounded,
+                    right.x()+frontRadius(5)+gap,right.z(),0,true)),runner);
+        }
+        if(runner.hits!=1)throw new AssertionError("runner crossed the moving front");
+        System.out.println("hoof anchors, planted turn, jump, landing and crossing OK");
+    }
     public static void main(String[] args) throws Exception {
+        verifyFootwork();
         for(int beats:new int[]{5,6})for(int i=0;i<beats;i++){
             int contact=RamMotion.WINDUP+frontStartTick(i);
             var pose=RamMotion.sample(contact,beats);

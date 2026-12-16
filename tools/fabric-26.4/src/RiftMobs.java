@@ -45,13 +45,19 @@ public final class RiftMobs {
         }
     }
     public static final class Ram extends Actor {
+        private static final EntityDataAccessor<Integer> BEATS=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.LONG);
         Ram(EntityType<Ram> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
             super.defineSynchedData(data);
             data.define(START,-1L);
+            data.define(BEATS,5);
         }
-        public void beginStomp(long tick){entityData.set(START,tick);}
+        public int beats(){return entityData.get(BEATS);}
+        public void beginStomp(long tick,int participants){
+            entityData.set(BEATS,me.copimine.endevent.domain.RamMovingEarthquakePolicy.beatsFor(participants));
+            entityData.set(START,tick);
+        }
         public float stompTime(float partial){
             long start=entityData.get(START);
             return start<0?-1:level().getGameTime()-start+partial;

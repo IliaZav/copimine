@@ -415,6 +415,7 @@ public final class RiftService {
 
     private void afterIntermission(ServerLevel world){
         if(phase==EventPhase.BOSS_CINEMATIC){phase=EventPhase.BOSS_ACTIVE;spawnBoss(world);save();return;}
+        if(phase==EventPhase.PRE_BOSS_COOLDOWN){phase=EventPhase.BOSS_CINEMATIC;phaseTicks=0;spawnBoss(world);return;}
         if(phase==EventPhase.BOSS_FINISH){finishVictory(world);return;}
         int next=state.wave+1;
         if(next>7){beginBoss(1);return;}

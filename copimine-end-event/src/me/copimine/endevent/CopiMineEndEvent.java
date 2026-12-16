@@ -2028,14 +2028,13 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * the world yet (configuration/handshake). Such a connection is a live
      * return attempt, not an abandonment, and is cleared on join or quit.
      */
-    private static final long NAMED_ECHO_LOGIN_PENDING_MILLIS = 180_000L;
-    private final Map<UUID, Long> namedEchoLoginPending = new LinkedHashMap<>();
-    /** P0-ECHO-RETURN: bounded count of Echo return-window re-arms per duel id. */
-    private final Map<UUID, Integer> namedEchoReturnRearms = new LinkedHashMap<>();
+    private final me.copimine.endevent.runtime.Wave7EchoLoginObserver namedEchoLoginObserver =
+            new me.copimine.endevent.runtime.Wave7EchoLoginObserver();
     private static final int NAMED_ECHO_RETURN_NONE = 0;
     private static final int NAMED_ECHO_RETURN_EXTENDED = 1;
     private static final int NAMED_ECHO_RETURN_ROSTER_WIPE = 2;
     private static final int NAMED_ECHO_RETURN_RECOVERY = 3;
+    private static final int NAMED_ECHO_RETURN_ROSTER_PROGRESS = 4;
     /**
      * E-06: per-actor throttle for the named Echo decision failure channel so a
      * permanently broken body cannot write a diagnostic every single tick.
@@ -39949,7 +39948,6 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
 
         namedEchoCells.clear();
         namedEchoBridgeSessions.clear();
-        namedEchoReturnRearms.clear();
         namedEchoCombatDiagnosticThrottle.clear();
         // ECHO-002/ECHO-004: the realm split dies with the stage, and the limbo
         // mirror is put back exactly as it was authored.
@@ -40321,10 +40319,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * slot is never held forever.</p>
      */
     private int reconcileNamedEchoOwnerReturns(World world,
+            RealitySplitTrialController.NamedTrialState trial,
             List<me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell> cells,
             Map<UUID, me.copimine.endevent.runtime.RealitySplitEchoDuelState.DuelRecord> duels) {
         long now = System.currentTimeMillis();
+        long nowNanos = System.nanoTime();
         boolean extended = false;
+        boolean progressed = false;
+        var beforeSnapshot = realitySplitTrialController.namedSnapshot();
         for (var cell : cells) {
             var duel = duels.get(cell.owner());
             if (duel == null
@@ -40337,42 +40339,98 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             boolean admitted = namedEchoOwnerAdmitted(cell.owner());
             boolean staging = isOfficialWave7ReturnContext()
                     && attemptLifecycle.isReturnPending(cell.owner(), generation);
-            Long loginSince = namedEchoLoginPending.get(cell.owner());
-            boolean loginPending = loginSince != null
-                    && now - loginSince <= NAMED_ECHO_LOGIN_PENDING_MILLIS;
+            boolean loginPending = namedEchoLoginObserver.isPending(cell.owner(), now);
             var state = me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.classify(
                     online, inWorld, clientReady, admitted, staging, loginPending);
-            int rearms = namedEchoReturnRearms.getOrDefault(duel.duelId(), 0);
+            int rearms = duel.ownerReturnRearms();
             if (me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.mayRearm(state, rearms)) {
-                long newDeadline = Math.max(now, duel.returnDeadlineMillis()) + wave7ReturnGraceMillis();
+                long grace = wave7ReturnGraceMillis();
+                long lifecycleDeadline = attemptLifecycle.ownerReturnDeadlineMillis(cell.owner(), generation);
+                if (lifecycleDeadline <= 0L) {
+                    attemptLifecycle.observeWave7OwnerReturnWindow(cell.owner(), generation,
+                            nowNanos, now, grace);
+                    lifecycleDeadline = attemptLifecycle.ownerReturnDeadlineMillis(cell.owner(), generation);
+                }
+                if (lifecycleDeadline <= 0L) return NAMED_ECHO_RETURN_RECOVERY;
+                long newDeadline = Math.max(now, Math.max(duel.returnDeadlineMillis(), lifecycleDeadline)) + grace;
                 if (newDeadline <= duel.returnDeadlineMillis()
+                        || newDeadline <= lifecycleDeadline
                         || newDeadline > me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_RETURN_DEADLINE_MILLIS
                         || duel.revision() >= me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_COUNTER) {
                     return NAMED_ECHO_RETURN_RECOVERY;
                 }
-                var extendedRecord = duel.extendOwnerReturnDeadline(newDeadline, duel.revision() + 1L);
-                if (!realitySplitTrialController.registerPersonalEchoDuel(extendedRecord) || !saveStateSync()) {
+                me.copimine.endevent.runtime.RealitySplitEchoDuelState.DuelRecord extendedRecord;
+                try {
+                    extendedRecord = duel.extendOwnerReturnDeadline(newDeadline, duel.revision() + 1L);
+                } catch (IllegalArgumentException rejected) {
                     return NAMED_ECHO_RETURN_RECOVERY;
                 }
-                namedEchoReturnRearms.put(duel.duelId(), rearms + 1);
+                if (!realitySplitTrialController.registerPersonalEchoDuel(extendedRecord)) {
+                    return NAMED_ECHO_RETURN_RECOVERY;
+                }
+                boolean lifecycleExtended = lifecycleDeadline == newDeadline
+                        || attemptLifecycle.extendWave7OwnerReturnDeadline(cell.owner(), generation,
+                        newDeadline, nowNanos, now, grace);
+                if (!lifecycleExtended || !saveStateSync()) {
+                    attemptLifecycle.restoreWave7OwnerReturnDeadline(cell.owner(), generation,
+                            lifecycleDeadline, nowNanos, now);
+                    realitySplitTrialController.restoreNamed(parseUuidOrNull(eventId), generation,
+                            realitySplitChamberController.assignment(), beforeSnapshot);
+                    return NAMED_ECHO_RETURN_RECOVERY;
+                }
                 getLogger().info("WAVE7_ECHO_OWNER_RETURN_REARMED event=" + eventId
                         + " generation=" + generation + " owner=" + cell.owner()
                         + " duel=" + duel.duelId() + " state=" + state
-                        + " rearms=" + (rearms + 1) + " deadline=" + newDeadline);
+                        + " rearms=" + extendedRecord.ownerReturnRearms() + " deadline=" + newDeadline);
                 extended = true;
                 continue;
             }
             if (!isOfficialWave7ReturnContext()
                     || !attemptLifecycle.owns(generation)
-                    || !officialRewardRoster.contains(cell.owner())
-                    || !attemptLifecycle.living().isEmpty()) {
+                    || !officialRewardRoster.contains(cell.owner())) {
                 return NAMED_ECHO_RETURN_RECOVERY;
             }
+            if (attemptLifecycle.living().isEmpty()) {
+                getLogger().warning("WAVE7_ECHO_OWNER_RETURN_EXPIRED event=" + eventId
+                        + " generation=" + generation + " owner=" + cell.owner()
+                        + " state=" + state + " rearms=" + rearms + " outcome=all-dead-wipe");
+                wipeOfficialAttemptIfAllDead("Wave 7 Echo owner return window expired");
+                return NAMED_ECHO_RETURN_ROSTER_WIPE;
+            }
+            // One ordinary participant abandoning the encounter must not freeze
+            // the whole event. The expired owner is retired with no Echo death
+            // receipt, no duel victory and no reward credit; the remaining party
+            // keeps its own duels and may finish the trial lawfully.
+            if (!realitySplitTrialController.abandonPersonalEchoOwner(parseUuidOrNull(eventId),
+                    generation, trial.chamber(), cell.owner())) {
+                return NAMED_ECHO_RETURN_RECOVERY;
+            }
+            UUID actorId = duel.actor() == null ? null : duel.actor().actorUuid();
+            if (actorId != null) {
+                removeNamedEchoRuntime(actorId, true);
+                if (ownedEntities.containsKey(actorId) || Bukkit.getEntity(actorId) != null) {
+                    removeRealitySplitTrialEntity(actorId, "echo-owner-return-expired");
+                }
+            }
+            attemptLifecycle.retireWave7OwnerReturn(cell.owner(), generation);
+            var ownerStatus = attemptLifecycle.status(cell.owner());
+            if (ownerStatus != null && ownerStatus.alive()) {
+                attemptLifecycle.markDead(cell.owner(), generation);
+            }
+            if (!saveStateSync()) return NAMED_ECHO_RETURN_RECOVERY;
             getLogger().warning("WAVE7_ECHO_OWNER_RETURN_EXPIRED event=" + eventId
                     + " generation=" + generation + " owner=" + cell.owner()
-                    + " state=" + state + " rearms=" + rearms);
-            wipeOfficialAttemptIfAllDead("Wave 7 Echo owner return window expired");
-            return NAMED_ECHO_RETURN_ROSTER_WIPE;
+                    + " state=" + state + " rearms=" + rearms + " outcome=owner-abandoned");
+            progressed = true;
+        }
+        if (progressed) {
+            var currentTrial = realitySplitTrialController.namedTrial(trial.chamber());
+            if (currentTrial != null
+                    && currentTrial.trial() == RealitySplitTrialController.NamedTrial.PERSONAL_ECHO
+                    && currentTrial.stage() == RealitySplitTrialController.Stage.COMPLETE) {
+                finishNamedRealitySplitTrial(trial.chamber(), "echo-owner-return-expired");
+            }
+            return NAMED_ECHO_RETURN_ROSTER_PROGRESS;
         }
         return extended ? NAMED_ECHO_RETURN_EXTENDED : NAMED_ECHO_RETURN_NONE;
     }
@@ -40400,13 +40458,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     }
                     List<me.copimine.endevent.domain.Wave7EchoDuelCellPolicy.Cell> cells =
                             realitySplitTrialController.echoDuelCells(trial.chamber());
-                    int ownerReturn = reconcileNamedEchoOwnerReturns(namedWorld, cells, duels);
+                    int ownerReturn = reconcileNamedEchoOwnerReturns(namedWorld, trial, cells, duels);
                     if (ownerReturn == NAMED_ECHO_RETURN_RECOVERY) {
                         enterNamedRealitySplitRecovery(
                                 "WAVE7_NAMED_ECHO_RETURN_STATE_FAILED:" + trial.chamber());
                         return;
                     }
-                    if (ownerReturn == NAMED_ECHO_RETURN_ROSTER_WIPE) return;
+                    if (ownerReturn == NAMED_ECHO_RETURN_ROSTER_WIPE
+                            || ownerReturn == NAMED_ECHO_RETURN_ROSTER_PROGRESS) return;
                     if (ownerReturn == NAMED_ECHO_RETURN_EXTENDED) {
                         duels = realitySplitTrialController.namedSnapshot().personalEchoDuels().get(trial.chamber());
                         if (duels == null) {
@@ -40583,7 +40642,12 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 owner.isOnline(), !owner.isDead(), owner.getWorld().equals(world), namedEchoCombatClientReady(owner),
                 namedEchoOwnerAdmitted(cell.owner()));
         if (!ownerReady && me.copimine.endevent.runtime.RealitySplitEchoDuelState.ownerReturnDeadlineExpired(
-                duel.lifecycle(), duel.returnDeadlineMillis(), System.currentTimeMillis())) return false;
+                duel.lifecycle(), duel.returnDeadlineMillis(), System.currentTimeMillis())) {
+            // Routine expiry is reconciled by the roster path directly before
+            // this tick (bounded re-arm or lawful owner abandonment/all-dead
+            // wipe), not a duel runtime failure that bricks the whole event.
+            return true;
+        }
         if (!ownerReady) {
             carrier.setTarget(null);
             carrier.setAI(false);
@@ -40591,19 +40655,34 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             if (owner == null || !owner.isOnline() || owner.isDead()) {
                 if (duel.lifecycle() == me.copimine.endevent.runtime.RealitySplitEchoDuelState.Lifecycle.ACTIVE) {
                     long nowMillis = System.currentTimeMillis();
+                    long nowNanos = System.nanoTime();
+                    long graceMillis = wave7ReturnGraceMillis();
                     if (duel.revision() >= me.copimine.endevent.runtime.RealitySplitEchoDuelState.MAX_COUNTER) return false;
                     java.util.OptionalLong offlineDeadline =
                             me.copimine.endevent.runtime.RealitySplitEchoDuelState.ownerOfflineDeadlineMillis(
-                                    duel.returnDeadlineMillis(), nowMillis, 120_000L);
+                                    duel.returnDeadlineMillis(), nowMillis, graceMillis);
                     if (offlineDeadline.isEmpty()) return false;
-                    var offline = duel.ownerOffline(offlineDeadline.getAsLong(), duel.revision() + 1L);
+                    long deadline = offlineDeadline.getAsLong();
+                    long lifecycleDeadline = attemptLifecycle.ownerReturnDeadlineMillis(cell.owner(), generation);
+                    if (lifecycleDeadline <= 0L) {
+                        attemptLifecycle.observeWave7OwnerReturnWindow(cell.owner(), generation,
+                                nowNanos, nowMillis, graceMillis);
+                        lifecycleDeadline = attemptLifecycle.ownerReturnDeadlineMillis(cell.owner(), generation);
+                    }
+                    if (lifecycleDeadline > deadline) {
+                        deadline = lifecycleDeadline;
+                    } else if (lifecycleDeadline > 0L && lifecycleDeadline < deadline) {
+                        attemptLifecycle.extendWave7OwnerReturnDeadline(cell.owner(), generation,
+                                deadline, nowNanos, nowMillis, graceMillis);
+                    }
+                    var offline = duel.ownerOffline(deadline, duel.revision() + 1L);
                     if (!realitySplitTrialController.registerPersonalEchoDuel(offline) || !saveStateSync()) return false;
                 }
             }
             return true;
         }
         if (duel.lifecycle() == me.copimine.endevent.runtime.RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
-                && System.currentTimeMillis() >= duel.returnDeadlineMillis()) return false;
+                && System.currentTimeMillis() >= duel.returnDeadlineMillis()) return true;
         // Same reasoning as the placement path: a limbo owner is confined to the
         // limbo ring, so the "did they leave the region" test and the regroup
         // point below must be measured from THAT centre.
@@ -70732,12 +70811,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (event.getLoginResult() != AsyncPlayerPreLoginEvent.Result.ALLOWED) return;
         UUID uuid = event.getUniqueId();
         if (uuid == null) return;
-        long now = System.currentTimeMillis();
-        namedEchoLoginPending.put(uuid, now);
-        if (namedEchoLoginPending.size() > 64) {
-            namedEchoLoginPending.entrySet().removeIf(
-                    entry -> now - entry.getValue() > NAMED_ECHO_LOGIN_PENDING_MILLIS);
-        }
+        String address = event.getAddress() == null ? "" : event.getAddress().getHostAddress();
+        namedEchoLoginObserver.observe(uuid, address, System.currentTimeMillis());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -70745,7 +70820,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Player player = event.getPlayer();
         updateCurrentCarrierSlowness(player, false);
         UUID playerUuid = player.getUniqueId();
-        namedEchoLoginPending.remove(playerUuid);
+        String joinAddress = player.getAddress() == null || player.getAddress().getAddress() == null
+                ? "" : player.getAddress().getAddress().getHostAddress();
+        namedEchoLoginObserver.clearConnection(playerUuid, joinAddress, System.currentTimeMillis());
         if (restorationSealBounds != null && restorationSealTicksRemaining > 0
                 && player.getWorld() != null
                 && player.getWorld().getName().equalsIgnoreCase(worldName)
@@ -70847,7 +70924,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         releaseBlackFogEffects(event.getPlayer());
         updateCurrentCarrierSlowness(event.getPlayer(), false);
         UUID uuid = event.getPlayer().getUniqueId();
-        namedEchoLoginPending.remove(uuid);
+        namedEchoLoginObserver.clear(uuid);
         dropTentacleHoldsForPlayer(uuid, "disconnect");
         reassignWaveTwoEntitiesFor(uuid, "disconnect");
         releaseSpiderPotionLeases(event.getPlayer());

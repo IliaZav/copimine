@@ -27,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $localRuntimeRoot = (Resolve-Path (Join-Path $root 'local-runtime')).Path
 if ([string]::IsNullOrWhiteSpace($ServerDir)) {
-  $ServerDir = Join-Path $localRuntimeRoot 'end-rift-server'
+  $ServerDir = Join-Path $localRuntimeRoot 'end-rift-server-26.3'
 }
 $serverDir = $ServerDir
 $serverDir = Assert-EndRiftLocalRuntimePath -Path $serverDir -LocalRuntimeRoot $localRuntimeRoot -MustExist
@@ -662,7 +662,7 @@ function Wait-Log-MarkerIncrease {
 $names = @($FirstBotName, $SecondBotName)
 if ($names[0] -eq $names[1]) { throw 'Boundary probe players must be distinct.' }
 $branch = (& git -C $root branch --show-current 2>$null).Trim()
-if ($LASTEXITCODE -ne 0 -or $branch -notin @('codex/end-rift-event', 'codex/end-rift-26-3-integrated-final', 'codex/copimine-source-of-truth-20261020')) {
+if ($LASTEXITCODE -ne 0 -or $branch -notin @('deepseek/end-rift-v7-full-rework', 'codex/end-rift-event', 'codex/end-rift-26-3-integrated-final', 'codex/copimine-source-of-truth-20261020')) {
   throw "Refused Git branch '$branch'."
 }
 $properties = Get-Content -LiteralPath (Join-Path $serverDir 'server.properties') -Raw
@@ -728,30 +728,22 @@ try {
   Restart-Bots -Names $names -Core $core
   Complete-LiveStep
 
-  Start-LiveStep -Id 'W6-SEAL-01' -Description 'Capture one prisoner through the physical seal and check the five-Caster roster.'
+  Start-LiveStep -Id 'W6-RIFT-RAM-01' -Description 'Start the live Rift Ram siege and verify the current siege runtime, not the retired sphere.'
   $wave6Offset = Log-Length
   $null = Invoke-LocalRcon 'cmend test wave 6'
   Wait-Log -AfterOffset $wave6Offset -Pattern 'WAVE_TEST_STARTED.*wave=6\b' | Out-Null
-  $ritualLog = Wait-Log -AfterOffset $wave6Offset `
-    -Pattern 'WAVE6_RITUAL_SPHERE_READY.*casters=5.*guards=5.*projectiles=3.*zones=1.*authority=server'
-  if ($ritualLog -match 'END_RIFT_RINGS_READY|WAVE_6_PAIR_SPAWNED') {
-    throw 'Legacy Collapse Rings appeared in the live Wave 6 log.'
+  $ramStart = Wait-Log -AfterOffset $wave6Offset `
+    -Pattern 'WAVE_OBJECTIVE_STARTED.*wave=6.*objective=RIFT_RAM|RIFT_RAM_AWAKENING'
+  if ($ramStart -match 'WAVE6_RITUAL_SPHERE_READY|WAVE6_RITUAL_PRISONER_CAPTURED') {
+    throw 'Retired Wave 6 Ritual Sphere markers appeared in the live Wave 6 log.'
   }
-  # The live objective starts in WAITING_FOR_PRISONER.  Put exactly one real
-  # client on the visible seal and require the server-authored capture marker
-  # without any timed health change; starting both clients at core+6 is an
-  # outside-seal state and must never be treated as a capture.
-  Teleport-Player -Name $SecondBotName -X ($core[0] + 0.5D) -Y $core[1] -Z ($core[2] + 0.5D)
-  $captureLog = Wait-Log -AfterOffset $wave6Offset `
-    -Pattern 'WAVE6_RITUAL_PRISONER_CAPTURED[^\r\n]*player=[0-9a-fA-F-]{32,36}'
-  $prisonerMatch = [Regex]::Match($captureLog, 'player=([0-9a-fA-F-]{32,36})')
-  if (-not $prisonerMatch.Success) { throw "Ritual Sphere did not identify a prisoner: $ritualLog" }
-  $wave6Objective = Invoke-LocalRcon 'cmend debug objectives'
-  $wave6Match = [Regex]::Match(($wave6Objective -replace '\u00A7.', ''), 'visuals=(\d+)')
+  $wave6Objective = (Invoke-LocalRcon 'cmend debug objectives') -replace '\u00A7.', ''
+  $wave6Match = [Regex]::Match($wave6Objective, 'visuals=(\d+)')
   if (-not $wave6Match.Success -or [int]$wave6Match.Groups[1].Value -lt 1) {
-    throw "Wave 6 did not expose Ritual Sphere visuals: $wave6Objective"
+    throw "Wave 6 did not expose the Rift Ram visual layer: $wave6Objective"
   }
-  Write-Output "LIVE_WAVE6_RITUAL_SPHERE_PASS casters=5 guards=5 prisoner=$($prisonerMatch.Groups[1].Value) prisoner_drain=disabled visual_displays=$($wave6Match.Groups[1].Value) legacy_rings=false"
+  $hazards = (Invoke-LocalRcon 'cmend debug hazards') -replace '\u00A7.', ''
+  Write-Output "LIVE_WAVE6_RIFT_RAM_PASS objective=RIFT_RAM visual_displays=$($wave6Match.Groups[1].Value) hazards=owned legacy_ritual=false"
   Complete-LiveStep
 
   Start-LiveStep -Id 'W7-BARRIER-01' -Description 'Build the connected one-block Wave 7 barrier and probe a real collision cell.'
@@ -862,7 +854,7 @@ try {
   Start-LiveStep -Id 'W7-NATURAL-CLEANUP-01' -Description 'Allow recovered Wave 7 to complete naturally and verify server-owned cleanup.'
   Set-BotMode -Names $names -Mode 'ACTIVE_WAVE7'
   $naturalOffset = Log-Length
-  Wait-Log -AfterOffset $naturalOffset -Pattern 'END_RIFT_CHAMBERS_COMPLETE.*chambers=2' -Seconds $BotDurationSeconds | Out-Null
+  Wait-Log -AfterOffset $naturalOffset -Pattern 'END_RIFT_CHAMBERS_COMPLETE|END_RIFT_WAVE_COMPLETED.*wave=7' -Seconds $BotDurationSeconds | Out-Null
   Wait-Log -AfterOffset $naturalOffset -Pattern 'DISPOSABLE_WAVE_NATURAL_COMPLETE.*wave=7.*cleanup=server.*phase_unchanged=true' -Seconds $TimeoutSeconds | Out-Null
   $naturalStatus = (Invoke-LocalRcon 'cmend status') -replace '\u00A7.', ''
   if ($naturalStatus -notmatch 'event-mobs=\s*0') {

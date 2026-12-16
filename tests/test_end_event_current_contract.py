@@ -1704,9 +1704,10 @@ def test_obelisk_bot_retries_projectiles_until_paper_reach() -> None:
 
 def test_official_wave7_probe_targets_every_supported_living_mob_type() -> None:
     probe = read(ROOT / "tests" / "RunEndRiftOfficialTwoPlayerLive.ps1")
-    assert "@('enderman', 'skeleton', 'spider', 'warden', 'ravager', 'vex')" in probe, (
-        "Wave 7 chamber positioning must include regular mobs and every supported elite type"
-    )
+    for entity_type in ("enderman", "skeleton", "spider", "warden", "ravager", "vex", "pillager", "giant", "evoker"):
+        assert f"'{entity_type}'" in probe, (
+            "Wave 7 positioning must include regular mobs and every supported trial actor type"
+        )
     assert "type=$entityType" in probe, (
         "Wave 7 helper must use the enumerated type when selecting targets"
     )
@@ -2152,7 +2153,7 @@ def test_official_probe_does_not_reset_wave5_or_wave6_combat_clients() -> None:
     )
     assert wave5 is not None, "Wave 5 probe block is missing"
     wave6 = re.search(
-        r"\$ritualOffset\s*=\s*\$waveSixStartOffset[\s\S]*?"
+        r"\$waveSixStartOffset\s*=\s*Wait-Transition[\s\S]*?"
         r"\$waveSixTransitionOffset",
         probe,
     )
@@ -2185,10 +2186,10 @@ def test_official_probe_recovers_wave5_and_wave6_melee_range_without_fake_damage
         probe,
     ), "Wave 5 polling must keep a real client in melee range of the current mob"
     assert re.search(
-        r"\$ritualOffset[\s\S]*?Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange[\s\S]*?"
+        r"\$waveSixStartOffset[\s\S]*?Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange[\s\S]*?"
         r"\$waveSixTransitionOffset",
         probe,
-    ), "Wave 6 polling must keep a real client in melee range of the current mob"
+    ), "Wave 6 polling must keep a real client in melee range of the Rift Ram and its actors"
 
 
 def test_end_rift_gate_keeps_pinned_paper_api_on_persistence_classpath() -> None:
@@ -2251,9 +2252,9 @@ def test_official_probe_keeps_same_tick_objective_completion_markers() -> None:
         probe,
     ), "Wave 7 must reuse the chamber cursor because completion markers share a tick"
     assert re.search(
-        r"Wait-WaveComplete\s+-Wave 6[\s\S]*?-AfterOffset \$ritualOffset",
+        r"Wait-WaveComplete\s+-Wave 6[\s\S]*?-AfterOffset \$waveSixStartOffset",
         probe,
-    ), "Wave 6 must reuse the Ritual Sphere cursor because completion markers share a tick"
+    ), "Wave 6 must reuse the Rift Ram cursor because completion markers share a tick"
 
 
 def test_official_wave_bot_aims_toward_the_active_seal_inside_the_reflection_cone() -> None:
@@ -2386,19 +2387,15 @@ def test_official_wave7_bot_has_room_local_autopilot() -> None:
     assert "wave7Autopilot" in bot
     assert "sameWave7Chamber" in bot
     assert re.search(
-        r"CHAMBERS_ASSIGNED[\s\S]*?ACTIVE_WAVE7",
+        r"END_RIFT_NAMED_WAVE7_TRIALS_READY[\s\S]*?ACTIVE_WAVE7",
         probe,
-    ), "the official probe must enable room-local navigation after chamber assignment"
-    assert "Get-OfflinePlayerUuid" in probe
+    ), "the official probe must enable sequential-arena navigation after the named route is ready"
+    assert "END_RIFT_WAVE7_SEQUENTIAL = '1'" in probe
+    assert "Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange" in probe
     assert re.search(
-        r"CHAMBERS_ASSIGNED[\s\S]*?Teleport-PlayersToChambers",
+        r"END_RIFT_NAMED_WAVE7_TRIAL_COMPLETE[\s\S]*?Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange",
         probe,
-    ), "the probe must restore the server's UUID-sorted room assignment after transition-pad teleports"
-    assert "Teleport-PlayersToNearestChamberMob" in probe
-    assert re.search(
-        r"END_RIFT_CHAMBERS_COMPLETE.*?WaitSeconds 900\s+-Action \{ Teleport-PlayersToNearestChamberMob \}",
-        probe,
-    ), "Wave 7 probe must keep its test-only repositioning inside the chamber wait"
+    ), "Wave 7 probe must keep its bounded repositioning during the named trial wait"
     assert re.search(
         r"Wait-WaveComplete\s+-Wave 7[\s\S]*?Set-PlayerBotModeForName\s+-Name\s+\$name\s+-Mode\s+'ACTIVE'",
         probe,

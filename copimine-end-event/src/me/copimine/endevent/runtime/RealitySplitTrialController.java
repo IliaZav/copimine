@@ -3,6 +3,7 @@ package me.copimine.endevent.runtime;
 import me.copimine.endevent.domain.Wave7TrialRoutePolicy;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -310,11 +311,7 @@ public final class RealitySplitTrialController {
                 || update.actor().deathSerial() != current.actor().deathSerial()
                 || update.actor().revision() == current.actor().revision()
                 && !sameActorPayload(current.actor(), update.actor())
-                || update.lifecycle() == RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
-                && current.returnDeadlineMillis() > 0L
-                && update.returnDeadlineMillis() != current.returnDeadlineMillis()
-                || update.lifecycle() != RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
-                && update.returnDeadlineMillis() != current.returnDeadlineMillis()
+                || !validReturnDeadlineTransition(current, update)
                 || update.replicaRevision() == current.replicaRevision()
                 && !update.replicaState().equals(current.replicaState())
                 || update.runtimeGeneration() == current.runtimeGeneration()
@@ -401,6 +398,57 @@ public final class RealitySplitTrialController {
         return true;
     }
 
+    /**
+     * Retires one owner whose Personal Echo return window genuinely expired while
+     * other participants remain alive. The abandoned owner receives no Echo
+     * completion receipt, no actor death and no victory credit; only their
+     * unfinished obligation is removed so the remaining party can finish the
+     * trial. Returns false when the owner is the last obligation (the roster
+     * all-dead wipe path owns that outcome).
+     */
+    public synchronized boolean abandonPersonalEchoOwner(UUID eventId, long expectedGeneration,
+                                                          int chamber, UUID owner) {
+        if (named == null || !ownsNamed(eventId, expectedGeneration) || owner == null) return false;
+        NamedTrialState state = named.trials().get(chamber);
+        Map<UUID, RealitySplitEchoDuelState.DuelRecord> roomDuels = named.personalEchoDuels().get(chamber);
+        if (state == null || state.trial() != NamedTrial.PERSONAL_ECHO || state.stage() != Stage.ACTIVE
+                || !state.owners().contains(owner) || state.echoReceipts().containsKey(owner)
+                || roomDuels == null) return false;
+        RealitySplitEchoDuelState.DuelRecord duel = roomDuels.get(owner);
+        if (duel == null || !duel.ownerUuid().equals(owner)
+                || duel.lifecycle() == RealitySplitEchoDuelState.Lifecycle.COMPLETE) return false;
+        Set<UUID> remainingOwners = new LinkedHashSet<>(state.owners());
+        remainingOwners.remove(owner);
+        if (remainingOwners.isEmpty()) return false;
+        Map<UUID, RealitySplitEchoDuelState.DuelRecord> remainingDuels = new LinkedHashMap<>(roomDuels);
+        remainingDuels.remove(owner);
+        Map<UUID, EchoCompletionReceipt> receipts = new LinkedHashMap<>(state.echoReceipts());
+        Stage stage = receipts.size() == remainingOwners.size() ? Stage.COMPLETE : Stage.ACTIVE;
+        Map<Integer, NamedTrialState> updatedTrials = new LinkedHashMap<>(named.trials());
+        updatedTrials.put(chamber, new NamedTrialState(chamber, state.trial(), stage,
+                remainingOwners, receipts));
+        Map<Integer, Map<UUID, RealitySplitEchoDuelState.DuelRecord>> allDuels =
+                new LinkedHashMap<>(named.personalEchoDuels());
+        allDuels.put(chamber, remainingDuels);
+        named = new NamedData(named.eventId(), generation, named.selectedLayout(),
+                updatedTrials, allDuels);
+        return true;
+    }
+
+    private static boolean validReturnDeadlineTransition(RealitySplitEchoDuelState.DuelRecord current,
+                                                         RealitySplitEchoDuelState.DuelRecord update) {
+        if (current.lifecycle() == RealitySplitEchoDuelState.Lifecycle.PLANNED) {
+            return update.returnDeadlineMillis() == current.returnDeadlineMillis();
+        }
+        boolean rearmExtension = current.lifecycle() == RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
+                && update.lifecycle() == RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
+                && update.ownerReturnRearms() == current.ownerReturnRearms() + 1
+                && update.returnDeadlineMillis() > current.returnDeadlineMillis();
+        if (rearmExtension) return true;
+        return update.ownerReturnRearms() == current.ownerReturnRearms()
+                && update.returnDeadlineMillis() == current.returnDeadlineMillis();
+    }
+
     /** Owner-only completions lack an actor identity and are intentionally rejected. */
     public synchronized boolean completePersonalEcho(UUID eventId, long expectedGeneration,
                                                       int chamber, UUID owner) {
@@ -449,12 +497,7 @@ public final class RealitySplitTrialController {
                 && !sameActorPayload(current.actor(), replacement.actor())
                 || replacement.replicaRevision() == current.replicaRevision()
                 && !replacement.replicaState().equals(current.replicaState())
-                || replacement.lifecycle() == RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
-                && current.returnDeadlineMillis() > 0L
-                && replacement.returnDeadlineMillis() != current.returnDeadlineMillis()
-                || replacement.lifecycle() != RealitySplitEchoDuelState.Lifecycle.OWNER_OFFLINE
-                && current.lifecycle() != RealitySplitEchoDuelState.Lifecycle.PLANNED
-                && replacement.returnDeadlineMillis() != current.returnDeadlineMillis()
+                || !validReturnDeadlineTransition(current, replacement)
                 || replacement.runtimeGeneration() == current.runtimeGeneration()
                 && !replacement.actor().actorUuid().equals(current.actor().actorUuid()))) return false;
         return replacement.revision() != current.revision() || replacement.equals(current);

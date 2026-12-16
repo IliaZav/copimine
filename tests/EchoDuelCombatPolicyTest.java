@@ -270,9 +270,16 @@ public final class EchoDuelCombatPolicyTest {
         check(extended.lifecycle() == Lifecycle.OWNER_OFFLINE, "re-arm keeps the owner offline stage");
         check(extended.returnDeadlineMillis() == extendedDeadline, "re-arm moves the deadline forward");
         check(extended.revision() == offline.revision() + 1L, "re-arm advances the revision once");
+        check(extended.ownerReturnRearms() == 1, "re-arm persists its bounded counter");
         check(extended.actor().actorUuid().equals(offline.actor().actorUuid()),
                 "re-arm keeps the same Echo actor");
         check(extended.duelId().equals(offline.duelId()), "re-arm keeps the duel identity");
+        DuelRecord second = extended.extendOwnerReturnDeadline(extendedDeadline + 120_000L,
+                extended.revision() + 1L);
+        check(second.ownerReturnRearms() == 2, "second bounded re-arm is counted");
+        expectRejected(() -> second.extendOwnerReturnDeadline(extendedDeadline + 240_000L,
+                        second.revision() + 1L),
+                "a third re-arm is rejected by the persisted bounded budget");
         expectRejected(() -> offline.extendOwnerReturnDeadline(firstDeadline, offline.revision() + 1L),
                 "re-arm cannot keep the same deadline");
         expectRejected(() -> offline.extendOwnerReturnDeadline(firstDeadline - 1L, offline.revision() + 1L),

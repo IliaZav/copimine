@@ -140,7 +140,23 @@ public final class RealitySplitEchoDuelState {
                              double ownerStartingHealth, double ownerMaximumHealth,
                              long returnDeadlineMillis, long revision, ActorState actor,
                              long replicaRevision, Map<String, String> replicaState,
-                             EchoBehaviorStrategy behaviorStrategy) {
+                             EchoBehaviorStrategy behaviorStrategy, int ownerReturnRearms) {
+        /**
+         * Source-compatible constructor for pre-schema-7 snapshots: zero used
+         * re-arms. New checkpoints persist the bounded re-arm counter so a
+         * restart cannot reset the budget while keeping an extended deadline.
+         */
+        public DuelRecord(UUID eventId, long attemptGeneration, long runtimeGeneration,
+                          int room, UUID duelId, UUID ownerUuid, Lifecycle lifecycle,
+                          double ownerStartingHealth, double ownerMaximumHealth,
+                          long returnDeadlineMillis, long revision, ActorState actor,
+                          long replicaRevision, Map<String, String> replicaState,
+                          EchoBehaviorStrategy behaviorStrategy) {
+            this(eventId, attemptGeneration, runtimeGeneration, room, duelId, ownerUuid, lifecycle,
+                    ownerStartingHealth, ownerMaximumHealth, returnDeadlineMillis, revision, actor,
+                    replicaRevision, replicaState, behaviorStrategy, 0);
+        }
+
         public DuelRecord {
             Objects.requireNonNull(eventId, "eventId");
             Objects.requireNonNull(duelId, "duelId");
@@ -152,6 +168,13 @@ public final class RealitySplitEchoDuelState {
                 throw new IllegalArgumentException("invalid Echo duel identity");
             }
             requireReturnDeadline(returnDeadlineMillis);
+            if (ownerReturnRearms < 0
+                    || ownerReturnRearms > me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.MAX_REENTRY_REARMS) {
+                throw new IllegalArgumentException("invalid bounded Echo owner return re-arm count");
+            }
+            if (lifecycle == Lifecycle.PLANNED && ownerReturnRearms != 0) {
+                throw new IllegalArgumentException("planned Echo duel cannot have used re-arms");
+            }
             requireCounter(revision, "duel revision");
             requireCounter(replicaRevision, "replica revision");
             if (replicaState == null || replicaState.size() > MAX_REPLICA_FIELDS
@@ -228,7 +251,7 @@ public final class RealitySplitEchoDuelState {
             return new DuelRecord(eventId, attemptGeneration, newRuntimeGeneration, room,
                     duelId, ownerUuid, Lifecycle.ACTIVE, ownerHealth, ownerMaxHealth,
                     originalReturnDeadlineMillis, newRevision, newActor, newReplicaRevision,
-                    newReplicaState, frozenBehaviorStrategy);
+                    newReplicaState, frozenBehaviorStrategy, ownerReturnRearms);
         }
 
         /**
@@ -243,13 +266,15 @@ public final class RealitySplitEchoDuelState {
                     || newRevision > MAX_COUNTER
                     || newDeadlineMillis <= returnDeadlineMillis
                     || newDeadlineMillis < MIN_RETURN_DEADLINE_MILLIS
-                    || newDeadlineMillis > MAX_RETURN_DEADLINE_MILLIS) {
+                    || newDeadlineMillis > MAX_RETURN_DEADLINE_MILLIS
+                    || ownerReturnRearms
+                    >= me.copimine.endevent.domain.Wave7EchoOwnerReturnPolicy.MAX_REENTRY_REARMS) {
                 throw new IllegalArgumentException("invalid Echo owner return deadline extension");
             }
             return new DuelRecord(eventId, attemptGeneration, runtimeGeneration, room,
                     duelId, ownerUuid, Lifecycle.OWNER_OFFLINE, ownerStartingHealth,
                     ownerMaximumHealth, newDeadlineMillis, newRevision, actor,
-                    replicaRevision, replicaState, behaviorStrategy);
+                    replicaRevision, replicaState, behaviorStrategy, ownerReturnRearms + 1);
         }
 
         public DuelRecord ownerOffline(long originalDeadlineMillis, long newRevision) {
@@ -261,7 +286,7 @@ public final class RealitySplitEchoDuelState {
             return new DuelRecord(eventId, attemptGeneration, runtimeGeneration, room,
                     duelId, ownerUuid, Lifecycle.OWNER_OFFLINE, ownerStartingHealth,
                     ownerMaximumHealth, originalDeadlineMillis, newRevision, actor,
-                    replicaRevision, replicaState, behaviorStrategy);
+                    replicaRevision, replicaState, behaviorStrategy, ownerReturnRearms);
         }
 
         public DuelRecord died(long deathSerial) {
@@ -271,7 +296,8 @@ public final class RealitySplitEchoDuelState {
             return new DuelRecord(eventId, attemptGeneration, runtimeGeneration, room,
                     duelId, ownerUuid, Lifecycle.COMPLETE, ownerStartingHealth,
                     ownerMaximumHealth, returnDeadlineMillis, revision + 1L,
-                    actor.died(deathSerial), replicaRevision, replicaState, behaviorStrategy);
+                    actor.died(deathSerial), replicaRevision, replicaState, behaviorStrategy,
+                    ownerReturnRearms);
         }
     }
 

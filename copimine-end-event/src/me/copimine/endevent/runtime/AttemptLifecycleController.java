@@ -394,6 +394,65 @@ public final class AttemptLifecycleController {
                 ? ReturnWindowStatus.WAITING : ReturnWindowStatus.EXPIRED;
     }
 
+    /** Current monotonic return deadline owned by the lifecycle for one owner, or zero. */
+    public synchronized long ownerReturnDeadlineMillis(UUID owner, long expectedGeneration) {
+        if (!hasWave7Returns(expectedGeneration) || owner == null) return 0L;
+        ReturnStatus claim = wave7Returns.get(owner);
+        return claim != null && claim.stage() != ReturnStage.ADMITTED && hasReturnDeadline(claim)
+                ? claim.deadlineMillis() : 0L;
+    }
+
+    /**
+     * Extends one owner's return deadline together with the Personal Echo duel
+     * record. Only a monotonic forward move inside one grace window is allowed;
+     * the bounded re-arm budget itself is persisted on the duel record.
+     */
+    public synchronized boolean extendWave7OwnerReturnDeadline(UUID owner, long expectedGeneration,
+                                                               long newDeadlineMillis, long nowNanos,
+                                                               long nowMillis, long graceMillis) {
+        if (!hasWave7Returns(expectedGeneration) || owner == null) return false;
+        requireGrace(graceMillis);
+        ReturnStatus claim = wave7Returns.get(owner);
+        if (claim == null || claim.stage() == ReturnStage.ADMITTED || !hasReturnDeadline(claim)
+                || nowMillis <= 0L || nowNanos <= 0L) return false;
+        if (newDeadlineMillis <= claim.deadlineMillis() || newDeadlineMillis <= nowMillis
+                || newDeadlineMillis > claim.deadlineMillis() + graceMillis
+                || newDeadlineMillis - nowMillis > graceMillis) return false;
+        long durationNanos = Math.multiplyExact(newDeadlineMillis - nowMillis, 1_000_000L);
+        wave7Returns.put(owner, new ReturnStatus(claim.incarnation(), claim.stage(), claim.readyTick(),
+                nowNanos, durationNanos, newDeadlineMillis));
+        return true;
+    }
+
+    /** Reverts an extension when a transactional checkpoint write fails. */
+    public synchronized boolean restoreWave7OwnerReturnDeadline(UUID owner, long expectedGeneration,
+                                                                 long previousDeadlineMillis,
+                                                                 long nowNanos, long nowMillis) {
+        if (!hasWave7Returns(expectedGeneration) || owner == null
+                || previousDeadlineMillis <= 0L || nowMillis <= 0L || nowNanos <= 0L) return false;
+        ReturnStatus claim = wave7Returns.get(owner);
+        if (claim == null || claim.stage() == ReturnStage.ADMITTED || !hasReturnDeadline(claim)
+                || previousDeadlineMillis >= claim.deadlineMillis()
+                || previousDeadlineMillis - nowMillis > 120_000L) return false;
+        long remainingNanos = Math.max(0L, previousDeadlineMillis - nowMillis) * 1_000_000L;
+        wave7Returns.put(owner, new ReturnStatus(claim.incarnation(), claim.stage(), claim.readyTick(),
+                nowNanos, remainingNanos, previousDeadlineMillis));
+        return true;
+    }
+
+    /** Marks an owner inactive for an expired return; never grants a completion receipt. */
+    public synchronized boolean retireWave7OwnerReturn(UUID owner, long expectedGeneration) {
+        if (!acceptsCallback(expectedGeneration) || owner == null) return false;
+        ReturnStatus claim = wave7Returns.get(owner);
+        ParticipantStatus status = participants.get(owner);
+        if (claim == null || status == null || !status.registered()
+                || claim.incarnation() == Long.MAX_VALUE) return false;
+        participants.put(owner, new ParticipantStatus(status.registered(), false,
+                status.online(), status.alive(), false));
+        wave7Returns.put(owner, withStage(claim, ReturnStage.PENDING, 0L, claim.incarnation() + 1L));
+        return true;
+    }
+
     /** Repeated bed respawn/quit/join cannot extend any owner's monotonic deadline. */
     public synchronized ReturnWindowStatus observeWave7ReturnWindow(long expectedGeneration,
                                                                     long nowNanos, long nowMillis, long graceMillis) {

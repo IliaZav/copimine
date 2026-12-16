@@ -477,58 +477,15 @@ def test_sphere_repair_has_a_limit_and_keeps_the_ownership_scope():
     assert 'removeRitualEntity(' in repair
 
 
-def test_official_live_probe_expectations_match_real_scaling_policy(tmp_path):
-    """Run both real profile providers so a stale live oracle cannot reject the new cadence."""
-    import json
-    import subprocess
-
+def test_official_live_probe_does_not_reference_retired_ritual_scaling():
+    """Wave 6 is the Rift Ram siege; the retired Ritual Sphere scaling oracle is gone."""
     runner = (ROOT / 'tests/RunEndRiftOfficialTwoPlayerLive.ps1').read_text(encoding='utf-8')
-    function = runner[runner.index('function Get-RitualScalingProfile {'):runner.index('\n$ritualProfile =')]
-    probe = tmp_path / 'profiles.ps1'
-    probe.write_text(function + '''
-$ErrorActionPreference = 'Stop'
-@(0..21 | ForEach-Object {
-    $profile = Get-RitualScalingProfile -Participants $_
-    [pscustomobject]@{ Input = $_; Casters = $profile.Casters; Guards = $profile.Guards;
-        Projectiles = $profile.Projectiles; Zones = $profile.Zones;
-        MajorCooldownSeconds = $profile.MajorCooldownSeconds }
-}) | ConvertTo-Json -Compress
-''', encoding='utf-8')
-    powershell = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(probe)],
-                               capture_output=True, text=True, timeout=30)
-    assert powershell.returncode == 0, powershell.stderr
-    actual = json.loads(powershell.stdout)
-
-    fixture = tmp_path / 'ScalingProbe.java'
-    fixture.write_text('''
-import me.copimine.endevent.domain.RitualSphereScalingPolicy;
-public class ScalingProbe {
-    public static void main(String[] args) {
-        for (int input=0; input<=21; input++) {
-            var p=RitualSphereScalingPolicy.forPlayers(input);
-            System.out.printf("%d,%d,%d,%d,%d,%d%n", input, p.casterCount(), p.guardCount(),
-                p.projectilesPerVolley(), p.simultaneousZones(), p.majorCooldownSeconds());
-        }
-    }
-}
-''', encoding='utf-8')
-    domain = ROOT / 'copimine-end-event/src/me/copimine/endevent/domain'
-    classes = tmp_path / 'classes'
-    classes.mkdir()
-    compile_result = subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(classes), str(fixture),
-        *(str(domain / name) for name in ('RitualSphereScalingPolicy.java', 'WaveMechanicsPolicy.java',
-                                          'PressureBudgetController.java', 'RiftCarrierPolicy.java',
-                                          'WaveSixRosterPolicy.java', 'MageSignaturePolicy.java',
-                                          'RitualCasterTacticsPolicy.java', 'RitualCasterHealthPolicy.java'))],
-        capture_output=True, text=True, timeout=30)
-    assert compile_result.returncode == 0, compile_result.stderr
-    server = subprocess.run(['java', '-cp', str(classes), 'ScalingProbe'],
-                            capture_output=True, text=True, timeout=30)
-    assert server.returncode == 0, server.stderr
-    keys = ('Input', 'Casters', 'Guards', 'Projectiles', 'Zones', 'MajorCooldownSeconds')
-    expected = [dict(zip(keys, map(int, line.split(',')))) for line in server.stdout.splitlines()]
-    assert actual == expected, 'live probe scaling oracle must match the gameplay policy for every party size'
-
+    assert 'Get-RitualScalingProfile' not in runner
+    assert 'WAVE6_RITUAL_SPHERE_READY' not in runner.replace(
+        "WAVE6_RITUAL_SPHERE_READY|WAVE6_RITUAL_PRISONER_CAPTURED", ""
+    )
+    assert 'RIFT_RAM_AWAKENING' in runner
+    assert 'objective=RIFT_RAM' in runner
 
 def test_real_wave_and_miniboss_target_adapters_exclude_the_captive(tmp_path):
     import subprocess

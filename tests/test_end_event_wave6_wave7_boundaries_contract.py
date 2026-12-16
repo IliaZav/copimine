@@ -274,7 +274,7 @@ def test_wave7_has_one_block_journaled_boundaries_and_restore_paths() -> None:
     assert "LIVE_WAVE7_CLEANUP_ZERO_STATE_PASS" in live_script
     assert "function Set-BotMode" in live_script
     assert "END_RIFT_BOT_CONTROL_DIRECTORY" in live_script
-    wave6_control_start = live_script.index("Start-LiveStep -Id 'W6-SEAL-01'")
+    wave6_control_start = live_script.index("Start-LiveStep -Id 'W6-RIFT-RAM-01'")
     assert "Set-BotMode -Names $names -Mode 'PASSIVE'" in live_script[:wave6_control_start]
     wave7_control_start = live_script.index("Start-LiveStep -Id 'W7-BARRIER-01'")
     wave7_restart_start = live_script.index("Start-LiveStep -Id 'W7-RESTART-01'")
@@ -367,21 +367,18 @@ def test_wave7_has_one_block_journaled_boundaries_and_restore_paths() -> None:
     assert "resolved.getZ() - center.getZ()" in resolved_location_body
 
 
-def test_wave6_boundary_harness_captures_a_real_prisoner_without_a_health_drain_gate() -> None:
+def test_wave6_boundary_harness_starts_the_current_rift_ram_not_the_retired_sphere() -> None:
     live_script = read(ROOT / "tests" / "RunEndRiftWave6Wave7BoundariesLive.ps1")
     wave6_start = live_script.index("$wave6Offset = Log-Length")
     wave7_start = live_script.index("$wave7Offset = Log-Length", wave6_start)
     wave6_body = live_script[wave6_start:wave7_start]
-    capture = wave6_body.index("WAVE6_RITUAL_PRISONER_CAPTURED")
-    completion = wave6_body.index("LIVE_WAVE6_RITUAL_SPHERE_PASS")
-    assert "Teleport-Player -Name $SecondBotName -X ($core[0] + 0.5D)" in wave6_body
-    assert "-Z ($core[2] + 0.5D)" in wave6_body
-    assert "Wait-Log -AfterOffset $wave6Offset" in wave6_body[:capture]
-    assert capture < completion
-    assert "WAVE6_RITUAL_PRISONER_DRAIN" not in wave6_body
-    assert "first_drain_at" not in wave6_body
-    assert "$prisonerMatch = [Regex]::Match($captureLog" in wave6_body
-    assert "$prisonerMatch = [Regex]::Match($ritualLog" not in wave6_body
+    assert "cmend test wave 6" in wave6_body
+    assert "RIFT_RAM" in wave6_body
+    assert "WAVE6_RITUAL_PRISONER_CAPTURED" in wave6_body  # only in the forbidden-marker guard
+    assert "LIVE_WAVE6_RIFT_RAM_PASS" in wave6_body
+    assert "LIVE_WAVE6_RITUAL_SPHERE_PASS" not in wave6_body
+    assert "Teleport-Player -Name $SecondBotName" not in wave6_body
+    assert "cmend debug objectives" in wave6_body
 
 
 def test_wave7_collision_and_visual_layers_are_separate() -> None:

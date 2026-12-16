@@ -3480,3 +3480,22 @@ CI-прогон `49485604003` на `fe1ecb48` упал именно на шаг�
 Вывод на будущее: после любой правки `CopiMineEndEvent.java` пин плагина
 переснимается **сборкой**, а не подстановкой хеша. Устаревший пин опаснее
 красного теста — он тихо превращает релизный кандидат в другой артефакт.
+
+
+## 2026-12-16 — P0 Echo return architecture / runner update
+
+Facts recorded from this session (source + automated + partial local server):
+
+| Item | Status | Evidence |
+|---|---|---|
+| Echo login observation thread-safe/bounded | CODE_IMPLEMENTED / UNIT_PASS | `Wave7EchoLoginObserver`, `Wave7EchoReturnArchitectureTest` (concurrency, expiry, cap, address/token identity) |
+| Persisted re-arm budget + schema 7 migration | CODE_IMPLEMENTED / UNIT_PASS | `RealitySplitEchoDuelState.ownerReturnRearms`, `RealitySplitTrialSnapshot` schema 7, snapshot tests; previous schema 4/5/6 upgrade tested |
+| Lifecycle/deadline alignment + rollback | CODE_IMPLEMENTED / UNIT_PASS | `AttemptLifecycleController.extendWave7OwnerReturnDeadline`, `restoreWave7OwnerReturnDeadline`, reconcile path; unit tests |
+| Single owner timeout with living party | CODE_IMPLEMENTED / UNIT_PASS | `abandonPersonalEchoOwner` leaves no Echo receipt/victory, removes obligation; last owner keeps all-dead wipe; tests |
+| Modernized official runner (branch/runtime/W6/W7/four phases) | CODE_IMPLEMENTED / CONTRACT_PASS | `RunEndRiftOfficialTwoPlayerLive.ps1`, 5/10 wrappers, boundary runner, bot protocol/sequential mode; 273 contract tests |
+| Local Paper 26.3 + two Mineflayer V4 handshake | HEADLESS_SERVER_PARTIAL | Bot logs `TEST_CLIENT_BRIDGE_V4_ACCEPTED`, server `CURRENT_CLIENT_BRIDGE_V4_PASS players=2`, `CURRENT_SETUP_PASS`; official start blocked by unconfigured local site plan (`нет коридора или защищённой комнаты`) |
+| Full natural W1→W7→Guardian→victory | BLOCKED (local site/dungeon not configured) | not claimed as PASS |
+| Client GPU/visual acceptance | OWNER_VISUAL_PENDING | headless metrics cannot prove GPU stability |
+| Production deployment | NOT_DEPLOYED | this session did not deploy; SSH not used |
+
+Artifact: EndEvent `033903c2…` (3 393 500 B), Dungeon `48c6fb4e…` (unchanged), client `ce8102e1…` (unchanged).

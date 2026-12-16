@@ -15,7 +15,7 @@ $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = (Resolve-Path (Join-Path $scriptRoot '..')).Path
 . (Join-Path $scriptRoot 'EndRiftLocalAuthMode.ps1')
 if ([string]::IsNullOrWhiteSpace($ServerDir)) {
-  $ServerDir = Join-Path $repoRoot 'local-runtime\end-rift-server'
+  $ServerDir = Join-Path $repoRoot 'local-runtime\end-rift-server-26.3'
 }
 $localRuntimeRoot = (Resolve-Path (Join-Path $repoRoot 'local-runtime')).Path
 $ServerDir = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $ServerDir).ProviderPath)

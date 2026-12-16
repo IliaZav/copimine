@@ -139,7 +139,7 @@ function Get-EndRiftLocalBotSafeEnvironmentVariableNames {
     'END_RIFT_TEST_CLIENT_MOD_HANDSHAKE', 'END_RIFT_TEST_CLIENT_MOD_VERSION',
     'END_RIFT_TENTACLE_PROBE_MAX_ATTACKS', 'END_RIFT_TENTACLE_PROBE_NAMES',
     'END_RIFT_TENTACLE_PROBE_TARGETS_FILE', 'END_RIFT_TENTACLE_TRACE',
-    'END_RIFT_WAVE7_CHAMBERS'
+    'END_RIFT_WAVE7_CHAMBERS', 'END_RIFT_WAVE7_SEQUENTIAL'
   )
 }
 
@@ -186,7 +186,7 @@ function Assert-EndRiftLocalBotProtocolGateway {
   $repositoryRoot = Split-Path -Parent $PSScriptRoot
   $localRuntimeRoot = (Resolve-Path -LiteralPath (Join-Path $repositoryRoot 'local-runtime') -ErrorAction Stop).Path
   $serverDir = Assert-EndRiftLocalRuntimePath `
-    -Path (Join-Path $localRuntimeRoot 'end-rift-server') `
+    -Path (Join-Path $localRuntimeRoot 'end-rift-server-26.3') `
     -LocalRuntimeRoot $localRuntimeRoot -MustExist
   $propertiesPath = Assert-EndRiftLocalRuntimePath `
     -Path (Join-Path $serverDir 'server.properties') `

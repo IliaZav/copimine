@@ -48,8 +48,8 @@ public final class RealitySplitEchoDuelSnapshotTest {
         source = withDuel(source, room, owner, active);
 
         Map<String, String> activeEncoded = RealitySplitTrialSnapshot.encodeNamed(source);
-        check("6".equals(activeEncoded.get("reality-split-trial.schema")),
-                "named checkpoint persists the Echo ranged-charge lifecycle schema 6");
+        check("7".equals(activeEncoded.get("reality-split-trial.schema")),
+                "named checkpoint persists the persisted owner-return re-arm schema 7");
         NamedData activeDecoded = RealitySplitTrialSnapshot.decodeNamed(
                 activeEncoded, EVENT, ATTEMPT, RUNTIME);
         check(activeDecoded.equals(source), "active Echo actor and allowlisted supplies round trip exactly");
@@ -142,36 +142,43 @@ public final class RealitySplitEchoDuelSnapshotTest {
         check(initializedDeadline == epochDeadlineMillis,
                 "first disconnect initializes the expected grace deadline");
         DuelRecord offline = active.ownerOffline(initializedDeadline, active.revision() + 1);
-        source = withDuel(source, room, owner, offline);
+        final DuelRecord rearmed = offline.extendOwnerReturnDeadline(initializedDeadline + 120_000L,
+                offline.revision() + 1L);
+        check(rearmed.ownerReturnRearms() == 1, "re-armed offline duel records its used re-arm count");
+        source = withDuel(source, room, owner, rearmed);
 
         Map<String, String> encoded = RealitySplitTrialSnapshot.encodeNamed(source);
+        check(RealitySplitTrialSnapshot.decodeNamed(encoded, EVENT, ATTEMPT)
+                        .personalEchoDuels().get(room).get(owner).ownerReturnRearms() == 1,
+                "persisted re-arm budget survives snapshot encode/decode");
         NamedData decoded = RealitySplitTrialSnapshot.decodeNamed(encoded, EVENT, ATTEMPT, RUNTIME);
         check(decoded.equals(source), "epoch-millis owner return deadline round trips without counter truncation");
         check(RealitySplitTrialSnapshot.decodeNamed(encoded, EVENT, ATTEMPT).equals(source),
                 "offline owner return deadline survives a Paper restart unchanged");
 
-        ActorState resumedActor = new ActorState(id(403), offline.actor().currentHealth(),
-                offline.actor().maximumHealth(), ActorLifecycle.ALIVE, offline.actor().revision() + 1L,
-                offline.actor().nextActionTick(), offline.actor().meleeCooldownUntilTick(),
-                offline.actor().rangedCooldownUntilTick(), offline.actor().pendingUseUntilTick(),
-                offline.actor().deathSerial());
-        DuelRecord resumed = offline.withActor(offline.runtimeGeneration() + 1L,
-                offline.ownerStartingHealth(), offline.ownerMaximumHealth(), offline.returnDeadlineMillis(),
-                resumedActor, offline.revision() + 1L, offline.replicaRevision(), offline.replicaState(),
-                offline.behaviorStrategy());
+        ActorState resumedActor = new ActorState(id(403), rearmed.actor().currentHealth(),
+                rearmed.actor().maximumHealth(), ActorLifecycle.ALIVE, rearmed.actor().revision() + 1L,
+                rearmed.actor().nextActionTick(), rearmed.actor().meleeCooldownUntilTick(),
+                rearmed.actor().rangedCooldownUntilTick(), rearmed.actor().pendingUseUntilTick(),
+                rearmed.actor().deathSerial());
+        DuelRecord resumed = rearmed.withActor(rearmed.runtimeGeneration() + 1L,
+                rearmed.ownerStartingHealth(), rearmed.ownerMaximumHealth(), rearmed.returnDeadlineMillis(),
+                resumedActor, rearmed.revision() + 1L, rearmed.replicaRevision(), rearmed.replicaState(),
+                rearmed.behaviorStrategy());
         long secondDisconnectAt = firstDisconnectAt + 30_000L;
+        check(resumed.ownerReturnRearms() == 1, "resume keeps the persisted re-arm count");
         long preservedDeadline = RealitySplitEchoDuelState.ownerOfflineDeadlineMillis(
                 resumed.returnDeadlineMillis(), secondDisconnectAt, 120_000L).orElseThrow();
         DuelRecord offlineAgain = resumed.ownerOffline(preservedDeadline, resumed.revision() + 1L);
-        check(offlineAgain.returnDeadlineMillis() == epochDeadlineMillis,
-                "reconnect and repeated disconnect preserve the original persisted deadline");
+        check(offlineAgain.returnDeadlineMillis() == initializedDeadline + 120_000L,
+                "reconnect and repeated disconnect preserve the extended persisted deadline");
         expectRejected(() -> resumed.ownerOffline(secondDisconnectAt + 120_000L,
                 resumed.revision() + 1L),
                 "a restarted grace window is rejected instead of extending the original deadline");
         check(RealitySplitTrialSnapshot.decodeNamed(
                         RealitySplitTrialSnapshot.encodeNamed(withDuel(source, room, owner, offlineAgain)),
                         EVENT, ATTEMPT).personalEchoDuels().get(room).get(owner)
-                        .returnDeadlineMillis() == epochDeadlineMillis,
+                        .returnDeadlineMillis() == initializedDeadline + 120_000L,
                 "the repeated-disconnect deadline remains stable after snapshot persistence");
 
         expectRejected(() -> new DuelRecord(offline.eventId(), offline.attemptGeneration(),
@@ -346,6 +353,37 @@ public final class RealitySplitEchoDuelSnapshotTest {
                 "later checkpoint cannot change owner and Echo maximum-health parity together");
         check(controller.namedSnapshot().personalEchoDuels().get(room).get(owner).equals(damaged),
                 "rejected owner/Echo health rewrites preserve the accepted duel checkpoint");
+        abandonedOwnerRetiresWithoutVictoryReceipt();
+    }
+
+    private static void abandonedOwnerRetiresWithoutVictoryReceipt() {
+        var controller = new RealitySplitTrialController();
+        NamedData source = activeNamedData();
+        controller.restoreNamed(EVENT, ATTEMPT, ChamberIsolationPolicy.assign(roster()), source);
+        int room = 1;
+        NamedTrialState state = controller.namedTrial(room);
+        if (state.owners().size() < 2) throw new AssertionError("fixture needs two Echo owners");
+        UUID abandoned = state.owners().stream().sorted().findFirst().orElseThrow();
+        UUID remaining = state.owners().stream().filter(owner -> !owner.equals(abandoned))
+                .sorted().findFirst().orElseThrow();
+        if (!controller.abandonPersonalEchoOwner(EVENT, ATTEMPT, room, abandoned)) {
+            throw new AssertionError("expired owner could not be retired lawfully");
+        }
+        NamedTrialState after = controller.namedTrial(room);
+        check(after.owners().contains(remaining) && !after.owners().contains(abandoned),
+                "abandoning one owner leaves the remaining participant's obligation intact");
+        check(!after.echoReceipts().containsKey(abandoned)
+                        && controller.namedSnapshot().personalEchoDuels().get(room)
+                        .get(abandoned) == null,
+                "abandoned owner gets no completion receipt and no duel victory");
+        check(controller.namedSnapshot().personalEchoDuels().get(room).containsKey(remaining),
+                "remaining owner's duel survives abandonment");
+        check(after.stage() == Stage.ACTIVE,
+                "abandonment alone does not complete the trial for the remaining owner");
+        NamedData roundTrip = RealitySplitTrialSnapshot.decodeNamed(
+                RealitySplitTrialSnapshot.encodeNamed(controller.namedSnapshot()), EVENT, ATTEMPT);
+        check(roundTrip.equals(controller.namedSnapshot()),
+                "retired owner snapshot round trips without inventing a receipt");
     }
 
     private static void rejectsStaleOrUnboundReceipts() {
@@ -391,14 +429,15 @@ public final class RealitySplitEchoDuelSnapshotTest {
             String[] duel = entry.getValue().split("\\|", -1);
             String[] actor = duel[11].split(":", -1);
             // Schema 6 appended rangedChargeUntilTick; a schema-5 record has 13
-            // actor fields, so drop the trailing charge to reconstruct it.
+            // actor fields and no trailing re-arm counter.
             String[] schemaFiveActor = java.util.Arrays.copyOf(actor, actor.length - 1);
             duel[11] = String.join(":", schemaFiveActor);
-            legacy.put(entry.getKey(), String.join("|", duel));
+            String[] schemaFiveDuel = java.util.Arrays.copyOf(duel, duel.length - 1);
+            legacy.put(entry.getKey(), String.join("|", schemaFiveDuel));
         }
         NamedData decoded = RealitySplitTrialSnapshot.decodeNamed(legacy, EVENT, ATTEMPT, RUNTIME);
         check(decoded.equals(source),
-                "schema-5 snapshot upgrades to schema 6 with a neutral ranged charge");
+                "schema-5 snapshot upgrades to schema 7 with a neutral ranged charge and zero re-arms");
         UUID owner = decoded.trials().get(1).owners().iterator().next();
         check(decoded.personalEchoDuels().get(1).get(owner).actor().rangedChargeUntilTick() == 0L,
                 "the migrated ranged-charge deadline is zero (no draw in flight)");

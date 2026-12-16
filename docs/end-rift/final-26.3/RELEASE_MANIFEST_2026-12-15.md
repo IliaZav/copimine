@@ -10,8 +10,8 @@
 | Поле | Значение |
 |---|---|
 | Ветка | `deepseek/end-rift-v7-full-rework` |
-| Коммит кандидата | `77e02b4c` |
-| Продуктовый коммит артефакта | `095e8504` (перепин плагина), `77e02b4c` меняет только пробник и документацию |
+| Коммит кандидата | `4166a17d` + незакоммиченные правки 2026-12-16 (см. раздел «Обновление 2026-12-16») |
+| Продуктовый коммит артефакта | `033903c2467e9fc750f5cee4624a19f2fb538867d113c272b03408be34841481` (сборка 2026-12-16) |
 | Предыдущий закоммиченный | `fe1ecb48` |
 | Клиент | Minecraft 26.3 / Fabric Loader 0.19.5 / Loom 1.19.1 |
 | Сервер | Paper 26.3 build 205 (`paper-26.3-205.jar`, 55 242 379 B, SHA-256 `…cce9968`) |
@@ -22,7 +22,7 @@
 
 | Файл | Назначение | Размер | SHA-256 |
 |---|---|---|---|
-| `CopiMineEndEvent-26.3.jar` | весь End Rift: волны 1–7, Страж (4 фазы), Последняя печать, победа, уборка | 3 383 788 B | `c9b9b8313a7a5751f7cad4a085e71d247d0ba819c0216df891cd6ef43feaa6ce` |
+| `CopiMineEndEvent-26.3.jar` | весь End Rift: волны 1–7, Страж (4 фазы), Последняя печать, победа, уборка | 3 393 500 B | `033903c2467e9fc750f5cee4624a19f2fb538867d113c272b03408be34841481` |
 | `CopiMineDungeon-26.3.jar` | без изменений; совпадает с уже установленным | 339 001 B | `48c6fb4e1ad67670d41a97a695b37880d38f54f1c27aa7271fd67f412d55eb1b` |
 | `CopiMineClient-0.1.5+26.3.jar` | клиент Fabric: HUD Стража, Эхо, Kagune, крылья Тарана | 40 575 993 B | `ce8102e111ac407b412d12233d09cef49aa02417d7f964f9de06b39856295f7a` |
 | клиентский SHA-512 | пин `profile.lock.json` | — | `9ebc8a87…fe9e14e` |
@@ -109,3 +109,63 @@ data и DB не затрагиваются).
 * Тестовые миры, награды и секреты не копируются.
 * Нативные доказательства волн/Стража/печати этим манифестом не заявляются:
   они `BLOCKED` до прогона владельца.
+
+
+## Обновление 2026-12-16 — P0 возврат Эха и актуальный headless-driver
+
+Ветка `deepseek/end-rift-v7-full-rework`, базовый HEAD `4166a17d`.
+
+### Изменения исходников
+
+- `Wave7EchoLoginObserver` — потокобезопасное ограниченное наблюдение pre-login
+  (`ConcurrentHashMap`, TTL 180 с, cap 128, токен подключения и проверка адреса)
+  вместо общего `LinkedHashMap` из `AsyncPlayerPreLoginEvent`.
+- `DuelRecord.ownerReturnRearms` — бюджет продлений (максимум 2) сохраняется в
+  snapshot schema 7; schema 4/5/6 строго мигрируют с нулевым счётчиком.
+- Продление срока Эха согласовано с `AttemptLifecycleController`: оба срока
+  двигаются вперёд одной транзакцией, при отказе сохранения выполняется откат;
+  `tickNamedEchoDuel` больше не использует зашитые `120_000L`, а берёт
+  `wave7ReturnGraceMillis()`.
+- Штатное истечение окна одного участника при живых остальных больше не
+  переводит всю попытку в `RECOVERY_REQUIRED`: владелец выводится из активного
+  состава и его незавершённое обязательство Эха снимается
+  (`abandonPersonalEchoOwner`) без квитанции смерти/победы и без награды;
+  последний оставшийся участник по-прежнему уходит в законный all-dead wipe.
+- `tests/RunEndRiftOfficialTwoPlayerLive.ps1` и обёртки 5/10 игроков:
+  разрешена рабочая ветка, runtime `end-rift-server-26.3`, удалён профиль
+  Ritual Sphere; W6 ждёт `RIFT_RAM_AWAKENING` и `END_RIFT_WAVE_COMPLETE wave=6`;
+  W7 идёт по `END_RIFT_NAMED_WAVE7_TRIALS_READY` (WARDEN → PERSONAL_ECHO →
+  MOBILE_MARKSMAN → RIFT_ARCHMAGE) и четырём фазам `AWAKENING/RIFT/OVERLOAD/LAST_SEAL`.
+- Боты (`LocalEndRiftMobCombatBot.js`, `LocalEndRiftBot.js`,
+  `LocalEndRiftObeliskBot.js`, `LocalEndRiftBossCombatBot.js`): протокол 26.1
+  (ViaBackwards → Paper 26.3), последовательная общая арена W7
+  (`END_RIFT_WAVE7_SEQUENTIAL=1`), цели `pillager/giant/evoker/ravager`.
+- `scripts/...` не менялись; runtime-конфиг тестового стенда возвращён в
+  исходное состояние (`enable-rcon=false`, `white-list=false`).
+
+### Артефакт
+
+| Файл | Размер | SHA-256 |
+|---|---|---|
+| `build/minecraft-26.3/plugins/jars/CopiMineEndEvent-26.3.jar` | 3 393 500 B | `033903c2467e9fc750f5cee4624a19f2fb538867d113c272b03408be34841481` |
+| `CopiMineDungeon-26.3.jar` | 339 001 B | `48c6fb4e1ad67670d41a97a695b37880d38f54f1c27aa7271fd67f412d55eb1b` (без изменений) |
+| `CopiMineClient-0.1.5+26.3.jar` | 40 575 993 B | `ce8102e111ac407b412d12233d09cef49aa02417d7f964f9de06b39856295f7a` (не пересобирался) |
+
+Пин обновлён в `tools/minecraft-26.3/server-plugins.lock.json`,
+`OWN_PLUGIN_INVENTORY.json` и `tests/test_minecraft_migration_server_plugins.py`;
+предыдущий `d15b8e00…` сохранён первым в `replaceSha256`.
+
+### Доказательства и ограничения
+
+- `python .opencode/tools/run_pure_java_tests.py`: **285 passed, 0 failed**,
+  включая новые `Wave7EchoReturnArchitectureTest` и расширенные
+  `RealitySplitEchoDuelSnapshotTest`/`EchoDuelCombatPolicyTest`.
+- Целевой `pytest` по затронутым контрактам: **383 passed, 1 skipped**.
+- Локальный реальный Paper 26.3 + два Mineflayer-бота: оба подключились,
+  прошли локальный V4 handshake (`CURRENT_CLIENT_BRIDGE_V4_PASS players=2`),
+  `CURRENT_SETUP_PASS`; официальный старт заблокирован
+  `END_RIFT_OFFICIAL_SITE_BLOCKED reason=нет коридора или защищённой комнаты`
+  (тестовый runtime не содержит настроенного site plan/данж-комнаты).
+  Полное естественное прохождение W1–W7 не заявляется.
+- Визуальная/GPU-проверка — `OWNER_VISUAL_PENDING`.
+- Выкладка на прод в этой сессии не выполнялась.

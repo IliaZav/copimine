@@ -26,8 +26,8 @@ public final class RealitySplitTrialSnapshot {
     private static final String LEGACY_LAYOUT = "legacy-four-trials";
     private static final String GENERATION = PREFIX + "generation";
     private static final String TRIAL_PREFIX = PREFIX + "room.";
-    private static final int NAMED_SCHEMA = 6;
-    private static final int PREVIOUS_NAMED_SCHEMA = 5;
+    private static final int NAMED_SCHEMA = 7;
+    private static final int PREVIOUS_NAMED_SCHEMA = 6;
     public static final String NAMED_LAYOUT = "named-parallel-trials";
     private static final String EVENT = PREFIX + "event";
     private static final String SELECTED = PREFIX + "selected";
@@ -283,7 +283,8 @@ public final class RealitySplitTrialSnapshot {
                 Long.toString(duel.runtimeGeneration()), Integer.toString(duel.room()), duel.duelId().toString(),
                 duel.ownerUuid().toString(), duel.lifecycle().name(), Double.toHexString(duel.ownerStartingHealth()),
                 Double.toHexString(duel.ownerMaximumHealth()), Long.toString(duel.returnDeadlineMillis()),
-                Long.toString(duel.revision()), actor, Long.toString(duel.replicaRevision()), replica, strategy);
+                Long.toString(duel.revision()), actor, Long.toString(duel.replicaRevision()), replica, strategy,
+                Integer.toString(duel.ownerReturnRearms()));
         if (encoded.length() > MAX_ECHO_RECORD_LENGTH) throw new IllegalArgumentException("oversized Echo duel snapshot");
         return encoded;
     }
@@ -293,7 +294,7 @@ public final class RealitySplitTrialSnapshot {
             throw new IllegalArgumentException("missing or oversized personal Echo duel record");
         }
         String[] parts = raw.split("\\|", -1);
-        if (parts.length != 15) throw new IllegalArgumentException("malformed personal Echo duel record");
+        if (parts.length != 16) throw new IllegalArgumentException("malformed personal Echo duel record");
         UUID recordEvent = parseUuid(parts[0], "echo event");
         long attempt = parseLong(parts[1], "echo attempt");
         long runtime = parseLong(parts[2], "echo runtime");
@@ -310,12 +311,13 @@ public final class RealitySplitTrialSnapshot {
         Map<String, String> replica = decodeReplica(parts[13]);
         EchoBehaviorStrategy strategy = parts[14].equals("-") ? null
                 : EchoBehaviorStrategy.decode(unbase64(parts[14]));
+        int ownerReturnRearms = parseInt(parts[15], "owner return re-arms");
         if (!event.equals(recordEvent) || attempt != generation || recordRoom != room || !owner.equals(recordOwner)) {
             throw new IllegalArgumentException("foreign personal Echo duel record");
         }
         DuelRecord duel = new DuelRecord(recordEvent, attempt, runtime, recordRoom, duelId, recordOwner,
                 lifecycle, ownerHealth, ownerMaxHealth, deadline, revision, actor, replicaRevision, replica,
-                strategy);
+                strategy, ownerReturnRearms);
         if (!encodeDuel(duel).equals(raw)) throw new IllegalArgumentException("non-canonical personal Echo duel record");
         return duel;
     }
@@ -347,24 +349,29 @@ public final class RealitySplitTrialSnapshot {
      */
     private static Map<String, String> upgradeKnownNamedSchema(Map<String, String> encoded) {
         String schema = encoded.get(SCHEMA);
-        boolean schemaFour = Integer.toString(PREVIOUS_NAMED_SCHEMA - 1).equals(schema);
-        boolean schemaFive = Integer.toString(PREVIOUS_NAMED_SCHEMA).equals(schema);
-        if (!(schemaFour || schemaFive) || !NAMED_LAYOUT.equals(encoded.get(LAYOUT))) return encoded;
+        int version = -1;
+        for (int candidate : new int[] {4, 5, 6}) {
+            if (Integer.toString(candidate).equals(schema)) version = candidate;
+        }
+        if (version < 0 || !NAMED_LAYOUT.equals(encoded.get(LAYOUT))) return encoded;
         Map<String, String> upgraded = new LinkedHashMap<>(encoded);
         upgraded.put(SCHEMA, Integer.toString(NAMED_SCHEMA));
         for (Map.Entry<String, String> entry : encoded.entrySet()) {
             if (!entry.getKey().startsWith(ECHO_DUEL_PREFIX)) continue;
             String[] duel = entry.getValue().split("\\|", -1);
-            if (duel.length != 15 || "-".equals(duel[11])) continue;
-            String[] actor = duel[11].split(":", -1);
-            // Schema 4 -> 6: add shield-active, shield-cooldown, jump and ranged-charge.
-            // Schema 5 -> 6: add only the ranged-charge deadline.
-            String appended = actor.length == 10 ? ":0:0:0:0"
-                    : actor.length == 13 ? ":0" : null;
-            if (appended != null) {
-                duel[11] = String.join(":", actor) + appended;
-                upgraded.put(entry.getKey(), String.join("|", duel));
+            if (duel.length != 15 && duel.length != 16) continue;
+            if (!"-".equals(duel[11])) {
+                String[] actor = duel[11].split(":", -1);
+                // Schema 4 -> 6: add shield-active, shield-cooldown, jump and ranged-charge.
+                // Schema 5 -> 6: add only the ranged-charge deadline.
+                String appended = actor.length == 10 ? ":0:0:0:0"
+                        : actor.length == 13 ? ":0" : null;
+                if (appended != null) duel[11] = String.join(":", actor) + appended;
             }
+            // Schema 6 -> 7 appends the persisted owner-return re-arm counter.
+            String upgradedDuel = String.join("|", duel);
+            if (duel.length == 15) upgradedDuel += "|0";
+            upgraded.put(entry.getKey(), upgradedDuel);
         }
         return Map.copyOf(upgraded);
     }

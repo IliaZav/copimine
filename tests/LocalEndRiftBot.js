@@ -6,7 +6,9 @@
 const path = require('path')
 const { resolveLocalEndRiftEndpoint } = require('./LocalEndRiftEndpoint')
 const protocolRoot = process.env.END_RIFT_BOT_PROTOCOL_ROOT ||
-  path.resolve(__dirname, '..', 'local-runtime', 'mc-bot', 'node_modules', 'minecraft-protocol')
+  path.resolve(process.env.END_RIFT_BOT_NODE_MODULES
+    || path.resolve(__dirname, '..', 'local-runtime', 'mc-bot-26.3-complete-probe', 'node_modules'),
+  'minecraft-protocol')
 const mc = require(protocolRoot)
 
 const { host, port } = resolveLocalEndRiftEndpoint()
@@ -24,7 +26,7 @@ const client = mc.createClient({
   host,
   port,
   username,
-  version: process.env.END_RIFT_BOT_VERSION || '1.21.1',
+  version: process.env.END_RIFT_BOT_VERSION || '26.1',
   auth: 'offline',
   disableChatSigning: true,
   // The phase harness owns the reply explicitly below.  Keeping a single

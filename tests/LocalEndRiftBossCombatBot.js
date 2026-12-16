@@ -6,7 +6,10 @@
  */
 const path = require('path')
 const fs = require('fs')
-const mineflayer = require(path.resolve(__dirname, '..', 'local-runtime', 'mc-bot', 'node_modules', 'mineflayer'))
+const mineflayer = require(path.join(
+  path.resolve(process.env.END_RIFT_BOT_NODE_MODULES
+    || path.resolve(__dirname, '..', 'local-runtime', 'mc-bot-26.3-complete-probe', 'node_modules')),
+))
 const { resolveLocalEndRiftEndpoint } = require('./LocalEndRiftEndpoint')
 
 const { host, port } = resolveLocalEndRiftEndpoint()
@@ -28,7 +31,7 @@ const bot = mineflayer.createBot({
   host,
   port,
   username,
-  version: '1.21.1',
+  version: process.env.END_RIFT_BOT_PROTOCOL_VERSION || '26.1',
   auth: 'offline'
 })
 

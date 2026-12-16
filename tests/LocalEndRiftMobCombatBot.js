@@ -52,6 +52,10 @@ const wave7NavigationRadius = 16.5
 // still sends the same use_entity attack packet; it simply does not chase a
 // moving mob while PlayerMoveEvent may be rewinding its position.
 const wave7HoldPosition = process.env.END_RIFT_BOT_WAVE7_HOLD_POSITION === '1'
+// The current Wave 7 route is one open sequential arena. All participants
+// fight the same active trial in the shared space; the old sector filter
+// belongs only to the retired parallel-room layout.
+const wave7Sequential = process.env.END_RIFT_WAVE7_SEQUENTIAL === '1'
 // A Wave 7 probe client must select targets from its own physical room. The
 // server remains authoritative, but allowing a client to chase the nearest
 // mob through a closed BARRIER makes it spend the probe pressing into a wall
@@ -491,8 +495,8 @@ function eventMobs() {
     .filter(isConfiguredArenaMob)
   if (configuredBossUuid && visible.length > 0) return visible
   const combatMobNames = wave7Autopilot
-    ? ['spider', 'enderman', 'skeleton', 'warden', 'ravager', 'vex']
-    : ['spider', 'enderman', 'skeleton']
+    ? ['spider', 'enderman', 'skeleton', 'warden', 'ravager', 'vex', 'pillager', 'giant', 'evoker']
+    : ['spider', 'enderman', 'skeleton', 'ravager']
   return Object.values(bot.entities)
     .filter(entity => entity && combatMobNames.includes(entity.name))
     .filter(isConfiguredArenaMob)
@@ -528,6 +532,7 @@ function sameWave7Chamber(entity) {
 
 function sameWave7ChamberPoint(point) {
   if (!wave7Autopilot) return true
+  if (wave7Sequential) return true
   if (!bot.entity || !point) return false
   const playerChamber = chamberForPoint(bot.entity.position)
   const targetChamber = chamberForPoint(point)
@@ -552,6 +557,12 @@ function isWave7NavigationPoint(point) {
   const dx = point.x - arenaX
   const dz = point.z - arenaZ
   const radius = Math.hypot(dx, dz)
+  if (wave7Sequential) {
+    const limit = Number.isFinite(arenaRadius)
+      ? Math.max(6, Math.min(arenaRadius - 1.5, 30))
+      : 20
+    return radius <= limit
+  }
   return radius >= 3.5 && radius <= wave7NavigationRadius
     && chamberForPoint(point) >= 0
 }
@@ -858,7 +869,7 @@ function attackNearest() {
     // server's movement correction while the Warden is on cooldown.
     const rangedTarget = eventMobs()
       .filter(sameWave7Chamber)
-      .filter(entity => ['skeleton', 'warden'].includes(entity.name)
+      .filter(entity => ['skeleton', 'warden', 'pillager', 'evoker', 'vex'].includes(entity.name)
         && distance(entity.position, bot.entity.position) > meleeAttackDistance
         && distance(entity.position, bot.entity.position) <= 18)
       .sort((a, b) => distance(a.position, bot.entity.position) - distance(b.position, bot.entity.position))[0]

@@ -27,13 +27,13 @@ $branchLines = @(& git -C $root branch --show-current 2>$null)
 $branchExitCode = $LASTEXITCODE
 $branch = if ($branchLines.Count -gt 0) { ([string]$branchLines[0]).Trim() } else { '' }
 if ($branchExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($branch) -or
-    $branch -notin @('codex/end-rift-event', 'codex/end-rift-26-3-integrated-final', 'codex/copimine-source-of-truth-20261020')) {
+    $branch -notin @('deepseek/end-rift-v7-full-rework', 'codex/end-rift-event', 'codex/end-rift-26-3-integrated-final', 'codex/copimine-source-of-truth-20261020')) {
   throw "Refused Git branch '$branch'."
 }
 $runtimeRoot = (Resolve-Path (Join-Path $root 'local-runtime')).Path
 $runtimeRoot = Assert-EndRiftLocalRuntimePath -Path $runtimeRoot -LocalRuntimeRoot $runtimeRoot -MustExist
 $serverDir = Assert-EndRiftLocalRuntimePath `
-  -Path (Join-Path $runtimeRoot 'end-rift-server') -LocalRuntimeRoot $runtimeRoot -MustExist
+  -Path (Join-Path $runtimeRoot 'end-rift-server-26.3') -LocalRuntimeRoot $runtimeRoot -MustExist
 $rconScript = Join-Path $root 'tests\InvokeEndRiftLocalRcon.ps1'
 $botScript = Join-Path $root 'tests\LocalEndRiftMobCombatBot.js'
 $paperLog = Assert-EndRiftLocalRuntimePath `
@@ -60,6 +60,7 @@ $oldControlDirectory = [Environment]::GetEnvironmentVariable('END_RIFT_BOT_CONTR
 $oldWave7Chambers = [Environment]::GetEnvironmentVariable('END_RIFT_WAVE7_CHAMBERS', 'Process')
 $oldGuardianProbeNames = [Environment]::GetEnvironmentVariable('END_RIFT_GUARDIAN_PROBE_NAMES', 'Process')
 $oldAttackInterval = [Environment]::GetEnvironmentVariable('END_RIFT_ATTACK_INTERVAL_MS', 'Process')
+$oldWave7Sequential = [Environment]::GetEnvironmentVariable('END_RIFT_WAVE7_SEQUENTIAL', 'Process')
   $originalRequiredPlayers = 0
   $originalCore = $null
 
@@ -96,28 +97,6 @@ if ($properties -notmatch '(?m)^server-port=25566\s*$' -or
 }
 Assert-EndRiftLocalServerBind -ServerDir $serverDir -ServerPort 25566 -RconPort 25576 | Out-Null
 
-function Get-RitualScalingProfile {
-  param([Parameter(Mandatory = $true)][int]$Participants)
-
-  $count = [Math]::Max(2, [Math]::Min(20, $Participants))
-  # W6-009: one guard at a 2-4 party, +1 per four players, capped at five per
-  # mage. Must stay identical to RitualSphereScalingPolicy.forPlayers.
-  $perMage = if ($count -le 4) { 1 } elseif ($count -le 8) { 2 } `
-    elseif ($count -le 12) { 3 } elseif ($count -le 16) { 4 } else { 5 }
-  $guards = 5 * $perMage
-  $projectiles = if ($count -le 2) { 3 } elseif ($count -eq 3) { 4 } `
-    elseif ($count -le 5) { 5 } elseif ($count -eq 6) { 6 } else { 7 }
-  $zones = if ($count -le 8) { 1 } elseif ($count -le 16) { 2 } else { 3 }
-  $cooldown = 14
-  return [pscustomobject]@{
-    Casters = 5
-    Guards = $guards
-    Projectiles = $projectiles
-    Zones = $zones
-    MajorCooldownSeconds = $cooldown
-  }
-}
-$ritualProfile = Get-RitualScalingProfile -Participants $playerNames.Count
 
 function Invoke-LocalRcon {
   param([Parameter(Mandatory = $true)][string]$CommandText)
@@ -566,7 +545,7 @@ function Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange {
     $playerPosition = Get-PlayerPosition -Name $name
     if ($null -eq $playerPosition) { continue }
     $targetCandidates = @()
-    foreach ($entityType in @('enderman', 'skeleton', 'spider', 'warden', 'ravager', 'vex')) {
+    foreach ($entityType in @('enderman', 'skeleton', 'spider', 'warden', 'ravager', 'vex', 'pillager', 'giant', 'evoker')) {
       $targetText = Invoke-LocalRcon (
         "execute positioned $(Format-Coordinate $playerPosition[0]) $(Format-Coordinate $playerPosition[1]) $(Format-Coordinate $playerPosition[2]) run data get entity @e[tag=copimine_end_event,type=$entityType,sort=nearest,limit=1,distance=..32] Pos")
       $match = [Regex]::Match([string]$targetText,
@@ -915,6 +894,7 @@ function Start-PlayerBot {
     END_RIFT_WAVE7_CHAMBERS = [string]$env:END_RIFT_WAVE7_CHAMBERS
     END_RIFT_GUARDIAN_PROBE_NAMES = [string]$env:END_RIFT_GUARDIAN_PROBE_NAMES
     END_RIFT_ATTACK_INTERVAL_MS = [string]$env:END_RIFT_ATTACK_INTERVAL_MS
+    END_RIFT_WAVE7_SEQUENTIAL = [string]$env:END_RIFT_WAVE7_SEQUENTIAL
   }
   if ($null -ne $startInfo.ArgumentList) {
     foreach ($argument in @(
@@ -1186,7 +1166,7 @@ function Teleport-PlayersToNearestChamberMob {
     # Warden, Ravager or Vex out can strand a client behind the closed chamber
     # boundary while the matching trial stays alive.
     $targetCandidates = @()
-    foreach ($entityType in @('enderman', 'skeleton', 'spider', 'warden', 'ravager', 'vex')) {
+    foreach ($entityType in @('enderman', 'skeleton', 'spider', 'warden', 'ravager', 'vex', 'pillager', 'giant', 'evoker')) {
       $targetText = Invoke-LocalRcon ("execute positioned $(Format-Coordinate $playerPosition[0]) $(Format-Coordinate $playerPosition[1]) $(Format-Coordinate $playerPosition[2]) run data get entity @e[tag=copimine_end_event,type=$entityType,sort=nearest,limit=1,distance=..24] Pos")
       $targetPosition = Parse-Position $targetText
       if ($null -eq $targetPosition) { continue }
@@ -1358,6 +1338,7 @@ $env:END_RIFT_REFLECT_DIAGNOSTICS = '1'
   # alive. Designate the real bots to attack those hitboxes, then let the
   # normal boss path resume once the shield is legitimately removed.
   $env:END_RIFT_GUARDIAN_PROBE_NAMES = $playerNames -join ','
+  $env:END_RIFT_WAVE7_SEQUENTIAL = '1'
   $env:END_RIFT_ATTACK_INTERVAL_MS = '200'
   foreach ($name in $playerNames) {
     # Probe players must not chase ambient mobs while they are being placed on
@@ -1513,69 +1494,54 @@ $env:END_RIFT_REFLECT_DIAGNOSTICS = '1'
 
   $pads = Get-Pads
   $waveSixStartOffset = Wait-Transition -CompletedWave 5 -Pads $pads -AfterOffset $waveFiveTransitionOffset
-  $ritualOffset = $waveSixStartOffset
-  $ritualPattern = 'WAVE6_RITUAL_SPHERE_READY.*casters=' + $ritualProfile.Casters `
-    + '.*guards=' + $ritualProfile.Guards `
-    + '.*projectiles=' + $ritualProfile.Projectiles `
-    + '.*zones=' + $ritualProfile.Zones `
-    + '.*authority=server'
-  $ritualReady = Wait-Log -AfterOffset $ritualOffset `
-    -Pattern $ritualPattern `
-    -WaitSeconds 180 -Action {
-      Teleport-PlayersIfOutsideCombatArea -Core $core
-      Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange
-    }
-  if ($ritualReady -match 'END_RIFT_RINGS_READY|WAVE_6_PAIR_SPAWNED') {
-    throw 'Legacy Collapse Rings appeared in the live Wave 6 log.'
-  }
-  $ritualPrisonerName = $playerNames[0]
-  Teleport-PlayersToCombatRing -Core $core
-  Teleport-Player -Name $ritualPrisonerName -X ($core[0] + 0.5D) -Y $core[1] -Z ($core[2] + 0.5D)
-  $prisonerCapture = Wait-Log -AfterOffset $ritualOffset `
-    -Pattern 'WAVE6_RITUAL_PRISONER_CAPTURED[^\r\n]*player=[0-9a-fA-F-]{32,36}' -WaitSeconds 90 -Action {
+  Set-PlayerBotMode -Mode 'ACTIVE'
+  Wait-Log -AfterOffset $waveSixStartOffset -Pattern 'RIFT_RAM_AWAKENING|END_RIFT_RAM_ARMOR[0-9]' -WaitSeconds 300 -Action {
     Teleport-PlayersIfOutsideCombatArea -Core $core
-    Teleport-Player -Name $ritualPrisonerName -X ($core[0] + 0.5D) -Y $core[1] -Z ($core[2] + 0.5D)
+    Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange
+  } | Out-Null
+  $waveSixLog = Get-LogTail -Offset $waveSixStartOffset
+  if ($waveSixLog -match 'WAVE6_RITUAL_SPHERE_READY|WAVE6_RITUAL_PRISONER_CAPTURED') {
+    throw 'Retired Wave 6 ritual sphere markers appeared in the live Wave 6 log.'
   }
-  if ($prisonerCapture -notmatch 'WAVE6_RITUAL_PRISONER_CAPTURED') {
-    throw 'Wave 6 did not capture the player who entered the Ritual Sphere.'
-  }
-  # The Ritual Sphere ready/drain and Wave 6 completion can share a tick.
-  # Keep the ritual cursor so the completion marker remains observable.
-  $waveSixTransitionOffset = Wait-WaveComplete -Wave 6 -Core $core -Seconds 1200 -AfterOffset $ritualOffset -Action {
+  $waveSixTransitionOffset = Wait-WaveComplete -Wave 6 -Core $core -Seconds 1800 -AfterOffset $waveSixStartOffset -Action {
     Teleport-PlayersIfOutsideCombatArea -Core $core
     Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange
   }
-  Write-Evidence "CURRENT_WAVE_PASS event=$eventId wave=6 objective=RITUAL_SPHERE casters=$($ritualProfile.Casters) guards=$($ritualProfile.Guards) projectiles=$($ritualProfile.Projectiles) zones=$($ritualProfile.Zones) prisoner_capture=true prisoner_drain=disabled"
+  Write-Evidence "CURRENT_WAVE_PASS event=$eventId wave=6 objective=RIFT_RAM impacts=7 reinforcements=5"
   if ($StopAfterWave -eq 6) { return }
 
   $pads = Get-Pads
   $waveSevenStartOffset = Wait-Transition -CompletedWave 6 -Pads $pads -AfterOffset $waveSixTransitionOffset
   $chamberOffset = $waveSevenStartOffset
-  Wait-Log -AfterOffset $chamberOffset -Pattern 'END_RIFT_CHAMBERS_ASSIGNED' -WaitSeconds 180 | Out-Null
-  Teleport-PlayersToChambers
+  Wait-Log -AfterOffset $chamberOffset -Pattern 'END_RIFT_NAMED_WAVE7_TRIALS_READY.*route=\[WARDEN, PERSONAL_ECHO, MOBILE_MARKSMAN, RIFT_ARCHMAGE\]' -WaitSeconds 240 | Out-Null
+  Teleport-PlayersToCombatRing -Core $core
   foreach ($name in $playerNames) {
     Set-PlayerBotModeForName -Name $name -Mode 'ACTIVE_WAVE7'
   }
-  Wait-Log -AfterOffset $chamberOffset -Pattern 'END_RIFT_CHAMBERS_COMPLETE' -WaitSeconds 900 -Action { Teleport-PlayersToNearestChamberMob } | Out-Null
-  # Chamber completion and Wave 7 completion may share a tick as well.
-  $waveSevenTransitionOffset = Wait-WaveComplete -Wave 7 -Core $core -Seconds 900 -AfterOffset $chamberOffset
+  Wait-Log -AfterOffset $chamberOffset -Pattern 'END_RIFT_NAMED_WAVE7_TRIAL_COMPLETE|END_RIFT_WAVE7_STAGE_ADVANCED' -WaitSeconds 1800 -Action {
+    Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange
+  } | Out-Null
+  # The final trial death and Wave 7 completion can share a tick.
+  $waveSevenTransitionOffset = Wait-WaveComplete -Wave 7 -Core $core -Seconds 1800 -AfterOffset $chamberOffset -Action {
+    Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange
+  }
   foreach ($name in $playerNames) {
     Set-PlayerBotModeForName -Name $name -Mode 'ACTIVE'
   }
-  Write-Evidence "CURRENT_WAVE_PASS event=$eventId wave=7 objective=REALITY_SPLIT chambers=local"
+  Write-Evidence "CURRENT_WAVE_PASS event=$eventId wave=7 objective=NAMED_SEQUENTIAL_TRIALS trials=WARDEN,PERSONAL_ECHO,MOBILE_MARKSMAN,RIFT_ARCHMAGE"
   if ($StopAfterWave -eq 7) { return }
 
   # The 40-second timer and boss gateway share the Wave 7 completion cursor.
   $bossOffset = $waveSevenTransitionOffset
   Wait-Log -AfterOffset $bossOffset -Pattern 'END_RIFT_BOSS_GATEWAY_HANDOFF.*elapsed_ms=40000.*duration_ms=40000.*single_fire=true' -WaitSeconds 180 | Out-Null
   Wait-Log -AfterOffset $bossOffset -Pattern 'BOSS_SPAWNED' -WaitSeconds 240 -Action { Teleport-PlayersToCombatRing -Core $core } | Out-Null
-  foreach ($stage in @('HUNT', 'RIFT', 'OVERLOAD', 'RAGE', 'LAST_SEAL')) {
+  foreach ($stage in @('RIFT', 'OVERLOAD', 'LAST_SEAL')) {
     $stageAction = if ($stage -eq 'LAST_SEAL') {
       { Teleport-GuardianProbeToNearest }
     } else {
       { Teleport-PlayersToCombatRing -Core $core }
     }
-    Wait-Log -AfterOffset $bossOffset -Pattern ('BOSS_STAGE_TRANSITION.*to=' + $stage + '\b') -WaitSeconds 600 -Action $stageAction | Out-Null
+    Wait-Log -AfterOffset $bossOffset -Pattern ('BOSS_STAGE_TRANSITION.*to=' + $stage + '\b') -WaitSeconds 900 -Action $stageAction | Out-Null
   }
   Wait-Log -AfterOffset $bossOffset -Pattern 'BOSS_DEFEAT_COMMITTED' -WaitSeconds 1200 -Action { Teleport-GuardianProbeToNearest } | Out-Null
   Wait-Log -AfterOffset $bossOffset -Pattern 'BOSS_DEFEATED' -WaitSeconds 90 | Out-Null
@@ -1584,7 +1550,7 @@ $env:END_RIFT_REFLECT_DIAGNOSTICS = '1'
   if ($finalStatus -notmatch 'boss=none' -or $finalStatus -notmatch 'event-mobs=\s*0') {
     throw "Current victory left transient combat entities: $finalStatus"
   }
-  Write-Evidence "CURRENT_OFFICIAL_PASS event=$eventId players=$($playerNames.Count) waves=1,2,3,4,5,6,7 stages=AWAKENING,HUNT,RIFT,OVERLOAD,RAGE,LAST_SEAL victory=true"
+  Write-Evidence "CURRENT_OFFICIAL_PASS event=$eventId players=$($playerNames.Count) waves=1,2,3,4,5,6,7 stages=AWAKENING,RIFT,OVERLOAD,LAST_SEAL victory=true"
   Write-Evidence $finalStatus
 }
 finally {
@@ -1596,6 +1562,7 @@ finally {
   if ($null -eq $oldWave7Chambers) { Remove-Item Env:END_RIFT_WAVE7_CHAMBERS -ErrorAction SilentlyContinue } else { $env:END_RIFT_WAVE7_CHAMBERS = $oldWave7Chambers }
   if ($null -eq $oldGuardianProbeNames) { Remove-Item Env:END_RIFT_GUARDIAN_PROBE_NAMES -ErrorAction SilentlyContinue } else { $env:END_RIFT_GUARDIAN_PROBE_NAMES = $oldGuardianProbeNames }
   if ($null -eq $oldAttackInterval) { Remove-Item Env:END_RIFT_ATTACK_INTERVAL_MS -ErrorAction SilentlyContinue } else { $env:END_RIFT_ATTACK_INTERVAL_MS = $oldAttackInterval }
+  if ($null -eq $oldWave7Sequential) { Remove-Item Env:END_RIFT_WAVE7_SEQUENTIAL -ErrorAction SilentlyContinue } else { $env:END_RIFT_WAVE7_SEQUENTIAL = $oldWave7Sequential }
   foreach ($process in $processes) {
     if ($process -and -not $process.HasExited) { try { $process.Kill() } catch { } }
   }

@@ -50,6 +50,18 @@ public final class RiftServer implements DedicatedServerModInitializer {
         remaining=600;
         return 1;
     }
+    private int previewGuardian(ServerPlayer p,int cast){
+        if(trial!=null||preview!=null||p.isSpectator())return 0;
+        var level=p.level();
+        var at=p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(6));
+        if(at.distanceToSqr(p.position())<25||!level.hasChunkAt(net.minecraft.core.BlockPos.containing(at)))return 0;
+        var actor=RiftMobs.GUARDIAN.create(level,EntitySpawnReason.COMMAND);
+        if(actor==null)return 0;
+        actor.snapTo(at,p.getYRot()+180,0);actor.setNoAi(true);actor.setPermanentlyInvulnerable(true);
+        actor.form(3);actor.cast(cast,200);actor.addTag("copimine.preview");
+        if(!level.noCollision(actor)||!level.addFreshEntity(actor))return 0;
+        viewer=p;preview=actor;remaining=600;return 1;
+    }
     private void stop() {
         if (trial != null) {
             trial.ram.discard();
@@ -81,6 +93,14 @@ public final class RiftServer implements DedicatedServerModInitializer {
                         net.minecraft.commands.arguments.StringArgument.word())
                     .executes(c->RiftService.get().cinematic(c.getSource().getPlayerOrException(),
                         net.minecraft.commands.arguments.StringArgument.getString(c,"name")))))
+                .then(literal("animation").then(net.minecraft.commands.Commands.argument("name",
+                        net.minecraft.commands.arguments.StringArgument.word())
+                    .executes(c->{
+                        String name=net.minecraft.commands.arguments.StringArgument.getString(c,"name").toLowerCase(java.util.Locale.ROOT);
+                        int cast=switch(name){case "beam"->1;case "slam"->2;case "volley"->3;
+                            case "inferno"->4;case "grab"->5;case "sweep"->6;case "final"->7;default->0;};
+                        return previewGuardian(c.getSource().getPlayerOrException(),cast);
+                    })))
                 .then(literal("selftest").executes(c->{
                     int result=RiftService.get().selftest(c.getSource().getServer());
                     c.getSource().sendSuccess(()->Component.literal(result==1?"SELFTEST OK: 7 волн и босс прошли серверный цикл.":"SELFTEST занят официальной попыткой."),false);

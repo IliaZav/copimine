@@ -28,6 +28,7 @@ python tools/fabric-26.4/build.py
 | `/cmrift selftest` | Headless прогон 7 волн + босс без наград |
 | `/cmrift preview all` | Каталог существ на 30 секунд |
 | `/cmrift music <track>` | Предпросмотр трека |
+| `/cmrift animation <name>` | Предпросмотр клипа Стража |
 | `/cmrift cinematic <name>` | Предпросмотр сцены |
 | `/cmrift performance` / `cleanup` | Диагностика и очистка |
 | `/cmdungeon editor` | GUI редактора областей и врат |

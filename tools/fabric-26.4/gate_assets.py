@@ -54,6 +54,7 @@ def rune_gate(archive):
                            'entity.copimine.fog_shade':'Тень тумана','entity.copimine.rift_portal':'Портал Разлома',
                            'entity.copimine.rift_obelisk':'Обелиск Разлома','entity.copimine.rift_core':'Ядро Разлома',
                            'entity.copimine.rift_tentacle':'Щупальце Разлома','entity.copimine.rift_fireball':'Снаряд Разлома',
+                           'entity.copimine.victory_statue':'Статуя победителя',
                            'item.copimine.artifact_berserker_heart':'Сердце берсерка',
                            'item.copimine.artifact_night_cloak':'Плащ ночи',
                            'item.copimine.artifact_angel_seal':'Печать ангела',

@@ -135,6 +135,17 @@ public final class TrampleTest implements Trample.Output {
             throw new AssertionError("cooldown");
         if(me.copimine.visualruntime.VisualSessionCompletionPolicy.isCurrent(UUID.randomUUID(),UUID.randomUUID()))
             throw new AssertionError("stale visual");
+        if(me.copimine.endevent.domain.BossPhase.forHealth(100,100)!=me.copimine.endevent.domain.BossPhase.AWAKENING
+                ||me.copimine.endevent.domain.BossPhase.forHealth(60,100)!=me.copimine.endevent.domain.BossPhase.RIFT
+                ||me.copimine.endevent.domain.BossPhase.forHealth(40,100)!=me.copimine.endevent.domain.BossPhase.OVERLOAD
+                ||me.copimine.endevent.domain.BossPhase.forHealth(10,100)!=me.copimine.endevent.domain.BossPhase.LAST_SEAL)
+            throw new AssertionError("boss phases");
+        var reward=me.copimine.endevent.domain.WaveRewardPolicy.bundle(1,0,1,Map.of("EMERALD",8));
+        if(reward.stacks().size()!=1||reward.stacks().getFirst().amount()!=8)
+            throw new AssertionError("wave reward");
+        var rune=me.copimine.endevent.domain.TransitionRunePolicy.evaluate(Set.of(),
+                java.util.List.of());
+        if(rune.complete()) throw new AssertionError("empty rune roster");
         new TrampleTest().run(2);
         new TrampleTest().run(32);
     }

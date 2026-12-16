@@ -37,6 +37,7 @@ public final class RiftMobs {
     public static final EntityType<Obelisk> OBELISK=type("rift_obelisk",Obelisk::new,1.8f,5f,0);
     public static final EntityType<Core> CORE=type("rift_core",Core::new,3f,3f,0);
     public static final EntityType<Tentacle> TENTACLE=type("rift_tentacle",Tentacle::new,1.2f,8f,0);
+    public static final EntityType<Statue> STATUE=typePersistent("victory_statue",Statue::new,.6f,1.8f);
     public static final EntityType<Fireball> FIREBALL=type("rift_fireball",Fireball::new,.7f,.7f,0);
 
     private static <T extends Entity> EntityType<T> type(String path,EntityType.EntityFactory<T> factory,
@@ -49,6 +50,14 @@ public final class RiftMobs {
                 .add(Attributes.MAX_HEALTH,hp).add(Attributes.MOVEMENT_SPEED,.28)
                 .add(Attributes.ATTACK_DAMAGE,7).add(Attributes.FOLLOW_RANGE,64)
                 .add(Attributes.KNOCKBACK_RESISTANCE,.25));
+        return built;
+    }
+    private static <T extends Entity> EntityType<T> typePersistent(String path,EntityType.EntityFactory<T> factory,
+                                                                   float w,float h){
+        var key=ResourceKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath("copimine",path));
+        var built=EntityType.Builder.of(factory,MobCategory.MISC)
+                .sized(w,h).clientTrackingRange(10).updateInterval(1).build(key);
+        Registry.register(BuiltInRegistries.ENTITY_TYPE,key,built);
         return built;
     }
     public static void register() {}
@@ -238,6 +247,10 @@ public final class RiftMobs {
         public int slot; public int kind; public int animation=0;
         public Tentacle(EntityType<Tentacle> t,Level l){super(t,l);}
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){return false;}
+    }
+    public static final class Statue extends Actor {
+        public Statue(EntityType<Statue> t,Level l){super(t,l);setNoAi(true);setPermanentlyInvulnerable(true);}
+        public void owner(int entityId){form(entityId);}
     }
 
     /** Server-owned projectile with an explicit owner, target and reflect rule. */

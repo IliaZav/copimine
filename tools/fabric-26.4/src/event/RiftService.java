@@ -273,7 +273,6 @@ public final class RiftService {
         playMusic(track);return 1;
     }
     public int cinematic(ServerPlayer player,String key){
-        var world=player.level();
         fx(Protocol.Fx.CINEMATIC,player.getX(),player.getY(),player.getZ(),4,0,0,0xFFFFFF,240,key);
         if(key.contains("collapse"))fx(Protocol.Fx.SHAKE,player.getX(),player.getY(),player.getZ(),1,0,0,0xFFFFFF,120,key);
         return 1;
@@ -304,7 +303,7 @@ public final class RiftService {
      * boss without a player or a client. It never awards and always cleans up.
      */
     public int selftest(MinecraftServer server){
-        if(active())return 0;
+        if(state!=null&&state.official)return 0;
         var savedArena=arena;
         var world=server.overworld();
         var spawn=world.getRespawnData().pos();
@@ -514,6 +513,7 @@ public final class RiftService {
         if(world!=null){
             for(var e:eventEntities(world)){
                 if(!includingBoss && (e instanceof Guardian)) continue;
+                if(e instanceof Statue) continue;
                 e.discard();
             }
             if(journal!=null) journal.restore(world);
@@ -1424,6 +1424,15 @@ public final class RiftService {
             index++;
         }
         buildMonument(world);
+        int statueIndex=0;
+        for(var id:state.roster){
+            var p=player(id);if(p==null)continue;
+            var pos=BlockPos.containing(arena.x()-3+statueIndex*2,arena.y(),arena.z()+4);
+            var statue=spawn(world,RiftMobs.STATUE,pos.getX()+.5,ground(world,pos.getX()+.5,pos.getZ()+.5,arena.y()),pos.getZ()+.5);
+            if(statue!=null){statue.bind(generation,9,0);statue.owner(p.getId());
+                statue.setCustomName(Component.literal(p.getName().getString()));statue.setCustomNameVisible(true);}
+            statueIndex++;
+        }
         try{java.nio.file.Files.deleteIfExists(journalFile);}catch(IOException ignored){}
         journal=null;
         WorldModule.openEnd(server);

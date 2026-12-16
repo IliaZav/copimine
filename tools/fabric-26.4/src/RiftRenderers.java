@@ -70,6 +70,19 @@ public final class RiftRenderers {
         public EndermanRenderState createRenderState(){return new EndermanRenderState();}
         public Identifier getTextureLocation(EndermanRenderState s){return tex("end_rift_user_enderman");}
     }
+    static final class StatueState extends HumanoidRenderState { Identifier skin; }
+    static final class StatueRenderer extends HumanoidMobRenderer<RiftMobs.Statue,StatueState,HumanoidModel<StatueState>> {
+        StatueRenderer(EntityRendererProvider.Context c){super(c,new HumanoidModel<>(c.bakeLayer(ModelLayers.PLAYER)),.6f);}
+        public StatueState createRenderState(){return new StatueState();}
+        @Override public void extractRenderState(RiftMobs.Statue actor,StatueState s,float partial){
+            super.extractRenderState(actor,s,partial);
+            s.skin=actor.level().getEntity(actor.form()) instanceof net.minecraft.client.player.AbstractClientPlayer owner
+                    ? owner.getSkin().body().texturePath() : null;
+        }
+        public Identifier getTextureLocation(StatueState s){
+            return s.skin==null?net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin().body().texturePath():s.skin;
+        }
+    }
 
     static final class StructureRenderer extends EntityRenderer<RiftMobs.Structure,EntityRenderState> {
         private final String texture;

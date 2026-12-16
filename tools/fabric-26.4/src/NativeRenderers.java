@@ -32,6 +32,7 @@ public final class NativeRenderers {
         bind(RiftMobs.ARCHMAGE,RiftRenderers.ArchmageRenderer::new);
         bind(RiftMobs.HARBINGER,RiftRenderers.HarbingerRenderer::new);
         bind(RiftMobs.SHADE,RiftRenderers.ShadeRenderer::new);
+        bind(RiftMobs.STATUE,RiftRenderers.StatueRenderer::new);
         bindStructure(RiftMobs.PORTAL,"end_event_ritual_membrane",5,7,5);
         bindStructure(RiftMobs.OBELISK,"end_event_rift_obelisk_full",2.6f,5,2.6f);
         bindStructure(RiftMobs.CORE,"end_event_core_charged",3,3,3);

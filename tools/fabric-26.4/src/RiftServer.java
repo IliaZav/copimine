@@ -92,6 +92,10 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     c.getSource().sendSuccess(()->Component.literal(result==1?"Пустая попытка запущена":"Нужна свободная арена"),false);
                     return result;
                 }))
+                .then(literal("editor").executes(c->{
+                    c.getSource().getServer().getCommands().performPrefixedCommand(c.getSource(),"cmdungeon editor");
+                    return 1;
+                }))
                 .then(literal("stop").executes(c->RiftService.get().stop(c.getSource().getPlayerOrException())))
                 .then(literal("resume").executes(c->RiftService.get().resume(c.getSource().getPlayerOrException())))
                 .then(literal("resumeempty").executes(c->{

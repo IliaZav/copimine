@@ -32,9 +32,9 @@ public final class NativeRenderers {
         bind(RiftMobs.ARCHMAGE,RiftRenderers.ArchmageRenderer::new);
         bind(RiftMobs.HARBINGER,RiftRenderers.HarbingerRenderer::new);
         bind(RiftMobs.SHADE,RiftRenderers.ShadeRenderer::new);
-        bindStructure(RiftMobs.PORTAL,"end_event_ritual_membrane");
-        bindStructure(RiftMobs.OBELISK,"end_event_rift_obelisk_full");
-        bindStructure(RiftMobs.CORE,"end_event_ritual_shell");
+        bindStructure(RiftMobs.PORTAL,"end_event_ritual_membrane",5,7,5);
+        bindStructure(RiftMobs.OBELISK,"end_event_rift_obelisk_full",2.6f,5,2.6f);
+        bindStructure(RiftMobs.CORE,"end_event_ritual_shell",3,3,3);
         bind(RiftMobs.TENTACLE,RiftRenderers.TentacleRenderer::new);
         bind(RiftMobs.FIREBALL,RiftRenderers.FireballRenderer::new);
     }
@@ -43,7 +43,11 @@ public final class NativeRenderers {
     }
     @SuppressWarnings({"unchecked","rawtypes"})
     private static <T extends RiftMobs.Structure> void bindStructure(EntityType<T> type,String texture){
-        EntityRendererProvider<RiftMobs.Structure> provider=c->new RiftRenderers.StructureRenderer(c,texture);
+        bindStructure(type,texture,3,4,3);
+    }
+    @SuppressWarnings({"unchecked","rawtypes"})
+    private static <T extends RiftMobs.Structure> void bindStructure(EntityType<T> type,String texture,float w,float h,float d){
+        EntityRendererProvider<RiftMobs.Structure> provider=c->new RiftRenderers.StructureRenderer(c,texture,w,h,d);
         Registry.register(BuiltInClientRegistries.ENTITY_RENDERER,EntityType.getKey(type),(EntityRendererProvider)provider);
     }
     static Identifier skin(String id) {
@@ -71,6 +75,7 @@ public final class NativeRenderers {
             super(c,new HumanoidModel<>(c.bakeLayer(ModelLayers.PLAYER)),.5f);
             var armor=ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR,c.getModelSet(),HumanoidModel<EchoState>::new);
             addLayer(new net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer<>(this,armor,c.getEquipmentRenderer()));
+            addLayer(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer<>(this));
             addLayer(new net.minecraft.client.renderer.entity.layers.RenderLayer<EchoState,HumanoidModel<EchoState>>(this) {
                 final net.minecraft.client.renderer.rendertype.RenderType eyes=RenderTypes.eyes(
                         Identifier.fromNamespaceAndPath("copimine","textures/entity/end_event_echo_eyes.png"));
@@ -88,19 +93,20 @@ public final class NativeRenderers {
         public Identifier getTextureLocation(EchoState s){return s.skin;}
         protected int getModelTint(EchoState state){return 0xffc7bed4;}
     }
-    static final class FormState extends LivingEntityRenderState { int phase; }
+    static final class FormState extends LivingEntityRenderState { int phase; int cast; }
     static final class GuardianRenderer extends EntityRenderer<RiftMobs.Guardian,FormState> {
         GuardianRenderer(EntityRendererProvider.Context c){super(c);}
         public FormState createRenderState(){return new FormState();}
         public void extractRenderState(RiftMobs.Guardian actor,FormState s,float partial) {
             super.extractRenderState(actor,s,partial);
             s.phase=Math.clamp(actor.form(),0,3);
+            s.cast=actor.cast();
             s.bodyRot=actor.getYRot();
             s.walkAnimationSpeed=actor.walkAnimation.speed(partial);
         }
         public void submit(FormState s,PoseStack matrices,SubmitNodeCollector out,CameraRenderState camera) {
             super.submit(s,matrices,out,camera);
-            var pose=UserEndBossAnimationPlayer.sample(s.walkAnimationSpeed>.05?"RUN":"IDLE_BREATH",s.ageInTicks);
+            var pose=UserEndBossAnimationPlayer.sample(clip(s),s.ageInTicks);
             matrices.pushPose();
             matrices.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(180-s.bodyRot)));
             matrices.scale(-1,-1,1);
@@ -112,6 +118,18 @@ public final class NativeRenderers {
                     .setColor(-1).setUv(u/128,v/128).setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(light).setNormal(m,nx,ny,nz)));
             matrices.popPose();
+        }
+        private static String clip(FormState s){
+            return switch(s.cast){
+                case 1->"CHEST_STRIKE";
+                case 2->"GROUND_SLAM";
+                case 3->"SPELL_RIFT_ARROWS";
+                case 4->"SPELL_ARENA_INFERNO";
+                case 5->"FINAL_STRIKE";
+                case 6->"LAST_STAND";
+                case 7->"FINAL_STRIKE";
+                default->s.walkAnimationSpeed>.05?"RUN":"IDLE_BREATH";
+            };
         }
     }
 }

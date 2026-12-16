@@ -164,6 +164,15 @@ public final class DungeonModule implements DedicatedServerModInitializer {
         });
         PlayerBlockBreakEvents.BEFORE.register((world,p,pos,state,block)-> state.getBlock()!=RuneGate.PANEL &&
                 !layout.protectedAt(key(world),pos.getX(),pos.getY(),pos.getZ()));
+        BlockEvents.USE_ITEM_ON.register((stack,state,world,pos,p,hand,hit)->{
+            if(p instanceof ServerPlayer sp && stack.getItem() instanceof net.minecraft.world.item.BlockItem
+                    && layout.protectedAt(key(world),pos.getX(),pos.getY(),pos.getZ())
+                    && !sp.permissions().hasPermission(Permissions.COMMANDS_ADMIN)){
+                sp.sendSystemMessage(Component.literal("Эта территория защищена данжем."));
+                return net.minecraft.world.InteractionResult.FAIL;
+            }
+            return net.minecraft.world.InteractionResult.PASS;
+        });
         AttackBlockCallback.EVENT.register((p,w,h,pos,d)->click(p,h,pos,true));
         UseBlockCallback.EVENT.register((p,w,h,hit)->click(p,h,hit.getBlockPos(),false));
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
@@ -177,8 +186,17 @@ public final class DungeonModule implements DedicatedServerModInitializer {
                 var s=current(p);
                 var names=layout.all().stream().filter(a->a.dimension().equals(s.dimension))
                         .map(a->a.key()+(a.enabled()?":1":":0")).sorted().toList();
+                var boxes=layout.all().stream().filter(a->a.dimension().equals(s.dimension)).map(a->{
+                    var b=a.box();
+                    int color=switch(a.kind()){case GATE->0xFFC77DFF;case ENTRY->0xFF63E6A0;case REGION->0xFF67C7FF;
+                        case ROOM->0xFF9AD7FF;case CORRIDOR->0xFF7FFFD4;case SPAWN->0xFFFFC857;
+                        case TRIGGER->0xFFFF6B6B;case SECRET->0xFFFF8FE0;case WAVE->0xFFFF9A55;
+                        case MUSIC->0xFF9B7CFF;case CHECKPOINT->0xFFFFFF9A;case CAMERA->0xFFE7C6FF;
+                        case ENTRANCE->0xFF63E6A0;case EXIT->0xFFFFB066;};
+                    return new EditorFrame.Box(a.dimension(),b.minX(),b.minY(),b.minZ(),b.maxX(),b.maxY(),b.maxZ(),color);
+                }).toList();
                 ServerPlayNetworking.send(p,new EditorFrame(new SelectionFrame(s.dimension,s.a,s.b),
-                        wands.contains(p.getUUID()),names));
+                        wands.contains(p.getUUID()),names,boxes));
                 return 1;
             }));
             for(Kind kind:Kind.values())root.then(areaCommands(kind));

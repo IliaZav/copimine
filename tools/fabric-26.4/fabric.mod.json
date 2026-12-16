@@ -6,7 +6,7 @@
   "environment": "*",
   "entrypoints": {
     "main": ["me.copimine.fabric.Protocol"],
-    "server": ["me.copimine.fabric.dungeon.DungeonModule", "me.copimine.fabric.world.WorldModule", "me.copimine.fabric.RiftServer"],
+    "server": ["me.copimine.fabric.dungeon.DungeonModule", "me.copimine.fabric.world.WorldModule", "me.copimine.fabric.RiftServer", "me.copimine.fabric.admin.AdminModule", "me.copimine.fabric.artifacts.Artifacts", "me.copimine.fabric.election.ElectionModule", "me.copimine.fabric.economy.EconomyModule"],
     "client": ["me.copimine.fabric.RiftClient"]
   },
   "mixins": [{"config":"copimine.server.mixins.json","environment":"server"}],

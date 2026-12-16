@@ -20,7 +20,9 @@ import static net.minecraft.commands.Commands.literal;
 public final class RiftServer implements DedicatedServerModInitializer {
     private Trial trial;
     private RiftMobs.Actor preview;
+    private final List<UUID> previewIds=new ArrayList<>();
     private ServerPlayer viewer;
+    private MinecraftServer server;
     private int remaining;
 
     private int preview(ServerPlayer p, boolean echo, int form) {
@@ -57,6 +59,11 @@ public final class RiftServer implements DedicatedServerModInitializer {
         if(preview!=null) preview.discard();
         preview=null;
         viewer=null;
+        if(!previewIds.isEmpty()){
+            var world=server==null?null:server.overworld();
+            for(var id:previewIds){var e=world==null?null:world.getEntity(id);if(e!=null)e.discard();}
+            previewIds.clear();
+        }
     }
     @Override public void onInitializeServer() {
         me.copimine.fabric.event.PlayerProtection.register();
@@ -65,6 +72,14 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 .requires(net.minecraft.commands.Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .executes(c->{c.getSource().sendSuccess(()->Component.literal(RiftService.get().statusLine()),false);return 1;})
                 .then(literal("status").executes(c->{c.getSource().sendSuccess(()->Component.literal(RiftService.get().statusLine()),false);return 1;}))
+                .then(literal("music").then(net.minecraft.commands.Commands.argument("track",
+                        net.minecraft.commands.arguments.StringArgument.word())
+                    .executes(c->RiftService.get().music(c.getSource().getPlayerOrException(),
+                        net.minecraft.commands.arguments.StringArgument.getString(c,"track")))))
+                .then(literal("cinematic").then(net.minecraft.commands.Commands.argument("name",
+                        net.minecraft.commands.arguments.StringArgument.word())
+                    .executes(c->RiftService.get().cinematic(c.getSource().getPlayerOrException(),
+                        net.minecraft.commands.arguments.StringArgument.getString(c,"name")))))
                 .then(literal("selftest").executes(c->{
                     RiftService.get().selftest(c.getSource().getServer());
                     c.getSource().sendSuccess(()->Component.literal("SELFTEST OK: 7 волн и босс прошли серверный цикл."),false);
@@ -97,7 +112,14 @@ public final class RiftServer implements DedicatedServerModInitializer {
                             net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"phase")-1))))
                 .then(literal("preview")
                     .then(literal("ram").executes(c->ram(c.getSource().getPlayerOrException())))
-                    .then(literal("echo").executes(c->preview(c.getSource().getPlayerOrException(),true,0))))
+                    .then(literal("echo").executes(c->preview(c.getSource().getPlayerOrException(),true,0)))
+                    .then(literal("all").executes(c->{
+                        var p=c.getSource().getPlayerOrException();
+                        stop();
+                        previewIds.addAll(RiftService.get().spawnPreview(p));
+                        p.sendSystemMessage(Component.literal("Каталог существ создан на 30 секунд."));
+                        return 1;
+                    })))
                 .then(literal("ram").executes(c->ram(c.getSource().getPlayerOrException())))
                 .then(literal("performance").executes(c->{
                     var server=c.getSource().getServer();
@@ -114,6 +136,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 });
         });
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            this.server=server;
             RiftService.get().attach(server);
             System.out.println("COPIMINE_RIFT_READY 26.4 event-runtime-v3");
         });
@@ -124,6 +147,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (preview!=null && (--remaining<=0 || viewer.hasDisconnected() || !viewer.isAlive()
                     || preview.level()!=viewer.level() || !preview.isAlive() || viewer.distanceToSqr(preview)>1600)) stop();
+            if(!previewIds.isEmpty() && --remaining<=0) stop();
             if (trial!=null && !trial.advance(server)) stop();
             RiftService.get().tick(server);
         });

@@ -46,5 +46,19 @@ def rune_gate(archive):
     header=struct.pack('>IIBBBBB',32,384,8,2,0,0,0)
     put('textures/block/rune_gate.png',bytes.fromhex('89504e470d0a1a0a')+chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b''))
     put('lang/ru_ru.json',{'block.copimine.rune_gate':'Печать врат','entity.copimine.rift_ram':'Таран Разлома',
-                           'entity.copimine.personal_echo':'Личное Эхо','entity.copimine.rift_guardian':'Страж Разлома'})
+                           'entity.copimine.personal_echo':'Личное Эхо','entity.copimine.rift_guardian':'Страж Разлома',
+                           'entity.copimine.rift_carrier':'Носитель Разлома','entity.copimine.rift_ender':'Существо Разлома',
+                           'entity.copimine.rift_spider':'Паук Разлома','entity.copimine.rift_skeleton':'Скелет Разлома',
+                           'entity.copimine.rift_warden':'Варден Разлома','entity.copimine.rift_marksman':'Стрелок Разлома',
+                           'entity.copimine.rift_archmage':'Архимаг Разлома','entity.copimine.spire_harbinger':'Вестник Шпиля',
+                           'entity.copimine.fog_shade':'Тень тумана','entity.copimine.rift_portal':'Портал Разлома',
+                           'entity.copimine.rift_obelisk':'Обелиск Разлома','entity.copimine.rift_core':'Ядро Разлома',
+                           'entity.copimine.rift_tentacle':'Щупальце Разлома','entity.copimine.rift_fireball':'Снаряд Разлома',
+                           'item.copimine.artifact_berserker_heart':'Сердце берсерка',
+                           'item.copimine.artifact_night_cloak':'Плащ ночи',
+                           'item.copimine.artifact_angel_seal':'Печать ангела',
+                           'item.copimine.artifact_eternal_totem':'Вечный тотем',
+                           'item.copimine.artifact_signal_bell':'Сигнальный колокол',
+                           'item.copimine.artifact_miner_pickaxe':'Кирка старателя',
+                           'item.copimine.artifact_lost_compass':'Компас потерянного'})
 

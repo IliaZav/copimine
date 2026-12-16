@@ -73,13 +73,17 @@ public final class RiftRenderers {
 
     static final class StructureRenderer extends EntityRenderer<RiftMobs.Structure,EntityRenderState> {
         private final String texture;
-        StructureRenderer(EntityRendererProvider.Context c,String texture){super(c);this.texture=texture;}
+        private final float width,height,depth;
+        StructureRenderer(EntityRendererProvider.Context c,String texture){this(c,texture,3,4,3);}
+        StructureRenderer(EntityRendererProvider.Context c,String texture,float width,float height,float depth){
+            super(c);this.texture=texture;this.width=width;this.height=height;this.depth=depth;
+        }
         public EntityRenderState createRenderState(){return new EntityRenderState();}
         @Override public void submit(EntityRenderState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
             var layer=RenderTypes.entityCutout(tex(texture));
             pose.pushPose();
             pose.translate(0,0,0);
-            out.submitCustomGeometry(pose,layer,(m,b)->box(m,b,(float)-1.5f,0,(float)-1.5f,3,4,3));
+            out.submitCustomGeometry(pose,layer,(m,b)->box(m,b,-width/2,0,-depth/2,width,height,depth));
             pose.popPose();
         }
         private static void box(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,

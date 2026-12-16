@@ -67,10 +67,13 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
     out=work/'CopiMine-26.4-preview.jar'
     with zipfile.ZipFile(out,'w') as z:
         def add(name,path):
-            z.writestr(zipfile.ZipInfo(name),path.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
+            data=path if isinstance(path,(bytes,bytearray)) else path.read_bytes()
+            z.writestr(zipfile.ZipInfo(name),data,compress_type=zipfile.ZIP_DEFLATED)
         rune_gate(z)
         add('fabric.mod.json',src/'fabric.mod.json')
         add('copimine.server.mixins.json',src/'copimine.server.mixins.json')
+        add('META-INF/copimine-libs/postgresql.jar',
+            repo/'local-runtime/end-rift-server-26.3/libraries/org/postgresql/postgresql/42.7.5/postgresql-42.7.5.jar')
         add('assets/copimine/sounds.json',repo/'build/minecraft-26.3/client/resources/main/assets/copimine/sounds.json')
         soundroot=repo/'build/minecraft-26.3/client/resources/main/assets/copimine/sounds'
         for f in sorted(soundroot.rglob('*.ogg')):
@@ -102,14 +105,39 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             add(rel.as_posix(),source)
         portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
+        artifact_names={
+            'berserker_heart':'berserker_heart','night_cloak':'donation_night_cloak',
+            'angel_seal':'angel_seal','eternal_totem':'eternal_totem',
+            'signal_bell':'signal_bell','miner_pickaxe':'copimine_miner_pickaxe',
+            'lost_compass':'gde_moy_lut_blyat_compass_00'}
+        artifact_root=repo/'resourcepacks/build/_stage/assets/copimine/textures/item/artifacts'
+        for item_id,texture in artifact_names.items():
+            source=artifact_root/(texture+'.png')
+            if source.exists():
+                add('assets/copimine/textures/item/artifacts/'+texture+'.png',source)
+                model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/artifacts/'+texture}}
+                add('assets/copimine/models/item/artifact_'+item_id+'.json',
+                    json.dumps(model,ensure_ascii=False).encode())
+            else:
+                print('SKIP missing artifact item texture',source)
         for f in sorted(classes.rglob('*.class')):
             if not f.name.startswith('TrampleTest'): add(f.relative_to(classes).as_posix(),f)
     with zipfile.ZipFile(out) as z:
         if z.testzip(): raise ValueError('bad archive')
+        names=set(z.namelist())
         meta=json.loads(z.read('fabric.mod.json'))
         for entries in meta['entrypoints'].values():
             for e in entries: z.getinfo(e.replace('.','/')+'.class')
         for jar in meta['jars']: z.getinfo(jar['file'])
+        required=['assets/copimine/sounds.json','assets/copimine/textures/effect/white.png',
+                  'assets/copimine/lang/ru_ru.json','assets/copimineclient/textures/entity/end_rift_user_boss.png']
+        for name in required:
+            if name not in names: raise ValueError('missing '+name)
+        for item_id,texture in artifact_names.items():
+            model='assets/copimine/models/item/artifact_'+item_id+'.json'
+            tex='assets/copimine/textures/item/artifacts/'+texture+'.png'
+            if model not in names: raise ValueError('missing '+model)
+            if tex not in names: raise ValueError('missing '+tex)
     testcp=os.pathsep.join([str(out),cp,str(root/'test')])
     subprocess.run(['javac','-proc:none','-cp',testcp,'-d',root/'test',src/'AssetTest.java'],check=True)
     subprocess.run(['java','-Djava.awt.headless=true','-cp',testcp,'me.copimine.client.AssetTest'],check=True)

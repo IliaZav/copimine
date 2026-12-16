@@ -65,7 +65,7 @@ public final class EventHud implements HudElement {
         if((s.flags()&Protocol.State.FLAG_BOSS)!=0){
             int barW=Math.min(420,w-40),x=(w-barW)/2,y=h-64;
             g.fill(x-2,y-2,x+barW+2,y+18,0xE0100A18);
-            g.blit(GuiPipeline.TEXTURED,PORTRAIT,x+2,y-8,0,0,26,26,64,64);
+            g.blit(GuiPipeline.TEXTURED,PORTRAIT,x+2,y-8,0,0,26,26,128,128);
             String boss=s.bossPhase().isBlank()?s.title():s.bossTitle();
             g.text(font,boss,x+32,y+2,0xFFF1E6FF);
             int fill=(int)((barW-36)*Math.clamp(s.bossHealth(),0,1));

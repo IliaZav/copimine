@@ -23,10 +23,10 @@ sudo bash tools/fabric-26.4/deploy-preview.sh OLD_SHA256 NEW_SHA256 /tmp/candida
 
 - Время: 2026-12-16/17, ночная смена.
 - До: `42d51d7e53c46d2b9bd476f7402f382d253a455f4dddc616620f9259fdff9bd1`.
-- После: `a45ee54e13c2c920256c7396b8fb938f7e1bb474049d9aa89c628341426e9cc5`.
+- После: `93cd13e294cc3816a9293e16886c2165cb3c0de78942b630ff28cf8e4383fcc7`.
 - Итог: `COPIMINE_RIFT_READY 26.4 event-runtime-v3`, `Done`,
   `LISTEN 127.0.0.1:25589`, `deploy-preview.sh` exit 0.
-- Резервная копия: `/var/backups/copimine-fabric-preview/42d51d...jar`.
+- Резервная копия: `/var/backups/copimine-fabric-preview/774eb841...jar`.
 
 Более новые сборки после этого среза требуют повторного деплоя и записи хешей
 в `CODEX_HANDOFF.md`.

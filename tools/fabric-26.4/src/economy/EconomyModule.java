@@ -36,11 +36,14 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     @Override public void onInitializeServer(){
         loadConfig();
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
-            var root=literal("cmeco").requires(hasPermission(
-                    new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));
+            var root=literal("cmeco");
             root.then(literal("balance").executes(c->balance(c.getSource(),c.getSource().getPlayerOrException()))
-                .then(argument("player",EntityArgument.player()).executes(c->balance(c.getSource(),
-                    EntityArgument.getPlayer(c,"player")))));
+                .then(argument("player",EntityArgument.player()).executes(c->{
+                    if(!c.getSource().permissions().hasPermission(Permissions.COMMANDS_ADMIN)){
+                        c.getSource().sendFailure(Component.literal("Чужой баланс доступен только администратору"));return 0;
+                    }
+                    return balance(c.getSource(),EntityArgument.getPlayer(c,"player"));
+                })));
             root.then(literal("pay").then(argument("player",EntityArgument.player())
                 .then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1_000_000_000))
                     .executes(c->pay(c.getSource(),c.getSource().getPlayerOrException(),

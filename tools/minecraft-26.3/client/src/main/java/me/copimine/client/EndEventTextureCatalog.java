@@ -20,6 +20,9 @@ public final class EndEventTextureCatalog {
     private static final Map<String, Identifier> VISUAL_TEXTURES = createVisualTextures();
     private static final Set<Identifier> LOGGED_LOOKUPS = new HashSet<>();
 
+    private static final Map<Identifier,Boolean> AVAILABLE = new java.util.HashMap<>();
+    static void beginTick() { AVAILABLE.clear(); }
+
     private EndEventTextureCatalog() {
     }
 
@@ -48,8 +51,13 @@ public final class EndEventTextureCatalog {
             return false;
         }
         Minecraft client = Minecraft.getInstance();
-        return client != null && client.getResourceManager() != null
-                && client.getResourceManager().getResource(texture).isPresent();
+        if (client == null || client.getResourceManager() == null) return false;
+        if (!client.isSameThread()) return client.getResourceManager().getResource(texture).isPresent();
+        Boolean present = AVAILABLE.get(texture);
+        if (present != null) return present;
+        boolean found = client.getResourceManager().getResource(texture).isPresent();
+        if (AVAILABLE.size()<256) AVAILABLE.put(texture,found);
+        return found;
     }
 
     public static void logLookup(String context, Identifier texture) {
@@ -58,7 +66,7 @@ public final class EndEventTextureCatalog {
         }
         // Texture IDs come from this finite catalog. Do not key the diagnostic
         // cache by a raw server-provided visual ID (case variants are unbounded).
-        if (VISUAL_TEXTURES.containsValue(texture) && LOGGED_LOOKUPS.add(texture)) {
+        if (!LOGGED_LOOKUPS.contains(texture) && VISUAL_TEXTURES.containsValue(texture) && LOGGED_LOOKUPS.add(texture)) {
             CopiMineClientLogger.info("End Rift texture lookup context=" + context
                     + " texture=" + texture + " resourcePresent=" + isAvailable(texture));
         }

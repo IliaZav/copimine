@@ -414,7 +414,9 @@ enum SpellContactMesh {
         double sweep = lane.radius();
         double reach = lane.length() * (0.35 + 0.65 * progress[0]);
         int count = 0;
-        int passes = this == GUARDIAN_BASIC ? 1 : 2;
+        boolean heavy = this == GUARDIAN_HEAVY;
+        boolean fan = this == GUARDIAN_FAN;
+        int passes = heavy || fan ? 3 : 2;
         for (int pass = 0; pass < passes && budget - count >= required; pass++) {
             Vec3[] path = new Vec3[samples + 1];
             var radii = new ArrayList<Float>(path.length);
@@ -423,11 +425,22 @@ enum SpellContactMesh {
                 double t = i / (double) samples;
                 double shoulder = Math.sin(Math.PI * t);
                 double angle = heading + sweep * (2 * t - 1);
-                double radial = reach * (0.78 + 0.22 * shoulder) * (1 - pass * 0.20);
-                double lift = this == GUARDIAN_HEAVY ? 2.5 * (1 - progress[0]) * shoulder : 0.5 * shoulder;
-                path[i] = origin.add(Math.cos(angle) * radial, 0.21 + lift + 0.19 * pass,
+                double radial = reach * (0.78 + 0.22 * shoulder) * (1 - pass * .14);
+                double lift = .5 * shoulder;
+                if (heavy) {
+                    // A falling blade followed by two low, diverging shock fronts.
+                    lift = pass==0 ? 2.8*(1-progress[0])*shoulder :
+                            .12 + .28*shoulder*Math.abs(Math.sin(t*7*Math.PI));
+                    radial *= 1 - pass*.10*(1-progress[0]);
+                } else if (fan) {
+                    lift = .64 + (pass-1)*.52*(2*t-1)+.26*shoulder;
+                } else if (this==GUARDIAN_BASIC) {
+                    lift = .95 - .81*t + shoulder*.33;
+                    angle -= .12*(1-progress[0]);
+                }
+                path[i] = origin.add(Math.cos(angle) * radial, 0.21 + lift + (heavy ? .01 : .17) * pass,
                         Math.sin(angle) * radial);
-                radii.add((float) ((pass == 0 ? 0.27 : 0.085) * (0.14 + 0.86 * shoulder)));
+                radii.add((float) ((pass == 0 ? 0.21 : 0.053) * (0.14 + 0.86 * shoulder)));
                 tones[i] = argb(pass == 0 ? body : core,
                         (pass == 0 ? 155 : 230) * progress[1] * (0.35 + 0.65 * shoulder));
             }

@@ -198,6 +198,40 @@ final class UserEndBossAnimationPlayer {
         return ChameleonGuardianGeometry.GuardianPose.of(pose);
     }
 
+    static ChameleonGuardianGeometry.GuardianPose combatStance(ChameleonGuardianGeometry.GuardianPose source,
+            String id, float walk, float speed) {
+        boolean stride = "RUN".equals(id) || "IDLE_BREATH".equals(id);
+        boolean strike = "MELEE_SWIPE".equals(id) || "TELEPORT_RIP".equals(id) ||
+                "CHEST_STRIKE".equals(id) || "GROUND_SLAM".equals(id) || "FINAL_STRIKE".equals(id)
+                || id.startsWith("CAST_") || id.startsWith("SPELL_") || "RECOVERY".equals(id);
+        if (!strike && !stride) return source; // Preserve the landing and death choreography.
+        if (speed <= .001F && !source.hasBoneDelta("right_leg") && !source.hasBoneDelta("left_leg")
+                && !source.hasBoneDelta("left_leg_low") && !source.hasBoneDelta("right_leg_low")
+                && !source.hasBoneDelta("group5") && !source.hasBoneDelta("group6")) return source;
+        var pose = new HashMap<>(source.deltas());
+        pose.keySet().removeIf(k -> k.startsWith("group") || k.contains("leg"));
+        float drive = Math.clamp(speed*1.65F,0F,1F);
+        if ("GROUND_SLAM".equals(id) || "CHEST_STRIKE".equals(id)) drive=0;
+        float phase = walk*.69F;
+        float swing = (float)Math.sin(phase)*drive;
+        for(int side : new int[]{-1,1}){
+            String key = side<0 ? "right_" : "left_";
+            float lift = Math.max(0,(float)Math.cos(phase)*side)*drive;
+            float bend = 5+lift*22;
+            rotate(pose,key+"leg",side*24*swing-bend*.52F,side*4,side*2);
+            rotate(pose,key+"leg_low",bend,0,0);
+            if(stride){
+                rotate(pose,key+"hand",-side*15*swing,0,side*(3+lift*5));
+                rotate(pose,key+"hand_low",-7-lift*12,side*4,0);
+            }
+        }
+        if(stride) {
+            rotate(pose,"body",drive*5,swing*8,swing*2.7F);
+            rotate(pose,"head",-drive*3,-swing*7,-swing*2);
+        }
+        return ChameleonGuardianGeometry.GuardianPose.of(pose);
+    }
+
     static ChameleonGuardianGeometry.GuardianPose braceBeam(ChameleonGuardianGeometry.GuardianPose source,
                                                             float weight) {
         if (weight<=0) return source;
@@ -240,6 +274,17 @@ final class UserEndBossAnimationPlayer {
             case "CAST_RELEASE", "CAST_IMPACT", "RECOVERY" -> { turn=-4; dip=7; open=8; hit=.28F; }
             default -> { return; }
         }
+        float windup = smooth(t/(hit*.7F))*(1-smooth((t-hit*.7F)/(hit*.3F)));
+        float impact = smooth((t-hit+.09F)/.09F)*(1-smooth((t-hit)/.23F));
+        float trailing = smooth((t-hit)/.12F)*(1-smooth((t-hit-.12F)/.21F));
+        boolean slash = "MELEE_SWIPE".equals(id) || "TELEPORT_RIP".equals(id);
+        float torque = slash ? 26 : 9;
+        rotate(pose,"body",-7*windup+8*impact,torque*(windup-impact),-5*trailing);
+        rotate(pose,"head",4*windup-5*impact,-torque*.65F*(windup-impact),3*trailing);
+        rotate(pose,"right_hand",-16*windup+14*impact,-torque*windup,10*trailing);
+        rotate(pose,"left_hand",12*windup-8*impact,torque*.7F*impact,-12*trailing);
+        rotate(pose,"right_hand_low",-22*windup+18*trailing,torque*impact,-12*impact);
+        rotate(pose,"left_hand_low",-13*windup+12*impact,-torque*trailing,9*impact);
         float weight = beat(t,hit);
         float follow = beat(t,hit+.07F);
         rotate(pose,"body",-dip*weight,turn*weight,-turn*.28F*weight);

@@ -57260,7 +57260,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         double reach = BossContactStrikePolicy.MELEE_SWIPE_RANGE;
         playBossImpactPresentation(boss, BossImpactGeometryPolicy.Kind.SWIPE, origin, facing, reach, true, true);
         publishSpellContact("guardian_basic_contact", boss, boss.getUniqueId(), origin, facing,
-                Math.acos(BossContactStrikePolicy.MELEE_SWIPE_FRONT_DOT), reach, 7);
+                Math.acos(BossContactStrikePolicy.MELEE_SWIPE_FRONT_DOT), reach, 9);
         boolean hit = false;
         for (Player player : activeLivingPlayers()) {
             if (player.getWorld() != origin.getWorld()) continue;
@@ -57310,7 +57310,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 origin, facing, GuardianV5MeleePolicy.FAN_RANGE_MAX_BLOCKS, true, true);
         publishSpellContact("guardian_cleave_contact", boss, boss.getUniqueId(), origin, facing,
                 Math.toRadians(GuardianV5MeleePolicy.FAN_HALF_ANGLE_DEGREES),
-                GuardianV5MeleePolicy.FAN_RANGE_MAX_BLOCKS, 10);
+                GuardianV5MeleePolicy.FAN_RANGE_MAX_BLOCKS, 12);
         renderGuardianArcBurst(origin, facing, 3);
         boss.getWorld().playSound(origin, Sound.ENTITY_IRON_GOLEM_ATTACK,
                 SoundCategory.HOSTILE, 1.0F, 0.6F);
@@ -57344,7 +57344,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 origin, facing, GuardianV5MeleePolicy.HEAVY_RANGE_BLOCKS, true, true);
         publishSpellContact("guardian_heavy_contact", boss, boss.getUniqueId(), origin, facing,
                 Math.toRadians(GuardianV5MeleePolicy.HEAVY_HALF_ANGLE_DEGREES),
-                GuardianV5MeleePolicy.HEAVY_RANGE_BLOCKS, 13);
+                GuardianV5MeleePolicy.HEAVY_RANGE_BLOCKS, 16);
         renderGuardianHeavyBurst(origin, facing);
         // A committed heavy that found nobody leaves a real punish window.
         int punish = GuardianV5MeleePolicy.punishWindowTicks(hits > 0);
@@ -67324,8 +67324,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // the one standing on this base any more.  Leaving it alone spawns a second
         // model a few blocks away, so the player sees one obelisk duplicated and
         // another one missing entirely.
-        if (existing != null && !displayStandsOnObeliskBase(existing, state)) {
-            if (isOurObeliskDisplay(existing)) {
+        if (existing != null && (!isOurObeliskDisplay(existing) || !displayStandsOnObeliskBase(existing, state))) {
+            boolean claimedElsewhere = activeWave4Obelisks.values().stream().anyMatch(other ->
+                    other != null && other != state && other.visualIds().containsValue(visualId));
+            if (!claimedElsewhere && isOurObeliskDisplay(existing) && ownedBySession(existing,eventId,generation)) {
                 existing.remove();
             }
             existing = null;
@@ -67411,18 +67413,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             for (Entity nearby : world.getNearbyEntities(state.base(),
                     OBELISK_VISUAL_SWEEP_RADIUS, OBELISK_VISUAL_SWEEP_RADIUS,
                     OBELISK_VISUAL_SWEEP_RADIUS)) {
+                // Only this pad is about to receive a replacement. Never touch a neighbouring pad.
                 if (nearby == null || claimed.contains(nearby.getUniqueId())
-                        || !isOurObeliskDisplay(nearby)
-                        || displayStandsOnObeliskBase(nearby, state)) {
-                    continue;
-                }
-                // Only entities parked on our own pad are strays; a display sitting
-                // on a live base belongs to that base and is reclaimed there.
-                boolean parkedOnAnyBase = activeWave4Obelisks.values().stream()
-                        .anyMatch(other -> other != null && displayStandsOnObeliskBase(nearby, other));
-                if (!parkedOnAnyBase) {
-                    continue;
-                }
+                        || !isOurObeliskDisplay(nearby) || !ownedBySession(nearby,eventId,generation)
+                        || !displayStandsOnObeliskBase(nearby, state)) continue;
                 nearby.remove();
             }
         } catch (RuntimeException sweepFailure) {
@@ -67461,13 +67455,20 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 state.visualIds().remove(layer, entry.getValue());
                 continue;
             }
-            display.setItemStack(overlayItem(model, modelId));
-            float visibleHeight = ObeliskGeometryPolicy.visualHeightBlocks(highestLayer) * 1.32F;
-            float width = ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS * 1.18F;
-            display.setTransformation(new Transformation(
-                    new Vector3f(0.0F, visibleHeight * .5F, 0.0F), new AxisAngle4f(),
-                    new Vector3f(width, visibleHeight, width),
-                    new AxisAngle4f()));
+            boolean fresh = !display.getUniqueId().equals(state.displayedId);
+            if (fresh || state.displayedHealth < 0 ||
+                    ObeliskIntegrityPolicy.state(state.displayedHealth,state.maxHealth()) !=
+                    ObeliskIntegrityPolicy.state(state.health(),state.maxHealth())) {
+                display.setItemStack(overlayItem(model, modelId));
+            }
+            if (fresh || state.displayedLayer != highestLayer) {
+                float visibleHeight = ObeliskGeometryPolicy.visualHeightBlocks(highestLayer) * 1.32F;
+                float width = ObeliskGeometryPolicy.VISUAL_WIDTH_BLOCKS * 1.18F;
+                display.setTransformation(new Transformation(
+                        new Vector3f(0.0F, visibleHeight * .5F, 0.0F), new AxisAngle4f(),
+                        new Vector3f(width, visibleHeight, width),
+                        new AxisAngle4f()));
+            }
             display.getPersistentDataContainer().set(keyObeliskHealth,
                     PersistentDataType.INTEGER, state.health());
             display.getPersistentDataContainer().set(keyObeliskState,

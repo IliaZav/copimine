@@ -25,22 +25,20 @@ public final class ChameleonGuardianRenderer {
         // Capture the immutable pose now, per submission.
         ChameleonGuardianGeometry.GuardianPose pose = guardian.currentPose();
         if (guardian.hasMantle()) {
+            var socket = ChameleonGuardianGeometry.load().dorsalSocket(pose);
+            var root = new net.minecraft.world.phys.Vec3(socket.x()/16,renderModelY(socket.y()),socket.z()/16);
             double clock = SpellVisualRenderer.reducedMotion() ? 0 : System.nanoTime()*2.2e-9;
             double thrust = SpellVisualRenderer.reducedMotion() ? 0 : guardian.mantleStrike();
             collector.submitCustomGeometry(matrices, RiftArenaCrown.layer(), (transform, buffer) ->
-                    RiftArenaCrown.mantle(transform, buffer, clock, thrust));
+                    RiftArenaCrown.mantle(transform, buffer, root, clock, thrust));
         }
         collector.submitCustomGeometry(matrices, renderType, (transform, buffer) ->
-                emitAll(ChameleonGuardianGeometry.load().faces(pose, damageTier), vertex -> buffer
-                        .addVertex(transform,
-                                vertex.x() * MODEL_UNITS_PER_PIXEL,
-                                renderModelY(vertex.y()),
-                                vertex.z() * MODEL_UNITS_PER_PIXEL)
+                ChameleonGuardianGeometry.load().faces(pose, damageTier, (x,y,z,u,v,nx,ny,nz) -> buffer
+                        .addVertex(transform, x * MODEL_UNITS_PER_PIXEL, renderModelY(y), z * MODEL_UNITS_PER_PIXEL)
                         .setColor(color)
-                        .setUv(vertex.u() * TEXTURE_UNITS_PER_PIXEL, vertex.v() * TEXTURE_UNITS_PER_PIXEL)
-                        .setOverlay(overlay)
-                        .setLight(light)
-                        .setNormal(transform, vertex.normalX(), vertex.normalY(), vertex.normalZ())));
+                        .setUv(u * TEXTURE_UNITS_PER_PIXEL, v * TEXTURE_UNITS_PER_PIXEL)
+                        .setOverlay(overlay).setLight(light)
+                        .setNormal(transform,nx,ny,nz)));
     }
 
     static void render(PoseStack matrices, VertexConsumer buffer, int light, int overlay, int color,

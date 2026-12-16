@@ -607,6 +607,7 @@ public final class ClientBridgeProtocol {
         END_EVENT_BLACK_FOG.tick(now);
         WaveMusicMix.tick(client, now);
         END_EVENT_PLAYER_VISUALS.tick(now);
+        EndEventTextureCatalog.beginTick();
         EchoVanillaRenderer.tick(client, now);
         tickHelloRetry(client);
         if (!connected || client.getConnection() == null || !helloAcknowledged) {

@@ -104,3 +104,66 @@ sheet('rift_ram_inlay',1,128,(_,p)=>{
   rune(p,95,52,3,0xbe56ff,0xffffda);
   for(let y=50;y<58;y++)p(114,y,0xffc258);
 });
+
+ // Build new 256px armour plates from the project's per-face UV rectangles.
+ // The artist's six original atlases stay untouched.
+fs.mkdirSync(path.join(dir,"../entity"),{recursive:true});
+const guardian=JSON.parse(fs.readFileSync(path.resolve(__dirname,
+  '../../CopiMineClient/src/main/resources/assets/copimineclient/models/entity/end_rift_guardian/geometry.json'),
+  'utf8'))['minecraft:geometry'][0];
+const alloys=[
+ [0x100f22,0x231e40,0x423958,0x8a7794,0xba945d,0x7f60ea,0xf7deff],
+ [0x071829,0x102e41,0x1e4555,0x497282,0x8eb9ac,0x0ae7d1,0xddffff],
+ [0x1f0b18,0x391723,0x652535,0xad4933,0xe68c47,0xff6821,0xfff89e],
+ [0x0b081b,0x211337,0x421a59,0x6a3186,0xc0a1ee,0xeb3fe7,0xfde5ff]
+];
+for(let phase=0;phase<4;phase++)sheet('../entity/rift_sovereign_'+phase,1,256,(_,pixel)=>{
+ const ink=alloys[phase];
+ for(const bone of guardian.bones) (bone.cubes||[]).forEach(({uv},idx)=>{
+  for(const [face,{uv:[u,v],uv_size:[w,h]}] of Object.entries(uv)){
+   const x0=Math.round(16*Math.min(u,u+w)),y0=Math.round(16*Math.min(v,v+h));
+   const width=Math.round(16*Math.abs(w)),height=Math.round(16*Math.abs(h));
+   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    const a=Math.abs(2*x+1-width)/width,b=(y+.5)/height;
+    const seam=Math.min(x,y,width-1-x,height-1-y);
+    const grain=(x*13+y*23+idx*17)%19;
+    let k=seam===0?0:seam===1?3:(grain<3?1:b<.35?3:2);
+    if(width<=3||height<=3)k=grain<4?3:1;
+    if(face==='up')k=Math.min(k+1,4);
+    if(face==='down')k=Math.max(0,k-1);
+    if(bone.name==='head'){
+     if(idx>=16)k=(y===0||x===0)?4:((y+idx)%5===0?5:2);
+     if(idx===15 && face==='north'){
+      k=b<.17?4:b<.32?3:a>.8?2:0;
+      const brow=[.58-.18*a,.58-.23*a,.43+.23*a,.47-.12*a][phase];
+      if(Math.abs(b-brow)<.078 && a>.13 && a<.82)k=a<.55?6:5;
+      if(a<.14 && b<.36)k=5;
+      if(phase===3 && Math.abs(b-.22)<.055 && a>.25 && a<.68) k=6;
+      if(b>.68 && a<.65 && x%3===0)k=4;
+     }
+    } else if(bone.name==='body'){
+     if(idx===3 || idx===0)k=y===1?4:(x%6===1?5:2);
+     if(idx===2||idx===5||idx===4){
+      const dy=Math.abs(b-.38), ring=a+dy*3.1;
+      if(y%8===Math.floor(a*4))k=4;
+      if(phase===0 && Math.abs(ring-.66)<.095)k=5;
+      if(phase===1 && Math.abs(a-(.19+Math.abs((b*5)%2-1)*.52))<.12)k=5;
+      if(phase===2 && Math.abs(a-.47-.28*Math.sin(b*16))<.12)k=5;
+      if(phase===3 && Math.abs(dy-.17*(1-a*a))<.043)k=5;
+      if(ring<.4)k=ring<.2?6:5;
+      if(phase===3 && a<.18 && dy<.113)k=0;
+     }
+    } else {
+     const plated=bone.name.includes('hand')||bone.name.startsWith('group');
+     if(plated && height>6){
+      const band=(y+Math.floor(a*3))%9;
+      if(band===0)k=0;
+      if(band===1)k=4;
+      if(phase===1&&x===2 || phase===2&&grain===2 || phase===3&&band===4&&a<.45)k=5;
+     }
+    }
+    pixel(x0+x,y0+y,ink[k]);
+   }
+  }
+ });
+});

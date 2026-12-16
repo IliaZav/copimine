@@ -70,6 +70,8 @@ public final class EchoVanillaRenderer {
         final EchoPlayerView player;
         /** Collapses per-frame render calls into one advance per game tick. */
         final EchoAnimationTickGuard animation = new EchoAnimationTickGuard();
+        int skinTick = Integer.MIN_VALUE;
+        PlayerSkin currentSkin;
         long lastSequence = Long.MIN_VALUE;
         boolean lastCrouching;
         boolean lastUsing;
@@ -127,12 +129,16 @@ public final class EchoVanillaRenderer {
             VIEWS.put(semantic.frame().actor(), cached);
         }
 
-        var ticket = STATE.textureTicket(semantic.frame().actor());
-        var ownerEntry = client.getConnection() == null ? null
-                : client.getConnection().getPlayerInfo(semantic.frame().owner());
-        PlayerSkin skin = selectSkin(STATE, ticket,
-                ownerEntry == null ? null : ownerEntry.getSkin(),
-                DefaultPlayerSkin.get(semantic.frame().owner()));
+        if (cached.skinTick != carrier.tickCount || cached.currentSkin == null) {
+            var ticket = STATE.textureTicket(semantic.frame().actor());
+            var ownerEntry = client.getConnection() == null ? null
+                    : client.getConnection().getPlayerInfo(semantic.frame().owner());
+            cached.currentSkin = selectSkin(STATE, ticket,
+                    ownerEntry == null ? null : ownerEntry.getSkin(),
+                    DefaultPlayerSkin.get(semantic.frame().owner()));
+            cached.skinTick = carrier.tickCount;
+        }
+        PlayerSkin skin = cached.currentSkin;
         beginTick(cached, semantic, carrier, skin);
 
         long now = System.currentTimeMillis();

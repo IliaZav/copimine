@@ -232,7 +232,7 @@ final class SignedSpellVisuals {
                         scene.startMillis(), scene.expiryMillis(), now, verticesRemaining);
             }
             // Never displace damage telegraphs or submit a crown per sector.
-            if (verticesRemaining >= 6528) for (Scene scene : scenes) {
+            if (verticesRemaining >= 8064) for (Scene scene : scenes) {
                 String id = scene.cast().spellId();
                 if (id.equals("seal_dais") || id.equals("inferno_vortex")) {
                     RiftArenaCrown.draw(matrices.last(), buffer, scene.cast(), now, now - scene.startMillis());

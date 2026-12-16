@@ -62,22 +62,26 @@ final class RiftArenaCrown {
                 glow[k]=k==6 ? edge : rise<.92 ? 0xfff0aaff : 0xaa7548c8;
             }
             count += SpellVisualRenderer.tube(out,pose,fissure,cuts,glow,SECTION);
-            Vec3[] limb = new Vec3[11];
-            var widths = new ArrayList<Float>(11);
-            int[] colors = new int[11];
-            for(int k=0;k<11;k++) {
-                double u=k*.1, a=axis+u*u*(.25+.14*Math.sin(flow*4+axis));
-                double r=27+4*Math.sin(u*3.8)-4*u*u;
-                limb[k]=center.add(r*Math.cos(a),-1+rise*(18+3*(i%2))*Math.sin(u*1.94),r*Math.sin(a));
-                widths.add((float)(rise*(1.85*(1-u)+.06)));
-                colors[k]=k==10 ? edge : k%3==2 ? 0xff914acf : 0xff341951;
+            // The embedded roots carry a travelling bend along the inner wall.
+            Vec3[] limb = new Vec3[19];
+            var widths = new ArrayList<Float>(19);
+            int[] colors = new int[19];
+            for(int k=0;k<19;k++) {
+                double u=k/18., reach=u*rise;
+                double pulse=Math.sin(flow*3 - u*5 + axis);
+                double a=axis+1.23*reach*reach+.037*reach*pulse;
+                double r=27+2.6*Math.sin(reach*3.4)-3.4*reach*reach+reach*pulse;
+                double y=-1+(16+3*(i%2))*Math.sin(reach*2.18)+reach*(1.4*pulse+2.5*Math.sin(reach*9));
+                limb[k]=center.add(r*Math.cos(a),y,r*Math.sin(a));
+                widths.add((float)(rise*(2.12*Math.pow(1-u,.82)+.045)));
+                colors[k]=k==18 ? edge : k%4==2 ? 0xff914acf : k%2==1 ? 0xff341951 : 0xff51236a;
             }
             count += SpellVisualRenderer.tube(out,pose,limb,widths,colors,SECTION);
         }
-        return count; // 8 * (2 * 7 + 12 + 8) * 24 = 6528 vertices at full reveal.
+        return count; // 8 * (2 * 7 + 20 + 8) * 24 = 8064 vertices at full reveal.
     }
 
-    static void mantle(PoseStack.Pose pose, VertexConsumer out, double clock, double strike) {
+    static void mantle(PoseStack.Pose pose, VertexConsumer out, Vec3 root, double clock, double strike) {
         for(int i=0;i<6;i++) {
             int side=i%2==0 ? 1 : -1;
             double fan=i/2;
@@ -86,10 +90,10 @@ final class RiftArenaCrown {
             var widths=new ArrayList<Float>(8);
             for(int k=0;k<8;k++) {
                 double t=k/7., curl=Math.sin(clock+fan*2+t*4);
-                limb[k]=new Vec3(side*(.17+t*(.85+fan*.26)+curl*t*.18),
-                        .5 - Math.sin(t*2.6)*(.92-fan*.46) + .17*t*curl,
-                        .22+Math.sin(t*3)*.65-t*t*(.24+strike*1.45));
-                widths.add((float)(.102-.094*t));
+                limb[k]=root.add(side*(.17+t*(1.25+fan*.31)+curl*t*.28),
+                        -.15 - Math.sin(t*2.6)*(1.57-fan*.92) + .25*t*curl,
+                        .08+Math.sin(t*3)*.95-t*t*(.24+strike*2.2));
+                widths.add((float)(.155-.147*t));
                 colors[k]=k==7 ? 0xfffcd3ff : k==5 ? 0xffb361ff : 0xff51257d;
             }
             SpellVisualRenderer.tube(out,pose,limb,widths,colors,SECTION);

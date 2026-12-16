@@ -204,8 +204,13 @@ public final class RiftGuardianModel extends EntityModel<LivingEntityRenderState
         clip.beamClock = now;
         boolean beam = "CHEST_STRIKE".equals(clip.animationId) && ClientBridgeProtocol.firingBeam(activeClipKey);
         clip.beamWeight = Math.clamp(clip.beamWeight + elapsed*(beam ? 1.8F : -2.35F),0F,1F);
-        target = UserEndBossAnimationPlayer.braceBeam(target,clip.beamWeight);
+        target = UserEndBossAnimationPlayer.combatStance(target,clip.animationId,
+                state.walkAnimationPos,state.walkAnimationSpeed);
+        // Never feed the beam-only kneel back into a later attack's crossfade.
         clip.lastPose = target;
+        if ("CHEST_STRIKE".equals(clip.animationId)) {
+            target = UserEndBossAnimationPlayer.braceBeam(target,clip.beamWeight);
+        } else clip.beamWeight = 0;
         mantleStrike = Math.max(clip.beamWeight,
                 clip.animationId.contains("IDLE") || !Float.isFinite(clipProgress) ? 0 :
                 Math.sin(Math.PI * Math.clamp(clipProgress / 18., 0., 1.)));

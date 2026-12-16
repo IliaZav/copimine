@@ -571,9 +571,15 @@ public final class SpellVisualRenderer {
             double slope = path > 1.0e-5 ? (radii.get(after) - radii.get(before)) / path : 0;
             double radius = Math.max(0.008, radii.get(i));
             for (int j = 0; j < sides; j++) {
-                Vec3 radial = normal.scale(section[j][0]).add(binormal.scale(section[j][1]));
-                ring[j] = centers[i].add(radial.scale(radius));
-                normals[j] = radial.subtract(tangent.scale(slope)).normalize();
+                // Same transported basis and tapered normals, without transient vectors
+                // for every multiply, addition and subtraction on each side.
+                double s = section[j][0], t = section[j][1];
+                double x = normal.x*s + binormal.x*t, y = normal.y*s + binormal.y*t;
+                double z = normal.z*s + binormal.z*t;
+                ring[j] = centers[i].add(x*radius,y*radius,z*radius);
+                x -= tangent.x*slope; y -= tangent.y*slope; z -= tangent.z*slope;
+                double length = Math.sqrt(x*x+y*y+z*z);
+                normals[j] = length < 1e-4 ? Vec3.ZERO : new Vec3(x/length,y/length,z/length);
             }
             if (i > 0) {
                 float u0 = (float) (i - 1) / (centers.length - 1);

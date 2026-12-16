@@ -42,12 +42,18 @@ final class ChameleonGuardianGeometry {
     private final Map<String, Bone> bonesByName;
     private final int cubeCount;
     private final List<Face> restFaces;
+    private final Map<Cube,List<Face>> cubeFaces = new java.util.IdentityHashMap<>();
 
     private ChameleonGuardianGeometry(List<Bone> roots, Map<String, Bone> bonesByName, int cubeCount) {
         this.roots = List.copyOf(roots);
         this.bonesByName = Map.copyOf(bonesByName);
         this.cubeCount = cubeCount;
         this.restFaces = List.copyOf(faces(GuardianPose.identity()));
+        for (Bone bone : bonesByName.values()) for (Cube cube : bone.cubes()) {
+            List<Face> local = new ArrayList<>(6);
+            appendCubeFaces(bone.name(),cube,new Matrix4f(),local);
+            cubeFaces.put(cube,List.copyOf(local));
+        }
     }
 
     static ChameleonGuardianGeometry load() {
@@ -81,6 +87,46 @@ final class ChameleonGuardianGeometry {
             appendFaces(root, new Matrix4f(), effectivePose, damageTier, result);
         }
         return List.copyOf(result);
+    }
+
+    @FunctionalInterface
+    interface VertexStream {
+        void vertex(float x,float y,float z,float u,float v,float nx,float ny,float nz);
+    }
+
+    /** Reuse the UVs, winding and normals baked at load. Only positions and
+     * normals move per pose. Scratch vectors are local to this submission. */
+    void faces(GuardianPose pose, int tier, VertexStream stream) {
+        Vector3f normal = new Vector3f(), point = new Vector3f();
+        Matrix4f identity = new Matrix4f();
+        for (Bone root : roots) streamBone(root,identity,pose,tier,stream,normal,point);
+    }
+
+    private void streamBone(Bone bone, Matrix4f parent, GuardianPose pose, int tier,
+                            VertexStream stream, Vector3f normal, Vector3f point) {
+        Matrix4f joint = applyBone(parent,bone,pose.deltaFor(bone.name()));
+        for (Cube cube : bone.cubes()) {
+            if (isBrokenPlate(bone.name(),cube.index(),tier)) continue;
+            Matrix4f matrix = cube.rotation().isZero() ? joint : applyCubeBind(joint,cube);
+            var faces = cubeFaces.get(cube);
+            for (int i=0;i<faces.size();i++) {
+                Face face = faces.get(i);
+                Vertex n = face.normal();
+                matrix.transformDirection(normal.set(n.x(),n.y(),n.z()));
+                if (normal.lengthSquared()>0) normal.normalize();
+                for(int k=0;k<4;k++){
+                    Vertex v = face.vertices().get(k);
+                    matrix.transformPosition(point.set(v.x(),v.y(),v.z()));
+                    stream.vertex(point.x,point.y,point.z,v.u(),v.v(),normal.x,normal.y,normal.z);
+                }
+            }
+        }
+        for (Bone child : bone.children()) streamBone(child,joint,pose,tier,stream,normal,point);
+    }
+
+    Vertex dorsalSocket(GuardianPose pose) {
+        Bone body = requireBone("body");
+        return Vertex.of(matrixForBone(body,pose).transformPosition(new Vector3f(0,-54,3.8F)));
     }
 
     Vertex transformedBonePivot(String name) {

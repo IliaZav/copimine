@@ -56,6 +56,10 @@ public final class RiftGuardianModelRenderer {
      * {@code scripts/minecraft/GenerateEndRiftEntityTextures.py}.  Stage 5 is
      * the last seal: drained, desaturated and physically torn.
      */
+    private static final Identifier[] SOVEREIGN = {
+        texture("rift_sovereign_0.png"), texture("rift_sovereign_1.png"),
+        texture("rift_sovereign_2.png"), texture("rift_sovereign_3.png")
+    };
     private static final String[] STAGE_TEXTURES = {
             "end_rift_user_boss_stage0.png",
             "end_rift_user_boss_stage1.png",
@@ -70,6 +74,15 @@ public final class RiftGuardianModelRenderer {
     }
 
     public Identifier textureForEntity(String uuid, String phaseId, String animationId) {
+        Identifier plate = switch (Phase.fromWireId(phaseId)) {
+            case AWAKENING -> SOVEREIGN[0];
+            case RIFT -> SOVEREIGN[1];
+            case OVERLOAD -> SOVEREIGN[2];
+            case LAST_SEAL -> SOVEREIGN[3];
+            default -> null;
+        };
+        // Plate loss still comes from the actual damage tier in the geometry pass.
+        if (plate != null && EndEventTextureCatalog.isAvailable(plate)) return plate;
         return switch (groundDamageTier(uuid)) {
             case 2 -> texture("end_rift_guardian_ground_critical.png");
             case 1 -> texture("end_rift_guardian_ground_broken.png");

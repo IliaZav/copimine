@@ -14,6 +14,7 @@ public final class RunState {
     public int progress;
     public int target;
     public double bossHealth;
+    public int bossPhase;
     public int ramPlate=7;
     public int deliveries;
     public int cycles;
@@ -39,6 +40,7 @@ public final class RunState {
         p.setProperty("progress",Integer.toString(progress));
         p.setProperty("target",Integer.toString(target));
         p.setProperty("bossHealth",Double.toString(bossHealth));
+        p.setProperty("bossPhase",Integer.toString(bossPhase));
         p.setProperty("ramPlate",Integer.toString(ramPlate));
         p.setProperty("deliveries",Integer.toString(deliveries));
         p.setProperty("cycles",Integer.toString(cycles));
@@ -63,6 +65,7 @@ public final class RunState {
             s.progress=Integer.parseInt(p.getProperty("progress","0"));
             s.target=Integer.parseInt(p.getProperty("target","0"));
             s.bossHealth=Double.parseDouble(p.getProperty("bossHealth","0"));
+            s.bossPhase=Integer.parseInt(p.getProperty("bossPhase","0"));
             s.ramPlate=Integer.parseInt(p.getProperty("ramPlate","7"));
             s.deliveries=Integer.parseInt(p.getProperty("deliveries","0"));
             s.cycles=Integer.parseInt(p.getProperty("cycles","0"));

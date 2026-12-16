@@ -214,7 +214,8 @@ public final class RiftService {
         state.official=true;
         if(state.wave>=8) {
             var world=level();
-            if(world!=null){phase=EventPhase.BOSS_ACTIVE;spawnBoss(world);var boss=bossEntity();
+            if(world!=null){phase=EventPhase.BOSS_ACTIVE;spawnBossPreviewPhase=Math.max(1,Math.min(4,state.bossPhase+1));
+                spawnBoss(world);var boss=bossEntity();
                 if(boss!=null&&state.bossHealth>0)boss.setHealth((float)state.bossHealth);}
         }
         save();
@@ -227,7 +228,8 @@ public final class RiftService {
         cleanup(false);
         phase=phaseForWave(Math.max(1,state.wave));phaseTicks=0;waveInit=false;
         journal=new BlockJournal(journalFile);state.official=true;
-        if(state.wave>=8){var world=level();if(world!=null){phase=EventPhase.BOSS_ACTIVE;spawnBoss(world);
+        if(state.wave>=8){var world=level();if(world!=null){phase=EventPhase.BOSS_ACTIVE;
+            spawnBossPreviewPhase=Math.max(1,Math.min(4,state.bossPhase+1));spawnBoss(world);
             var boss=bossEntity();if(boss!=null&&state.bossHealth>0)boss.setHealth((float)state.bossHealth);}}
         save();broadcastState(true);return 1;
     }
@@ -1241,7 +1243,7 @@ public final class RiftService {
             return;
         }
         if(boss.getHealth()<=0){bossDefeated(world);return;}
-        if(tick%20==0){state.bossHealth=boss.getHealth();if(tick%100==0)save();}
+        if(tick%20==0){state.bossHealth=boss.getHealth();state.bossPhase=boss.phase();if(tick%100==0)save();}
         if(bossTransition>0){
             bossTransition--;
             if(bossTransition==400)for(int i=0;i<8;i++){

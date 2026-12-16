@@ -2,8 +2,8 @@
 const fs = require('node:fs'), zlib = require('node:zlib'), path = require('node:path');
 const dir=path.resolve(__dirname,'../../tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/textures/gui');
 fs.mkdirSync(dir,{recursive:true});
-function sheet(file, n, size, draw) {
-  const width=n*size, stride=1+4*width, buf=Buffer.alloc(size*stride);
+function sheet(file, n, size, draw, height=size) {
+  const width=n*size, stride=1+4*width, buf=Buffer.alloc(height*stride);
   const num=v=>{const b=Buffer.alloc(4);b.writeUInt32BE(v>>>0);return b};
   function chunk(name,data){
     const value=Buffer.concat([Buffer.from(name),data]);
@@ -12,10 +12,10 @@ function sheet(file, n, size, draw) {
     return Buffer.concat([num(data.length),value,num(~crc)]);
   }
   for(let i=0;i<n;i++)draw(i,(x,y,color)=>{
-    if(x>=0&&y>=0&&x<size&&y<size)buf.writeUInt32BE((color*256+255)>>>0,y*stride+1+(i*size+x)*4);
+    if(x>=0&&y>=0&&x<size&&y<height)buf.writeUInt32BE((color*256+255)>>>0,y*stride+1+(i*size+x)*4);
   });
   fs.writeFileSync(path.join(dir,file+'.png'),Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),
-    chunk('IHDR',Buffer.concat([num(width),num(size),Buffer.from([8,6,0,0,0])])),
+    chunk('IHDR',Buffer.concat([num(width),num(height),Buffer.from([8,6,0,0,0])])),
     chunk('IDAT',zlib.deflateSync(buf)),chunk('IEND',Buffer.alloc(0))]));
 }
 sheet('rift_four_crowns',4,32,(i,p)=>{
@@ -69,4 +69,38 @@ sheet('rift_veins',1,64,(_,pixel)=>{
     const value=d<1.6||y<2||y>61?255:d<4?215:134+grain+((x>>3^y>>3)&1)*26;
     pixel(x,y,value*0x010101);
   }
+});
+
+ // Sparse separate armour inlays. All coordinates are on the baked model atlases.
+function rune(p,x,y,r,body,hot){
+  for(let i=-r;i<=r;i++){
+    let j=r-Math.abs(i);
+    p(x+i,y+j,body);p(x+i,y-j,body);
+  }
+  for(let i=1-r;i<r;i++)p(x,y+i,hot);
+}
+sheet('rift_warden_inlay',1,128,(_,p)=>{
+  for(let i=0;i<3;i++)rune(p,79+6*i,6,3,0x1fa3ac,0xb7fff9);
+  rune(p,82,19,5,0x18b7b4,0xe3ffed);
+  for(let y=1;y<11;y++)p(101+Math.round(Math.sin(y)*2),y,0x4bfff8);
+});
+sheet('rift_archmage_inlay',1,64,(_,p)=>{
+  rune(p,51,24,3,0xef79ed,0xffedb5);
+  rune(p,53,47,4,0x9752eb,0xeacaff);
+  for(let x=14;x<27;x++)p(x,55,x%4?0xbb77ff:0xffeaaa);
+  for(let x=57;x<62;x++)p(x,2,0xf5c4ff);
+});
+sheet('rift_marksman_inlay',1,64,(_,p)=>{
+  for(let x=41;x<58;x++)p(x,17,x%5?0xf66b26:0xffef99);
+  for(let y=22;y<29;y++)p(44+y%3,y,0xffae51);
+  rune(p,12,12,2,0xf56028,0xffec94);
+},32);
+sheet('rift_ram_inlay',1,128,(_,p)=>{
+  for(let x=63;x<87;x++){
+    p(x,107+Math.abs(x%6-3),0xffbd63);
+    p(x,119+Math.abs(x%6-3),0xbb56df);
+  }
+  rune(p,77,118,4,0xe79027,0xffef9c);
+  rune(p,95,52,3,0xbe56ff,0xffffda);
+  for(let y=50;y<58;y++)p(114,y,0xffc258);
 });

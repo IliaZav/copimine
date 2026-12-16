@@ -63,6 +63,13 @@ public final class MobileLastSeal {
         return new Offset(r*Math.cos(angle),r*Math.sin(angle));
     }
 
+    public static Offset pincer(double bearing, double rim, int slot, int count) {
+        double advance = Math.clamp(((slot - 1) / 2 + 1.) / Math.max(1, count / 2), 0., 1.);
+        double radius = rim * (.98 - .48 * advance);
+        double angle = bearing + ((slot & 1) == 1 ? 1 : -1) * (1.55 - 1.16 * advance);
+        return new Offset(Math.cos(angle)*radius, Math.sin(angle)*radius);
+    }
+
     public static Offset rake(double bearing,double rim,int slot,int count,int hand) {
         double angle=bearing+hand*slot*Math.PI*2/count;
         double radius=rim*(slot%2==0 ? .48 : .88);

@@ -119,6 +119,15 @@ public final class BukkitGateWorld implements PhysicalGateTransaction.GateWorld 
         };
         world.playSound(center, onset, .96f, .72f);
         if (displays.isEmpty()) return;
+        if (!gate.style().isSecretFamily()) {
+            for (int step=0; step<6; step++) {
+                int index = step;
+                Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    if (displays.stream().noneMatch(d -> d.isValid() && owned.contains(d.getUniqueId()))) return;
+                    threshold(gate, index, false);
+                }, 2L + step*3L);
+            }
+        }
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             for (BlockDisplay display : displays) {
                 if (!owned.contains(display.getUniqueId()) || !display.isValid()) continue;
@@ -135,6 +144,9 @@ public final class BukkitGateWorld implements PhysicalGateTransaction.GateWorld 
                 } else if (gate.style() == me.copimine.dungeon.domain.GateStyle.ASSEMBLING_SEAL) {
                     turn.rotateY(1.1f);
                 }
+                // Rotate and shrink around the centre of each stone, not its bottom corner.
+                Vector3f pivot = new Vector3f(.5f).mul(scale).rotate(turn);
+                shift.add(.5f - pivot.x, .5f - pivot.y, .5f - pivot.z);
                 display.setInterpolationDelay(0);
                 display.setTransformation(new Transformation(shift, turn, new Vector3f(scale), new Quaternionf()));
             }
@@ -159,6 +171,26 @@ public final class BukkitGateWorld implements PhysicalGateTransaction.GateWorld 
         }, duration + 4L);
     }
 
+    // Paired lights run along the floor down both approaches. Stop at solid walls
+    // and unloaded chunks so a corridor beyond a closed bend stays hidden.
+    void threshold(GateDefinition gate, int step, boolean locking) {
+        Cuboid b = gate.bounds();
+        boolean alongX = b.sizeX() >= b.sizeZ();
+        double cx = (b.minX()+b.maxX()+1.)*.5, cz = (b.minZ()+b.maxZ()+1.)*.5;
+        double rail = Math.min(2., (alongX ? b.sizeX() : b.sizeZ())*.5 - .18);
+        for (int sign : new int[]{-1,1}) for (int side : new int[]{-1,1}) {
+            for (int n=0; n<=step; n++) {
+                double offset=sign*((alongX ? b.sizeZ() : b.sizeX())*.5 + .35+n);
+                Location at = new Location(world,cx+(alongX ? side*rail : offset),
+                        b.minY()+.18,cz+(alongX ? offset : side*rail));
+                if (!world.isChunkLoaded(at.getBlockX()>>4, at.getBlockZ()>>4) || !at.getBlock().isPassable()) break;
+                if (n==step) world.spawnParticle(locking ? Particle.ELECTRIC_SPARK : Particle.END_ROD,
+                        at, 3, .035, .12, .035, .013);
+            }
+        }
+        if (locking) world.playSound(new Location(world,cx,b.minY()+1,cz),Sound.BLOCK_CHAIN_PLACE,.84f,.55f);
+    }
+
     private static Vector3f animationOffset(GateDefinition gate, Location at) {
         Cuboid bounds = gate.bounds();
         return switch (gate.style()) {
@@ -169,7 +201,10 @@ public final class BukkitGateWorld implements PhysicalGateTransaction.GateWorld 
                         -1.5f - Math.min(3, at.getBlockY() - bounds.minY()) * .45f,
                         Math.clamp(z * .34f, -1.5f, 1.5f));
             }
-            case ASSEMBLING_SEAL -> new Vector3f(0.45f, 0.45f, 0.45f);
+            case ASSEMBLING_SEAL -> new Vector3f(
+                    (float)((bounds.minX()+bounds.maxX())*.5 - at.getX())*.85f,
+                    (float)((bounds.minY()+bounds.maxY())*.5 - at.getY())*.85f,
+                    (float)((bounds.minZ()+bounds.maxZ())*.5 - at.getZ())*.85f);
             case SECRET_DISGUISED -> new Vector3f(0, -Math.min(bounds.sizeY(), 6), 0);
             case RISING_PORTCULLIS, LIFTING_STONE_WALL -> switch (gate.direction()) {
                 case "down" -> new Vector3f(0, -Math.min(bounds.sizeY(), 6), 0);
@@ -188,7 +223,9 @@ public final class BukkitGateWorld implements PhysicalGateTransaction.GateWorld 
                 double min = alongX ? bounds.minX() : bounds.minZ();
                 double max = alongX ? bounds.maxX() : bounds.maxZ();
                 double position = alongX ? at.getX() : at.getZ();
-                float shift = (float) ((max - min + 1) * (position <= (min + max) * 0.5 ? -0.5 : 0.5));
+                double width = max - min + 1;
+                float shift = (float) (position <= (min + max) * .5
+                        ? -Math.ceil(width / 2) : Math.floor(width / 2));
                 yield alongX ? new Vector3f(shift, 0, 0) : new Vector3f(0, 0, shift);
             }
         };

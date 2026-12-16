@@ -50,6 +50,18 @@ final class RiftArenaCrown {
             double rise = Math.clamp(reveal*1.65-(i*5%8)*.09,0.,1.);
             if (rise < .01) continue;
             rise = rise*rise*(3-2*rise);
+            // The fissure races out to the root, then cools to a seam.
+            Vec3[] fissure = new Vec3[7];
+            var cuts = new ArrayList<Float>(7);
+            int[] glow = new int[7];
+            for (int k=0;k<7;k++) {
+                double r = 27 - (6-k)*2.65*rise;
+                double a = axis + (k%2==0 ? 0 : .065)*rise;
+                fissure[k]=center.add(r*Math.cos(a),.08,r*Math.sin(a));
+                cuts.add((float)((.045+.021*k)*rise));
+                glow[k]=k==6 ? edge : rise<.92 ? 0xfff0aaff : 0xaa7548c8;
+            }
+            count += SpellVisualRenderer.tube(out,pose,fissure,cuts,glow,SECTION);
             Vec3[] limb = new Vec3[11];
             var widths = new ArrayList<Float>(11);
             int[] colors = new int[11];
@@ -62,7 +74,7 @@ final class RiftArenaCrown {
             }
             count += SpellVisualRenderer.tube(out,pose,limb,widths,colors,SECTION);
         }
-        return count; // 8 * (2 * 7 + 12) * 24 = 4992 vertices at full reveal.
+        return count; // 8 * (2 * 7 + 12 + 8) * 24 = 6528 vertices at full reveal.
     }
 
     static void mantle(PoseStack.Pose pose, VertexConsumer out, double clock, double strike) {

@@ -396,12 +396,12 @@ def test_profile_lock_matches_the_repeatable_current_client_build():
     # second translucent body submission (EchoEyePassPlan is now the eye ramp
     # only), and the Guardian bar samples one four-form crown atlas instead of
     # the removed head portrait, so the compiled bytes moved.
-    assert artifact['size'] == 40_575_993
+    assert artifact['size'] == 40_581_371
     # One literal on purpose: tests/test_end_rift_resource_and_postprocess_drift
     # checks that this file quotes both halves of the README hash contiguously.
     assert artifact['sha512'] == (
-        '9ebc8a87c0cc431ed279af67bf517f7140dbc22ae78f48289fa9ea2837799ebb'
-        '11eac6b6ad63aead5bb33aa492c0ab9bd2e88b1499c6d06484443b254fe9e14e'
+        '31f9634ac46ff3baea1b714c89b9c974fb813e2858be3dd273e9ba9e6fb17be8'
+        '56d651f8ede6d5e676bd40b1a7d352fceed7c69f5d789e12d9a150e50c12845f'
     )
 
 

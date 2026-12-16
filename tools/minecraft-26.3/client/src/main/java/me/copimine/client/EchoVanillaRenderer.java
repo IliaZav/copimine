@@ -309,7 +309,10 @@ public final class EchoVanillaRenderer {
         return Identifier.fromNamespaceAndPath("copimine", "textures/entity/end_event_echo_eyes.png");
     }
 
-    public static boolean hasProjectedEcho() { return !VIEWS.isEmpty(); }
+    public static boolean hasProjectedEcho() {
+        // Include the first tracking frame, before the detached player has been drawn.
+        return !VIEWS.isEmpty() || STATE.activeCount() > 0;
+    }
     public static void clear() { STATE.clear(); VIEWS.clear(); COPY_ALPHA.clear(); }
     public static void reset() { STATE.reset(); VIEWS.clear(); COPY_ALPHA.clear(); }
     public static void retire(UUID actor) {

@@ -41322,6 +41322,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         Vector flow=owner.getVelocity().clone().setY(0);
         double lateralSpeed=flow.dot(lateral);
         double handed = ((eventTickCounter / 35L + cell.ordinal()) & 1L) == 0 ? 1D : -1D;
+        double orbit = cadence != null && sight ? cadence.observeOrbit(eventTickCounter, lateralSpeed) : 0;
+        if (Math.abs(orbit) > .43 && !due) handed = Math.copySign(1., orbit);
         // Choose the open shoulder from the actual guard orientation. A turn by
         // the owner changes the next route, never an attack already committed.
         if (shield && sight) {
@@ -41342,16 +41344,19 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // Never interrupt a committed use or HOLD. Approach the exit shoulder of
         // a circling owner, bait their measured swing, then contest the opening.
         if (sight && intent!=EchoDuelCombatRuntimeAdapter.MovementIntent.KITE) {
-            if (sight && owner.isHandRaised() && !shield && !drinking && range > 2.6 && range < 10)
-            preferred = lateral.clone().multiply(handed).add(toOwner.clone().multiply(.38));
-        if (shield && range<4.8D) {
+            if (owner.isHandRaised() && !shield && !drinking && range > 2.6 && range < 10) {
+                // Step out of the opponent's aim line before closing against a drawn bow.
+                double aimSide = owner.getEyeLocation().getDirection().dot(lateral);
+                double evade = Math.abs(aimSide) < .08 ? handed : -Math.copySign(1., aimSide);
+                preferred = lateral.clone().multiply(evade).add(toOwner.clone().multiply(.38));
+            } else if (shield && range<4.8D) {
                 preferred=lateral.clone().multiply(handed).add(toOwner.clone().multiply(range>3 ? .55 : -.18));
             } else if (drinking || (justSwung && range>2.3D)) {
                 preferred=toOwner.clone().add(lateral.clone().multiply(Math.clamp(lateralSpeed*2,-.55,.55)));
             } else if (due && range<3.6D) {
                 preferred=lateral.clone().multiply(handed).subtract(toOwner.clone().multiply(.5));
             } else if (intent==EchoDuelCombatRuntimeAdapter.MovementIntent.APPROACH && range>4) {
-                preferred.add(lateral.clone().multiply(Math.clamp(lateralSpeed*3,-.74,.74)));
+                preferred.add(lateral.clone().multiply(Math.clamp(lateralSpeed*2 + orbit*.45,-.84,.84)));
             }
         }
         if (shield && range<4.8 && intent==EchoDuelCombatRuntimeAdapter.MovementIntent.KITE)
@@ -41377,7 +41382,8 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
             }
             if (!clear || !isNamedEchoCellTransitionAllowed(cell.owner(), from, step, core)) continue;
-            if (sight && range < 6.0 && carrier.isOnGround() && !carrier.hasActiveItem()) {
+            if (sight && range < 6.0 && carrier.isOnGround() && !carrier.hasActiveItem()
+                    && step.clone().subtract(0, .6, 0).getBlock().getType().isSolid()) {
                 Vector motion = carrier.getVelocity();
                 if (motion.getX()*motion.getX()+motion.getZ()*motion.getZ() < .1024) {
                     carrier.getPathfinder().stopPathfinding();
@@ -50769,6 +50775,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         };
         Location center = core.clone().add(0.0D, 0.5D, 0.0D);
         renderWaveTransition(world, center, wave, guardianWave, false);
+        if (!guardianWave && wave >= 1 && wave <= 7) {
+            var viewers = eventAudience().stream().filter(v -> isEventParticleViewer(v, center)).toList();
+            if (!viewers.isEmpty()) spellCasts.publishScoped(
+                    new me.copimine.endevent.runtime.SpellCastRuntime.CastKey("rift_arrival_" + wave, eventTickCounter, null),
+                    eventId, generation, worldVfxDimension(center), center,
+                    List.of(spellLane(center, new Vector(0, 1, 0), 16F, 10F)),
+                    eventTickCounter, 54, 2, viewers, this::sendSpellCast);
+        }
         spawnEventParticle(center, particle, guardianWave ? 64 : 36, 1.2D, 0.6D, 1.2D, 0.03D);
         world.playSound(center, Sound.ENTITY_ENDERMAN_SCREAM, guardianWave ? 1.0F : 0.65F,
                 guardianWave ? 0.45F : 0.8F);
@@ -56080,10 +56094,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     int desired=scatteredCarrierCount();
                     for (int slot=1;committed<desired && slot<=desired*2;slot++) {
                         double bearing=Math.atan2(dz,dx)+(slot>=desired ? Math.PI/desired : 0);
-                        var point=MobileLastSeal.rake(bearing,rim,slot,desired,hand);
+                        // After the second fracture, alternate the radial rake with inward pincers.
+                        // Both jaws share the original hit ledger and the same carrier budget.
+                        boolean pincer = lastSealGroundCollapse >= 2 && hand < 0 && desired >= 3;
+                        var point = pincer ? MobileLastSeal.pincer(bearing, rim, slot, desired)
+                                : MobileLastSeal.rake(bearing,rim,slot,desired,hand);
                         Location at=centre.clone().add(point.x(),0,point.z());
                         if (newConstructLane(accepted).startDelayed(boss,target,kind,eventTickCounter,at,
-                                Math.min(30,committed*6))) committed++;
+                                Math.min(30, pincer ? 8 + (slot-1)/2*7 : committed*6))) committed++;
                     }
                 }
             }

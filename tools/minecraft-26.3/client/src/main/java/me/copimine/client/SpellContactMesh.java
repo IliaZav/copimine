@@ -10,6 +10,13 @@ import java.util.List;
 
 /** Short meshes that start on the server's committed swing, landing or collision tick. */
 enum SpellContactMesh {
+    TIDE("rift_arrival_1", 0x11657b, 0x8cfff9),
+    WINGS("rift_arrival_2", 0x321146, 0xfb58ba),
+    MAWS("rift_arrival_3", 0x480d73, 0xe7a1ff),
+    SPIRES("rift_arrival_4", 0x211c64, 0xffdd94),
+    SHROUD("rift_arrival_5", 0x27124a, 0x9775ff),
+    BASTION("rift_arrival_6", 0x822031, 0xffbd61),
+    MIRRORS("rift_arrival_7", 0x352591, 0xcdf9ff),
     RAM_QUAKE("ram_quake", 0x69319e, 0xf1adff),
     RAM_FINISH("ram_finish", 0xb23718, 0xffe699),
     RAM_IMPACT("ram_impact", 0x962940, 0xffba57),
@@ -73,6 +80,8 @@ enum SpellContactMesh {
         Vec3 origin = new Vec3(lane.x(), lane.y(), lane.z());
         double[] progress = {Math.min(1, time * 3.1), Math.pow(1 - time, 1.35)};
         return switch (this) {
+            case TIDE, WINGS, MAWS, SPIRES, SHROUD, BASTION, MIRRORS ->
+                    arrival(pose,buffer,origin,time,reducedMotion,quality,budget);
             case RAM_QUAKE, RAM_FINISH, RAM_IMPACT, RAM_DRIVE ->
                     drawSiege(pose, buffer, origin, lane, time, quality, reducedMotion, budget);
             case AWAKENING, RIFT, OVERLOAD, LAST_SEAL ->
@@ -80,13 +89,101 @@ enum SpellContactMesh {
             case INFERNO_FRONT, INFERNO_VENT -> 0;
             case INFERNO_VORTEX -> drawVortex(pose, buffer, origin, lane.radius(), lane.length(),
                     time, quality, reducedMotion, budget);
-            case SCULK, WARDEN_ECHO, MINI_PULSE, VOID -> drawShell(pose, buffer, origin, lane.radius(), progress,
+            case SCULK, VOLLEY, PRISM ->
+                    release(pose,buffer,origin,lane,time,quality,reducedMotion,budget);
+            case WARDEN_ECHO, MINI_PULSE, VOID -> drawShell(pose, buffer, origin, lane.radius(), progress,
                     quality, budget);
-            case VOLLEY, GUARDIAN_BASIC, GUARDIAN_FAN, GUARDIAN_HEAVY, WITHER -> drawCleave(pose, buffer, origin, lane,
+            case GUARDIAN_BASIC, GUARDIAN_FAN, GUARDIAN_HEAVY, WITHER -> drawCleave(pose, buffer, origin, lane,
                     progress, quality, budget);
-            case PRISM, GUARDIAN_LANCE, GUARDIAN_FIREBALL, MAGMA, INFERNO_CINDER, BOLT, BREATH, WEB, SNARE -> drawFilaments(pose, buffer, origin, lane.radius(),
+            case GUARDIAN_LANCE, GUARDIAN_FIREBALL, MAGMA, INFERNO_CINDER, BOLT, BREATH, WEB, SNARE -> drawFilaments(pose, buffer, origin, lane.radius(),
                     cast.seed(), time, progress, quality, reducedMotion, budget);
         };
+    }
+
+    // Cast in the mob's aim plane so the muzzle, sonar rings and focus follow pitch.
+    private int release(PoseStack.Pose pose, VertexConsumer out, Vec3 origin, SpellCastPacket.Lane lane,
+                        double time, SpellVisualGeometry.Quality quality, boolean calm, int budget) {
+        Vec3 aim = new Vec3(lane.dx(),lane.dy(),lane.dz()).normalize();
+        if (aim.lengthSqr() < .9) return 0;
+        Vec3 right = aim.cross(Math.abs(aim.y) > .97 ? new Vec3(1,0,0) : new Vec3(0,1,0)).normalize();
+        Vec3 up = right.cross(aim);
+        int pieces = this==SCULK ? 3 : this==VOLLEY ? 5 : 6;
+        double[][] section = SpellVisualRenderer.profile(quality,false);
+        int used=0, nodes=this==SCULK ? 17 : 6;
+        for(int p=0;p<pieces && used+(nodes+1)*section.length*4<=budget;p++){
+            double lead = calm ? .66 : Math.min(1,time*1.6);
+            double alpha = Math.min(1,(1-time)*2.1);
+            Vec3[] curve = new Vec3[nodes];
+            var widths = new ArrayList<Float>(nodes);
+            int[] colors = new int[nodes];
+            for(int n=0;n<nodes;n++){
+                double t=n/(nodes-1.), angle=TAU*p/pieces;
+                double x,y,z;
+                if(this==SCULK){
+                    double radius=(.26+lead*1.85)*(1-.24*p);
+                    x=Math.cos(t*TAU)*radius;
+                    y=Math.sin(t*TAU)*radius;
+                    z=.18+lead*(2.5-p*.78);
+                } else if(this==VOLLEY){
+                    z=.28+(t*.6+lead*.4)*lane.length();
+                    x=(p-2)*z*.18;
+                    y=.18*Math.sin(t*Math.PI)-.08*(p%2);
+                } else {
+                    angle+=t*1.35+(calm ? 0 : lead*1.8);
+                    double radius=.08+Math.sin(Math.PI*t)*(.32+lead);
+                    x=Math.cos(angle)*radius;
+                    y=Math.sin(angle)*radius;
+                    z=.3+t*(.65+lead*1.65);
+                }
+                curve[n]=origin.add(right.scale(x)).add(up.scale(y)).add(aim.scale(z));
+                widths.add((float)((this==SCULK ? .068 : .02+.07*Math.sin(t*Math.PI))*alpha));
+                colors[n]=argb(n%4==0 || n==nodes-1 ? core : body,alpha*230);
+            }
+            used+=SpellVisualRenderer.tube(out,pose,curve,widths,colors,section);
+        }
+        return used;
+    }
+
+    // One cast per wave. Keep the centre clear for the objective and player silhouettes.
+    private int arrival(PoseStack.Pose pose, VertexConsumer out, Vec3 origin, double time,
+                        boolean calm, SpellVisualGeometry.Quality quality, int budget) {
+        double[][] section=SpellVisualRenderer.profile(quality,false);
+        int pieces=switch(this) {
+            case MIRRORS -> 8;
+            case SPIRES, WINGS -> 6;
+            case MAWS -> 4;
+            default -> 10;
+        };
+        int used=0;
+        for(int i=0;i<pieces && used+section.length*40<=budget;i++){
+            double a=TAU*i/pieces;
+            double growth=calm ? 1 : Math.clamp(time*3.2-(i%3)*.19,0.,1.);
+            if(growth<=.01) continue;
+            double fade=Math.min(1,(1-time)*3.2)*growth;
+            Vec3[] curve=new Vec3[9];
+            var radii=new ArrayList<Float>(9);
+            int[] colors=new int[9];
+            for(int n=0;n<9;n++){
+                double t=n/8., arc=Math.sin(t*Math.PI), u=t-.5;
+                double r=6+growth*10, bearing=a+u*.57, height=.28+arc*.45;
+                switch(this) {
+                    case WINGS -> { r=10+Math.abs(u)*8; bearing=a+u*.92;
+                        height=5+growth*(Math.abs(u)*8+Math.sin(arc*6)*.8); }
+                    case MAWS -> { bearing=a+u*.58; height=1+growth*arc*9; }
+                    case SPIRES -> { r=16+1.6*Math.sin(t*TAU); bearing=a+u*.19; height=.25+t*growth*11; }
+                    case SHROUD -> { r=17-growth*9; bearing+=growth*.92+t*.4; height=.8+3*arc; }
+                    case BASTION -> { r=14; height=.4+growth*(n==0||n==8?0:n==4?6:3); }
+                    case MIRRORS -> { r=(i%2==0?10:15); bearing=a+Math.sin(t*TAU)*.19;
+                        height=.5+growth*(1-Math.cos(t*TAU))*3.8; }
+                    default -> { }
+                }
+                curve[n]=origin.add(Math.cos(bearing)*r,height,Math.sin(bearing)*r);
+                radii.add((float)((.028+arc*.19)*fade));
+                colors[n]=argb(n==4 || n==1 || n==7 ? core : body, 225*fade);
+            }
+            used+=SpellVisualRenderer.tube(out,pose,curve,radii,colors,section);
+        }
+        return used;
     }
 
     /** Two connected bands: a fractured stone lip and a hot sloping inner face.
@@ -247,15 +344,15 @@ enum SpellContactMesh {
                     default -> 0.87 + arch * .09 - t * .17;
                 };
                 double bend = switch (this) {
-                    case RIFT -> .22 * Math.sin(t * 3 * Math.PI);
-                    case OVERLOAD -> 1.05 * t;
+                    case RIFT -> (i%2==0?1:-1)*.43 * Math.sin(t * 3 * Math.PI);
+                    case OVERLOAD -> (i%2==0?1:-1) * 1.32 * t;
                     default -> .53 * arch;
                 };
                 double lift = switch (this) {
                     case RIFT -> .20 + arch * (i % 3 + 1) * .83;
                     case OVERLOAD -> arch * 3.7;
-                    case LAST_SEAL -> arch * 6.5 + t * .6;
-                    default -> arch * 2.9;
+                    case LAST_SEAL -> arch * (8.5 + (i%3)*1.8) + t * .6;
+                    default -> arch * 4.1 + (1-t)*1.8;
                 };
                 double angle = heading + bend + (calm ? 0 : 0.2 * time * arch);
                 double radius = scale * (0.24 + 0.76 * delayed) * travel;

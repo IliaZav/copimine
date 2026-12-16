@@ -39,6 +39,18 @@ public final class EchoCombatAdmissionListener implements Listener {
     private OwnerActionIntent ownerActionIntent;
     private OwnerActionReceipt ownerActionReceipt;
     private OwnerStrikeCadence ownerStrikeCadence;
+    private double orbitBias;
+    private long orbitTick = Long.MIN_VALUE;
+
+    /** Signed recent lateral commitment, sampled only while this opponent is visible. */
+    public double observeOrbit(long tick, double lateralSpeed) {
+        if (tick == orbitTick) return orbitBias;
+        if (tick < orbitTick || orbitTick == Long.MIN_VALUE || tick-orbitTick > 35) orbitBias = 0;
+        double evidence = Math.clamp(lateralSpeed / .19, -1., 1.);
+        orbitBias = orbitBias * .81 + evidence * .19;
+        orbitTick = tick;
+        return orbitBias;
+    }
 
     private record OwnerLethalReceipt(EchoCombatAdmission.Pair pair, long tick,
                                      EntityDamageEvent damageEvent) { }
@@ -445,6 +457,8 @@ public final class EchoCombatAdmissionListener implements Listener {
         }
     }
     public void clear() {
+        orbitBias = 0;
+        orbitTick = Long.MIN_VALUE;
         ownerLethalReceipt = null;
         // A lethal accepted hit may synchronously unregister its actor before
         // owner.damage(...) returns. Keep its one-use outcome for that caller.

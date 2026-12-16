@@ -704,8 +704,15 @@ public final class DungeonRuntime implements Listener {
         @Override
         public boolean sealEntrance() {
             for (GateRuntime gate : gates) {
-                if (entrance(gate) && !applied(gate.transaction().close(List.of()))) {
-                    return false;
+                if (!entrance(gate)) continue;
+                var closed = gate.transaction().close(List.of());
+                if (!applied(closed)) return false;
+                if (closed == PhysicalGateTransaction.Result.APPLIED && !gate.gate().style().isSecretFamily()) {
+                    try {
+                        gate.world().threshold(gate.gate(), 0, true);
+                    } catch (RuntimeException error) {
+                        report("Dungeon threshold cue skipped: " + error.getMessage());
+                    }
                 }
             }
             return true;

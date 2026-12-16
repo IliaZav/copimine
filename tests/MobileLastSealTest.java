@@ -20,6 +20,16 @@ public final class MobileLastSealTest {
         check(MobileLastSeal.fault(23,0,31,0,2,1).x()==9,"rim chain travels inward");
         check(MobileLastSeal.fault(4,0,31,1,2,1).x()==18,"central chain travels outward");
         for (int count : new int[]{3,4,6}) {
+            double previous = 31;
+            for (int slot=1;slot<count;slot+=2) {
+                var left = MobileLastSeal.pincer(0,31,slot,count);
+                var right = MobileLastSeal.pincer(0,31,slot+1,count);
+                double radius = Math.hypot(left.x(),left.z());
+                check(radius < previous && radius >= 15, "successive jaws stay in the arena");
+                check(Math.abs(left.x()-right.x()) < 1e-6 && left.z() > 5 &&
+                      Math.abs(left.z()+right.z()) < 1e-6, "mirrored lanes leave a central escape");
+                previous = radius;
+            }
             for (int i=1;i<count;i++) {
                 var point=MobileLastSeal.rake(.5,31,i,count,1);
                 check(Math.abs(Math.hypot(point.x(),point.z())-31*(i%2==0?.48:.88))<1e-6,

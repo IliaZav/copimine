@@ -267,6 +267,16 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
         }
         collector.submitModel(model, state, matrices, renderType, light, overlay, color,
                 uvMapping, outlineColor);
+        if (state instanceof EndRiftRenderStateAccess bound && bound.copimine$visual() != null
+                && state instanceof LivingEntityRenderState living && !living.isInvisible) {
+            var inlay = me.copimine.client.RiftInlay.texture(bound.copimine$visual());
+            if (inlay != null && EndEventTextureCatalog.isAvailable(inlay)) {
+                int alpha = bound.copimine$trialFrame() == null ? 180 : 248;
+                collector.submitModel(model, state, matrices,
+                        net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucentEmissive(inlay),
+                        0xf000f0, overlay, alpha << 24 | 0xffffff, uvMapping, 0);
+            }
+        }
     }
 
     /**

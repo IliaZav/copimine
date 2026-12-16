@@ -72,6 +72,7 @@ public final class RiftService {
     private boolean waveFiveFog;
     private double safeX,safeZ,safeHalf;
     private int waveSevenTrial;
+    private int runeHold;
     private int bossCastEnd;
     private long bossNextCast;
     private int bossTransition;
@@ -352,6 +353,8 @@ public final class RiftService {
             case WAVE_5->tickWave5(world);
             case WAVE_6->tickWave6(world);
             case WAVE_7->tickWave7(world);
+            case INTERMISSION_1,INTERMISSION_2,INTERMISSION_3,INTERMISSION_4,INTERMISSION_5,INTERMISSION_6->
+                tickIntermission(world);
             case PRE_BOSS_COOLDOWN->{ }
             case BOSS_CINEMATIC->{ if(phaseTicks==0) spawnBoss(world); }
             case BOSS_ACTIVE->tickBoss(world);
@@ -385,7 +388,7 @@ public final class RiftService {
             return;
         }
         phase=EventPhase.valueOf("INTERMISSION_"+state.wave);
-        phaseTicks=200;
+        phaseTicks=0;runeHold=0;
         playMusic(intermissionMusic(state.wave));
         announce("Волна "+state.wave+" завершена. 10 секунд на руны перехода.");
         save();broadcastState(true);
@@ -491,6 +494,7 @@ public final class RiftService {
                 objectiveText(),state.progress,state.target,hp,bossPhase,title,flags,server.getTickCount()));
     }
     private String objectiveText(){
+        if(phase.name().startsWith("INTERMISSION"))return "Руны перехода: "+Math.min(10,runeHold/20)+"/10 секунд";
         return switch(state.wave){
             case 1->"Зарядов доставлено: "+state.deliveries+"/3";
             case 2->"Подволн очищено: "+state.progress+"/3";
@@ -932,6 +936,34 @@ public final class RiftService {
     }
 
     // ------------------------------------------------------------------ wave 7
+    private void tickIntermission(ServerLevel world){
+        var players=rosterPlayers();
+        boolean valid=!players.isEmpty();
+        for(var id:players){
+            var p=player(id);if(p==null||p.level()!=world||!p.isAlive()){valid=false;break;}
+            boolean near=false;
+            for(int i=0;i<3;i++){
+                var r=rune(i);
+                if(p.distanceToSqr(r.x,r.y,r.z)<9){near=true;break;}
+            }
+            if(!near){valid=false;break;}
+        }
+        if(valid){
+            runeHold++;
+            if(runeHold%20==0)for(int i=0;i<3;i++){
+                var r=rune(i);fx(Protocol.Fx.RING,r.x,r.y+.1,r.z,0,0,0,0x69E5D6,25,"rune");
+            }
+            if(runeHold>=200){runeHold=0;afterIntermission(world);}
+        } else {
+            if(runeHold>0)announce("Руны перехода освободились. Отсчёт начат заново.");
+            runeHold=0;
+        }
+    }
+    private Vec3 rune(int index){
+        double a=-Math.PI/2+Math.PI*2*index/3;
+        double x=arena.x()+Math.cos(a)*arena.radius()*.32,z=arena.z()+Math.sin(a)*arena.radius()*.32;
+        return new Vec3(x,ground(level(),x,z,arena.y())+.0,z);
+    }
     private void tickWave7(ServerLevel world){
         if(!waveInit){waveInit=true;waveSevenTrial=0;state.progress=0;spawnWaveSevenTrial(world,0);}
         boolean any=false;

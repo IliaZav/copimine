@@ -105,6 +105,11 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             add(rel.as_posix(),source)
         portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
+        for name in ['end_event_core','end_event_core_charged','end_event_rift_obelisk_full',
+                     'end_event_rift_obelisk_damaged','end_event_rift_obelisk_critical']:
+            source=repo/'resourcepacks/build/_stage/assets/copimine/textures/block'/(name+'.png')
+            if source.exists():
+                add('assets/copimineclient/textures/entity/'+name+'.png',source)
         artifact_names={
             'berserker_heart':'berserker_heart','night_cloak':'donation_night_cloak',
             'angel_seal':'angel_seal','eternal_totem':'eternal_totem',
@@ -120,6 +125,15 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                     json.dumps(model,ensure_ascii=False).encode())
             else:
                 print('SKIP missing artifact item texture',source)
+        narcotic_root=repo/'resourcepacks/build/_stage/assets/copimine/textures/item/narcotics'
+        for name in ['borshevik','chups','drun','feta','girion','kola','sbp','sos','zhuzevo']:
+            source=narcotic_root/(name+'.png')
+            if source.exists():
+                add('assets/copimine/textures/item/narcotics/'+name+'.png',source)
+                model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/narcotics/'+name}}
+                add('assets/copimine/models/item/narcotic_'+name+'.json',
+                    json.dumps(model,ensure_ascii=False).encode())
+            else: print('SKIP missing narcotic texture',source)
         for f in sorted(classes.rglob('*.class')):
             if not f.name.startswith('TrampleTest'): add(f.relative_to(classes).as_posix(),f)
     with zipfile.ZipFile(out) as z:

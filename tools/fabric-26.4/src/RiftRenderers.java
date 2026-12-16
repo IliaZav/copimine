@@ -33,7 +33,7 @@ public final class RiftRenderers {
     static final class EndermanRiftRenderer extends MobRenderer<RiftMobs.Riftling,EndermanRenderState,EndermanModel<EndermanRenderState>> {
         EndermanRiftRenderer(EntityRendererProvider.Context c){super(c,new EndermanModel<>(c.bakeLayer(ModelLayers.ENDERMAN)),.8f);}
         public EndermanRenderState createRenderState(){return new EndermanRenderState();}
-        public Identifier getTextureLocation(EndermanRenderState s){return tex("end_rift_ender");}
+        public Identifier getTextureLocation(EndermanRenderState s){return tex("end_rift_enderman");}
     }
     static final class SpiderRiftRenderer extends MobRenderer<RiftMobs.Riftling,LivingEntityRenderState,net.minecraft.client.model.monster.spider.SpiderModel> {
         SpiderRiftRenderer(EntityRendererProvider.Context c){super(c,new net.minecraft.client.model.monster.spider.SpiderModel(c.bakeLayer(ModelLayers.SPIDER)),.7f);}

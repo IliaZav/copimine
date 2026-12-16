@@ -34,7 +34,7 @@ public final class NativeRenderers {
         bind(RiftMobs.SHADE,RiftRenderers.ShadeRenderer::new);
         bindStructure(RiftMobs.PORTAL,"end_event_ritual_membrane",5,7,5);
         bindStructure(RiftMobs.OBELISK,"end_event_rift_obelisk_full",2.6f,5,2.6f);
-        bindStructure(RiftMobs.CORE,"end_event_ritual_shell",3,3,3);
+        bindStructure(RiftMobs.CORE,"end_event_core_charged",3,3,3);
         bind(RiftMobs.TENTACLE,RiftRenderers.TentacleRenderer::new);
         bind(RiftMobs.FIREBALL,RiftRenderers.FireballRenderer::new);
     }

@@ -1,6 +1,9 @@
 package me.copimine.fabric;
 
 import java.util.*;
+import me.copimine.fabric.dungeon.DungeonLayout;
+import me.copimine.fabric.dungeon.DungeonLayout.*;
+import me.copimine.dungeon.domain.Cuboid;
 import static me.copimine.endevent.domain.RamMovingEarthquakePolicy.*;
 
 public final class TrampleTest implements Trample.Output {
@@ -40,6 +43,29 @@ public final class TrampleTest implements Trample.Output {
                     RamMotion.sample(contact-3,beats).lift()<.95f ||
                     RamMotion.sample(contact+4,beats).compression()>.001f)
                 throw new AssertionError("hoof and shock separated");
+        }
+        var path=java.nio.file.Files.createTempDirectory("dungeon-test").resolve("layout");
+        try {
+            var gate=new Area("vault","minecraft:overworld",Kind.GATE,new Cuboid(0,8,2,0,4,-2),true);
+            var zone=new Area("vault",gate.dimension(),Kind.REGION,new Cuboid(1,1,-5,50,12,5),true);
+            var layout=new DungeonLayout().put(gate).put(zone);
+            layout.save(path);
+            var copy=DungeonLayout.load(path);
+            if(!gate.equals(copy.find(Kind.GATE,"vault")) || !copy.protectedAt(gate.dimension(),0,8,2)
+                    || !copy.protectedAt(gate.dimension(),50,1,5) || copy.protectedAt("minecraft:the_end",0,8,2))
+                throw new AssertionError("layout");
+            try {copy.put(new Area("other",gate.dimension(),Kind.GATE,gate.box(),false));throw new AssertionError();}
+            catch(IllegalArgumentException expected) {}
+            try {copy.remove(gate);throw new AssertionError();}
+            catch(IllegalArgumentException expected) {}
+            var opened=copy.put(gate.toggle(false));
+            if(opened.protectedAt(gate.dimension(),0,8,2)||!opened.protectedAt(gate.dimension(),20,6,0))
+                throw new AssertionError("independent protection");
+            try {new Area("wide",gate.dimension(),Kind.GATE,zone.box(),true);throw new AssertionError();}
+            catch(IllegalArgumentException expected) {}
+        } finally {
+            java.nio.file.Files.deleteIfExists(path);
+            java.nio.file.Files.deleteIfExists(path.getParent());
         }
         var config=java.nio.file.Files.createTempDirectory("world-check").resolve("worlds.properties");
         try {

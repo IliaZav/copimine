@@ -1,5 +1,6 @@
 """Run with Python 3 and JDK 25 on PATH. No server, client or world is started."""
 from pathlib import Path
+from gate_assets import rune_gate
 from hashlib import sha256, sha1
 import json, os, subprocess, tempfile, zipfile
 
@@ -46,12 +47,13 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         repo/'copimine-narcotics/src/me/copimine/visualruntime/VisualSessionCompletionPolicy.java',
         repo/'copimine-dungeon/src/me/copimine/dungeon/domain/PhysicalGatePolicy.java'])
     domain=repo/'copimine-end-event/src/me/copimine/endevent/domain/RamMovingEarthquakePolicy.java'
-    subprocess.run(['javac','-sourcepath',repo/'copimine-dungeon/src','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,domain,*shared,*sorted((src/'src').glob('*.java')),src/'TrampleTest.java'],check=True)
+    subprocess.run(['javac','-sourcepath',repo/'copimine-dungeon/src','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,domain,*shared,*sorted((src/'src').rglob('*.java')),src/'TrampleTest.java'],check=True)
     subprocess.run(['java','-cp',classes,'me.copimine.fabric.TrampleTest'],check=True)
     out=work/'CopiMine-26.4-preview.jar'
     with zipfile.ZipFile(out,'w') as z:
         def add(name,path):
             z.writestr(zipfile.ZipInfo(name),path.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
+        rune_gate(z)
         add('fabric.mod.json',src/'fabric.mod.json')
         add('copimine.server.mixins.json',src/'copimine.server.mixins.json')
         add('META-INF/jars/'+api,Path(api))

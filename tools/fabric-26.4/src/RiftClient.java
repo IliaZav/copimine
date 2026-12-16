@@ -15,6 +15,7 @@ public final class RiftClient implements ClientModInitializer {
     private volatile List<Protocol.Shock> fronts=List.of();
     public void onInitializeClient() {
         me.copimine.client.NativeRenderers.register();
+        me.copimine.fabric.dungeon.BuilderOverlay.register();
         var layer=RenderTypes.entityTranslucentEmissive(Identifier.fromNamespaceAndPath("copimine","textures/ram_fault.png"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,game) -> fronts=List.of());
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Shock.ID,(f,ctx) -> {

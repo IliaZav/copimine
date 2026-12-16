@@ -429,6 +429,7 @@ public final class RiftService {
         awardWave(world,state.wave);
         cleanupWave(world);
         if(state.wave>=7){
+            recoverParty();
             phase=EventPhase.PRE_BOSS_COOLDOWN;
             phaseTicks=800;
             announce("Последний рубеж пройден. Печать Разлома открывается через 40 секунд.");
@@ -442,6 +443,22 @@ public final class RiftService {
         save();broadcastState(true);
     }
 
+    private void recoverParty(){
+        for(var id:state.roster){
+            var p=player(id);if(p==null)continue;
+            p.setHealth(p.getMaxHealth());
+            for(int i=0;i<p.getInventory().getContainerSize();i++)repair(p.getInventory().getItem(i));
+            for(var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,
+                    EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND))
+                repair(p.getItemBySlot(slot));
+            p.sendSystemMessage(Component.literal("Восстановление после седьмой волны: здоровье и 30% прочности предметов."));
+        }
+    }
+    private static void repair(ItemStack stack){
+        if(stack==null||stack.isEmpty()||!stack.isDamaged())return;
+        int repair=(int)Math.ceil(stack.getMaxDamage()*0.30);
+        stack.setDamageValue(Math.max(0,stack.getDamageValue()-repair));
+    }
     private void awardWave(ServerLevel world,int wave){
         int count=Math.max(1,state.roster.size());int index=0;
         for(var id:state.roster){
@@ -693,7 +710,9 @@ public final class RiftService {
             var at=ring(a,.62+java.util.concurrent.ThreadLocalRandom.current().nextDouble()*.2);
             var c=spawn(world,RiftMobs.CARRIER,at.x,ground(world,at.x,at.z,arena.y()),at.z);
             if(c==null)continue;
-            c.bind(generation,1,0);c.setHealth(c.getMaxHealth());guards.add(c.getUUID());
+            c.bind(generation,1,0);
+            c.getAttribute(Attributes.MAX_HEALTH).setBaseValue(132);
+            c.setHealth(132);guards.add(c.getUUID());
         }
     }
     public void carrierDied(Carrier carrier){
@@ -1242,6 +1261,10 @@ public final class RiftService {
             playMusic(bossMusic(phaseNow));
             if(phaseNow==BossPhase.LAST_SEAL){bossTransition=480;fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),24,0,0,0xFFFFFF,480,"last_seal");}
             else bossTransition=80;
+            if(phaseNow==BossPhase.OVERLOAD)for(int i=0;i<12;i++){
+                double a=Math.PI*2*i/12;fx(Protocol.Fx.GEYSER,arena.x()+Math.cos(a)*arena.radius()*.45,arena.y(),
+                        arena.z()+Math.sin(a)*arena.radius()*.45,1.2,5,0,0xFF7A32,70,"inferno");
+            }
             var cinematic=BossPhaseTransitionCinematicPolicy.forPhase(phaseNow);
             fx(Protocol.Fx.CINEMATIC,boss.getX(),boss.getY(),boss.getZ(),
                     cinematic.durationMillis()/1000.0,0,0,cinematic.rgb(),(int)(cinematic.durationMillis()/50),cinematic.poseAnimation());

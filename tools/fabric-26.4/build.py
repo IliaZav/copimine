@@ -23,6 +23,9 @@ def fetch(file,url,digest):
 maven='https://maven.fabricmc.net/net/fabricmc/'
 api='fabric-api-0.169.4+26.4.jar'
 fetch(api,maven+'fabric-api/fabric-api/0.169.4+26.4/'+api,'789eaeb483dc47eb26946550e3df675c44051d92f7c5d1658a585e9c5fcc29a7')
+driver='postgresql-42.7.5.jar'
+fetch(driver,'https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.5/postgresql-42.7.5.jar',
+      '69020b3bd20984543e817393f2e6c01a890ef2e37a77dd11d6d8508181d079ab')
 installer='fabric-installer-1.1.2.jar'
 fetch(installer,maven+'fabric-installer/1.1.2/'+installer,'61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f')
 if not Path('fabric-server-launch.jar').exists():
@@ -72,10 +75,9 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         rune_gate(z)
         add('fabric.mod.json',src/'fabric.mod.json')
         add('copimine.server.mixins.json',src/'copimine.server.mixins.json')
-        add('META-INF/copimine-libs/postgresql.jar',
-            repo/'local-runtime/end-rift-server-26.3/libraries/org/postgresql/postgresql/42.7.5/postgresql-42.7.5.jar')
-        add('assets/copimine/sounds.json',repo/'build/minecraft-26.3/client/resources/main/assets/copimine/sounds.json')
-        soundroot=repo/'build/minecraft-26.3/client/resources/main/assets/copimine/sounds'
+        add('META-INF/copimine-libs/postgresql.jar',Path(driver))
+        add('assets/copimine/sounds.json',repo/'resourcepacks/src/assets/copimine/sounds.json')
+        soundroot=repo/'resourcepacks/src/assets/copimine/sounds'
         for f in sorted(soundroot.rglob('*.ogg')):
             add('assets/copimine/sounds/'+f.relative_to(soundroot).as_posix(),f)
         add('META-INF/jars/'+api,Path(api))
@@ -107,11 +109,11 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
         for name in ['end_event_core','end_event_core_charged','end_event_rift_obelisk_full',
                      'end_event_rift_obelisk_damaged','end_event_rift_obelisk_critical']:
-            source=repo/'resourcepacks/build/_stage/assets/copimine/textures/block'/(name+'.png')
+            source=repo/'resourcepacks/src/assets/copimine/textures/block'/(name+'.png')
             if source.exists():
                 add('assets/copimineclient/textures/entity/'+name+'.png',source)
         for name,texture in {'rift_charge':'end_event_core','rift_seal':'artifacts/angel_seal'}.items():
-            source=repo/'resourcepacks/build/_stage/assets/copimine/textures/item'/(texture+'.png')
+            source=repo/'resourcepacks/src/assets/copimine/textures/item'/(texture+'.png')
             if source.exists():
                 add('assets/copimine/textures/item/'+texture.replace('/','_')+'.png',source)
                 model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/'+texture.replace('/','_')}}
@@ -121,8 +123,8 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             'berserker_heart':'berserker_heart','night_cloak':'donation_night_cloak',
             'angel_seal':'angel_seal','eternal_totem':'eternal_totem',
             'signal_bell':'signal_bell','miner_pickaxe':'copimine_miner_pickaxe',
-            'lost_compass':'gde_moy_lut_blyat_compass_00'}
-        artifact_root=repo/'resourcepacks/build/_stage/assets/copimine/textures/item/artifacts'
+            'lost_compass':'gde_moy_lut_blyat_compass'}
+        artifact_root=repo/'resourcepacks/src/assets/copimine/textures/item/artifacts'
         for item_id,texture in artifact_names.items():
             source=artifact_root/(texture+'.png')
             if source.exists():
@@ -132,7 +134,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                     json.dumps(model,ensure_ascii=False).encode())
             else:
                 print('SKIP missing artifact item texture',source)
-        narcotic_root=repo/'resourcepacks/build/_stage/assets/copimine/textures/item/narcotics'
+        narcotic_root=repo/'resourcepacks/src/assets/copimine/textures/item/narcotics'
         for name in ['borshevik','chups','drun','feta','girion','kola','sbp','sos','zhuzevo']:
             source=narcotic_root/(name+'.png')
             if source.exists():

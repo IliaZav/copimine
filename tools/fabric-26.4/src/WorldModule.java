@@ -1,0 +1,113 @@
+package me.copimine.fabric.world;
+
+import java.io.*;
+import java.nio.file.*;
+import java.util.Set;
+import net.minecraft.commands.arguments.IntegerArgument;
+import com.mojang.brigadier.builder.*;
+import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.*;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.*;
+import net.minecraft.server.permissions.*;
+import net.minecraft.world.level.Level;
+import static net.minecraft.commands.Commands.*;
+
+public final class WorldModule implements DedicatedServerModInitializer {
+    private static final Path FILE=FabricLoader.getInstance().getConfigDir().resolve("copimine/worlds.properties");
+    private static volatile WorldSettings settings;
+    public static boolean locked(ServerLevel target) {
+        var current=settings;
+        if(target.dimension()==Level.NETHER) return current==null || !current.nether();
+        if(target.dimension()==Level.END) return current==null || !current.end();
+        return false;
+    }
+    private static void apply(MinecraftServer server) {
+        var world=server.overworld();
+        var center=world.getRespawnData().pos();
+        var border=world.getWorldBorder();
+        border.setCenter(center.getX()+.5,center.getZ()+.5);
+        border.setSize(settings.radius()*2.0);
+        border.setWarningBlocks(64);
+    }
+    private static void enforce(MinecraftServer server) {
+        var home=server.overworld();
+        int remaining=4;
+        for(var player:server.getPlayerList().getPlayers()) {
+            if(!player.isAlive() || player.isChangingDimension()) continue;
+            if(!locked(player.level()) && (player.level()!=home ||
+                    home.getWorldBorder().isWithinBounds(player.position()))) continue;
+            var target=player.adjustSpawnLocation(home,home.getRespawnData().pos());
+            player.stopRiding();
+            if(player.teleportTo(home,target.getX()+.5,target.getY(),target.getZ()+.5,
+                    Set.of(),player.getYRot(),0f,true))
+                player.sendSystemMessage(Component.literal("Область закрыта. Вы возвращены на спавн."));
+            if(--remaining==0)break;
+        }
+    }
+    private static int status(CommandSourceStack src) {
+        src.sendSuccess(()->Component.literal("Радиус "+settings.radius()+" • Незер "+
+                (settings.nether()?"открыт":"закрыт")+" • Энд "+(settings.end()?"открыт":"закрыт")),false);
+        return 1;
+    }
+    private static int change(CommandSourceStack src,WorldSettings next,boolean confirm) {
+        var server=src.getServer();
+        var home=server.overworld();
+        var center=home.getRespawnData().pos();
+        if(!confirm) for(var p:server.getPlayerList().getPlayers()) {
+            var dim=p.level().dimension();
+            if((dim==Level.NETHER && settings.nether() && !next.nether())
+                    || (dim==Level.END && settings.end() && !next.end())
+                    || (p.level()==home && next.radius()<settings.radius() &&
+                       (Math.abs(p.getX()-center.getX()-.5)>=next.radius() ||
+                        Math.abs(p.getZ()-center.getZ()-.5)>=next.radius()))) {
+                src.sendFailure(Component.literal("В зоне есть игроки. Для переселения добавьте confirm."));
+                return 0;
+            }
+        }
+        try {next.save(FILE);}
+        catch(IOException e) {
+            src.sendFailure(Component.literal("Не удалось сохранить настройки миров."));
+            return 0;
+        }
+        settings=next;
+        apply(server);
+        enforce(server);
+        return status(src);
+    }
+    private static WorldSettings toggle(boolean nether,boolean enabled) {
+        return new WorldSettings(nether?enabled:settings.nether(),nether?settings.end():enabled,settings.radius());
+    }
+    private static LiteralArgumentBuilder<CommandSourceStack> dimension(String name,boolean nether) {
+        return literal(name).executes(c->status(c.getSource()))
+            .then(literal("status").executes(c->status(c.getSource())))
+            .then(literal("open").executes(c->change(c.getSource(),toggle(nether,true),false)))
+            .then(literal("close").executes(c->change(c.getSource(),toggle(nether,false),false))
+                .then(literal("confirm").executes(c->change(c.getSource(),toggle(nether,false),true))));
+    }
+    private static WorldSettings radius(int n){return new WorldSettings(settings.nether(),settings.end(),n);}
+    public void onInitializeServer() {
+        try {
+            if(Files.notExists(FILE)) new WorldSettings(false,false,10000).save(FILE);
+            settings=WorldSettings.load(FILE);
+        } catch(IOException e) {throw new UncheckedIOException(e);}
+        ServerLifecycleEvents.SERVER_STARTED.register(WorldModule::apply);
+        ServerTickEvents.END_SERVER_TICK.register(s->{if(s.getTickCount()%5==0)enforce(s);});
+        CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->
+            dispatcher.register(literal("cmworld").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
+                .executes(c->status(c.getSource()))
+                .then(literal("status").executes(c->status(c.getSource())))
+                .then(dimension("nether",true)).then(dimension("end",false))
+                .then(literal("safecheck").executes(c->{enforce(c.getSource().getServer());return 1;}))
+                .then(literal("border").executes(c->status(c.getSource()))
+                    .then(literal("status").executes(c->status(c.getSource())))
+                    .then(literal("apply").executes(c->{apply(c.getSource().getServer());return 1;}))
+                    .then(literal("set").then(argument("radius",IntegerArgument.integer(1000,100000))
+                        .executes(c->change(c.getSource(),radius(IntegerArgument.getInteger(c,"radius")),false))
+                        .then(literal("confirm").executes(c->change(c.getSource(),radius(IntegerArgument.getInteger(c,"radius")),true))))))));
+    }
+}

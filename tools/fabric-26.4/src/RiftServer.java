@@ -58,7 +58,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
     @Override public void onInitializeServer() {
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment) ->
             dispatcher.register(literal("cmrift")
-                .requires(s -> s.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+                .requires(net.minecraft.commands.Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .then(literal("status").executes(c -> {
                     c.getSource().sendSuccess(() -> Component.literal("Fabric 26.4 / " +
                         (preview!=null ? "preview "+remaining : trial == null ? "idle" : "trample tick "+trial.tick)),false);
@@ -67,9 +67,9 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 .then(literal("stop").executes(c -> { stop(); return 1; }))
                 .then(literal("echo").executes(c -> preview(c.getSource().getPlayerOrException(),true,0)))
                 .then(literal("guardian").then(net.minecraft.commands.Commands.argument("phase",
-                        com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,4))
+                        net.minecraft.commands.arguments.IntegerArgument.integer(1,4))
                         .executes(c -> preview(c.getSource().getPlayerOrException(),false,
-                            com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"phase")-1))))
+                            net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"phase")-1))))
                 .then(literal("ram").executes(c -> {
                     var p=c.getSource().getPlayerOrException();
                     if (!ServerPlayNetworking.canSend(p,Protocol.Shock.ID)) {
@@ -84,6 +84,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     if (ram==null) return 0;
                     ram.snapTo(at,p.getYRot()+180,0);
                     ram.setNoAi(true);
+                    ram.beginStomp(level.getGameTime());
                     ram.setPermanentlyInvulnerable(true);
                     ram.setSilent(true);
 
@@ -126,7 +127,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
             if (server.getPlayerList().getPlayer(player.getUUID())!=player || !player.isAlive()
                     || player.isSpectator() || !ram.isAlive() || player.level()!=ram.level()
                     || player.distanceToSqr(ram)>40*40 || Math.abs(ram.getY()-floor)>.6) return false;
-            if (tick++<20) {
+            if (tick++<RamMotion.WINDUP) {
                 if (tick==1) ram.level().playSound(null,ram.blockPosition(),SoundEvents.RAVAGER_ROAR,SoundSource.HOSTILE,1f,.8f);
                 return true;
             }

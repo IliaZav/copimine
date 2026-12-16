@@ -32,7 +32,29 @@ public final class TrampleTest implements Trample.Output {
                 || cast.advance(0,0,bodies,this)) throw new AssertionError();
         System.out.println("roster="+size+" contacts="+contacts+" hits="+hits+" peak="+peak);
     }
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        for(int beats:new int[]{5,6})for(int i=0;i<beats;i++){
+            int contact=RamMotion.WINDUP+frontStartTick(i);
+            var pose=RamMotion.sample(contact,beats);
+            if(pose.compression()<.99f || pose.lift()>.001f ||
+                    RamMotion.sample(contact-3,beats).lift()<.95f ||
+                    RamMotion.sample(contact+4,beats).compression()>.001f)
+                throw new AssertionError("hoof and shock separated");
+        }
+        var config=java.nio.file.Files.createTempDirectory("world-check").resolve("worlds.properties");
+        try {
+            var next=new me.copimine.fabric.world.WorldSettings(true,false,10000);
+            next.save(config);
+            if(!next.equals(me.copimine.fabric.world.WorldSettings.load(config)))throw new AssertionError();
+            java.nio.file.Files.writeString(config,"nether=true\nend=unknown\nradius=5000");
+            try {me.copimine.fabric.world.WorldSettings.load(config);throw new AssertionError();}
+            catch(java.io.IOException expected) {}
+            try {new me.copimine.fabric.world.WorldSettings(true,true,999);throw new AssertionError();}
+            catch(IllegalArgumentException expected) {}
+        } finally {
+            java.nio.file.Files.deleteIfExists(config);
+            java.nio.file.Files.deleteIfExists(config.getParent());
+        }
         if(ImportChecks.election("APPLICATIONS","active").status()!=ImportChecks.AdminStatus.APPLICATIONS_OPEN)
             throw new AssertionError();
         try {ImportChecks.election("UNKNOWN","RESET");throw new AssertionError();}

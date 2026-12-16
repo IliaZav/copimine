@@ -45,7 +45,17 @@ public final class RiftMobs {
         }
     }
     public static final class Ram extends Actor {
+        private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.LONG);
         Ram(EntityType<Ram> type,Level level) {super(type,level);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
+            super.defineSynchedData(data);
+            data.define(START,-1L);
+        }
+        public void beginStomp(long tick){entityData.set(START,tick);}
+        public float stompTime(float partial){
+            long start=entityData.get(START);
+            return start<0?-1:level().getGameTime()-start+partial;
+        }
     }
     public static final class Echo extends Actor {
         Echo(EntityType<Echo> type,Level level) {super(type,level);}

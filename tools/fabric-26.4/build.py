@@ -53,6 +53,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         def add(name,path):
             z.writestr(zipfile.ZipInfo(name),path.read_bytes(),compress_type=zipfile.ZIP_DEFLATED)
         add('fabric.mod.json',src/'fabric.mod.json')
+        add('copimine.server.mixins.json',src/'copimine.server.mixins.json')
         add('META-INF/jars/'+api,Path(api))
         add('assets/copimine/textures/ram_fault.png',repo/'tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/textures/entity/ram_fault.png')
         assets=Path('assets/copimineclient')

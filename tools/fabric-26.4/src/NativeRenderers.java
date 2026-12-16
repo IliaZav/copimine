@@ -32,10 +32,15 @@ public final class NativeRenderers {
     }
     static final class RamRenderer extends MobRenderer<RiftMobs.Ram,RavagerRenderState,RavagerModel> {
         RamRenderer(EntityRendererProvider.Context c) {
-            super(c,new RavagerModel(RiftRamArmorGeometry.layer().bakeRoot()),1);
-            RiftRamArmorGeometry.applyStage(model.root(),0);
+            super(c,new SiegeModel(),1);
         }
-        public RavagerRenderState createRenderState(){return new RavagerRenderState();}
+        public RavagerRenderState createRenderState(){return new SiegeModel.Frame();}
+        @Override public void extractRenderState(RiftMobs.Ram actor,RavagerRenderState state,float partial) {
+            super.extractRenderState(actor,state,partial);
+            var frame=(SiegeModel.Frame)state;
+            frame.plates=actor.form();
+            frame.elapsed=actor.stompTime(partial);
+        }
         public Identifier getTextureLocation(RavagerRenderState s){return skin("end_rift_ram_siege");}
     }
     static class EchoState extends HumanoidRenderState {

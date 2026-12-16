@@ -212,6 +212,11 @@ public final class RiftService {
         waveInit=false;
         journal=new BlockJournal(journalFile);
         state.official=true;
+        if(state.wave>=8) {
+            var world=level();
+            if(world!=null){phase=EventPhase.BOSS_ACTIVE;spawnBoss(world);var boss=bossEntity();
+                if(boss!=null&&state.bossHealth>0)boss.setHealth((float)state.bossHealth);}
+        }
         save();
         broadcastState(true);
         player.sendSystemMessage(Component.literal("Попытка восстановлена: "+phase+" "+state.wave+"/7"));
@@ -222,6 +227,8 @@ public final class RiftService {
         cleanup(false);
         phase=phaseForWave(Math.max(1,state.wave));phaseTicks=0;waveInit=false;
         journal=new BlockJournal(journalFile);state.official=true;
+        if(state.wave>=8){var world=level();if(world!=null){phase=EventPhase.BOSS_ACTIVE;spawnBoss(world);
+            var boss=bossEntity();if(boss!=null&&state.bossHealth>0)boss.setHealth((float)state.bossHealth);}}
         save();broadcastState(true);return 1;
     }
     public int wave(ServerPlayer player,int number){
@@ -582,8 +589,11 @@ public final class RiftService {
     private void broadcastReset(){
         if(server==null)return;
         var packet=new Protocol.State(0,"UNCONFIGURED",0,"","",0,0,0,"","",0,server.getTickCount());
-        for(var p:server.getPlayerList().getPlayers())
+        var fog=new Protocol.Fog(false,0,0,0,0,0,false);
+        for(var p:server.getPlayerList().getPlayers()){
             if(ServerPlayNetworking.canSend(p,Protocol.State.ID))ServerPlayNetworking.send(p,packet);
+            if(ServerPlayNetworking.canSend(p,Protocol.Fog.ID))ServerPlayNetworking.send(p,fog);
+        }
     }
     private void announce(String text){
         if(server==null)return;
@@ -703,7 +713,7 @@ public final class RiftService {
     private int waveTwoSpawned;
     private void tickWave2(ServerLevel world){
         if(!waveInit){
-            waveInit=true;waveTwoSub=0;waveTwoSpawned=0;spawnWaveTwoGroup(world,0);
+            waveInit=true;waveTwoSub=Math.min(2,state.progress);waveTwoSpawned=0;spawnWaveTwoGroup(world,waveTwoSub);
         }
         long live=guards.stream().map(world::getEntity).filter(e->e instanceof Riftling r&&r.isAlive()).count();
         for(var id:new ArrayList<>(guards)){
@@ -861,7 +871,7 @@ public final class RiftService {
     }
     // ------------------------------------------------------------------ wave 5
     private void tickWave5(ServerLevel world){
-        if(!waveInit){waveInit=true;waveFiveCycle=0;waveFiveTicks=0;waveFiveFog=false;state.progress=0;}
+        if(!waveInit){waveInit=true;waveFiveCycle=Math.min(4,state.progress);waveFiveTicks=0;waveFiveFog=false;}
         waveFiveTicks--;
         if(!waveFiveFog){
             if(waveFiveTicks<=0){waveFiveFog=true;waveFiveTicks=BlackFogTimingPolicy.FOG_SECONDS*20;
@@ -958,7 +968,7 @@ public final class RiftService {
         var at=ring(Math.PI*.5,.72);
         var ram=spawn(world,RiftMobs.RAM,at.x,ground(world,at.x,at.z,arena.y()),at.z);
         if(ram==null)return;
-        ram.bind(generation,6,7);ram.armour(7);ram.mode(0);ramId=ram.getUUID();
+        ram.bind(generation,6,7);ram.armour(Math.max(0,Math.min(7,state.ramPlate)));ram.mode(0);ramId=ram.getUUID();
         ram.setHealth(ram.getMaxHealth());
         ram.setCustomName(Component.literal("Таран Разлома"));ram.setCustomNameVisible(true);
         sound(at.x,at.y,at.z,SoundEvents.RAVAGER_ROAR,1.5f,.55f);
@@ -1034,7 +1044,7 @@ public final class RiftService {
         return new Vec3(x,ground(level(),x,z,arena.y())+.0,z);
     }
     private void tickWave7(ServerLevel world){
-        if(!waveInit){waveInit=true;waveSevenTrial=0;state.progress=0;spawnWaveSevenTrial(world,0);}
+        if(!waveInit){waveInit=true;waveSevenTrial=Math.min(3,state.progress);spawnWaveSevenTrial(world,waveSevenTrial);}
         boolean any=false;
         for(var id:trials)if(world.getEntity(id) instanceof LivingEntity l&&l.isAlive())any=true;
         for(var id:new ArrayList<>(guards)){
@@ -1198,6 +1208,7 @@ public final class RiftService {
             return;
         }
         if(boss.getHealth()<=0){bossDefeated(world);return;}
+        if(tick%20==0){state.bossHealth=boss.getHealth();if(tick%100==0)save();}
         if(bossTransition>0){
             bossTransition--;
             if(bossTransition==400)for(int i=0;i<8;i++){
@@ -1212,7 +1223,7 @@ public final class RiftService {
             return;
         }
         var target=nearest(world,boss.getX(),boss.getY(),boss.getZ());
-        var phaseNow=BossPhasePolicy.phaseFor(boss.getHealth(),boss.getMaxHealth());
+        var phaseNow=BossPhase.values()[Math.max(boss.phase(),BossPhasePolicy.phaseFor(boss.getHealth(),boss.getMaxHealth()).rank())];
         if(phaseNow.rank()>boss.phase()){
             boss.phase(phaseNow.rank());
             playMusic(bossMusic(phaseNow));

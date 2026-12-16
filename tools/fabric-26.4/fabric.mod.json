@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_rift",
+  "version": "0.1.0+26.4",
+  "name": "CopiMine",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["me.copimine.fabric.Protocol"],
+    "server": ["me.copimine.fabric.RiftServer"],
+    "client": ["me.copimine.fabric.RiftClient"]
+  },
+  "jars": [{"file":"META-INF/jars/fabric-api-0.169.4+26.4.jar"}],
+  "depends": {"fabricloader": ">=0.20.1", "minecraft": "26.4", "java": ">=25", "fabric-api": ">=0.169.4"}
+}

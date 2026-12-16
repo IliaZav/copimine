@@ -1,10 +1,20 @@
 package me.copimine.client;
 
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.resources.Identifier;
 
 public final class RiftGuardianModelRenderer {
     private final RiftGuardianModel model = new RiftGuardianModel(RiftGuardianModel.createBodyLayer().bakeRoot());
+    /**
+     * One immutable prepared descriptor per skin. Recreating the same render
+     * type for every decoy/echo every frame defeats 26.3's consecutive draw
+     * consolidation and costs an extra Dynamic Transforms write per body.
+     */
+    private static final Map<Identifier, RenderType> CUTOUT_LAYERS = new ConcurrentHashMap<>();
 
     public RiftGuardianModel modelForPhase(String phaseId, long transitionDurationMillis) {
         return modelForPhase(phaseId, transitionDurationMillis, "IDLE_BREATH");
@@ -46,15 +56,25 @@ public final class RiftGuardianModelRenderer {
      * instead of being drawn with the carrier's UV atlas.
      */
     public static Identifier bossTexture() {
-        return texture(STAGE_TEXTURES[0]);
+        // Keep the plain carrier fallback on the same current 256px armour
+        // family as the canonical four-phase boss rather than the retired
+        // six-stage placeholder sheet.
+        return SOVEREIGN[0];
+    }
+
+    /** Shared cutout render type for non-Enderman Guardian carriers. */
+    public static RenderType cutoutLayer(Identifier skin) {
+        Identifier resolved = skin == null ? SOVEREIGN[0] : skin;
+        return CUTOUT_LAYERS.computeIfAbsent(resolved, RenderTypes::entityCutout);
     }
 
     /**
-     * Per-stage boss skin.  The owner asked for a gradual recolor that ends
-     * "torn, exhausted, on its last breath", so every phase carries its own
-     * 128x128 sheet painted from one master by
-     * {@code scripts/minecraft/GenerateEndRiftEntityTextures.py}.  Stage 5 is
-     * the last seal: drained, desaturated and physically torn.
+     * Canonical four-phase 256px Guardian sheets. Each is painted from the
+     * supplied geometry's own per-face UV rectangles and printed at 16px per
+     * source UV unit, so the UVs match without stretching while the suit
+     * changes from waking violet through teal and molten overload to drained
+     * last-seal magenta. The retired six-stage sheets stay below only as a
+     * compatibility fallback for legacy callers.
      */
     private static final Identifier[] SOVEREIGN = {
         texture("rift_sovereign_0.png"), texture("rift_sovereign_1.png"),
@@ -76,12 +96,12 @@ public final class RiftGuardianModelRenderer {
     public Identifier textureForEntity(String uuid, String phaseId, String animationId) {
         Identifier plate = switch (Phase.fromWireId(phaseId)) {
             case AWAKENING -> SOVEREIGN[0];
-            case RIFT -> SOVEREIGN[1];
+            case HUNT, RIFT -> SOVEREIGN[1];
             case OVERLOAD -> SOVEREIGN[2];
-            case LAST_SEAL -> SOVEREIGN[3];
-            default -> null;
+            case RAGE, LAST_SEAL -> SOVEREIGN[3];
         };
-        // Plate loss still comes from the actual damage tier in the geometry pass.
+        // Plate loss still comes from the actual damage tier in the geometry pass;
+        // the four canonical phases always resolve to the new painted sheets first.
         if (plate != null && EndEventTextureCatalog.isAvailable(plate)) return plate;
         return switch (groundDamageTier(uuid)) {
             case 2 -> texture("end_rift_guardian_ground_critical.png");

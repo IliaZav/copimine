@@ -128,21 +128,46 @@ public final class EndRiftTentacleRig {
                     rootDelta.translationX(), rootDelta.translationY(), rootDelta.translationZ(),
                     rootDelta.pitch(), rootDelta.yaw(), rootDelta.roll(), 1.0D))
                     .scale(rootDelta.scaleX(), rootDelta.scaleY(), rootDelta.scaleZ());
-            List<RenderedVertex> vertices = new ArrayList<>(model.elements().size() * 24);
+            PoseStack.Pose entry = matrices.last();
+            VertexSink sink = new VertexSink(buffer, entry, light, overlay, color,
+                    1.0F / model.textureUvWidth(), 1.0F / model.textureUvHeight());
+            Vector3f normal = new Vector3f(), point = new Vector3f();
             Joint[] chain = joined ? new Joint[1] : null;
             for (KaguneModelImporter.Bone root : roots) {
-                appendBone(root, KaguneModelImporter.Vec3.ZERO, rootMatrix, safePose, vertices, chain);
+                appendBone(root, KaguneModelImporter.Vec3.ZERO, rootMatrix, safePose,
+                        sink, chain, normal, point);
             }
-            PoseStack.Pose entry = matrices.last();
-            float inverseUvWidth = 1.0F / model.textureUvWidth();
-            float inverseUvHeight = 1.0F / model.textureUvHeight();
-            for (RenderedVertex vertex : vertices) {
-                buffer.addVertex(entry, vertex.x(), vertex.y(), vertex.z())
+        }
+
+        /** One render call streams straight into the shared VertexConsumer. */
+        private static final class VertexSink {
+            private final VertexConsumer buffer;
+            private final PoseStack.Pose entry;
+            private final int light;
+            private final int overlay;
+            private final int color;
+            private final float inverseUvWidth;
+            private final float inverseUvHeight;
+
+            private VertexSink(VertexConsumer buffer, PoseStack.Pose entry, int light, int overlay,
+                               int color, float inverseUvWidth, float inverseUvHeight) {
+                this.buffer = buffer;
+                this.entry = entry;
+                this.light = light;
+                this.overlay = overlay;
+                this.color = color;
+                this.inverseUvWidth = inverseUvWidth;
+                this.inverseUvHeight = inverseUvHeight;
+            }
+
+            private void emit(float x, float y, float z, float u, float v,
+                              float normalX, float normalY, float normalZ) {
+                buffer.addVertex(entry, x, y, z)
                         .setColor(color)
-                        .setUv(vertex.u() * inverseUvWidth, vertex.v() * inverseUvHeight)
+                        .setUv(u * inverseUvWidth, v * inverseUvHeight)
                         .setOverlay(overlay)
                         .setLight(light)
-                        .setNormal(entry, vertex.normalX(), vertex.normalY(), vertex.normalZ());
+                        .setNormal(entry, normalX, normalY, normalZ);
             }
         }
 
@@ -150,22 +175,24 @@ public final class EndRiftTentacleRig {
                                 KaguneModelImporter.Vec3 parentOrigin,
                                 Matrix4f parentMatrix,
                                 EndRiftTentaclePose.TentaclePose pose,
-                                List<RenderedVertex> output, Joint[] chain) {
+                                VertexSink sink, Joint[] chain,
+                                Vector3f normal, Vector3f point) {
             EndRiftTentaclePose.BoneTransform delta = transformForGroup(pose, bone.name());
             Matrix4f boneMatrix = applyDelta(parentMatrix, bone.origin(), parentOrigin,
                     bone.rotation(), delta);
             for (KaguneModelImporter.Cuboid cuboid : cuboidsByBone.getOrDefault(bone.name(), List.of())) {
-                appendCuboid(cuboid, bone, boneMatrix, output, chain);
+                appendCuboid(cuboid, bone, boneMatrix, sink, chain, normal, point);
             }
             for (KaguneModelImporter.Bone child : childrenByBone.getOrDefault(bone.name(), List.of())) {
-                appendBone(child, bone.origin(), boneMatrix, pose, output, chain);
+                appendBone(child, bone.origin(), boneMatrix, pose, sink, chain, normal, point);
             }
         }
 
         private void appendCuboid(KaguneModelImporter.Cuboid cuboid,
                                   KaguneModelImporter.Bone bone,
                                   Matrix4f boneMatrix,
-                                  List<RenderedVertex> output, Joint[] chain) {
+                                  VertexSink sink, Joint[] chain,
+                                  Vector3f normal, Vector3f point) {
             KaguneModelImporter.Vec3 elementLocalOrigin = cuboid.origin().subtract(bone.origin());
             Matrix4f cuboidMatrix = new Matrix4f(boneMatrix)
                     .mul(new Matrix4f(TentacleRigTransformPolicy.local(
@@ -193,22 +220,22 @@ public final class EndRiftTentacleRig {
 
             appendFace(cuboid, cuboidMatrix, normalMatrix, "north", new float[][]{
                     {x0, y1, z0}, {x1, y1, z0}, {x1, y0, z0}, {x0, y0, z0}},
-                    0.0F, 0.0F, -1.0F, output);
+                    0.0F, 0.0F, -1.0F, sink, normal, point);
             appendFace(cuboid, cuboidMatrix, normalMatrix, "east", new float[][]{
                     {x1, y1, z0}, {x1, y1, z1}, {x1, y0, z1}, {x1, y0, z0}},
-                    1.0F, 0.0F, 0.0F, output);
+                    1.0F, 0.0F, 0.0F, sink, normal, point);
             appendFace(cuboid, cuboidMatrix, normalMatrix, "south", new float[][]{
                     {x1, y1, z1}, {x0, y1, z1}, {x0, y0, z1}, {x1, y0, z1}},
-                    0.0F, 0.0F, 1.0F, output);
+                    0.0F, 0.0F, 1.0F, sink, normal, point);
             appendFace(cuboid, cuboidMatrix, normalMatrix, "west", new float[][]{
                     {x0, y1, z1}, {x0, y1, z0}, {x0, y0, z0}, {x0, y0, z1}},
-                    -1.0F, 0.0F, 0.0F, output);
+                    -1.0F, 0.0F, 0.0F, sink, normal, point);
             appendFace(cuboid, cuboidMatrix, normalMatrix, "up", new float[][]{
                     {x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}},
-                    0.0F, 1.0F, 0.0F, output);
+                    0.0F, 1.0F, 0.0F, sink, normal, point);
             appendFace(cuboid, cuboidMatrix, normalMatrix, "down", new float[][]{
                     {x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}},
-                    0.0F, -1.0F, 0.0F, output);
+                    0.0F, -1.0F, 0.0F, sink, normal, point);
         }
 
         private void appendFace(KaguneModelImporter.Cuboid cuboid,
@@ -217,15 +244,18 @@ public final class EndRiftTentacleRig {
                                 String faceName,
                                 float[][] corners,
                                 float normalX, float normalY, float normalZ,
-                                List<RenderedVertex> output) {
+                                VertexSink sink, Vector3f normal, Vector3f point) {
             KaguneModelImporter.UvRect uv = cuboid.faces().get(faceName);
             float[][] uvCorners = uvCorners(uv);
-            Vector3f normal = normalMatrix.transform(new Vector3f(normalX, normalY, normalZ)).normalize();
+            normal.set(normalX, normalY, normalZ);
+            normalMatrix.transform(normal);
+            normal.normalize();
+            float nx = normal.x, ny = normal.y, nz = normal.z;
             for (int index = 0; index < 4; index++) {
-                Vector3f position = positionMatrix.transformPosition(
-                        new Vector3f(corners[index][0], corners[index][1], corners[index][2]));
-                output.add(new RenderedVertex(position.x, position.y, position.z,
-                        uvCorners[index][0], uvCorners[index][1], normal.x, normal.y, normal.z));
+                point.set(corners[index][0], corners[index][1], corners[index][2]);
+                positionMatrix.transformPosition(point);
+                sink.emit(point.x, point.y, point.z,
+                        uvCorners[index][0], uvCorners[index][1], nx, ny, nz);
             }
         }
 
@@ -252,7 +282,4 @@ public final class EndRiftTentacleRig {
         }
     }
 
-    private record RenderedVertex(float x, float y, float z, float u, float v,
-                                  float normalX, float normalY, float normalZ) {
-    }
 }

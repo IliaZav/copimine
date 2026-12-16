@@ -1,7 +1,7 @@
 /*
  * Local-only live probe for the event's real wave-mob path and attack path.
  * This is deliberately a player-side client: it samples server entity
- * positions, walks into the arena and sends actual use_entity attacks.
+ * positions, walks into the arena and sends the real 26.1 attack packet.
  */
 const path = require('path')
 const fs = require('fs')
@@ -20,6 +20,7 @@ const {
 } = require('./EndRiftReflectionTarget')
 const { attachLocalClientModHandshake } = require('./EndRiftBotClientModHandshake')
 const { resolveLocalEndRiftEndpoint } = require('./LocalEndRiftEndpoint')
+const { scheduleAuthMeLogin } = require('./EndRiftBotAuthMeLogin')
 
 const { host, port } = resolveLocalEndRiftEndpoint()
 const username = process.argv[2] || 'MobCombatProbe'
@@ -44,13 +45,13 @@ const wave7ChamberCount = Number.isFinite(configuredWave7Chambers)
 // Leave a movement margin inside the server's 18-block room edge.  The
 // client must not keep walking after a legal target is reached at the edge:
 // doing so makes PlayerMoveEvent rewind the server while Mineflayer keeps a
-// stale local position, and subsequent use_entity packets miss the reach
-// check.  Mobs remain attackable from this band because melee reach is 2.75.
+// stale local position, and subsequent attack packets miss the reach check.
+// Mobs remain attackable from this band because melee reach is 2.75.
 const wave7NavigationRadius = 16.5
 // Diagnostic-only mode for separating server combat handling from client
 // movement correction.  A player held at the server-selected chamber center
-// still sends the same use_entity attack packet; it simply does not chase a
-// moving mob while PlayerMoveEvent may be rewinding its position.
+// still sends the same attack packet; it simply does not chase a moving mob
+// while PlayerMoveEvent may be rewinding its position.
 const wave7HoldPosition = process.env.END_RIFT_BOT_WAVE7_HOLD_POSITION === '1'
 // The current Wave 7 route is one open sequential arena. All participants
 // fight the same active trial in the shared space; the old sector filter
@@ -68,6 +69,10 @@ const heldItemSyncFile = controlDirectory
   ? path.join(controlDirectory, `${username}.held-item-sync`)
   : ''
 const modeAckFile = controlFile ? `${controlFile}.ack` : ''
+const focusTargetFile = controlDirectory
+  ? path.join(controlDirectory, `${username}.focus`)
+  : ''
+let focusTargetUuid = ''
 const guardianProbeNames = new Set(
   String(process.env.END_RIFT_GUARDIAN_PROBE_NAMES || '')
     .split(',')
@@ -87,7 +92,12 @@ const configuredTentacleProbeMaxAttacks = Number(process.env.END_RIFT_TENTACLE_P
 const tentacleProbeMaxAttacks = Number.isFinite(configuredTentacleProbeMaxAttacks)
   ? Math.max(1, Math.min(8, Math.floor(configuredTentacleProbeMaxAttacks)))
   : 4
-const reflectTargetDistance = 6.5
+// Paper only raises EntityDamageByEntityEvent for a swing that is inside the
+// vanilla entity-interaction range (3 blocks). Swinging at six or twelve
+// blocks produced hundreds of PLAYER_REFLECT lines that the server silently
+// dropped before the reflect handler, so the probe now waits until the
+// projectile is genuinely reachable and then retries on the physics cadence.
+const reflectTargetDistance = 3.2
 // The server validates survival interaction reach against the target hitbox,
 // not the target's centre point.  Keep a small margin so a moving elite is
 // never treated as attackable while the packet is still out of reach.
@@ -132,18 +142,23 @@ if (host !== '127.0.0.1') {
 const bot = mineflayer.createBot({ host, port, username, version: protocolVersion, auth: 'offline' })
 let movementTickEndCount = 0
 // 26.3 Paper disconnects clients that do not close each 1.21.2+ client tick.
-// Mineflayer 4.39.0 does not emit this packet itself. physicsTick is emitted
-// before updatePosition in Mineflayer's tick loop, so a microtask sends one
-// genuine tick_end after that tick's movement packet rather than fabricating
-// a version alias or inserting extra movement boundaries.
-bot.on('physicsTick', () => {
-  queueMicrotask(() => {
-    if (bot._client.state === 'play' && !bot._client.ended) {
-      bot._client.write('tick_end', {})
-      movementTickEndCount++
-    }
+// Mineflayer 4.39.1+ already emits tick_end after updatePosition for every
+// physics tick; writing a second one from physicsTick splits each client tick
+// in two and makes ViaVersion/Grim reject the following attack as a Post
+// violation. Keep the fallback only for an older Mineflayer build that lacks
+// the sendsClientTickEndPacket feature.
+const mineflayerSendsTickEnd = typeof bot.supportFeature === 'function'
+  && bot.supportFeature('sendsClientTickEndPacket')
+if (!mineflayerSendsTickEnd) {
+  bot.on('physicsTick', () => {
+    queueMicrotask(() => {
+      if (bot._client.state === 'play' && !bot._client.ended) {
+        bot._client.write('tick_end', {})
+        movementTickEndCount++
+      }
+    })
   })
-})
+}
 if (process.env.END_RIFT_TEST_CLIENT_MOD_HANDSHAKE === '1') {
   attachLocalClientModHandshake(bot, {
     host,
@@ -166,6 +181,8 @@ let navigationTimer = null
 let objectiveInteractionTimer = null
 let objectiveInteractionMode = ''
 let objectiveInteractionInFlight = false
+let coreDeliveryMissingLogged = false
+let coreDeliveryBlockMissingLogged = false
 let navigationTargetId = null
 let meleeActionInFlight = false
 let lastNavigationLogAt = 0
@@ -328,16 +345,61 @@ function interactWaveOneObjective () {
   }
   if (objectiveInteractionMode !== 'CORE_DELIVER') return
 
-  const coreBlock = bot.blockAt(new Vec3(Math.floor(arenaX), Math.floor(arenaY), Math.floor(arenaZ)))
-  if (!coreBlock || coreBlock.name === 'air') {
-    console.log(`CORE_DELIVERY_BLOCK_UNAVAILABLE ${username}`)
+  const held = bot.heldItem
+  if (!isCarrierChargeItem(held)) {
+    // The Core only accepts a right click while the authoritative holder
+    // actually presents the charge in the main hand.  The server adds the
+    // token to the first free inventory slot, so select/equip it explicitly.
+    const chargeItem = findCarrierChargeItem()
+    if (!chargeItem) {
+      if (!coreDeliveryMissingLogged) {
+        coreDeliveryMissingLogged = true
+        console.log(`CORE_DELIVERY_CHARGE_MISSING ${username} items=${bot.inventory.items().map(item => `${item.name}:${item.slot}`).join(',')}`)
+      }
+      return
+    }
+    objectiveInteractionInFlight = true
+    Promise.resolve(bot.equip(chargeItem, 'hand'))
+      .then(() => console.log(`CORE_DELIVERY_EQUIP ${username} slot=${chargeItem.slot} held=${bot.heldItem?.name}`))
+      .catch(error => console.error(`CORE_DELIVERY_EQUIP_ERROR ${username} ${error.stack || error}`))
+      .finally(() => { objectiveInteractionInFlight = false })
     return
   }
+  coreDeliveryMissingLogged = false
+  const coreBlock = bot.blockAt(new Vec3(Math.floor(arenaX), Math.floor(arenaY), Math.floor(arenaZ)))
+  if (!coreBlock || coreBlock.name === 'air') {
+    if (!coreDeliveryBlockMissingLogged) {
+      coreDeliveryBlockMissingLogged = true
+      console.log(`CORE_DELIVERY_BLOCK_UNAVAILABLE ${username}`)
+    }
+    return
+  }
+  coreDeliveryBlockMissingLogged = false
   objectiveInteractionInFlight = true
   Promise.resolve(bot.activateBlock(coreBlock))
-    .then(() => console.log(`CORE_DELIVERY_INTERACT ${username} block=${coreBlock.name}`))
+    .then(() => console.log(`CORE_DELIVERY_INTERACT ${username} block=${coreBlock.name} holding_charge=true`))
     .catch(error => console.error(`CORE_DELIVERY_INTERACT_ERROR ${username} ${error.stack || error}`))
     .finally(() => { objectiveInteractionInFlight = false })
+}
+
+function isCarrierChargeItem (item) {
+  if (!item) return false
+  const name = String(item.name || item.type || '').toLowerCase()
+  if (name !== 'paper') return false
+  try {
+    const custom = item.customName ? JSON.stringify(item.customName) : ''
+    const display = String(item.displayName || '')
+    const components = item.components ? JSON.stringify(item.components) : ''
+    const nbt = item.nbt ? JSON.stringify(item.nbt) : ''
+    const joined = `${custom} ${display} ${components} ${nbt}`.toLowerCase()
+    return joined.includes('end_event_carrier_charge') || joined.includes('830029')
+  } catch (_) {
+    return false
+  }
+}
+
+function findCarrierChargeItem () {
+  return bot.inventory.items().find(isCarrierChargeItem) || null
 }
 
 function enterWaveOneInteractionMode (mode) {
@@ -359,8 +421,24 @@ function enterWaveOneInteractionMode (mode) {
   console.log(`BOT_OBJECTIVE_INTERACTION ${username} mode=${mode}`)
 }
 
+function pollFocusTarget () {
+  if (!focusTargetFile) return
+  let next
+  try {
+    next = fs.readFileSync(focusTargetFile, 'utf8').trim().toLowerCase()
+  } catch (_) {
+    next = ''
+  }
+  const valid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(next)
+    ? next : ''
+  if (valid === focusTargetUuid) return
+  focusTargetUuid = valid
+  console.log(`BOT_FOCUS_TARGET ${username} uuid=${focusTargetUuid || 'none'}`)
+}
+
 function pollControlMode () {
   pollHeldItemSyncRequest()
+  pollFocusTarget()
   if (!controlFile) return
   let controlRequest
   try {
@@ -479,6 +557,15 @@ function eventMobs() {
       .filter(isConfiguredArenaMob)
       .filter(entity => bot.entity && distance(entity.position, bot.entity.position) <= 32)
   }
+  if (focusTargetUuid) {
+    // Wave 1 probe: the runner names the live carrier UUID so the genuine
+    // client-side attack reaches that carrier instead of whichever escort
+    // happens to stand closest. Cleared by the runner as soon as it drops.
+    return entities
+      .filter(entity => entity && String(entity.uuid || '').toLowerCase() === focusTargetUuid)
+      .filter(isConfiguredArenaMob)
+      .filter(entity => bot.entity && distance(entity.position, bot.entity.position) <= 32)
+  }
   if (guardianProbeEnabled) {
     const guardians = entities
       .filter(isGuardianHitbox)
@@ -494,9 +581,11 @@ function eventMobs() {
     .filter(entity => entity && entity.uuid === configuredBossUuid)
     .filter(isConfiguredArenaMob)
   if (configuredBossUuid && visible.length > 0) return visible
-  const combatMobNames = wave7Autopilot
-    ? ['spider', 'enderman', 'skeleton', 'warden', 'ravager', 'vex', 'pillager', 'giant', 'evoker']
-    : ['spider', 'enderman', 'skeleton', 'ravager']
+  // Every wave uses the full authored mob palette: Wave 3's portal elite is
+  // a scaled zombie/giant, and Wave 7 adds wardens, pillagers, evokers and
+  // vexes. Filtering them out left the probe unable to finish Wave 3.
+  const combatMobNames = ['spider', 'enderman', 'skeleton', 'zombie', 'giant',
+    'warden', 'ravager', 'vex', 'pillager', 'evoker']
   return Object.values(bot.entities)
     .filter(entity => entity && combatMobNames.includes(entity.name))
     .filter(isConfiguredArenaMob)
@@ -715,7 +804,7 @@ function tickWave7Navigation() {
   }
   if (reflectEnabled && reflectionInFlight.size > 0) {
     // The shared fireball reflection must keep its aim and lane stable until
-    // the use_entity packet reaches Paper.
+    // the attack packet reaches Paper.
     stopNavigation()
     return
   }
@@ -838,7 +927,7 @@ function sampleMobs() {
     if (previous) {
       const moved = distance(previous, now)
       if (moved >= 0.25) {
-        console.log(`MOB_MOVED ${username} id=${mob.id} type=${mob.name} delta=${moved.toFixed(2)} pos=${now.x.toFixed(2)},${now.y.toFixed(2)},${now.z.toFixed(2)}`)
+        console.log(`MOB_MOVED ${username} id=${mob.id} uuid=${mob.uuid || 'unknown'} type=${mob.name} delta=${moved.toFixed(2)} pos=${now.x.toFixed(2)},${now.y.toFixed(2)},${now.z.toFixed(2)}`)
       }
     } else {
       console.log(`MOB_SEEN ${username} id=${mob.id} type=${mob.name} pos=${now.x.toFixed(2)},${now.y.toFixed(2)},${now.z.toFixed(2)}`)
@@ -914,19 +1003,11 @@ function attackNearest() {
       const finalTarget = bot.entities[target.id]
       if (!finalTarget || distance(finalTarget.position, bot.entity.position) > meleeAttackDistance) return
       lookAtServer(finalTarget.position.offset(0, 0.8, 0))
-      // Emit the same explicit packet for every target.  Mineflayer's
-      // high-level bot.attack() schedules its own asynchronous lookAt and can
-      // overwrite the synchronous view update above before Paper validates
-      // the interaction.  That race was asymmetric: one chamber happened to
-      // keep the correct yaw while the other sent a perfectly valid-looking
-      // packet against the previous view direction.
-      bot._client.write('use_entity', {
-        target: finalTarget.id,
-        mouse: 1,
-        hand: 0,
-        sneaking: false,
-        location: { x: 0, y: 0, z: 0 },
-      })
+      // 26.1 moved the primary-hand attack to its own `attack` packet; the
+      // legacy use_entity `mouse:1` form is an interaction packet on this
+      // protocol and never damages the target.  Send the native attack after
+      // the explicit look so Paper validates the aim that chose the target.
+      bot._client.write('attack', { entityId: finalTarget.id })
       bot._client.write('arm_animation', { hand: 0 })
       attackCount += 1
       if (tentacleProbeEnabled) tentacleProbeAttackAttempts += 1
@@ -1021,10 +1102,10 @@ function isWave4ObeliskDisplay(entity) {
   const dx = entity.position.x - arenaX
   const dz = entity.position.z - arenaZ
   const horizontalSquared = dx * dx + dz * dz
-  // Real-block placement can move a tower through the bounded fallback rings
-  // when one of the four canonical sites is unsafe. Include the outer radius
-  // so the probe keeps observing the actual objective instead of missing it.
-  return horizontalSquared >= 7.5 * 7.5 && horizontalSquared <= 13.5 * 13.5
+  // Real-block placement scatters towers across the arena band, not the old
+  // nine-block ring; derive the outer bound from the configured arena radius.
+  const maxRadius = Math.max(13.5, arenaRadius * 0.95)
+  return horizontalSquared >= 7.5 * 7.5 && horizontalSquared <= maxRadius * maxRadius
 }
 
 function nearestWave4ObeliskDisplay(point) {
@@ -1066,7 +1147,7 @@ function lookAtServer(point) {
   // emit a packet. An attack packet sent immediately afterwards would then be
   // validated by Paper against the previous server-side view direction. Send
   // the same vanilla serverbound look packet first so the following
-  // use_entity is tested against the aim that selected the target.
+  // attack is tested against the aim that selected the target.
   bot.look(yaw, pitch, true)
   bot._client.write('look', {
     yaw: packetYaw,
@@ -1171,13 +1252,7 @@ async function reflectFireball(entity) {
       recordReflectionFailure(projectileKey, 'too-far-before-use', target)
       return false
     }
-    bot._client.write('use_entity', {
-      target: target.id,
-      mouse: 1,
-      hand: 0,
-      sneaking: false,
-      location: { x: 0, y: 0, z: 0 },
-    })
+    bot._client.write('attack', { entityId: target.id })
     bot._client.write('arm_animation', { hand: 0 })
     reflectedProjectiles.add(projectileKey)
     reflectionCount += 1
@@ -1206,16 +1281,22 @@ function scheduleFireballReflection(entity) {
     reflectionTimers.delete(projectileKey)
     reflectionInFlight.add(projectileKey)
     try {
-      for (let attempt = 0; attempt < 25; attempt++) {
+      // Paper rejects swings outside vanilla entity-interaction range, so the
+  // probe has to keep the projectile under observation from launch until it
+  // is genuinely reachable. A two-second window expired while the fireball
+  // was still crossing the arena, which is why hundreds of launched balls
+  // produced fourteen swings. The loop still exits as soon as the projectile
+  // is gone, so a longer window costs nothing.
+  for (let attempt = 0; attempt < 150; attempt++) {
         if (reflectedProjectiles.has(projectileKey)) return
         const current = bot.entities[entity.id]
         if (!isCurrentProjectile(current, projectileKey)) return
         // Every reflection changes the player's view rotation. Serialize
-        // concurrent fireball callbacks so the look packet and use_entity
-        // packet for one target cannot be interleaved with another target.
+        // concurrent fireball callbacks so the look packet and attack packet
+        // for one target cannot be interleaved with another target.
         if (await runReflectionAction(() => reflectFireball(current))) return
         if (!isCurrentProjectile(bot.entities[entity.id], projectileKey)) return
-        await new Promise(resolve => setTimeout(resolve, 100))
+        await new Promise(resolve => setTimeout(resolve, 50))
       }
       logReflectionGiveUp(projectileKey)
     } finally {
@@ -1253,6 +1334,9 @@ bot.once('spawn', () => {
   const playerUuid = bot.entity?.uuid || bot.uuid || bot._client?.uuid || 'unknown'
   console.log(`BOT_PROTOCOL_JOIN username=${username} client=26.1 backend=Paper-26.3-205 gateway=ViaVersion-5.12.1 tick_end=physics-cadence`)
   console.log(`PLAYER_JOIN ${username} uuid=${playerUuid} reflect_enabled=${reflectEnabled} reflect_targets=${obeliskTargets.length} guardian_probe=${guardianProbeEnabled} wave7_hold_position=${wave7HoldPosition}`)
+  // Production-only disposable-account authentication lives in a separate
+  // module so this local probe keeps its "no AuthMe commands" contract.
+  scheduleAuthMeLogin(bot, username)
   if (tentacleTraceEnabled) {
     bot._client.on('entity_velocity', packet => {
       const self = bot.entity
@@ -1348,7 +1432,11 @@ bot.on('error', error => {
   console.error(`BOT_ERROR ${username} ${error.stack || error}`)
   process.exitCode = 1
 })
-bot.on('end', () => {
+bot.on('kicked', reason => {
+  console.log(`BOT_KICKED ${username} reason=${typeof reason === 'string' ? reason : JSON.stringify(reason)}`)
+})
+bot.on('end', reason => {
+  console.log(`BOT_END_REASON ${username} reason=${typeof reason === 'string' ? reason : JSON.stringify(reason)}`)
   console.log(`BOT_PROTOCOL_END username=${username} client=26.1 tick_end_packets=${movementTickEndCount}`)
   for (const timer of [sampleTimer, attackTimer, healthTimer, controlTimer, navigationTimer, objectiveInteractionTimer]) if (timer !== null) clearInterval(timer)
   if (heldItemSyncReturnTimer !== null) clearTimeout(heldItemSyncReturnTimer)

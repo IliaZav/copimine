@@ -250,10 +250,19 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
             // through its renderer; every other entity type (Pillager decoy,
             // echo replica) renders with its own texture, so the authored boss
             // skin has to be supplied here or the body draws with wrong UVs.
+            // Follow the bound body's live phase sheet and share one render
+            // type per skin so decoys no longer each cost a separate draw.
+            Identifier guardianSkin = me.copimine.client.RiftGuardianModelRenderer.bossTexture();
+            if (state instanceof EndRiftRenderStateAccess boundGuardian
+                    && boundGuardian.copimine$uuid() != null
+                    && !boundGuardian.copimine$uuid().isBlank()) {
+                guardianSkin = copimine$guardianRenderer.textureForEntity(
+                        boundGuardian.copimine$uuid(), boundGuardian.copimine$bossPhase(),
+                        boundGuardian.copimine$bossAnimation());
+            }
             RenderType type = state instanceof EndermanRenderState
                     ? renderType
-                    : net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(
-                            me.copimine.client.RiftGuardianModelRenderer.bossTexture());
+                    : me.copimine.client.RiftGuardianModelRenderer.cutoutLayer(guardianSkin);
             // Layers are suppressed for these carriers (see
             // copimine$suppressGuardianCarrierLayers), so the pose that would
             // normally be advanced by LivingEntityRenderer.submit is advanced
@@ -273,7 +282,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity,
             if (inlay != null && EndEventTextureCatalog.isAvailable(inlay)) {
                 int alpha = bound.copimine$trialFrame() == null ? 180 : 248;
                 collector.submitModel(model, state, matrices,
-                        net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucentEmissive(inlay),
+                        me.copimine.client.RiftInlay.layer(bound.copimine$visual()),
                         0xf000f0, overlay, alpha << 24 | 0xffffff, uvMapping, 0);
             }
         }

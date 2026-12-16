@@ -577,7 +577,7 @@ def test_wave7_bot_serializes_aim_and_attack_against_navigation_race() -> None:
     assert "const packetPitch = Math.fround(-pitch * 180 / Math.PI)" in bot
     assert "yaw: packetYaw" in bot
     assert "pitch: packetPitch" in bot
-    assert "bot._client.write('use_entity', {" in bot
+    assert "bot._client.write('attack', { entityId: finalTarget.id })" in bot
     assert "hand: 0" in bot
     assert "bot._client.write('arm_animation', { hand: 0 })" in bot
     assert "fireRangedTarget" in bot

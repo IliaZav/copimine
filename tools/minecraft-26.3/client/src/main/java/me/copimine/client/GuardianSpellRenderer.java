@@ -17,6 +17,8 @@ import net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball;
 public final class GuardianSpellRenderer {
     private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/world/guardian_spell_materials.png");
+    private static final net.minecraft.client.renderer.rendertype.RenderType LAYER =
+            RenderTypes.entityTranslucentEmissive(TEXTURE);
     public record Pose(String mesh, float yaw, float pitch, float roll, float scale, float age, float duration, int stage) { }
     private record Motion(float width, float height, float depth, float twist, float surge, int tint) { }
     private GuardianSpellRenderer() { }
@@ -404,7 +406,7 @@ public final class GuardianSpellRenderer {
         float progress = Math.clamp(pose.age() / pose.duration(), 0, 1);
         int opacity = pose.stage() == 2 ? Math.round(255 * (1 - progress * progress * progress)) : 255;
         boolean calm = SpellVisualRenderer.reducedMotion();
-        collector.submitCustomGeometry(matrices, RenderTypes.entityTranslucentEmissive(TEXTURE), (transform, buffer) -> {
+        collector.submitCustomGeometry(matrices, LAYER, (transform, buffer) -> {
             for (var vertex : vertices) {
                 // Preserve volume under an emissive material: face shading is
                 // authored here rather than depending on a dark arena lightmap.

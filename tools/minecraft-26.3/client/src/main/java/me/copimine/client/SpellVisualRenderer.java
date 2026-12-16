@@ -16,7 +16,11 @@ import java.util.List;
 public final class SpellVisualRenderer {
     public static final Identifier TEXTURE = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/entity/end_rift_spell_arc.png");
+    /** Shared immutable render type so adjacent spell/prefab batches consolidate. */
+    private static final RenderType LAYER = RenderTypes.entityTranslucentEmissive(TEXTURE);
 
+    static final RenderType QUAKE = RenderTypes.entityTranslucentEmissive(
+            Identifier.fromNamespaceAndPath("copimineclient", "textures/entity/ram_fault.png"));
     private static final int FULL_BRIGHT = 0x00F000F0;
     private static final Vec3 UP = new Vec3(0.0D, 1.0D, 0.0D);
     private static final double[][] SECTIONS_6 = section(6);
@@ -62,7 +66,7 @@ public final class SpellVisualRenderer {
 
     /** The render type used for every authored stroke. */
     public static RenderType layer() {
-        return RenderTypes.entityTranslucentEmissive(TEXTURE);
+        return LAYER;
     }
 
     public static void draw(PoseStack matrices, VertexConsumer buffer,

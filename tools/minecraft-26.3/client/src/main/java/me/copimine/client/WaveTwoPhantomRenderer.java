@@ -22,6 +22,10 @@ public final class WaveTwoPhantomRenderer {
     private static final Identifier TEXTURE = EndEventTextureCatalog.textureForVisual("END_RIFT_ENDERMAN_V1");
     private static final Identifier SCREAM_TEXTURE = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/entity/end_rift_user_enderman_scream.png");
+    private static final net.minecraft.client.renderer.rendertype.RenderType PHANTOM_LAYER =
+            RenderTypes.entityTranslucent(TEXTURE);
+    private static final net.minecraft.client.renderer.rendertype.RenderType SCREAM_LAYER =
+            RenderTypes.entityTranslucent(SCREAM_TEXTURE);
     private static final int PHANTOM_TINT = 0x99B0B0B0;
     private static final int FULL_BRIGHT = 0x00F000F0;
     private static final int MAX_RENDER_DISTANCE_SQUARED = 128 * 128;
@@ -154,7 +158,7 @@ public final class WaveTwoPhantomRenderer {
         final boolean opening = WaveTwoCinematicTimeline.firstObserverVisible(age);
         final boolean scream = WaveTwoCinematicTimeline.screaming(age);
         EndRiftRenderSubmission.submit(context, cameraPosition,
-                RenderTypes.entityTranslucent(scream ? SCREAM_TEXTURE : TEXTURE), (matrices, buffer) -> {
+                scream ? SCREAM_LAYER : PHANTOM_LAYER, (matrices, buffer) -> {
                     for (int index = 0; index < phantoms.size(); index++) {
                         WaveTwoPhantomLayoutManager.Phantom phantom = phantoms.get(index);
                         if (opening ? index != openingIndex : index >= visibleCount) continue;

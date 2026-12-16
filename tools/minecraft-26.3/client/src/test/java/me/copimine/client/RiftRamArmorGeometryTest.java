@@ -11,6 +11,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RiftRamArmorGeometryTest {
     @Test
+    void armourFaceIslandsNeverSampleTransparentSkin() throws Exception {
+        try (var stream = getClass().getResourceAsStream(
+                "/assets/copimineclient/textures/entity/end_rift_ram_siege.png")) {
+            var atlas = javax.imageio.ImageIO.read(stream);
+            assertEquals(128, atlas.getWidth());
+            assertEquals(128, atlas.getHeight());
+            for (int[] box : new int[][] {
+                    {62,114,11,5,2}, {96,52,3,7,2}, {110,48,2,8,3},
+                    {62,104,3,13,10}, {88,104,2,13,2}, {88,104,2,2,2},
+                    {110,48,3,6,6}, {96,104,11,12,2}, {96,104,3,12,2},
+                    {110,48,3,6,3}, {92,48,3,11,6}, {92,48,3,9,6}, {110,48,2,6,5}}) {
+                int w=box[2], h=box[3], depth=box[4];
+                for (int y=0; y<depth+h; y++) {
+                    int margin = y < depth ? depth : 0;
+                    for (int x=margin; x<2*(w+depth)-margin; x++)
+                        assertEquals(255, atlas.getRGB(box[0]+x, box[1]+y) >>> 24);
+                }
+            }
+        }
+    }
+
+    @Test
     void firstTrackingUsesStageOnlyForAnExplicitRamKey() {
         var root = RiftRamArmorGeometry.layer().bakeRoot();
         var visor = root.getChild("neck").getChild("head").getChild("rift_visor");

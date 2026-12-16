@@ -32,9 +32,9 @@ public final class RiftRamArmorGeometry {
             PartDefinition root = mesh.getRoot();
             PartDefinition body = root.getChild("body");
             PartDefinition brow = root.getChild("neck").getChild("head").addOrReplaceChild("rift_visor",
-                    CubeListBuilder.create().texOffs(62,104).addBox(-5.5F,-3,-1,11,5,2),
+                    CubeListBuilder.create().texOffs(62,114).addBox(-5.5F,-3,-1,11,5,2),
                     PartPose.offset(0,-16,-14.5F));
-            brow.addOrReplaceChild("keystone", CubeListBuilder.create().texOffs(92,48)
+            brow.addOrReplaceChild("keystone", CubeListBuilder.create().texOffs(96,52)
                     .addBox(-1.5F,-5,-1,3,7,2), PartPose.offsetAndRotation(0,0,-1.5F,-.19F,0,0));
             for (int side : new int[]{-1,1}) {
                 brow.addOrReplaceChild(side<0 ? "west_fin":"east_fin",
@@ -74,8 +74,8 @@ public final class RiftRamArmorGeometry {
                     PartPose.offsetAndRotation(0, -2.5F, 13.4F, .03F, 0, 0));
             for (int side : new int[]{-1, 1}) {
                 keel.addOrReplaceChild(side < 0 ? "right_slope" : "left_slope",
-                        CubeListBuilder.create().texOffs(96, 106)
-                                .addBox(-1.5F, -6, -.8F, 3, 12, 1.6F),
+                        CubeListBuilder.create().texOffs(96, 104)
+                                .addBox(-1.5F, -6, -1, 3, 12, 2),
                         PartPose.offsetAndRotation(side * 5.2F, .4F, -.45F,
                                 0, side * .45F, 0));
             }

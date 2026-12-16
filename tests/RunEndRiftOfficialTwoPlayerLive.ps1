@@ -100,12 +100,84 @@ Assert-EndRiftLocalServerBind -ServerDir $serverDir -ServerPort 25566 -RconPort 
 
 function Invoke-LocalRcon {
   param([Parameter(Mandatory = $true)][string]$CommandText)
-  try {
-    $result = & $rconScript -ServerDir $serverDir -RconPort 25576 -CommandText $CommandText | Out-String
-  } catch {
-    throw "Local RCON command failed: $CommandText $($_.Exception.Message)"
+  $lastFailure = $null
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    try {
+      $result = & $rconScript -ServerDir $serverDir -RconPort 25576 -CommandText $CommandText | Out-String
+      return $result.Trim()
+    } catch {
+      $lastFailure = $_.Exception.Message
+      if ($attempt -lt 2) { Start-Sleep -Milliseconds 300 }
+    }
   }
-  return $result.Trim()
+  throw "Local RCON command failed: $CommandText $lastFailure"
+}
+
+function Invoke-LocalRconBatch {
+  param([Parameter(Mandatory = $true)][string[]]$Commands)
+  if ($null -eq $Commands -or $Commands.Count -eq 0) { return @() }
+  $propertiesText = Get-Content -LiteralPath (Join-Path $serverDir 'server.properties') -Raw
+  $passwordMatch = [Regex]::Match($propertiesText, '(?m)^rcon\.password=(.*)$')
+  if (-not $passwordMatch.Success -or [string]::IsNullOrWhiteSpace($passwordMatch.Groups[1].Value)) {
+    throw 'Local RCON password is unavailable for the fast batch.'
+  }
+  $password = $passwordMatch.Groups[1].Value.Trim()
+  $client = [Net.Sockets.TcpClient]::new()
+  $script:batchStream = $null
+  $readExact = {
+    param([int]$Length)
+    $bytes = [byte[]]::new($Length)
+    $offset = 0
+    while ($offset -lt $Length) {
+      $read = $script:batchStream.Read($bytes, $offset, $Length - $offset)
+      if ($read -le 0) { throw 'Local RCON batch connection closed.' }
+      $offset += $read
+    }
+    return ,$bytes
+  }
+  $writePacket = {
+    param([int]$Id, [int]$Type, [string]$Body)
+    $bodyBytes = [Text.Encoding]::UTF8.GetBytes($Body)
+    $payloadLength = 4 + 4 + $bodyBytes.Length + 2
+    $packet = [byte[]]::new(4 + $payloadLength)
+    [BitConverter]::GetBytes($payloadLength).CopyTo($packet, 0)
+    [BitConverter]::GetBytes($Id).CopyTo($packet, 4)
+    [BitConverter]::GetBytes($Type).CopyTo($packet, 8)
+    $bodyBytes.CopyTo($packet, 12)
+    $script:batchStream.Write($packet, 0, $packet.Length)
+  }
+  $readPacket = {
+    $sizeBytes = & $readExact 4
+    $size = [BitConverter]::ToInt32($sizeBytes, 0)
+    if ($size -lt 10 -or $size -gt 65536) { throw "Invalid local RCON batch packet size: $size" }
+    $payload = & $readExact $size
+    return [pscustomobject]@{
+      Id = [BitConverter]::ToInt32($payload, 0)
+      Body = [Text.Encoding]::UTF8.GetString($payload, 8, $size - 10)
+    }
+  }
+  try {
+    $client.ReceiveTimeout = 5000
+    $client.SendTimeout = 5000
+    $client.Connect('127.0.0.1', 25576)
+    $script:batchStream = $client.GetStream()
+    & $writePacket 71001 3 $password
+    $auth = & $readPacket
+    if ($auth.Id -eq -1 -or $auth.Id -ne 71001) { throw 'Local RCON batch authentication failed.' }
+    $responses = [System.Collections.Generic.List[string]]::new()
+    $requestId = 71002
+    foreach ($command in $Commands) {
+      & $writePacket $requestId 2 $command
+      $response = & $readPacket
+      if ($response.Id -ne $requestId) { throw 'Local RCON batch returned a response for another request.' }
+      $responses.Add([string]$response.Body)
+      $requestId++
+    }
+    return $responses.ToArray()
+  } finally {
+    if ($script:batchStream) { $script:batchStream.Dispose(); $script:batchStream = $null }
+    $client.Dispose()
+  }
 }
 
 function Read-PaperLog {
@@ -199,6 +271,47 @@ function Wait-NewCarrierCharge {
   throw "Timed out waiting for a new Wave 1 carrier charge. See $paperLog"
 }
 
+function Set-EndRiftControlFile {
+  param(
+    [Parameter(Mandatory = $true)][string]$Path,
+    [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Value
+  )
+  # The Node probe polls the same control file from a second process. Windows
+  # rejects a truncating write while that reader holds the handle, so a single
+  # Set-Content can fail spuriously and abort an otherwise healthy live run.
+  # Retry the short write a bounded number of times instead.
+  $attempts = 0
+  while ($true) {
+    try {
+      Set-Content -LiteralPath $Path -Value $Value -NoNewline -Encoding ASCII
+      return
+    } catch {
+      $attempts++
+      if ($attempts -ge 25) { throw }
+      Start-Sleep -Milliseconds 40
+    }
+  }
+}
+
+function Set-PlayerBotFocusTarget {
+  param(
+    [Parameter(Mandatory = $true)][string]$Name,
+    [string]$TargetUuid = ''
+  )
+  if ($Name -notin $playerNames) {
+    throw 'Wave 1 focus target is restricted to disposable local probe players.'
+  }
+  $focusPath = Assert-EndRiftLocalRuntimePath `
+    -Path (Join-Path $controlDirectory ($Name + '.focus')) -LocalRuntimeRoot $runtimeRoot
+  Set-EndRiftControlFile -Path $focusPath -Value $TargetUuid
+}
+
+function Clear-PlayerBotFocusTargets {
+  foreach ($name in $playerNames) {
+    Set-PlayerBotFocusTarget -Name $name -TargetUuid ''
+  }
+}
+
 function Wait-CarrierDelivery {
   param(
     [Parameter(Mandatory = $true)][int64]$AfterOffset,
@@ -216,6 +329,11 @@ function Wait-CarrierDelivery {
   $configuredHolderCharge = $null
   $activePickupPlayer = $null
   $activeHolder = $null
+  $lastCarrierTeleportAt = 0L
+  $lastPickupTeleportAt = 0L
+  $lastPickupTeleportKey = ''
+  $lastHolderTeleportAt = 0L
+  Clear-PlayerBotFocusTargets
   $deliveredPattern = 'END_RIFT_CARRIER_DELIVERED.*charge=' + $DeliveryNumber + '/3'
   while ((Get-Date) -lt $deadline) {
     Assert-LocalBotsStillRunning
@@ -232,6 +350,7 @@ function Wait-CarrierDelivery {
       if ($null -ne $activeHolder) {
         Wait-PlayerBotModeAcknowledgement -Name $activeHolder -Mode 'CORE_DELIVER'
       }
+      Clear-PlayerBotFocusTargets
       Set-PlayerBotMode -Mode 'ACTIVE'
       return $tail
     }
@@ -269,6 +388,9 @@ function Wait-CarrierDelivery {
           # the hit before creating a charge.
           Teleport-Player $PickupPlayer `
             ($carrierLocation[0] + 1.0D) $carrierLocation[1] ($carrierLocation[2] + 1.0D)
+          foreach ($name in $playerNames) {
+            Set-PlayerBotFocusTarget -Name $name -TargetUuid $candidate
+          }
           Write-Evidence "CURRENT_WAVE1_CARRIER_HUNT_POSITION name=$PickupPlayer target=$candidate location=$($carrierLocation -join ',')"
         }
       }
@@ -287,6 +409,44 @@ function Wait-CarrierDelivery {
       }
     }
 
+    if ($null -ne $activeCharge) {
+      # A charge dropped on the protected Core is shoved out by the server's
+      # containment leash in the same tick. Follow the authoritative leash
+      # marker instead of staying forever at the rounded creation location.
+      $leashMatches = [Regex]::Matches($tail,
+        'CARRIER_CHARGE_LEASH[^\r\n]*entity=' + [Regex]::Escape($activeCharge) + '[^\r\n]*location=[^\r\n]+')
+      if ($leashMatches.Count -gt 0) {
+        $leashed = Parse-LoggedLocation ([string]$leashMatches[$leashMatches.Count - 1].Value)
+        if ($null -ne $leashed -and @($leashed).Count -ge 3) {
+          $activeChargeLocation = $leashed
+        }
+      }
+      # The carrier is gone; stop every client from chasing or attacking its
+      # stale entity id while the designated picker handles the dropped charge.
+      Clear-PlayerBotFocusTargets
+    } elseif ($null -ne $activeCarrier) {
+      # Keep the designated melee picker beside the live carrier. The carrier's
+      # current position comes from the probe client's own sampled entity, not
+      # from a stale selection log; the client still sends a real 26.1 attack.
+      $nowTicks = [Environment]::TickCount
+      if ($nowTicks - $lastCarrierTeleportAt -ge 1200L) {
+        $lastCarrierTeleportAt = $nowTicks
+        $carrierBotLog = Join-Path $botLogDirectory ($PickupPlayer + '.log')
+        if (Test-Path -LiteralPath $carrierBotLog -PathType Leaf) {
+          $tailLines = @(Get-Content -LiteralPath $carrierBotLog -Tail 250 -ErrorAction SilentlyContinue)
+          for ($lineIndex = $tailLines.Count - 1; $lineIndex -ge 0; $lineIndex--) {
+            $positionMatch = [Regex]::Match([string]$tailLines[$lineIndex],
+              'MOB_MOVED[^\r\n]*uuid=' + [Regex]::Escape($activeCarrier) + '[^\r\n]*pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)')
+            if (-not $positionMatch.Success) { continue }
+            Teleport-Player $PickupPlayer `
+              ([double]$positionMatch.Groups[1].Value + 0.4D) ([double]$positionMatch.Groups[2].Value) `
+              ([double]$positionMatch.Groups[3].Value + 0.4D)
+            break
+          }
+        }
+      }
+    }
+
     $pickedPattern = if ($null -ne $activeCharge) {
       'END_RIFT_CARRIER_PICKED_UP.*charge=' + [Regex]::Escape($activeCharge)
     } else {
@@ -299,9 +459,19 @@ function Wait-CarrierDelivery {
       # player.  Keeping the other clients where they are prevents vanilla
       # player collision from pushing the real holder out of the delivery
       # radius before the next server tick.
+      # One charge can be dropped and picked up again by a different player:
+      # the server releases a holder whose custody token is invalid and the
+      # nearest participant collects the same charge UUID a moment later.
+      # Only the newest pickup marker names the live holder, so use the last
+      # match instead of the first one for this charge.
       $pickedHolderPattern = 'END_RIFT_CARRIER_PICKED_UP(?=[^\r\n]*charge=' + [Regex]::Escape($activeCharge) + ')[^\r\n]*player_name=([A-Za-z0-9_]{1,16})'
-      $pickedHolderMatch = [Regex]::Match($tail, $pickedHolderPattern)
-      if (-not $pickedHolderMatch.Success) {
+      $pickedHolderMatches = [Regex]::Matches($tail, $pickedHolderPattern)
+      $pickedHolderMatch = if ($pickedHolderMatches.Count -gt 0) {
+        $pickedHolderMatches[$pickedHolderMatches.Count - 1]
+      } else {
+        $null
+      }
+      if ($null -eq $pickedHolderMatch -or -not $pickedHolderMatch.Success) {
         throw "Pickup marker for charge $activeCharge did not contain an authoritative player name."
       }
       $holderName = $pickedHolderMatch.Groups[1].Value
@@ -318,6 +488,16 @@ function Wait-CarrierDelivery {
           ($Core[0] + 0.5D) ($Core[1] + 1.0D) ($Core[2] + 0.5D)
         $configuredHolderCharge = $activeCharge
         $activeHolder = $holderName
+        $lastHolderTeleportAt = [Environment]::TickCount
+      } elseif ([Environment]::TickCount - $lastHolderTeleportAt -ge 1500L) {
+        # Wave one mobs keep attacking the holder with zero-damage melee, and
+        # each hit still applies knockback.  The Core only accepts the charge
+        # within 2.5 blocks, so a holder pushed out of that radius spends its
+        # whole delivery window sending refused interactions.  Re-anchor the
+        # authoritative holder on the Core until the delivery marker appears.
+        Teleport-Player $holderName `
+          ($Core[0] + 0.5D) ($Core[1] + 1.0D) ($Core[2] + 0.5D)
+        $lastHolderTeleportAt = [Environment]::TickCount
       }
     } elseif ($null -ne $activeCharge) {
       if ($null -eq $activeChargeLocation) {
@@ -333,6 +513,17 @@ function Wait-CarrierDelivery {
         Set-PlayerBotModeForName -Name $PickupPlayer -Mode 'CARRIER_PICKUP'
         Teleport-Player $PickupPlayer $activeChargeLocation[0] $activeChargeLocation[1] $activeChargeLocation[2]
         $configuredPickupCharge = $activeCharge
+        $lastPickupTeleportKey = ($activeChargeLocation -join ',')
+        $lastPickupTeleportAt = [Environment]::TickCount
+      } elseif ($activePickupPlayer -eq $PickupPlayer) {
+        $pickupKey = ($activeChargeLocation -join ',')
+        $nowTicks = [Environment]::TickCount
+        if ($pickupKey -ne $lastPickupTeleportKey -or
+            $nowTicks - $lastPickupTeleportAt -ge 1500L) {
+          Teleport-Player $PickupPlayer $activeChargeLocation[0] $activeChargeLocation[1] $activeChargeLocation[2]
+          $lastPickupTeleportKey = $pickupKey
+          $lastPickupTeleportAt = $nowTicks
+        }
       }
     }
     Start-Sleep -Milliseconds 500
@@ -540,34 +731,76 @@ function Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange {
   if ($now - $script:lastWaveCombatRecoveryCheckAt -lt 2000L) { return }
   $script:lastWaveCombatRecoveryCheckAt = $now
   $meleeRangeSquared = 2.75D * 2.75D
+  $positionPattern = '\[(-?\d+(?:\.\d+)?)[dD]?\s*,\s*(-?\d+(?:\.\d+)?)[dD]?\s*,\s*(-?\d+(?:\.\d+)?)[dD]?\]'
 
+  # One RCON socket for the whole recovery pass. Spawning a fresh PowerShell
+  # process per entity type took long enough that a fifty-mob wave timed out
+  # while the probe only repositioned once every half minute.
+  $positionCommands = @($playerNames | ForEach-Object { "data get entity $_ Pos" })
+  $positionResults = @(Invoke-LocalRconBatch -Commands $positionCommands)
+  $playerPositions = @{}
+  for ($index = 0; $index -lt $playerNames.Count -and $index -lt $positionResults.Count; $index++) {
+    $match = [Regex]::Match([string]$positionResults[$index], $positionPattern)
+    if (-not $match.Success) { continue }
+    $playerPositions[$playerNames[$index]] = [double[]]@(
+      [double]$match.Groups[1].Value,
+      [double]$match.Groups[2].Value,
+      [double]$match.Groups[3].Value)
+  }
+  if ($playerPositions.Count -eq 0) { return }
+
+  # Mirror the probe client's full authored mob palette. Missing zombie here
+  # left a single wave-2 zombie in the sub-floor cavity as the last live mob:
+  # the objective requires zero live mobs, so the wave could never complete.
+  $entityTypes = @('enderman', 'skeleton', 'spider', 'zombie', 'warden', 'ravager',
+    'vex', 'pillager', 'giant', 'evoker', 'creeper', 'witch')
+  $queryNames = [System.Collections.Generic.List[string]]::new()
+  $queryTypes = [System.Collections.Generic.List[string]]::new()
+  $mobQueries = [System.Collections.Generic.List[string]]::new()
   foreach ($name in $playerNames) {
-    $playerPosition = Get-PlayerPosition -Name $name
-    if ($null -eq $playerPosition) { continue }
-    $targetCandidates = @()
-    foreach ($entityType in @('enderman', 'skeleton', 'spider', 'warden', 'ravager', 'vex', 'pillager', 'giant', 'evoker')) {
-      $targetText = Invoke-LocalRcon (
-        "execute positioned $(Format-Coordinate $playerPosition[0]) $(Format-Coordinate $playerPosition[1]) $(Format-Coordinate $playerPosition[2]) run data get entity @e[tag=copimine_end_event,type=$entityType,sort=nearest,limit=1,distance=..32] Pos")
-      $match = [Regex]::Match([string]$targetText,
-        '\[(-?\d+(?:\.\d+)?)[dD]?\s*,\s*(-?\d+(?:\.\d+)?)[dD]?\s*,\s*(-?\d+(?:\.\d+)?)[dD]?\]')
-      if (-not $match.Success) { continue }
-      $targetPosition = [double[]]@(
-        [double]$match.Groups[1].Value,
-        [double]$match.Groups[2].Value,
-        [double]$match.Groups[3].Value)
-      $dx = $targetPosition[0] - $playerPosition[0]
-      $dy = $targetPosition[1] - $playerPosition[1]
-      $dz = $targetPosition[2] - $playerPosition[2]
-      $targetCandidates += [pscustomobject]@{
+    if (-not $playerPositions.ContainsKey($name)) { continue }
+    $playerPosition = $playerPositions[$name]
+    foreach ($entityType in $entityTypes) {
+      $queryNames.Add($name)
+      $queryTypes.Add($entityType)
+      $mobQueries.Add("execute positioned $(Format-Coordinate $playerPosition[0]) $(Format-Coordinate $playerPosition[1]) $(Format-Coordinate $playerPosition[2]) run data get entity @e[tag=copimine_end_event,type=$entityType,sort=nearest,limit=1,distance=..32] Pos")
+    }
+  }
+  $mobResults = @(Invoke-LocalRconBatch -Commands $mobQueries.ToArray())
+  $teleports = [System.Collections.Generic.List[string]]::new()
+  $bestTargets = @{}
+  for ($index = 0; $index -lt $mobResults.Count -and $index -lt $queryNames.Count; $index++) {
+    $match = [Regex]::Match([string]$mobResults[$index], $positionPattern)
+    if (-not $match.Success) { continue }
+    $name = $queryNames[$index]
+    $playerPosition = $playerPositions[$name]
+    $targetPosition = [double[]]@(
+      [double]$match.Groups[1].Value,
+      [double]$match.Groups[2].Value,
+      [double]$match.Groups[3].Value)
+    $dx = $targetPosition[0] - $playerPosition[0]
+    $dy = $targetPosition[1] - $playerPosition[1]
+    $dz = $targetPosition[2] - $playerPosition[2]
+    $distanceSquared = $dx * $dx + $dy * $dy + $dz * $dz
+    if ($distanceSquared -le $meleeRangeSquared) { continue }
+    if (-not $bestTargets.ContainsKey($name) -or $distanceSquared -lt $bestTargets[$name].DistanceSquared) {
+      $bestTargets[$name] = [pscustomobject]@{
         Position = $targetPosition
-        DistanceSquared = $dx * $dx + $dy * $dy + $dz * $dz
+        DistanceSquared = $distanceSquared
       }
     }
-    $target = $targetCandidates | Sort-Object DistanceSquared | Select-Object -First 1
-    if ($null -eq $target -or $target.DistanceSquared -le $meleeRangeSquared) {
-      continue
-    }
-    Teleport-Player $name $target.Position[0] $target.Position[1] $target.Position[2]
+  }
+  foreach ($name in $bestTargets.Keys) {
+    $target = $bestTargets[$name]
+    # Mobs can be sampled mid-jump or mid-knockback a fraction above the
+    # floor. Teleporting a player to that exact Y leaves Paper's on-ground
+    # tracker false and eventually triggers "floating too long"; snap the
+    # destination to the block floor under the mob instead.
+    $groundY = [Math]::Floor([double]$target.Position[1])
+    $teleports.Add("tp $name $(Format-Coordinate $target.Position[0]) $(Format-Coordinate $groundY) $(Format-Coordinate $target.Position[2]) 180 0")
+  }
+  if ($teleports.Count -gt 0) {
+    Invoke-LocalRconBatch -Commands $teleports.ToArray() | Out-Null
   }
 }
 
@@ -768,9 +1001,11 @@ function Teleport-PlayersToPoint {
 
 function Get-ObeliskCount {
   param([int]$Players)
-  if ($Players -le 7) { return 4 }
-  if ($Players -le 15) { return 5 }
-  return 6
+  # Mirror ObeliskScalingPolicy.profileForPlayers: the live server uses five
+  # obelisks for 2-7 players, six for 8-15 and seven for 16-20.
+  if ($Players -le 7) { return 5 }
+  if ($Players -le 15) { return 6 }
+  return 7
 }
 
 function Get-ObeliskTargets {
@@ -784,7 +1019,7 @@ function Get-ObeliskTargets {
       z = $Core[2] + [Math]::Round([Math]::Sin($angle) * 9.0D) + 0.5D
     }
   }
-  return ,$targets
+  return $targets
 }
 
 function Set-PlayerBotMode {
@@ -847,9 +1082,27 @@ function Set-PlayerBotModeForName {
     $controlValue = "$Mode|$modeRequestId"
     $script:botModeRequestIds["$Name|$Mode"] = $modeRequestId
   }
-  Set-Content -LiteralPath $modePath `
-    -Value $controlValue -NoNewline -Encoding ASCII
-  $writtenMode = (Get-Content -LiteralPath $modePath -Raw).Trim()
+  $writeAttempts = 0
+  while ($true) {
+    try {
+      Set-Content -LiteralPath $modePath `
+        -Value $controlValue -NoNewline -Encoding ASCII
+      break
+    } catch {
+      $writeAttempts++
+      if ($writeAttempts -ge 25) { throw }
+      Start-Sleep -Milliseconds 40
+    }
+  }
+  $writtenMode = ''
+  for ($attempt = 0; $attempt -lt 25; $attempt++) {
+    try {
+      $writtenMode = (Get-Content -LiteralPath $modePath -Raw).Trim()
+      break
+    } catch {
+      Start-Sleep -Milliseconds 40
+    }
+  }
   if ($writtenMode -ne $controlValue) {
     throw "Failed to set probe player $Name mode. Expected $Mode, found $writtenMode."
   }
@@ -913,10 +1166,13 @@ function Start-PlayerBot {
   # The runner polls these files for mode acknowledgements while Node keeps
   # writing bot output. Allow concurrent readers so those polls do not fail
   # with a Windows sharing violation.
+  # bufferSize=1 keeps the child's log visible to this probe as soon as Node
+  # writes it.  A buffered FileStream can hold the bridge READY marker below
+  # the 4 KiB threshold while the wait loop polls the file on disk.
   $stdoutStream = [IO.FileStream]::new(
-    $out, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+    $out, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite, 1)
   $stderrStream = [IO.FileStream]::new(
-    $err, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+    $err, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite, 1)
   $process = [Diagnostics.Process]::new()
   $process.StartInfo = $startInfo
   $process | Add-Member -NotePropertyName EndRiftBotName -NotePropertyValue $Name -Force
@@ -1312,10 +1568,25 @@ try {
   $baselineStatus = Get-Status
   $originalCore = Get-Core $baselineStatus
   $originalRequiredPlayers = Get-RequiredPlayers $baselineStatus
+  # Removing/re-binding the Core clears the persisted Gate selection in the
+  # current layout store. Preserve the already configured physical Gate and
+  # rebind it after the Core so the official site admission stays green.
+  $gateInfoBefore = ([string](Invoke-LocalRcon 'cmend gate info')) -replace '\u00A7.', ''
+  # pointText prints a dimension prefix ("world 29,68,-40") before the
+  # coordinate triple. Accept both that form and a bare coordinate triple so
+  # the persisted physical Gate is never dropped when the Core is re-bound.
+  $gateMatch = [Regex]::Match($gateInfoBefore,
+    'gate\.pos1=(?:\S+\s+)?(-?\d+),(-?\d+),(-?\d+)\s+pos2=(?:\S+\s+)?(-?\d+),(-?\d+),(-?\d+)')
+  $originalGate = if ($gateMatch.Success) {
+    @(1..6 | ForEach-Object { [int]$gateMatch.Groups[$_].Value })
+  } else { @() }
   $null = Invoke-LocalRcon 'cmend wave clear'
   $null = Invoke-LocalRcon 'cmend boss kill cleanup'
   $null = Invoke-LocalRcon 'cmend core remove confirm'
   $null = Invoke-LocalRcon ("cmend core setat $($originalCore[0]) $($originalCore[1]) $($originalCore[2]) $($playerNames.Count)")
+  if ($originalGate.Count -eq 6) {
+    $null = Invoke-LocalRcon ("cmend gate setat $($originalGate[0]) $($originalGate[1]) $($originalGate[2]) $($originalGate[3]) $($originalGate[4]) $($originalGate[5])")
+  }
   $null = Invoke-LocalRcon 'cmend resources reset confirm'
   foreach ($resource in @('DIAMOND 100', 'ENDER_EYE 64', 'AMETHYST_SHARD 128', 'BLAZE_ROD 64')) {
     $null = Invoke-LocalRcon ("cmend resources add $resource")
@@ -1384,7 +1655,16 @@ $env:END_RIFT_REFLECT_DIAGNOSTICS = '1'
   $waveOneCompletionOffset = $carrierOffset
   Wait-CarrierDelivery -AfterOffset $carrierOffset -DeliveryNumber 3 `
     -SeenCharges $seenCarrierCharges -Core $core -PickupPlayer $playerNames[2 % $playerNames.Count] -WaitSeconds 180 | Out-Null
-  Wait-Log -AfterOffset $waveOneCompletionOffset -Pattern 'END_RIFT_WAVE_COMPLETED.*wave=1\b' -WaitSeconds 300 -Action { Teleport-PlayersToCombatRing -Core $core } | Out-Null
+  # The pinned combat ring is a recovery position, not a leash. Re-applying it
+  # every 500ms kept both clients exactly six blocks from the Core while the
+  # last wave-one mobs stood just outside melee reach, so the objective never
+  # reached "no live mobs" and the run timed out with three endermen left.
+  # Reposition only displaced clients and pull a client onto the nearest live
+  # wave mob when that mob is genuinely out of melee range.
+  Wait-Log -AfterOffset $waveOneCompletionOffset -Pattern 'END_RIFT_WAVE_COMPLETED.*wave=1\b' -WaitSeconds 300 -Action {
+    Teleport-PlayersIfOutsideCombatArea -Core $core
+    Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange
+  } | Out-Null
   $waveOneTransitionOffset = $waveOneCompletionOffset
   Write-Evidence "CURRENT_WAVE_PASS event=$eventId wave=1 objective=RIFT_CARRIERS"
   if ($StopAfterWave -eq 1) { return }
@@ -1432,12 +1712,16 @@ $env:END_RIFT_REFLECT_DIAGNOSTICS = '1'
   # The final portal capture and Wave 3 completion may be committed in the
   # same Paper tick.  Keep the pre-portal cursor so a fast multi-player run
   # cannot advance past END_RIFT_WAVE_COMPLETED before this wait starts.
+  # The portal-two elite shares the pressure budget with regular wave mobs;
+  # resume combat immediately after the final capture and keep pulling the
+  # probes onto live targets so the budget opens and the giant can arrive.
+  Set-PlayerBotMode -Mode 'ACTIVE'
   Wait-Log -AfterOffset $portalOffset `
     -Pattern 'WAVE3_PORTAL_ELITE_SPAWNED.*portal=1.*mode=(EMERGE|FALLBACK)' `
-    -WaitSeconds 45 | Out-Null
+    -WaitSeconds 90 -Action { Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange } | Out-Null
   Write-Evidence "CURRENT_WAVE3_PORTAL_ELITE_PASS source=portal-two mode=emerge-or-captured-anchor"
-  Set-PlayerBotMode -Mode 'ACTIVE'
-  $waveThreeTransitionOffset = Wait-WaveComplete -Wave 3 -Core $core -Seconds 300 -AfterOffset $portalOffset
+  $waveThreeTransitionOffset = Wait-WaveComplete -Wave 3 -Core $core -Seconds 300 `
+    -AfterOffset $portalOffset -Action { Teleport-PlayersToNearestWaveMobIfOutOfMeleeRange }
   Write-Evidence "CURRENT_WAVE_PASS event=$eventId wave=3 objective=RIFT_GATES portals=3"
   if ($StopAfterWave -eq 3) { return }
 

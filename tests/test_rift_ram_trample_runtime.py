@@ -49,10 +49,11 @@ public class TrampleRuntimeProbe {
     World getWorld(){return world;}
     public Location clone(){return new Location(world,x,y,z);}
     Location add(double dx,double dy,double dz){return new Location(world,x+dx,y+dy,z+dz);}
+    double distance(Location o){return Math.sqrt(distanceSquared(o));}
     double distanceSquared(Location o){return (x-o.x)*(x-o.x)+(y-o.y)*(y-o.y)+(z-o.z)*(z-o.z);}
   }
   static class Player {
-    UUID id=UUID.randomUUID();Location at;boolean grounded=true;int applications,packets;
+    boolean isValid(){return true;} UUID id=UUID.randomUUID();Location at;boolean grounded=true;int applications,packets;
     int damageAttempts;boolean refuse;
     Player(World w,double x){at=new Location(w,x,65,0);}
     UUID getUniqueId(){return id;}World getWorld(){return at.world;}Location getLocation(){return at;}
@@ -73,7 +74,7 @@ public class TrampleRuntimeProbe {
     World world;Location at;Player target;
     Ram(World w){world=w;at=new Location(w,0,65,0);}
     World getWorld(){return world;}Location getLocation(){return at.clone();}
-    boolean isValid(){return true;}boolean isOnGround(){return true;}void setAI(boolean b){}void setTarget(Player p){target=p;}
+    boolean isValid(){return true;}boolean isOnGround(){return true;}boolean hasAI(){return true;}Player getTarget(){return target;}void setAI(boolean b){}void setTarget(Player p){target=p;}
   }
   static class Host {
     void footfall(Ram actor, Location origin, boolean finale) {}

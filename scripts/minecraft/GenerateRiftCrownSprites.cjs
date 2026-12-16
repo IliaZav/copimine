@@ -167,3 +167,16 @@ for(let phase=0;phase<4;phase++)sheet('../entity/rift_sovereign_'+phase,1,256,(_
   }
  });
 });
+
+// Fractured basalt tile. U goes up the slope, V along the hoof wave.
+sheet('../entity/ram_fault',1,32,(_,pixel)=>{
+  for(let u=0;u<32;u++)for(let v=0;v<32;v++){
+    const grain=(u*19+v*13+(u^v)*7)%21;
+    const seam=7+Math.round(2*Math.sin(u*.39)+u*.28);
+    const fork=seam+Math.floor((u-10)*.75);
+    const dist=Math.min(Math.abs(v-seam),u>10?Math.abs(v-fork):32,
+      Math.abs(u-26+Math.round(1.7*Math.sin(v*.68))));
+    const value=dist===0?255:dist===1?204:dist===2?158:55+grain+Math.floor(u/6)*10;
+    pixel(u,v,value*0x010101);
+  }
+});

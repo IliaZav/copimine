@@ -2140,7 +2140,7 @@ def test_official_probe_removes_mob_knockback_from_reflection_clients() -> None:
     )
     assert configure is not None, "official player configuration block is missing"
     assert "minecraft:knockback_resistance base set 1" in configure.group(0), (
-        "reflection clients must not be displaced by event mobs while the probe measures real use_entity hits"
+        "reflection clients must not be displaced by event mobs while the probe measures real attack hits"
     )
 
 
@@ -2272,7 +2272,7 @@ def test_official_wave_bot_aims_toward_the_active_seal_inside_the_reflection_con
     assert "server's 120-degree reflection" in reflection
     assert "bot.look(yaw, pitch, true)" in bot
     assert reflection.index("lookAtServer(aimTarget.position)") < reflection.index(
-        "bot._client.write('use_entity'"
+        "bot._client.write('attack'"
     )
 
 

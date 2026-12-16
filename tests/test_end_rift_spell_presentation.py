@@ -697,7 +697,10 @@ def test_the_server_emits_exactly_the_client_authored_cue_tokens() -> None:
     # Contact cues are published through the same CastKey transport but are a
     # different family: they are pinned against SpellContactMesh below. Leaving
     # them in the cast roster would let a contact token masquerade as a spell.
-    signed = {token for token in signed if not token.endswith("_contact")}
+    # A literal ending in "_" is only the prefix of a concatenated dynamic key
+    # (for example "rift_arrival_" + wave), not a complete emitted token.
+    signed = {token for token in signed
+              if not token.endswith("_contact") and not token.endswith("_")}
     # The Warden's radius-6 echo sphere is a contact family now: the strike
     # publishes ``warden_echo_contact`` and the cast-time ``sphere`` token is
     # deliberately never broadcast (pinned by test_rift_f2_regressions). The

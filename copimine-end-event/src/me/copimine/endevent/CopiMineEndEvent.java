@@ -1214,8 +1214,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * operator testing alone does not meet leftover mobs from the last run.</p>
      */
     private static final long WAVE_ABANDON_GRACE_MILLIS = 180_000L;
-    /** Retry cadence for a phantom activation that lost the spawn race. */
+    /** Retry cadence and bounded attempt budget for a phantom activation that lost the spawn race. */
     private static final long WAVE_TWO_PHANTOM_RETRY_MILLIS = 2_000L;
+    private static final int MAX_WAVE_TWO_PHANTOM_RETRIES = 4;
     private Location waveTwoPhantomActivationLocation;
     private final Map<UUID, String> waveTwoMaterializedPhantoms = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> waveTwoHiddenEntitiesByViewer = new LinkedHashMap<>();
@@ -9150,6 +9151,32 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             Location origin = scene.origin();
             origin.getWorld().playSound(origin, Sound.ENTITY_WARDEN_SONIC_BOOM, SoundCategory.BLOCKS,
                     2.4F, lastSealGroundCollapse == 1 ? .57F : .42F);
+            origin.getWorld().playSound(origin, Sound.BLOCK_RESPAWN_ANCHOR_DEPLETE, SoundCategory.BLOCKS,
+                    2.2F, lastSealGroundCollapse == 1 ? .62F : .46F);
+            if (lastSealGroundCollapse >= 2) {
+                origin.getWorld().playSound(origin, Sound.ENTITY_ENDER_DRAGON_GROWL, SoundCategory.HOSTILE,
+                        2.0F, .58F);
+            }
+            double shockRadius = lastSealArena.opened(generation) != null
+                    ? Math.clamp(lastSealArena.opened(generation).radius() * .82D, 14D, 54D)
+                    : Math.clamp(bossArenaRadius() * .82D, 14D, 42D);
+            var shockTint = new Particle.DustOptions(
+                    lastSealGroundCollapse == 1 ? Color.fromRGB(198, 88, 255) : Color.fromRGB(255, 62, 138),
+                    1.65F);
+            for (int ring = 0; ring < 2; ring++) {
+                double r = shockRadius * (ring == 0 ? .52D : .94D);
+                for (int step = 0; step < 36; step++) {
+                    double a = step * Math.PI / 18D + ring * .09D;
+                    Location wave = origin.clone().add(Math.cos(a) * r, .24D + ring * .18D, Math.sin(a) * r);
+                    if (!wave.getWorld().isChunkLoaded(wave.getBlockX() >> 4, wave.getBlockZ() >> 4)) continue;
+                    spawnEventParticle(wave, Particle.DUST, 2, .22D, .12D, .22D, 0D, shockTint);
+                    if (step % 3 == 0) {
+                        spawnEventParticle(wave,
+                                lastSealGroundCollapse == 1 ? Particle.ELECTRIC_SPARK : Particle.END_ROD,
+                                3, .28D, .65D, .28D, .08D);
+                    }
+                }
+            }
             for (var cue : scene.cues()) {
                 if (!cue.token().equals("seal_rib") && !cue.token().equals("seal_island")) continue;
                 for (int i = 0; i < cue.lanes().size(); i++) {
@@ -19160,7 +19187,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             }
             var protectedCell = lastSealProtectedCells();
             if (isCombatPhase() || testWaveFrontVisualMode || testCombatAiMode) tickArenaSignals();
-            riftVault.tick(floor, arenaMaxY, generation, eventTickCounter,
+            double vaultArenaRadius = lastSealArena != null && lastSealArena.opened(generation) != null
+                    ? lastSealArena.opened(generation).radius()
+                    : bossArenaRadius();
+            riftVault.tick(floor, arenaMaxY, vaultArenaRadius, generation, eventTickCounter,
                     mobileLastSeal == null ? -1 : mobileLastSeal.age(eventTickCounter),
                     mobileLastSeal == null ? 0 : lastSealGroundCollapse,
                     at -> at.getBlockX() < arenaMinX || at.getBlockX() > arenaMaxX
@@ -29685,6 +29715,18 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
             waveTwoPhantomActivationCycle = 0;
         }
         if (waveSpawnWave == 2) {
+            boolean spawnedAnyWaveTwoBody = false;
+            for (Entity entity : ownedEntities.values()) {
+                if (entity instanceof Mob && isWaveTwoOrdinaryMob(entity)
+                        && !waveTwoEntitiesBeforeSpawn.contains(entity.getUniqueId())) {
+                    spawnedAnyWaveTwoBody = true;
+                    break;
+                }
+            }
+            if (reservedPhantomSpawn != null && !spawnedAnyWaveTwoBody
+                    && waveTwoPhantomAdmissionFailures + 1 < MAX_WAVE_TWO_PHANTOM_RETRIES) {
+                return false;
+            }
             int rosterSize = tagWaveTwoSpawnGroup(groupNumber, waveTwoEntitiesBeforeSpawn);
             // The scheduler can recover a previous deferral directly. Its
             // pending retry must not book a second observer for the same group.
@@ -29889,6 +29931,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         if (!spawnNextWaveGroup(world, core)) {
             getLogger().info("WAVE_TWO_PHANTOM_RETIRE_DEFERRED event=" + eventId
                     + " phantom=" + phantomId + " group=" + fence.groupNumber());
+            // The TARGETABLE state left here matched no later attempt: the
+            // retry path skips any in-flight warning/targetable activation and
+            // the pending-group debt was never recorded, so a single refused
+            // spawn could stall Wave 2 with the illusion never retired. Dismiss
+            // the client illusion, clear the stale activation and record the
+            // owed group so the bounded warning can be re-run later.
+            deferWaveTwoPhantomActivation(fence, phantomId, callbackPlayerUuid,
+                    callbackCycle, location);
             return;
         }
         promoteMaterializedWaveTwoEndermanToElite(phantomId);
@@ -30014,6 +30064,44 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         waveTwoPhantomActivationCycle = 0;
         waveTwoPhantomActivationGroup = 0;
         waveTwoPhantomActivationLocation = null;
+    }
+
+    /**
+     * Roll back a phantom that could not materialise into its Enderman.
+     *
+     * <p>The TARGETABLE state left after a refused spawn matched no later
+     * attempt: the retry path skips any in-flight warning/targetable activation
+     * and the pending-group debt was never recorded, so one refused spawn could
+     * stall Wave 2 with the illusion never retired. Dismiss the client illusion,
+     * clear the stale activation and record the owed group so the bounded
+     * warning can run again.</p>
+     */
+    private void deferWaveTwoPhantomActivation(WaveTwoPhantomMaterializationPolicy.Fence fence,
+            String phantomId, UUID playerUuid, int cycle, Location location) {
+        if ((phase != EventPhase.WAVE_2 && !(testWaveFrontVisualMode && activeWave == 2))
+                || activeWave != 2 || fence == null
+                || !Objects.equals(eventId, fence.eventId()) || generation != fence.generation()
+                || waveSpawnGroupIndex + 1 != fence.groupNumber()) return;
+        Player deferredPlayer = playerUuid == null ? null : Bukkit.getPlayer(playerUuid);
+        if (deferredPlayer != null && location != null) {
+            sendWaveTwoPhantomActivation(deferredPlayer, "CANCEL", cycle, phantomId, location);
+        }
+        waveTwoPhantomActivationState = null;
+        waveTwoPhantomActivationPlayerUuid = null;
+        waveTwoPhantomActivationCycle = 0;
+        waveTwoPhantomActivationGroup = 0;
+        waveTwoPhantomActivationLocation = null;
+        if (++waveTwoPhantomAdmissionFailures >= MAX_WAVE_TWO_PHANTOM_RETRIES) {
+            waveTwoPhantomActivationPendingGroup = 0;
+            getLogger().warning("WAVE_TWO_PHANTOM_RETRY_EXHAUSTED event=" + eventId
+                    + " generation=" + generation + " group=" + fence.groupNumber()
+                    + " failures=" + waveTwoPhantomAdmissionFailures);
+            forcePhase(EventPhase.RECOVERY_REQUIRED,
+                    "Wave 2 phantom materialization exhausted bounded retries");
+            if (isOfficialCurrentAttempt()) saveStateSync();
+            return;
+        }
+        waveTwoPhantomActivationPendingGroup = fence.groupNumber();
     }
 
     private boolean ownsCurrentWaveTwoPhantomActivation(
@@ -30142,6 +30230,16 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     ? spawnEndermanAtLocation(world, reservedPhantomSpawn, wave, false,
                     guardianWave, test, nextIndex, nextIndex)
                     : spawnEnderman(world, core, wave, false, guardianWave, test, nextIndex, nextIndex);
+            if (index == 0 && reservedPhantomSpawn != null
+                    && (enderman == null || !isLiveOwnedEntity(enderman.getUniqueId()))) {
+                if (enderman != null) {
+                    unregisterOwnedEntity(enderman.getUniqueId(), "wave2-phantom-spawn-refused");
+                    enderman.remove();
+                }
+                getLogger().warning("WAVE_TWO_PHANTOM_CELL_REFUSED event=" + eventId
+                        + " generation=" + generation + " group=" + (waveSpawnGroupIndex + 1));
+                return;
+            }
             if (index == 0 && reservedPhantomSpawn != null && enderman != null
                     && waveTwoPhantomActivationState != null) {
                 String sourcePhantomId = waveTwoPhantomActivationState.phantomId();
@@ -33077,6 +33175,10 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                 }
                 return;
             }
+            if (waveTwoPhantomActivationPendingGroup == 1) {
+                retryPendingWaveTwoPhantomActivation(now);
+                return;
+            }
             if (spawnNextWaveGroup(core.getWorld(), core)) updateMarkedTargetObjective(now);
             return;
         }
@@ -33159,6 +33261,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                     + " group=" + pendingGroup + " cycle=" + waveTwoMarkCycle
                     + " marked=" + waveTwoMarkedParticipants.size());
             waveTwoPhantomActivationPendingGroup = 0;
+        } else if (++waveTwoPhantomAdmissionFailures >= MAX_WAVE_TWO_PHANTOM_RETRIES) {
+            waveTwoPhantomActivationPendingGroup = 0;
+            getLogger().warning("WAVE_TWO_PHANTOM_RETRY_EXHAUSTED event=" + eventId
+                    + " generation=" + generation + " group=" + pendingGroup
+                    + " failures=" + waveTwoPhantomAdmissionFailures);
+            forcePhase(EventPhase.RECOVERY_REQUIRED,
+                    "Wave 2 phantom materialization exhausted bounded retries");
+            if (isOfficialCurrentAttempt()) saveStateSync();
         }
     }
 
@@ -51076,7 +51186,11 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      * used to abort whole objectives (wave 4 pack, wave 6 ritual).
      */
     private <T extends Entity> T spawnLiveRingEntity(int index, java.util.function.IntFunction<T> spawner) {
-        for (int attempt = 0; attempt < 3; attempt++) {
+        // Three consecutive cells were not enough: in a tight arena one or two
+        // adjacent ring slots can be refused together, and a single null spawn
+        // used to break the Wave 2 durable roster and force recovery. Give the
+        // spawner a wider bounded arc before declaring the cell unusable.
+        for (int attempt = 0; attempt < 8; attempt++) {
             int cell = index + attempt;
             T entity = spawner.apply(cell);
             if (entity == null) continue;
@@ -61586,7 +61700,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         int close = 0;
         double farthest = 0;
         boolean cluster = false;
-        int guarding = 0, circling = 0, retreating = 0;
+        int guarding = 0, circling = 0, retreating = 0, approaching = 0;
         for (Player player : activeBossParticipants()) {
             if (!isLastSealMajorTarget(player) || player.getWorld() != boss.getWorld()
                     || !boss.hasLineOfSight(player)) continue;
@@ -61600,7 +61714,9 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
                         ? new Vector() : new Vector(track.vx(),0,track.vz());
                 double dx = (at.getX()-center.getX())/range, dz = (at.getZ()-center.getZ())/range;
                 if (Math.abs(dx*velocity.getZ()-dz*velocity.getX()) > .14D) circling++;
-                if (dx*velocity.getX()+dz*velocity.getZ() > .13D && range > 10D) retreating++;
+                double radialSpeed = dx*velocity.getX()+dz*velocity.getZ();
+                if (radialSpeed > .13D && range > 10D) retreating++;
+                if (radialSpeed < -.15D && range <= MobileKaguneSweep.RADIUS + 3D) approaching++;
             }
             farthest = Math.max(farthest, range);
             for (Location other : visible) {
@@ -61611,6 +61727,14 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
         // Only suggest a family; the normal rotation, cooldown and hit checks still apply.
         // The first collapse punishes stationary packs. In the final ring a split
         // formation can bait the long line by leaving a single distant runner.
+        // The broken floor changes the duel too. Intercept a committed rush,
+        // punish a point-blank orbit with concentric gaps, preserve shield counters.
+        if (lastSealGroundCollapse >= 1 && guarding == 0 && visible.size() == 1) {
+            if (approaching == 1) return MobileLastSeal.Heavy.SWEEP;
+            if (circling == 1 && close == 1) return MobileLastSeal.Heavy.RINGS;
+            if (lastSealGroundCollapse >= 2 && retreating == 1 && farthest >= 18D)
+                return MobileLastSeal.Heavy.BEAM;
+        }
         if (lastSealGroundCollapse >= 2 && close == 1 && farthest >= 18D && !cluster)
             return MobileLastSeal.Heavy.BEAM;
         if (lastSealGroundCollapse >= 1 && cluster && circling == 0 && guarding == 0)
@@ -73327,7 +73451,7 @@ public final class CopiMineEndEvent extends JavaPlugin implements Listener, Comm
      */
     private String bossBarPhaseSpec(BossPhase stage) {
         String base = stage.name() + "|" + bossAbilityState.name();
-        if (stage != BossPhase.LAST_SEAL) {
+        if (stage != BossPhase.LAST_SEAL || !tentacleGuardiansEnabled()) {
             return base;
         }
         int total = Math.max(0, Math.min(TentacleScalingPolicy.MAX_PERMANENT,

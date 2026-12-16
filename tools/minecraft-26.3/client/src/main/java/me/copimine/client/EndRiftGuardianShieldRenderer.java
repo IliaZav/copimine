@@ -25,6 +25,8 @@ import java.util.UUID;
 public final class EndRiftGuardianShieldRenderer {
     private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/entity/end_rift_guardian_shield_hd.png");
+    private static final net.minecraft.client.renderer.rendertype.RenderType SHIELD_LAYER =
+            RenderTypes.entityTranslucent(TEXTURE);
     private static final int FULL_BRIGHT_LIGHT = 0x00F000F0;
     private static final float MODEL_UNITS_PER_BLOCK = 16.0F;
     private static final float HALF_DEPTH_PIXELS = 1.5F;
@@ -89,7 +91,7 @@ public final class EndRiftGuardianShieldRenderer {
         long time = world.getGameTime();
         Set<UUID> candidateIds = candidateEntityIds(world);
         if (candidateIds.isEmpty()) return;
-        EndRiftRenderSubmission.submit(context, cameraPos, RenderTypes.entityTranslucent(TEXTURE), (matrices, buffer) -> {
+        EndRiftRenderSubmission.submit(context, cameraPos, SHIELD_LAYER, (matrices, buffer) -> {
             for (UUID entityId : candidateIds) {
                 Entity entity = ((ClientWorldAccessor) world).copimine$getEntities().get(entityId);
                 if (!(entity instanceof Display.ItemDisplay display) || entity.isRemoved()

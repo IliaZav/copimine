@@ -15,7 +15,7 @@ const FIRST_RETRY_DELAY_MILLIS = 1_000
 const MAX_RETRY_DELAY_MILLIS = 30_000
 const CONTROL_TYPES = new Set([0, 253, 254, 255])
 const END_EVENT_TYPES = new Set([1, 2, 10, 11, 12, 13, 20, 21, 22, 30, 31, 40, 41,
-  42, 50, 51, 52, 60, 61, 70, 71, 72])
+  42, 50, 51, 52, 60, 61, 62, 70, 71, 72])
 
 function readPinnedTrust() {
   const policyPath = path.resolve(__dirname,

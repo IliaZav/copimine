@@ -311,7 +311,7 @@ public record BridgePayload(
             }
             Set<String> supportedEffects = new LinkedHashSet<>();
             for (int index = 0; index < count; index++) {
-                supportedEffects.add(normalizeEffectId(in.readUTF()));
+                supportedEffects.add(normalizeCapability(in.readUTF()));
             }
             String effectId = normalizeEffectId(in.readUTF());
             String shaderpack = normalizeShaderpack(in.readUTF());
@@ -394,13 +394,27 @@ public record BridgePayload(
         return normalized;
     }
 
+    private static final Set<String> PROTOCOL_CAPABILITY_TOKENS = Set.of(
+            "ECHO_PRESENTATION_V1",
+            "TRIAL_ANIMATION_V1",
+            "TENTACLE_ROLE_POSE_V1"
+    );
+
+    private static String normalizeCapability(String raw) {
+        String token = raw.trim().toUpperCase(Locale.ROOT);
+        return PROTOCOL_CAPABILITY_TOKENS.contains(token) ? token : normalizeEffectId(raw);
+    }
+
     private static Set<String> normalizeEffects(Set<String> supportedEffects) {
         Set<String> normalized = new LinkedHashSet<>();
         if (supportedEffects != null) {
             for (String effectId : supportedEffects) {
-                if ("ECHO_PRESENTATION_V1".equalsIgnoreCase(effectId)) {
-                    normalized.add("ECHO_PRESENTATION_V1");
-                    continue;
+                if (effectId != null) {
+                    String candidate = effectId.trim().toUpperCase(Locale.ROOT);
+                    if (PROTOCOL_CAPABILITY_TOKENS.contains(candidate)) {
+                        normalized.add(candidate);
+                        continue;
+                    }
                 }
                 String effect = normalizeEffectId(effectId);
                 if (!effect.isBlank()) {

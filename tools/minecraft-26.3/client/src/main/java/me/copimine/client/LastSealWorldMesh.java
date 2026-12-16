@@ -18,6 +18,7 @@ import java.util.Random;
 final class LastSealWorldMesh {
     private static final Identifier MATERIALS = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/world/last_seal_strata.png");
+    private static final RenderType LAYER = RenderTypes.entityCutout(MATERIALS);
     private static final int FULL_BRIGHT = 0xf000f0;
     private static final int ROCK_LIGHT = 0xb00070;
     private static final int END_STONE = 0;
@@ -72,7 +73,7 @@ final class LastSealWorldMesh {
         return token.equals("seal_cocoon") || token.equals("seal_cocoon_break");
     }
 
-    static RenderType layer() { return RenderTypes.entityCutout(MATERIALS); }
+    static RenderType layer() { return LAYER; }
 
     static int draw(PoseStack matrices, VertexConsumer vertices, SpellCastPacket cast,
                     double seconds, Vec3 camera, Vec3 forward, int budget) {
@@ -123,13 +124,21 @@ final class LastSealWorldMesh {
             double release = moving && !planar ? Math.sin(Math.PI * collapse) : 0D;
             double drift = moving && !planar ? Math.sin(lane.x() * .61 + lane.z() * .21
                     + seconds * (shard ? .87 : .43)) * (shard ? .24D : .34D) : 0;
+            // Floating islands and broken ribs hover on their own slow wave and
+            // bank slightly; collapse turns that breathing into a visible heave.
+            double bob = moving && !planar && !shard
+                    ? Math.sin(lane.x() * .29 + lane.z() * .23 + seconds * .62D) * (.18D + .18D * collapse) : 0D;
+            double bank = moving && !planar && !shard
+                    ? Math.sin(lane.x() * .17 - lane.z() * .31 + seconds * .41D) * (.045D + .06D * collapse) : 0D;
             double separation = planar ? 0D : breakAge * breakAge * .85;
             double drop = planar ? 0D : collapse * collapse * lane.radius() * (rib ? .26D : .44D);
             matrices.pushPose();
-            matrices.translate(lane.x(), lane.y() + drift - drop
+            matrices.translate(lane.x(), lane.y() + drift + bob - drop
                     - (planar ? 0 : (retreat * .27 + (1 - rise) * .29) * lane.radius()), lane.z());
             matrices.rotate(Axis.YP, (float) (-Math.atan2(lane.dz(), lane.dx())
-                    + (moving ? drift * .09 : 0) + separation * .36));
+                    + (moving ? drift * .09 + Math.sin(seconds * .33D + lane.x() * .19D) * .035D : 0)
+                    + separation * .36));
+            if (bank != 0D) matrices.rotate(Axis.XP, (float) bank);
             // The central seal is assembled sector by sector as the square falls away.
             // Keep the walkable inlay in place, moving only its separated stone splinters.
             if (dais && entering && moving && seconds < 3.8) {
@@ -411,7 +420,32 @@ final class LastSealWorldMesh {
             if (i != 1) block(mesh, OBSIDIAN, x, .205 + i * .015, z, .095, .12, .105);
         }
         block(mesh, CARVED, -.27, .27, -.2, .12, .06, .13);
-        for (int i = 0; i < 5; i++) crystal(mesh, r, .09 + r.nextDouble() * .32,
+        // A cracked outer colonnade, stepped altar and three taller resonance
+        // crystals give each floating island a readable silhouette from the
+        // far rim without changing its signed placement envelope.
+        for (int i = 0; i < 12; i++) {
+            double angle = i * Math.PI / 6.0;
+            double radius = .33 + .025 * Math.sin(i * 2.1);
+            double x = Math.cos(angle) * radius, z = Math.sin(angle) * radius;
+            double height = .05 + .035 * (i % 3);
+            block(mesh, i % 4 == 0 ? CARVED : END_STONE, x, .14, z,
+                    .058, height, .062);
+            if (i % 3 == 0) {
+                block(mesh, OBSIDIAN, x * 1.06, .14 + height + .035, z * 1.06,
+                        .045, .07, .045);
+                block(mesh, CRYSTAL, x * .92, .16 + height + .075, z * .92,
+                        .022, .075, .022);
+            }
+        }
+        for (int step = 0; step < 3; step++) {
+            double width = .19D - step * .045D;
+            block(mesh, step == 2 ? CRYSTAL : CARVED, 0, .285 + step * .045, -.02,
+                    width, .034, width);
+        }
+        crystal(mesh, r, -.12, .27, .16, .06, .25);
+        crystal(mesh, r, .25, .21, -.15, .052, .21);
+        crystal(mesh, r, .04, .34, .03, .045, .27);
+        for (int i = 0; i < 7; i++) crystal(mesh, r, .09 + r.nextDouble() * .32,
                 .12, -.08 + r.nextDouble() * .31, .035 + r.nextDouble() * .025, .06 + r.nextDouble() * .16);
         return mesh.toArray(Face[]::new);
     }
@@ -424,6 +458,10 @@ final class LastSealWorldMesh {
         // A second, smaller shard cluster makes the larger debris read as a
         // broken piece of the world rather than a floating pebble.
         crystal(mesh, random, -.13, .05, .12, .08, .15);
+        block(mesh, CARVED, -.17, .07, -.12, .115, .055, .13);
+        block(mesh, OBSIDIAN, .18, .03, .13, .10, .075, .11);
+        block(mesh, END_STONE, .02, -.04, -.21, .15, .05, .12);
+        crystal(mesh, random, .22, .09, -.08, .06, .17);
         return mesh.toArray(Face[]::new);
     }
 

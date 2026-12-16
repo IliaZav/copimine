@@ -6,6 +6,7 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
@@ -27,6 +28,8 @@ import net.minecraft.resources.Identifier;
 public final class EchoEyesFeature extends RenderLayer<AvatarRenderState, PlayerModel> {
     private static final Identifier EYES = Identifier.fromNamespaceAndPath(
             "copimine", "textures/entity/end_event_echo_eyes.png");
+    /** One shared eye layer: rebuilding it per copy per frame splits submissions. */
+    private static final RenderType EYE_LAYER = RenderTypes.eyes(EYES);
 
     /** Violet eye glow. Bright enough to read at night, still clearly not white. */
     static final int ECHO_EYE_TINT = 0xFFB27CFF;
@@ -48,7 +51,7 @@ public final class EchoEyesFeature extends RenderLayer<AvatarRenderState, Player
         if (!EchoEyePassPlan.eyesVisible(glow)) return;
         int eyeTint = (Math.round(255.0F * Math.min(1.0F, glow)) << 24)
                 | (ECHO_EYE_TINT & 0x00FFFFFF);
-        collector.submitModel(getParentModel(), state, matrices, RenderTypes.eyes(EYES),
+        collector.submitModel(getParentModel(), state, matrices, EYE_LAYER,
                 0x00f000f0, OverlayTexture.NO_OVERLAY, eyeTint);
     }
 }

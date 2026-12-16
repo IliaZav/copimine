@@ -1,6 +1,6 @@
 /*
  * Local-only Rift Obelisk player probe.  The client uses a real player
- * connection and real use_entity attack packets to reflect event-owned
+ * connection and real 26.1 attack packets to reflect event-owned
  * LargeFireballs.  The runner positions the player on the Core ring; this
  * script never uses a server-side damage or reflection shortcut.
  */
@@ -68,7 +68,7 @@ function nearbyFireballs() {
     // The obelisk launches from its crown, above the survival player's eye
     // line.  Keep the discovery envelope wide enough to see the first
     // authoritative position and let the server's own interaction reach
-    // validation decide whether the use_entity packet is legal.
+    // validation decide whether the attack packet is legal.
     .filter(entity => entity.position && distance(entity.position, bot.entity.position) <= 7.0)
 }
 
@@ -156,11 +156,7 @@ function writeAttack(entity) {
   // stream for this Paper projectile before it is consumed. Send the real
   // vanilla interaction packet in the same callback while this entity id is
   // still live; waiting for a later map refresh loses the reflection window.
-  bot._client.write('use_entity', {
-    target: entity.id,
-    mouse: 1,
-    sneaking: false
-  })
+  bot._client.write('attack', { entityId: entity.id })
   bot._client.write('arm_animation', { hand: 0 })
   reflections += 1
   console.log(`RIFT_FIREBALL_REFLECT_ATTEMPT ${username} count=${reflections} entityId=${entity.id} facing=origin origin_obelisk=${target ? target.id : 'none'}`)
@@ -204,7 +200,7 @@ bot.on('entitySpawn', entity => {
     // at which the projectile is guaranteed to be present.  Schedule one
     // immediate real attack check in addition to the sampler; this avoids
     // missing a short-lived projectile between two 100 ms samples while
-    // keeping the reflection itself on the normal use_entity path.
+    // keeping the reflection itself on the normal attack path.
     setTimeout(() => {
       if (!reflectEnabled || Date.now() - startedAt < reflectStartMs
         || seenFireballIds.size < reflectAfterFireballs) return

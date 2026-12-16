@@ -2738,12 +2738,24 @@ public final class RiftRamEncounter {
             trampleRoster.clear(); trampleHits.clear(); trampleFronts.clear();
             begin(Action.RECOVER); return;
         }
-        // Keep the Ram genuinely moving: native AI hunts the nearest body, which
-        // is what makes each footfall origin advance across the arena instead of
-        // pulsing from one spot.
-        ram.setAI(true);
-        ram.setTarget(nearest(ram.getLocation(),players));
+        // Commit to the warned chase for one stride. A runner who dodged a
+        // previous crest can draw the next one away from wounded teammates.
         int latest=RamMovingEarthquakePolicy.beatIndex(trampleBeats,elapsed);
+        if (!ram.hasAI()) ram.setAI(true);
+        var pursuit = ram.getTarget();
+        if (latest != trampleWarnedBeat || pursuit == null || !pursuit.isValid()
+                || !trampleRoster.contains(pursuit.getUniqueId()) || !players.contains(pursuit)) {
+            Player chosen = null;
+            double best = Double.POSITIVE_INFINITY;
+            Location hoof = ram.getLocation();
+            for (Player runner : players) {
+                if (!trampleRoster.contains(runner.getUniqueId()) || runner.getWorld() != ram.getWorld()) continue;
+                double score = hoof.distance(runner.getLocation())
+                        + (trampleHits.contains(runner.getUniqueId()) ? 5.0D : 0.0D);
+                if (score < best) { best = score; chosen = runner; }
+            }
+            if (chosen != pursuit) ram.setTarget(chosen);
+        }
         if(latest!=trampleWarnedBeat) {
             trampleWarnedBeat=latest;
             // A readable ground tell under the approaching foot, so the party
@@ -2849,7 +2861,10 @@ public final class RiftRamEncounter {
                 .filter(viewer -> viewer.getLocation().distanceSquared(front.origin) <= (radius + 36) * (radius + 36))
                 .toList();
         for (int i = 0; i < samples; i++) {
-            double angle = 2 * Math.PI * i / samples;
+            // Offset successive samples by half a cell to fill the moving arc
+            // without doubling the packet budget on wide fronts.
+            double phase = ((front.intoFront(tick-actionTick) / 2) & 1) * .5D;
+            double angle = 2 * Math.PI * (i + phase) / samples;
             double cos = Math.cos(angle), sin = Math.sin(angle);
             double crest = (finale ? .64D : .36D) + .23D * Math.abs(Math.sin(angle * 5 + front.beat * .8D));
             Location seam = new Location(front.origin.getWorld(),

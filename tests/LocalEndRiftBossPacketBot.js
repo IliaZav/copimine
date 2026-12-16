@@ -1,7 +1,7 @@
 /*
  * Local-only low-level combat probe.  It deliberately sends the same
- * serverbound use_entity attack packet as a vanilla client; no command-based
- * boss damage is used as a substitute for a player hit.
+ * serverbound 26.1 attack packet as a vanilla client; no command-based boss
+ * damage is used as a substitute for a player hit.
  */
 const path = require('path')
 const mc = require(path.resolve(__dirname, '..', 'local-runtime', 'mc-bot', 'node_modules', 'minecraft-protocol'))
@@ -45,14 +45,14 @@ let bossSeen = false
 
 const writePacket = client.write.bind(client)
 client.write = (name, params) => {
-  if (name === 'use_entity') {
+  if (name === 'attack') {
     let encoded = 'unavailable'
     try {
       encoded = client.serializer.createPacketBuffer({ name, params }).toString('hex')
     } catch (error) {
       encoded = `encode-error:${error.message}`
     }
-    console.log(`USE_ENTITY_SENT ${username} ${JSON.stringify(params)} wire=${encoded}`)
+    console.log(`ATTACK_SENT ${username} ${JSON.stringify(params)} wire=${encoded}`)
   }
   return writePacket(name, params)
 }
@@ -68,11 +68,7 @@ function begin () {
       return
     }
     attackTimer = setInterval(() => {
-      client.write('use_entity', {
-        target: bossEntityId,
-        mouse: 1,
-        sneaking: false
-      })
+      client.write('attack', { entityId: bossEntityId })
       client.write('arm_animation', { hand: 0 })
       attacks += 1
       console.log(`PLAYER_ATTACK ${username} count=${attacks} bossId=${bossEntityId}`)

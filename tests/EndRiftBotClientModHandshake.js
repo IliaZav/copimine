@@ -78,15 +78,20 @@ function buildHelloResponse(challengeId, version, nowMillis = Date.now()) {
   sequence.writeBigInt64BE(0n)
   const timestamp = Buffer.alloc(8)
   timestamp.writeBigInt64BE(BigInt(nowMillis))
-  const flags = Buffer.from([0, 0, 0, 0])
+  // Mirror the real CopiMineClient hello: visuals enabled and the three
+  // capability flags the server uses to admit Echo presentation, trial
+  // animation and the mobile Last Seal Kagune pose/grab targets.
+  const capabilities = ['ECHO_PRESENTATION_V1', 'TRIAL_ANIMATION_V1', 'TENTACLE_ROLE_POSE_V1']
+  const flags = Buffer.from([1, 0, 0, 0])
   const effectCount = Buffer.alloc(4)
-  effectCount.writeInt32BE(0)
+  effectCount.writeInt32BE(capabilities.length)
   const zeroInt = Buffer.alloc(4)
   const zeroFloat = Buffer.alloc(4)
   zeroFloat.writeFloatBE(0)
   return Buffer.concat([
     writeUtf('hello'), protocol, sequence, timestamp,
     writeUtf(challengeId), writeUtf(version), flags, effectCount,
+    ...capabilities.map(writeUtf),
     writeUtf(''), writeUtf(''), zeroInt, zeroFloat, zeroInt, zeroInt,
     writeUtf(MOD_ID), writeUtf(''), writeUtf('SYSTEM'), writeUtf(''), writeUtf(''),
   ])

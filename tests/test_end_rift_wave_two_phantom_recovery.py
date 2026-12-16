@@ -117,3 +117,24 @@ def test_a_recovered_activation_clears_the_debt():
     assert 'WAVE_TWO_PHANTOM_ACTIVATION_RECOVERED' in tail, (
         'the recovery has to be visible in the log to be diagnosable'
     )
+
+
+def test_deferred_phantom_retry_is_fenced_bounded_and_reachable_on_opening_group():
+    root = SRC.read_text(encoding='utf-8')
+    tick = method(root, 'private void tickCurrentHuntObjective(')
+    defer = method(root, 'private void deferWaveTwoPhantomActivation(')
+    retry = method(root, 'private void retryPendingWaveTwoPhantomActivation(')
+    group = method(root, 'private void spawnWaveGroup(World world, Location core, int wave, boolean guardianWave, boolean test,\n                                WaveMechanicsPolicy.WaveCounts group, int baseIndex,\n                                Location reservedPhantomSpawn)')
+
+    assert 'if (waveTwoPhantomActivationPendingGroup == 1)' in tick, (
+        'opening-group phantom deferral must be retried instead of bypassed by spawnNextWaveGroup'
+    )
+    assert 'generation != fence.generation()' in defer and 'fence.groupNumber()' in defer, (
+        'deferral must reject stale generation or group callbacks'
+    )
+    assert 'MAX_WAVE_TWO_PHANTOM_RETRIES' in defer and 'MAX_WAVE_TWO_PHANTOM_RETRIES' in retry, (
+        'phantom retries must have an explicit upper bound'
+    )
+    assert 'isLiveOwnedEntity(enderman.getUniqueId())' in group, (
+        'reserved phantom cell spawn must verify entity survival before spawning remaining mobs'
+    )

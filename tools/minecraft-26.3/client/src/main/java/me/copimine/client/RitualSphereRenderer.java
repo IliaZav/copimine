@@ -22,6 +22,10 @@ import java.util.List;
 public final class RitualSphereRenderer {
     private static final Identifier MEMBRANE = Identifier.fromNamespaceAndPath("copimineclient", "textures/entity/end_event_ritual_membrane.png");
     private static final Identifier GUARDIAN_SHIELD_TEXTURE = Identifier.fromNamespaceAndPath("copimineclient", "textures/entity/end_rift_guardian_shield_hd.png");
+    private static final net.minecraft.client.renderer.rendertype.RenderType MEMBRANE_LAYER =
+            RenderTypes.entityTranslucentEmissive(MEMBRANE);
+    private static final net.minecraft.client.renderer.rendertype.RenderType SHIELD_LAYER =
+            RenderTypes.entityTranslucent(GUARDIAN_SHIELD_TEXTURE);
     private static final int FULL_BRIGHT = 0x00F000F0;
     private static final int MAX_CUSTOM_DISPLAY_CARRIERS = 16;
     private RitualSphereRenderer() { }
@@ -57,7 +61,7 @@ public final class RitualSphereRenderer {
         }
         if (!sphereCarriers.isEmpty()) {
             EndRiftRenderSubmission.submit(context, cameraPosition,
-                    RenderTypes.entityTranslucentEmissive(MEMBRANE), (matrices, buffer) -> {
+                    MEMBRANE_LAYER, (matrices, buffer) -> {
                 for (Display entity : sphereCarriers) {
                     if (entity.isRemoved()) continue;
                     Vec3 position = entity.getPosition(delta);
@@ -105,7 +109,7 @@ public final class RitualSphereRenderer {
         }
         if (!shieldCarriers.isEmpty()) {
             EndRiftRenderSubmission.submit(context, cameraPosition,
-                    RenderTypes.entityTranslucent(GUARDIAN_SHIELD_TEXTURE), (matrices, buffer) -> {
+                    SHIELD_LAYER, (matrices, buffer) -> {
                 for (Display entity : shieldCarriers) {
                     if (entity.isRemoved() || entity.getUUID() == null) continue;
                     Vec3 position = entity.getPosition(delta);

@@ -199,7 +199,7 @@ enum SpellContactMesh {
         double gain = Math.min(1, (1-t)*9);
         double height = (this == RAM_FINISH ? 1.65 : drive ? 2.2 : burst ? 2.9 : .81)
                 * (calm ? .54 : 1) * gain;
-        Vec3 oldLip=null, oldPeak=null, oldRoot=null;
+        Vec3 oldLip=null, oldPeak=null, oldRoot=null, oldWake=null;
         for (int i=0;i<=n;i++) {
             double a=heading + (drive ? 2.8*(i/(double)n-.5) : TAU*i/n);
             double split=.5+.5*Math.cos(a*17);
@@ -208,7 +208,20 @@ enum SpellContactMesh {
             Vec3 lip=origin.add(radial.scale(r+.09)).add(0,.08,0);
             Vec3 peak=origin.add(radial.scale(r-.08+split*.13)).add(0,.12+h,0);
             Vec3 root=origin.add(radial.scale(Math.max(.01,r-.56))).add(0,.055,0);
-            if(i>0) {
+            if (!drive && !burst) {
+                // Three faceted strips: sheared basalt, molten crown and the
+                // cooling fault behind it. The outer lip stays at hit radius.
+                Vec3 wake = origin.add(radial.scale(Math.max(.01, r - (this == RAM_FINISH ? 2.45 : 1.65))))
+                        .add(0, .037, 0);
+                if (i > 0) {
+                    int rock = argb(0x776889, 235*gain), fire = argb(core, 255*gain);
+                    int seam = argb(body, 205*gain);
+                    SpellVisualRenderer.quad(out,pose,oldLip,lip,peak,oldPeak,radial,rock,fire);
+                    SpellVisualRenderer.quad(out,pose,oldPeak,peak,root,oldRoot,radial.scale(-1),fire,seam);
+                    SpellVisualRenderer.quad(out,pose,oldRoot,root,wake,oldWake,new Vec3(0,1,0),seam,argb(body,0));
+                }
+                oldWake=wake;
+            } else if(i>0) {
                 int stone=argb(0x261834,192*gain), rim=argb(core,231*gain), glow=argb(body,145*gain);
                 Vec3 back=radial.scale(-1);
                 SpellVisualRenderer.quad(out,pose,oldLip,lip,peak,oldPeak,radial,stone,rim);
@@ -218,7 +231,7 @@ enum SpellContactMesh {
             }
             oldLip=lip; oldPeak=peak; oldRoot=root;
         }
-        return n*16;
+        return n * (drive || burst ? 16 : 12);
     }
 
     private int drawFireFront(PoseStack.Pose pose, VertexConsumer buffer, SpellCastPacket cast, double time,
@@ -417,6 +430,25 @@ enum SpellContactMesh {
         boolean heavy = this == GUARDIAN_HEAVY;
         boolean fan = this == GUARDIAN_FAN;
         int passes = heavy || fan ? 3 : 2;
+        if ((heavy || fan) && budget - count >= section.length * 28) {
+            // A fast expanding ground ring sells the impact beyond the blade arc:
+            // amber for the heavy landing, blue-white for the cleave fan.
+            double radius = Math.max(.35D, reach * (.34D + .46D * progress[0]));
+            int nodes = quality == SpellVisualGeometry.Quality.REDUCED ? 13 : 23;
+            Vec3[] ring = new Vec3[nodes + 1];
+            var widths = new ArrayList<Float>(nodes + 1);
+            int[] tones = new int[nodes + 1];
+            for (int i = 0; i <= nodes; i++) {
+                double a = heading - sweep + (2D * sweep * i / nodes);
+                double r = radius * (1D + .035D * Math.sin(a * 5D + origin.x * 0.37D + origin.z * 0.61D));
+                ring[i] = origin.add(Math.cos(a) * r, .13D + .05D * Math.sin(i * 1.7D), Math.sin(a) * r);
+                double edge = Math.sin(Math.PI * i / nodes);
+                widths.add((float) ((heavy ? .075D : .052D) * (.25D + .75D * edge)
+                        * (1D - .42D * progress[0])));
+                tones[i] = argb(i % 3 == 0 ? core : body, (130 + 95 * edge) * progress[1]);
+            }
+            count += SpellVisualRenderer.tube(buffer, pose, ring, widths, tones, section);
+        }
         for (int pass = 0; pass < passes && budget - count >= required; pass++) {
             Vec3[] path = new Vec3[samples + 1];
             var radii = new ArrayList<Float>(path.length);

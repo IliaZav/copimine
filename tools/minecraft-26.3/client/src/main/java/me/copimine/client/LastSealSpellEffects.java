@@ -14,6 +14,8 @@ import java.util.ArrayList;
 final class LastSealSpellEffects {
     static final Identifier MATERIALS = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/world/guardian_spell_materials.png");
+    static final net.minecraft.client.renderer.rendertype.RenderType MATERIAL_LAYER =
+            net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucentEmissive(MATERIALS);
 
     private LastSealSpellEffects() {}
 

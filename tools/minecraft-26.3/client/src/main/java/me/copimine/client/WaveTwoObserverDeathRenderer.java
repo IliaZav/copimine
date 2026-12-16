@@ -41,9 +41,11 @@ final class WaveTwoObserverDeathRenderer {
 
     private WaveTwoObserverDeathRenderer() {}
 
+    private static final RenderType BODY_LAYER = RenderTypes.entityTranslucent(
+            EndEventTextureCatalog.textureForVisual("END_RIFT_MATERIALIZED_OBSERVER_V1"));
+
     static RenderType bodyLayer() {
-        return RenderTypes.entityTranslucent(EndEventTextureCatalog.textureForVisual(
-                "END_RIFT_MATERIALIZED_OBSERVER_V1"));
+        return BODY_LAYER;
     }
 
     static void drawBody(PoseStack matrices, VertexConsumer buffer, SpellCastPacket cast, long age) {

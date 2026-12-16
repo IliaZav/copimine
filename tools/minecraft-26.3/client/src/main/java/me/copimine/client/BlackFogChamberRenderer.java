@@ -8,6 +8,8 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 
 /** Normal world render path, with depth testing and no event shader in safe chambers. */
 public final class BlackFogChamberRenderer {
+    private static final net.minecraft.client.renderer.rendertype.RenderType DEBUG_LAYER =
+            RenderTypes.debugQuads();
     private BlackFogChamberRenderer() {}
     public static void render(LevelRenderContext context) {
         var chamber = BlackFogVolumeRuntime.chamber();
@@ -19,7 +21,7 @@ public final class BlackFogChamberRenderer {
         if (strength <= 0) return;
         var mesh = BlackFogChamberMesh.build(chamber.minX(),chamber.minZ(),chamber.maxX(),chamber.maxZ(),
                 chamber.floor(),strength, (client.level.getGameTime()+context.levelState().worldPartialTicks)/20.0);
-        EndRiftRenderSubmission.submit(context, client.gameRenderer.mainCamera().position(), RenderTypes.debugQuads(),
+        EndRiftRenderSubmission.submit(context, client.gameRenderer.mainCamera().position(), DEBUG_LAYER,
                 (matrices, vertices) -> {
                     for (var quad : mesh) {
                         vertex(vertices,matrices.last(),quad.a()); vertex(vertices,matrices.last(),quad.b());

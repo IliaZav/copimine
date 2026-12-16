@@ -37,6 +37,8 @@ import java.util.UUID;
 public final class EndRiftTentacleRenderer {
     private static final Identifier TEXTURE = Identifier.fromNamespaceAndPath(
             "copimineclient", "textures/entity/end_rift_tentacle_hd.png");
+    private static final net.minecraft.client.renderer.rendertype.RenderType TENTACLE_LAYER =
+            RenderTypes.entityTranslucent(TEXTURE);
     private static final EndRiftTentacleRig.RenderRig RIG = EndRiftTentacleRig.createRenderRig();
     private static final Map<UUID, FacingState> FACING_BY_ENTITY = new HashMap<>();
     private static ClientLevel candidateWorld;
@@ -124,7 +126,7 @@ public final class EndRiftTentacleRenderer {
         if (candidateIds.isEmpty()) return;
         submitConstructEffects(context, world, cameraPos, tickDelta, candidateIds);
         submitRingSeams(context, world, cameraPos, tickDelta, candidateIds);
-        EndRiftRenderSubmission.submit(context, cameraPos, RenderTypes.entityTranslucent(TEXTURE), (matrices, buffer) -> {
+        EndRiftRenderSubmission.submit(context, cameraPos, TENTACLE_LAYER, (matrices, buffer) -> {
             for (UUID entityUuid : candidateIds) {
                 Entity entity = ((ClientWorldAccessor) world).copimine$getEntities().get(entityUuid);
                 if (!(entity instanceof Display.ItemDisplay display)
@@ -205,8 +207,7 @@ public final class EndRiftTentacleRenderer {
 
     private static void submitConstructLayer(LevelRenderContext context, Vec3 camera, float partialTick,
                                               List<ConstructEffect> effects, boolean energy) {
-        var layer = energy ? SpellVisualRenderer.layer()
-                : RenderTypes.entityTranslucentEmissive(LastSealSpellEffects.MATERIALS);
+        var layer = energy ? SpellVisualRenderer.layer() : LastSealSpellEffects.MATERIAL_LAYER;
         EndRiftRenderSubmission.submit(context, camera, layer, (matrices, vertices) -> {
             for (ConstructEffect effect : effects) {
                 KaguneSpellFrame frame = effect.frame();

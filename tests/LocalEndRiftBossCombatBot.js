@@ -1,6 +1,6 @@
 /*
- * Local-only survival combat probe.  It uses Mineflayer's real use_entity
- * attack path; it is never used by the launcher or by a production server.
+ * Local-only survival combat probe.  It uses the real 26.1 attack packet
+ * path; it is never used by the launcher or by a production server.
  * The test runner prepares the bot with RCON, while this process supplies the
  * player-side packets and records the observed boss entity.
  */
@@ -38,8 +38,8 @@ const bot = mineflayer.createBot({
 const traceAttackPackets = process.env.END_RIFT_TRACE_ATTACK_PACKETS === '1'
 const originalClientWrite = bot._client.write.bind(bot._client)
 bot._client.write = (name, data) => {
-  if (traceAttackPackets && name === 'use_entity') {
-    console.log(`USE_ENTITY_PACKET ${username} target=${data.target} mouse=${data.mouse} hand=${data.hand ?? 'none'} sneaking=${data.sneaking}`)
+  if (traceAttackPackets && name === 'attack') {
+    console.log(`ATTACK_PACKET ${username} entityId=${data.entityId}`)
   }
   return originalClientWrite(name, data)
 }
@@ -136,7 +136,7 @@ function tryAttack () {
   }
   bot.lookAt(bossAimPoint(boss), true).then(() => {
     // The boss can move during lookAt's asynchronous turn. Re-resolve the
-    // entity and measure reach immediately before the use_entity packet so a
+    // entity and measure reach immediately before the attack packet so a
     // stale client-side position cannot turn a real player hit into a miss.
     const refreshedBoss = bossEntity()
     if (!refreshedBoss || refreshedBoss.id !== boss.id) return
@@ -160,12 +160,7 @@ function tryAttack () {
         // Mineflayer's high-level helper is useful for ordinary probes, but
         // the multi-player contract must make the exact serverbound attack
         // packet explicit so a helper-side cooldown cannot hide a hit.
-        bot._client.write('use_entity', {
-          target: attackTarget.id,
-          mouse: 1,
-          hand: 0,
-          sneaking: false
-        })
+        bot._client.write('attack', { entityId: attackTarget.id })
         bot._client.write('arm_animation', { hand: 0 })
       } else {
         bot.attack(attackTarget)
@@ -183,12 +178,7 @@ function sendRawAttack (target) {
   // This is deliberately the same serverbound packet used by the ordinary
   // probe.  The synchronized mode only removes the asynchronous lookAt and
   // helper-side cooldown from the first packet in each independent client.
-  bot._client.write('use_entity', {
-    target: target.id,
-    mouse: 1,
-    hand: 0,
-    sneaking: false
-  })
+  bot._client.write('attack', { entityId: target.id })
   bot._client.write('arm_animation', { hand: 0 })
   attackCount += 1
   console.log(`PLAYER_ATTACK ${username} count=${attackCount} bossId=${target.id} burst=true raw=${rawAttackPackets}`)
@@ -223,8 +213,8 @@ function startAttacking () {
     startFollowing()
     startSynchronizedBurst()
     // The burst proves same-tick concurrency, but it must not replace the
-    // normal cadence.  Keep sending real use_entity packets for the rest of
-    // the probe so a five-client run can exercise the required 100+ hits.
+    // normal cadence.  Keep sending real attack packets for the rest of the
+    // probe so a five-client run can exercise the required 100+ hits.
     attackTimer = setInterval(tryAttack, attackEveryMs)
     console.log(`ATTACK_RELEASED ${username} synchronized=true`)
     return

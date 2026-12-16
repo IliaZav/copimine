@@ -334,30 +334,57 @@ public final class EndRiftTentacleAnimator {
         // bones keep the tip near the authored line and preserve the root socket.
         float t = clamp(progress);
         double strength = switch (clipName) {
-            case "telegraph_grab" -> .080;
-            case "grab_success", "trow" -> .054;
-            case "hold" -> .021;
-            case "emerge", "spawn_under_player" -> .072;
-            case "grab_miss", "retract", "death", "hurt" -> -.065;
-            case "idle" -> .022;
+            case "telegraph_grab" -> .108;
+            case "grab_success", "trow" -> .075;
+            case "hold" -> .031;
+            case "emerge", "spawn_under_player" -> .084;
+            case "grab_miss", "retract", "death", "hurt" -> -.082;
+            case "idle" -> .024;
             default -> 0;
         };
+        EndRiftTentaclePose.BoneTransform tip = identity;
+        EndRiftTentaclePose.BoneTransform claw1 = identity;
+        EndRiftTentaclePose.BoneTransform claw2 = identity;
+        EndRiftTentaclePose.BoneTransform claw3 = identity;
+        EndRiftTentaclePose.BoneTransform claw4 = identity;
         if (strength != 0 && t > 0 && t < 1) {
             double phase = t * Math.TAU * (clipName.equals("hold") ? 2 : 1);
             double amp = strength * Math.pow(Math.sin(Math.PI*t),2);
             float lead = (float)(amp * Math.sin(phase));
-            float tip = (float)(amp * Math.sin(phase - 1.25));
-            seg02 = twist(seg02,lead);
-            seg03 = twist(seg03,-lead);
-            seg04 = twist(seg04,tip);
-            seg05 = twist(seg05,-tip);
+            float tipWave = (float)(amp * Math.sin(phase - 1.25));
+            // A faster second harmonic runs down the middle links, so a grab,
+            // throw or death now snaps through the chain instead of bending
+            // like one rigid banana. Adjacent links keep opposite signs.
+            float whip = (float)(amp * .42D * Math.sin(phase * 2.0D - .68D));
+            seg02 = twist(seg02,lead + whip);
+            seg03 = twist(seg03,-lead - whip*.72F);
+            seg04 = twist(seg04,tipWave - whip*.55F);
+            seg05 = twist(seg05,-tipWave + whip*.38F);
+            boolean grab = clipName.equals("telegraph_grab") || clipName.equals("grab_success")
+                    || clipName.equals("hold") || clipName.equals("trow");
+            float bite = switch (clipName) {
+                case "telegraph_grab" -> (float)(.22D * Math.sin(Math.PI*t));
+                case "grab_success" -> (float)(.38D * Math.pow(Math.sin(Math.PI*t), .7D));
+                case "hold" -> (float)(.24D + .14D*Math.sin(phase));
+                case "trow" -> (float)(.42D * Math.sin(Math.PI*t));
+                default -> (float)(.17D * Math.sin(Math.PI*t));
+            };
+            if (clipName.equals("death") || clipName.equals("hurt") || clipName.equals("retract")
+                    || clipName.equals("grab_miss")) bite = -Math.abs(bite);
+            if (grab || Math.abs(bite) > .001F) {
+                tip = curl(identity, bite * .10F);
+                claw1 = curl(identity, bite);
+                claw2 = curl(identity, -bite*.82F);
+                claw3 = curl(identity, bite*.92F);
+                claw4 = curl(identity, -bite*.76F);
+            }
         }
 
         // Socket is a legacy client API. Gameplay capture/contact remains
         // server-authoritative and does not use this render-only marker.
         EndRiftTentaclePose.Socket socket = new EndRiftTentaclePose.Socket(0.0F, SOCKET_Y, 0.0F);
         return new EndRiftTentaclePose.TentaclePose(identity, base, seg01, seg02, seg03,
-                seg04, seg05, identity, identity, identity, identity, identity, identity,
+                seg04, seg05, identity, tip, claw1, claw2, claw3, claw4,
                 socket, 1.0F);
     }
 

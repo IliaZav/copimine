@@ -45,6 +45,16 @@ public final class EndEventWorldVfxManager {
     private static final float MAX_WIDTH = 0.45F;
     private static final double MAX_COORDINATE = 30_000_000.0D;
 
+    private static final RenderType LINES_LAYER = RenderTypes.lines();
+    private static final RenderType LIGHTNING_LAYER = RenderTypes.lightning();
+    private static final RenderType BEACON_LAYER = RenderTypes.entityTranslucentEmissive(
+            Identifier.withDefaultNamespace("textures/entity/beacon_beam.png"));
+    private static final RenderType CHANNEL_LAYER = RenderTypes.entityTranslucentEmissive(
+            Identifier.withDefaultNamespace("textures/entity/end_crystal/end_crystal_beam.png"));
+    private static final RenderType WAVE_LAYER = RenderTypes.entityTranslucentEmissive(
+            Identifier.fromNamespaceAndPath("copimineclient", "textures/entity/wave_combat_glyphs.png"));
+    private static final Map<Identifier, RenderType> GLYPH_LAYERS = new java.util.concurrent.ConcurrentHashMap<>();
+
     private final Map<String, Beam> beams = new LinkedHashMap<>();
     private record InstanceVersion(long timestampMillis, boolean cleared) { }
     private final Map<String, InstanceVersion> instanceVersions = new LinkedHashMap<>();
@@ -264,17 +274,14 @@ public final class EndEventWorldVfxManager {
             RitualSpellPresentationPolicy.WorldPass pass = entry.getKey();
             List<BeamSnapshot> batch = List.copyOf(entry.getValue());
             RenderType layer = switch (pass.kind()) {
-                case CORE_OUTLINE -> RenderTypes.lines();
-                case RIBBON -> RenderTypes.lines();
-                case BEACON -> RenderTypes.entityTranslucentEmissive(
-                        Identifier.withDefaultNamespace("textures/entity/beacon_beam.png"));
-                case CHANNEL -> RenderTypes.entityTranslucentEmissive(
-                        Identifier.withDefaultNamespace("textures/entity/end_crystal/end_crystal_beam.png"));
-                case RITUAL -> RenderTypes.lightning();
-                case GLYPH -> RenderTypes.entityTranslucentEmissive(spellTexture(pass.spell()));
+                case CORE_OUTLINE, RIBBON -> LINES_LAYER;
+                case BEACON -> BEACON_LAYER;
+                case CHANNEL -> CHANNEL_LAYER;
+                case RITUAL -> LIGHTNING_LAYER;
+                case GLYPH -> GLYPH_LAYERS.computeIfAbsent(spellTexture(pass.spell()),
+                        RenderTypes::entityTranslucentEmissive);
                 case SPELL -> SpellVisualRenderer.layer();
-                case WAVE -> RenderTypes.entityTranslucentEmissive(
-                        Identifier.fromNamespaceAndPath("copimineclient", "textures/entity/wave_combat_glyphs.png"));
+                case WAVE -> WAVE_LAYER;
             };
             EndRiftRenderSubmission.submit(context, cameraPos, layer, (matrices, buffer) -> {
                 PoseStack.Pose entryPose = matrices.last();

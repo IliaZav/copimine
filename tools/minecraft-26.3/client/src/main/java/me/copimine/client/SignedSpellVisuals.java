@@ -128,6 +128,7 @@ final class SignedSpellVisuals {
     synchronized void suspend() {
         active.clear();
         stopAudio();
+        ArenaTentacleRenderer.reset();
         suspended = true;
     }
 
@@ -143,6 +144,7 @@ final class SignedSpellVisuals {
     synchronized void reset() {
         active.clear();
         stopAudio();
+        ArenaTentacleRenderer.reset();
         retired.clear();
         arena = null;
         latestBodyTime = 0L;
@@ -201,6 +203,21 @@ final class SignedSpellVisuals {
         }
     }
 
+    static double signedArenaRadius(EndEventBridgeBodyCodec.ArenaBounds bounds, SpellCastPacket cast) {
+        if (bounds == null) return 0D;
+        return Math.max(0D, Math.min(Math.min(cast.x() - bounds.minX(), bounds.maxX() - cast.x()),
+                Math.min(cast.z() - bounds.minZ(), bounds.maxZ() - cast.z())));
+    }
+
+    static double signedArenaHeadroom(EndEventBridgeBodyCodec.ArenaBounds bounds, SpellCastPacket cast) {
+        return bounds == null ? 36D : Math.max(1D, bounds.maxY() - cast.y());
+    }
+
+    private static boolean hoofFront(Scene scene) {
+        String id = scene.cast().spellId();
+        return "ram_quake".equals(id) || "ram_finish".equals(id);
+    }
+
     void render(LevelRenderContext context) {
         Minecraft game = Minecraft.getInstance();
         if (context == null || game.level == null || game.player == null
@@ -210,11 +227,38 @@ final class SignedSpellVisuals {
         String dimension = game.level.dimension().identifier().getPath();
         long now = System.currentTimeMillis();
         Vec3 cameraAt = camera.position();
+        EndEventBridgeBodyCodec.ArenaBounds bounds;
+        synchronized (this) {
+            bounds = arena;
+        }
         List<Scene> scenes = visible(dimension, cameraAt, now);
+        for (Scene scene : scenes) {
+            if ("seal_dais".equals(scene.cast().spellId())) {
+                ArenaTentacleRenderer.observe(scene.cast(), scene.startMillis(), now,
+                        scene.expiryMillis() - now,
+                        signedArenaRadius(bounds, scene.cast()),
+                        signedArenaHeadroom(bounds, scene.cast()));
+                break;
+            }
+        }
+        // The arena tendrils keep animating their retreat for a few seconds
+        // after the signed Last Seal scene is cleaned up.
+        ArenaTentacleRenderer.render(context, cameraAt, now);
         if (scenes.isEmpty()) return;
+        // A 36 tick front overlaps two subsequent strides at most.
+        if (scenes.stream().anyMatch(SignedSpellVisuals::hoofFront)) {
+            EndRiftRenderSubmission.submit(context, cameraAt, SpellVisualRenderer.QUAKE, (matrices, buffer) -> {
+                int remaining = 3840;
+                for (Scene scene : scenes) if (hoofFront(scene)) {
+                    remaining -= SpellVisualRenderer.drawCast(matrices, buffer, scene.cast(),
+                            scene.startMillis(), scene.expiryMillis(), now, remaining);
+                }
+            });
+        }
         EndRiftRenderSubmission.submit(context, cameraAt, SpellVisualRenderer.layer(), (matrices, buffer) -> {
             int verticesRemaining = 56_000;
             for (Scene scene : scenes) {
+                if (hoofFront(scene)) continue;
                 if (WaveTwoObserverDeathRenderer.SPELL.equals(scene.cast().spellId())) {
                     verticesRemaining -= WaveTwoObserverDeathRenderer.drawEnergy(matrices, buffer,
                             scene.cast(), now - scene.startMillis(), verticesRemaining);
@@ -235,7 +279,10 @@ final class SignedSpellVisuals {
             if (verticesRemaining >= 8064) for (Scene scene : scenes) {
                 String id = scene.cast().spellId();
                 if (id.equals("seal_dais") || id.equals("inferno_vortex")) {
-                    RiftArenaCrown.draw(matrices.last(), buffer, scene.cast(), now, now - scene.startMillis());
+                    RiftArenaCrown.draw(matrices.last(), buffer, scene.cast(), now,
+                            now - scene.startMillis(),
+                            signedArenaRadius(bounds, scene.cast()),
+                            signedArenaHeadroom(bounds, scene.cast()));
                     break;
                 }
             }

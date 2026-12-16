@@ -51,7 +51,13 @@ public final class EndEventTextureCatalog {
             return false;
         }
         Minecraft client = Minecraft.getInstance();
-        if (client == null || client.getResourceManager() == null) return false;
+        if (client == null || client.getResourceManager() == null) {
+            // Client unit tests and pre-bootstrap tooling have no live resource
+            // manager; the packaged classpath still proves whether a pinned
+            // texture ships. Never used while a real client resource reload owns them.
+            String resource = "/assets/" + texture.getNamespace() + "/" + texture.getPath();
+            return EndEventTextureCatalog.class.getResource(resource) != null;
+        }
         if (!client.isSameThread()) return client.getResourceManager().getResource(texture).isPresent();
         Boolean present = AVAILABLE.get(texture);
         if (present != null) return present;

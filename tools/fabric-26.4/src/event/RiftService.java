@@ -289,6 +289,14 @@ public final class RiftService {
                 .append("/").append(state.target).append(" • игроков ").append(state.roster.size());
         return text.toString();
     }
+    public String performanceLine(){
+        var world=level();
+        int entities=world==null?0:eventEntities(world).size();
+        Runtime runtime=Runtime.getRuntime();
+        long used=(runtime.totalMemory()-runtime.freeMemory())/1024/1024;
+        return "Фаза "+phase+" • сущностей ивента "+entities+" • фронтов "+fronts.size()
+                +" • колец "+rings.size()+" • память "+used+" МБ";
+    }
 
     /**
      * Headless smoke run used on the isolated stand. It exercises the real
@@ -296,6 +304,8 @@ public final class RiftService {
      * boss without a player or a client. It never awards and always cleans up.
      */
     public int selftest(MinecraftServer server){
+        if(active())return 0;
+        var savedArena=arena;
         var world=server.overworld();
         var spawn=world.getRespawnData().pos();
         if(this.server==null)attach(server);
@@ -325,6 +335,8 @@ public final class RiftService {
         }
         cleanup(true);state=null;phase=EventPhase.UNCONFIGURED;
         try{Files.deleteIfExists(runFile);Files.deleteIfExists(journalFile);}catch(IOException ignored){}
+        arena=savedArena;
+        if(arena!=null){try{arena.save(arenaFile);}catch(IOException ignored){}}
         return 1;
     }
 
@@ -992,6 +1004,7 @@ public final class RiftService {
                 }
             }
             if(built)pillars.add(new Pillar(px,pz,height,0,i==n-1?3:1));
+            else pillars.add(new Pillar(px,pz,height,0,i==n-1?3:1));
         }
         try{journal.save();}catch(IOException ignored){}
     }

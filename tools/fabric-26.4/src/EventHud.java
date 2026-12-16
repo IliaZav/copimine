@@ -21,22 +21,31 @@ public final class EventHud implements HudElement {
             "textures/entity/end_rift_guardian_head_portrait.png");
     private int titleTicks;
     private String lastPhase="";
+    private volatile String cinematic="";
+    private volatile int cinematicTicks;
 
     public static void accept(Protocol.State snapshot){state=snapshot;}
     public static void accept(Protocol.Fog snapshot){fog=snapshot;}
-    public static void reset(){state=null;fog=null;INSTANCE.titleTicks=0;}
+    public static void acceptCinematic(String name,int ticks){INSTANCE.cinematic=name;INSTANCE.cinematicTicks=ticks;}
+    public static void reset(){state=null;fog=null;INSTANCE.titleTicks=0;INSTANCE.cinematic="";INSTANCE.cinematicTicks=0;}
 
     @Override public void update(DeltaTracker delta){
         var s=state;
         if(s!=null&&!s.phase().equals(lastPhase)){lastPhase=s.phase();titleTicks=80;}
         if(titleTicks>0)titleTicks--;
+        if(cinematicTicks>0)cinematicTicks=Math.max(0,cinematicTicks-(int)Math.max(1,Math.round(delta.getGameTimeDeltaTicks())));
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g){
-        var s=state;
-        if(s==null)return;
         var font=Minecraft.getInstance().font;
         int w=g.guiWidth(),h=g.guiHeight();
+        if(cinematicTicks>0&&!cinematic.isBlank()){
+            g.fill(0,0,w,h,0x33000000);
+            g.centeredText(font,cinematic,w/2,90,0xFFFFFFFF);
+            return;
+        }
+        var s=state;
+        if(s==null)return;
         // fog lease: the safe rectangle is server-owned and identical for all players
         var f=fog;
         if(f!=null&&f.active()){

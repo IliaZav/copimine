@@ -43,6 +43,8 @@
   `Done`.
 - `/cmrift selftest` на сервере — PASS: все семь волн и спавн босса прошли
   реальный серверный цикл без игрока и без выдачи наград.
+- Повторный запуск после `stop` — PASS: состояние переходит в
+  `RECOVERY_REQUIRED`, `/cmrift resumeempty` возвращает волну 1.
 - JAR содержит `fabric.mod.json`, Fabric API, модели Стража, текстуры мобов,
   `assets/copimine/sounds.json` и OGG.
 

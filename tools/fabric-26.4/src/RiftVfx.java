@@ -65,8 +65,9 @@ public final class RiftVfx {
                 pillar(pose,out,cx,cy,cz,1.4,Math.max(2,f.a())*2,color);
                 ring(pose,out,cx,cy+.1,cz,2.4+2.6*t,color,0.08);
             }
-            case Protocol.Fx.BEAM,Protocol.Fx.SWEEP -> beam(pose,out,cx,cy,cz,
+            case Protocol.Fx.BEAM -> beam(pose,out,cx,cy,cz,
                     f.a()-camera.x,f.b()-camera.y,f.c()-camera.z,.22+ .2*(1-t),color);
+            case Protocol.Fx.SWEEP -> ring(pose,out,cx,cy,cz,Math.max(2,f.a()*t),color,0.18);
             case Protocol.Fx.SLASH -> ring(pose,out,cx,cy,cz,1.2+2.4*t,color,0.06);
             case Protocol.Fx.TENTACLE -> tentacle(pose,out,cx,cy,cz,f.a(),8,color,t);
             case Protocol.Fx.DEBRIS -> {

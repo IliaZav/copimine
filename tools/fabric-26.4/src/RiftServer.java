@@ -82,9 +82,9 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     .executes(c->RiftService.get().cinematic(c.getSource().getPlayerOrException(),
                         net.minecraft.commands.arguments.StringArgument.getString(c,"name")))))
                 .then(literal("selftest").executes(c->{
-                    RiftService.get().selftest(c.getSource().getServer());
-                    c.getSource().sendSuccess(()->Component.literal("SELFTEST OK: 7 волн и босс прошли серверный цикл."),false);
-                    return 1;
+                    int result=RiftService.get().selftest(c.getSource().getServer());
+                    c.getSource().sendSuccess(()->Component.literal(result==1?"SELFTEST OK: 7 волн и босс прошли серверный цикл.":"SELFTEST занят официальной попыткой."),false);
+                    return result;
                 }))
                 .then(literal("start").executes(c->RiftService.get().start(c.getSource().getPlayerOrException())))
                 .then(literal("startempty").executes(c->{
@@ -147,10 +147,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     })))
                 .then(literal("ram").executes(c->ram(c.getSource().getPlayerOrException())))
                 .then(literal("performance").executes(c->{
-                    var server=c.getSource().getServer();
-                    c.getSource().sendSuccess(()->Component.literal("Тики: "+server.getTickCount()
-                            +" • игроков: "+server.getPlayerList().getPlayerCount()
-                            +" • фаза: "+RiftService.get().phase()),false);
+                    c.getSource().sendSuccess(()->Component.literal(RiftService.get().performanceLine()),false);
                     return 1;
                 }))));
         ServerEntityEvents.ENTITY_LOAD.register((entity,world) -> {

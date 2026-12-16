@@ -23,9 +23,28 @@ public final class NativeRenderers {
         bind(RiftMobs.RAM,RamRenderer::new);
         bind(RiftMobs.ECHO,EchoRenderer::new);
         bind(RiftMobs.GUARDIAN,GuardianRenderer::new);
+        bind(RiftMobs.CARRIER,RiftRenderers.CarrierRenderer::new);
+        bind(RiftMobs.RIFT_ENDER,RiftRenderers.EndermanRiftRenderer::new);
+        bind(RiftMobs.RIFT_SPIDER,RiftRenderers.SpiderRiftRenderer::new);
+        bind(RiftMobs.RIFT_SKELETON,RiftRenderers.SkeletonRiftRenderer::new);
+        bind(RiftMobs.WARDEN,RiftRenderers.WardenRiftRenderer::new);
+        bind(RiftMobs.MARKSMAN,RiftRenderers.MarksmanRenderer::new);
+        bind(RiftMobs.ARCHMAGE,RiftRenderers.ArchmageRenderer::new);
+        bind(RiftMobs.HARBINGER,RiftRenderers.HarbingerRenderer::new);
+        bind(RiftMobs.SHADE,RiftRenderers.ShadeRenderer::new);
+        bindStructure(RiftMobs.PORTAL,"end_event_ritual_membrane");
+        bindStructure(RiftMobs.OBELISK,"end_event_rift_obelisk_full");
+        bindStructure(RiftMobs.CORE,"end_event_ritual_shell");
+        bind(RiftMobs.TENTACLE,RiftRenderers.TentacleRenderer::new);
+        bind(RiftMobs.FIREBALL,RiftRenderers.FireballRenderer::new);
     }
     private static <T extends Entity> void bind(EntityType<T> type,EntityRendererProvider<T> factory) {
         Registry.register(BuiltInClientRegistries.ENTITY_RENDERER,EntityType.getKey(type),factory);
+    }
+    @SuppressWarnings({"unchecked","rawtypes"})
+    private static <T extends RiftMobs.Structure> void bindStructure(EntityType<T> type,String texture){
+        EntityRendererProvider<RiftMobs.Structure> provider=c->new RiftRenderers.StructureRenderer(c,texture);
+        Registry.register(BuiltInClientRegistries.ENTITY_RENDERER,EntityType.getKey(type),(EntityRendererProvider)provider);
     }
     static Identifier skin(String id) {
         return Identifier.fromNamespaceAndPath("copimineclient","textures/entity/"+id+".png");
@@ -39,6 +58,7 @@ public final class NativeRenderers {
             super.extractRenderState(actor,state,partial);
             var frame=(SiegeModel.Frame)state;
             frame.plates=actor.form();
+            frame.beats=actor.beats();
             frame.elapsed=actor.stompTime(partial);
         }
         public Identifier getTextureLocation(RavagerRenderState s){return skin("end_rift_ram_siege");}

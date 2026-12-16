@@ -46,8 +46,23 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         repo/'copimine-artifacts/src/me/copimine/artifacts/NightCloakPolicy.java',
         repo/'copimine-narcotics/src/me/copimine/visualruntime/VisualSessionCompletionPolicy.java',
         repo/'copimine-dungeon/src/me/copimine/dungeon/domain/PhysicalGatePolicy.java'])
-    domain=repo/'copimine-end-event/src/me/copimine/endevent/domain/RamMovingEarthquakePolicy.java'
-    subprocess.run(['javac','-sourcepath',repo/'copimine-dungeon/src','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,domain,*shared,*sorted((src/'src').rglob('*.java')),src/'TrampleTest.java'],check=True)
+    domain=repo/'copimine-end-event/src/me/copimine/endevent/domain'
+    # The whole approved event rule set is pure Java. It is compiled into the
+    # mod so the Fabric runtime executes exactly the same arithmetic that the
+    # Paper release and its 2,900-test suite accepted. Only three pure runtime
+    # value types are needed by those rules.
+    domain_files=sorted(domain.rglob('*.java'))+[
+        repo/'copimine-end-event/src/me/copimine/endevent/runtime/RealitySplitEchoDuelState.java',
+        repo/'copimine-end-event/src/me/copimine/endevent/runtime/RealitySplitTrialController.java',
+        repo/'copimine-end-event/src/me/copimine/endevent/runtime/RealitySplitChamberController.java']
+    dungeon_domain=sorted((repo/'copimine-dungeon/src/me/copimine/dungeon/domain').rglob('*.java'))
+    def argfile(name,args):
+        file=work/name
+        file.write_text('\n'.join('"'+str(a).replace('\\','/')+'"' for a in args),encoding='utf-8')
+        return '@'+name
+    compile_args=['-sourcepath',repo/'copimine-dungeon/src','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,
+                  *domain_files,*dungeon_domain,*shared,*sorted((src/'src').rglob('*.java')),src/'TrampleTest.java']
+    subprocess.run(['javac',argfile('javac.args',compile_args)],check=True)
     subprocess.run(['java','-cp',classes,'me.copimine.fabric.TrampleTest'],check=True)
     out=work/'CopiMine-26.4-preview.jar'
     with zipfile.ZipFile(out,'w') as z:
@@ -56,6 +71,10 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         rune_gate(z)
         add('fabric.mod.json',src/'fabric.mod.json')
         add('copimine.server.mixins.json',src/'copimine.server.mixins.json')
+        add('assets/copimine/sounds.json',repo/'build/minecraft-26.3/client/resources/main/assets/copimine/sounds.json')
+        soundroot=repo/'build/minecraft-26.3/client/resources/main/assets/copimine/sounds'
+        for f in sorted(soundroot.rglob('*.ogg')):
+            add('assets/copimine/sounds/'+f.relative_to(soundroot).as_posix(),f)
         add('META-INF/jars/'+api,Path(api))
         add('assets/copimine/textures/ram_fault.png',repo/'tools/minecraft-26.3/client/src/main/resources/assets/copimineclient/textures/entity/ram_fault.png')
         assets=Path('assets/copimineclient')
@@ -66,9 +85,23 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         add(eyes,original/eyes)
         atlas=assets/'textures/entity/end_rift_user_boss.png'
         add(atlas.as_posix(),original/atlas)
-        for name in ['end_rift_ram_siege',*[f'rift_sovereign_{i}' for i in range(4)]]:
+        for name in (['end_rift_ram_siege',*[f'rift_sovereign_{i}' for i in range(4)]]
+                +['end_rift_enderman','end_rift_skeleton','end_rift_spider','end_rift_warden',
+                  'end_rift_wave7_warden','end_rift_wave7_marksman','end_rift_wave7_archmage',
+                  'end_rift_spire_harbinger','end_rift_user_enderman','end_rift_user_enderman_scream',
+                  'end_rift_elite','end_rift_elite_skeleton','end_rift_elite_spider',
+                  'end_event_ritual_membrane','end_event_ritual_shell','end_rift_tentacle_hd',
+                  'end_event_rift_obelisk_full','end_event_rift_obelisk_damaged',
+                  'end_event_rift_obelisk_critical','end_event_rift_fireball',
+                  'dungeon_arena_warden']):
             rel=assets/'textures/entity'/(name+'.png')
-            add(rel.as_posix(),client/'resources'/rel)
+            source=(client/'resources'/rel) if (client/'resources'/rel).exists() else (original/rel)
+            if not source.exists():
+                print('SKIP missing texture',rel)
+                continue
+            add(rel.as_posix(),source)
+        portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
+        add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
         for f in sorted(classes.rglob('*.class')):
             if not f.name.startswith('TrampleTest'): add(f.relative_to(classes).as_posix(),f)
     with zipfile.ZipFile(out) as z:

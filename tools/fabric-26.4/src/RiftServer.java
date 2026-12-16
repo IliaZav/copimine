@@ -13,14 +13,16 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.*;
 import me.copimine.fabric.RiftMobs.Ram;
+import me.copimine.fabric.event.RiftService;
 import static net.minecraft.commands.Commands.literal;
 
-/** Isolated operator encounter. No access to Paper, production data or other players. */
+/** Operator surface. Every state change is authorized and executed on the server. */
 public final class RiftServer implements DedicatedServerModInitializer {
     private Trial trial;
     private RiftMobs.Actor preview;
     private ServerPlayer viewer;
     private int remaining;
+
     private int preview(ServerPlayer p, boolean echo, int form) {
         if (trial!=null || preview!=null || p.isSpectator()) return 0;
         var level=p.level();
@@ -33,6 +35,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
         actor.setNoAi(true);
         actor.setPermanentlyInvulnerable(true);
         actor.form(echo?p.getId():form);
+        actor.addTag("copimine.preview");
         if (echo) for (var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,
                 EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND)) {
             actor.setItemSlot(slot,p.getItemBySlot(slot).copy());
@@ -56,61 +59,100 @@ public final class RiftServer implements DedicatedServerModInitializer {
         viewer=null;
     }
     @Override public void onInitializeServer() {
+        me.copimine.fabric.event.PlayerProtection.register();
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment) ->
             dispatcher.register(literal("cmrift")
                 .requires(net.minecraft.commands.Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
-                .then(literal("status").executes(c -> {
-                    c.getSource().sendSuccess(() -> Component.literal("Fabric 26.4 / " +
-                        (preview!=null ? "preview "+remaining : trial == null ? "idle" : "trample tick "+trial.tick)),false);
+                .executes(c->{c.getSource().sendSuccess(()->Component.literal(RiftService.get().statusLine()),false);return 1;})
+                .then(literal("status").executes(c->{c.getSource().sendSuccess(()->Component.literal(RiftService.get().statusLine()),false);return 1;}))
+                .then(literal("selftest").executes(c->{
+                    RiftService.get().selftest(c.getSource().getServer());
+                    c.getSource().sendSuccess(()->Component.literal("SELFTEST OK: 7 волн и босс прошли серверный цикл."),false);
                     return 1;
                 }))
-                .then(literal("stop").executes(c -> { stop(); return 1; }))
-                .then(literal("echo").executes(c -> preview(c.getSource().getPlayerOrException(),true,0)))
+                .then(literal("start").executes(c->RiftService.get().start(c.getSource().getPlayerOrException())))
+                .then(literal("stop").executes(c->RiftService.get().stop(c.getSource().getPlayerOrException())))
+                .then(literal("resume").executes(c->RiftService.get().resume(c.getSource().getPlayerOrException())))
+                .then(literal("cleanup").executes(c->{RiftService.get().cleanup(true);stop();
+                    c.getSource().sendSuccess(()->Component.literal("Сцены и мобы ивента очищены."),false);return 1;}))
+                .then(literal("arena")
+                    .executes(c->RiftService.get().status(c.getSource().getPlayerOrException()))
+                    .then(literal("set").then(net.minecraft.commands.Commands.argument("radius",
+                            net.minecraft.commands.arguments.IntegerArgument.integer(16,256))
+                        .executes(c->RiftService.get().setArena(c.getSource().getPlayerOrException(),
+                            net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"radius"))))))
+                .then(literal("wave").then(net.minecraft.commands.Commands.argument("wave",
+                        net.minecraft.commands.arguments.IntegerArgument.integer(1,7))
+                    .executes(c->RiftService.get().wave(c.getSource().getPlayerOrException(),
+                        net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"wave")))))
+                .then(literal("boss").executes(c->RiftService.get().boss(c.getSource().getPlayerOrException(),1))
+                    .then(net.minecraft.commands.Commands.argument("phase",
+                            net.minecraft.commands.arguments.IntegerArgument.integer(1,4))
+                        .executes(c->RiftService.get().boss(c.getSource().getPlayerOrException(),
+                            net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"phase")))))
+                .then(literal("echo").executes(c->preview(c.getSource().getPlayerOrException(),true,0)))
                 .then(literal("guardian").then(net.minecraft.commands.Commands.argument("phase",
                         net.minecraft.commands.arguments.IntegerArgument.integer(1,4))
-                        .executes(c -> preview(c.getSource().getPlayerOrException(),false,
+                        .executes(c->preview(c.getSource().getPlayerOrException(),false,
                             net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"phase")-1))))
-                .then(literal("ram").executes(c -> {
-                    var p=c.getSource().getPlayerOrException();
-                    if (!ServerPlayNetworking.canSend(p,Protocol.Shock.ID)) {
-                        c.getSource().sendFailure(Component.literal("Нужен CopiMine 26.4"));
-                        return 0;
-                    }
-                    if (preview!=null || trial!=null || !p.onGround() || p.isSpectator()) return 0;
-                    var level=p.level();
-                    var at=p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(9));
-                    if (at.distanceToSqr(p.position())<64 || !level.hasChunkAt(net.minecraft.core.BlockPos.containing(at))) return 0;
-                    var ram=RiftMobs.RAM.create(level,EntitySpawnReason.COMMAND);
-                    if (ram==null) return 0;
-                    ram.snapTo(at,p.getYRot()+180,0);
-                    ram.setNoAi(true);
-                    ram.beginStomp(level.getGameTime());
-                    ram.setPermanentlyInvulnerable(true);
-                    ram.setSilent(true);
-
-                    if (!level.noCollision(ram) || level.noCollision(ram,ram.getBoundingBox().move(0,-.1,0))
-                            || !level.addFreshEntity(ram)) {
-                        c.getSource().sendFailure(Component.literal("Нужна ровная площадка перед игроком"));
-                        return 0;
-                    }
-                    trial=new Trial(p,ram); ram.addTag("copimine.trample.preview");
+                .then(literal("preview")
+                    .then(literal("ram").executes(c->ram(c.getSource().getPlayerOrException())))
+                    .then(literal("echo").executes(c->preview(c.getSource().getPlayerOrException(),true,0))))
+                .then(literal("ram").executes(c->ram(c.getSource().getPlayerOrException())))
+                .then(literal("performance").executes(c->{
+                    var server=c.getSource().getServer();
+                    c.getSource().sendSuccess(()->Component.literal("Тики: "+server.getTickCount()
+                            +" • игроков: "+server.getPlayerList().getPlayerCount()
+                            +" • фаза: "+RiftService.get().phase()),false);
                     return 1;
                 }))));
         ServerEntityEvents.ENTITY_LOAD.register((entity,world) -> {
-            if (entity instanceof Ram && entity.entityTags().contains("copimine.trample.preview")
-                    && (trial == null || trial.ram != entity))
+            if ((entity instanceof Ram && entity.entityTags().contains("copimine.trample.preview"))
+                    || entity.entityTags().contains("copimine.preview"))
                 world.getServer().execute(() -> {
-                    if (trial == null || trial.ram != entity) entity.discard();
+                    if ((trial == null || trial.ram != entity) && preview != entity) entity.discard();
                 });
+        });
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            RiftService.get().attach(server);
+            System.out.println("COPIMINE_RIFT_READY 26.4 event-runtime-v3");
+        });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            stop();
+            RiftService.get().cleanup(true);
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (preview!=null && (--remaining<=0 || viewer.hasDisconnected() || !viewer.isAlive()
                     || preview.level()!=viewer.level() || !preview.isAlive() || viewer.distanceToSqr(preview)>1600)) stop();
             if (trial!=null && !trial.advance(server)) stop();
+            RiftService.get().tick(server);
         });
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> stop());
-        ServerLifecycleEvents.SERVER_STARTED.register(server ->
-            System.out.println("COPIMINE_RIFT_READY 26.4 training-only"));
+    }
+
+    private int ram(ServerPlayer p){
+        if (!ServerPlayNetworking.canSend(p,Protocol.Shock.ID)) {
+            p.sendSystemMessage(Component.literal("Нужен CopiMine 26.4"));
+            return 0;
+        }
+        if (preview!=null || trial!=null || !p.onGround() || p.isSpectator()) return 0;
+        var level=p.level();
+        var at=p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(9));
+        if (at.distanceToSqr(p.position())<64 || !level.hasChunkAt(net.minecraft.core.BlockPos.containing(at))) return 0;
+        var ram=RiftMobs.RAM.create(level,EntitySpawnReason.COMMAND);
+        if (ram==null) return 0;
+        ram.snapTo(at,p.getYRot()+180,0);
+        ram.setNoAi(true);
+        ram.beginStomp(level.getGameTime(),1);
+        ram.setPermanentlyInvulnerable(true);
+        ram.setSilent(true);
+        ram.addTag("copimine.trample.preview");
+        if (!level.noCollision(ram) || level.noCollision(ram,ram.getBoundingBox().move(0,-.1,0))
+                || !level.addFreshEntity(ram)) {
+            p.sendSystemMessage(Component.literal("Нужна ровная площадка перед игроком"));
+            return 0;
+        }
+        trial=new Trial(p,ram);
+        return 1;
     }
 
     private static final class Trial implements Trample.Output {
@@ -132,18 +174,20 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 return true;
             }
             var direction=player.position().subtract(ram.position()).multiply(1,0,1);
-            if (direction.lengthSqr()>9) {
-                var step=direction.normalize().scale(.12);
-                ram.setYRot((float)Math.toDegrees(Math.atan2(-step.x,step.z)));
-                ram.setYBodyRot(ram.getYRot());
-                ram.move(MoverType.SELF,step);
-            }
-            return cast.advance(ram.getX(),ram.getZ(),List.of(new Trample.Body(player.getUUID(),
+            var step=RamMotion.march(ram.getYRot(),direction.x,direction.z,tick-1,ram.beats());
+            ram.setYRot(step.yaw());
+            ram.setYBodyRot(step.yaw());
+            ram.setYHeadRot(step.yaw());
+            var move=new net.minecraft.world.phys.Vec3(step.dx(),0,step.dz());
+            var next=ram.getBoundingBox().move(move);
+            if (ram.level().noCollision(ram,next) && !ram.level().noCollision(ram,next.move(0,-.1,0)))
+                ram.move(MoverType.SELF,move);
+            return cast.advance(ram.getX(),ram.getZ(),step.yaw(),List.of(new Trample.Body(player.getUUID(),
                     player.getX(),player.getZ(),player.getY()-floor,player.onGround())),this);
         }
         public void draw(Trample.Front f) {
             var level=player.level();
-            if (f.contact()) level.playSound(null,ram.blockPosition(),SoundEvents.RAVAGER_STEP,
+            if (f.contact()) level.playSound(null,f.x(),floor,f.z(),SoundEvents.RAVAGER_STEP,
                     SoundSource.HOSTILE,1.3f,f.finale()?.5f:.8f);
             if (f.contact()) ServerPlayNetworking.send(player,
                     new Protocol.Shock(level.getGameTime(),f.x(),floor,f.z(),f.finale()));

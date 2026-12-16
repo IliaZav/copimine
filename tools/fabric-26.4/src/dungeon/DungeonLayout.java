@@ -7,7 +7,7 @@ import me.copimine.dungeon.domain.Cuboid;
 
 /** Immutable layout. A door owns only the mod's blocks placed in a clear opening. */
 public final class DungeonLayout {
-    public enum Kind { REGION, GATE, ENTRY }
+    public enum Kind { ROOM, CORRIDOR, ENTRANCE, EXIT, SPAWN, TRIGGER, SECRET, WAVE, MUSIC, CHECKPOINT, CAMERA, REGION, GATE, ENTRY }
     public record Area(String name,String dimension,Kind kind,Cuboid box,boolean enabled) {
         public Area {
             if(!name.matches("[a-z0-9_-]{1,40}") || !dimension.matches("[a-z0-9_.-]+:[a-z0-9_./-]+"))
@@ -15,7 +15,7 @@ public final class DungeonLayout {
             if(box.minX() < -30000000 || box.maxX()>30000000 || box.minZ() < -30000000 ||
                     box.maxZ()>30000000 || box.minY() < -2048 || box.maxY()>2047)
                 throw new IllegalArgumentException("За пределами мира");
-            int max=kind==Kind.GATE?32:512;
+            int max=kind==Kind.GATE?32:kind==Kind.CAMERA?4:kind==Kind.TRIGGER||kind==Kind.SPAWN||kind==Kind.MUSIC?64:512;
             if(box.sizeX()>max || box.sizeY()>max || box.sizeZ()>max)
                 throw new IllegalArgumentException("Слишком большая область");
             if(kind==Kind.GATE && (box.sizeX()!=1 && box.sizeZ()!=1))

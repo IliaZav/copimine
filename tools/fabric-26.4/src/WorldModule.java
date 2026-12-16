@@ -26,6 +26,14 @@ public final class WorldModule implements DedicatedServerModInitializer {
         if(target.dimension()==Level.END) return current==null || !current.end();
         return false;
     }
+    /** Official victory is the only automatic opener. The value is persisted. */
+    public static void openEnd(MinecraftServer server){
+        var current=settings;
+        if(current==null||current.end())return;
+        var next=new WorldSettings(current.nether(),true,current.radius());
+        try{next.save(FILE);settings=next;apply(server);}
+        catch(IOException e){throw new UncheckedIOException(e);}
+    }
     private static void apply(MinecraftServer server) {
         var world=server.overworld();
         var center=world.getRespawnData().pos();

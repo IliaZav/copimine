@@ -1,5 +1,7 @@
 package me.copimine.fabric;
 
+import me.copimine.fabric.event.RiftService;
+
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.network.syncher.*;
@@ -7,60 +9,259 @@ import net.minecraft.core.registries.*;
 import net.minecraft.resources.*;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+import net.minecraft.world.phys.Vec3;
 
+/**
+ * Every combat actor is a real registered copimine entity. Nothing here is an
+ * invisible vanilla carrier: the entity owns its hitbox, health, state and AI.
+ */
 public final class RiftMobs {
-    public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f);
-    public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f);
-    public static final EntityType<Guardian> GUARDIAN=type("rift_guardian",Guardian::new,2.6f,5f);
+    public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f,180);
+    public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f,80);
+    public static final EntityType<Guardian> GUARDIAN=type("rift_guardian",Guardian::new,2.6f,5f,900);
+    public static final EntityType<Carrier> CARRIER=type("rift_carrier",Carrier::new,.65f,2.9f,44);
+    public static final EntityType<Riftling> RIFTLING=type("riftling",Riftling::new,.8f,1.5f,30);
+    public static final EntityType<Riftling> RIFT_ENDER=type("rift_ender",Riftling::new,.65f,2.6f,40);
+    public static final EntityType<Riftling> RIFT_SPIDER=type("rift_spider",Riftling::new,1.2f,1.0f,34);
+    public static final EntityType<Riftling> RIFT_SKELETON=type("rift_skeleton",Riftling::new,.65f,2.0f,34);
+    public static final EntityType<Warden> WARDEN=type("rift_warden",Warden::new,1.0f,2.9f,420);
+    public static final EntityType<Marksman> MARKSMAN=type("rift_marksman",Marksman::new,.65f,2.1f,120);
+    public static final EntityType<Archmage> ARCHMAGE=type("rift_archmage",Archmage::new,.65f,2.0f,260);
+    public static final EntityType<Harbinger> HARBINGER=type("spire_harbinger",Harbinger::new,.8f,3.4f,180);
+    public static final EntityType<Shade> SHADE=type("fog_shade",Shade::new,.6f,1.9f,24);
+    public static final EntityType<Portal> PORTAL=type("rift_portal",Portal::new,5f,7f,0);
+    public static final EntityType<Obelisk> OBELISK=type("rift_obelisk",Obelisk::new,1.8f,5f,0);
+    public static final EntityType<Core> CORE=type("rift_core",Core::new,3f,3f,0);
+    public static final EntityType<Tentacle> TENTACLE=type("rift_tentacle",Tentacle::new,1.2f,8f,0);
+    public static final EntityType<Fireball> FIREBALL=type("rift_fireball",Fireball::new,.7f,.7f,0);
 
-    private static <T extends Actor> EntityType<T> type(String path,EntityType.EntityFactory<T> factory,float w,float h) {
+    private static <T extends Entity> EntityType<T> type(String path,EntityType.EntityFactory<T> factory,
+                                                        float w,float h,double hp) {
         var key=ResourceKey.create(Registries.ENTITY_TYPE,Identifier.fromNamespaceAndPath("copimine",path));
-        var type=EntityType.Builder.of(factory,MobCategory.MISC).sized(w,h).noSave()
-                .clientTrackingRange(10).updateInterval(1).build(key);
-        Registry.register(BuiltInRegistries.ENTITY_TYPE,key,type);
-        return type;
+        var built=EntityType.Builder.of(factory,hp>0?MobCategory.MONSTER:MobCategory.MISC)
+                .sized(w,h).noSave().clientTrackingRange(10).updateInterval(1).build(key);
+        Registry.register(BuiltInRegistries.ENTITY_TYPE,key,built);
+        if (hp>0) FabricDefaultAttributeRegistry.register((EntityType<? extends LivingEntity>)(EntityType<?>)built,Mob.createMobAttributes()
+                .add(Attributes.MAX_HEALTH,hp).add(Attributes.MOVEMENT_SPEED,.28)
+                .add(Attributes.ATTACK_DAMAGE,7).add(Attributes.FOLLOW_RANGE,64)
+                .add(Attributes.KNOCKBACK_RESISTANCE,.25));
+        return built;
     }
-    public static void register() {
-        attributes(RAM,180,.28,8);
-        attributes(ECHO,30,.31,4);
-        attributes(GUARDIAN,600,.24,12);
-    }
-    private static void attributes(EntityType<? extends Actor> type,double hp,double speed,double damage) {
-        FabricDefaultAttributeRegistry.register(type,Mob.createMobAttributes()
-                .add(Attributes.MAX_HEALTH,hp).add(Attributes.MOVEMENT_SPEED,speed)
-                .add(Attributes.ATTACK_DAMAGE,damage).add(Attributes.FOLLOW_RANGE,48));
-    }
+    public static void register() {}
+
+    /** Shared authoritative event identity and role on every actor. */
     public abstract static class Actor extends PathfinderMob {
-        private static final EntityDataAccessor<Integer> FORM=SynchedEntityData.defineId(Actor.class,EntityDataSerializers.INT);
-        @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
-            super.defineSynchedData(data);
-            data.define(FORM,0);
-        }
-        public void form(int value){entityData.set(FORM,value);}
-        public int form(){return entityData.get(FORM);}
+        private static final EntityDataAccessor<Long> GENERATION=
+                SynchedEntityData.defineId(Actor.class,EntityDataSerializers.LONG);
+        private static final EntityDataAccessor<Integer> ROLE=
+                SynchedEntityData.defineId(Actor.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> VARIANT=
+                SynchedEntityData.defineId(Actor.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> ARMOUR=
+                SynchedEntityData.defineId(Actor.class,EntityDataSerializers.INT);
         protected Actor(EntityType<? extends Actor> type,Level world) {
             super(type,world);
             setPersistenceRequired();
+            setCanPickUpLoot(false);
         }
-    }
-    public static final class Ram extends Actor {
-        private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.LONG);
-        Ram(EntityType<Ram> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
             super.defineSynchedData(data);
-            data.define(START,-1L);
+            data.define(GENERATION,0L);data.define(ROLE,0);data.define(VARIANT,0);data.define(ARMOUR,0);
         }
-        public void beginStomp(long tick){entityData.set(START,tick);}
+        public void bind(long generation,int role,int variant){
+            entityData.set(GENERATION,generation);entityData.set(ROLE,role);entityData.set(VARIANT,variant);
+        }
+        public long generation(){return entityData.get(GENERATION);}
+        public int role(){return entityData.get(ROLE);}
+        public int variant(){return entityData.get(VARIANT);}
+        public void form(int value){entityData.set(VARIANT,value);}
+        public int form(){return entityData.get(VARIANT);}
+        public int armour(){return entityData.get(ARMOUR);}
+        public void armour(int value){entityData.set(ARMOUR,Math.max(0,Math.min(7,value)));}
+        /** The event director owns every combat decision. */
+        @Override public void tick(){
+            super.tick();
+            if(!level().isClientSide()) RiftService.get().tickActor(this);
+        }
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+    }
+
+    public static final class Carrier extends Actor {
+        public Carrier(EntityType<Carrier> t,Level l){super(t,l);}
+        public boolean charging=true;
+        @Override public void die(net.minecraft.world.damagesource.DamageSource source){
+            super.die(source);
+            if(!level().isClientSide()) RiftService.get().carrierDied(this);
+        }
+    }
+    public static final class Riftling extends Actor {
+        public Riftling(EntityType<Riftling> t,Level l){super(t,l);}
+    }
+    public static final class Warden extends Monster {
+        public long lastStrike,nextStrike; public boolean enraged; public double lastKnownX,lastKnownZ;
+        public Warden(EntityType<Warden> t,Level l){super(t,l);setPersistenceRequired();}
+        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickWarden(this);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+    }
+    public static final class Marksman extends Monster {
+        public long nextShot; public int shots; public boolean defender;
+        public Marksman(EntityType<Marksman> t,Level l){super(t,l);setPersistenceRequired();}
+        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickMarksman(this);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+    }
+    public static final class Archmage extends Monster {
+        public long nextCast,castUntil; public int spell;
+        public Archmage(EntityType<Archmage> t,Level l){super(t,l);setPersistenceRequired();}
+        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickArchmage(this);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+    }
+    public static final class Harbinger extends Monster {
+        public long nextShot; public int mode;
+        public Harbinger(EntityType<Harbinger> t,Level l){super(t,l);setPersistenceRequired();}
+        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickHarbinger(this);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+    }
+    public static final class Shade extends Monster {
+        public long nextHit;
+        public Shade(EntityType<Shade> t,Level l){super(t,l);setPersistenceRequired();}
+        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickShade(this);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+    }
+
+    public static final class Ram extends Actor {
+        private static final EntityDataAccessor<Integer> BEATS=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.LONG);
+        private static final EntityDataAccessor<Integer> MODE=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.INT);
+        public Ram(EntityType<Ram> type,Level level) {super(type,level);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
+            super.defineSynchedData(data);data.define(START,-1L);data.define(BEATS,5);data.define(MODE,0);
+        }
+        public int beats(){return entityData.get(BEATS);}
+        public int mode(){return entityData.get(MODE);}
+        public void mode(int value){entityData.set(MODE,value);}
+        public void beginStomp(long tick,int participants){
+            entityData.set(BEATS,me.copimine.endevent.domain.RamMovingEarthquakePolicy.beatsFor(participants));
+            entityData.set(START,tick);
+        }
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel world,
+                                            net.minecraft.world.damagesource.DamageSource source,float amount){
+            if(armour()>0) amount*=0.22f;
+            return super.hurtServer(world,source,amount);
+        }
+        public void stopStomp(){entityData.set(START,-1L);}
         public float stompTime(float partial){
             long start=entityData.get(START);
             return start<0?-1:level().getGameTime()-start+partial;
         }
     }
     public static final class Echo extends Actor {
-        Echo(EntityType<Echo> type,Level level) {super(type,level);}
+        public Echo(EntityType<Echo> type,Level level) {super(type,level);}
+        /** Owner id encoded in the variant field; the client resolves the skin. */
+        public void owner(int entityId){form(entityId);}
     }
     public static final class Guardian extends Actor {
-        Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
+        private static final EntityDataAccessor<Integer> PHASE=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> CAST=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> CAST_TICKS=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
+        public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder data){
+            super.defineSynchedData(data);data.define(PHASE,0);data.define(CAST,0);data.define(CAST_TICKS,0);
+        }
+        public int phase(){return entityData.get(PHASE);}
+        public void phase(int value){entityData.set(PHASE,Math.clamp(value,0,3));}
+        public int cast(){return entityData.get(CAST);}
+        public int castTicks(){return entityData.get(CAST_TICKS);}
+        public void cast(int id,int ticks){entityData.set(CAST,id);entityData.set(CAST_TICKS,ticks);}
+    }
+
+    /** Non-living authored construction. Damage and lifecycle are server-owned. */
+    public abstract static class Structure extends Entity {
+        private static final EntityDataAccessor<Integer> HP=SynchedEntityData.defineId(Structure.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> MAX=SynchedEntityData.defineId(Structure.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Long> GENERATION=SynchedEntityData.defineId(Structure.class,EntityDataSerializers.LONG);
+        protected Structure(EntityType<? extends Structure> t,Level l){super(t,l);setNoGravity(true);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder d){
+            d.define(HP,0);d.define(MAX,1);d.define(GENERATION,0L);
+        }
+        public void setup(long generation,int max){entityData.set(GENERATION,generation);entityData.set(MAX,Math.max(1,max));entityData.set(HP,max);}
+        public long generation(){return entityData.get(GENERATION);}
+        public int hp(){return entityData.get(HP);}
+        public int maxHp(){return entityData.get(MAX);}
+        public void hp(int v){entityData.set(HP,Math.max(0,Math.min(maxHp(),v)));}
+        @Override public boolean isPickable(){return true;}
+        @Override public boolean isPushable(){return false;}
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickStructure(this);}
+    }
+
+    public static final class Portal extends Structure {
+        public long progress; public int index;
+        public Portal(EntityType<Portal> t,Level l){super(t,l);}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){return false;}
+    }
+    public static final class Obelisk extends Structure {
+        public int index; public long nextFire; public boolean critical;
+        public Obelisk(EntityType<Obelisk> t,Level l){super(t,l);}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){return false;}
+    }
+    public static final class Core extends Structure {
+        public int delivered;
+        public Core(EntityType<Core> t,Level l){super(t,l);}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){return false;}
+        @Override public net.minecraft.world.InteractionResult interact(net.minecraft.world.entity.player.Player player,
+                net.minecraft.world.InteractionHand hand,Vec3 hit){
+            if(level().isClientSide()) return net.minecraft.world.InteractionResult.SUCCESS;
+            if(player instanceof net.minecraft.server.level.ServerPlayer p){
+                int result=RiftService.get().deliver(p);
+                return result==1?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
+            }
+            return net.minecraft.world.InteractionResult.PASS;
+        }
+    }
+    public static final class Tentacle extends Structure {
+        public int slot; public int kind; public int animation=0;
+        public Tentacle(EntityType<Tentacle> t,Level l){super(t,l);}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){return false;}
+    }
+
+    /** Server-owned projectile with an explicit owner, target and reflect rule. */
+    public static final class Fireball extends Entity {
+        private static final EntityDataAccessor<Integer> OWNER=SynchedEntityData.defineId(Fireball.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> TARGET=SynchedEntityData.defineId(Fireball.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Integer> BOUNCE=SynchedEntityData.defineId(Fireball.class,EntityDataSerializers.INT);
+        public long birth; public boolean reflected;
+        public Fireball(EntityType<Fireball> t,Level l){super(t,l);setNoGravity(true);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder d){
+            d.define(OWNER,-1);d.define(TARGET,-1);d.define(BOUNCE,0);
+        }
+        public void fire(int owner,int target,int bounces){entityData.set(OWNER,owner);entityData.set(TARGET,target);entityData.set(BOUNCE,bounces);}
+        public void reflectedTo(int owner){entityData.set(TARGET,owner);}
+        public int owner(){return entityData.get(OWNER);}
+        public int target(){return entityData.get(TARGET);}
+        public int bounces(){return entityData.get(BOUNCE);}
+        @Override public boolean isPickable(){return true;}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){
+            if(level().isClientSide())return false;
+            return RiftService.get().reflectFireball(this,s);
+        }
+        @Override protected void readAdditionalSaveData(ValueInput in){}
+        @Override protected void addAdditionalSaveData(ValueOutput out){}
+        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickFireball(this);}
     }
 }

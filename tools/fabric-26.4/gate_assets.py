@@ -10,6 +10,12 @@ def rune_gate(archive):
         from zipfile import ZipInfo,ZIP_DEFLATED
         if not isinstance(data,bytes): data=json.dumps(data).encode()
         archive.writestr(ZipInfo(base+path),data,compress_type=ZIP_DEFLATED)
+    # One white emissive carrier: every batched effect quad reuses this texture.
+    white=bytearray()
+    for _ in range(8*8):
+        white.extend((255,255,255,255))
+    header=struct.pack('>IIBBBBB',8,8,8,6,0,0,0)
+    put('textures/effect/white.png',bytes.fromhex('89504e470d0a1a0a')+chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(white))+chunk(b'IEND',b''))
     put('blockstates/rune_gate.json',{'variants':{'':{'model':'copimine:block/rune_gate'}}})
     put('models/block/rune_gate.json',{'parent':'minecraft:block/cube_all','textures':{'all':'copimine:block/rune_gate'}})
     put('textures/block/rune_gate.png.mcmeta',{'animation':{'frametime':4,'interpolate':True}})

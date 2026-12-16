@@ -1,0 +1,76 @@
+package me.copimine.fabric.event;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.*;
+
+/** Durable attempt identity. A restart never invents a fresh official run. */
+public final class RunState {
+    public long generation;
+    public String phase="UNCONFIGURED";
+    public int wave;
+    public int progress;
+    public int target;
+    public double bossHealth;
+    public int ramPlate=7;
+    public int deliveries;
+    public int cycles;
+    public final LinkedHashSet<UUID> roster=new LinkedHashSet<>();
+    public final LinkedHashSet<String> paid=new LinkedHashSet<>();
+    public boolean official;
+
+    public static RunState fresh(long generation,Collection<UUID> players){
+        var state=new RunState();
+        state.generation=generation;state.official=true;
+        state.roster.addAll(players);
+        return state;
+    }
+    public boolean active(){
+        return official && !phase.equals("UNCONFIGURED") && !phase.equals("UNLOCKED") && !phase.equals("CLEAN");
+    }
+    public void save(Path file) throws IOException {
+        Files.createDirectories(file.getParent());
+        var p=new Properties();
+        p.setProperty("generation",Long.toString(generation));
+        p.setProperty("phase",phase);
+        p.setProperty("wave",Integer.toString(wave));
+        p.setProperty("progress",Integer.toString(progress));
+        p.setProperty("target",Integer.toString(target));
+        p.setProperty("bossHealth",Double.toString(bossHealth));
+        p.setProperty("ramPlate",Integer.toString(ramPlate));
+        p.setProperty("deliveries",Integer.toString(deliveries));
+        p.setProperty("cycles",Integer.toString(cycles));
+        p.setProperty("official",Boolean.toString(official));
+        p.setProperty("roster",roster.stream().map(UUID::toString).sorted().reduce("",(a,b)->a.isEmpty()?b:a+","+b));
+        p.setProperty("paid",String.join(",",paid));
+        var tmp=Files.createTempFile(file.getParent(),"run-",".tmp");
+        try {
+            try(var out=Files.newOutputStream(tmp)){p.store(out,"CopiMine End Rift attempt");}
+            Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        } finally {Files.deleteIfExists(tmp);}
+    }
+    public static RunState load(Path file) throws IOException {
+        if(Files.notExists(file)) return null;
+        var p=new Properties();
+        try(var in=Files.newInputStream(file)){p.load(in);}
+        var s=new RunState();
+        try {
+            s.generation=Long.parseLong(p.getProperty("generation","0"));
+            s.phase=p.getProperty("phase","UNCONFIGURED");
+            s.wave=Integer.parseInt(p.getProperty("wave","0"));
+            s.progress=Integer.parseInt(p.getProperty("progress","0"));
+            s.target=Integer.parseInt(p.getProperty("target","0"));
+            s.bossHealth=Double.parseDouble(p.getProperty("bossHealth","0"));
+            s.ramPlate=Integer.parseInt(p.getProperty("ramPlate","7"));
+            s.deliveries=Integer.parseInt(p.getProperty("deliveries","0"));
+            s.cycles=Integer.parseInt(p.getProperty("cycles","0"));
+            s.official=Boolean.parseBoolean(p.getProperty("official","false"));
+            for(String id:p.getProperty("roster","").split(",")) if(!id.isBlank()) s.roster.add(UUID.fromString(id));
+            for(String id:p.getProperty("paid","").split(",")) if(!id.isBlank()) s.paid.add(id);
+        } catch(RuntimeException e){throw new IOException("Invalid attempt state",e);}
+        return s;
+    }
+    public void delete(Path file) throws IOException {Files.deleteIfExists(file);}
+}

@@ -58,6 +58,8 @@ public final class RiftMobs {
         var built=EntityType.Builder.of(factory,MobCategory.MISC)
                 .sized(w,h).clientTrackingRange(10).updateInterval(1).build(key);
         Registry.register(BuiltInRegistries.ENTITY_TYPE,key,built);
+        FabricDefaultAttributeRegistry.register((EntityType<? extends LivingEntity>)(EntityType<?>)built,
+                Mob.createMobAttributes().add(Attributes.MAX_HEALTH,20).add(Attributes.MOVEMENT_SPEED,.1));
         return built;
     }
     public static void register() {}

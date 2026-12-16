@@ -329,6 +329,8 @@ public final class RiftService {
             for(int i=0;i<30;i++)tick(server);
             spawnBoss(world);
             for(int i=0;i<20;i++)tick(server);
+            var statue=spawn(world,RiftMobs.STATUE,spawn.getX()+2.5,spawn.getY(),spawn.getZ()+.5);
+            if(statue!=null)statue.discard();
         }catch(RuntimeException e){
             e.printStackTrace();
             cleanup(true);state=null;phase=EventPhase.UNCONFIGURED;

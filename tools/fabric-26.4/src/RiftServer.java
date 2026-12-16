@@ -17,12 +17,13 @@ import static net.minecraft.commands.Commands.literal;
 
 /** Isolated operator encounter. No access to Paper, production data or other players. */
 public final class RiftServer implements DedicatedServerModInitializer {
+    private SiegeCourse siege;
     private Trial trial;
     private RiftMobs.Actor preview;
     private ServerPlayer viewer;
     private int remaining;
     private int preview(ServerPlayer p, boolean echo, int form) {
-        if (trial!=null || preview!=null || p.isSpectator()) return 0;
+        if (siege!=null || trial!=null || preview!=null || p.isSpectator()) return 0;
         var level=p.level();
         var at=p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(6));
         if(at.distanceToSqr(p.position())<25 || !level.hasChunkAt(net.minecraft.core.BlockPos.containing(at))) return 0;
@@ -45,6 +46,8 @@ public final class RiftServer implements DedicatedServerModInitializer {
         return 1;
     }
     private void stop() {
+        if(siege!=null)siege.close();
+        siege=null;
         if (trial != null) {
             trial.ram.discard();
             if (!trial.player.hasDisconnected() && ServerPlayNetworking.canSend(trial.player,Protocol.Shock.ID))
@@ -61,7 +64,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 .requires(net.minecraft.commands.Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .then(literal("status").executes(c -> {
                     c.getSource().sendSuccess(() -> Component.literal("Fabric 26.4 / " +
-                        (preview!=null ? "preview "+remaining : trial == null ? "idle" : "trample tick "+trial.tick)),false);
+                        (siege!=null?"siege "+siege.stage+"/7":preview!=null ? "preview "+remaining : trial == null ? "idle" : "trample tick "+trial.tick)),false);
                     return 1;
                 }))
                 .then(literal("stop").executes(c -> { stop(); return 1; }))
@@ -70,13 +73,19 @@ public final class RiftServer implements DedicatedServerModInitializer {
                         net.minecraft.commands.arguments.IntegerArgument.integer(1,4))
                         .executes(c -> preview(c.getSource().getPlayerOrException(),false,
                             net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"phase")-1))))
+                .then(literal("siege").executes(c -> {
+                    if(siege!=null || preview!=null || trial!=null)return 0;
+                    siege=SiegeCourse.start(c.getSource().getPlayerOrException());
+                    if(siege==null)c.getSource().sendFailure(Component.literal("Нужна свободная ровная площадка"));
+                    return siege==null?0:1;
+                }))
                 .then(literal("ram").executes(c -> {
                     var p=c.getSource().getPlayerOrException();
                     if (!ServerPlayNetworking.canSend(p,Protocol.Shock.ID)) {
                         c.getSource().sendFailure(Component.literal("Нужен CopiMine 26.4"));
                         return 0;
                     }
-                    if (preview!=null || trial!=null || !p.onGround() || p.isSpectator()) return 0;
+                    if (siege!=null || preview!=null || trial!=null || !p.onGround() || p.isSpectator()) return 0;
                     var level=p.level();
                     var at=p.position().add(p.getLookAngle().multiply(1,0,1).normalize().scale(9));
                     if (at.distanceToSqr(p.position())<64 || !level.hasChunkAt(net.minecraft.core.BlockPos.containing(at))) return 0;
@@ -106,6 +115,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (preview!=null && (--remaining<=0 || viewer.hasDisconnected() || !viewer.isAlive()
                     || preview.level()!=viewer.level() || !preview.isAlive() || viewer.distanceToSqr(preview)>1600)) stop();
+            if (siege!=null && !siege.advance()) stop();
             if (trial!=null && !trial.advance(server)) stop();
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> stop());

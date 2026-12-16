@@ -10,6 +10,8 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 
 public final class RiftMobs {
+    public static final EntityType<Tower> TOWER=type("siege_tower",Tower::new,5,11);
+    public static final EntityType<Tower> KEEP=type("siege_keep",Tower::new,7,17);
     public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f);
     public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f);
     public static final EntityType<Guardian> GUARDIAN=type("rift_guardian",Guardian::new,2.6f,5f);
@@ -22,6 +24,8 @@ public final class RiftMobs {
         return type;
     }
     public static void register() {
+        attributes(TOWER,100,0,0);
+        attributes(KEEP,100,0,0);
         attributes(RAM,180,.28,8);
         attributes(ECHO,30,.31,4);
         attributes(GUARDIAN,600,.24,12);
@@ -44,7 +48,32 @@ public final class RiftMobs {
             setPersistenceRequired();
         }
     }
+    public static final class Tower extends Actor {
+        private static final EntityDataAccessor<Long> RISE=SynchedEntityData.defineId(Tower.class,EntityDataSerializers.LONG);
+        private static final EntityDataAccessor<Boolean> FALL=SynchedEntityData.defineId(Tower.class,EntityDataSerializers.BOOLEAN);
+        @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
+            super.defineSynchedData(data);
+            data.define(RISE,0L);
+            data.define(FALL,false);
+        }
+        public void animate(boolean fall){
+            entityData.set(RISE,level().getGameTime());
+            entityData.set(FALL,fall);
+        }
+        public boolean collapsing(){return entityData.get(FALL);}
+        public float progress(float partial){
+            return Math.clamp((level().getGameTime()-entityData.get(RISE)+partial)/(collapsing()?38f:50f),0f,1f);
+        }
+        Tower(EntityType<Tower> type,Level world){super(type,world);}
+        @Override public boolean isPushable(){return false;}
+        @Override public boolean canBeCollidedWith(Entity other){return isAlive() && !collapsing();}
+        @Override public void push(Entity other){}
+        @Override public void push(double x,double y,double z){}
+    }
     public static final class Ram extends Actor {
+        private static final EntityDataAccessor<Integer> MOTION=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.INT);
+        public void motion(int id){entityData.set(MOTION,id);entityData.set(START,id==0?-1L:level().getGameTime());}
+        public int motion(){return entityData.get(MOTION);}
         private static final EntityDataAccessor<Integer> BEATS=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.LONG);
         Ram(EntityType<Ram> type,Level level) {super(type,level);}
@@ -52,6 +81,7 @@ public final class RiftMobs {
             super.defineSynchedData(data);
             data.define(START,-1L);
             data.define(BEATS,5);
+            data.define(MOTION,0);
         }
         public int beats(){return entityData.get(BEATS);}
         public void beginStomp(long tick,int participants){

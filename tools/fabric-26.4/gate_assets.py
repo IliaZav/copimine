@@ -39,6 +39,26 @@ def rune_gate(archive):
                 rows.extend(color)
     header=struct.pack('>IIBBBBB',32,384,8,2,0,0,0)
     put('textures/block/rune_gate.png',bytes.fromhex('89504e470d0a1a0a')+chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b''))
-    put('lang/ru_ru.json',{'block.copimine.rune_gate':'Печать врат','entity.copimine.rift_ram':'Таран Разлома',
+    stone=bytearray()
+    for y in range(32):
+        stone.append(0)
+        for tile in range(4):
+            for x in range(32):
+                rim=min(x,y,31-x,31-y)
+                u,v=abs(x-15.5),abs(y-15.5)
+                grain=(x*31+y*59+x*y*3)%14
+                if tile==0:
+                    joint=min((x+(y//8%2)*8)%16,y%8)
+                    rgb=(22,17,34) if joint==0 else (66,55,83) if joint==1 else (43,35,57)
+                elif tile==1:
+                    rgb=[(12,9,21),(101,84,124),(37,29,55)][rim] if rim<3 else (48,40,67)
+                elif tile==2:
+                    rgb=(223,167,84) if rim in (2,3) or (u==v and u>9) else (97,53,35) if rim>0 else (34,23,36)
+                else:
+                    rgb=(228,178,241) if u+v in (9,10) or (u<2 and v<6) else (120,52,219) if u+v<12 else (21,12,39)
+                stone.extend(min(255,c+grain) for c in rgb)
+    header=struct.pack('>IIBBBBB',128,32,8,2,0,0,0)
+    put('textures/citadel.png',bytes.fromhex('89504e470d0a1a0a')+chunk(b'IHDR',header)+chunk(b'IDAT',zlib.compress(stone))+chunk(b'IEND',b''))
+    put('lang/ru_ru.json',{'entity.copimine.siege_tower':'Башня Разлома','entity.copimine.siege_keep':'Цитадель','block.copimine.rune_gate':'Печать врат','entity.copimine.rift_ram':'Таран Разлома',
                            'entity.copimine.personal_echo':'Личное Эхо','entity.copimine.rift_guardian':'Страж Разлома'})
 

@@ -20,6 +20,8 @@ import net.minecraft.world.entity.EntityType;
 
 public final class NativeRenderers {
     public static void register() {
+        bind(RiftMobs.TOWER,TowerRenderer::new);
+        bind(RiftMobs.KEEP,TowerRenderer::new);
         bind(RiftMobs.RAM,RamRenderer::new);
         bind(RiftMobs.ECHO,EchoRenderer::new);
         bind(RiftMobs.GUARDIAN,GuardianRenderer::new);
@@ -39,6 +41,7 @@ public final class NativeRenderers {
             super.extractRenderState(actor,state,partial);
             var frame=(SiegeModel.Frame)state;
             frame.plates=actor.form();
+            frame.motion=actor.motion();
             frame.beats=actor.beats();
             frame.elapsed=actor.stompTime(partial);
         }

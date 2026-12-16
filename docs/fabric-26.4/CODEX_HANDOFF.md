@@ -55,9 +55,9 @@
 
 ## SHA-256
 
-- Задеплоенный на стенд JAR: `4dc5fcbfd4b576639aaf354fc688d353f3be0bad2c5697f6ba7bffc932ed54fb`.
+- Задеплоенный на стенд JAR: `adcdece1b8eb1f5ba6ccad66201b3d2c369ed0adc476e41989423966198d5d36`.
 - Последняя локальная сборка:
-  `4dc5fcbfd4b576639aaf354fc688d353f3be0bad2c5697f6ba7bffc932ed54fb`.
+  `adcdece1b8eb1f5ba6ccad66201b3d2c369ed0adc476e41989423966198d5d36`.
 - Старый JAR до смены:
   `42d51d7e53c46d2b9bd476f7402f382d253a455f4dddc616620f9259fdff9bd1`.
 

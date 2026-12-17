@@ -92,7 +92,7 @@ PARTIAL, а не PASS.
 - Base: `b115fd5a58d5532d9e0f90b17fd36a08bc5681cd`
 - Worktree: `D:\Desktop\Copimine\copimine-platform-overhaul`
 - Local artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`
-  SHA-256 `03684d1029c8f3c5df3668251fcd7d79320e9374c95bc9bcc033dce03a602b94`
+  SHA-256 `c401110c5aadff908a99f5bad6fdb237e107101411c16a69d3397e15f015dfe5`
   (rebuild before handoff; the hash changes with source).
 - New API contract: `docs/api/openapi.yaml`, `docs/api/README.md`.
 - New isolated tests: `tools/tests/test_api_contract.py` (4 passed).

@@ -6,6 +6,9 @@ Worktree: `D:\Desktop\Copimine\copimine-platform-overhaul`
 
 Эта ветка не переключает публичный сервер и не изменяет рабочую PostgreSQL.
 
+Локальный артефакт: `build/fabric-26.4/CopiMine-26.4-preview.jar`
+SHA-256 `c401110c5aadff908a99f5bad6fdb237e107101411c16a69d3397e15f015dfe5`.
+
 ## Реализовано в этой итерации
 
 ### API сайта и Discord

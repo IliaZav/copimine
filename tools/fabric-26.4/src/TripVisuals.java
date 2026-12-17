@@ -7,7 +7,7 @@ import net.minecraft.resources.Identifier;
 
 /** Per-entity cosmetic trip state. Expires locally; the server owns the source. */
 public final class TripVisuals {
-    private record Visual(UUID uuid,String mode,long start,long until){} 
+    private record Visual(UUID uuid,String mode,long start,long until){}
     private static final Map<Integer,Visual> VISUALS=new ConcurrentHashMap<>();
     private static final Identifier RAINBOW=tex("trip_rainbow");
     private static final Identifier SOUL=tex("trip_soul");

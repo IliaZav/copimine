@@ -61,14 +61,23 @@ public final class NativeRenderers {
     }
     static class EchoState extends HumanoidRenderState {
         Identifier skin;
+        boolean slim;
     }
-    static final class EchoRenderer extends HumanoidMobRenderer<RiftMobs.Echo,EchoState,HumanoidModel<EchoState>> {
+    static final class EchoModel extends HumanoidModel<EchoState> {
+        EchoModel(net.minecraft.client.model.geom.ModelPart part){super(part);}
+        @Override public void setupAnim(EchoState s){
+            super.setupAnim(s);
+            float arm=s.slim?.72f:1f;
+            rightArm.xScale=arm;leftArm.xScale=arm;
+        }
+    }
+    static final class EchoRenderer extends HumanoidMobRenderer<RiftMobs.Echo,EchoState,EchoModel> {
         EchoRenderer(EntityRendererProvider.Context c) {
-            super(c,new HumanoidModel<>(c.bakeLayer(ModelLayers.PLAYER)),.5f);
+            super(c,new EchoModel(c.bakeLayer(ModelLayers.PLAYER)),.5f);
             var armor=ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR,c.getModelSet(),HumanoidModel<EchoState>::new);
             addLayer(new net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer<>(this,armor,c.getEquipmentRenderer()));
             addLayer(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer<>(this));
-            addLayer(new net.minecraft.client.renderer.entity.layers.RenderLayer<EchoState,HumanoidModel<EchoState>>(this) {
+            addLayer(new net.minecraft.client.renderer.entity.layers.RenderLayer<EchoState,EchoModel>(this) {
                 final net.minecraft.client.renderer.rendertype.RenderType eyes=RenderTypes.eyes(
                         Identifier.fromNamespaceAndPath("copimine","textures/entity/end_event_echo_eyes.png"));
                 public void submit(PoseStack stack,SubmitNodeCollector out,int light,EchoState s,float yaw,float pitch) {
@@ -81,6 +90,7 @@ public final class NativeRenderers {
             super.extractRenderState(actor,s,partial);
             var p=actor.level().getEntity(actor.form()) instanceof net.minecraft.client.player.AbstractClientPlayer owner ? owner : null;
             s.skin=(p==null ? net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin() : p.getSkin()).body().texturePath();
+            s.slim=p!=null&&p.getSkin().model()==net.minecraft.world.entity.player.PlayerModelType.SLIM;
         }
         public Identifier getTextureLocation(EchoState s){return s.skin;}
         protected int getModelTint(EchoState state){return 0xffc7bed4;}

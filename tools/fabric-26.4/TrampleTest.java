@@ -109,6 +109,23 @@ public final class TrampleTest implements Trample.Output {
         return false;
     }
     public static void main(String[] args) throws Exception {
+        {
+            var director=new me.copimine.fabric.event.GuardianDirector();
+            var owner=UUID.randomUUID();
+            for(int form=0;form<4;form++){
+                director.enter(form,0,80);
+                if(director.begin(79,owner,0,0,0,5)!=null)throw new AssertionError("attack during transition");
+                var ids=new HashSet<Integer>();
+                for(long now=104;now<1600;now+=200){
+                    var cast=director.begin(now,owner,1,2,3,5);
+                    if(cast==null||cast.left(now+cast.skill().ticks)!=0 || director.begin(now,owner,4,5,6,5)!=null)
+                        throw new AssertionError("cast lock");
+                    ids.add(cast.skill().id);director.recover(now+cast.skill().ticks);
+                }
+                if(ids.size()!=new int[]{2,4,4,6}[form])throw new AssertionError("phase deck");
+            }
+            System.out.println("Guardian phase transitions, locked casts and attack sets OK");
+        }
         for(int seed=0;seed<49;seed++)if(!solvable(me.copimine.fabric.narcotics.Resonance.begin(seed)))
             throw new AssertionError("Impossible puzzle "+seed);
         {var a=UUID.randomUUID();var b=UUID.randomUUID();var c=UUID.randomUUID();
@@ -150,7 +167,26 @@ public final class TrampleTest implements Trample.Output {
         var ledger=new me.copimine.fabric.event.RewardLedger(file.resolve("rewards"));
         try{ledger.commit("test");throw new AssertionError("expected failure");}
         catch(java.io.IOException expected){if(ledger.paid("test"))throw new AssertionError("lost reward");}
+        var pendingFile=dir.resolve("pending-rewards");
+        var pending=new me.copimine.fabric.event.PendingRewards(pendingFile);
+        var pendingPlayer=new UUID(4,4);
+        pending.queue(pendingPlayer,"gen:4:wave:1",List.of(
+                new me.copimine.fabric.event.PendingRewards.Stack("EMERALD",8),
+                new me.copimine.fabric.event.PendingRewards.Stack("SEAL",1)));
+        pending.queue(pendingPlayer,"gen:4:wave:1",List.of(
+                new me.copimine.fabric.event.PendingRewards.Stack("EMERALD",8)));
+        var reloadedPending=new me.copimine.fabric.event.PendingRewards(pendingFile);
+        if(pending.size()!=1 || reloadedPending.size()!=1 || reloadedPending.forPlayer(pendingPlayer).size()!=1
+                || reloadedPending.forPlayer(pendingPlayer).getFirst().stacks().size()!=2)
+            throw new AssertionError("pending reward queue");
+        if(!reloadedPending.reserve("gen:4:wave:1"))throw new AssertionError("grant not reserved");
+        reloadedPending=new me.copimine.fabric.event.PendingRewards(pendingFile);
+        if(!reloadedPending.needsReview("gen:4:wave:1") || reloadedPending.reserve("gen:4:wave:1"))
+            throw new AssertionError("duplicate grant after restart");
+        if(!reloadedPending.complete("gen:4:wave:1") || reloadedPending.size()!=0)
+            throw new AssertionError("pending reward completion");
         java.nio.file.Files.delete(file);
+        java.nio.file.Files.delete(pendingFile);
         java.nio.file.Files.delete(dir);
         System.out.println("360 sectors, jump immunity, run reload, failed ledger write OK");
         for(int beats:new int[]{5,6})for(int i=0;i<beats;i++){

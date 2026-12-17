@@ -21,6 +21,42 @@ public final class SiegeEncounter implements Trample.Output {
     private RiftMobs.Harbinger sentinel;
     public boolean owns(RiftMobs.Harbinger h){return h==sentinel && tower!=null && tower.isAlive() && !tower.collapsing();}
     private long nextDeploy;
+    private final List<RiftMobs.Tower> bastions=new ArrayList<>(2);
+    private long rebuild;
+    private int gate;
+    // Two opposite buttresses leave the other axis open. No mutation of the built map.
+    private void fortify(){
+        bastions.removeIf(b->{
+            if(!b.collapsing() && b.progress(0)>.4 && b.progress(0)<.58
+                    && !world.getEntities(b,b.getBoundingBox(),e->e instanceof LivingEntity).isEmpty())shatter(b);
+            if(b.collapsing() && b.progress(0)>=1)b.discard();
+            return !b.isAlive();
+        });
+        if(tower==null || tower.form()<4 || tower.form()>5 || tower.progress(0)<1 || tower.collapsing())return;
+        if(!bastions.isEmpty() || world.getGameTime()<rebuild)return;
+        rebuild=world.getGameTime()+320;
+        boolean eastWest=(gate++ & 1)==0;
+        for(int side:new int[]{-1,1}){
+            double x=tower.getX()+(eastWest?side*8:0),z=tower.getZ()+(eastWest?0:side*8);
+            if(arena.distanceSqr(x,z)>Math.pow(arena.radius()-3,2))continue;
+            var wall=RiftMobs.BASTION.create(world,EntitySpawnReason.EVENT);
+            if(wall==null)continue;
+            wall.snapTo(x,tower.getY(),z,0,0);
+            var box=wall.getBoundingBox();
+            if(!world.getWorldBorder().isWithinBounds(box)||!world.noCollision(wall,box)||
+                    world.containsAnyLiquid(box)||world.noCollision(wall,box.move(0,-.08,0))||
+                    !world.getEntities(wall,box.inflate(1),e->e instanceof LivingEntity).isEmpty())continue;
+            wall.addTag("copimine.event");wall.addTag("copimine.gen."+ram.generation());
+            wall.setup(ram.generation(),8);wall.animate(false);
+            if(world.addFreshEntity(wall)){bastions.add(wall);sound(wall,SoundEvents.ANVIL_LAND,.6f);}
+        }
+    }
+    private void shatter(RiftMobs.Tower wall){
+        if(wall.collapsing())return;
+        wall.animate(true);sound(wall,SoundEvents.GENERIC_EXPLODE.value(),.9f);
+        world.sendParticles(net.minecraft.core.particles.ParticleTypes.POOF,
+                wall.getX(),wall.getY()+1,wall.getZ(),16,1,.6,1,.03);
+    }
     private void deploySentinel(){
         if(world.getGameTime()<nextDeploy)return;
         nextDeploy=world.getGameTime()+60;
@@ -56,13 +92,24 @@ public final class SiegeEncounter implements Trample.Output {
     }
     private boolean raise(int stage){
         double radius=Math.min(26,arena.radius()*.56);
-        for(int i=0;i<8;i++){
-            double angle=stage*Math.PI*.5+(i%2==0?1:-1)*((i+1)/2)*.24;
+        for(int i=0;i<12;i++){
+            // Search the full ring. Retries rotate the sample set and move it inward.
+            double angle=stage*Math.PI*.5+(i%2==0?1:-1)*((i+1)/2)*Math.PI/6+blocked*.17;
+            double distance=radius*(1-(blocked%3)*.10);
             var type=stage>=4?RiftMobs.KEEP:RiftMobs.TOWER;
             var t=type.create(world,EntitySpawnReason.EVENT);
             if(t==null)return false;
-            t.snapTo(Math.floor(arena.x()+radius*Math.cos(angle))+.5,ram.getY(),
-                    Math.floor(arena.z()+radius*Math.sin(angle))+.5,0,0);
+            double x0=Math.floor(arena.x()+distance*Math.cos(angle))+.5;
+            double z0=Math.floor(arena.z()+distance*Math.sin(angle))+.5;
+            // Do not inherit the ram's airborne Y or its elevation on a raised spawn point.
+            double floorY=Math.floor(arena.y());
+            for(int dy:new int[]{0,1,-1,2,-2}){
+                var pos=BlockPos.containing(x0,arena.y()+dy,z0);
+                if(world.getBlockState(pos).isAir() && !world.getBlockState(pos.below()).isAir()){
+                    floorY=pos.getY();break;
+                }
+            }
+            t.snapTo(x0,floorY,z0,0,0);
             var b=t.getBoundingBox();
             if(!world.getWorldBorder().isWithinBounds(b) ||
                     !world.hasChunksAt(BlockPos.containing(b.minX,b.minY,b.minZ),BlockPos.containing(b.maxX,b.maxY,b.maxZ))
@@ -109,6 +156,7 @@ public final class SiegeEncounter implements Trample.Output {
         if(tower!=null && !tower.isAlive())return false;
         if(tower!=null && !tower.collapsing() && tower.form()>=4 && tower.progress(0)>=1 && sentinel==null)
             deploySentinel();
+        fortify();
         battery.tick(tower,party);
         if(rest>0){rest--;return true;}
         if(retreat>0){
@@ -123,7 +171,7 @@ public final class SiegeEncounter implements Trample.Output {
             return true;
         }
         if(party.isEmpty()){
-            drive=null;stomp=null;ram.motion(0);return true;
+            drive=null;stomp=null;focus=null;ram.stopStomp();ram.motion(0);return true;
         }
         var target=party.stream().filter(p->p.getUUID().equals(focus)).findFirst().orElseGet(()->
             party.stream().min(Comparator.comparingDouble(p->p.distanceToSqr(ram))).orElseThrow());
@@ -156,7 +204,13 @@ public final class SiegeEncounter implements Trample.Output {
             if(now<nextCharge){
                 var walk=RamMotion.march(ram.getYRot(),delta.x,delta.z,-1,5);
                 turn(walk.yaw());
-                if(delta.horizontalDistanceSqr()>100)move(new Vec3(walk.dx(),0,walk.dz()));
+                if(delta.horizontalDistanceSqr()>100){
+                    var stride=new Vec3(walk.dx(),0,walk.dz());
+                    if(!move(stride)){
+                        var side=new Vec3(-stride.z,0,stride.x);
+                        if(!move(side))move(side.scale(-1));
+                    }
+                }
                 return true;
             }
             drive=new SiegeDrive(ram.getYRot());run=0;charges++;
@@ -181,6 +235,12 @@ public final class SiegeEncounter implements Trample.Output {
         for(var p:party){
             double t=contact(p,step);
             if(t<first){first=t;victim=p;}
+        }
+        // A charge can break masonry without consuming a shield. Never break a wall behind the victim.
+        for(var wall:bastions){
+            if(wall.collapsing())continue;
+            double hit=contact(wall,step);
+            if(hit<=1 && hit<first)shatter(wall);
         }
         var motion=step.scale(Math.max(0,Math.min(1,first)-1e-5));
         if(!move(motion)){
@@ -208,6 +268,7 @@ public final class SiegeEncounter implements Trample.Output {
             recoil=step.normalize().scale(-.32);
             retreat=ram.armour()==0?0:Math.min(22,(int)(run/.32));
             int stage=7-ram.armour();
+            if(stage>=6)bastions.forEach(this::shatter);
             if(stage==7 && sentinel!=null)sentinel.discard();
             if(stage<=4 || stage==7)tower.animate(true);
             else tower.form(stage);

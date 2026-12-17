@@ -1,6 +1,7 @@
 package me.copimine.fabric;
 
 import java.util.*;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -179,9 +180,11 @@ public final class RiftServer implements DedicatedServerModInitializer {
             if ((entity instanceof Ram && entity.entityTags().contains("copimine.trample.preview"))
                     || entity.entityTags().contains("copimine.preview"))
                 world.getServer().execute(() -> {
-                    if ((trial == null || trial.ram != entity) && preview != entity) entity.discard();
+                    if ((trial == null || trial.ram != entity) && preview != entity && !previewIds.contains(entity.getUUID())) entity.discard();
                 });
         });
+        ServerPlayConnectionEvents.JOIN.register((handler,packets,server) ->
+            {if(!me.copimine.fabric.auth.AuthModule.required())RiftService.get().deliverPending(handler.player);});
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             this.server=server;
             RiftService.get().attach(server);

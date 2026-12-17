@@ -157,7 +157,7 @@ public final class RiftVfx {
         float ax=(float)(x+sx*width),az=(float)(z+sz*width),bx=(float)(x-sx*width),bz=(float)(z-sz*width);
         float tax=(float)(tx+sx*width),taz=(float)(tz+sz*width),tbx=(float)(tx-sx*width),tbz=(float)(tz-sz*width);
         quad(p,out,ax,(float)y,az,tax,(float)ty,taz,tbx,(float)ty,tbz,bx,(float)y,bz,color);
-        quad(p,out,ax,(float)y,az,tbx,(float)ty,tbz,tax,(float)ty,taz,bx,(float)y,bz,color);
+        quad(p,out,bx,(float)y,bz,tbx,(float)ty,tbz,tax,(float)ty,taz,ax,(float)y,az,color);
     }
     private static void tentacle(PoseStack.Pose p,VertexConsumer out,double x,double y,double z,
                                  double yaw,int segments,int color,double t){

@@ -23,8 +23,10 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 public final class PublicFeed {
     private static final Gson JSON=new Gson();
     private static final Map<String,byte[]> cache=new ConcurrentHashMap<>();
-    private static final Map<String,Long> lastSeen=new ConcurrentHashMap<>();
-    private static final long MIN_INTERVAL_MS=1_000L;
+    // A site loads several snapshots together. Bound the total burst for the loopback proxy.
+    private static final int CAPACITY=20;
+    private static double tokens=CAPACITY;
+    private static long refilled=System.nanoTime();
     private static volatile String publicToken="";
     private static volatile String privateToken="";
 
@@ -44,7 +46,7 @@ public final class PublicFeed {
         String endpoint=System.getenv("COPIMINE_WEBHOOK_URL");
         String secret=System.getenv("COPIMINE_WEBHOOK_SECRET");
         if(endpoint==null||endpoint.isBlank()||secret==null||secret.length()<16)return;
-        var payload=JSON.toJson(Map.of("schema",1,"type",type,"sentAt",System.currentTimeMillis(),"data",data));
+        var payload=JSON.toJson(Map.of("schema",1,"eventId",java.util.UUID.randomUUID().toString(),"type",type,"sentAt",System.currentTimeMillis(),"data",data));
         CompletableFuture.runAsync(()->{
             try{
                 var client=java.net.http.HttpClient.newBuilder()
@@ -84,8 +86,7 @@ public final class PublicFeed {
         try{
             String path=exchange.getRequestURI().getPath();
             String method=exchange.getRequestMethod();
-            String remote=exchange.getRemoteAddress()==null?"?":exchange.getRemoteAddress().getAddress().getHostAddress();
-            if(!rateOk(remote)){error(exchange,429,"RATE_LIMITED","Too many requests");return;}
+            if(!rateOk()){error(exchange,429,"RATE_LIMITED","Too many requests");return;}
             if(!"GET".equals(method)){error(exchange,405,"METHOD_NOT_ALLOWED","GET only");return;}
             if(path.equals("/api/v1/health")){
                 json(exchange,200,Map.of("schema",1,"status","ok","time",System.currentTimeMillis()));return;
@@ -137,13 +138,12 @@ public final class PublicFeed {
                 header.substring(7).getBytes(StandardCharsets.UTF_8));
     }
 
-    private static boolean rateOk(String key){
-        long now=System.currentTimeMillis();
-        Long previous=lastSeen.get(key);
-        if(previous!=null&&now-previous<MIN_INTERVAL_MS)return false;
-        lastSeen.put(key,now);
-        if(lastSeen.size()>2048)lastSeen.entrySet().removeIf(e->now-e.getValue()>60_000L);
-        return true;
+    private static synchronized boolean rateOk(){
+        long now=System.nanoTime();
+        tokens=Math.min(CAPACITY,tokens+Math.max(0,now-refilled)/100_000_000.0);
+        refilled=now;
+        if(tokens<1)return false;
+        tokens--;return true;
     }
 
     private static String env(String name){

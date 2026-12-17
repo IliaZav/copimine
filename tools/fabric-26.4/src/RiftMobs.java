@@ -21,6 +21,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class RiftMobs {
     public static final EntityType<Tower> TOWER=type("siege_tower",Tower::new,5,11,0);
+    public static final EntityType<Tower> BASTION=type("siege_bastion",Tower::new,3,3,0);
     public static final EntityType<Tower> KEEP=type("siege_keep",Tower::new,7,17,0);
     public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f,180);
     public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f,80);
@@ -37,6 +38,7 @@ public final class RiftMobs {
     public static final EntityType<Shade> SHADE=type("fog_shade",Shade::new,.6f,1.9f,24);
     public static final EntityType<Portal> PORTAL=type("rift_portal",Portal::new,5f,7f,0);
     public static final EntityType<Obelisk> OBELISK=type("rift_obelisk",Obelisk::new,1.8f,5f,0);
+    public static final EntityType<Seal> SEAL=type("transition_seal",Seal::new,6,.12f,0);
     public static final EntityType<Core> CORE=type("rift_core",Core::new,3f,3f,0);
     public static final EntityType<Tentacle> TENTACLE=type("rift_tentacle",Tentacle::new,1.6f,8f,64);
     public static final EntityType<Statue> STATUE=typePersistent("victory_statue",Statue::new,.6f,1.8f);
@@ -177,7 +179,9 @@ public final class RiftMobs {
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,net.minecraft.world.damagesource.DamageSource source,float amount){return false;}
         public Tower(EntityType<Tower> type,Level world){super(type,world);}
         @Override public boolean isPushable(){return false;}
-        @Override public boolean canBeCollidedWith(Entity other){return isAlive() && !collapsing();}
+        @Override public boolean canBeCollidedWith(Entity other){
+            return isAlive() && !collapsing() && (form()!=7 || progress(0)>.55f);
+        }
         @Override public void push(Entity other){}
         @Override public void push(double x,double y,double z){}
     }
@@ -233,7 +237,7 @@ public final class RiftMobs {
         public double healthScale=1;
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
                 net.minecraft.world.damagesource.DamageSource source,float amount) {
-            if(role()==8 && (!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
+            if(role()==8 && (!RiftService.get().bossVulnerable(this) || !(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
                     || !RiftService.get().participant(p)))return false;
             return super.hurtServer(level,source,(float)(amount/Math.max(1,healthScale)));
         }
@@ -279,6 +283,12 @@ public final class RiftMobs {
         public int index; public long nextFire; public boolean critical;
         public Obelisk(EntityType<Obelisk> t,Level l){super(t,l);}
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){return false;}
+    }
+    public static final class Seal extends Structure {
+        public Seal(EntityType<Seal> type,Level world){super(type,world);}
+        @Override public boolean isPickable(){return false;}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
+            net.minecraft.world.damagesource.DamageSource source,float amount){return false;}
     }
     public static final class Core extends Structure {
         public int delivered;
@@ -329,7 +339,7 @@ public final class RiftMobs {
         private static final EntityDataAccessor<Integer> OWNER=SynchedEntityData.defineId(Fireball.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Integer> TARGET=SynchedEntityData.defineId(Fireball.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Integer> BOUNCE=SynchedEntityData.defineId(Fireball.class,EntityDataSerializers.INT);
-        public long birth; public boolean reflected;
+        public long birth; public boolean reflected,straight;
         public Fireball(EntityType<Fireball> t,Level l){super(t,l);setNoGravity(true);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){
             d.define(OWNER,-1);d.define(TARGET,-1);d.define(BOUNCE,0);

@@ -7,7 +7,12 @@ import java.util.List;
 public final class TowerMesh {
     public record Box(float x,float y,float z,float w,float h,float d,int tile) {}
     private static final List<List<Box>> MODELS=List.of(build(0),build(4),build(5),build(6));
-    public static List<Box> model(int stage) {return MODELS.get(Math.clamp(stage-3,0,3));}
+    private static final List<Box> BASTION=List.of(
+        new Box(0,0,0,3,.48f,3,1),new Box(0,.48f,0,2.7f,1.52f,2.7f,0),
+        new Box(0,1.3f,0,2.78f,.21f,2.78f,3),new Box(0,2,0,3,.38f,3,2),
+        new Box(-1,2.38f,-1,.87f,.62f,.87f,1),new Box(1,2.38f,-1,.87f,.62f,.87f,1),
+        new Box(-1,2.38f,1,.87f,.62f,.87f,1),new Box(1,2.38f,1,.87f,.62f,.87f,1));
+    public static List<Box> model(int stage) {return stage==7?BASTION:MODELS.get(Math.clamp(stage-3,0,3));}
     private static List<Box> build(int stage) {
         List<Box> boxes=new ArrayList<>();
         boolean keep=stage>=4;

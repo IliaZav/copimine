@@ -117,18 +117,13 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             add(rel.as_posix(),source)
         portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
-        for name in ['end_event_core','end_event_core_charged','end_event_rift_obelisk_full',
-                     'end_event_rift_obelisk_damaged','end_event_rift_obelisk_critical']:
-            source=repo/'resourcepacks/src/assets/copimine/textures/block'/(name+'.png')
-            if source.exists():
-                add('assets/copimineclient/textures/entity/'+name+'.png',source)
-        for name,texture in {'rift_charge':'end_event_core','rift_seal':'artifacts/angel_seal'}.items():
-            source=repo/'resourcepacks/src/assets/copimine/textures/item'/(texture+'.png')
-            if source.exists():
-                add('assets/copimine/textures/item/'+texture.replace('/','_')+'.png',source)
-                model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/'+texture.replace('/','_')}}
-                add('assets/copimine/models/item/'+name+'.json',json.dumps(model,ensure_ascii=False).encode())
-            else: print('SKIP missing event item texture',source)
+        from rift_art import material
+        for name in ['heart','heart_lit','seal','seal_lit']:
+            add('assets/copimineclient/textures/entity/'+name+'.png',material(name))
+        for name,kind in [('rift_charge','heart_lit'),('rift_seal','seal')]:
+            add('assets/copimine/textures/item/'+name+'.png',material(kind,64))
+            model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/'+name}}
+            add('assets/copimine/models/item/'+name+'.json',json.dumps(model).encode())
         artifact_names={
             'berserker_heart':'berserker_heart','night_cloak':'donation_night_cloak',
             'angel_seal':'angel_seal','eternal_totem':'eternal_totem',

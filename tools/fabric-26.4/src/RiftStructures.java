@@ -20,8 +20,8 @@ import net.minecraft.resources.Identifier;
  * animated layers and a damage-aware texture.
  */
 public final class RiftStructures {
-    private static final Identifier CORE=tex("end_event_core_charged");
-    private static final Identifier CORE_READY=tex("end_event_core");
+    private static final Identifier CORE=tex("heart_lit");
+    private static final Identifier CORE_READY=tex("heart");
     private static final Identifier PORTAL=tex("end_event_ritual_membrane");
     private static final Identifier PORTAL_FRAME=tex("end_event_ritual_shell");
     private static final Identifier OBELISK_FULL=tex("end_event_rift_obelisk_full");
@@ -99,17 +99,41 @@ public final class RiftStructures {
         }
     }
 
+    public static final class SealRenderer extends Base<RiftMobs.Seal> {
+        private static final RenderType IDLE=RenderTypes.entityTranslucentEmissive(tex("seal"));
+        private static final RenderType LIT=RenderTypes.entityTranslucentEmissive(tex("seal_lit"));
+        public SealRenderer(EntityRendererProvider.Context context){super(context);}
+        @Override public void submit(StructureState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
+            float progress=s.hp/(float)s.max;
+            float age=s.ageInTicks;
+            pose.pushPose();
+            pose.translate(0,.045,0);
+            pose.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(age*.35f)));
+            out.submitCustomGeometry(pose,s.hp>0?LIT:IDLE,(m,b)->{
+                quad(m,b,-3,0,-3,-3,0,3,3,0,3,3,0,-3,0,0,1,1,-1);
+                for(int i=0;i<20;i++){
+                    double a=Math.PI*i/10;
+                    float x=2.2f*(float)Math.cos(a),z=2.2f*(float)Math.sin(a);
+                    float h=.06f+(i<20*progress?.32f:.02f)+.03f*(float)Math.sin(age*.1+i);
+                    box(m,b,x-.07f,.01f,z-.07f,x+.07f,h,z+.07f,i<20*progress?0xff7cfff6:0x995d48ad);
+                }
+            });
+            pose.popPose();
+        }
+    }
+
     /** Floating crystal with three counter-rotating rune rings. */
     public static final class CoreRenderer extends Base<RiftMobs.Core> {
         public CoreRenderer(EntityRendererProvider.Context c){super(c);}
         @Override public void submit(StructureState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
             float t=s.ageInTicks;
-            var cut=s.hp<=0?CORE_READY_CUT:CORE_CUT;
+            var cut=s.hp==0?CORE_READY_CUT:CORE_CUT;
             var glow=CORE_GLOW;
             pose.pushPose();
-            pose.translate(0,1.15+Math.sin(t*.06)*.08,0);
+            pose.translate(0,1.15+Math.sin(t*.06)*.12,0);
+            pose.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(t*(.6f+.22f*s.hp))));
             out.submitCustomGeometry(pose,cut,(m,b)->{
-                // octahedral crystal: two four-sided pyramids
+                // Octahedral crystal, each face spans the material
                 for(int i=0;i<4;i++){
                     double a=Math.PI/2*i,bAngle=Math.PI/2*(i+1);
                     float x0=(float)Math.cos(a)*.72f,z0=(float)Math.sin(a)*.72f;
@@ -122,11 +146,12 @@ public final class RiftStructures {
                 float radius=.95f+ring*.18f, y=.15f+ring*.55f;
                 final float radiusFinal=radius;
                 float spin=t*(ring%2==0?.7f:-.55f)+ring*40;
-                final int colorFinal=ring==2?0xE8CBFF:0xB78CFF;
+                final int colorFinal=ring<s.hp?0xff8afff6:0xbba18ada;
                 pose.pushPose();
-                pose.translate(0,y,0);
+                pose.translate(0,(ring-1)*.34,0);
+                pose.mulPose(new org.joml.Matrix4f().rotation(Axis.XP.rotationDegrees(25+ring*45)));
                 pose.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(spin)));
-                out.submitCustomGeometry(pose,glow,(m,b)->ring(m,b,radiusFinal,.035f,colorFinal));
+                out.submitCustomGeometry(pose,glow,(m,b)->ring(m,b,radiusFinal,.085f,colorFinal));
                 pose.popPose();
             }
             pose.popPose();

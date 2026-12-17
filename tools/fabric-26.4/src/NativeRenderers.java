@@ -21,6 +21,7 @@ import net.minecraft.world.entity.EntityType;
 public final class NativeRenderers {
     public static void register() {
         bind(RiftMobs.TOWER,TowerRenderer::new);
+        bind(RiftMobs.BASTION,TowerRenderer::new);
         bind(RiftMobs.KEEP,TowerRenderer::new);
         bind(RiftMobs.RAM,RamRenderer::new);
         bind(RiftMobs.ECHO,EchoRenderer::new);
@@ -37,6 +38,7 @@ public final class NativeRenderers {
         bind(RiftMobs.STATUE,RiftRenderers.StatueRenderer::new);
         bind(RiftMobs.PORTAL,RiftStructures.PortalRenderer::new);
         bind(RiftMobs.OBELISK,RiftStructures.ObeliskRenderer::new);
+        bind(RiftMobs.SEAL,RiftStructures.SealRenderer::new);
         bind(RiftMobs.CORE,RiftStructures.CoreRenderer::new);
         bind(RiftMobs.TENTACLE,RiftStructures.TentacleRenderer::new);
         bind(RiftMobs.FIREBALL,RiftRenderers.FireballRenderer::new);

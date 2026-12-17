@@ -1,0 +1,272 @@
+{
+  "schema": 1,
+  "minecraft": "26.4",
+  "fabric_loader": ">=0.20.1",
+  "mods": [
+    {
+      "id": "bluemap",
+      "project": "bluemap",
+      "version_id": "kqgYaLXz",
+      "version_number": "5.31-fabric",
+      "filename": "bluemap-5.31-fabric.jar",
+      "url": "https://cdn.modrinth.com/data/swbUV1cr/versions/kqgYaLXz/bluemap-5.31-fabric.jar",
+      "size": 7159466,
+      "sha512": "a2960a4a127362665693cc9ab553ce06ef198ed5c4384c0421f4642850a493ab06d378a86071211e709b5a99c7554ece0477a8ce0a65707ef65da084cc9bb410",
+      "sha256": "29a683439e01a01fe6eea0bbaec2caf3b84f006c673446ddd91f5edb25287a72",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "P7dR8mSH",
+          "file_name": null,
+          "dependency_type": "required"
+        }
+      ]
+    },
+    {
+      "id": "chunky",
+      "project": "chunky",
+      "version_id": "TixXfsPc",
+      "version_number": "1.5.120",
+      "filename": "Chunky-Fabric-1.5.120.jar",
+      "url": "https://cdn.modrinth.com/data/fALzjamp/versions/TixXfsPc/Chunky-Fabric-1.5.120.jar",
+      "size": 455545,
+      "sha512": "a851c730b1b7bcbbd7a15c67acad6ad4fd7033831bdac95b84f0b59b8f44c7e1a5717fc3c1d4d86e917264d94ddbb8ac3040ef938c805883c5a8e66f43085da3",
+      "sha256": "fb597ab5b601285c3954f766467cdfb135fcab68dc87a02701a1c32938daa16c",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "P7dR8mSH",
+          "file_name": null,
+          "dependency_type": "required"
+        }
+      ]
+    },
+    {
+      "id": "grimac",
+      "project": "grimac",
+      "version_id": "1jOuguqP",
+      "version_number": "2.3.75-9185ebb",
+      "filename": "grimac-fabric-2.3.75-9185ebb.jar",
+      "url": "https://cdn.modrinth.com/data/LJNGWSvH/versions/1jOuguqP/grimac-fabric-2.3.75-9185ebb.jar",
+      "size": 15249991,
+      "sha512": "c25d9ce2c75e75bf483bc8e2d8e5cb85182e031e98adf72ffa2a0c64f99bae07aac0d6e00706fd48c8e5901eda2f88df41b97be1de6f1b89e59e676e6e46d743",
+      "sha256": "178c61ea7cd5f33ffca01547c3ecb0b1ddfcaa30bc95d88c81ce9b6aa83dbc27",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "P7dR8mSH",
+          "file_name": null,
+          "dependency_type": "required"
+        }
+      ]
+    },
+    {
+      "id": "voicechat",
+      "project": "simple-voice-chat",
+      "version_id": "jIagR3Ed",
+      "version_number": "fabric-2.6.28+26.4",
+      "filename": "voicechat-fabric-2.6.28+26.4.jar",
+      "url": "https://cdn.modrinth.com/data/9eGKb6K1/versions/jIagR3Ed/voicechat-fabric-2.6.28%2B26.4.jar",
+      "size": 5642394,
+      "sha512": "ad8445b4b1215b0c9ed72387d625da5f341555aced7c4f58863a868c6dd2817e8f49288f0f992e693498ff9684eac1bfa8fcdd6c26b41cb1f641c19b46490469",
+      "sha256": "544df9062b39cb77524712b53a39a6bf7e17f30991c8fd090c1e0758b52abda7",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "qyVF9oeo",
+          "file_name": null,
+          "dependency_type": "optional"
+        },
+        {
+          "version_id": null,
+          "project_id": "YlKdE5VK",
+          "file_name": null,
+          "dependency_type": "optional"
+        },
+        {
+          "version_id": null,
+          "project_id": "mOgUt4GM",
+          "file_name": null,
+          "dependency_type": "optional"
+        },
+        {
+          "version_id": null,
+          "project_id": "SRlzjEBS",
+          "file_name": null,
+          "dependency_type": "optional"
+        },
+        {
+          "version_id": null,
+          "project_id": "UL4bJFDY",
+          "file_name": null,
+          "dependency_type": "optional"
+        },
+        {
+          "version_id": null,
+          "project_id": "9s6osm5g",
+          "file_name": null,
+          "dependency_type": "optional"
+        },
+        {
+          "version_id": null,
+          "project_id": "Vebnzrzj",
+          "file_name": null,
+          "dependency_type": "optional"
+        }
+      ]
+    },
+    {
+      "id": "emotecraft",
+      "project": "emotecraft",
+      "version_id": "T9OIqPwN",
+      "version_number": "3.6.0-b.build.182+mc26.1-26.4",
+      "filename": "emotecraft-for-MC26.1-26.4-3.6.0-b.build.182.jar",
+      "url": "https://cdn.modrinth.com/data/pZ2wrerK/versions/T9OIqPwN/emotecraft-for-MC26.1-26.4-3.6.0-b.build.182.jar",
+      "size": 2351127,
+      "sha512": "25fd55bbcb73dc7330cc782ce8e9a50e331b0a81162e0fa61581cf1852d1cb9e2c6d446528a78954de9bbe0006393b035b06355a0574097e1d2f938a7b93ecc8",
+      "sha256": "32903265d8f91d5c21cf1b53a2a4c6472fbc869f142f70a579f386019e055773",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "ha1mEyJS",
+          "file_name": null,
+          "dependency_type": "required"
+        },
+        {
+          "version_id": null,
+          "project_id": "fuuu3xnx",
+          "file_name": null,
+          "dependency_type": "optional"
+        },
+        {
+          "version_id": null,
+          "project_id": "OI3FlFon",
+          "file_name": null,
+          "dependency_type": "optional"
+        }
+      ]
+    },
+    {
+      "id": "luckperms",
+      "project": "luckperms",
+      "version_id": "PAvmRw2e",
+      "version_number": "v5.5.95-fabric",
+      "filename": "LuckPerms-Fabric-5.5.95.jar",
+      "url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/PAvmRw2e/LuckPerms-Fabric-5.5.95.jar",
+      "size": 1637642,
+      "sha512": "9c954961507ad2829413caf5efe72ac165e5ef17a5614b80e2f8c143270e00790349eeca109cf15e39f2f0e983f150daafa4d322216efaa735bb3eba03d97f5e",
+      "sha256": "b6f3db94bc1d1e5abb374c2c8b0250a63193388ffee00b4bbc63428f9fe67df8",
+      "dependencies": []
+    },
+    {
+      "id": "worldedit",
+      "project": "worldedit",
+      "version_id": "Fgorsc3u",
+      "version_number": "7.4.7-beta-01",
+      "filename": "worldedit-mod-7.4.7-beta-01.jar",
+      "url": "https://cdn.modrinth.com/data/1u6JkXh5/versions/Fgorsc3u/worldedit-mod-7.4.7-beta-01.jar",
+      "size": 5188911,
+      "sha512": "f7c8faf714137169540b0df4e81c8fa4b2220e8836de57649e4b50e6d308534b809f79225bacbf98685d1ca15997d0309d2a82c8c11cc064a7e0e2968a61bd3e",
+      "sha256": "306dc41b3e210a84cbd55666e9f2b9f6ebc8a7759ddfa8e1db5e46db76ab022f",
+      "dependencies": []
+    },
+    {
+      "id": "ledger",
+      "project": "ledger",
+      "version_id": "X7HzR59t",
+      "version_number": "1.3.26",
+      "filename": "ledger-1.3.26.jar",
+      "url": "https://cdn.modrinth.com/data/LVN9ygNV/versions/X7HzR59t/ledger-1.3.26.jar",
+      "size": 20045380,
+      "sha512": "586abaa758961d651efc164688c2bc67e2f115b5f611b4b7f58d0f90cf604e0b77b3c11b63d0b511133ba14dd97fdb9d9fba7388343c6c2c95bbd9a3890029c7",
+      "sha256": "22146d3c42ede6f307ebcb579beb7387fc5199ca093a15bbb1779fcca5a81d38",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "Ha28R6CL",
+          "file_name": null,
+          "dependency_type": "required"
+        },
+        {
+          "version_id": null,
+          "project_id": "P7dR8mSH",
+          "file_name": null,
+          "dependency_type": "required"
+        },
+        {
+          "version_id": null,
+          "project_id": "MLYQ9VGP",
+          "file_name": null,
+          "dependency_type": "incompatible"
+        }
+      ]
+    },
+    {
+      "id": "spark",
+      "project": "spark",
+      "version_id": "Sfi1IoBO",
+      "version_number": "1.10.201-fabric",
+      "filename": "spark-1.10.201-fabric.jar",
+      "url": "https://cdn.modrinth.com/data/l6YH9Als/versions/Sfi1IoBO/spark-1.10.201-fabric.jar",
+      "size": 4940510,
+      "sha512": "8051d46698167b33b3d5ae1bb9441ef4f546654d89807236660ee6f72976700df5cbd2b4720d40b227e73a2cfb13b3158685556344d8037f80ba6a7720864789",
+      "sha256": "897f80cfffc8bb9c17e325e9601549c428b856b33b366ab320e0c80c679d8609",
+      "dependencies": []
+    },
+    {
+      "id": "packetevents",
+      "project": "packetevents",
+      "version_id": "7ruRgOfA",
+      "version_number": "2.15.1+fabric",
+      "filename": "packetevents-fabric-2.15.1.jar",
+      "url": "https://cdn.modrinth.com/data/HYKaKraK/versions/7ruRgOfA/packetevents-fabric-2.15.1.jar",
+      "size": 5292925,
+      "sha512": "0fbb90ca1fa3d0b99be345a4329c043cfde254d4874f14fc1dc3c453a7500fadcd324770589575b6a5f6b5ff7761e07d61e3399acaddd4c3447171e40a400ac3",
+      "sha256": "fe4869ece1a49fd5c7bfb8cd5e384cd1c0b239648e75a002a9c80177e16f0057",
+      "dependencies": []
+    },
+    {
+      "id": "tablist",
+      "project": "tab",
+      "version_id": "695AAQe1",
+      "version_number": "2.4.0+26.4-fabric",
+      "filename": "tab-list-fabric-2.4.0+mc26.4.jar",
+      "url": "https://cdn.modrinth.com/data/9J38edBm/versions/695AAQe1/tab-list-fabric-2.4.0%2Bmc26.4.jar",
+      "size": 52645,
+      "sha512": "076e28ea175c584628a367a409ed60cbd147878324f044976c84fca9794aad3b4c81982cf98c570d62f5f4c9e97dadc3abf4fb9f5d0c724ff45fa74722e4f3cf",
+      "sha256": "b779d3a1c8aca4a2ece9bff8046af3f33e02dbf6c9fc5acc5348914a474675e3",
+      "dependencies": [
+        {
+          "version_id": null,
+          "project_id": "P7dR8mSH",
+          "file_name": null,
+          "dependency_type": "required"
+        }
+      ]
+    },
+    {
+      "id": "kotlin",
+      "project": "fabric-language-kotlin",
+      "version_id": "5gm6MHc3",
+      "version_number": "1.14.4+kotlin.2.5.0",
+      "filename": "fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar",
+      "url": "https://cdn.modrinth.com/data/Ha28R6CL/versions/5gm6MHc3/fabric-language-kotlin-1.14.4%2Bkotlin.2.5.0.jar",
+      "size": 8344584,
+      "sha512": "abba59557a24f1a8d01d5d34106bea4ab3af5e20a3329ca09ec838247105eacdcadf8c6bbf8c94a7849623df6b28efab17dd6fbe3729a57c83af982db6e9aac7",
+      "sha256": "d26682a52384a51f63d5e052e62d18629c4465edaa39a6d2d094046a3add277b",
+      "dependencies": []
+    },
+    {
+      "id": "pal",
+      "project": "player-animation-library",
+      "version_id": "akwsPdPB",
+      "version_number": "1.3.1+mc.26.x",
+      "filename": "PlayerAnimationLibMerged-1.3.1+mc.26.x.jar",
+      "url": "https://cdn.modrinth.com/data/ha1mEyJS/versions/akwsPdPB/PlayerAnimationLibMerged-1.3.1%2Bmc.26.x.jar",
+      "size": 1496932,
+      "sha512": "ef07a223087c2c2669a98544414700b3b6f13cc808520dda518ab26edc78bdc78874cbedfabd8382e3e51ea3e0dcad25183ad9b46a4fcf5d0d7a78d08a2cba62",
+      "sha256": "22cdff52da8655583c4e1b01cc645c7a5945b54c45f2d60c91b490ce509c9c0d",
+      "dependencies": []
+    }
+  ]
+}

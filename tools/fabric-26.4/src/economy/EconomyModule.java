@@ -231,11 +231,12 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         }
         var server=src.getServer();
         try{worker.submit(()->{
-            try(var c=open();var st=c.prepareStatement("SELECT uuid,name FROM cmv4_players WHERE lower(name)=lower(?) LIMIT 1")){
+            try(var c=open();var st=c.prepareStatement("SELECT uuid,name FROM cmv4_players WHERE lower(name)=lower(?) LIMIT 2")){
                 st.setString(1,name);
                 try(var rs=st.executeQuery()){
                     if(!rs.next()){server.execute(()->src.sendFailure(Component.literal("Игрок не найден")));return;}
                     var target=new Account(UUID.fromString(rs.getString(1)),rs.getString(2));
+                    if(rs.next()){server.execute(()->src.sendFailure(Component.literal("Несколько игроков с таким именем. Укажите UUID")));return;}
                     server.execute(()->draft(src,sender,target,amount));
                 }
             }catch(Exception e){server.execute(()->src.sendFailure(Component.literal("Игрок не найден или база недоступна")));}
@@ -253,7 +254,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             try(var c=open();var st=c.prepareStatement("SELECT name FROM cmv4_players WHERE uuid=? LIMIT 1")){
                 st.setString(1,id.toString());
                 try(var rs=st.executeQuery()){
-                    String name=rs.next()?rs.getString(1):id.toString();
+                    if(!rs.next()){server.execute(()->src.sendFailure(Component.literal("Игрок не найден")));return;}
+                    String name=rs.getString(1);
                     server.execute(()->draft(src,sender,new Account(id,name),amount));
                 }
             }catch(Exception e){server.execute(()->src.sendFailure(Component.literal("База недоступна")));}
@@ -261,6 +263,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         return 1;
     }
     private void draft(CommandSourceStack src,ServerPlayer sender,Account recipient,long amount){
+        if(src.getServer().getPlayerList().getPlayer(sender.getUUID())!=sender)return;
         if(recipient.id().equals(sender.getUUID())){src.sendFailure(Component.literal("Нельзя перевести самому себе"));return;}
         var d=new Draft(recipient,amount,UUID.randomUUID().toString(),System.nanoTime()+30_000_000_000L);
         drafts.put(sender.getUUID(),d);
@@ -273,7 +276,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         }
         drafts.remove(sender.getUUID());
         var from=Account.snapshot(sender);
-        var to=d.to();long amount=d.amount();
+        var to=d.to();long amount=d.amount();var server=src.getServer();
         async(src,()->{
             String idem="transfer:"+d.token();
             try(var c=open()){
@@ -301,28 +304,34 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 c.commit();
                 me.copimine.fabric.PublicFeed.publishEvent("bank.transfer.completed",Map.of(
                         "from",from.id().toString(),"to",to.id().toString(),"amount",amount,"currency","AR"));
-                me.copimine.fabric.Panel.show(sender,"receipt",idem,to.name(),""+amount);
+                server.execute(()->{
+                    if(server.getPlayerList().getPlayer(from.id())==sender)
+                        me.copimine.fabric.Panel.show(sender,"receipt",idem,to.name(),""+amount);
+                });
                 return "Переведено "+amount+" AR игроку "+to.name();
             }
         });
         return 1;
     }
     private int freeze(CommandSourceStack src,ServerPlayer player,boolean freeze){
+        if(!src.permissions().hasPermission(Permissions.COMMANDS_ADMIN))return 0;
         var target=Account.snapshot(player);
         var administrator=src.getEntity()==null?"console":src.getEntity().getUUID().toString();
         async(src,()->{
             try(var c=open()){
+                c.setAutoCommit(false);
                 String a=account(target.id());
-                ensureAccount(c,a,target);
-                try(var st=c.prepareStatement("UPDATE cmv4_bank_accounts SET status=?,version=version+1,updated_at=? WHERE account_id=?")){
+                try(var st=c.prepareStatement("UPDATE cmv4_bank_accounts SET status=?,version=version+1,updated_at=? WHERE account_id=? AND owner_uuid=? AND account_type='PLAYER' AND currency='AR' AND status=?")){
+                    st.setString(4,target.id().toString());st.setString(5,freeze?"ACTIVE":"FROZEN");
                     st.setString(1,freeze?"FROZEN":"ACTIVE");st.setLong(2,System.currentTimeMillis());st.setString(3,a);
-                    if(st.executeUpdate()!=1)return "Счёт не найден";
+                    if(st.executeUpdate()!=1){c.rollback();return "Нет подходящего счёта или статус уже изменён";}
                 }
                 try(var st=c.prepareStatement("INSERT INTO cmv4_bank_audit(time,actor,action,account_id,amount,details) VALUES(?,?,?,?,0,?)")){
                     st.setLong(1,System.currentTimeMillis());st.setString(2,administrator);
                     st.setString(3,freeze?"ACCOUNT_FROZEN":"ACCOUNT_UNFROZEN");st.setString(4,a);
                     st.setString(5,target.name());st.executeUpdate();
-                }catch(SQLException missingAudit){/* additive migration may not be applied yet */}
+                }
+                c.commit();
                 return (freeze?"Счёт заблокирован: ":"Счёт разблокирован: ")+target.name();
             }
         });

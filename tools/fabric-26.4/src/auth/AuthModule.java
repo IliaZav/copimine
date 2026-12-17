@@ -43,7 +43,7 @@ public final class AuthModule implements DedicatedServerModInitializer {
     private static final Path CONFIG=DIR.resolve("auth.properties");
     private static final Set<UUID> authenticated=ConcurrentHashMap.newKeySet();
     private static volatile boolean required;
-    private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{
+    private final ExecutorService worker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(64),r->{
         var t=new Thread(r,"CopiMine-Auth");t.setDaemon(true);return t;});
     private String url="",user="",password="",table="authme";
     private volatile boolean ready;
@@ -133,21 +133,29 @@ public final class AuthModule implements DedicatedServerModInitializer {
         });
         return 1;
     }
+    private final Set<UUID> inFlight=new HashSet<>();
     private int login(ServerPlayer p,String plain){
         if(!required){p.sendSystemMessage(Component.literal("Авторизация не требуется"));return 0;}
         if(!ready){p.sendSystemMessage(Component.literal("Сервис входа временно недоступен"));return 0;}
         if(authenticated.contains(p.getUUID()))return 0;
-        worker.submit(()->{
+        var server=p.level().getServer();
+        var id=p.getUUID();
+        String name=p.getGameProfile().name();
+        if(authenticated.contains(id) || !inFlight.add(id))return 0;
+        try{worker.execute(()->{
+            try{
             boolean ok=false;
             try(var c=open();var st=c.prepareStatement("SELECT "+
                     "password FROM "+quoted(table)+" WHERE lower(realname)=lower(?) OR lower(username)=lower(?) LIMIT 1")){
-                st.setString(1,p.getName().getString());st.setString(2,p.getName().getString());
+                st.setString(1,name);st.setString(2,name);
                 try(var rs=st.executeQuery()){ok=rs.next()&&verify(rs.getString(1),plain);}
             }catch(Exception e){ok=false;}
             boolean result=ok;
-            p.level().getServer().execute(()->{
+            server.execute(()->{
+                if(server.getPlayerList().getPlayer(id)!=p || p.hasDisconnected())return;
                 if(result){
-                    authenticated.add(p.getUUID());
+                    authenticated.add(id);
+                    me.copimine.fabric.event.RiftService.get().deliverPending(p);
                     p.removeEffect(MobEffects.SLOWNESS);
                     p.addEffect(new MobEffectInstance(MobEffects.SPEED,100,0,false,true));
                     p.level().playSound(null,p.blockPosition(),net.minecraft.sounds.SoundEvents.AMETHYST_BLOCK_CHIME,
@@ -155,7 +163,10 @@ public final class AuthModule implements DedicatedServerModInitializer {
                     p.sendSystemMessage(Component.literal("Вход выполнен."));
                 }else p.sendSystemMessage(Component.literal("Неверный логин или пароль."));
             });
-        });
+            }finally{server.execute(()->inFlight.remove(id));}
+        });}catch(RejectedExecutionException full){
+            inFlight.remove(id);p.sendSystemMessage(Component.literal("Сервис входа занят"));return 0;
+        }
         return 1;
     }
     private int register(ServerPlayer p,String plain,String confirm){
@@ -164,29 +175,39 @@ public final class AuthModule implements DedicatedServerModInitializer {
         if(!plain.equals(confirm)||plain.length()<12||plain.length()>30){
             p.sendSystemMessage(Component.literal("Пароль 12..30 символов; подтверждение не совпадает."));return 0;
         }
-        worker.submit(()->{
+        var server=p.level().getServer();
+        var id=p.getUUID();
+        String name=p.getGameProfile().name();
+        if(authenticated.contains(id) || !inFlight.add(id))return 0;
+        try{worker.execute(()->{
+            try{
             boolean ok=false;
             try(var c=open()){
                 try(var check=c.prepareStatement("SELECT 1 FROM "+quoted(table)+
                         " WHERE lower(realname)=lower(?) OR lower(username)=lower(?) LIMIT 1")){
-                    check.setString(1,p.getName().getString());check.setString(2,p.getName().getString());
-                    try(var rs=check.executeQuery()){if(rs.next()){p.level().getServer().execute(()->
+                    check.setString(1,name);check.setString(2,name);
+                    try(var rs=check.executeQuery()){if(rs.next()){server.execute(()->
                             p.sendSystemMessage(Component.literal("Аккаунт уже существует.")));return;}}
                 }
                 var hash=bcrypt(plain);
                 try(var st=c.prepareStatement("INSERT INTO "+quoted(table)+
                         "(username,realname,password,isLogged,hasSession) VALUES(?,?,?,0,0)")){
-                    st.setString(1,p.getName().getString());st.setString(2,p.getName().getString());
+                    st.setString(1,name);st.setString(2,name);
                     st.setString(3,hash);st.executeUpdate();ok=true;
                 }
             }catch(Exception e){ok=false;}
             boolean result=ok;
-            p.level().getServer().execute(()->{
-                if(result){authenticated.add(p.getUUID());p.removeEffect(MobEffects.SLOWNESS);
+            server.execute(()->{
+                if(server.getPlayerList().getPlayer(id)!=p || p.hasDisconnected())return;
+                if(result){authenticated.add(id);
+                    me.copimine.fabric.event.RiftService.get().deliverPending(p);p.removeEffect(MobEffects.SLOWNESS);
                     p.sendSystemMessage(Component.literal("Регистрация завершена."));}
                 else p.sendSystemMessage(Component.literal("Регистрация не подтверждена. Обратитесь к администратору."));
             });
-        });
+            }finally{server.execute(()->inFlight.remove(id));}
+        });}catch(RejectedExecutionException full){
+            inFlight.remove(id);p.sendSystemMessage(Component.literal("Сервис входа занят"));return 0;
+        }
         return 1;
     }
 

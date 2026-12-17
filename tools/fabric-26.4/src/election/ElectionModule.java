@@ -141,6 +141,9 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         src.sendSuccess(()->Component.literal("Программа обновлена."),false);return 1;
     }
     private int withdraw(CommandSourceStack src){
+        if(phase!=Phase.APPLICATIONS && phase!=Phase.REVIEW && phase!=Phase.CAMPAIGN && phase!=Phase.DEBATES){
+            src.sendFailure(Component.literal("Список кандидатов уже зафиксирован"));return 0;
+        }
         var p=player(src);if(p==null)return 0;
         if(applications.remove(p.getUUID())==null&&candidates.remove(p.getUUID())==null){
             src.sendFailure(Component.literal("Вы не участвуете"));return 0;

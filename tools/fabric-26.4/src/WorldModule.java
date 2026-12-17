@@ -58,6 +58,9 @@ public final class WorldModule implements DedicatedServerModInitializer {
             if(--remaining==0)break;
         }
     }
+    public static boolean netherOpen(){return settings!=null&&settings.nether();}
+    public static boolean endOpen(){return settings!=null&&settings.end();}
+    public static int radius(){return settings==null?0:settings.radius();}
     private static void sendGui(ServerPlayer player){
         var current=settings;if(current==null)return;
         if(ServerPlayNetworking.canSend(player,me.copimine.fabric.Protocol.WorldFrame.ID))

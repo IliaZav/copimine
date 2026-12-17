@@ -4,6 +4,7 @@ import java.util.*;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
@@ -27,6 +28,17 @@ public final class AdminModule implements DedicatedServerModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmadmin").requires(hasPermission(admin()))
                     .executes(c->help(c.getSource()));
+            root.then(literal("gui").executes(c->{
+                var p=c.getSource().getPlayerOrException();
+                var service=RiftService.get();
+                if(ServerPlayNetworking.canSend(p,me.copimine.fabric.Protocol.AdminFrame.ID))
+                    ServerPlayNetworking.send(p,new me.copimine.fabric.Protocol.AdminFrame(
+                            c.getSource().getServer().getPlayerList().getPlayerCount(),service.wave(),
+                            service.phase().name(),me.copimine.fabric.world.WorldModule.netherOpen(),
+                            me.copimine.fabric.world.WorldModule.endOpen(),
+                            me.copimine.fabric.world.WorldModule.radius(),0));
+                return 1;
+            }));
             root.then(literal("players").executes(c->{
                 var server=c.getSource().getServer();
                 for(var p:server.getPlayerList().getPlayers())

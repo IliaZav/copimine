@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import me.copimine.client.EventHud;
 import me.copimine.client.RiftVfx;
 import me.copimine.client.WorldScreen;
+import me.copimine.client.AdminScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
@@ -46,6 +47,10 @@ public final class RiftClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Protocol.WorldFrame.ID,(f,ctx) -> {
             var game=Minecraft.getInstance();
             game.gui.setScreen(new WorldScreen(f));
+        });
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.AdminFrame.ID,(f,ctx) -> {
+            var game=Minecraft.getInstance();
+            game.gui.setScreen(new AdminScreen(f));
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Shock.ID,(f,ctx) -> {
             if (f.tick()<0) { fronts=List.of(); return; }

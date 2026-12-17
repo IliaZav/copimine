@@ -87,6 +87,20 @@ public final class Protocol implements ModInitializer {
         public Type<WorldFrame> type(){return ID;}
     }
 
+    /** Operator snapshot; the screen never mutates state directly. */
+    public record AdminFrame(int online,int wave,String phase,boolean nether,boolean end,int radius,int entities)
+            implements CustomPacketPayload {
+        public static final Type<AdminFrame> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","admin_v1"));
+        public AdminFrame(RegistryFriendlyByteBuf b){
+            this(b.readVarInt(),b.readVarInt(),b.readUtf(32),b.readBoolean(),b.readBoolean(),b.readVarInt(),b.readVarInt());
+        }
+        public void write(RegistryFriendlyByteBuf b){
+            b.writeVarInt(online);b.writeVarInt(wave);b.writeUtf(phase,32);
+            b.writeBoolean(nether);b.writeBoolean(end);b.writeVarInt(radius);b.writeVarInt(entities);
+        }
+        public Type<AdminFrame> type(){return ID;}
+    }
+
     public void onInitialize() {
         RiftMobs.register();
         RiftSounds.register();
@@ -101,5 +115,6 @@ public final class Protocol implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Fx.ID,CustomPacketPayload.codec(Fx::write,Fx::new));
         PayloadTypeRegistry.clientboundPlay().register(Fog.ID,CustomPacketPayload.codec(Fog::write,Fog::new));
         PayloadTypeRegistry.clientboundPlay().register(WorldFrame.ID,CustomPacketPayload.codec(WorldFrame::write,WorldFrame::new));
+        PayloadTypeRegistry.clientboundPlay().register(AdminFrame.ID,CustomPacketPayload.codec(AdminFrame::write,AdminFrame::new));
     }
 }

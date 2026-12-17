@@ -62,25 +62,27 @@ public final class AuthModule implements DedicatedServerModInitializer {
     @Override public void onInitializeServer(){
         load();
         ServerPlayConnectionEvents.JOIN.register((handler,packets,server)->{
-            if(!ready)return;
+            if(!required)return;
             var p=handler.player;
             authenticated.remove(p.getUUID());
             p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,40,2,false,false));
-            p.sendSystemMessage(Component.literal("Введите /login <пароль> или /register <пароль> <пароль>."));
+            p.sendSystemMessage(Component.literal(ready
+                    ? "Введите /login <пароль> или /register <пароль> <пароль>."
+                    : "Сервис входа временно недоступен. Сообщите администратору."));
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->authenticated.remove(handler.player.getUUID()));
         ServerTickEvents.END_SERVER_TICK.register(server->{
-            if(!ready||server.getTickCount()%20!=0)return;
+            if(!required||server.getTickCount()%20!=0)return;
             for(var p:server.getPlayerList().getPlayers())
                 if(!authenticated.contains(p.getUUID()))
                     p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,30,2,false,false));
         });
-        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message,player,type)->!ready||authenticated.contains(player.getUUID()));
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message,player,type)->!required||authenticated.contains(player.getUUID()));
         AttackBlockCallback.EVENT.register((p,w,h,pos,d)->gate(p));
         UseBlockCallback.EVENT.register((p,w,h,hit)->gate(p));
         AttackEntityCallback.EVENT.register((p,w,h,e,hit)->gate(p));
-        PlayerBlockBreakEvents.BEFORE.register((w,p,pos,state,block)->!ready||authenticated.contains(p.getUUID()));
-        ServerPlayerEvents.ALLOW_DEATH.register((p,s,d)->!ready||authenticated.contains(p.getUUID()));
+        PlayerBlockBreakEvents.BEFORE.register((w,p,pos,state,block)->!required||authenticated.contains(p.getUUID()));
+        ServerPlayerEvents.ALLOW_DEATH.register((p,s,d)->!required||authenticated.contains(p.getUUID()));
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             dispatcher.register(literal("login").then(argument("password",
                     net.minecraft.commands.arguments.StringArgument.word())
@@ -94,8 +96,9 @@ public final class AuthModule implements DedicatedServerModInitializer {
                         net.minecraft.commands.arguments.StringArgument.getString(c,"confirm"))))));
             dispatcher.register(literal("authstatus").executes(c->{
                 var p=c.getSource().getPlayerOrException();
-                c.getSource().sendSuccess(()->Component.literal(ready
-                        ? (authenticated.contains(p.getUUID())?"Авторизован":"Не авторизован") : "Auth отключён"),false);
+                c.getSource().sendSuccess(()->Component.literal(!required?"Auth отключён"
+                        :(ready?(authenticated.contains(p.getUUID())?"Авторизован":"Не авторизован")
+                        :"Auth недоступен")),false);
                 return 1;
             }));
             dispatcher.register(literal("authcheck")
@@ -109,13 +112,13 @@ public final class AuthModule implements DedicatedServerModInitializer {
     }
 
     private InteractionResult gate(net.minecraft.world.entity.player.Player p){
-        if(ready&&p instanceof ServerPlayer sp&&!authenticated.contains(sp.getUUID()))
+        if(required&&p instanceof ServerPlayer sp&&!authenticated.contains(sp.getUUID()))
             return InteractionResult.FAIL;
         return InteractionResult.PASS;
     }
 
     private int check(CommandSourceStack src,String name,String plain){
-        if(!ready){src.sendFailure(Component.literal("Auth отключён"));return 0;}
+        if(!ready){src.sendFailure(Component.literal(required?"Auth недоступен":"Auth отключён"));return 0;}
         worker.submit(()->{
             boolean ok=false;String hash="";
             try(var c=open();var st=c.prepareStatement("SELECT password FROM "+quoted(table)+
@@ -131,7 +134,8 @@ public final class AuthModule implements DedicatedServerModInitializer {
         return 1;
     }
     private int login(ServerPlayer p,String plain){
-        if(!ready){p.sendSystemMessage(Component.literal("Авторизация не настроена"));return 0;}
+        if(!required){p.sendSystemMessage(Component.literal("Авторизация не требуется"));return 0;}
+        if(!ready){p.sendSystemMessage(Component.literal("Сервис входа временно недоступен"));return 0;}
         if(authenticated.contains(p.getUUID()))return 0;
         worker.submit(()->{
             boolean ok=false;
@@ -155,7 +159,8 @@ public final class AuthModule implements DedicatedServerModInitializer {
         return 1;
     }
     private int register(ServerPlayer p,String plain,String confirm){
-        if(!ready){p.sendSystemMessage(Component.literal("Авторизация не настроена"));return 0;}
+        if(!required){p.sendSystemMessage(Component.literal("Авторизация не требуется"));return 0;}
+        if(!ready){p.sendSystemMessage(Component.literal("Сервис входа временно недоступен"));return 0;}
         if(!plain.equals(confirm)||plain.length()<12||plain.length()>30){
             p.sendSystemMessage(Component.literal("Пароль 12..30 символов; подтверждение не совпадает."));return 0;
         }

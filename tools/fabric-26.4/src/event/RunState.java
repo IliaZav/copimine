@@ -18,6 +18,9 @@ public final class RunState {
     public int ramPlate=7;
     public int deliveries;
     public int cycles;
+    public boolean bossRepelDone;
+    public boolean bossDestruction20;
+    public boolean bossDestruction10;
     public final LinkedHashSet<UUID> roster=new LinkedHashSet<>();
     public final LinkedHashSet<String> paid=new LinkedHashSet<>();
     public boolean official;
@@ -44,6 +47,9 @@ public final class RunState {
         p.setProperty("ramPlate",Integer.toString(ramPlate));
         p.setProperty("deliveries",Integer.toString(deliveries));
         p.setProperty("cycles",Integer.toString(cycles));
+        p.setProperty("bossRepelDone",Boolean.toString(bossRepelDone));
+        p.setProperty("bossDestruction20",Boolean.toString(bossDestruction20));
+        p.setProperty("bossDestruction10",Boolean.toString(bossDestruction10));
         p.setProperty("official",Boolean.toString(official));
         p.setProperty("roster",roster.stream().map(UUID::toString).reduce("",(a,b)->a.isEmpty()?b:a+","+b));
         p.setProperty("paid",String.join(",",paid));
@@ -69,6 +75,9 @@ public final class RunState {
             s.ramPlate=Integer.parseInt(p.getProperty("ramPlate","7"));
             s.deliveries=Integer.parseInt(p.getProperty("deliveries","0"));
             s.cycles=Integer.parseInt(p.getProperty("cycles","0"));
+            s.bossRepelDone=Boolean.parseBoolean(p.getProperty("bossRepelDone","false"));
+            s.bossDestruction20=Boolean.parseBoolean(p.getProperty("bossDestruction20","false"));
+            s.bossDestruction10=Boolean.parseBoolean(p.getProperty("bossDestruction10","false"));
             s.official=Boolean.parseBoolean(p.getProperty("official","false"));
             for(String id:p.getProperty("roster","").split(",")) if(!id.isBlank()) s.roster.add(UUID.fromString(id));
             for(String id:p.getProperty("paid","").split(",")) if(!id.isBlank()) s.paid.add(id);

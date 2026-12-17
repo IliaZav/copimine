@@ -237,14 +237,10 @@ public final class RiftMobs {
         public double healthScale=1;
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
                 net.minecraft.world.damagesource.DamageSource source,float amount) {
-            if(role()==8 && (!RiftService.get().bossVulnerable(this) || !(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
-                    || !RiftService.get().participant(p)))return false;
+            if(!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
+                    || !RiftService.get().participant(p))return false;
             float scaled=(float)(amount/Math.max(1,healthScale));
-            if(role()==8 && phase()<3){
-                double floor=getMaxHealth()*me.copimine.endevent.domain.BossPhase.values()[phase()].lowerInclusive();
-                scaled=Math.min(scaled,Math.max(0,getHealth()-Math.nextDown((float)floor)));
-            }
-            return scaled>0 && super.hurtServer(level,source,scaled);
+            return super.hurtServer(level,source,scaled);
         }
         public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){
@@ -303,7 +299,8 @@ public final class RiftMobs {
                 net.minecraft.world.InteractionHand hand,Vec3 hit){
             if(level().isClientSide()) return net.minecraft.world.InteractionResult.SUCCESS;
             if(player instanceof net.minecraft.server.level.ServerPlayer p){
-                int result=RiftService.get().deliver(p);
+                int result=RiftService.get().beginChargeDelivery(p);
+                if(result==1)p.startUsingItem(hand);
                 return result==1?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
             }
             return net.minecraft.world.InteractionResult.PASS;

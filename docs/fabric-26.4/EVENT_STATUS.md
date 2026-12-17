@@ -6,16 +6,18 @@
 
 | Система | Код | Проверка | Статус |
 |---|---|---|---|
-| Волна 1: носители и ядро | `RiftService.tickWave1`, `Carrier`, `Core` | selftest, spawn/tick | RUNTIME |
-| Волна 2: три подволны, метка | `tickWave2` | selftest | RUNTIME |
+| Волна 1: носители и ядро | `tickWave1`, `ChargeItem`, `Core` | TrampleTest: 300-tick hold; selftest spawn/tick | PARTIAL: реальный предмет и удержание, pickup/hold в клиенте не проверены |
+| Волна 2: три подволны, метка | `tickWave2`, `rotateWaveTwoMark` | selftest; 20-секундная ротация | PARTIAL: интро 18 секунд и полная сцена не реализованы |
 | Волна 3: три портала | `tickWave3`, `Portal` | selftest | RUNTIME |
 | Волна 4: обелиски и отражение | `tickWave4`, `Fireball.reflect` | selftest; отражение без игрока не проверено | PARTIAL |
-| Волна 5: пять циклов тумана | `tickWave5`, `Fog` | selftest | RUNTIME |
-| Волна 6: Таран | `tickWave6`, `Ram`, `RamMotion` | selftest, TrampleTest | RUNTIME |
+| Волна 5: 5–10 циклов тумана | `tickWave5`, `Fog` | selftest; TrampleTest границ состава | PARTIAL: Wither/Slowness, точные окна и визуал не проверены |
+| Волна 6: Таран | `tickWave6`, `Ram`, `RamMotion` | selftest на локальной площадке BLOCKED (нет места башни) | PARTIAL |
 | Волна 7: Варден, стрелки, Архимаг, Эхо | `tickWave7` | selftest | PARTIAL |
 | Личное Эхо: скин/экипировка | `EchoRenderer`, `Echo.owner` | AssetTest не покрывает | PARTIAL |
-| Страж: 4 фазы | `tickBoss`, `BossPhasePolicy` | selftest | PARTIAL |
-| Луч, залпы, слэм, гейзеры | `castBossAbility` | selftest | PARTIAL |
+| Страж: 4 фазы | `tickBoss`, `BossPhasePolicy` | selftest; TrampleTest one-shot flags | PARTIAL |
+| Мобильная Последняя печать | `LastSealController` | сборка; четыре временных семейства | PARTIAL: native combat не проверен |
+| 50% repel и распад 20/10% | `applyBossRepel`, `applyBossDestruction` | сборка; durable flags | PARTIAL |
+| Луч, залпы, слэм, гейзеры | `castBossAbility` | selftest | PARTIAL: грудной луч мобильной фазы ещё не переписан |
 | Ядро/портал/обелиск/щупальца | `RiftStructures` | компиляция; визуал BLOCKED | PARTIAL |
 | Смерть и награда один раз | `bossDefeated`, `finishVictory`, `RewardLedger` | нет живого прогона | PARTIAL |
 | Статуи победителей | `Statue`, `StatueRenderer`, `buildMonument` | компиляция; визуал BLOCKED | PARTIAL |
@@ -34,4 +36,7 @@
   повторного входа.
 - Нет подтверждённой выдачи наград и статуй в реальном мире.
 - Нет миграции рабочей PostgreSQL и инвентарей.
-- Публичный сервер не переключался.
+- Публичный порт 25565 уже переведён Codex в whitelisted Fabric staging;
+  эта ветка его не переключает и не меняет его мир/базу.
+- Селект-тест на чистом плоском `eventflat` — PASS; на старом рельефном
+  локальном `integration` — BLOCKED на Wave 6 из-за отсутствия точки башни.

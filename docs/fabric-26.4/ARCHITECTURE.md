@@ -21,6 +21,10 @@ JDK 25 обязателен. Скрипт:
   собственные хитбоксы и классы поведения.
 - `me.copimine.fabric.event.RiftService` — единственный владелец попытки:
   поколение, фаза, волны, босс, награды, очистка, сохранение.
+- `me.copimine.fabric.event.LastSealController` — мобильная Последняя печать:
+  временные Kagune, один тяжёлый слот, cooldown и one-shot попадания.
+- `me.copimine.fabric.items.ChargeItem` — настоящий заряд W1 с 300-тиковым
+  удержанием у ядра.
 - `ArenaConfig` — замороженный контекст арены.
 - `RunState` — durable-состояние попытки.
 - `RewardLedger` — ровно одна выдача на `generation:player:boss`.

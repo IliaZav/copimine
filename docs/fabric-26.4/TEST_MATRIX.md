@@ -12,7 +12,12 @@
 | Проверка текстур/моделей артефактов и звуков | build.py | PASS |
 | Старт dedicated Fabric сервера | локальный `java -jar fabric-server-launch.jar` | PASS, `Done` |
 | `COPIMINE_RIFT_READY 26.4` | server log | PASS |
-| `/cmrift selftest` | RCON | PASS: 7 волн + босс |
+| `/cmrift selftest` | RCON, clean flat `eventflat` | PASS: 7 волн + 4 формы Стража |
+| `/cmrift selftest` | RCON, старый рельефный `integration` | BLOCKED на Wave 6: нет точки башни |
+| W1: 300-тиковое удержание | TrampleTest / `ChargeItem` | PASS (код и константа), клиент не проверен |
+| W5: 5–10 циклов по составу | TrampleTest `BlackFogTimingPolicy` | PASS |
+| Boss one-shot 50%/20%/10% | `RunState` round-trip | PASS |
+| Мобильная Последняя печать | `LastSealController` | сборка + selftest без игроков; бой BLOCKED |
 | Восстановление после stop/restart | RCON `stop`, restart, `cmrift status` | PASS: `RECOVERY_REQUIRED` |
 | `/cmrift resumeempty` | RCON | PASS: `WAVE_1` |
 | `/cmartifacts list` | RCON | PASS |
@@ -22,7 +27,7 @@
 | Preview deploy | `deploy-preview.sh` | PASS, exit 0, port 25589 |
 | Реальный клиент/визуал | — | BLOCKED |
 | PostgreSQL на копии | — | BLOCKED |
-| Публичный Paper | — | не изменялся |
+| Публичный Paper | — | остановлен; порт 25565 переведён Codex в whitelisted Fabric staging |
 
 ## Неподтверждённые пункты
 

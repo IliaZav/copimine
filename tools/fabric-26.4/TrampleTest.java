@@ -150,6 +150,10 @@ public final class TrampleTest implements Trample.Output {
                 throw new AssertionError("alchemy bounds "+seed);
         }
         System.out.println("Alchemy energy, stability and quality bounds OK");
+        if(me.copimine.endevent.domain.BlackFogTimingPolicy.cycleCount(2)!=5
+                ||me.copimine.endevent.domain.BlackFogTimingPolicy.cycleCount(20)!=10
+                ||me.copimine.fabric.items.ChargeItem.USE_TICKS!=300)
+            throw new AssertionError("Wave 1 hold or Wave 5 roster cycle count");
         verifyFootwork();
         verifySiege();
         for(int i=0;i<360;i++){
@@ -167,9 +171,11 @@ public final class TrampleTest implements Trample.Output {
         var members=List.of(new UUID(3,3),new UUID(1,1));
         var run=me.copimine.fabric.event.RunState.fresh(99,members);
         run.wave=6;run.ramPlate=4;run.phase="WAVE_6";run.official=false;
+        run.bossRepelDone=true;run.bossDestruction20=true;run.bossDestruction10=true;
         run.save(file);
         var reloaded=me.copimine.fabric.event.RunState.load(file);
-        if(!reloaded.active() || reloaded.official || reloaded.ramPlate!=4 || !List.copyOf(reloaded.roster).equals(members))
+        if(!reloaded.active() || reloaded.official || reloaded.ramPlate!=4 || !List.copyOf(reloaded.roster).equals(members)
+                || !reloaded.bossRepelDone || !reloaded.bossDestruction20 || !reloaded.bossDestruction10)
             throw new AssertionError("recovery changed run");
         var ledger=new me.copimine.fabric.event.RewardLedger(file.resolve("rewards"));
         try{ledger.commit("test");throw new AssertionError("expected failure");}

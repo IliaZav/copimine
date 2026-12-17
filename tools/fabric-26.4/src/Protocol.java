@@ -79,6 +79,14 @@ public final class Protocol implements ModInitializer {
         public Type<Fog> type(){return ID;}
     }
 
+    /** WorldCore control snapshot; the screen only sends authorized commands. */
+    public record WorldFrame(boolean nether,boolean end,int radius) implements CustomPacketPayload {
+        public static final Type<WorldFrame> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","world_v1"));
+        public WorldFrame(RegistryFriendlyByteBuf b){this(b.readBoolean(),b.readBoolean(),b.readVarInt());}
+        public void write(RegistryFriendlyByteBuf b){b.writeBoolean(nether);b.writeBoolean(end);b.writeVarInt(radius);}
+        public Type<WorldFrame> type(){return ID;}
+    }
+
     public void onInitialize() {
         RiftMobs.register();
         RiftSounds.register();
@@ -92,5 +100,6 @@ public final class Protocol implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(State.ID,CustomPacketPayload.codec(State::write,State::new));
         PayloadTypeRegistry.clientboundPlay().register(Fx.ID,CustomPacketPayload.codec(Fx::write,Fx::new));
         PayloadTypeRegistry.clientboundPlay().register(Fog.ID,CustomPacketPayload.codec(Fog::write,Fog::new));
+        PayloadTypeRegistry.clientboundPlay().register(WorldFrame.ID,CustomPacketPayload.codec(WorldFrame::write,WorldFrame::new));
     }
 }

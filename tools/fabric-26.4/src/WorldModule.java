@@ -8,6 +8,7 @@ import com.mojang.brigadier.builder.*;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
@@ -56,6 +57,12 @@ public final class WorldModule implements DedicatedServerModInitializer {
                 player.sendSystemMessage(Component.literal("Область закрыта. Вы возвращены на спавн."));
             if(--remaining==0)break;
         }
+    }
+    private static void sendGui(ServerPlayer player){
+        var current=settings;if(current==null)return;
+        if(ServerPlayNetworking.canSend(player,me.copimine.fabric.Protocol.WorldFrame.ID))
+            ServerPlayNetworking.send(player,new me.copimine.fabric.Protocol.WorldFrame(
+                    current.nether(),current.end(),current.radius()));
     }
     private static int status(CommandSourceStack src) {
         src.sendSuccess(()->Component.literal("Радиус "+settings.radius()+" • Незер "+
@@ -109,6 +116,7 @@ public final class WorldModule implements DedicatedServerModInitializer {
             dispatcher.register(literal("cmworld").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .executes(c->status(c.getSource()))
                 .then(literal("status").executes(c->status(c.getSource())))
+                .then(literal("gui").executes(c->{sendGui(c.getSource().getPlayerOrException());return 1;}))
                 .then(dimension("nether",true)).then(dimension("end",false))
                 .then(literal("safecheck").executes(c->{enforce(c.getSource().getServer());return 1;}))
                 .then(literal("border").executes(c->status(c.getSource()))

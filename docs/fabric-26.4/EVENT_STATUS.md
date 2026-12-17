@@ -16,7 +16,7 @@
 | Личное Эхо: скин/экипировка | `EchoRenderer`, `Echo.owner` | AssetTest не покрывает | PARTIAL |
 | Страж: 4 фазы | `tickBoss`, `BossPhasePolicy` | selftest | PARTIAL |
 | Луч, залпы, слэм, гейзеры | `castBossAbility` | selftest | PARTIAL |
-| Щупальца и захват | `spawnTentacles`, `TentacleRenderer` | selftest spawn | PARTIAL |
+| Ядро/портал/обелиск/щупальца | `RiftStructures` | компиляция; визуал BLOCKED | PARTIAL |
 | Смерть и награда один раз | `bossDefeated`, `finishVictory`, `RewardLedger` | нет живого прогона | PARTIAL |
 | Статуи победителей | `Statue`, `StatueRenderer`, `buildMonument` | компиляция; визуал BLOCKED | PARTIAL |
 | Музыка | `RiftSounds`, `playMusic` | JAR содержит OGG; звук в клиенте BLOCKED | PARTIAL |

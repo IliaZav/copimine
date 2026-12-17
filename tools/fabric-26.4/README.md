@@ -32,7 +32,7 @@ python tools/fabric-26.4/build.py
 | `/cmrift cinematic <name>` | Предпросмотр сцены |
 | `/cmrift performance` / `cleanup` | Диагностика и очистка |
 | `/cmdungeon editor` | GUI редактора областей и врат |
-| `/cmworld ...` | Миры, границы, Незер и Энд |
+| `/cmworld ...` | Миры, границы, Незер и Энд; `/cmworld gui` — экран |
 | `/cmartifacts give <player> <id>` | Выдать нативный артефакт |
 | `/cmnarcotics give <player> <id>` | Выдать нативное вещество |
 | `/cmelection ...` | Цикл выборов |

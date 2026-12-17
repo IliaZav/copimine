@@ -9,6 +9,8 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import me.copimine.client.EventHud;
 import me.copimine.client.RiftVfx;
+import me.copimine.client.WorldScreen;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import static me.copimine.endevent.domain.RamMovingEarthquakePolicy.*;
@@ -41,6 +43,10 @@ public final class RiftClient implements ClientModInitializer {
             if(f.kind()==Protocol.Fx.CINEMATIC)EventHud.acceptCinematic(f.label(),f.ticks());
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Fog.ID,(f,ctx) -> EventHud.accept(f));
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.WorldFrame.ID,(f,ctx) -> {
+            var game=Minecraft.getInstance();
+            game.gui.setScreen(new WorldScreen(f));
+        });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Shock.ID,(f,ctx) -> {
             if (f.tick()<0) { fronts=List.of(); return; }
             if (!allFinite(f.x(),f.y(),f.z())) return;

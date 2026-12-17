@@ -192,8 +192,13 @@ public final class AuthModule implements DedicatedServerModInitializer {
             var parts=stored.split("\\$");
             if(parts.length==4){
                 var digest=MessageDigest.getInstance("SHA-256");
-                var bytes=digest.digest((parts[2]+plain).getBytes(StandardCharsets.UTF_8));
-                return MessageDigest.isEqual(bytes,hexToBytes(parts[3]));
+                var expected=hexToBytes(parts[3]);
+                for(String candidate:new String[]{parts[2]+plain,plain+parts[2],
+                        parts[2]+hex(digest.digest(plain.getBytes(StandardCharsets.UTF_8)))}){
+                    var bytes=digest.digest(candidate.getBytes(StandardCharsets.UTF_8));
+                    if(MessageDigest.isEqual(bytes,expected))return true;
+                }
+                return false;
             }
         }
         if(stored.matches("[0-9a-fA-F]{64}")){
@@ -206,6 +211,11 @@ public final class AuthModule implements DedicatedServerModInitializer {
         var out=new byte[value.length()/2];
         for(int i=0;i<out.length;i++)out[i]=(byte)Integer.parseInt(value.substring(i*2,i*2+2),16);
         return out;
+    }
+    private static String hex(byte[] bytes){
+        var out=new StringBuilder(bytes.length*2);
+        for(byte b:bytes)out.append(String.format("%02x",b));
+        return out.toString();
     }
     private static String bcrypt(String plain)throws Exception{
         var cl=load("jbcrypt-0.4.jar");

@@ -103,6 +103,10 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                     });
                     return 1;
                 }))
+                .then(literal("freeze").then(argument("player",EntityArgument.player())
+                    .executes(c->freeze(c.getSource(),EntityArgument.getPlayer(c,"player"),true))))
+                .then(literal("unfreeze").then(argument("player",EntityArgument.player())
+                    .executes(c->freeze(c.getSource(),EntityArgument.getPlayer(c,"player"),false))))
                 .then(literal("debit").then(argument("player",EntityArgument.player())
                     .then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1_000_000_000))
                         .then(literal("confirm").executes(c->admin(c.getSource(),EntityArgument.getPlayer(c,"player"),
@@ -299,6 +303,27 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                         "from",from.id().toString(),"to",to.id().toString(),"amount",amount,"currency","AR"));
                 me.copimine.fabric.Panel.show(sender,"receipt",idem,to.name(),""+amount);
                 return "Переведено "+amount+" AR игроку "+to.name();
+            }
+        });
+        return 1;
+    }
+    private int freeze(CommandSourceStack src,ServerPlayer player,boolean freeze){
+        var target=Account.snapshot(player);
+        var administrator=src.getEntity()==null?"console":src.getEntity().getUUID().toString();
+        async(src,()->{
+            try(var c=open()){
+                String a=account(target.id());
+                ensureAccount(c,a,target);
+                try(var st=c.prepareStatement("UPDATE cmv4_bank_accounts SET status=?,version=version+1,updated_at=? WHERE account_id=?")){
+                    st.setString(1,freeze?"FROZEN":"ACTIVE");st.setLong(2,System.currentTimeMillis());st.setString(3,a);
+                    if(st.executeUpdate()!=1)return "Счёт не найден";
+                }
+                try(var st=c.prepareStatement("INSERT INTO cmv4_bank_audit(time,actor,action,account_id,amount,details) VALUES(?,?,?,?,0,?)")){
+                    st.setLong(1,System.currentTimeMillis());st.setString(2,administrator);
+                    st.setString(3,freeze?"ACCOUNT_FROZEN":"ACCOUNT_UNFROZEN");st.setString(4,a);
+                    st.setString(5,target.name());st.executeUpdate();
+                }catch(SQLException missingAudit){/* additive migration may not be applied yet */}
+                return (freeze?"Счёт заблокирован: ":"Счёт разблокирован: ")+target.name();
             }
         });
         return 1;

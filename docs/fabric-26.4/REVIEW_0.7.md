@@ -3,7 +3,7 @@
 Branch: `deepseek/fabric-native-event-overhaul`  
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `effa1f0ec6389c77af96d9d34d68ac2caa4d1cd373fc375c8122c6395c2f7817`
+SHA-256: `2960c62ac392ed4882a6be46be64fd69c01b94459baf00745fdeeb2a9888ef3b`
 
 ## Scope
 
@@ -26,9 +26,14 @@ Fabric cutover.
   Slowness II outside the safe volume instead of the old direct fog damage.
 - Removed the procedural arena crown/chandelier and reduced wave VFX budgets
   and duplicate cues. Added real service blocks for the bank, election
-  tribune, alchemy table and admin console, plus `/cmblocks give`.
-- Bank UI now supports offline recipients and a live top-balance page; the
-  admin panel exposes bank, election, alchemy and block distribution.
+  tribune and admin console; alchemy uses a normal heated vanilla cauldron.
+- Narcotics now run a bounded server-side trip session with ambient sounds,
+  particles, nausea, darkness and a short levitation beat, plus the existing
+  inverted-control client lease. No trip captions are printed.
+- Echo trial now supports bow/crossbow replicas with a finite arrow budget,
+  owner-only arrow damage and no Echo boss bar.
+- BlueMap 5.31 Fabric is pinned as the map backend; `/cmmap status` and
+  `/api/v1/map` report the loopback web map. See `MAP.md`.
 
 Detailed implementation notes and limits:
 `docs/fabric-26.4/NATIVE_EVENT_REWORK.md`.

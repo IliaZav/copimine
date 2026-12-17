@@ -2,7 +2,9 @@ package me.copimine.fabric.event;
 
 import me.copimine.endevent.domain.EchoScalingPolicy;
 import me.copimine.fabric.RiftMobs.Echo;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -17,6 +19,8 @@ public final class EchoDuel {
     private int side, nextSwing, nextStep, nextGuard, guardEnd, nextJump;
     private int samples, pressure, criticals, guarded;
     private int lastApproach, retreatUntil, nextFeint;
+    private final boolean ranged;
+    private int arrows, nextShot;
     private double previousDistance;
     public EchoDuel(ServerPlayer p,Echo actor) {
         owner=p.getUUID();
@@ -26,6 +30,7 @@ public final class EchoDuel {
         actor.getAttribute(Attributes.MAX_HEALTH).setBaseValue(EchoScalingPolicy.copyMaxHealth(p.getMaxHealth()));
         actor.setHealth(actor.getMaxHealth());
         actor.owner(p.getId());
+        boolean bow=false;
         for(var slot:new EquipmentSlot[]{EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,
                 EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND}){
             var original=p.getItemBySlot(slot);
@@ -33,12 +38,16 @@ public final class EchoDuel {
             // Do not copy containers, enchants, item identities, consumables or custom components.
             var type=original.getItem();
             boolean hand=slot==EquipmentSlot.MAINHAND || slot==EquipmentSlot.OFFHAND;
-            if(hand && type!=Items.SHIELD && !original.is(ItemTags.SWORDS) && !original.is(ItemTags.AXES))continue;
+            boolean weapon=type==Items.SHIELD || original.is(ItemTags.SWORDS) || original.is(ItemTags.AXES)
+                    || type instanceof BowItem || type instanceof CrossbowItem;
+            if(hand && !weapon)continue;
             var replica=new ItemStack(type);
             if(!hand && actor.getEquipmentSlotForItem(replica)!=slot)continue;
             actor.setItemSlot(slot,replica);
             actor.setDropChance(slot,0);
+            if(slot==EquipmentSlot.MAINHAND && (type instanceof BowItem || type instanceof CrossbowItem))bow=true;
         }
+        ranged=bow;arrows=bow?24:0;nextShot=30;
     }
     public UUID owner(){return owner;}
     public void received(ServerPlayer p){
@@ -93,6 +102,26 @@ public final class EchoDuel {
             side=-side;advance=0;retreatUntil=0;
             e.getMoveControl().strafe(0,0);
         }else e.getMoveControl().strafe(advance,side*(flank?.95f:.55f));
+        if(e.isUsingItem())return;
+        if(ranged && arrows>0 && d>4 && visible && t>=nextShot){
+            var world=(ServerLevel)e.level();
+            var arrow=new net.minecraft.world.entity.projectile.arrow.Arrow(world,e,
+                    new ItemStack(Items.ARROW),new ItemStack(Items.BOW));
+            arrow.setPos(e.getX(),e.getY()+1.4,e.getZ());
+            var aim=p.position().add(0,1,0).subtract(arrow.position()).normalize().scale(1.6);
+            arrow.setDeltaMovement(aim);
+            arrow.setOwner(e);
+            arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+e.generation());
+            arrow.addTag("copimine.echo");arrow.addTag("copimine.echo."+owner);
+            if(world.addFreshEntity(arrow)){
+                arrows--;
+                nextShot=t+(e.getMainHandItem().getItem() instanceof CrossbowItem?55:42);
+                e.swing(InteractionHand.MAIN_HAND,e.getMainHandItem().getAttackAnimation(),true);
+                world.playSound(null,e.getX(),e.getY(),e.getZ(),SoundEvents.SKELETON_SHOOT,
+                        net.minecraft.sounds.SoundSource.HOSTILE,.8f,1.1f);
+            }
+            return;
+        }
         if(e.isUsingItem())return;
         if(t>=nextJump && e.onGround() && d>1.8 && nextSwing-t>=4 && nextSwing-t<=7
                 && (criticals>=2 || p.getHealth()<8)){

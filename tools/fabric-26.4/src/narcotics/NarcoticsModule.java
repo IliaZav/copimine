@@ -27,6 +27,7 @@ import static net.minecraft.commands.Commands.*;
 public final class NarcoticsModule implements DedicatedServerModInitializer {
     private static NarcoticsModule INSTANCE;
     private Laboratory laboratory;
+    private static final Map<UUID,Long> trips=new HashMap<>();
     public enum Narcotic { BORSHEVIK, CHUPS, DRUN, FETA, GIRION, KOLA, SBP, SOS, ZHUZEVO }
     public static final Map<String,DrugItem> ITEMS=new LinkedHashMap<>();
     public static final class DrugItem extends Item {
@@ -56,10 +57,17 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
             };
             if(player instanceof net.minecraft.server.level.ServerPlayer p){
                 me.copimine.fabric.Panel.show(p,"trip",effect.name());
-                if(effect.name().equals("INVERT")||effect.name().equals("CHAOS"))
-                    p.sendSystemMessage(Component.literal("Зеркальное движение • 6 с"));
+                trips.put(p.getUUID(),p.level().getGameTime()+160);
             }
-            player.addEffect(new MobEffectInstance(potion,160,0,false,true));
+            player.addEffect(new MobEffectInstance(potion,effect==EndRiftAiPolicy.NarcoticEffect.INVERT?120:160,
+                    0,false,true));
+            if(effect==EndRiftAiPolicy.NarcoticEffect.CHAOS){
+                player.addEffect(new MobEffectInstance(MobEffects.NAUSEA,120,0,false,false));
+                player.addEffect(new MobEffectInstance(MobEffects.LEVITATION,8,0,false,false));
+            }
+            if(effect==EndRiftAiPolicy.NarcoticEffect.WOBBLE){
+                player.addEffect(new MobEffectInstance(MobEffects.NAUSEA,120,0,false,false));
+            }
             player.getCooldowns().addCooldown(stack,300);
             if(!player.getAbilities().instabuild)stack.shrink(1);
             return InteractionResult.CONSUME;
@@ -70,18 +78,43 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
         var item=new DrugItem(id,type,new Item.Properties());
         Registry.register(BuiltInRegistries.ITEM,key,item);ITEMS.put(id,item);
     }
+    private void tickTrips(net.minecraft.server.MinecraftServer server){
+        if(trips.isEmpty())return;
+        long now=server.getTickCount();
+        var it=trips.entrySet().iterator();
+        while(it.hasNext()){
+            var entry=it.next();
+            var p=server.getPlayerList().getPlayer(entry.getKey());
+            if(p==null||!p.isAlive()||p.isSpectator()||now>entry.getValue()){
+                it.remove();continue;
+            }
+            if(now%20!=0)continue;
+            p.addEffect(new MobEffectInstance(MobEffects.NAUSEA,50,0,false,false));
+            p.level().sendParticles(net.minecraft.core.particles.ParticleTypes.PORTAL,
+                    p.getX(),p.getY()+1,p.getZ(),8,.8,.8,.8,.02);
+            if(now%40==0)p.addEffect(new MobEffectInstance(MobEffects.DARKNESS,30,0,false,false));
+            if(now%60==0)p.addEffect(new MobEffectInstance(MobEffects.LEVITATION,5,0,false,false));
+            if(now%30==0){
+                var sound=switch((int)(now/30)%3){
+                    case 0->net.minecraft.sounds.SoundEvents.WARDEN_AMBIENT;
+                    case 1->net.minecraft.sounds.SoundEvents.PHANTOM_AMBIENT;
+                    default->net.minecraft.sounds.SoundEvents.ENDERMAN_AMBIENT;
+                };
+                p.level().playSound(null,p.blockPosition(),sound,net.minecraft.sounds.SoundSource.AMBIENT,
+                        .45f,.55f+java.util.concurrent.ThreadLocalRandom.current().nextFloat()*.7f);
+            }
+        }
+    }
     public static void registerItems(){
         for(var n:Narcotic.values())register(n.name().toLowerCase(Locale.ROOT),n);
-    }
-    public static void openAlchemy(net.minecraft.server.level.ServerPlayer player){
-        if(INSTANCE==null||INSTANCE.laboratory==null)
-            me.copimine.fabric.Panel.show(player,"offline","Алхимия ещё не инициализирована");
-        else INSTANCE.laboratory.openRecipes(player);
     }
     @Override public void onInitializeServer(){
         INSTANCE=this;
         laboratory=new Laboratory();
         laboratory.register();
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
+                (handler,server)->trips.remove(handler.player.getUUID()));
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(this::tickTrips);
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmnarcotics").requires(hasPermission(
                     new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));

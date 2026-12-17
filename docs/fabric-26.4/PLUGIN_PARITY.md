@@ -7,7 +7,7 @@
 |---|---|---|---|---|---|
 | 1 | AuthMe | `auth.AuthModule` (AuthMe SQLite/Postgres BCrypt/SHA) | да | копия | по умолчанию OFF. На копии прочитано 7 строк. Проверить вход, респавн, повторный вход, ограничения до логина |
 | 2 | AuthEffects | `AuthModule` login sound/speed | частично | нет | logout effects, particles |
-| 3 | BlueMap | внешний мод/карта | нет | нет | проверить 26.4-сборку |
+| 3 | BlueMap | BlueMap 5.31 Fabric, закреплён в `fabric-mods.json` | да | нет | установить мод, loopback 8100, проверить рендер |
 | 4 | Chunky | внешний мод | нет | нет | предгенерация |
 | 5 | ClearLag | `platform.PlatformServicesModule` | да | да | лимиты по типу, исключения |
 | 6 | CoreProtect | server/worlds + journal | частично (`BlockJournal`) | нет | журнал и откат построек |

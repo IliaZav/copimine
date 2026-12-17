@@ -123,6 +123,7 @@ public final class PublicFeed {
             case "/api/v1/events/current","/api/v1/events/end-rift"->"/api/v1/event";
             case "/api/v1/events/end-rift/leaderboard"->"/api/v1/event/leaderboard";
             case "/api/v1/worlds/status"->"/api/v1/worlds";
+            case "/api/v1/map/status"->"/api/v1/map";
             default->{
                 if(path.startsWith("/api/v1/players/")&&path.endsWith("/profile"))
                     yield "/api/v1/players/"+path.substring("/api/v1/players/".length(),path.length()-"/profile".length());

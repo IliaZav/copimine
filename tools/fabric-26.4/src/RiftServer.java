@@ -82,6 +82,17 @@ public final class RiftServer implements DedicatedServerModInitializer {
     @Override public void onInitializeServer() {
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register(
                 (entity,source)->RiftService.get().recordDeath(entity));
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
+            var direct=source.getDirectEntity();
+            if(direct instanceof net.minecraft.world.entity.projectile.arrow.Arrow arrow
+                    && arrow.entityTags().contains("copimine.echo")){
+                for(var tag:arrow.entityTags())
+                    if(tag.startsWith("copimine.echo."))
+                        return entity.getUUID().toString().equals(tag.substring("copimine.echo.".length()));
+                return false;
+            }
+            return true;
+        });
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment) ->
             dispatcher.register(literal("cmrift")
                 .requires(net.minecraft.commands.Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))

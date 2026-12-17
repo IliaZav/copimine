@@ -25,6 +25,7 @@
 | HUD волн/босса | `EventHud` | компиляция; визуал BLOCKED | PARTIAL |
 | Визуальный шум волн | `RiftVfx`, `RiftClient` | бюджет 24, короны/лишние следы убраны | PARTIAL: клиент не проверен |
 | Блоки сервисов | `platform.PlatformBlocks` | `cmblocks list`, `setblock` | PARTIAL: интерфейсы в клиенте не проверены |
+| Алхимия в котле | `Laboratory` + `UseBlockCallback` | условия котла/огня/аметиста | PARTIAL: реальный клиент не проверен |
 | Туман/безопасная зона | `Fog`, `EventHud` | серверный цикл | PARTIAL |
 | Очистка и рестарт | `cleanup`, `RunState`, `RECOVERY_REQUIRED` | selftest + старт сервера | PARTIAL |
 | Редактор данжа | `dungeon.*` | TrampleTest раскладки | PARTIAL |

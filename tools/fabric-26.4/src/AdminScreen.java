@@ -41,6 +41,7 @@ public final class AdminScreen extends Screen {
         b(110,172,98,"Выборы","cmelection menu 0");
         b(212,172,100,"Алхимия","cmlab");
         b(8,198,98,"Блоки","cmblocks list");
+        b(110,198,98,"Проверка","cmadmin check");
         addRenderableWidget(Button.builder(Component.literal("Закрыть"),x->onClose())
                 .bounds(this.x+8,this.y+242,304,20).build());
     }

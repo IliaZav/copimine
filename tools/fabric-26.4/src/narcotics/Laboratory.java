@@ -6,6 +6,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.*;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.InteractionResult;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -19,6 +22,20 @@ final class Laboratory {
     private final Map<UUID,Batch> batches=new HashMap<>();
     void register(){
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->batches.remove(handler.player.getUUID()));
+        UseBlockCallback.EVENT.register((player,level,hand,hit)->{
+            if(level.isClientSide())return InteractionResult.PASS;
+            if(!(player instanceof ServerPlayer p))return InteractionResult.PASS;
+            var pos=hit.getBlockPos();
+            var state=level.getBlockState(pos);
+            if(!isCauldron(state))return InteractionResult.PASS;
+            if(!p.getItemInHand(hand).is(Items.AMETHYST_SHARD))return InteractionResult.PASS;
+            if(!hasHeat(level,pos)){
+                p.sendSystemMessage(Component.literal("Котлу нужен огонь или магма под днищем"));
+                return InteractionResult.FAIL;
+            }
+            openRecipes(p);
+            return InteractionResult.SUCCESS;
+        });
         CommandRegistrationCallback.EVENT.register((d,r,e)->d.register(literal("cmlab").executes(c->{
             var p=c.getSource().getPlayerOrException();
             var b=batches.get(p.getUUID());
@@ -32,8 +49,17 @@ final class Laboratory {
     private boolean valid(ServerPlayer p,Batch b){
         return p.isAlive() && !p.isSpectator() && p.level()==b.level && b.level.getGameTime()<=b.until
             && p.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(b.pos))<=25
-            && (b.level.getBlockState(b.pos).is(Blocks.BREWING_STAND)
-                || b.level.getBlockState(b.pos).is(me.copimine.fabric.platform.PlatformBlocks.ALCHEMY));
+            && isCauldron(b.level.getBlockState(b.pos))
+            && hasHeat(b.level,b.pos);
+    }
+    private static boolean isCauldron(BlockState state){
+        return state.is(Blocks.CAULDRON) || state.is(Blocks.WATER_CAULDRON);
+    }
+    private static boolean hasHeat(net.minecraft.world.level.Level level,BlockPos pos){
+        var below=level.getBlockState(pos.below());
+        return below.is(Blocks.FIRE) || below.is(Blocks.SOUL_FIRE)
+            || below.is(Blocks.CAMPFIRE) || below.is(Blocks.SOUL_CAMPFIRE)
+            || below.is(Blocks.LAVA) || below.is(Blocks.MAGMA_BLOCK);
     }
     void openRecipes(ServerPlayer p){
         Panel.show(p,"recipes",NarcoticsModule.ITEMS.keySet().toArray(String[]::new));
@@ -44,10 +70,10 @@ final class Laboratory {
         if(old!=null && valid(p,old)){display(p,old);return 0;}
         var hand=p.getMainHandItem();
         if(!(p.pick(5,1,false) instanceof BlockHitResult hit) || hit.getType()!=HitResult.Type.BLOCK
-            || !(p.level().getBlockState(hit.getBlockPos()).is(Blocks.BREWING_STAND)
-                || p.level().getBlockState(hit.getBlockPos()).is(me.copimine.fabric.platform.PlatformBlocks.ALCHEMY))
+            || !isCauldron(p.level().getBlockState(hit.getBlockPos()))
+            || !hasHeat(p.level(),hit.getBlockPos())
             || !hand.is(Items.AMETHYST_SHARD)){
-            p.sendSystemMessage(Component.literal("Наведитесь на варочную стойку или алхимический стол с осколком аметиста в руке"));return 0;
+            p.sendSystemMessage(Component.literal("Наведитесь на котёл над огнём с осколком аметиста в руке"));return 0;
         }
         if(!p.getAbilities().instabuild)hand.shrink(1);
         var b=new Batch(p.level(),hit.getBlockPos(),id,UUID.randomUUID(),p.level().getGameTime()+900,

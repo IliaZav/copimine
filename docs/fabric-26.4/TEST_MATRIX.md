@@ -24,8 +24,12 @@
 | `/cmnarcotics list` | RCON | PASS |
 | `/cmelection status` | RCON | PASS |
 | `/cmadmin performance` | RCON | PASS |
-| `/cmblocks list` | RCON | PASS: 4 service blocks |
+| `/cmblocks list` | RCON | PASS: 3 service blocks |
+| `/cmmap status` + `/api/v1/map` | RCON + loopback HTTP | PASS: BlueMap 5.31, 127.0.0.1:8100 |
 | `setblock ... copimine:bank_terminal` | RCON | PASS |
+| Алхимический котёл | `UseBlockCallback` | BLOCKED: реальный клиент не проверялся |
+| Наркотические эффекты | `NarcoticsModule` | BLOCKED: визуал/управление в клиенте не проверялись |
+| Эхо с луком | `EchoDuel` | сборка; бой с игроком не проверен |
 | Все интерфейсы блоков | — | BLOCKED: реальный клиент не проверялся |
 | Preview deploy | `deploy-preview.sh` | PASS, exit 0, port 25589 |
 | Реальный клиент/визуал | — | BLOCKED |

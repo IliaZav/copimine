@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `effa1f0ec6389c77af96d9d34d68ac2caa4d1cd373fc375c8122c6395c2f7817`
+SHA-256: `2960c62ac392ed4882a6be46be64fd69c01b94459baf00745fdeeb2a9888ef3b`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -76,21 +76,21 @@ Four real block + item pairs are registered in `platform.PlatformBlocks`:
 |---|---|
 | `copimine:bank_terminal` | bank panel / transfer / history / leaderboard |
 | `copimine:election_tribune` | election menu |
-| `copimine:alchemy_table` | alchemy recipes and the existing laboratory session |
 | `copimine:admin_console` | operator panel |
 
-They use simple vanilla-texture cube models for now; no custom block entity is
-needed. Operators distribute them with `/cmblocks give <player> <id>` or see
-the list with `/cmblocks list`. The block interaction only opens a
-server-authorized panel; it never transfers money or records a vote locally.
+Alchemy has no extra service block: a normal vanilla cauldron over fire, soul
+fire, campfire, soul campfire, lava or magma becomes usable when the player
+right-clicks it with an amethyst shard. Its model and texture are unchanged.
+The recipes open in the existing panel; starting a batch consumes the shard and
+requires the cauldron and heat source to remain present.
 
 ## Interfaces and economy
 
 - Bank panel now supports offline recipients through `cmeco payname`, keeps the
   confirmation receipt, and has a live top-balance page (`cmeco top`).
 - The admin panel gained bank, election, alchemy and block-distribution entries.
-- The election tribune and alchemy table open their existing panels through the
-  same server-side command handlers as the commands.
+- The election tribune opens the election menu; alchemy uses a normal vanilla
+  cauldron over a heat source with an amethyst shard, not a separate block.
 - The economy still uses the PostgreSQL adapter and refuses to invent balances
   when no database is configured.
 
@@ -117,11 +117,13 @@ server-authorized panel; it never transfers money or records a vote locally.
 - Dedicated server boot — PASS (`Done`, `COPIMINE_RIFT_READY 26.4`).
 - `cmrift selftest` on a clean flat `eventflat` world — PASS: seven waves, four
   Guardian forms, cleanup; no temporary Kagune leaked in the empty Last Seal.
-- `cmrift selftest` on the older non-flat local `integration` terrain — BLOCKED
-  at Wave 6 because no legal tower placement exists on that diagnostic
-  footprint. This is recorded as blocked, not as a pass.
-- Native client combat, ring gaps, grab hold/throw, F2 and visual acceptance —
-  NOT VERIFIED.
+- Dedicated server boot with BlueMap — PASS; `/cmmap status` reports
+  `127.0.0.1:8100`, API `/api/v1/map` returns `available=true`.
+- The older non-flat local `integration` terrain still blocks Wave 6 tower
+  placement in the diagnostic footprint; this is BLOCKED, not a pass.
+- `/cmblocks list` — PASS: bank terminal, election tribune, admin console.
+- Native client combat, cauldron UI, narcotic effects, block interfaces, F2 and
+  visual acceptance — NOT VERIFIED.
 
 ## Deployment boundary
 

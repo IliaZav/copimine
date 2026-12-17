@@ -188,6 +188,15 @@ public final class LastSealController {
 
     private void advance(ServerLevel world,RiftMobs.Guardian boss){
         var c=cast;
+        boss.getNavigation().stop();
+        if(c.target!=null){
+            var target=service.bossPlayer(c.target);
+            if(target!=null){
+                double dx=target.getX()-boss.getX(),dz=target.getZ()-boss.getZ();
+                float yaw=(float)(Math.toDegrees(Math.atan2(dz,dx))-90);
+                boss.setYRot(yaw);boss.setYHeadRot(yaw);boss.setYBodyRot(yaw);
+            }
+        }
         long now=service.bossTick();
         long elapsed=now-c.start;
         if(c.family==Family.GRAB_THROW && c.held){

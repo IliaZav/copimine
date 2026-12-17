@@ -123,7 +123,6 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         service_blocks={
             'bank_terminal':'minecraft:block/gold_block',
             'election_tribune':'minecraft:block/dark_oak_planks',
-            'alchemy_table':'minecraft:block/amethyst_block',
             'admin_console':'minecraft:block/deepslate_tiles'}
         for name,texture in service_blocks.items():
             add('assets/copimine/blockstates/'+name+'.json',

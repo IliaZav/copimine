@@ -163,6 +163,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         if(INSTANCE==null){Panel.show(p,"offline","Банк ещё не инициализирован");return;}
         INSTANCE.dashboard(p.createCommandSourceStack(),p);
     }
+    public static boolean ready(){return INSTANCE!=null&&INSTANCE.ready;}
     private void publish(){
         if(!ready){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));
             me.copimine.fabric.PublicFeed.publish("economy/leaderboard",List.of());return;}

@@ -36,6 +36,18 @@ public final class AdminModule implements DedicatedServerModInitializer {
                         me.copimine.fabric.platform.PlatformBlocks.items().keySet())),false);
                 return 1;
             }));
+            root.then(literal("check").executes(c->{
+                var server=c.getSource().getServer();
+                var text="Экономика "+(me.copimine.fabric.economy.EconomyModule.ready()?"ON":"OFF")
+                        +" • BlueMap "+(me.copimine.fabric.platform.MapModule.available()?"ON":"OFF")
+                        +" • блоков "+me.copimine.fabric.platform.PlatformBlocks.items().size()
+                        +" • Незер "+(me.copimine.fabric.world.WorldModule.netherOpen()?"open":"closed")
+                        +" • Энд "+(me.copimine.fabric.world.WorldModule.endOpen()?"open":"closed")
+                        +" • игроков "+server.getPlayerList().getPlayerCount();
+                c.getSource().sendSuccess(()->Component.literal(text),false);
+                c.getSource().sendSuccess(()->Component.literal(RiftService.get().statusLine()),false);
+                return 1;
+            }));
             root.then(literal("players").executes(c->{
                 var server=c.getSource().getServer();
                 for(var p:server.getPlayerList().getPlayers())

@@ -41,19 +41,22 @@ import static net.minecraft.commands.Commands.*;
 public final class AuthModule implements DedicatedServerModInitializer {
     private static final Path DIR=FabricLoader.getInstance().getConfigDir().resolve("copimine");
     private static final Path CONFIG=DIR.resolve("auth.properties");
-    private static final Set<UUID> authenticated=ConcurrentHashMap.newKeySet();
+    private static final Set<net.minecraft.server.network.ServerGamePacketListenerImpl> authenticated=ConcurrentHashMap.newKeySet();
     private static volatile boolean required;
     private final ExecutorService worker=new ThreadPoolExecutor(1,1,0,TimeUnit.SECONDS,new ArrayBlockingQueue<>(64),r->{
         var t=new Thread(r,"CopiMine-Auth");t.setDaemon(true);return t;});
     private String url="",user="",password="",table="authme";
+    private final Map<net.minecraft.server.network.ServerGamePacketListenerImpl,Integer> deadlines=new HashMap<>();
+    private final Map<UUID,Integer> nextAttempt=new HashMap<>();
     private volatile boolean ready;
+    private boolean registration;
     public static boolean required(){return required;}
-    public static boolean isAuthenticated(ServerPlayer p){return !required||authenticated.contains(p.getUUID());}
+    public static boolean isAuthenticated(ServerPlayer p){return !required || (p.connection!=null && authenticated.contains(p.connection));}
     public static boolean allowsCommand(CommandSourceStack source,String command){
         if(!required)return true;
         var entity=source.getEntity();
         if(!(entity instanceof ServerPlayer p))return true;
-        if(authenticated.contains(p.getUUID()))return true;
+        if(isAuthenticated(p))return true;
         String line=command.startsWith("/")?command.substring(1):command;
         return line.startsWith("login ")||line.equals("login")||line.startsWith("register ")||
                 line.equals("register")||line.equals("authstatus");
@@ -61,31 +64,38 @@ public final class AuthModule implements DedicatedServerModInitializer {
 
     @Override public void onInitializeServer(){
         load();
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTING.register(server->{
+            // The live authentication flag is populated later during initServer.
+            if(server instanceof net.minecraft.server.dedicated.DedicatedServer dedicated
+                    && !dedicated.getProperties().onlineMode && (!required || !ready))
+                throw new IllegalStateException("Offline mode requires verified CopiMine auth storage");
+        });
         ServerPlayConnectionEvents.JOIN.register((handler,packets,server)->{
             if(!required)return;
             var p=handler.player;
-            authenticated.remove(p.getUUID());
-            p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,40,2,false,false));
+            authenticated.remove(handler);
+            deadlines.put(handler,server.getTickCount()+1800);
             p.sendSystemMessage(Component.literal(ready
-                    ? "Введите /login <пароль> или /register <пароль> <пароль>."
+                    ? (registration?"Введите /login <пароль> или /register <пароль> <пароль>.":"Введите /login <пароль>.")
                     : "Сервис входа временно недоступен. Сообщите администратору."));
         });
-        ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->authenticated.remove(handler.player.getUUID()));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{authenticated.remove(handler); deadlines.remove(handler);});
         ServerTickEvents.END_SERVER_TICK.register(server->{
             if(!required||server.getTickCount()%20!=0)return;
-            for(var p:server.getPlayerList().getPlayers())
-                if(!authenticated.contains(p.getUUID()))
-                    p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,30,2,false,false));
+            nextAttempt.values().removeIf(until->until<=server.getTickCount());
+            for(var p:List.copyOf(server.getPlayerList().getPlayers()))
+                if(!isAuthenticated(p) && server.getTickCount()>=deadlines.getOrDefault(p.connection,Integer.MAX_VALUE))
+                    p.connection.disconnect(Component.literal("Время для входа истекло."));
         });
-        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message,player,type)->!required||authenticated.contains(player.getUUID()));
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message,player,type)->!required||isAuthenticated(player));
         AttackBlockCallback.EVENT.register((p,w,h,pos,d)->gate(p));
         UseBlockCallback.EVENT.register((p,w,h,hit)->gate(p));
         AttackEntityCallback.EVENT.register((p,w,h,e,hit)->gate(p));
-        PlayerBlockBreakEvents.BEFORE.register((w,p,pos,state,block)->!required||authenticated.contains(p.getUUID()));
-        ServerPlayerEvents.ALLOW_DEATH.register((p,s,d)->!required||authenticated.contains(p.getUUID()));
+        PlayerBlockBreakEvents.BEFORE.register((w,p,pos,state,block)->!(p instanceof ServerPlayer sp)||isAuthenticated(sp));
+        ServerPlayerEvents.ALLOW_DEATH.register((p,s,d)->!required||isAuthenticated(p));
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             dispatcher.register(literal("login").then(argument("password",
-                    net.minecraft.commands.arguments.StringArgument.word())
+                    net.minecraft.commands.arguments.StringArgument.greedyString())
                 .executes(c->login(c.getSource().getPlayerOrException(),
                     net.minecraft.commands.arguments.StringArgument.getString(c,"password")))));
             dispatcher.register(literal("register")
@@ -97,51 +107,29 @@ public final class AuthModule implements DedicatedServerModInitializer {
             dispatcher.register(literal("authstatus").executes(c->{
                 var p=c.getSource().getPlayerOrException();
                 c.getSource().sendSuccess(()->Component.literal(!required?"Auth отключён"
-                        :(ready?(authenticated.contains(p.getUUID())?"Авторизован":"Не авторизован")
+                        :(ready?(isAuthenticated(p)?"Авторизован":"Не авторизован")
                         :"Auth недоступен")),false);
                 return 1;
             }));
-            dispatcher.register(literal("authcheck")
-                .requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
-                .then(argument("name",net.minecraft.commands.arguments.StringArgument.word())
-                .then(argument("password",net.minecraft.commands.arguments.StringArgument.word())
-                    .executes(c->check(c.getSource(),
-                        net.minecraft.commands.arguments.StringArgument.getString(c,"name"),
-                        net.minecraft.commands.arguments.StringArgument.getString(c,"password"))))));
         });
     }
 
     private InteractionResult gate(net.minecraft.world.entity.player.Player p){
-        if(required&&p instanceof ServerPlayer sp&&!authenticated.contains(sp.getUUID()))
+        if(required&&p instanceof ServerPlayer sp&&!isAuthenticated(sp))
             return InteractionResult.FAIL;
         return InteractionResult.PASS;
     }
 
-    private int check(CommandSourceStack src,String name,String plain){
-        if(!ready){src.sendFailure(Component.literal(required?"Auth недоступен":"Auth отключён"));return 0;}
-        worker.submit(()->{
-            boolean ok=false;String hash="";
-            try(var c=open();var st=c.prepareStatement("SELECT password FROM "+quoted(table)+
-                    " WHERE lower(realname)=lower(?) OR lower(username)=lower(?) LIMIT 1")){
-                st.setString(1,name);st.setString(2,name);
-                try(var rs=st.executeQuery()){if(rs.next()){hash=rs.getString(1);ok=verify(hash,plain);}}
-            }catch(Exception ignored){}
-            boolean result=ok;boolean found=!hash.isEmpty();
-            src.getServer().execute(()->src.sendSuccess(()->Component.literal(found
-                    ? (result?"Пароль подтверждён":"Пароль неверен")
-                    : "Учётная запись не найдена"),false));
-        });
-        return 1;
-    }
     private final Set<UUID> inFlight=new HashSet<>();
     private int login(ServerPlayer p,String plain){
         if(!required){p.sendSystemMessage(Component.literal("Авторизация не требуется"));return 0;}
         if(!ready){p.sendSystemMessage(Component.literal("Сервис входа временно недоступен"));return 0;}
-        if(authenticated.contains(p.getUUID()))return 0;
+        if(isAuthenticated(p))return 0;
         var server=p.level().getServer();
         var id=p.getUUID();
         String name=p.getGameProfile().name();
-        if(authenticated.contains(id) || !inFlight.add(id))return 0;
+        if(isAuthenticated(p) || nextAttempt.containsKey(id) || !inFlight.add(id))return 0;
+        nextAttempt.put(id,server.getTickCount()+40);
         try{worker.execute(()->{
             try{
             boolean ok=false;
@@ -154,9 +142,9 @@ public final class AuthModule implements DedicatedServerModInitializer {
             server.execute(()->{
                 if(server.getPlayerList().getPlayer(id)!=p || p.hasDisconnected())return;
                 if(result){
-                    authenticated.add(id);
+                    authenticated.add(p.connection);
                     me.copimine.fabric.event.RiftService.get().deliverPending(p);
-                    p.removeEffect(MobEffects.SLOWNESS);
+                    deadlines.remove(p.connection);
                     p.addEffect(new MobEffectInstance(MobEffects.SPEED,100,0,false,true));
                     p.level().playSound(null,p.blockPosition(),net.minecraft.sounds.SoundEvents.AMETHYST_BLOCK_CHIME,
                             net.minecraft.sounds.SoundSource.PLAYERS,1,1.4f);
@@ -172,13 +160,15 @@ public final class AuthModule implements DedicatedServerModInitializer {
     private int register(ServerPlayer p,String plain,String confirm){
         if(!required){p.sendSystemMessage(Component.literal("Авторизация не требуется"));return 0;}
         if(!ready){p.sendSystemMessage(Component.literal("Сервис входа временно недоступен"));return 0;}
+        if(!registration){p.sendSystemMessage(Component.literal("Регистрация закрыта."));return 0;}
         if(!plain.equals(confirm)||plain.length()<12||plain.length()>30){
             p.sendSystemMessage(Component.literal("Пароль 12..30 символов; подтверждение не совпадает."));return 0;
         }
         var server=p.level().getServer();
         var id=p.getUUID();
         String name=p.getGameProfile().name();
-        if(authenticated.contains(id) || !inFlight.add(id))return 0;
+        if(isAuthenticated(p) || nextAttempt.containsKey(id) || !inFlight.add(id))return 0;
+        nextAttempt.put(id,server.getTickCount()+40);
         try{worker.execute(()->{
             try{
             boolean ok=false;
@@ -192,15 +182,15 @@ public final class AuthModule implements DedicatedServerModInitializer {
                 var hash=bcrypt(plain);
                 try(var st=c.prepareStatement("INSERT INTO "+quoted(table)+
                         "(username,realname,password,isLogged,hasSession) VALUES(?,?,?,0,0)")){
-                    st.setString(1,name);st.setString(2,name);
+                    st.setString(1,name.toLowerCase(Locale.ROOT));st.setString(2,name);
                     st.setString(3,hash);st.executeUpdate();ok=true;
                 }
             }catch(Exception e){ok=false;}
             boolean result=ok;
             server.execute(()->{
                 if(server.getPlayerList().getPlayer(id)!=p || p.hasDisconnected())return;
-                if(result){authenticated.add(id);
-                    me.copimine.fabric.event.RiftService.get().deliverPending(p);p.removeEffect(MobEffects.SLOWNESS);
+                if(result){authenticated.add(p.connection);
+                    me.copimine.fabric.event.RiftService.get().deliverPending(p);deadlines.remove(p.connection);
                     p.sendSystemMessage(Component.literal("Регистрация завершена."));}
                 else p.sendSystemMessage(Component.literal("Регистрация не подтверждена. Обратитесь к администратору."));
             });
@@ -213,20 +203,8 @@ public final class AuthModule implements DedicatedServerModInitializer {
 
     private static boolean verify(String stored,String plain)throws Exception{
         if(stored==null||stored.isEmpty())return false;
-        if(stored.startsWith("$2"))return bcryptCheck(stored,plain);
-        if(stored.startsWith("$SHA$")){
-            var parts=stored.split("\\$");
-            if(parts.length==4){
-                var digest=MessageDigest.getInstance("SHA-256");
-                var expected=hexToBytes(parts[3]);
-                for(String candidate:new String[]{parts[2]+plain,plain+parts[2],
-                        parts[2]+hex(digest.digest(plain.getBytes(StandardCharsets.UTF_8)))}){
-                    var bytes=digest.digest(candidate.getBytes(StandardCharsets.UTF_8));
-                    if(MessageDigest.isEqual(bytes,expected))return true;
-                }
-                return false;
-            }
-        }
+        if(stored.startsWith("$2"))return bcryptCheck(stored.startsWith("$2b$")||stored.startsWith("$2y$")?"$2a$"+stored.substring(4):stored,plain);
+        if(stored.startsWith("$SHA$"))return AuthMeSha.verify(stored,plain);
         if(stored.matches("[0-9a-fA-F]{64}")){
             var bytes=MessageDigest.getInstance("SHA-256").digest(plain.getBytes(StandardCharsets.UTF_8));
             return MessageDigest.isEqual(bytes,hexToBytes(stored));
@@ -237,11 +215,6 @@ public final class AuthModule implements DedicatedServerModInitializer {
         var out=new byte[value.length()/2];
         for(int i=0;i<out.length;i++)out[i]=(byte)Integer.parseInt(value.substring(i*2,i*2+2),16);
         return out;
-    }
-    private static String hex(byte[] bytes){
-        var out=new StringBuilder(bytes.length*2);
-        for(byte b:bytes)out.append(String.format("%02x",b));
-        return out.toString();
     }
     private static String bcrypt(String plain)throws Exception{
         var cl=load("jbcrypt-0.4.jar");
@@ -288,10 +261,19 @@ public final class AuthModule implements DedicatedServerModInitializer {
             var p=new Properties();try(var in=Files.newInputStream(CONFIG)){p.load(in);}
             ready=Boolean.parseBoolean(p.getProperty("enabled","false"));
             required=ready;
+            registration=Boolean.parseBoolean(p.getProperty("allowRegistration","false"));
             url=p.getProperty("jdbcUrl","");user=p.getProperty("user","");
             password=p.getProperty("password","");table=p.getProperty("table","authme");
-            if(ready)ensureDrivers();
-        }catch(IOException e){ready=false;e.printStackTrace();}
+            if(ready){
+                ensureDrivers();
+                try(var c=open();var st=c.createStatement();
+                    var rows=st.executeQuery("SELECT count(*),count(distinct lower(username)),count(password) FROM "+quoted(table))){
+                    if(!rows.next() || rows.getInt(1)!=rows.getInt(2) || rows.getInt(1)!=rows.getInt(3))
+                        throw new IOException("Invalid auth records");
+                    System.out.println("COPIMINE_AUTH_READY rows="+rows.getInt(1));
+                }
+            }
+        }catch(Exception e){required=true;ready=false;throw new IllegalStateException("Auth storage unavailable",e);}
     }
     private static void ensureDrivers()throws IOException{
         try{Class.forName("org.sqlite.JDBC");}catch(ClassNotFoundException e){

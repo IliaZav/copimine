@@ -16,6 +16,8 @@ public final class EchoDuel {
     private final float damage;
     private int side, nextSwing, nextStep, nextGuard, guardEnd, nextJump;
     private int samples, pressure, criticals, guarded;
+    private int lastApproach, retreatUntil, nextFeint;
+    private double previousDistance;
     public EchoDuel(ServerPlayer p,Echo actor) {
         owner=p.getUUID();
         side=(actor.getId()&1)==0?1:-1;
@@ -64,6 +66,11 @@ public final class EchoDuel {
         boolean visible=e.hasLineOfSight(p);
         boolean rush=samples>=3 && pressure*2>=samples;
         boolean flank=p.isBlocking() || guarded>1;
+        if(previousDistance-d>.19 && d<4)lastApproach=t;
+        previousDistance=d;
+        if(t>=nextFeint && t-lastApproach<5 && (rush || p.isSprinting()) && d<2.8 && nextSwing-t>5){
+            retreatUntil=t+5;nextFeint=t+46;side=-side;
+        }
         boolean closing=d>3.1 || !visible;
         e.setSprinting(closing && !e.isUsingItem());
         if(closing){
@@ -78,7 +85,14 @@ public final class EchoDuel {
             guardEnd=t+9;nextGuard=t+82;
         }
         float advance=d>(rush?2.45:2.1)?.65f:d<1.6 || t<nextSwing-9?-.65f:0;
-        e.getMoveControl().strafe(advance,side*(flank?.95f:.55f));
+        if(t<retreatUntil)advance=-.95f;
+        else if(t+3>=nextSwing && d>2.25)advance=.95f;
+        // Don't commit a backwards dodge or flank across an unsupported edge.
+        var test=e.getBoundingBox().move(dir.x*advance*.7+dir.z*side*.5,0,dir.z*advance*.7-dir.x*side*.5);
+        if(e.onGround() && (e.level().noCollision(e,test.move(0,-.55,0)) || !e.level().noCollision(e,test))){
+            side=-side;advance=0;retreatUntil=0;
+            e.getMoveControl().strafe(0,0);
+        }else e.getMoveControl().strafe(advance,side*(flank?.95f:.55f));
         if(e.isUsingItem())return;
         if(t>=nextJump && e.onGround() && d>1.8 && nextSwing-t>=4 && nextSwing-t<=7
                 && (criticals>=2 || p.getHealth()<8)){

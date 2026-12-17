@@ -109,6 +109,13 @@ public final class TrampleTest implements Trample.Output {
         return false;
     }
     public static void main(String[] args) throws Exception {
+        String fixture="$SHA$fixture$c2172ddef57ac432d1941cfd61eaa656d20bea55a06907b545236ffe893205d9";
+        if(!me.copimine.fabric.auth.AuthMeSha.verify(fixture,"test!тест")
+                || me.copimine.fabric.auth.AuthMeSha.verify(fixture,"test")
+                || me.copimine.fabric.auth.AuthMeSha.verify(fixture.substring(0,40),"test!тест")
+                || me.copimine.fabric.auth.AuthMeSha.verify(fixture.replace("fixture","x"),"test!тест"))
+            throw new AssertionError("AuthMe hash mismatch");
+        System.out.println("AuthMe SHA fixture, incorrect input, truncation and salt OK");
         {
             var director=new me.copimine.fabric.event.GuardianDirector();
             var owner=UUID.randomUUID();

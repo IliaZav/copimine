@@ -162,7 +162,10 @@ public final class SiegeEncounter implements Trample.Output {
         if(retreat>0){
             ram.motion(0);
             retreat--;
-            if(!move(recoil))retreat=0;
+            if(!move(recoil)){
+                var tangent=new Vec3(-recoil.z,0,recoil.x);
+                if(!move(recoil.add(tangent).scale(.7)) && !move(recoil.subtract(tangent).scale(.7)))retreat=0;
+            }
             return true;
         }
         if(tower!=null && tower.collapsing()){tower.discard();tower=null;}
@@ -240,7 +243,7 @@ public final class SiegeEncounter implements Trample.Output {
         for(var wall:bastions){
             if(wall.collapsing())continue;
             double hit=contact(wall,step);
-            if(hit<=1 && hit<first)shatter(wall);
+            if(hit<=1 && hit<first && wall.progress(0)>.55f)shatter(wall);
         }
         var motion=step.scale(Math.max(0,Math.min(1,first)-1e-5));
         if(!move(motion)){
@@ -260,7 +263,13 @@ public final class SiegeEncounter implements Trample.Output {
             }
             ram.motion(4);
         }else if(run<4){
+            // A glancing impact cannot strip armour. Make room for a fresh charge
+            // even if the bait player remains immediately behind the keep.
             drive.finish(Impact.WALL);
+            drive=null;focus=null;rest=14;ram.motion(4);
+            recoil=step.normalize().scale(-.32);
+            retreat=18;
+            sound(ram,SoundEvents.ANVIL_LAND,.65f);
         }else if(drive.finish(Impact.TOWER)){
             battery.cancel(party);
             ram.armour(ram.armour()-1);

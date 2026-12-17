@@ -180,7 +180,7 @@ public final class RiftMobs {
         public Tower(EntityType<Tower> type,Level world){super(type,world);}
         @Override public boolean isPushable(){return false;}
         @Override public boolean canBeCollidedWith(Entity other){
-            return isAlive() && !collapsing() && (form()!=7 || progress(0)>.55f);
+            return isAlive() && !collapsing() && progress(0)>.55f;
         }
         @Override public void push(Entity other){}
         @Override public void push(double x,double y,double z){}
@@ -239,7 +239,12 @@ public final class RiftMobs {
                 net.minecraft.world.damagesource.DamageSource source,float amount) {
             if(role()==8 && (!RiftService.get().bossVulnerable(this) || !(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
                     || !RiftService.get().participant(p)))return false;
-            return super.hurtServer(level,source,(float)(amount/Math.max(1,healthScale)));
+            float scaled=(float)(amount/Math.max(1,healthScale));
+            if(role()==8 && phase()<3){
+                double floor=getMaxHealth()*me.copimine.endevent.domain.BossPhase.values()[phase()].lowerInclusive();
+                scaled=Math.min(scaled,Math.max(0,getHealth()-Math.nextDown((float)floor)));
+            }
+            return scaled>0 && super.hurtServer(level,source,scaled);
         }
         public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){

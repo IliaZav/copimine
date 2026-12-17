@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `2960c62ac392ed4882a6be46be64fd69c01b94459baf00745fdeeb2a9888ef3b`
+SHA-256: `7b88305291d24506bc7cdc64162a0a76a205b5814c513972bcebe12f918b3523`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -84,6 +84,10 @@ right-clicks it with an amethyst shard. Its model and texture are unchanged.
 The recipes open in the existing panel; starting a batch consumes the shard and
 requires the cauldron and heat source to remain present.
 
+The Nether variant requires a cauldron in the Nether over soul sand with soul
+fire. It unlocks `ashveil`, `soulfire` and `voidtear`; the same cauldron can
+still brew the ordinary recipes.
+
 ## Interfaces and economy
 
 - Bank panel now supports offline recipients through `cmeco payname`, keeps the
@@ -122,6 +126,8 @@ requires the cauldron and heat source to remain present.
 - The older non-flat local `integration` terrain still blocks Wave 6 tower
   placement in the diagnostic footprint; this is BLOCKED, not a pass.
 - `/cmblocks list` — PASS: bank terminal, election tribune, admin console.
+- `/cmnarcotics list` — PASS: 12 substances, including Nether-only `ashveil`,
+  `soulfire`, `voidtear`.
 - Native client combat, cauldron UI, narcotic effects, block interfaces, F2 and
   visual acceptance — NOT VERIFIED.
 

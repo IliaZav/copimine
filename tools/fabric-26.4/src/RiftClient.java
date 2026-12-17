@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import me.copimine.client.EventHud;
 import me.copimine.client.RiftVfx;
+import me.copimine.client.TripVisuals;
 import me.copimine.client.WorldScreen;
 import me.copimine.client.AdminScreen;
 import net.minecraft.client.Minecraft;
@@ -40,10 +41,10 @@ public final class RiftClient implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath("copimine","event_hud"),EventHud.INSTANCE);
         var layer=RenderTypes.entityTranslucentEmissive(Identifier.fromNamespaceAndPath("copimine","textures/ram_fault.png"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,game) -> {
-            TripInput.reset();fronts=List.of();RiftVfx.clear();EventHud.reset();
+            TripInput.reset();fronts=List.of();RiftVfx.clear();TripVisuals.clear();EventHud.reset();
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.State.ID,(f,ctx) -> {
-            if(f.generation()==0){fronts=List.of();RiftVfx.clear();EventHud.reset();return;}
+            if(f.generation()==0){fronts=List.of();RiftVfx.clear();TripVisuals.clear();EventHud.reset();return;}
             EventHud.accept(f);
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Fx.ID,(f,ctx) -> {
@@ -51,6 +52,7 @@ public final class RiftClient implements ClientModInitializer {
             if(f.kind()==Protocol.Fx.CINEMATIC)EventHud.acceptCinematic(f.label(),f.ticks());
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Fog.ID,(f,ctx) -> EventHud.accept(f));
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.TripVisual.ID,(f,ctx) -> TripVisuals.accept(f));
         ClientPlayNetworking.registerGlobalReceiver(Protocol.WorldFrame.ID,(f,ctx) -> {
             var game=Minecraft.getInstance();
             game.gui.setScreen(new WorldScreen(f));

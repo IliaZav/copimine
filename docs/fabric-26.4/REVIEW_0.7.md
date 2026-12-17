@@ -3,7 +3,7 @@
 Branch: `deepseek/fabric-native-event-overhaul`  
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `2960c62ac392ed4882a6be46be64fd69c01b94459baf00745fdeeb2a9888ef3b`
+SHA-256: `7b88305291d24506bc7cdc64162a0a76a205b5814c513972bcebe12f918b3523`
 
 ## Scope
 
@@ -29,7 +29,11 @@ Fabric cutover.
   tribune and admin console; alchemy uses a normal heated vanilla cauldron.
 - Narcotics now run a bounded server-side trip session with ambient sounds,
   particles, nausea, darkness and a short levitation beat, plus the existing
-  inverted-control client lease. No trip captions are printed.
+  inverted-control client lease. Three cosmetic trip skins
+  (`trip_rainbow`, `trip_soul`, `trip_void`, `trip_ash`) are generated at build
+  time; the client renderer scales the avatar and swaps the skin/tint.
+- A second cauldron mode exists in the Nether: soul sand plus soul fire enables
+  three Nether-only narcotics (`ashveil`, `soulfire`, `voidtear`).
 - Echo trial now supports bow/crossbow replicas with a finite arrow budget,
   owner-only arrow damage and no Echo boss bar.
 - BlueMap 5.31 Fabric is pinned as the map backend; `/cmmap status` and

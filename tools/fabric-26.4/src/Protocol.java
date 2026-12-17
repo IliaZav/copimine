@@ -46,6 +46,14 @@ public final class Protocol implements ModInitializer {
         public Type<State> type(){return ID;}
     }
 
+    /** A short server-authoritative cosmetic trip state for one player entity. */
+    public record TripVisual(int entityId,String mode,int ticks) implements CustomPacketPayload {
+        public static final Type<TripVisual> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","trip_visual_v1"));
+        TripVisual(RegistryFriendlyByteBuf b){this(b.readVarInt(),b.readUtf(24),b.readVarInt());}
+        void write(RegistryFriendlyByteBuf b){b.writeVarInt(entityId);b.writeUtf(mode,24);b.writeVarInt(ticks);}
+        public Type<TripVisual> type(){return ID;}
+    }
+
     /** Short-lived world-space presentation. Sent once, never polled. */
     public record Fx(byte kind,double x,double y,double z,double a,double b,double c,
               int color,int ticks,String label) implements CustomPacketPayload {
@@ -121,5 +129,6 @@ public final class Protocol implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Fog.ID,CustomPacketPayload.codec(Fog::write,Fog::new));
         PayloadTypeRegistry.clientboundPlay().register(WorldFrame.ID,CustomPacketPayload.codec(WorldFrame::write,WorldFrame::new));
         PayloadTypeRegistry.clientboundPlay().register(AdminFrame.ID,CustomPacketPayload.codec(AdminFrame::write,AdminFrame::new));
+        PayloadTypeRegistry.clientboundPlay().register(TripVisual.ID,CustomPacketPayload.codec(TripVisual::write,TripVisual::new));
     }
 }

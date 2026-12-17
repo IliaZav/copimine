@@ -118,8 +118,11 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
         from rift_art import material
+        from trip_art import skin as trip_skin
         for name in ['heart','heart_lit','seal','seal_lit']:
             add('assets/copimineclient/textures/entity/'+name+'.png',material(name))
+        for name in ['rainbow','soul','void','ash']:
+            add('assets/copimineclient/textures/entity/trip_'+name+'.png',trip_skin(name))
         service_blocks={
             'bank_terminal':'minecraft:block/gold_block',
             'election_tribune':'minecraft:block/dark_oak_planks',
@@ -151,14 +154,20 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             else:
                 print('SKIP missing artifact item texture',source)
         narcotic_root=repo/'resourcepacks/src/assets/copimine/textures/item/narcotics'
-        for name in ['borshevik','chups','drun','feta','girion','kola','sbp','sos','zhuzevo']:
+        for name in ['borshevik','chups','drun','feta','girion','kola','sbp','sos','zhuzevo',
+                     'ashveil','soulfire','voidtear']:
             source=narcotic_root/(name+'.png')
             if source.exists():
                 add('assets/copimine/textures/item/narcotics/'+name+'.png',source)
-                model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/narcotics/'+name}}
-                add('assets/copimine/models/item/narcotic_'+name+'.json',
-                    json.dumps(model,ensure_ascii=False).encode())
-            else: print('SKIP missing narcotic texture',source)
+            elif name in ('ashveil','soulfire','voidtear'):
+                generated='seal_lit' if name=='soulfire' else 'seal' if name=='voidtear' else 'heart_lit'
+                add('assets/copimine/textures/item/narcotics/'+name+'.png',material(generated,64))
+            else:
+                print('SKIP missing narcotic texture',source)
+                continue
+            model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/narcotics/'+name}}
+            add('assets/copimine/models/item/narcotic_'+name+'.json',
+                json.dumps(model,ensure_ascii=False).encode())
         for name in sorted(p for p in list(z.namelist()) if p.startswith('assets/copimine/models/item/') and p.endswith('.json')):
             item=name.split('/')[-1][:-5]
             path='assets/copimine/items/'+item+'.json'

@@ -18,7 +18,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
 final class Laboratory {
-    private record Batch(ServerLevel level,BlockPos pos,String id,UUID key,long until,AlchemySession puzzle){}
+    private record Batch(ServerLevel level,BlockPos pos,String id,UUID key,long until,boolean nether,AlchemySession puzzle){}
     private final Map<UUID,Batch> batches=new HashMap<>();
     void register(){
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->batches.remove(handler.player.getUUID()));
@@ -50,7 +50,8 @@ final class Laboratory {
         return p.isAlive() && !p.isSpectator() && p.level()==b.level && b.level.getGameTime()<=b.until
             && p.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(b.pos))<=25
             && isCauldron(b.level.getBlockState(b.pos))
-            && hasHeat(b.level,b.pos);
+            && hasHeat(b.level,b.pos)
+            && b.nether==isNetherMode(b.level,b.pos);
     }
     private static boolean isCauldron(BlockState state){
         return state.is(Blocks.CAULDRON) || state.is(Blocks.WATER_CAULDRON);
@@ -59,7 +60,20 @@ final class Laboratory {
         var below=level.getBlockState(pos.below());
         return below.is(Blocks.FIRE) || below.is(Blocks.SOUL_FIRE)
             || below.is(Blocks.CAMPFIRE) || below.is(Blocks.SOUL_CAMPFIRE)
-            || below.is(Blocks.LAVA) || below.is(Blocks.MAGMA_BLOCK);
+            || below.is(Blocks.LAVA) || below.is(Blocks.MAGMA_BLOCK)
+            || isSoulBed(level,pos);
+    }
+    private static boolean isSoulBed(net.minecraft.world.level.Level level,BlockPos pos){
+        var below=level.getBlockState(pos.below());
+        var under=level.getBlockState(pos.below(2));
+        return (below.is(Blocks.SOUL_SAND)&&under.is(Blocks.SOUL_FIRE))
+            || (below.is(Blocks.SOUL_FIRE)&&under.is(Blocks.SOUL_SAND));
+    }
+    private static boolean isNetherMode(net.minecraft.world.level.Level level,BlockPos pos){
+        return level.dimension().equals(net.minecraft.world.level.Level.NETHER) && isSoulBed(level,pos);
+    }
+    private static boolean isNetherOnly(String id){
+        return id.equals("ashveil") || id.equals("soulfire") || id.equals("voidtear");
     }
     void openRecipes(ServerPlayer p){
         Panel.show(p,"recipes",NarcoticsModule.ITEMS.keySet().toArray(String[]::new));
@@ -75,8 +89,12 @@ final class Laboratory {
             || !hand.is(Items.AMETHYST_SHARD)){
             p.sendSystemMessage(Component.literal("Наведитесь на котёл над огнём с осколком аметиста в руке"));return 0;
         }
+        boolean nether=isNetherMode(p.level(),hit.getBlockPos());
+        if(isNetherOnly(id)&&!nether){
+            p.sendSystemMessage(Component.literal("Этот рецепт требует адский котёл на песке душ с огнём душ"));return 0;
+        }
         if(!p.getAbilities().instabuild)hand.shrink(1);
-        var b=new Batch(p.level(),hit.getBlockPos(),id,UUID.randomUUID(),p.level().getGameTime()+900,
+        var b=new Batch(p.level(),hit.getBlockPos(),id,UUID.randomUUID(),p.level().getGameTime()+900,nether,
                 AlchemySession.begin(p.getRandom().nextInt(997)));
         batches.put(p.getUUID(),b);display(p,b);return 1;
     }
@@ -111,7 +129,7 @@ final class Laboratory {
             Panel.show(p,"lab",b.id,"Печати собраны • качество "+quality+"%","Получено "+count+" предмет(а)","");
         }else if(r.failed())Panel.show(p,"lab",b.id,"Резонанс потерян","Основа стабилизировалась впустую","");
         else{
-            var next=new Batch(b.level,b.pos,b.id,UUID.randomUUID(),b.until,r);
+            var next=new Batch(b.level,b.pos,b.id,UUID.randomUUID(),b.until,b.nether,r);
             batches.put(p.getUUID(),next);display(p,next);
         }
         return 1;

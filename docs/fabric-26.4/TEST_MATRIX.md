@@ -29,6 +29,8 @@
 | `setblock ... copimine:bank_terminal` | RCON | PASS |
 | Алхимический котёл | `UseBlockCallback` | BLOCKED: реальный клиент не проверялся |
 | Наркотические эффекты | `NarcoticsModule` | BLOCKED: визуал/управление в клиенте не проверялись |
+| Новые вещества | `/cmnarcotics list` | PASS: 12, включая 3 адских |
+| Trip-визуал | `TripVisuals`, `TripPlayerRendererMixin` | сборка; клиент не проверен |
 | Эхо с луком | `EchoDuel` | сборка; бой с игроком не проверен |
 | Все интерфейсы блоков | — | BLOCKED: реальный клиент не проверялся |
 | Preview deploy | `deploy-preview.sh` | PASS, exit 0, port 25589 |

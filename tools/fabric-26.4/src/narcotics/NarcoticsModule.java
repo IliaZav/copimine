@@ -1,6 +1,7 @@
 package me.copimine.fabric.narcotics;
 
 import java.util.*;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.minecraft.core.Registry;
@@ -28,7 +29,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
     private static NarcoticsModule INSTANCE;
     private Laboratory laboratory;
     private static final Map<UUID,Long> trips=new HashMap<>();
-    public enum Narcotic { BORSHEVIK, CHUPS, DRUN, FETA, GIRION, KOLA, SBP, SOS, ZHUZEVO }
+    public enum Narcotic { BORSHEVIK, CHUPS, DRUN, FETA, GIRION, KOLA, SBP, SOS, ZHUZEVO, ASHVEIL, SOULFIRE, VOIDTEAR }
     public static final Map<String,DrugItem> ITEMS=new LinkedHashMap<>();
     public static final class DrugItem extends Item {
         private final String id; private final Narcotic type;
@@ -58,6 +59,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
             if(player instanceof net.minecraft.server.level.ServerPlayer p){
                 me.copimine.fabric.Panel.show(p,"trip",effect.name());
                 trips.put(p.getUUID(),p.level().getGameTime()+160);
+                sendTripVisual(p,tripMode(type),160);
             }
             player.addEffect(new MobEffectInstance(potion,effect==EndRiftAiPolicy.NarcoticEffect.INVERT?120:160,
                     0,false,true));
@@ -77,6 +79,28 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
         var key=ResourceKey.create(Registries.ITEM,Identifier.fromNamespaceAndPath("copimine","narcotic_"+id));
         var item=new DrugItem(id,type,new Item.Properties());
         Registry.register(BuiltInRegistries.ITEM,key,item);ITEMS.put(id,item);
+    }
+    private static String tripMode(Narcotic type){
+        return switch(type){
+            case BORSHEVIK -> "GIANT";
+            case CHUPS -> "TINY";
+            case DRUN -> "RAINBOW";
+            case FETA -> "SOUL";
+            case GIRION -> "ASH";
+            case KOLA -> "TINY";
+            case SBP -> "RAINBOW";
+            case SOS -> "VOID";
+            case ZHUZEVO -> "GIANT";
+            case ASHVEIL -> "ASH";
+            case SOULFIRE -> "SOUL";
+            case VOIDTEAR -> "VOID";
+        };
+    }
+    private static void sendTripVisual(net.minecraft.server.level.ServerPlayer player,String mode,int ticks){
+        var packet=new me.copimine.fabric.Protocol.TripVisual(player.getId(),mode,ticks);
+        for(var target:player.level().getServer().getPlayerList().getPlayers())
+            if(ServerPlayNetworking.canSend(target,me.copimine.fabric.Protocol.TripVisual.ID))
+                ServerPlayNetworking.send(target,packet);
     }
     private void tickTrips(net.minecraft.server.MinecraftServer server){
         if(trips.isEmpty())return;

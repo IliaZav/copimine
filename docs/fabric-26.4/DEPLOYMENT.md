@@ -28,7 +28,7 @@ sudo bash tools/fabric-26.4/deploy-preview.sh OLD_SHA256 NEW_SHA256 /tmp/candida
   `LISTEN 127.0.0.1:25589`, `deploy-preview.sh` exit 0.
 - Резервная копия: `/var/backups/copimine-fabric-preview/7effef31...jar`.
 
-Последняя сборка с авторскими мешами (`a442ea2f...`) и экранами WorldCore/Admin
+Последняя сборка с авторскими мешами (`ed3d3470...`) и экранами WorldCore/Admin
 проверена локально, но не выложена: SSH-порт 2222 хоста закрывался во время
 передачи. Повторить `deploy-preview.sh` после восстановления SSH; текущий
 стенд продолжает работать на `5925daca...`.

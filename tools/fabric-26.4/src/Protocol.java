@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
+import java.util.UUID;
 
 /** Versioned wire vocabulary. The server never trusts a client combat claim. */
 public final class Protocol implements ModInitializer {
@@ -47,10 +48,10 @@ public final class Protocol implements ModInitializer {
     }
 
     /** A short server-authoritative cosmetic trip state for one player entity. */
-    public record TripVisual(int entityId,String mode,int ticks) implements CustomPacketPayload {
+    public record TripVisual(int entityId,UUID uuid,String mode,int ticks) implements CustomPacketPayload {
         public static final Type<TripVisual> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","trip_visual_v1"));
-        TripVisual(RegistryFriendlyByteBuf b){this(b.readVarInt(),b.readUtf(24),b.readVarInt());}
-        void write(RegistryFriendlyByteBuf b){b.writeVarInt(entityId);b.writeUtf(mode,24);b.writeVarInt(ticks);}
+        TripVisual(RegistryFriendlyByteBuf b){this(b.readVarInt(),b.readUUID(),b.readUtf(24),b.readVarInt());}
+        void write(RegistryFriendlyByteBuf b){b.writeVarInt(entityId);b.writeUUID(uuid);b.writeUtf(mode,24);b.writeVarInt(ticks);}
         public Type<TripVisual> type(){return ID;}
     }
 

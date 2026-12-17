@@ -3,7 +3,7 @@
 Branch: `deepseek/fabric-native-event-overhaul`  
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `7b88305291d24506bc7cdc64162a0a76a205b5814c513972bcebe12f918b3523`
+SHA-256: `8cf4287859796ad82ecda09a10ca4e7d4390213a37405f995041fe20b81e7642`
 
 ## Scope
 
@@ -32,10 +32,16 @@ Fabric cutover.
   inverted-control client lease. Three cosmetic trip skins
   (`trip_rainbow`, `trip_soul`, `trip_void`, `trip_ash`) are generated at build
   time; the client renderer scales the avatar and swaps the skin/tint.
+- Optional Simple Voice Chat integration shifts the affected player's received
+  voice: GIANT 0.55×, TINY 1.8×, SOUL 0.82×, VOID 0.68×, ASH 0.62×. The plugin
+  keeps the voice frame length stable and is loaded only when voicechat is
+  installed.
 - A second cauldron mode exists in the Nether: soul sand plus soul fire enables
   three Nether-only narcotics (`ashveil`, `soulfire`, `voidtear`).
 - Echo trial now supports bow/crossbow replicas with a finite arrow budget,
   owner-only arrow damage and no Echo boss bar.
+- Guardian phase changes and death now drive authored cast IDs; the death scene
+  keeps the model for 400 ticks and clears it only after victory processing.
 - BlueMap 5.31 Fabric is pinned as the map backend; `/cmmap status` and
   `/api/v1/map` report the loopback web map. See `MAP.md`.
 

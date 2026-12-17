@@ -135,6 +135,7 @@ public final class NativeRenderers {
                 case 5->"FINAL_STRIKE";
                 case 6->"LAST_STAND";
                 case 7->"FINAL_STRIKE";
+                case 8->"DYING";
                 default->s.walkAnimationSpeed>.05?"RUN":"IDLE_BREATH";
             };
         }

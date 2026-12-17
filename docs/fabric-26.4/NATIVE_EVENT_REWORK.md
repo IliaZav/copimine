@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `7b88305291d24506bc7cdc64162a0a76a205b5814c513972bcebe12f918b3523`
+SHA-256: `8cf4287859796ad82ecda09a10ca4e7d4390213a37405f995041fe20b81e7642`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -123,6 +123,8 @@ still brew the ordinary recipes.
   Guardian forms, cleanup; no temporary Kagune leaked in the empty Last Seal.
 - Dedicated server boot with BlueMap — PASS; `/cmmap status` reports
   `127.0.0.1:8100`, API `/api/v1/map` returns `available=true`.
+- Dedicated server boot with Simple Voice Chat — PASS; voicechat loaded
+  `copimine_trip_voice`, server started on UDP/Bind before `COPIMINE_RIFT_READY`.
 - The older non-flat local `integration` terrain still blocks Wave 6 tower
   placement in the diagnostic footprint; this is BLOCKED, not a pass.
 - `/cmblocks list` — PASS: bank terminal, election tribune, admin console.

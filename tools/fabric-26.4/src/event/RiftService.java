@@ -556,7 +556,7 @@ public final class RiftService {
             case PRE_BOSS_COOLDOWN->{ }
             case BOSS_CINEMATIC->{ if(phaseTicks==0) spawnBoss(world); }
             case BOSS_ACTIVE->tickBoss(world);
-            case BOSS_FINISH->{ if(phaseTicks==0) finishVictory(world); }
+            case BOSS_FINISH->tickBossFinish(world);
             default->{ }
         }
         tickRings(world);
@@ -1619,7 +1619,8 @@ public final class RiftService {
                     cinematic.durationMillis()/1000.0,0,0,cinematic.rgb(),(int)(cinematic.durationMillis()/50),cinematic.poseAnimation());
             announce(cinematic.title());
             sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.WARDEN_ROAR,1.6f,.6f);
-            director.enter(boss.phase(),tick,bossTransition);boss.cast(0,0);
+            director.enter(boss.phase(),tick,bossTransition);
+            boss.cast(phaseNow==BossPhase.LAST_SEAL?6:phaseNow==BossPhase.OVERLOAD?4:2,bossTransition);
             grabbed=null;arcCenter=null;swept.clear();rings.clear();
             for(var e:eventEntities(world))if(e instanceof Fireball)e.discard();
             state.bossPhase=boss.phase();state.bossHealth=boss.getHealth();
@@ -1824,13 +1825,32 @@ public final class RiftService {
     }
     private void bossDefeated(ServerLevel world){
         if(phase==EventPhase.BOSS_FINISH)return;
-        phase=EventPhase.BOSS_FINISH;phaseTicks=400;bossId=null;director.enter(0,tick,0);
+        phase=EventPhase.BOSS_FINISH;phaseTicks=400;
+        var boss=bossEntity();
+        if(boss!=null){boss.getNavigation().stop();boss.setNoAi(true);boss.setPermanentlyInvulnerable(true);
+            boss.cast(8,400);}
+        director.enter(0,tick,0);
         lastSeal.cleanup();grabbed=null;swept.clear();rings.clear();
         playMusic(RiftSounds.BOSS_FINISH);
-        fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),8,0,0,0xFFFFFF,400,"guardian_death");
+        fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),14,0,0,0xFFFFFF,400,"guardian_death");
+        fx(Protocol.Fx.SHAKE,boss==null?arena.x():boss.getX(),boss==null?arena.y():boss.getY(),
+                boss==null?arena.z():boss.getZ(),1,0,0,0xFFFFFF,80,"guardian_death");
         for(var e:eventEntities(world))if(e instanceof Tentacle)e.discard();
         announce("Страж Разлома повержен. Последняя Печать гаснет.");
         save();broadcastState(true);
+    }
+    private void tickBossFinish(ServerLevel world){
+        var boss=bossEntity();
+        if(boss!=null){
+            boss.getNavigation().stop();
+            if(phaseTicks==300)fx(Protocol.Fx.DEBRIS,boss.getX(),boss.getY()+2,boss.getZ(),
+                    8,0,0,0xFFFFFF,50,"guardian_death_armor");
+            if(phaseTicks==200)fx(Protocol.Fx.SHAKE,arena.x(),arena.y(),arena.z(),
+                    1,0,0,0x9B5EFF,60,"guardian_death_core");
+            if(phaseTicks==100)fx(Protocol.Fx.BEAM,arena.x(),arena.y()+30,arena.z(),
+                    arena.x(),arena.y()+1,arena.z(),0xFFFFFF,40,"guardian_death_soul");
+        }
+        if(phaseTicks<=0 && state!=null)finishVictory(world);
     }
     private void finishVictory(ServerLevel world){
         if(!state.official || state.roster.isEmpty()){
@@ -1883,6 +1903,7 @@ public final class RiftService {
         journal=null;
         WorldModule.openEnd(server);
         releaseArena();
+        if(!cleanup(true))return;
         phase=EventPhase.UNLOCKED;state.phase=phase.name();state.progress=state.target;
         playMusic(RiftSounds.VICTORY);
         save();broadcastState(true);

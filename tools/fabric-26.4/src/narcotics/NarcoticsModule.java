@@ -97,7 +97,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
         };
     }
     private static void sendTripVisual(net.minecraft.server.level.ServerPlayer player,String mode,int ticks){
-        var packet=new me.copimine.fabric.Protocol.TripVisual(player.getId(),mode,ticks);
+        var packet=new me.copimine.fabric.Protocol.TripVisual(player.getId(),player.getUUID(),mode,ticks);
         for(var target:player.level().getServer().getPlayerList().getPlayers())
             if(ServerPlayNetworking.canSend(target,me.copimine.fabric.Protocol.TripVisual.ID))
                 ServerPlayNetworking.send(target,packet);

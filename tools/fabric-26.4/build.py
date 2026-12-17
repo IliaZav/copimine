@@ -23,6 +23,9 @@ def fetch(file,url,digest):
 maven='https://maven.fabricmc.net/net/fabricmc/'
 api='fabric-api-0.169.4+26.4.jar'
 fetch(api,maven+'fabric-api/fabric-api/0.169.4+26.4/'+api,'789eaeb483dc47eb26946550e3df675c44051d92f7c5d1658a585e9c5fcc29a7')
+voicechat='voicechat-fabric-2.6.28+26.4.jar'
+fetch(voicechat,'https://cdn.modrinth.com/data/9eGKb6K1/versions/jIagR3Ed/voicechat-fabric-2.6.28%2B26.4.jar',
+      '544df9062b39cb77524712b53a39a6bf7e17f30991c8fd090c1e0758b52abda7')
 driver='postgresql-42.7.5.jar'
 fetch(driver,'https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.5/postgresql-42.7.5.jar',
       '69020b3bd20984543e817393f2e6c01a890ef2e37a77dd11d6d8508181d079ab')
@@ -46,7 +49,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         with zipfile.ZipFile(jar) as z:
             for n in z.namelist():
                 if n.startswith('META-INF/') and n.endswith('.jar'): z.extract(n,root)
-    cp=os.pathsep.join(map(str,[*root.rglob('*.jar'),*Path('libraries').rglob('*.jar'),'client.jar']))
+    cp=os.pathsep.join(map(str,[*root.rglob('*.jar'),*Path('libraries').rglob('*.jar'),'client.jar',voicechat]))
     classes=root/'out'
     client=repo/'tools/minecraft-26.3/client/src/main'
     shared=[client/'java/me/copimine/client'/(n+'.java') for n in

@@ -25,7 +25,7 @@
 | 18 | ProtocolLib | protocol | частично | да | только свои пакеты |
 | 19 | TAB | `PlatformServicesModule` tab header/footer | да | да | полноценный TAB |
 | 20 | VaultUnlocked | `EconomyModule` | да | нет | интерфейс Vault |
-| 21 | VoiceChat | внешний мод | нет | нет | лицензия/совместимость |
+| 21 | VoiceChat | Simple Voice Chat 2.6.28 Fabric + `TripVoicechatPlugin` | да | сервер | голосовой pitch для trip-эффектов; клиентский voicechat-мод обязателен |
 | 22 | WorldEdit | dungeon editor | частично (`dungeon.*`) | да | выделение/копирование/отмена |
 | 23 | WorldGuard | dungeon protection | частично (`DungeonLayout`) | да | взрывы, жидкости, поршни |
 | 24 | CopiMineWorldCore | `WorldModule` | да | да | GUI, восстановление границ |

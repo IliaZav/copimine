@@ -13,7 +13,7 @@ public record AlchemySession(int seed,int stage,int energy,int stability,int dia
     public enum Action { RUNE, PULSE, VENT, STABILIZE }
 
     public static AlchemySession begin(int seed){
-        return new AlchemySession(Math.floorMod(seed,997),0,58,72,Math.floorMod(seed,7),3,0,0,false);
+        return new AlchemySession(Math.floorMod(seed,997),0,58,72,Math.floorMod(seed,7),12,0,0,false);
     }
     public int target(){return Math.floorMod(seed/7+3*stage+1,7);}
     public boolean finished(){return stage>=STAGES&&!failed;}
@@ -24,17 +24,19 @@ public record AlchemySession(int seed,int stage,int energy,int stability,int dia
         int e=energy,s=stability,d=dial,q=quality,f=focus;
         boolean hit=false;
         boolean bad=failed;
+        f--;
         switch(action){
             case RUNE -> {d=Math.floorMod(d+1,7);e+=4;s-=2;
                 if(d==target()){hit=true;f+=1;q+=14;}}
             case PULSE -> {d=Math.floorMod(d+3,7);e+=12;s-=7;
                 if(d==target()){hit=true;f+=2;q+=22;}}
-            case VENT -> {e-=24;s-=3;q+=4;}
-            case STABILIZE -> {e-=9;s+=18;q+=2;}
+            case VENT -> {e-=24;s-=3;}
+            case STABILIZE -> {e-=9;s+=18;}
         }
+        if(e>100||f<0)bad=true;
         e=Math.clamp(e,0,100);s=Math.clamp(s,0,100);f=Math.max(0,f);
         int nextStage=stage+1;
-        if(!hit&&f<=0){bad=true;}
+        if(stage<STAGES-1&&f<=0){bad=true;}
         if(e<=0||s<=0){bad=true;}
         return new AlchemySession(seed,hit?nextStage:stage,e,s,d,f,Math.clamp(q,0,100),actions+1,bad);
     }

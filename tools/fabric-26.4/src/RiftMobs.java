@@ -261,7 +261,7 @@ public final class RiftMobs {
                 boolean accepted=super.hurtServer(level,source,scaled);
                 if(accepted){
                     windows.put(p.getUUID(),new Window(tickCount+getInvulnerableTime(),lastHurt));
-                    if(getHealth()<before)RiftService.get().guardianHit(this);
+                    if(getHealth()<before)RiftService.get().guardianHit(this,p);
                 }
                 return accepted;
             }finally{setInvulnerableTime(shared);lastHurt=old;}
@@ -336,6 +336,7 @@ public final class RiftMobs {
         private static final EntityDataAccessor<Float> DZ=SynchedEntityData.defineId(Tentacle.class,EntityDataSerializers.FLOAT);
         public long nextStrike;
         public boolean pending;
+        @Override public boolean isPickable(){return isAlive() && (role()==24 || role()==21);}
         public Tentacle(EntityType<Tentacle> t,Level l){super(t,l);setNoGravity(true);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){
             super.defineSynchedData(data);data.define(START,-100L);data.define(DX,0f);data.define(DZ,0f);

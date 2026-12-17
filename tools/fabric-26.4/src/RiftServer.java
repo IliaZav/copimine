@@ -80,6 +80,8 @@ public final class RiftServer implements DedicatedServerModInitializer {
         }
     }
     @Override public void onInitializeServer() {
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((w,p,pos,state,block)->
+                !(w instanceof net.minecraft.server.level.ServerLevel level)||!RiftService.get().eventBlock(level,pos));
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register(
                 (entity,source)->RiftService.get().recordDeath(entity));
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{

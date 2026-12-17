@@ -50,7 +50,7 @@ public final class RiftStructures {
     }
 
     public static final class StructureState extends EntityRenderState {
-        int hp=1, max=1;float dx,dz,bend;
+        int hp=1, max=1;float dx,dz,bend,growth,wind;int role;
     }
 
     private abstract static class Base<T extends net.minecraft.world.entity.Entity>
@@ -63,9 +63,12 @@ public final class RiftStructures {
                 s.hp=structure.hp();s.max=Math.max(1,structure.maxHp());
             }else if(actor instanceof RiftMobs.Tentacle arm){
                 float age=arm.elapsed()+partial;
+                s.role=arm.role();
+                s.growth=Math.clamp((arm.tickCount+partial)/(s.role==24?22f:10f),0,1);
+                s.wind=s.role==24?Math.clamp(Math.min(age/15,(24-age)/9),0,1):0;
                 s.dx=arm.dx();s.dz=arm.dz();
                 float k=Math.clamp(age<24?(age-15)/9:(42-age)/18,0,1);
-                s.bend=k*k*(3-2*k);
+                s.bend=s.role==24?k*k*(3-2*k):0;
             }
         }
         protected static void vertex(PoseStack.Pose pose,VertexConsumer out,
@@ -171,48 +174,7 @@ public final class RiftStructures {
     public static final class PortalRenderer extends Base<RiftMobs.Portal> {
         public PortalRenderer(EntityRendererProvider.Context c){super(c);}
         @Override public void submit(StructureState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
-            float t=s.ageInTicks;
-            var stone=PORTAL_FRAME_CUT;
-            var glow=PORTAL_GLOW;
-            pose.pushPose();
-            // frame
-            out.submitCustomGeometry(pose,stone,(m,b)->{
-                box(m,b,-2.6f,0,-.55f,-2.15f,7,.55f,0xFFFFFFFF);
-                box(m,b,2.15f,0,-.55f,2.6f,7,.55f,0xFFFFFFFF);
-                box(m,b,-2.6f,6.5f,-.55f,2.6f,7,.55f,0xFFFFFFFF);
-                box(m,b,-2.6f,0,-.55f,2.6f,.35f,.55f,0xFFFFFFFF);
-            });
-            // three translucent, counter-scrolling membranes
-            for(int layer=0;layer<3;layer++){
-                float radius=1.25f-layer*.16f;
-                float z=.0f+layer*.035f;
-                float spin=t*(layer==1?-1.8f:2.4f);
-                int alpha=layer==0?190:layer==1?130:90;
-                pose.pushPose();
-                pose.translate(0,3.5f,z);
-                pose.mulPose(new org.joml.Matrix4f().rotation(Axis.ZP.rotationDegrees(spin)));
-                out.submitCustomGeometry(pose,glow,(m,b)->{
-                    int sides=28;
-                    for(int i=0;i<sides;i++){
-                        double a=Math.PI*2*i/sides,c=Math.PI*2*(i+1)/sides;
-                        float x0=(float)Math.cos(a)*radius,y0=(float)Math.sin(a)*radius;
-                        float x1=(float)Math.cos(c)*radius,y1=(float)Math.sin(c)*radius;
-                        vertex(m,b,0,0,0,.5f,.5f,(alpha<<24)|0xD9B7FF);
-                        vertex(m,b,x0,y0,0,.5f+(float)Math.cos(a)*.5f,.5f+(float)Math.sin(a)*.5f,(alpha<<24)|0x7B4DFF);
-                        vertex(m,b,x1,y1,0,.5f+(float)Math.cos(c)*.5f,.5f+(float)Math.sin(c)*.5f,(alpha<<24)|0x7B4DFF);
-                        vertex(m,b,x1,y1,0,.5f+(float)Math.cos(c)*.5f,.5f+(float)Math.sin(c)*.5f,(alpha<<24)|0xD9B7FF);
-                    }
-                });
-                pose.popPose();
-            }
-            // rune bands travelling up the frame
-            for(int i=0;i<8;i++){
-                float y=1+(i+t*.045f)%5.2f;
-                float side=(i%2==0)?-2.37f:2.37f;
-                out.submitCustomGeometry(pose,glow,(m,b)->box(m,b,side-.08f,y,-.03f,side+.08f,y+.12f,.03f,
-                        0xFFE5D4FF));
-            }
-            pose.popPose();
+            // The server places the frame and animated field in the block grid.
         }
     }
 
@@ -260,7 +222,9 @@ public final class RiftStructures {
         @Override public void submit(StructureState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
             float bend=s.bend;
             float dx=s.dx*bend,dz=s.dz*bend;
-            float height=8-7.4f*bend;
+            float growth=s.growth*s.growth*(3-2*s.growth);
+            float height=(s.role==21?4.6f:(8-7.4f*bend))*growth;
+            float ax=s.dx*s.wind*-.19f,az=s.dz*s.wind*-.19f;
             var cut=TENTACLE_CUT;
             var glow=TENTACLE_GLOW;
             float t=s.ageInTicks;
@@ -271,17 +235,32 @@ public final class RiftStructures {
                     float f0=i/(float)n,f1=(i+1)/(float)n;
                     float y0=f0*height,y1=f1*height;
                     float r0=.8f*(1-f0*.65f),r1=.8f*(1-f1*.65f);
-                    float bx=(float)Math.sin(f0*5+t*.012f)*.5f,bz=(float)Math.cos(f0*5+t*.012f)*.5f;
-                    float wave0=f0*(1-f0)*(1-bend),wave1=f1*(1-f1)*(1-bend);
-                    tubeSegment(m,b,r0,r1,y0,y1,dx*f0+wave0, dz*f0-wave0,
-                        dx*f1+wave1,dz*f1-wave1,0xFFE3D4FF);
+                    float wave0=flex(f0,t,bend),wave1=flex(f1,t,bend);
+                    float px=dx*f0+ax*f0*f0+wave0,pz=dz*f0+az*f0*f0-wave0;
+                    float qx=dx*f1+ax*f1*f1+wave1,qz=dz*f1+az*f1*f1-wave1;
+                    tubeSegment(m,b,r0,r1,y0,y1,px,pz,qx,qz,i%4==0?0xff745285:0xffe6d9fc);
+                    if(i%3==1){
+                        float side=i%2==0?1:-1;
+                        tubeSegment(m,b,r0*.46f,.018f,y0,y1+.24f,px+side*r0*.76f,pz,
+                            qx+side*r0*1.76f,qz-.13f,0xffcbb6db);
+                    }
                 }
             });
             out.submitCustomGeometry(pose,glow,(m,b)->{
                 float r=.35f+(float)(Math.sin(t*.15f)*.05f);
-                box(m,b,dx-r,height,dz-r,dx+r,height+.25f,dz+r,0xFFE8B7FF);
+                float x=dx+ax,z=dz+az;
+                tubeSegment(m,b,r,.04f,height-.12f,height+.65f,x,z,x,z,0xffefd6ff);
+                if(s.role==24 || s.role==21)for(int i=1;i<=3;i++){
+                    float y=height*i*.06f;
+                    float u=y/Math.max(.01f,height);
+                    float px=dx*u+ax*u*u+flex(u,t,bend),pz=dz*u+az*u*u-flex(u,t,bend);
+                    tubeSegment(m,b,.81f,.81f,y,y+.09f,px,pz,px,pz,s.wind>.2?0xffffa976:0xffd49aff);
+                }
             });
             pose.popPose();
+        }
+        private static float flex(float u,float t,float bend){
+            return u*(1-u)*(1-bend)*(2.2f+(float)Math.sin(u*6-t*.09)*1.6f);
         }
         private static void tubeSegment(PoseStack.Pose m,VertexConsumer b,float r0,float r1,
                                         float y0,float y1,float ax,float az,float bx,float bz,int color){

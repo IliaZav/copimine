@@ -12,6 +12,7 @@ public final class AdminScreen extends Screen {
     private int x,y;
     public AdminScreen(Protocol.AdminFrame frame){super(Component.literal("CopiMine Admin"));this.frame=frame;}
     private int tab,index;
+    private String amount="";
     private String selected="",pending="";
     private static final String[] TABS={"Сервер","Игрок","Разлом","Сервисы","Приколы"};
     private static final String[] SCENES={"Чьи-то шаги","Дом без дверей","Взгляд из тьмы","Сердце бездны","Крипер Купидон",
@@ -25,8 +26,12 @@ public final class AdminScreen extends Screen {
         var c=minecraft.getConnection();
         if(c!=null)c.sendCommand(cmd);
     }
+    private void adjust(String op){
+        if(!amount.matches("[1-9][0-9]{0,9}")||Long.parseLong(amount)>1000000000L||selected.isEmpty())return;
+        send("cmeco admin "+op+" "+selected+" "+amount+" confirm");onClose();
+    }
     private void action(int n,String label,String cmd){
-        boolean confirm=cmd.startsWith("cmrift ")&&!cmd.endsWith("status") || cmd.startsWith("gamemode") || cmd.startsWith("weather") || cmd.startsWith("time ");
+        boolean confirm=cmd.startsWith("cmeco admin ") || cmd.startsWith("cmrift ")&&!cmd.endsWith("status") || cmd.startsWith("gamemode") || cmd.startsWith("weather") || cmd.startsWith("time ");
         button(7+n%3*102,79+n/3*22,99,cmd.equals(pending)?"Подтвердить":label,()->{
             if(confirm && !cmd.equals(pending)){pending=cmd;rebuildWidgets();return;}
             if(cmd.contains("@player") && selected.isEmpty())return;
@@ -59,6 +64,14 @@ public final class AdminScreen extends Screen {
             case 1->{
                 action(0,"Вылечить","cmadmin heal @player");action(1,"Накормить","cmadmin feed @player");action(2,"Инвентарь","cmadmin inventory @player");
                 action(3,"К игроку","tp @s @player");action(4,"Ко мне","tp @player @s");action(5,"Опыт","experience query @player levels");
+                action(9,"Баланс","cmeco balance @player");
+                action(10,"Заморозить","cmeco admin freeze @player");
+                action(11,"Разморозить","cmeco admin unfreeze @player");
+                var field=addRenderableWidget(new net.minecraft.client.gui.components.EditBox(font,x+8,y+168,96,18,Component.literal("Сумма AR")));
+                field.setHint(Component.literal("Сумма AR"));field.setMaxLength(10);
+                field.setValue(amount);field.setResponder(v->amount=v);
+                button(109,167,99,"Выдать AR",()->adjust("credit"));
+                button(211,167,99,"Списать AR",()->adjust("debit"));
                 action(6,"Выживание","gamemode survival @player");action(7,"Творческий","gamemode creative @player");action(8,"Наблюдатель","gamemode spectator @player");
             }
             case 2->{
@@ -71,7 +84,7 @@ public final class AdminScreen extends Screen {
                 action(0,"Миры","cmworld gui");action(1,"Данжи","cmdungeon editor");action(2,"Проверка зон","cmworld safecheck");
                 action(3,"Банк","cmeco");action(4,"Выборы","cmelection menu 0");action(5,"Алхимия","cmlab");
                 action(6,"Блоки","cmblocks list");action(7,"Артефакты","cmartifacts list");action(8,"Вещества","cmnarcotics list");
-                action(9,"Возобновить","cmrift resume");action(10,"Уборка","cmrift cleanup");
+                action(9,"Возобновить","cmrift resume");action(10,"Уборка","cmrift cleanup");action(11,"Сверка AR","cmeco admin reconcile");
             }
             case 4->{
                 for(int i=0;i<SCENES.length;i++)action(i,SCENES[i],"cmadmin scene @player "+(i+1));

@@ -84,6 +84,9 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             data=path if isinstance(path,(bytes,bytearray)) else path.read_bytes()
             z.writestr(zipfile.ZipInfo(name),data,compress_type=zipfile.ZIP_DEFLATED)
         rune_gate(z)
+        for axis in ['ns','ew']:
+            add('assets/copimine/blockstates/rift_'+axis+'.json',
+                json.dumps({'variants':{'':{'model':'minecraft:block/nether_portal_'+axis}}}).encode())
         add('fabric.mod.json',src/'fabric.mod.json')
         for side in ['client','server']:
             name=f'copimine.{side}.mixins.json'
@@ -213,6 +216,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             if model not in names: raise ValueError('missing '+model)
             if tex not in names: raise ValueError('missing '+tex)
     testcp=os.pathsep.join([str(out),cp,str(root/'test')])
-    subprocess.run(['javac','-proc:none','-cp',testcp,'-d',root/'test',src/'AssetTest.java'],check=True)
+    subprocess.run(['javac','-proc:none','-cp',testcp,'-d',root/'test',src/'AssetTest.java',src/'RecipeTest.java'],check=True)
+    subprocess.run(['java','-cp',testcp,'me.copimine.fabric.narcotics.RecipeTest'],check=True)
     subprocess.run(['java','-Djava.awt.headless=true','-cp',testcp,'me.copimine.client.AssetTest',out],check=True)
     print(out,sha256(out.read_bytes()).hexdigest())

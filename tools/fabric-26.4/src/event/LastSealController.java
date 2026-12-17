@@ -65,6 +65,9 @@ public final class LastSealController {
         ready.put(Family.BEAM,240L);
     }
 
+    public boolean gripping(RiftMobs.Tentacle t){
+        return cast!=null && cast.family==Family.GRAB_THROW && t.role()==21 && cast.carriers.contains(t) && t.isAlive();
+    }
     public boolean active(){return cast!=null;}
     public Family activeFamily(){return cast==null?null:cast.family;}
 
@@ -183,7 +186,9 @@ public final class LastSealController {
         if(t==null)return null;
         t.snapTo(x,y,z,0,0);
         t.bind(service.bossGeneration(),role,variant);
-        t.setNoAi(true);t.setPermanentlyInvulnerable(true);t.setNoGravity(true);
+        t.setNoAi(role!=21);t.setPermanentlyInvulnerable(role!=21);
+        if(role==21)t.setHealth(14);
+        t.setNoGravity(true);
         t.addTag("copimine.event");t.addTag("copimine.gen."+service.bossGeneration());
         t.prime(dx,dz);
         if(!world.addFreshEntity(t))return null;
@@ -192,6 +197,9 @@ public final class LastSealController {
 
     private void advance(ServerLevel world,RiftMobs.Guardian boss){
         var c=cast;
+        if(c.family==Family.GRAB_THROW && c.carriers.stream().noneMatch(t->t.isAlive())){
+            finish(c);nextReady=service.bossTick()+100;return;
+        }
         boss.getNavigation().stop();
         if(c.family==Family.BEAM){
             float yaw=(float)Math.toDegrees(Math.atan2(-c.direction.x,c.direction.z));
@@ -416,7 +424,11 @@ public final class LastSealController {
     private void releaseHeld(Cast c){
         if(c.heldPlayer==null)return;
         var p=service.bossPlayer(c.heldPlayer);
-        if(p!=null){p.setDeltaMovement(0,p.getDeltaMovement().y,0);p.syncVelocity=true;}
+        if(p!=null){
+            p.setDeltaMovement(0,p.getDeltaMovement().y,0);p.syncVelocity=true;
+            var slow=p.getEffect(MobEffects.SLOWNESS);
+            if(slow!=null && slow.getAmplifier()==3 && slow.getDuration()<=60)p.removeEffect(MobEffects.SLOWNESS);
+        }
         c.held=false;c.heldPlayer=null;
     }
 

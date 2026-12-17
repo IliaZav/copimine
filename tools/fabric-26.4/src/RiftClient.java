@@ -35,6 +35,11 @@ public final class RiftClient implements ClientModInitializer {
         RiftVfx.register();
         ClientPlayNetworking.registerGlobalReceiver(Panel.ID,(panel,ctx)->{
             if(panel.page().equals("trip")){TripInput.start(panel.lines().getFirst());return;}
+            if(panel.page().equals("recipesChanged")){
+                if(Minecraft.getInstance().gui.screen() instanceof ServiceScreen s && s.catalog())
+                    Minecraft.getInstance().gui.setScreen(new ServiceScreen(new Panel("recipes",panel.lines())));
+                return;
+            }
             Minecraft.getInstance().gui.setScreen(new ServiceScreen(panel));
         });
         net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(

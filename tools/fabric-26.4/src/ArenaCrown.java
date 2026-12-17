@@ -18,6 +18,10 @@ final class ArenaCrown {
         double age=elapsed+f.c(), radius=f.a(), roof=f.b();
         boolean abyss=f.label().equals("abyss");
         double[] previous=new double[SIDES*3],ring=new double[SIDES*3];
+        if(abyss && light){
+            eclipse(pose,out,cx,cy,cz,roof,radius,age);
+            return;
+        }
         int arms=light?3:8;
         for(int arm=0;arm<arms;arm++){
             double growth=Math.clamp((age-arm*6)/(light?46:135),0,1);
@@ -26,13 +30,13 @@ final class ArenaCrown {
             int steps=light?64:24;
             for(int i=0;i<=steps;i++){
                 double p=i/(double)steps,u=growth*p;
-                double a=light?TAU*u+age*(arm%2==0?.005:-.007):arm*TAU/arms+u*1.12;
+                double a=light?TAU*u+age*(arm%2==0?.005:-.007):arm*TAU/arms+(arm%2==0?1:-1)*u*1.34;
                 double sin=Math.sin(a),cos=Math.cos(a);
                 double pulse=Math.sin(age*.045-u*9+arm);
-                double r=light?radius*(.12+arm*.105):radius*(.96-.10*Math.sin(u*3.14))+.42*pulse;
+                double r=light?radius*(.12+arm*.105):radius*(.97-.105*Math.sin(u*3.14)-.48*Math.pow(u,4))+.42*pulse;
                 double y=light?roof-3+Math.sin(a*(arm+1)+age*.03)*(1+arm*.65):
-                        -2+u*roof*.68+Math.sin(u*5)*2+pulse*.45;
-                double width=light?.19+.08*pulse:(2.05-1.95*p)*(1+.12*pulse)*Math.min(1,growth*4);
+                        -2+u*(roof-.4)+Math.sin(u*5+arm*.8)*1.35+pulse*.36;
+                double width=light?.19+.08*pulse:(2.15-1.95*p)*(1+.09*pulse+.13*Math.cos(u*47))*Math.min(1,growth*4);
                 double x=cx+cos*r,z=cz+sin*r;
                 for(int j=0;j<SIDES;j++){
                     double rad=width*COS[j],up=width*SIN[j];
@@ -43,7 +47,7 @@ final class ArenaCrown {
                 if(i!=0)for(int j=0;j<SIDES;j++){
                     int k=(j+1)%SIDES;
                     int tint=light?(abyss?0xffd697ff:0xffff931f):
-                            (j==2 || j==6?0xffd799ff:0xff80659d);
+                            (j==2 || j==6?0xffdaa4ff:i%4==0?0xff422852:0xff856c9e);
                     float v=(float)((i-1)%4)*.25f;
                     vertex(pose,out,previous,j,j/8f,v,tint);
                     vertex(pose,out,ring,j,j/8f,v+.25f,tint);
@@ -53,6 +57,35 @@ final class ArenaCrown {
                 var swap=previous;previous=ring;ring=swap;
             }
         }
+    }
+    /** Segmented iris suspended from eight ribs. One emissive batch, no particle spam. */
+    private static void eclipse(PoseStack.Pose pose,VertexConsumer out,double x,double y,double z,
+                                double roof,double radius,double age){
+        double u=Math.clamp((age-38)/110,0,1);
+        if(u<=0)return;
+        double scale=radius*u*u*(3-2*u);
+        double h=y+roof-2.8+Math.sin(age*.029)*.38;
+        for(int i=0;i<64;i++){
+            double a=TAU*i/64+age*.003,b=a+TAU/64;
+            double tooth=(i%4==0?.06:0);
+            facet(pose,out,x,h,z,a,b,scale*.092,scale*(.18+tooth),.46,0xff693990);
+            facet(pose,out,x,h-.04,z,a,b,scale*.084,scale*.105,.1,0xffffd6fd);
+            if(i%8!=7)facet(pose,out,x,h+.5,z,a,b,scale*.31,scale*.325,.08,0xffcb82ff);
+            if(i%4==0)facet(pose,out,x,h+.47,z,a,b,scale*.32,scale*.393,-1.15,0xff8355be);
+        }
+        for(int i=0;i<8;i++){
+            double a=TAU*i/8+(i%2==0?1:-1)*1.34;
+            facet(pose,out,x,h+.4,z,a-.017,a+.017,scale*.317,scale*.49,-.52,0xffdfaeff);
+        }
+    }
+    private static void facet(PoseStack.Pose p,VertexConsumer out,double x,double y,double z,double a,double b,
+                              double r,double R,double drop,int color){
+        point(p,out,x,y,z,a,r,color);point(p,out,x,y+drop,z,a,R,color);
+        point(p,out,x,y+drop,z,b,R,color);point(p,out,x,y,z,b,r,color);
+    }
+    private static void point(PoseStack.Pose p,VertexConsumer out,double x,double y,double z,double a,double r,int color){
+        out.addVertex(p,(float)(x+r*Math.cos(a)),(float)y,(float)(z+r*Math.sin(a))).setColor(color)
+            .setUv(.5f,.5f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(p,0,-1,0);
     }
     private static void vertex(PoseStack.Pose pose,VertexConsumer out,double[] ring,int j,float u,float v,int color){
         int i=j*3;

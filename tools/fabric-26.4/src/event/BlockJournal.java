@@ -13,7 +13,9 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class BlockJournal {
     private static final Map<String,Block> ALLOWED=Map.of("magma",Blocks.MAGMA_BLOCK,
             "glass",Blocks.TINTED_GLASS,"obsidian",Blocks.CRYING_OBSIDIAN,
-            "blackstone",Blocks.POLISHED_BLACKSTONE,"bricks",Blocks.POLISHED_BLACKSTONE_BRICKS);
+            "blackstone",Blocks.POLISHED_BLACKSTONE,"bricks",Blocks.POLISHED_BLACKSTONE_BRICKS,
+            "ns",me.copimine.fabric.platform.PlatformBlocks.RIFT_NS,"ew",me.copimine.fabric.platform.PlatformBlocks.RIFT_EW,
+            "rim",Blocks.OBSIDIAN,"rune",Blocks.AMETHYST_BLOCK);
     private static final int FLAGS=Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE;
     private final Map<BlockPos,String> plan=new LinkedHashMap<>();
     private final Path file;
@@ -47,6 +49,13 @@ public final class BlockJournal {
                     || !level.setBlock(pos,ALLOWED.get(e.getValue()).defaultBlockState(),FLAGS))
                 throw new IOException("Arena placement failed at "+pos);
         }
+    }
+    public boolean owns(ServerLevel world,BlockPos pos){return world==level && plan.containsKey(pos);}
+    void peel(ServerLevel world,BlockPos pos){
+        var id=plan.get(pos);
+        if(level==world && id!=null && world.getBlockState(pos)==ALLOWED.get(id).defaultBlockState()
+                && !world.setBlock(pos,Blocks.AIR.defaultBlockState(),FLAGS))
+            throw new IllegalStateException("Rift arch removal failed");
     }
     public void restore(ServerLevel world) {
         if(level!=null && level!=world)throw new IllegalStateException("wrong journal dimension");

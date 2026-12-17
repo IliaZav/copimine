@@ -17,7 +17,22 @@ public final class GuardianDirector {
     private int combo,sequence,form,ranged,special;
     private long ready,transitionEnd,magicReady;
     private Cast cast;
+    private UUID focus;
+    private long review;
+    private final java.util.Map<UUID,Long> pressure=new java.util.HashMap<>();
+    public void hit(UUID id,long now){pressure.put(id,now);}
+    public UUID focus(){return focus;}
+    public boolean reassess(long now){return now>=review;}
+    public double score(UUID id,long now,double distance,boolean visible){
+        long age=now-pressure.getOrDefault(id,now-200);
+        double aggro=Math.clamp(1-age/100.0,0,1);
+        return (visible?0:60)+distance*(form==1?.36:.85)-aggro*(form==1?14:7)
+            +(id.equals(focus)?-2:0);
+    }
+    public void select(UUID id,long now){focus=id;review=now+Math.max(14,32-form*6);}
+
     public void enter(int phase,long tick,int transition){
+        focus=null;review=0;pressure.clear();
         form=phase;sequence=combo=ranged=special=0;cast=null;
         transitionEnd=tick+transition;ready=transitionEnd+12;magicReady=transitionEnd+36;
     }
@@ -29,12 +44,12 @@ public final class GuardianDirector {
     public Cast begin(long now,UUID target,double x,double y,double z,double distance,int nearby){
         if(now<ready || cast!=null || target==null)return null;
         Skill skill;
-        if(form<3 && now>=magicReady && ranged<2 && (distance>5 || combo>=2)){
+        if(form<3 && now>=magicReady && (ranged<2 || distance>9) && (distance>5 || combo>=2)){
             int step=special++;
             skill=switch(form){
-                case 0->distance<=12?Skill.SLAM:Skill.BEAM;
-                case 1->step%3==2?Skill.FAN:Skill.FURNACE;
-                default->step%2==0?Skill.FURNACE:Skill.SLAM;
+                case 0->distance<=10?Skill.SLAM:Skill.BEAM;
+                case 1->distance>18?Skill.BEAM:step%2==1?Skill.FAN:Skill.FURNACE;
+                default->distance>12||step%2==0?Skill.FURNACE:Skill.SLAM;
             };
             ranged++;combo=0;magicReady=now+skill.ticks+100-24*form;
         }else{

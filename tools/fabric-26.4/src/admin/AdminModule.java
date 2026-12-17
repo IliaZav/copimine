@@ -28,14 +28,12 @@ public final class AdminModule implements DedicatedServerModInitializer {
             var root=literal("cmadmin").requires(hasPermission(admin()))
                     .executes(c->help(c.getSource()));
             root.then(literal("gui").executes(c->{
-                var p=c.getSource().getPlayerOrException();
-                var service=RiftService.get();
-                if(ServerPlayNetworking.canSend(p,me.copimine.fabric.Protocol.AdminFrame.ID))
-                    ServerPlayNetworking.send(p,new me.copimine.fabric.Protocol.AdminFrame(
-                            c.getSource().getServer().getPlayerList().getPlayerCount(),service.wave(),
-                            service.phase().name(),me.copimine.fabric.world.WorldModule.netherOpen(),
-                            me.copimine.fabric.world.WorldModule.endOpen(),
-                            me.copimine.fabric.world.WorldModule.radius(),0));
+                openConsole(c.getSource().getPlayerOrException());
+                return 1;
+            }));
+            root.then(literal("blocks").executes(c->{
+                c.getSource().sendSuccess(()->Component.literal("Блоки: "+String.join(", ",
+                        me.copimine.fabric.platform.PlatformBlocks.items().keySet())),false);
                 return 1;
             }));
             root.then(literal("players").executes(c->{
@@ -115,8 +113,19 @@ public final class AdminModule implements DedicatedServerModInitializer {
             dispatcher.register(root);
         });
     }
+    public static void openConsole(ServerPlayer p){
+        var server=p.level().getServer();
+        if(server==null)return;
+        var service=RiftService.get();
+        if(ServerPlayNetworking.canSend(p,me.copimine.fabric.Protocol.AdminFrame.ID))
+            ServerPlayNetworking.send(p,new me.copimine.fabric.Protocol.AdminFrame(
+                    server.getPlayerList().getPlayerCount(),service.wave(),service.phase().name(),
+                    me.copimine.fabric.world.WorldModule.netherOpen(),
+                    me.copimine.fabric.world.WorldModule.endOpen(),
+                    me.copimine.fabric.world.WorldModule.radius(),0));
+    }
     private static int help(CommandSourceStack source){
-        source.sendSuccess(()->Component.literal("cmadmin: players, heal, feed, clear, tp, inventory, event, performance, world"),false);
+        source.sendSuccess(()->Component.literal("cmadmin: players, heal, feed, clear, tp, inventory, event, performance, world, blocks"),false);
         return 1;
     }
 }

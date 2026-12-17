@@ -24,6 +24,9 @@
 | `/cmnarcotics list` | RCON | PASS |
 | `/cmelection status` | RCON | PASS |
 | `/cmadmin performance` | RCON | PASS |
+| `/cmblocks list` | RCON | PASS: 4 service blocks |
+| `setblock ... copimine:bank_terminal` | RCON | PASS |
+| Все интерфейсы блоков | — | BLOCKED: реальный клиент не проверялся |
 | Preview deploy | `deploy-preview.sh` | PASS, exit 0, port 25589 |
 | Реальный клиент/визуал | — | BLOCKED |
 | PostgreSQL на копии | — | BLOCKED |

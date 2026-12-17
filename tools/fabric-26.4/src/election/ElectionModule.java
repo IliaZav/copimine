@@ -21,6 +21,7 @@ import static net.minecraft.commands.Commands.*;
  * migration is accepted.
  */
 public final class ElectionModule implements DedicatedServerModInitializer {
+    private static ElectionModule INSTANCE;
     public enum Phase { IDLE, APPLICATIONS, REVIEW, CAMPAIGN, DEBATES, VOTING, COUNTING, SECOND_ROUND, PRESIDENT }
     private static final Path FILE=FabricLoader.getInstance().getConfigDir().resolve("copimine/election.properties");
     private Phase phase=Phase.IDLE;
@@ -38,6 +39,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     public record History(int cycle,String president,long endedAt){}
 
     @Override public void onInitializeServer(){
+        INSTANCE=this;
         load();
         publish();
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{
@@ -83,6 +85,10 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     }
 
     private int round=1;
+    public static void openTribune(ServerPlayer player){
+        if(INSTANCE==null){me.copimine.fabric.Panel.show(player,"offline","Выборы ещё не инициализированы");return;}
+        INSTANCE.menu(player.createCommandSourceStack(),0);
+    }
     private String ballotKey(UUID id){return cycle+"-"+round+"-"+id;}
     private List<UUID> eligible(){
         return candidates.keySet().stream().filter(id->secondRound.isEmpty()||secondRound.contains(id))

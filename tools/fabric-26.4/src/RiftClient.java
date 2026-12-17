@@ -17,7 +17,7 @@ import net.minecraft.resources.Identifier;
 import static me.copimine.endevent.domain.RamMovingEarthquakePolicy.*;
 
 public final class RiftClient implements ClientModInitializer {
-    private static final int SEGMENTS=96;
+    private static final int SEGMENTS=64;
     private static final double[] X=new double[SEGMENTS+1], Z=new double[SEGMENTS+1], RIDGE=new double[SEGMENTS+1];
     static {
         for(int i=0;i<=SEGMENTS;i++) {

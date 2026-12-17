@@ -120,6 +120,18 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         from rift_art import material
         for name in ['heart','heart_lit','seal','seal_lit']:
             add('assets/copimineclient/textures/entity/'+name+'.png',material(name))
+        service_blocks={
+            'bank_terminal':'minecraft:block/gold_block',
+            'election_tribune':'minecraft:block/dark_oak_planks',
+            'alchemy_table':'minecraft:block/amethyst_block',
+            'admin_console':'minecraft:block/deepslate_tiles'}
+        for name,texture in service_blocks.items():
+            add('assets/copimine/blockstates/'+name+'.json',
+                json.dumps({'variants':{'':{'model':'copimine:block/'+name}}}).encode())
+            add('assets/copimine/models/block/'+name+'.json',
+                json.dumps({'parent':'minecraft:block/cube_all','textures':{'all':texture}}).encode())
+            add('assets/copimine/models/item/'+name+'.json',
+                json.dumps({'parent':'copimine:block/'+name}).encode())
         for name,kind in [('rift_charge','heart_lit'),('rift_seal','seal')]:
             add('assets/copimine/textures/item/'+name+'.png',material(kind,64))
             model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/'+name}}

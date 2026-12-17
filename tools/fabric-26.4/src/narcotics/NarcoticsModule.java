@@ -25,6 +25,8 @@ import static net.minecraft.commands.Commands.*;
  * potion-equivalent effect and clears it when the item effect expires.
  */
 public final class NarcoticsModule implements DedicatedServerModInitializer {
+    private static NarcoticsModule INSTANCE;
+    private Laboratory laboratory;
     public enum Narcotic { BORSHEVIK, CHUPS, DRUN, FETA, GIRION, KOLA, SBP, SOS, ZHUZEVO }
     public static final Map<String,DrugItem> ITEMS=new LinkedHashMap<>();
     public static final class DrugItem extends Item {
@@ -71,8 +73,15 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
     public static void registerItems(){
         for(var n:Narcotic.values())register(n.name().toLowerCase(Locale.ROOT),n);
     }
+    public static void openAlchemy(net.minecraft.server.level.ServerPlayer player){
+        if(INSTANCE==null||INSTANCE.laboratory==null)
+            me.copimine.fabric.Panel.show(player,"offline","Алхимия ещё не инициализирована");
+        else INSTANCE.laboratory.openRecipes(player);
+    }
     @Override public void onInitializeServer(){
-        new Laboratory().register();
+        INSTANCE=this;
+        laboratory=new Laboratory();
+        laboratory.register();
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmnarcotics").requires(hasPermission(
                     new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));

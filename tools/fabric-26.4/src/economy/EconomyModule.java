@@ -8,6 +8,7 @@ import java.sql.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.logging.Logger;
+import me.copimine.fabric.Panel;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.loader.api.FabricLoader;
@@ -27,6 +28,7 @@ import static net.minecraft.commands.Commands.*;
 public final class EconomyModule implements DedicatedServerModInitializer {
     private static final Path DIR=FabricLoader.getInstance().getConfigDir().resolve("copimine");
     private static final Path CONFIG=DIR.resolve("economy.properties");
+    private static EconomyModule INSTANCE;
     private final ExecutorService worker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(128),r->{
         var t=new Thread(r,"CopiMine-Economy");t.setDaemon(true);return t;});
     private String url,user,password;
@@ -36,6 +38,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     }
 
     @Override public void onInitializeServer(){
+        INSTANCE=this;
         loadConfig();
         publish();
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{
@@ -74,6 +77,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                         net.minecraft.commands.arguments.LongArgument.getLong(c,"amount"))))));
             root.then(literal("history").executes(c->history(c.getSource(),
                 c.getSource().getPlayerOrException())));
+            root.then(literal("top").executes(c->top(c.getSource(),c.getSource().getPlayerOrException())));
             root.then(literal("reload").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .executes(c->{loadConfig();publish();c.getSource().sendSuccess(()->Component.literal(
                         ready?"Экономика перезагружена":"Экономика отключена"),false);return 1;}));
@@ -154,6 +158,11 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         return DriverManager.getConnection(url,user,password);
     }
     private static String account(UUID id){return "ar:"+id;}
+    /** Opens the bank from a physical bank terminal. */
+    public static void openBank(ServerPlayer p){
+        if(INSTANCE==null){Panel.show(p,"offline","Банк ещё не инициализирован");return;}
+        INSTANCE.dashboard(p.createCommandSourceStack(),p);
+    }
     private void publish(){
         if(!ready){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));
             me.copimine.fabric.PublicFeed.publish("economy/leaderboard",List.of());return;}
@@ -372,6 +381,25 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             }
             return out.toString();
         });
+        return 1;
+    }
+    private int top(CommandSourceStack src,ServerPlayer player){
+        if(!ready){Panel.show(player,"offline","Банк временно недоступен");return 0;}
+        var server=src.getServer();
+        try{worker.submit(()->{
+            var lines=new ArrayList<String>();
+            try(var c=open();var st=c.prepareStatement(
+                    "SELECT owner_name,balance FROM cmv4_bank_accounts WHERE status='ACTIVE' AND account_type='PLAYER' AND currency='AR' ORDER BY balance DESC LIMIT 10")){
+                st.setQueryTimeout(5);
+                try(var rs=st.executeQuery()){
+                    int rank=1;
+                    while(rs.next())lines.add((rank++)+".  "+rs.getString(1)+"   "+rs.getLong(2)+" AR");
+                }
+                if(lines.isEmpty())lines.add("Пока нет активных счетов");
+            }catch(SQLException e){lines.add("База временно недоступна");}
+            server.execute(()->{if(server.getPlayerList().getPlayer(player.getUUID())==player)
+                Panel.show(player,"bankTop",lines.toArray(String[]::new));});
+        });}catch(RejectedExecutionException full){src.sendFailure(Component.literal("Очередь операций занята"));}
         return 1;
     }
     private void async(CommandSourceStack src,java.util.concurrent.Callable<String> task){

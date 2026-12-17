@@ -31,7 +31,12 @@ final class Laboratory {
     }
     private boolean valid(ServerPlayer p,Batch b){
         return p.isAlive() && !p.isSpectator() && p.level()==b.level && b.level.getGameTime()<=b.until
-            && p.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(b.pos))<=25 && b.level.getBlockState(b.pos).is(Blocks.BREWING_STAND);
+            && p.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(b.pos))<=25
+            && (b.level.getBlockState(b.pos).is(Blocks.BREWING_STAND)
+                || b.level.getBlockState(b.pos).is(me.copimine.fabric.platform.PlatformBlocks.ALCHEMY));
+    }
+    void openRecipes(ServerPlayer p){
+        Panel.show(p,"recipes",NarcoticsModule.ITEMS.keySet().toArray(String[]::new));
     }
     private int start(ServerPlayer p,String id){
         if(!NarcoticsModule.ITEMS.containsKey(id) || p.isSpectator() || !p.isAlive())return 0;
@@ -39,8 +44,10 @@ final class Laboratory {
         if(old!=null && valid(p,old)){display(p,old);return 0;}
         var hand=p.getMainHandItem();
         if(!(p.pick(5,1,false) instanceof BlockHitResult hit) || hit.getType()!=HitResult.Type.BLOCK
-            || !p.level().getBlockState(hit.getBlockPos()).is(Blocks.BREWING_STAND) || !hand.is(Items.AMETHYST_SHARD)){
-            p.sendSystemMessage(Component.literal("Наведитесь на варочную стойку с осколком аметиста в руке"));return 0;
+            || !(p.level().getBlockState(hit.getBlockPos()).is(Blocks.BREWING_STAND)
+                || p.level().getBlockState(hit.getBlockPos()).is(me.copimine.fabric.platform.PlatformBlocks.ALCHEMY))
+            || !hand.is(Items.AMETHYST_SHARD)){
+            p.sendSystemMessage(Component.literal("Наведитесь на варочную стойку или алхимический стол с осколком аметиста в руке"));return 0;
         }
         if(!p.getAbilities().instabuild)hand.shrink(1);
         var b=new Batch(p.level(),hit.getBlockPos(),id,UUID.randomUUID(),p.level().getGameTime()+900,

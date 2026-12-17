@@ -15,20 +15,14 @@ import net.minecraft.world.phys.Vec3;
 
 /** Bounded, batched encounter presentation. One draw submit per frame. */
 public final class RiftVfx {
-    private static final int MAX_EFFECTS=64;
+    private static final int MAX_EFFECTS=24;
     private record Entry(Protocol.Fx fx,long start){}
     private static volatile List<Entry> entries=List.of();
-    private static volatile Entry crown;
-    private static final Identifier TENDRIL=Identifier.fromNamespaceAndPath("copimineclient","textures/entity/end_rift_tentacle_hd.png");
     private static final Identifier WHITE=Identifier.fromNamespaceAndPath("copimine","textures/effect/white.png");
 
     public static void accept(Protocol.Fx fx){
         var level=Minecraft.getInstance().level;
         long now=level==null?0:level.getGameTime();
-        if(fx.kind()==Protocol.Fx.CROWN){
-            crown=fx.ticks()==0?null:new Entry(fx,now);
-            return;
-        }
         var next=new ArrayList<>(entries);
         next.removeIf(e->now-e.start>e.fx.ticks());
         if(fx.kind()==Protocol.Fx.BATTERY && fx.ticks()==0){
@@ -40,7 +34,7 @@ public final class RiftVfx {
         next.add(new Entry(fx,now));
         entries=List.copyOf(next);
     }
-    public static void clear(){entries=List.of();crown=null;}
+    public static void clear(){entries=List.of();}
 
     public static void register(){
         LevelRenderEvents.COLLECT_SUBMITS.register(ctx->{
@@ -50,15 +44,6 @@ public final class RiftVfx {
             var camera=ctx.levelState().cameraRenderState.pos;
             var pose=new PoseStack();
             double now=ctx.levelState().gameTime+ctx.levelState().worldPartialTicks;
-            var scene=crown;
-            if(scene!=null && now>=scene.start && now-scene.start<scene.fx.ticks()){
-                var f=scene.fx;
-                if(f.label().equals("abyss"))
-                    ctx.submitNodeCollector().submitCustomGeometry(pose,RenderTypes.entityCutout(TENDRIL),
-                        (matrix,out)->ArenaCrown.draw(matrix,out,f,now-scene.start,camera,false));
-                ctx.submitNodeCollector().submitCustomGeometry(pose,layer,
-                        (matrix,out)->ArenaCrown.draw(matrix,out,f,now-scene.start,camera,true));
-            }
             if(list.isEmpty() || now>list.getLast().start+600)return;
             ctx.submitNodeCollector().submitCustomGeometry(pose,layer,(matrix,out)->{
                 for(var e:list){
@@ -76,29 +61,19 @@ public final class RiftVfx {
         double cx=f.x()-camera.x,cy=f.y()-camera.y,cz=f.z()-camera.z;
         switch(f.kind()){
             case Protocol.Fx.RING -> ring(pose,out,cx,cy,cz,(f.a()>0?f.a():12)*t,color,0.08);
-            case Protocol.Fx.SPAWN -> {
-                ring(pose,out,cx,cy+.05,cz,3+5*t,color,0.1);
-                pillar(pose,out,cx,cy,cz,2.4,6*(1-t),color);
-            }
+            case Protocol.Fx.SPAWN -> ring(pose,out,cx,cy+.05,cz,3+4*t,color,0.07);
             case Protocol.Fx.GEYSER -> {
                 double eruption=Math.sin(Math.PI*Math.pow(t,.69));
                 pillar(pose,out,cx,cy,cz,Math.max(.35,f.a())*eruption,Math.max(2,f.b())*eruption,color);
-                pillar(pose,out,cx,cy,cz,.48*eruption,Math.max(3,f.b()+1)*eruption,(alpha<<24)|0xffe189);
-                ring(pose,out,cx,cy+.1,cz,2.4+2.6*t,color,0.08);
             }
             case Protocol.Fx.BEAM -> beam(pose,out,cx,cy,cz,
                     f.a()-camera.x,f.b()-camera.y,f.c()-camera.z,.22+ .2*(1-t),color);
             case Protocol.Fx.SWEEP -> {
-                for(int trail=0;trail<5;trail++){
+                for(int trail=0;trail<2;trail++){
                     double a=me.copimine.fabric.GuardianArc.heading(f.b(),age-trail*.75);
                     double co=Math.cos(a),si=Math.sin(a);
-                    int tint=((215-trail*40)<<24)|(trail==0?0xffebfe:f.color()&0xffffff);
-                    beam(pose,out,cx+co*2,cy,cz+si*2,cx+co*f.a(),cy,cz+si*f.a(),.38,tint);
-                    if(trail==0)for(int j=0;j<20;j++){
-                        double r=2+(f.a()-2)*j/19.0;
-                        double h=.45-.26*j/19.0;
-                        box(pose,out,cx+r*co,cy+.14*Math.sin(j+age*.3),cz+r*si,h,h,h,tint);
-                    }
+                    int tint=((215-trail*60)<<24)|(trail==0?0xffebfe:f.color()&0xffffff);
+                    beam(pose,out,cx+co*2,cy,cz+si*2,cx+co*f.a(),cy,cz+si*f.a(),.34,tint);
                 }
             }
             case Protocol.Fx.SLASH -> ring(pose,out,cx,cy,cz,1.2+2.4*t,color,0.06);
@@ -108,27 +83,30 @@ public final class RiftVfx {
                         new Vec3(f.a()-camera.x,f.b()-camera.y,f.c()-camera.z),f.label().equals("cannon"));
                 var q=shot.at(age);var dest=shot.target();
                 ring(pose,out,dest.x,dest.y+.06,dest.z,3,0xCC000000|f.color(),.09);
-                ring(pose,out,dest.x,dest.y+.08,dest.z,3*(1-t),0xAF000000|f.color(),.055);
                 box(pose,out,q.x,q.y,q.z,.43,.43,.43,0xFF493743);
-                for(int i=0;i<5;i++){
-                    double a=age*.23+i*2*Math.PI/5;
-                    box(pose,out,q.x+.39*Math.cos(a),q.y+.28*Math.sin(a),q.z+.39*Math.sin(a),
-                        .23,.23,.23,i==0?0xFF000000|f.color():0xFF796676);
-                }
-                for(int i=1;i<=5;i++){
-                    var tail=shot.at(age-i*.55);double w=.27-i*.04;
-                    box(pose,out,tail.x,tail.y,tail.z,w,w,w,((180-i*28)<<24)|f.color());
+                for(int i=1;i<=2;i++){
+                    var tail=shot.at(age-i*.55);double w=.27-i*.05;
+                    box(pose,out,tail.x,tail.y,tail.z,w,w,w,((160-i*35)<<24)|f.color());
                 }
             }
             case Protocol.Fx.DEBRIS -> {
-                for(int i=0;i<6;i++){double a=i*1.7;
-                    box(pose,out,cx+Math.cos(a)*2*t,cy+Math.sin(a*2)*2*t,cz+Math.sin(a)*2*t,.25,.25,.25,color);}
+                if(f.label().startsWith("destruction")){
+                    for(int i=0;i<3;i++){
+                        double a=i*2.1+.4;
+                        box(pose,out,cx+Math.cos(a)*(2.5+t*3),cy+.2,cz+Math.sin(a)*(2.5+t*3),
+                            .9,.12,.55,color);
+                    }
+                }else{
+                    for(int i=0;i<3;i++){double a=i*2.2;
+                        box(pose,out,cx+Math.cos(a)*2*t,cy+Math.sin(a*2)*2*t,cz+Math.sin(a)*2*t,
+                            .22,.22,.22,color);}
+                }
             }
             default -> ring(pose,out,cx,cy,cz,1.6+2*t,color,0.05);
         }
     }
     private static void ring(PoseStack.Pose p,VertexConsumer out,double x,double y,double z,double r,int color,double thickness){
-        int n=64;
+        int n=40;
         for(int i=0;i<n;i++){
             double a=Math.PI*2*i/n,b=Math.PI*2*(i+1)/n;
             double x1=x+Math.cos(a)*r,z1=z+Math.sin(a)*r,x2=x+Math.cos(b)*r,z2=z+Math.sin(b)*r;

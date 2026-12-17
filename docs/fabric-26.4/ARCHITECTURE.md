@@ -37,6 +37,9 @@ JDK 25 обязателен. Скрипт:
 - `platform.ApiModule`/`PublicFeed` — loopback read-only API и webhooks.
 - `auth.AuthModule` — AuthMe BCrypt/SHA256 adapter, выключен по умолчанию.
 - `platform.PlatformServicesModule` — spawn/TAB/ClearLag.
+- `platform.PlatformBlocks` — реальные блоки терминала банка, трибуны,
+  алхимического стола и админ-консоли; взаимодействие открывает серверные
+  панели, но не меняет экономику/голоса на клиенте.
 
 Сервер — единственный источник урона, прогресса, наград и состояния.
 Клиент не присылает попадания и не решает исход боя.

@@ -32,7 +32,7 @@ public final class ServiceScreen extends Screen {
         }
     }
     @Override protected void init(){
-        x=(width-300)/2;y=(height-184)/2;accent=0xff62e3bc;
+        x=(width-300)/2;y=(height-206)/2;accent=0xff62e3bc;
         recipient=amount=program="";armed=false;
         btn(267,7,23,"×",this::onClose);
         switch(frame.page()){
@@ -43,9 +43,15 @@ public final class ServiceScreen extends Screen {
                 btn(14,153,100,"Обновить",()->send("cmeco"));
                 btn(120,153,166,"Проверить перевод",()->{
                     if(recipient.matches("[A-Za-z0-9_]{1,16}") && amount.matches("[1-9][0-9]{0,9}") && Long.parseLong(amount)<=1000000000L)
-                        send("cmeco pay "+recipient+" "+amount);
+                        send("cmeco payname "+recipient+" "+amount);
                     else hint="Укажите ник и сумму от 1 до 1 млрд";
                 });
+                btn(14,175,100,"Топ",()->send("cmeco top"));
+            }
+            case "bankTop"->{
+                accent=0xffd9a441;title="ТОП БАЛАНСОВ";hint="Активные счета AR";
+                text=data;pages();
+                btn(14,175,272,"Назад",()->send("cmeco"));
             }
             case "confirm"->{
                 title="ПРОВЕРКА ПЕРЕВОДА";hint="Подтверждение действует 30 секунд";
@@ -104,8 +110,8 @@ public final class ServiceScreen extends Screen {
         }
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g){
-        g.fill(x-2,y-2,x+302,y+186,0x77000000);
-        g.fill(x,y,x+300,y+184,0xfa101825);g.fill(x,y,x+3,y+184,accent);
+        g.fill(x-2,y-2,x+302,y+208,0x77000000);
+        g.fill(x,y,x+300,y+206,0xfa101825);g.fill(x,y,x+3,y+206,accent);
         g.fill(x+10,y+51,x+290,y+119,0xff192638);
         g.text(font,font.plainSubstrByWidth(title,246),x+14,y+13,accent);
         g.text(font,font.plainSubstrByWidth(hint,270),x+14,y+34,0xffc7d2e3);

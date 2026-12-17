@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `432fa0fbefaab4d1a7a5bf5d4eee545f63dc48b3f74953c474c3cfc1a9f2d259`
+SHA-256: `effa1f0ec6389c77af96d9d34d68ac2caa4d1cd373fc375c8122c6395c2f7817`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -52,6 +52,47 @@ acceptance, live-player combat or public deployment.
   keeps the phase and HP, but the temporary spell scheduler starts fresh.
 - Client tentacle role/scale, beam body and exact server/client timing still
   need the final authored rig and F2 evidence.
+
+## Visual cleanup
+
+- Removed the procedural arena “chandelier” (`ArenaCrown`/`Fx.CROWN`). It was a
+  large ring of generated tubes around the arena, not a normal authored model.
+  It is no longer sent by the server or drawn by the client.
+- Reduced the global VFX budget from 64 to 24 entries, reduced ring segments,
+  removed the extra spawn pillar, removed duplicate geyser rings, cut sweep
+  trails and shrapnel, and made the 20%/10% destruction cue use a few larger
+  fracture slabs instead of a generic debris cloud.
+- Reduced wave-specific noise: portal rings update every 50 progress ticks,
+  obelisk idle particles every 60 ticks, the boss phase entry uses fewer
+  geysers, and the 10% destruction no longer opens a second full-screen
+  cinematic.
+- The RAM shock front uses 64 angular samples instead of 96.
+
+## Physical service blocks
+
+Four real block + item pairs are registered in `platform.PlatformBlocks`:
+
+| Block | Opens |
+|---|---|
+| `copimine:bank_terminal` | bank panel / transfer / history / leaderboard |
+| `copimine:election_tribune` | election menu |
+| `copimine:alchemy_table` | alchemy recipes and the existing laboratory session |
+| `copimine:admin_console` | operator panel |
+
+They use simple vanilla-texture cube models for now; no custom block entity is
+needed. Operators distribute them with `/cmblocks give <player> <id>` or see
+the list with `/cmblocks list`. The block interaction only opens a
+server-authorized panel; it never transfers money or records a vote locally.
+
+## Interfaces and economy
+
+- Bank panel now supports offline recipients through `cmeco payname`, keeps the
+  confirmation receipt, and has a live top-balance page (`cmeco top`).
+- The admin panel gained bank, election, alchemy and block-distribution entries.
+- The election tribune and alchemy table open their existing panels through the
+  same server-side command handlers as the commands.
+- The economy still uses the PostgreSQL adapter and refuses to invent balances
+  when no database is configured.
 
 ## Waves 1–5
 

@@ -98,22 +98,12 @@ public final class RiftService {
     public boolean bossVulnerable(Guardian boss){
         return phase==EventPhase.BOSS_ACTIVE && director.transition(tick)==0 && boss==bossEntity();
     }
-    private long crownStart;
-    private double crownHeight;
     private Vec3 arcCenter;
     private double arcHeading,arcRadius;
     private UUID grabbed;
     private float trialCapacity;
     private final Map<UUID,Long> absentSince=new HashMap<>();
     private final Set<UUID> swept=new HashSet<>();
-    private void startCrown(ServerLevel world){
-        crownStart=tick;
-        crownHeight=30;
-        var origin=BlockPos.containing(arena.x(),arena.y(),arena.z());
-        for(int i=6;i<=34;i++)if(!world.getBlockState(origin.above(i)).isAir()){
-            crownHeight=Math.max(6,i-1);break;
-        }
-    }
     private int bossPlayers=1;
     private net.minecraft.sounds.SoundEvent currentMusic;
 
@@ -791,9 +781,6 @@ public final class RiftService {
         float hp=boss==null?0:(float)Math.clamp(boss.getHealth()/Math.max(1,boss.getMaxHealth()),0,1);
         int flags=0;
         if(boss!=null) flags|=Protocol.State.FLAG_BOSS;
-        if(boss!=null && boss.phase()>=2 && (force || tick-crownStart<50 || tick%40<10) && ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
-            ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.CROWN,arena.x(),arena.y(),arena.z(),
-                    Math.min(64,arena.radius()),crownHeight,Math.max(0,tick-crownStart),0,65,boss.phase()==3?"abyss":"inferno"));
         if(phase==EventPhase.WAVE_5 && waveFiveFog) flags|=Protocol.State.FLAG_FOG;
         if(phase==EventPhase.BOSS_CINEMATIC) flags|=Protocol.State.FLAG_CINEMATIC;
         if(state.wave>0&&state.wave<=7) flags|=Protocol.State.FLAG_WAVE;
@@ -1122,7 +1109,7 @@ public final class RiftService {
                 if(p!=null&&p.level()==world&&p.distanceToSqr(portal.getX(),portal.getY(),portal.getZ())<12){
                     if(occupied)break;
                     occupied=true;portal.progress=Math.min(100,portal.progress+1);
-                    if(portal.progress%10==0)fx(Protocol.Fx.RING,portal.getX(),portal.getY()+1,portal.getZ(),
+                    if(portal.progress%50==0)fx(Protocol.Fx.RING,portal.getX(),portal.getY()+1,portal.getZ(),
                             portal.progress/100.0,0,0,0xBF7DFF,14,"portal");
                 }
             }
@@ -1172,7 +1159,7 @@ public final class RiftService {
                         fb.setDeltaMovement(d);fx(Protocol.Fx.PROJECTILE,fb.getX(),fb.getY(),fb.getZ(),ob.getId(),0,0,0xFF9A55,60,"fireball");}
                 }
             }
-            if(tick%20==0)world.sendParticles(ParticleTypes.END_ROD,ob.getX(),ob.getY()+2,ob.getZ(),2,1.2,2.2,1.2,0);
+            if(tick%60==0)world.sendParticles(ParticleTypes.END_ROD,ob.getX(),ob.getY()+2,ob.getZ(),2,1.2,2.2,1.2,0);
             if(ob.hp()<=0){obelisks.remove(id);ob.discard();state.progress++;fx(Protocol.Fx.DEBRIS,ob.getX(),ob.getY()+2,ob.getZ(),3,0,0,0xFFBB66,50,"obelisk");
                 sound(ob.getX(),ob.getY(),ob.getZ(),SoundEvents.ARMOR_STAND_BREAK,1.4f,.8f);
                 if(state.progress>=3){completeWave(world);return;}save();broadcastState(true);}
@@ -1575,7 +1562,6 @@ public final class RiftService {
         resumeHealth=0;
         boss.bind(generation,8,Math.max(0,Math.min(3,spawnBossPreviewPhase-1)));
         boss.phase(spawnBossPreviewPhase-1);
-        if(boss.phase()>=2)startCrown(world);
         boss.setCustomName(Component.literal("Страж Разлома"));boss.setCustomNameVisible(true);
         bossId=boss.getUUID();
         director.enter(boss.phase(),tick,0);
@@ -1600,8 +1586,8 @@ public final class RiftService {
         int bossTransition=director.transition(tick);
         if(bossTransition>0){
             boss.getNavigation().stop();
-            if(bossTransition==400)for(int i=0;i<8;i++){
-                double a=Math.PI*2*i/8;fx(Protocol.Fx.GEYSER,arena.x()+Math.cos(a)*arena.radius()*.55,
+            if(bossTransition==400)for(int i=0;i<4;i++){
+                double a=Math.PI*2*i/4;fx(Protocol.Fx.GEYSER,arena.x()+Math.cos(a)*arena.radius()*.55,
                         arena.y(),arena.z()+Math.sin(a)*arena.radius()*.55,1.4,8,0,0xFF7A32,80,"collapse");}
             if(bossTransition==260){fx(Protocol.Fx.SHAKE,boss.getX(),boss.getY(),boss.getZ(),1,0,0,0x9B5EFF,80,"collapse");}
             if(bossTransition==140)fx(Protocol.Fx.BEAM,arena.x(),arena.y()+30,arena.z(),
@@ -1617,15 +1603,14 @@ public final class RiftService {
             boss.phase(phaseNow.rank());
             me.copimine.fabric.PublicFeed.publishEvent("event.boss.phase.changed",Map.of(
                     "phase",phaseNow.name(),"health",boss.getHealth(),"generation",generation));
-            if(boss.phase()>=2)startCrown(world);
             playMusic(bossMusic(phaseNow));
             if(phaseNow==BossPhase.LAST_SEAL){
                 bossTransition=240;
                 lastSeal.cleanup();
                 fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),12,0,0,0xFFFFFF,240,"last_seal_reveal");
             } else bossTransition=80;
-            if(phaseNow==BossPhase.OVERLOAD)for(int i=0;i<12;i++){
-                double a=Math.PI*2*i/12;fx(Protocol.Fx.GEYSER,arena.x()+Math.cos(a)*arena.radius()*.45,arena.y(),
+            if(phaseNow==BossPhase.OVERLOAD)for(int i=0;i<6;i++){
+                double a=Math.PI*2*i/6;fx(Protocol.Fx.GEYSER,arena.x()+Math.cos(a)*arena.radius()*.45,arena.y(),
                         arena.z()+Math.sin(a)*arena.radius()*.45,1.2,5,0,0xFF7A32,70,"inferno");
             }
             if(phaseNow==BossPhase.OVERLOAD && !state.bossRepelDone)applyBossRepel(world,boss);
@@ -1833,7 +1818,6 @@ public final class RiftService {
         if(!state.bossDestruction10 && fraction<=.10){
             state.bossDestruction10=true;
             fx(Protocol.Fx.DEBRIS,arena.x(),arena.y()+2,arena.z(),12,0,0,0xFFFFFF,60,"destruction_10");
-            fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),6,0,0,0xFFFFFF,60,"destruction_10");
             announce("Печать рассыпается: 10%.");
             save();
         }

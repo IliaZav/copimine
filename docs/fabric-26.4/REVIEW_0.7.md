@@ -3,7 +3,7 @@
 Branch: `deepseek/fabric-native-event-overhaul`  
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `432fa0fbefaab4d1a7a5bf5d4eee545f63dc48b3f74953c474c3cfc1a9f2d259`
+SHA-256: `effa1f0ec6389c77af96d9d34d68ac2caa4d1cd373fc375c8122c6395c2f7817`
 
 ## Scope
 
@@ -24,6 +24,11 @@ Fabric cutover.
   personal Darkness only to that participant.
 - Wave 5 uses the roster-frozen 5–10 cycle count and Wither II/III plus
   Slowness II outside the safe volume instead of the old direct fog damage.
+- Removed the procedural arena crown/chandelier and reduced wave VFX budgets
+  and duplicate cues. Added real service blocks for the bank, election
+  tribune, alchemy table and admin console, plus `/cmblocks give`.
+- Bank UI now supports offline recipients and a live top-balance page; the
+  admin panel exposes bank, election, alchemy and block distribution.
 
 Detailed implementation notes and limits:
 `docs/fabric-26.4/NATIVE_EVENT_REWORK.md`.
@@ -36,6 +41,7 @@ Detailed implementation notes and limits:
 | `TrampleTest` | PASS, including new run-state receipts and cycle/hold boundaries |
 | `AssetTest` | PASS |
 | Dedicated server boot | PASS: `Done`, `COPIMINE_RIFT_READY 26.4` |
+| `/cmblocks list` and `setblock copimine:bank_terminal` | PASS on dedicated server |
 | `cmrift selftest` on the local `integration` terrain | BLOCKED at Wave 6: no legal tower placement on the current diagnostic footprint |
 | `cmrift selftest` on clean flat `eventflat` | PASS: seven waves, four Guardian forms, cleanup |
 | Native client/F2/combat | NOT VERIFIED |

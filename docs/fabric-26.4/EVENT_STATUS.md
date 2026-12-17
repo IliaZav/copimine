@@ -23,6 +23,8 @@
 | Статуи победителей | `Statue`, `StatueRenderer`, `buildMonument` | компиляция; визуал BLOCKED | PARTIAL |
 | Музыка | `RiftSounds`, `playMusic` | JAR содержит OGG; звук в клиенте BLOCKED | PARTIAL |
 | HUD волн/босса | `EventHud` | компиляция; визуал BLOCKED | PARTIAL |
+| Визуальный шум волн | `RiftVfx`, `RiftClient` | бюджет 24, короны/лишние следы убраны | PARTIAL: клиент не проверен |
+| Блоки сервисов | `platform.PlatformBlocks` | `cmblocks list`, `setblock` | PARTIAL: интерфейсы в клиенте не проверены |
 | Туман/безопасная зона | `Fog`, `EventHud` | серверный цикл | PARTIAL |
 | Очистка и рестарт | `cleanup`, `RunState`, `RECOVERY_REQUIRED` | selftest + старт сервера | PARTIAL |
 | Редактор данжа | `dungeon.*` | TrampleTest раскладки | PARTIAL |

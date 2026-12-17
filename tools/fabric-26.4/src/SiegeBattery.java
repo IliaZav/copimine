@@ -26,7 +26,7 @@ final class SiegeBattery {
         return level.clip(new ClipContext(a,b,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,tower));
     }
     void tick(RiftMobs.Tower tower,List<ServerPlayer> party){
-        if(tower==null || tower.collapsing() || tower.form()>4 || party.isEmpty()){
+        if(tower==null || tower.collapsing() || (tower.form()!=3 && tower.form()!=4) || party.isEmpty()){
             if(!shots.isEmpty())cancel(party);
             return;
         }
@@ -48,7 +48,7 @@ final class SiegeBattery {
                 if(d.horizontalDistanceSqr()<(cannon?36:12))continue;
                 var origin=tower.position().add(Math.cos(theta),11.1,Math.sin(theta));
                 if(cannon)origin=tower.position().add(Math.abs(d.x)>Math.abs(d.z)?
-                        new Vec3(Math.copySign(5.65,d.x),10.07,0):new Vec3(0,10.07,Math.copySign(5.65,d.z)));
+                        new Vec3(Math.copySign(4.65,d.x),10.07,0):new Vec3(0,10.07,Math.copySign(4.65,d.z)));
                 var shot=new SiegeBallistics(origin,target,cannon);
                 shots.add(shot);
                 send(party,new Protocol.Fx(Protocol.Fx.BATTERY,origin.x,origin.y,origin.z,target.x,target.y,target.z,

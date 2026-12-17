@@ -104,8 +104,11 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         eyes='assets/copimine/textures/entity/end_event_echo_eyes.png'
         add(eyes,original/eyes)
         atlas=assets/'textures/entity/end_rift_user_boss.png'
+        import hashlib
+        if hashlib.sha256((original/atlas).read_bytes()).hexdigest()!='f298ed322335c5439c19dddb8014aa0960b83f3fb27d692580a75e051516c45d':
+            raise ValueError('Guardian artist atlas mismatch')
         add(atlas.as_posix(),original/atlas)
-        for name in (['end_rift_ram_siege',*[f'rift_sovereign_{i}' for i in range(4)]]
+        for name in (['end_rift_ram_siege']
                 +['end_rift_enderman','end_rift_skeleton','end_rift_spider',
                   'end_rift_wave7_warden','end_rift_wave7_marksman','end_rift_wave7_archmage',
                   'end_rift_spire_harbinger','end_rift_user_enderman','end_rift_user_enderman_scream',

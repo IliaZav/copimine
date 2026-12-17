@@ -216,7 +216,6 @@ public final class LastSealController {
             return;
         }
         if(elapsed<c.warn){
-            if(elapsed%10==0)service.bossEffect(Protocol.Fx.TENTACLE,c.root.x,c.root.y,c.root.z,0,0,0,0x9B5EFF,20,"kagune_warn");
             return;
         }
         if(c.family==Family.RING_WAVES){

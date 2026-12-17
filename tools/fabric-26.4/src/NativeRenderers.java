@@ -22,7 +22,6 @@ public final class NativeRenderers {
     public static void register() {
         bind(RiftMobs.TOWER,TowerRenderer::new);
         bind(RiftMobs.BASTION,TowerRenderer::new);
-        bind(RiftMobs.KEEP,TowerRenderer::new);
         bind(RiftMobs.RAM,RamRenderer::new);
         bind(RiftMobs.ECHO,EchoRenderer::new);
         bind(RiftMobs.GUARDIAN,GuardianRenderer::new);
@@ -119,7 +118,7 @@ public final class NativeRenderers {
             matrices.scale(-1,-1,1);
             matrices.translate(0,-1.501,0);
             int light=s.lightCoords;
-            out.submitCustomGeometry(matrices,RenderTypes.entityCutout(skin("rift_sovereign_"+s.phase)),(m,b)->
+            out.submitCustomGeometry(matrices,RenderTypes.entityCutout(skin("end_rift_user_boss")),(m,b)->
                 ChameleonGuardianGeometry.load().faces(pose,0,(x,y,z,u,v,nx,ny,nz)->b
                     .addVertex(m,x/16,y/16+EndRiftBossWorldScalePolicy.modelOriginCorrectionY(),z/16)
                     .setColor(-1).setUv(u/128,v/128).setOverlay(OverlayTexture.NO_OVERLAY)

@@ -22,9 +22,17 @@ public final class SiegeEncounter implements Trample.Output {
     public boolean owns(RiftMobs.Harbinger h){return h==sentinel && tower!=null && tower.isAlive() && !tower.collapsing();}
     private long nextDeploy;
     private final List<RiftMobs.Tower> bastions=new ArrayList<>(2);
-    private long rebuild;
-    private int gate;
-    // Two opposite buttresses leave the other axis open. No mutation of the built map.
+    private boolean deployed;
+    public RiftMobs.Tower reinforcement(){
+        if(deployed || tower==null || tower.collapsing() || tower.progress(0)<1)return null;
+        deployed=true;
+        return tower;
+    }
+    public String objective(){
+        if(ram.armour()==0)return "Броня разбита • добейте тарана";
+        return SiegePlan.values()[7-ram.armour()].title+" • направьте таран в башню";
+    }
+    private boolean arranged;
     private void fortify(){
         bastions.removeIf(b->{
             if(!b.collapsing() && b.progress(0)>.4 && b.progress(0)<.58
@@ -32,13 +40,17 @@ public final class SiegeEncounter implements Trample.Output {
             if(b.collapsing() && b.progress(0)>=1)b.discard();
             return !b.isAlive();
         });
-        if(tower==null || tower.form()<4 || tower.form()>5 || tower.progress(0)<1 || tower.collapsing())return;
-        if(!bastions.isEmpty() || world.getGameTime()<rebuild)return;
-        rebuild=world.getGameTime()+320;
-        boolean eastWest=(gate++ & 1)==0;
-        for(int side:new int[]{-1,1}){
-            double x=tower.getX()+(eastWest?side*8:0),z=tower.getZ()+(eastWest?0:side*8);
-            if(arena.distanceSqr(x,z)>Math.pow(arena.radius()-3,2))continue;
+        if(arranged || tower==null || tower.collapsing() || tower.progress(0)<.35f)return;
+        arranged=true;
+        var path=tower.position().subtract(ram.position()).multiply(1,0,1);
+        double heading=Math.atan2(path.z,path.x);
+        // Keep the entire bait lane open, including the exit behind the tower.
+        for(int i=0;i<14 && bastions.size()<8;i++){
+            double a=heading+i*Math.PI/7+tower.form()*.43;
+            double radius=arena.radius()*(i%2==0?.41:.78);
+            double x=Math.floor(arena.x()+Math.cos(a)*radius)+.5;
+            double z=Math.floor(arena.z()+Math.sin(a)*radius)+.5;
+            if(Math.abs((x-ram.getX())*Math.sin(heading)-(z-ram.getZ())*Math.cos(heading))<5)continue;
             var wall=RiftMobs.BASTION.create(world,EntitySpawnReason.EVENT);
             if(wall==null)continue;
             wall.snapTo(x,tower.getY(),z,0,0);
@@ -94,9 +106,9 @@ public final class SiegeEncounter implements Trample.Output {
         double radius=Math.min(26,arena.radius()*.56);
         for(int i=0;i<12;i++){
             // Search the full ring. Retries rotate the sample set and move it inward.
-            double angle=stage*Math.PI*.5+(i%2==0?1:-1)*((i+1)/2)*Math.PI/6+blocked*.17;
+            double angle=stage*2.399963+(i%2==0?1:-1)*((i+1)/2)*Math.PI/6+blocked*.17;
             double distance=radius*(1-(blocked%3)*.10);
-            var type=stage>=4?RiftMobs.KEEP:RiftMobs.TOWER;
+            var type=RiftMobs.TOWER;
             var t=type.create(world,EntitySpawnReason.EVENT);
             if(t==null)return false;
             double x0=Math.floor(arena.x()+distance*Math.cos(angle))+.5;
@@ -126,7 +138,7 @@ public final class SiegeEncounter implements Trample.Output {
             t.setup(ram.generation(),stage+1);
             t.animate(false);
             if(!world.addFreshEntity(t))return false;
-            tower=t;rest=54;blocked=0;
+            tower=t;rest=54;blocked=0;deployed=false;arranged=false;
             sound(t,SoundEvents.BEACON_ACTIVATE,.6f);
             return true;
         }
@@ -154,7 +166,7 @@ public final class SiegeEncounter implements Trample.Output {
     public boolean advance(List<ServerPlayer> players) {
         party=players;
         if(tower!=null && !tower.isAlive())return false;
-        if(tower!=null && !tower.collapsing() && tower.form()>=4 && tower.progress(0)>=1 && sentinel==null)
+        if(tower!=null && !tower.collapsing() && tower.form()==5 && tower.progress(0)>=1 && sentinel==null)
             deploySentinel();
         fortify();
         battery.tick(tower,party);
@@ -276,11 +288,9 @@ public final class SiegeEncounter implements Trample.Output {
             // Back away along the known approach so another four-block charge is possible.
             recoil=step.normalize().scale(-.32);
             retreat=ram.armour()==0?0:Math.min(22,(int)(run/.32));
-            int stage=7-ram.armour();
-            if(stage>=6)bastions.forEach(this::shatter);
-            if(stage==7 && sentinel!=null)sentinel.discard();
-            if(stage<=4 || stage==7)tower.animate(true);
-            else tower.form(stage);
+            bastions.forEach(this::shatter);
+            if(sentinel!=null){sentinel.discard();sentinel=null;}
+            tower.animate(true);
             sound(tower,SoundEvents.GENERIC_EXPLODE.value(),.65f);
             ram.motion(4);rest=40;drive=null;focus=null;
         }

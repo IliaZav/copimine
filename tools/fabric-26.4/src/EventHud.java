@@ -17,8 +17,8 @@ public final class EventHud implements HudElement {
     public static final EventHud INSTANCE=new EventHud();
     private static volatile Protocol.State state;
     private static volatile Protocol.Fog fog;
-    private static final Identifier PORTRAIT=Identifier.fromNamespaceAndPath("copimineclient",
-            "textures/entity/end_rift_guardian_head_portrait.png");
+    private static long changedAt;
+    private static float trailing;
     private int titleTicks;
     private String lastPhase="";
     private volatile String cinematic="";
@@ -29,7 +29,16 @@ public final class EventHud implements HudElement {
         if((snapshot.flags()&Protocol.State.FLAG_FOG)==0)fog=null;
         if("RAM".equals(snapshot.bossPhase()) && state!=null && "RAM".equals(state.bossPhase())
                 && snapshot.progress()>state.progress())INSTANCE.breakAt=System.nanoTime();
+        if(state==null || state.wave()!=snapshot.wave() || !state.bossTitle().equals(snapshot.bossTitle())){
+            trailing=snapshot.bossHealth();changedAt=0;
+        }else if(snapshot.bossHealth()<state.bossHealth()){
+            trailing=Math.max(state.bossHealth(),lag(state.bossHealth()));changedAt=System.nanoTime();
+        }
         state=snapshot;
+    }
+    private static float lag(float hp){
+        float age=Math.clamp((System.nanoTime()-changedAt-85000000L)/360000000f,0,1);
+        return hp+Math.max(0,trailing-hp)*(1-age)*(1-age);
     }
     private long breakAt;
     public static void accept(Protocol.Fog snapshot){fog=snapshot;}
@@ -46,11 +55,6 @@ public final class EventHud implements HudElement {
     @Override public void extractRenderState(GuiGraphicsExtractor g){
         var font=Minecraft.getInstance().font;
         int w=g.guiWidth(),h=g.guiHeight();
-        if(cinematicTicks>0&&!cinematic.isBlank()){
-            g.fill(0,0,w,h,0x33000000);
-            g.centeredText(font,cinematic,w/2,90,0xFFFFFFFF);
-            return;
-        }
         var s=state;
         if(s==null)return;
         // fog lease: the safe rectangle is server-owned and identical for all players
@@ -60,11 +64,12 @@ public final class EventHud implements HudElement {
             var p=Minecraft.getInstance().player;
             if(p!=null){dx=p.getX()-f.centerX();dz=p.getZ()-f.centerZ();}
             boolean inside=Math.abs(dx)<=f.half()&&Math.abs(dz)<=f.half();
-            if(!inside) g.fill(0,0,w,h,0x99000000);
-            else {
-                g.fill(0,0,w,h,0x55000000);
-                int pad=(int)Math.min(w,h)*22/100;
-                g.fill(w/2-pad,h/2-pad,w/2+pad,h/2+pad,0x22000000);
+            if(!inside){
+                int edge=Math.max(2,Math.min(w,h)/18);
+                g.fill(0,0,w,edge,0x78100c19);
+                g.fill(0,h-edge,w,h,0x78100c19);
+                g.fill(0,edge,edge,h-edge,0x78100c19);
+                g.fill(w-edge,edge,w,h-edge,0x78100c19);
             }
         }
         if(s.flags()==0)return;
@@ -102,22 +107,26 @@ public final class EventHud implements HudElement {
             }
         }
         if((s.flags()&Protocol.State.FLAG_BOSS)!=0){
-            int barW=Math.min(440,w-32),x=(w-barW)/2,y=h-68;
-            g.fill(x-3,y-3,x+barW+3,y+20,0xE0100A18);
-            g.fill(x-3,y-3,x+barW+3,y-1,accent);
-            if(s.wave()==8)g.blit(GuiPipeline.TEXTURED,PORTRAIT,x+2,y-8,0,0,28,28,28,28);
-            else {
-                g.fill(x+5,y+2,x+24,y+17,accent);
-                g.fill(x+7,y+6,x+22,y+10,0xff25182e);
+            boolean guardian=s.wave()==8;
+            int bw=Math.min(guardian?386:290,w-38),x=(w-bw)/2,y=guardian?12:"RAM".equals(s.bossPhase())?89:76;
+            float hp=Math.clamp(s.bossHealth(),0,1);
+            int fill=Math.round(bw*hp);
+            g.fill(x-6,y-4,x+bw+6,y+21,0xc40c0b15);
+            g.fill(x,y+12,x+bw,y+18,0xff332b3e);
+            g.fill(x,y+12,x+Math.min(bw,Math.round(lag(hp)*bw)),y+18,0xfff6d6b8);
+            g.fill(x,y+12,x+fill,y+18,accent);
+            g.fill(x,y+12,x+fill,y+13,0x88ffffff);
+            if(guardian){
+                for(int threshold:new int[]{30,50,70}){
+                    int q=x+bw*threshold/100;
+                    g.fill(q-1,y+11,q+1,y+19,0xff130f1d);
+                    g.fill(q,y+10,q+1,y+12,0xfffbefd8);
+                }
             }
-            String boss=s.bossPhase().isBlank()?s.title():s.bossTitle();
-            g.text(font,boss,x+34,y+2,0xFFF1E6FF);
-            int fill=(int)((barW-40)*Math.clamp(s.bossHealth(),0,1));
-            g.fill(x+34,y+14,x+34+fill,y+17,accent);
-            String pct=Math.round(s.bossHealth()*100)+"%";
-            g.text(font,pct,x+barW-font.width(pct)-2,y+2,0xFFD8C8FF);
-            String phase=s.bossPhase();
-
+            String name=s.bossTitle().isBlank()?s.title():s.bossTitle();
+            String percent=(hp>0?Math.max(1,Math.round(hp*100)):0)+"%";
+            g.text(font,name,x,y,0xfff5ecff);
+            g.text(font,percent,x+bw-font.width(percent),y,0xfff5ecff);
         }
         if((s.flags()&Protocol.State.FLAG_CINEMATIC)!=0){
             g.fill(0,0,w,h,0x44000000);

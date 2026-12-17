@@ -22,7 +22,6 @@ import net.minecraft.world.phys.Vec3;
 public final class RiftMobs {
     public static final EntityType<Tower> TOWER=type("siege_tower",Tower::new,5,11,0);
     public static final EntityType<Tower> BASTION=type("siege_bastion",Tower::new,3,3,0);
-    public static final EntityType<Tower> KEEP=type("siege_keep",Tower::new,7,17,0);
     public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f,180);
     public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f,80);
     public static final EntityType<Guardian> GUARDIAN=type("rift_guardian",Guardian::new,2.6f,5f,900);
@@ -205,7 +204,8 @@ public final class RiftMobs {
         }
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel world,
                                             net.minecraft.world.damagesource.DamageSource source,float amount){
-            if(armour()>0)return false;
+            if(armour()>0 || role()==6 && (!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
+                    || !RiftService.get().participant(p)))return false;
             return super.hurtServer(world,source,amount);
         }
         public void stopStomp(){entityData.set(START,-1L);}
@@ -235,12 +235,36 @@ public final class RiftMobs {
         private static final EntityDataAccessor<Long> CAST_START=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.LONG);
         private static final EntityDataAccessor<Integer> CAST_TICKS=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
         public double healthScale=1;
+        private record Window(int until,float previous){}
+        private final java.util.Map<java.util.UUID,Window> windows=new java.util.HashMap<>();
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
                 net.minecraft.world.damagesource.DamageSource source,float amount) {
             if(!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
                     || !RiftService.get().participant(p))return false;
+            if(!RiftService.get().bossVulnerable(this) || !p.isAlive() || p.isSpectator()
+                    || !Float.isFinite(amount) || amount<=0 || !hasLineOfSight(p))return false;
             float scaled=(float)(amount/Math.max(1,healthScale));
-            return super.hurtServer(level,source,scaled);
+            if(phase()<3){
+                double limit=getMaxHealth()*me.copimine.endevent.domain.BossPhase.values()[phase()].lowerInclusive();
+                if(getHealth()<=limit)return false;
+                scaled=Math.min(scaled,getHealth()-Math.nextDown((float)limit));
+            }
+            // Vanilla compares consecutive hits against a single lastHurt value.
+            // Isolate both fields per attacker so a teammate cannot absorb another player's hit.
+            var prior=windows.get(p.getUUID());
+            int shared=getInvulnerableTime();
+            float old=lastHurt;
+            setInvulnerableTime(prior==null?0:Math.max(0,prior.until()-tickCount));
+            lastHurt=prior==null?0:prior.previous();
+            try{
+                float before=getHealth();
+                boolean accepted=super.hurtServer(level,source,scaled);
+                if(accepted){
+                    windows.put(p.getUUID(),new Window(tickCount+getInvulnerableTime(),lastHurt));
+                    if(getHealth()<before)RiftService.get().guardianHit(this);
+                }
+                return accepted;
+            }finally{setInvulnerableTime(shared);lastHurt=old;}
         }
         public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){

@@ -60,11 +60,11 @@ public final class TrampleTest implements Trample.Output {
         for(int i=0;i<=6;i++){
             var mesh=TowerMesh.model(i);
             double height=mesh.stream().mapToDouble(b->b.y()+b.h()).max().orElseThrow();
-            if(height!=(i<4?11:17) || mesh.size()>160 || mesh.stream().anyMatch(b->b.w()<=0||b.h()<=0||b.d()<=0))
+            if(height!=11 || mesh.size()>160 || mesh.stream().anyMatch(b->b.w()<=0||b.h()<=0||b.d()<=0))
                 throw new AssertionError("tower bounds "+i);
         }
-        if(TowerMesh.model(4).size()<=TowerMesh.model(5).size() || TowerMesh.model(5).size()<=TowerMesh.model(6).size())
-            throw new AssertionError("tiers did not break");
+        if(java.util.stream.IntStream.range(0,7).mapToObj(TowerMesh::model).distinct().count()!=7
+                || SiegePlan.values().length!=7)throw new AssertionError("seven distinct one-hit towers");
         System.out.println("charge lock, acceleration, swept collision, recovery, tower meshes OK");
     }
     private static void verifyFootwork() {

@@ -33,7 +33,7 @@ final class TowerRenderer extends EntityRenderer<RiftMobs.Tower,TowerRenderer.Fr
         float progress=f.progress;
         boolean collapse=f.collapse;
         int light=f.lightCoords;
-        float height=f.stage==7?3:f.stage>=4?17:11;
+        float height=f.stage==7?3:11;
         out.submitCustomGeometry(pose,RenderTypes.entityCutout(STONE),(m,b)->{
             int i=0;
             for(var box:pieces){

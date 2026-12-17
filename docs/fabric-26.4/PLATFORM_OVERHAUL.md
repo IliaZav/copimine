@@ -71,12 +71,15 @@ Worktree: `D:\Desktop\Copimine\copimine-platform-overhaul`
 - выключен по умолчанию (`config/copimine/auth.properties`, `enabled=false`);
 - читает AuthMe-таблицу через SQLite или PostgreSQL JDBC;
 - проверяет BCrypt, SaltedSHA и SHA256 legacy-хеши без перезаписи пароля;
-- `/login`, `/register`, `/authstatus`;
-- блокирует чат и взаимодействия до входа;
+- `/login`, `/register`, `/authstatus`, `/authcheck <name> <password>` (admin);
+- блокирует чат и взаимодействия до входа; mixin `AuthCommandMixin` не
+  пропускает чужие команды до логина;
 - не заменяет AuthMe на публичном сервере и требует проверки копии БД.
 
 Драйверы SQLite/JBCrypt/PostgreSQL вложены в JAR и загружаются из
-`META-INF/copimine-libs`; секреты в JAR не входят.
+`META-INF/copimine-libs`; секреты в JAR не входят. В локальной проверке
+`AuthModule` с включённым SQLite URL загрузил драйверы и поднял сервер без
+ошибок. Реальный вход игрока и AuthMe-копия ещё не проверены.
 
 ### Алхимия
 

@@ -20,6 +20,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -96,6 +98,13 @@ public final class AuthModule implements DedicatedServerModInitializer {
                         ? (authenticated.contains(p.getUUID())?"Авторизован":"Не авторизован") : "Auth отключён"),false);
                 return 1;
             }));
+            dispatcher.register(literal("authcheck")
+                .requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
+                .then(argument("name",net.minecraft.commands.arguments.StringArgument.word())
+                .then(argument("password",net.minecraft.commands.arguments.StringArgument.word())
+                    .executes(c->check(c.getSource(),
+                        net.minecraft.commands.arguments.StringArgument.getString(c,"name"),
+                        net.minecraft.commands.arguments.StringArgument.getString(c,"password"))))));
         });
     }
 
@@ -105,6 +114,22 @@ public final class AuthModule implements DedicatedServerModInitializer {
         return InteractionResult.PASS;
     }
 
+    private int check(CommandSourceStack src,String name,String plain){
+        if(!ready){src.sendFailure(Component.literal("Auth отключён"));return 0;}
+        worker.submit(()->{
+            boolean ok=false;String hash="";
+            try(var c=open();var st=c.prepareStatement("SELECT password FROM "+quoted(table)+
+                    " WHERE lower(realname)=lower(?) OR lower(username)=lower(?) LIMIT 1")){
+                st.setString(1,name);st.setString(2,name);
+                try(var rs=st.executeQuery()){if(rs.next()){hash=rs.getString(1);ok=verify(hash,plain);}}
+            }catch(Exception ignored){}
+            boolean result=ok;boolean found=!hash.isEmpty();
+            src.getServer().execute(()->src.sendSuccess(()->Component.literal(found
+                    ? (result?"Пароль подтверждён":"Пароль неверен")
+                    : "Учётная запись не найдена"),false));
+        });
+        return 1;
+    }
     private int login(ServerPlayer p,String plain){
         if(!ready){p.sendSystemMessage(Component.literal("Авторизация не настроена"));return 0;}
         if(authenticated.contains(p.getUUID()))return 0;

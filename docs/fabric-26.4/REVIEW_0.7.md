@@ -3,7 +3,7 @@
 Branch: `deepseek/fabric-native-event-overhaul`  
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `5ba6dbc7d6d85f8aed6e6a778d1bcc398b026a705af987e119e5cd422587ad97`
+SHA-256: `432fa0fbefaab4d1a7a5bf5d4eee545f63dc48b3f74953c474c3cfc1a9f2d259`
 
 ## Scope
 
@@ -14,8 +14,8 @@ Fabric cutover.
 - Guardian keeps four grounded phases, real HP and accepted damage. The old
   permanent defender/cocoon runtime is no longer active.
 - Added `event.LastSealController` with finite temporary Kagune casts:
-  `SWEEP360`, `GRAB_THROW`, `ERUPTION`, `RING_WAVES`, `SCATTER`, one heavy slot,
-  per-family cooldowns and one accepted hit per application.
+  `SWEEP360`, `GRAB_THROW`, `ERUPTION`, `RING_WAVES`, `SCATTER`, `BEAM`, one
+  heavy slot, per-family cooldowns and one accepted hit per application.
 - Added persisted one-shot receipts for the 50% repel and the 20%/10%
   progressive destruction cues.
 - Wave 1 now uses a genuine charge item, carrier-position drop and a real

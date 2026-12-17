@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `5ba6dbc7d6d85f8aed6e6a778d1bcc398b026a705af987e119e5cd422587ad97`
+SHA-256: `432fa0fbefaab4d1a7a5bf5d4eee545f63dc48b3f74953c474c3cfc1a9f2d259`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -34,6 +34,9 @@ acceptance, live-player combat or public deployment.
     one accepted hit per application, 900-tick cooldown.
   - `SCATTER` — 3/4/6 temporary carriers at fixed arena positions, one hit per
     carrier per player, 360-tick cooldown.
+  - `BEAM` — the shared rare chest beam with a 50-tick warning, 160-tick active
+    beam, 2400-tick cooldown, occlusion clipping and per-player periodic
+    protection.
   - One heavy slot and a 60-tick gap between dangerous applications.
 - `RunState` now persists the one-shot 50% repel, 20% destruction and 10%
   destruction receipts. A cold restart cannot replay them.
@@ -43,14 +46,12 @@ acceptance, live-player combat or public deployment.
 
 ### Still open
 
-- The shared rare chest beam is not yet re-authored for the mobile Last Seal;
-  the older beam remains in the phase 1–3 deck.
 - Ring gaps, 5×5 exact geometry, safe throw arc checks and carrier cleanup need
   deterministic tests and native verification.
 - Last Seal cooldown/checkpoint persistence is not yet complete. A restart
   keeps the phase and HP, but the temporary spell scheduler starts fresh.
-- Client tentacle role/scale and exact server/client timing still need the
-  final authored rig and F2 evidence.
+- Client tentacle role/scale, beam body and exact server/client timing still
+  need the final authored rig and F2 evidence.
 
 ## Waves 1–5
 

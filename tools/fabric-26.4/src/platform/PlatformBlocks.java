@@ -3,7 +3,6 @@ package me.copimine.fabric.platform;
 import java.util.*;
 import me.copimine.fabric.economy.EconomyModule;
 import me.copimine.fabric.election.ElectionModule;
-import me.copimine.fabric.admin.AdminModule;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -27,11 +26,10 @@ import net.minecraft.world.phys.BlockHitResult;
  * the client.
  */
 public final class PlatformBlocks {
-    public enum Service { BANK, ELECTION, ADMIN }
+    public enum Service { BANK, ELECTION }
 
     public static Block BANK;
     public static Block ELECTION;
-    public static Block ADMIN;
     private static final Map<String,Item> ITEMS=new LinkedHashMap<>();
     private static boolean registered;
 
@@ -40,7 +38,6 @@ public final class PlatformBlocks {
         registered=true;
         BANK=create("bank_terminal",Service.BANK,0xffd9a441);
         ELECTION=create("election_tribune",Service.ELECTION,0xffbda1ff);
-        ADMIN=create("admin_console",Service.ADMIN,0xff69e5d6);
     }
 
     private static Block create(String name,Service service,int color){
@@ -77,7 +74,6 @@ public final class PlatformBlocks {
             switch(service){
                 case BANK -> EconomyModule.openBank(player);
                 case ELECTION -> ElectionModule.openTribune(player);
-                case ADMIN -> AdminModule.openConsole(player);
             }
         }
     }

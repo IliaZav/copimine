@@ -121,17 +121,25 @@ public final class TrampleTest implements Trample.Output {
             var owner=UUID.randomUUID();
             for(int form=0;form<4;form++){
                 director.enter(form,0,80);
-                if(director.begin(79,owner,0,0,0,5)!=null)throw new AssertionError("attack during transition");
+                if(director.begin(79,owner,0,0,0,5,1)!=null)throw new AssertionError("transition");
                 var ids=new HashSet<Integer>();
-                for(long now=104;now<1600;now+=200){
-                    var cast=director.begin(now,owner,1,2,3,5);
-                    if(cast==null||cast.left(now+cast.skill().ticks)!=0 || director.begin(now,owner,4,5,6,5)!=null)
+                for(long now=92;now<3000;now++){
+                    var active=director.active();
+                    if(active!=null && active.left(now)<=0)director.recover(now);
+                    var cast=director.begin(now,owner,1,2,3,4,1);
+                    if(cast==null)continue;
+                    if(cast.skill().impact>=cast.skill().ticks || director.begin(now,owner,4,5,6,5,1)!=null)
                         throw new AssertionError("cast lock");
-                    ids.add(cast.skill().id);director.recover(now+cast.skill().ticks);
+                    ids.add(cast.skill().id);
                 }
-                if(ids.size()!=new int[]{2,4,4,6}[form])throw new AssertionError("phase deck");
+                if(!ids.containsAll(Set.of(8,9,10,11)) || form==3 && ids.size()!=4)
+                    throw new AssertionError("missing melee "+form+ids);
             }
-            System.out.println("Guardian phase transitions, locked casts and attack sets OK");
+            if(!me.copimine.fabric.event.GuardianDirector.gap(Math.PI,0)
+                || me.copimine.fabric.event.GuardianDirector.gap(1,0)
+                || me.copimine.fabric.event.GuardianDirector.inArc(-2,0,0,5,1))
+                throw new AssertionError("safe side");
+            System.out.println("Guardian transitions, contact, recovery, melee and safe lanes OK");
         }
         for(int seed=0;seed<49;seed++)if(!solvable(me.copimine.fabric.narcotics.Resonance.begin(seed)))
             throw new AssertionError("Impossible puzzle "+seed);

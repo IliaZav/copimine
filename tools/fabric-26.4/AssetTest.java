@@ -22,6 +22,13 @@ public class AssetTest {
             System.out.println("decoded PNG textures="+decoded);
         }
         var geometry=ChameleonGuardianGeometry.load();
+        for(int id=1;id<=15;id++)for(int t=0;t<100;t+=4){
+            var pose=GuardianMotion.sample(id,t,100,t,0);
+            geometry.faces(pose,0,(x,y,z,u,v,nx,ny,nz)->{
+                if(!Float.isFinite(x+y+z+nx+ny+nz))throw new AssertionError("invalid combat pose");
+            });
+        }
+        System.out.println("375 procedural Guardian pose frames OK");
         for(String clip:new String[]{"IDLE_BREATH","RUN","MELEE_SWIPE","DYING"}) {
             if(!UserEndBossAnimationPlayer.hasClip(clip))throw new AssertionError(clip);
             var pose=UserEndBossAnimationPlayer.sample(clip,5);

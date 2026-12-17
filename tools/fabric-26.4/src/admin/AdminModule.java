@@ -24,9 +24,10 @@ public final class AdminModule implements DedicatedServerModInitializer {
     private static PermissionCheck admin(){return new PermissionCheck.Require(Permissions.COMMANDS_ADMIN);}
 
     @Override public void onInitializeServer(){
+        PrankScenes.register();
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmadmin").requires(hasPermission(admin()))
-                    .executes(c->help(c.getSource()));
+                    .executes(c->{openConsole(c.getSource().getPlayerOrException());return 1;});
             root.then(literal("gui").executes(c->{
                 openConsole(c.getSource().getPlayerOrException());
                 return 1;
@@ -122,7 +123,13 @@ public final class AdminModule implements DedicatedServerModInitializer {
                     c.getSource().getServer().getCommands().performPrefixedCommand(c.getSource(),"cmworld end open");return 1;})))
                 .then(literal("border").then(literal("apply").executes(c->{
                     c.getSource().getServer().getCommands().performPrefixedCommand(c.getSource(),"cmworld border apply");return 1;}))));
+            root.then(literal("scene").then(argument("player",EntityArgument.player())
+                .then(argument("id",net.minecraft.commands.arguments.IntegerArgument.integer(0,15))
+                .executes(c->PrankScenes.start(c.getSource().getPlayerOrException(),EntityArgument.getPlayer(c,"player"),
+                    net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"id"))))));
             dispatcher.register(root);
+            dispatcher.register(literal("admin").requires(hasPermission(admin())).executes(c->{
+                openConsole(c.getSource().getPlayerOrException());return 1;}));
         });
     }
     public static void openConsole(ServerPlayer p){

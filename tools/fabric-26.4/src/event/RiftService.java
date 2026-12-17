@@ -100,12 +100,18 @@ public final class RiftService {
     public boolean bossVulnerable(Guardian boss){
         return phase==EventPhase.BOSS_ACTIVE && director.transition(tick)==0 && boss==bossEntity();
     }
-    private Vec3 arcCenter;
-    private double arcHeading,arcRadius;
-    private UUID grabbed;
     private float trialCapacity;
     private final Map<UUID,Long> absentSince=new HashMap<>();
-    private final Set<UUID> swept=new HashSet<>();
+    private long crownStart;
+    private double crownHeight;
+    private void startCrown(ServerLevel world){
+        crownStart=tick;
+        crownHeight=30;
+        var origin=BlockPos.containing(arena.x(),arena.y(),arena.z());
+        for(int i=6;i<=34;i++)if(!world.getBlockState(origin.above(i)).isAir()){
+            crownHeight=Math.max(6,i-1);break;
+        }
+    }
     private int bossPlayers=1;
     private net.minecraft.sounds.SoundEvent currentMusic;
 
@@ -139,7 +145,7 @@ public final class RiftService {
         }
         return result;
     }
-    public void bossDamage(ServerPlayer p,Entity source,double amount){damage(p,source,amount);}
+    public boolean bossDamage(ServerPlayer p,Entity source,double amount){return damage(p,source,amount);}
     public void bossEffect(byte kind,double x,double y,double z,double a,double b,double c,
                            int color,int ticks,String label){
         fx(kind,x,y,z,a,b,c,color,ticks,label);
@@ -759,11 +765,11 @@ public final class RiftService {
         }
         return best;
     }
-    private void damage(ServerPlayer p,Entity source,double amount){
-        if(p==null || !p.isAlive() || p.isSpectator() || !participant(p))return;
+    private boolean damage(ServerPlayer p,Entity source,double amount){
+        if(p==null || !p.isAlive() || p.isSpectator() || !participant(p))return false;
         var sources=p.level().damageSources();
         var hit=source instanceof LivingEntity mob?sources.mobAttack(mob):sources.magic();
-        p.hurtServer(p.level(),hit,(float)amount);
+        return p.hurtServer(p.level(),hit,(float)amount);
     }
     private void move(Mob mob,double x,double y,double z,double speed){
         if(mob.horizontalCollision || !mob.getNavigation().isDone()){
@@ -783,6 +789,10 @@ public final class RiftService {
         float hp=boss==null?0:(float)Math.clamp(boss.getHealth()/Math.max(1,boss.getMaxHealth()),0,1);
         int flags=0;
         if(boss!=null) flags|=Protocol.State.FLAG_BOSS;
+        if(boss!=null && boss.phase()>=2 && participant(p) && (force || tick%40<10)
+                && ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
+            ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.CROWN,arena.x(),arena.y(),arena.z(),
+                    Math.min(64,arena.radius()),crownHeight,Math.max(0,tick-crownStart),0,65,boss.phase()==3?"abyss":"inferno"));
         if(phase==EventPhase.WAVE_5 && waveFiveFog) flags|=Protocol.State.FLAG_FOG;
         if(phase==EventPhase.BOSS_CINEMATIC) flags|=Protocol.State.FLAG_CINEMATIC;
         if(state.wave>0&&state.wave<=7) flags|=Protocol.State.FLAG_WAVE;
@@ -1585,9 +1595,10 @@ public final class RiftService {
         boss.phase(spawnBossPreviewPhase-1);
         boss.setCustomName(Component.literal("Страж Разлома"));boss.setCustomNameVisible(true);
         bossId=boss.getUUID();
+        if(boss.phase()>=2)startCrown(world);
         director.enter(boss.phase(),tick,0);
         lastSeal.cleanup();
-        grabbed=null;swept.clear();arcCenter=null;
+
         state.bossHealth=boss.getHealth();state.bossPhase=boss.phase();
         phase=EventPhase.BOSS_ACTIVE;phaseTicks=0;
         playMusic(bossMusic(BossPhase.values()[Math.max(0,Math.min(3,boss.phase()))]));
@@ -1607,13 +1618,14 @@ public final class RiftService {
         int bossTransition=director.transition(tick);
         if(bossTransition>0){
             boss.getNavigation().stop();
-            if(bossTransition==400)for(int i=0;i<4;i++){
+            if(bossTransition==210)for(int i=0;i<4;i++){
                 double a=Math.PI*2*i/4;fx(Protocol.Fx.GEYSER,arena.x()+Math.cos(a)*arena.radius()*.55,
                         arena.y(),arena.z()+Math.sin(a)*arena.radius()*.55,1.4,8,0,0xFF7A32,80,"collapse");}
-            if(bossTransition==260){fx(Protocol.Fx.SHAKE,boss.getX(),boss.getY(),boss.getZ(),1,0,0,0x9B5EFF,80,"collapse");}
+            if(bossTransition==160){fx(Protocol.Fx.SHAKE,boss.getX(),boss.getY(),boss.getZ(),1,0,0,0x9B5EFF,80,"collapse");}
             if(bossTransition==140)fx(Protocol.Fx.BEAM,arena.x(),arena.y()+30,arena.z(),
                     arena.x(),arena.y(),arena.z(),0xFFE7FF,60,"roof_core");
             if(bossTransition==60)fx(Protocol.Fx.DEBRIS,boss.getX(),boss.getY()+2,boss.getZ(),1,0,0,0xFFFFCC,60,"armor");
+            if(bossTransition==1)boss.cast(0,0);
             if(bossTransition==1)fx(Protocol.Fx.SPAWN,boss.getX(),boss.getY()+3,boss.getZ(),1,0,0,0xFFFFFF,40,"last_seal_ready");
             face(boss,arena.x(),arena.z());
             return;
@@ -1622,6 +1634,7 @@ public final class RiftService {
         var phaseNow=BossPhase.values()[Math.clamp(BossPhasePolicy.phaseFor(boss.getHealth(),boss.getMaxHealth()).rank(),boss.phase(),Math.min(3,boss.phase()+1))];
         if(phaseNow.rank()>boss.phase()){
             boss.phase(phaseNow.rank());
+            if(boss.phase()>=2)startCrown(world);
             me.copimine.fabric.PublicFeed.publishEvent("event.boss.phase.changed",Map.of(
                     "phase",phaseNow.name(),"health",boss.getHealth(),"generation",generation));
             playMusic(bossMusic(phaseNow));
@@ -1641,8 +1654,8 @@ public final class RiftService {
             announce(cinematic.title());
             sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.WARDEN_ROAR,1.6f,.6f);
             director.enter(boss.phase(),tick,bossTransition);
-            boss.cast(phaseNow==BossPhase.LAST_SEAL?6:phaseNow==BossPhase.OVERLOAD?4:2,bossTransition);
-            grabbed=null;arcCenter=null;swept.clear();rings.clear();
+            boss.cast(12,bossTransition);
+            rings.clear();
             for(var e:eventEntities(world))if(e instanceof Fireball)e.discard();
             state.bossPhase=boss.phase();state.bossHealth=boss.getHealth();
             save();broadcastState(true);
@@ -1652,7 +1665,7 @@ public final class RiftService {
         if(cast!=null){
             var locked=player(cast.target());
             if(cast.left(tick)<=0 || locked==null || !participant(locked) || !locked.isAlive() || locked.isSpectator()){
-                boss.cast(0,0);director.recover(tick);grabbed=null;arcCenter=null;return;
+                boss.cast(0,0);director.recover(tick);return;
             }
             boss.getNavigation().stop();
             face(boss,cast.x(),cast.z());
@@ -1667,20 +1680,20 @@ public final class RiftService {
             if(tick%10==0)boss.getNavigation().moveTo(target,1.1);
             return;
         }
-        var start=boss.phase()<3?director.begin(tick,target.getUUID(),target.getX(),target.getY()+1,target.getZ(),
-                Math.sqrt(boss.distanceToSqr(target))):null;
+        var start=director.begin(tick,target.getUUID(),target.getX(),target.getY()+1,target.getZ(),
+                Math.sqrt(boss.distanceToSqr(target)),(int)bossPlayers().stream().filter(p->p.distanceToSqr(boss)<36).count());
         if(start!=null){
-            grabbed=null;swept.clear();arcCenter=null;
+
+            boss.getNavigation().stop();
             boss.cast(start.skill().id,start.skill().ticks);
+            strikes.lock(boss,start,arena);
+            if(start.skill().physical())return;
             sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.WARDEN_SONIC_CHARGE,1.3f,.8f);
             return;
         }
-        move(boss,target.getX(),target.getY(),target.getZ(),BossPhasePolicy.movementSpeed(phaseNow)*.34);
-        if(boss.distanceToSqr(target)<10 && tick%25==0){
-            damage(target,boss,12);
-            fx(Protocol.Fx.SLASH,target.getX(),target.getY()+1,target.getZ(),1,0,0,0xC7B3FF,8,"swipe");
-        }
+        if(boss.distanceToSqr(target)>10)move(boss,target.getX(),target.getY(),target.getZ(),.92+boss.phase()*.13);
     }
+    private final GuardianStrikes strikes=new GuardianStrikes(this);
     private void strikeLine(ServerLevel world,Mob source,Vec3 start,Vec3 end,double radius,double amount,int color){
         var clip=world.clip(new net.minecraft.world.level.ClipContext(start,end,
             net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,source));
@@ -1702,7 +1715,7 @@ public final class RiftService {
         var aim=new Vec3(cast.x(),cast.y(),cast.z());
         switch(cast.skill()){
             case BEAM->{
-                if(left==20){
+                if(left==cast.skill().ticks-cast.skill().impact){
                     var origin=boss.position().add(0,2.5,0);
                     var end=origin.add(aim.subtract(origin).normalize().scale(Math.min(64,arena.radius()*1.5)));
                     strikeLine(world,boss,origin,end,1.45,14,0xC7B3FF);
@@ -1710,14 +1723,14 @@ public final class RiftService {
                 }
             }
             case SLAM->{ // ground slam
-                if(left==25){
+                if(left==28){
                     rings.add(new Ring(boss.getX(),arena.y(),boss.getZ(),tick,40,14,10,0xFF9A55,true));
                     fx(Protocol.Fx.RING,boss.getX(),arena.y(),boss.getZ(),14,0,0,0xFF9A55,40,"slam");
                     sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.GENERIC_EXPLODE.value(),1.5f,.6f);
                 }
             }
             case FAN->{ // arrow volley / projectile fan
-                if(left==25){
+                if(left==27){
                     for(int i=0;i<10;i++){
                         double a=Math.PI*2*i/10;
                         var fb=spawn(world,RiftMobs.FIREBALL,boss.getX(),boss.getY()+3,boss.getZ());
@@ -1727,86 +1740,8 @@ public final class RiftService {
                     fx(Protocol.Fx.RING,boss.getX(),boss.getY()+3,boss.getZ(),0,0,0,0xFF6B9A,30,"volley");
                 }
             }
-            case FURNACE->{ // inferno
-                if(left==35){
-                    for(var id:rosterPlayers()){var pl=player(id);if(pl!=null)
-                        pl.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE,40,0,false,false));}
-                    for(int i=0;i<10;i++){
-                        double a=Math.PI*2*i/10;double x=boss.getX()+Math.cos(a)*8,z=boss.getZ()+Math.sin(a)*8;
-                        fx(Protocol.Fx.GEYSER,x,arena.y(),z,1.2,6,0,0xFF7A32,60,"geyser");
-                        for(var id:rosterPlayers()){var pl=player(id);if(pl!=null&&pl.distanceToSqr(x,arena.y(),z)<9)damage(pl,boss,9);}
-                    }
-                }
-            }
-            case GRAB->{
-                if(left==50 && target.position().add(0,1,0).distanceToSqr(aim)<12 && boss.hasLineOfSight(target) && boss.distanceToSqr(target)<18*18){
-                    grabbed=target.getUUID();
-                    fx(Protocol.Fx.TENTACLE,target.getX(),target.getY(),target.getZ(),boss.getYRot(),0,0,0xD36BFF,40,"grab");
-                }
-                var victim=grabbed==null?null:player(grabbed);
-                if(victim==null || !participant(victim) || !victim.isAlive() || victim.isSpectator()
-                        || !boss.hasLineOfSight(victim) || victim.distanceToSqr(boss)>20*20){grabbed=null;return;}
-                if(left==32){
-                    fx(Protocol.Fx.BEAM,boss.getX(),boss.getY()+3,boss.getZ(),
-                            victim.getX(),victim.getY()+1,victim.getZ(),0xBF65FF,7,"grip");
-                    sound(victim.getX(),victim.getY(),victim.getZ(),SoundEvents.ANVIL_LAND,1.3f,.6f);
-                }
-                if(left<=32 && left>12){
-                    // Pull toward a rising hook, then swing across the attack axis.
-                    double u=(32-left)/20.0;
-                    var axis=aim.subtract(boss.position()).multiply(1,0,1).normalize();
-                    var hook=aim.add(axis.scale(-Math.min(4,aim.distanceTo(boss.position())*.4)*u))
-                            .add(-axis.z*Math.sin(Math.PI*u)*2,2.4*Math.sin(Math.PI*u*.8),axis.x*Math.sin(Math.PI*u)*2);
-                    var delta=hook.subtract(victim.position().add(0,1,0)).scale(.34);
-                    if(delta.lengthSqr()>.25)delta=delta.normalize().scale(.5);
-                    if(!world.noCollision(victim,victim.getBoundingBox().expandTowards(delta))){grabbed=null;return;}
-                    victim.setDeltaMovement(delta.add(0,.08,0));victim.syncVelocity=true;
-                    if(left%5==0)fx(Protocol.Fx.BEAM,boss.getX(),boss.getY()+3,boss.getZ(),
-                            victim.getX(),victim.getY()+1,victim.getZ(),0xAC51EA,5,"grip");
-                }
-                if(left==12){
-                    var dir=victim.position().subtract(boss.position()).multiply(1,0,1).normalize();
-                    var landing=victim.position().add(dir.scale(10));
-                    if(arena.distanceSqr(landing.x,landing.z)>Math.pow(arena.radius()-2,2))
-                        dir=new Vec3(arena.x()-victim.getX(),0,arena.z()-victim.getZ()).normalize();
-                    damage(victim,boss,12);
-                    victim.setDeltaMovement(dir.scale(.87).add(0,.42,0));victim.syncVelocity=true;
-                    sound(victim.getX(),victim.getY(),victim.getZ(),SoundEvents.RAVAGER_ATTACK,1.3f,.7f);
-                    grabbed=null;
-                }
-            }
-            case SWEEP->{
-                int age=56-left;
-                if(age==0){
-                    arcCenter=boss.position();
-                    arcHeading=Math.atan2(aim.z-arcCenter.z,aim.x-arcCenter.x)-Math.PI/2;
-                    arcRadius=Math.clamp(arena.radius()*.72,12,35);
-                    fx(Protocol.Fx.SWEEP,arcCenter.x,arcCenter.y+.65,arcCenter.z,arcRadius,arcHeading,0,
-                            0xBF65FF,me.copimine.fabric.GuardianArc.TICKS,"sweep");
-                }
-                if(age<1 || age>me.copimine.fabric.GuardianArc.TICKS || arcCenter==null)return;
-                for(var id:rosterPlayers()){
-                    var pl=player(id);if(pl==null || swept.contains(id))continue;
-                    var d=pl.position().subtract(arcCenter);
-                    if(!me.copimine.fabric.GuardianArc.intersects(d.x,d.z,d.y,arcHeading,arcRadius,age))continue;
-                    swept.add(id);
-                    damage(pl,boss,12);
-                    pl.knockback(.8,-d.x,-d.z,world.damageSources().mobAttack(boss),6);
-                }
-            }
-            case LANCE->{
-                if(left==40 || (boss.phase()==3 && (left==27 || left==14))){
-                    var origin=boss.position().add(0,1,0);
-                    var line=aim.subtract(origin).multiply(1,0,1).normalize();
-                    if(left!=40)line=line.yRot(left==27?.52f:-.52f);
-                    var center=new Vec3(arena.x(),origin.y,arena.z());
-                    var rel=origin.subtract(center);
-                    double d=rel.dot(line);
-                    double reach=Math.sqrt(Math.max(0,d*d+arena.radius()*arena.radius()-rel.lengthSqr()))-d;
-                    strikeLine(world,boss,origin,origin.add(line.scale(reach)),left==40?1.8:1.2,left==40?18:10,0xF796FF);
-                    sound(origin.x,origin.y,origin.z,SoundEvents.WARDEN_SONIC_BOOM,1.2f,left==40?.6f:1.1f);
-                }
-            }
+            case FURNACE->strikes.resolve(boss,cast,tick);
+            case SWIPE,CLEAVE,CRUSH,SHOVE->strikes.resolve(boss,cast,tick);
         }
     }
     private void applyBossRepel(ServerLevel world,RiftMobs.Guardian boss){
@@ -1851,7 +1786,7 @@ public final class RiftService {
         if(boss!=null){boss.getNavigation().stop();boss.setNoAi(true);boss.setPermanentlyInvulnerable(true);
             boss.cast(8,400);}
         director.enter(0,tick,0);
-        lastSeal.cleanup();grabbed=null;swept.clear();rings.clear();
+        lastSeal.cleanup();rings.clear();
         playMusic(RiftSounds.BOSS_FINISH);
         fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),14,0,0,0xFFFFFF,400,"guardian_death");
         fx(Protocol.Fx.SHAKE,boss==null?arena.x():boss.getX(),boss==null?arena.y():boss.getY(),

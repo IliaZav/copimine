@@ -18,11 +18,17 @@ public final class RiftVfx {
     private static final int MAX_EFFECTS=24;
     private record Entry(Protocol.Fx fx,long start){}
     private static volatile List<Entry> entries=List.of();
+    private static volatile Entry crown;
+    private static final Identifier TENDRIL=Identifier.fromNamespaceAndPath("copimineclient","textures/entity/end_rift_tentacle_hd.png");
     private static final Identifier WHITE=Identifier.fromNamespaceAndPath("copimine","textures/effect/white.png");
 
     public static void accept(Protocol.Fx fx){
         var level=Minecraft.getInstance().level;
         long now=level==null?0:level.getGameTime();
+        if(fx.kind()==Protocol.Fx.CROWN){
+            crown=fx.ticks()==0?null:new Entry(fx,now);
+            return;
+        }
         var next=new ArrayList<>(entries);
         next.removeIf(e->now-e.start>e.fx.ticks());
         if(fx.kind()==Protocol.Fx.BATTERY && fx.ticks()==0){
@@ -34,7 +40,7 @@ public final class RiftVfx {
         next.add(new Entry(fx,now));
         entries=List.copyOf(next);
     }
-    public static void clear(){entries=List.of();}
+    public static void clear(){entries=List.of();crown=null;}
 
     public static void register(){
         LevelRenderEvents.COLLECT_SUBMITS.register(ctx->{
@@ -44,6 +50,15 @@ public final class RiftVfx {
             var camera=ctx.levelState().cameraRenderState.pos;
             var pose=new PoseStack();
             double now=ctx.levelState().gameTime+ctx.levelState().worldPartialTicks;
+            var scene=crown;
+            if(scene!=null && now>=scene.start && now-scene.start<scene.fx.ticks()){
+                var f=scene.fx;
+                if(f.label().equals("abyss"))
+                    ctx.submitNodeCollector().submitCustomGeometry(pose,RenderTypes.entityCutout(TENDRIL),
+                        (matrix,out)->ArenaCrown.draw(matrix,out,f,now-scene.start,camera,false));
+                ctx.submitNodeCollector().submitCustomGeometry(pose,layer,
+                        (matrix,out)->ArenaCrown.draw(matrix,out,f,now-scene.start,camera,true));
+            }
             if(list.isEmpty() || now>list.getLast().start+600)return;
             ctx.submitNodeCollector().submitCustomGeometry(pose,layer,(matrix,out)->{
                 for(var e:list){
@@ -60,6 +75,20 @@ public final class RiftVfx {
         int color=(alpha<<24)|(f.color()&0xFFFFFF);
         double cx=f.x()-camera.x,cy=f.y()-camera.y,cz=f.z()-camera.z;
         switch(f.kind()){
+            case Protocol.Fx.ARC,Protocol.Fx.FRONT -> {
+                boolean front=f.kind()==Protocol.Fx.FRONT;
+                double radius=f.a()*(front?t:f.label().equals("hit")?.7+.3*t:1);
+                int n=front?64:20;
+                double half=front?Math.PI:f.c();
+                for(int i=0;i<n;i++){
+                    double a=f.b()-half+2*half*i/n,b=a+2*half/n;
+                    if(front && me.copimine.fabric.event.GuardianDirector.gap((a+b)*.5,f.b()))continue;
+                    double y=cy+(front?.18*Math.sin(i*1.7+age*.4):0);
+                    beam(pose,out,cx+radius*Math.cos(a),y,cz+radius*Math.sin(a),
+                        cx+radius*Math.cos(b),y,cz+radius*Math.sin(b),front?.23:f.label().equals("hit")?.17:.045,
+                        front?0xDFAF5EFF:color);
+                }
+            }
             case Protocol.Fx.RING -> ring(pose,out,cx,cy,cz,(f.a()>0?f.a():12)*t,color,0.08);
             case Protocol.Fx.SPAWN -> ring(pose,out,cx,cy+.05,cz,3+4*t,color,0.07);
             case Protocol.Fx.GEYSER -> {

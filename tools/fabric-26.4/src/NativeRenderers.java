@@ -100,20 +100,20 @@ public final class NativeRenderers {
         public Identifier getTextureLocation(EchoState s){return s.skin;}
         protected int getModelTint(EchoState state){return 0xffc7bed4;}
     }
-    static final class FormState extends LivingEntityRenderState { int phase; int cast; float castAge; }
+    static final class FormState extends LivingEntityRenderState { int phase; int cast; float castAge; int duration; }
     static final class GuardianRenderer extends EntityRenderer<RiftMobs.Guardian,FormState> {
         GuardianRenderer(EntityRendererProvider.Context c){super(c);}
         public FormState createRenderState(){return new FormState();}
         public void extractRenderState(RiftMobs.Guardian actor,FormState s,float partial) {
             super.extractRenderState(actor,s,partial);
             s.phase=actor.role()==8?actor.phase():Math.clamp(actor.form(),0,3);
-            s.cast=actor.cast();s.castAge=actor.castAge(partial);
+            s.duration=actor.castTicks();s.cast=actor.cast();s.castAge=actor.castAge(partial);
             s.bodyRot=actor.getYRot();
             s.walkAnimationSpeed=actor.walkAnimation.speed(partial);
         }
         public void submit(FormState s,PoseStack matrices,SubmitNodeCollector out,CameraRenderState camera) {
             super.submit(s,matrices,out,camera);
-            var pose=UserEndBossAnimationPlayer.sample(clip(s),s.cast==0?s.ageInTicks:s.castAge);
+            var pose=GuardianMotion.sample(s.cast,s.castAge,s.duration,s.ageInTicks,s.walkAnimationSpeed);
             matrices.pushPose();
             matrices.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(180-s.bodyRot)));
             matrices.scale(-1,-1,1);
@@ -125,19 +125,6 @@ public final class NativeRenderers {
                     .setColor(-1).setUv(u/128,v/128).setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(light).setNormal(m,nx,ny,nz)));
             matrices.popPose();
-        }
-        private static String clip(FormState s){
-            return switch(s.cast){
-                case 1->"CHEST_STRIKE";
-                case 2->"GROUND_SLAM";
-                case 3->"SPELL_RIFT_ARROWS";
-                case 4->"SPELL_ARENA_INFERNO";
-                case 5->"FINAL_STRIKE";
-                case 6->"LAST_STAND";
-                case 7->"FINAL_STRIKE";
-                case 8->"DYING";
-                default->s.walkAnimationSpeed>.05?"RUN":"IDLE_BREATH";
-            };
         }
     }
 }

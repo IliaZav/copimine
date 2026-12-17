@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         service_blocks={
             'bank_terminal':'minecraft:block/gold_block',
             'election_tribune':'minecraft:block/dark_oak_planks',
-            'admin_console':'minecraft:block/deepslate_tiles'}
+            }
         for name,texture in service_blocks.items():
             add('assets/copimine/blockstates/'+name+'.json',
                 json.dumps({'variants':{'':{'model':'copimine:block/'+name}}}).encode())
@@ -150,12 +150,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                 'key':{'P':'minecraft:dark_oak_planks','B':'minecraft:book',
                        'A':'minecraft:gold_ingot'},
                 'result':{'id':'copimine:election_tribune','count':1}},
-            'admin_console':{
-                'type':'minecraft:crafting_shaped','category':'misc',
-                'pattern':['DRD','RAR','DRD'],
-                'key':{'D':'minecraft:deepslate_tiles','R':'minecraft:redstone',
-                       'A':'minecraft:amethyst_shard'},
-                'result':{'id':'copimine:admin_console','count':1}}}
+            }
         for name,recipe in recipes.items():
             add('data/copimine/recipe/'+name+'.json',json.dumps(recipe).encode())
         for name,kind in [('rift_charge','heart_lit'),('rift_seal','seal')]:

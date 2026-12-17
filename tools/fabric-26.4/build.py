@@ -26,6 +26,14 @@ fetch(api,maven+'fabric-api/fabric-api/0.169.4+26.4/'+api,'789eaeb483dc47eb26946
 driver='postgresql-42.7.5.jar'
 fetch(driver,'https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.5/postgresql-42.7.5.jar',
       '69020b3bd20984543e817393f2e6c01a890ef2e37a77dd11d6d8508181d079ab')
+authlibs={}
+for name,url,digest in [
+        ('jbcrypt-0.4.jar','https://repo1.maven.org/maven2/org/mindrot/jbcrypt/0.4/jbcrypt-0.4.jar',
+         'e183f6f59404fc1e12073cfea4ace7ea103c900463cd21fb609a7c617ecdf624'),
+        ('sqlite-jdbc-3.46.1.0.jar','https://repo1.maven.org/maven2/org/xerial/sqlite-jdbc/3.46.1.0/sqlite-jdbc-3.46.1.0.jar',
+         '6dc7464e3803648d3ff18a7359bab6adf079fcd8495b18991f6f5edcb8ac6e3b')]:
+    fetch(name,url,digest)
+    authlibs[name]=name
 installer='fabric-installer-1.1.2.jar'
 fetch(installer,maven+'fabric-installer/1.1.2/'+installer,'61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f')
 if not Path('fabric-server-launch.jar').exists():
@@ -78,6 +86,8 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             name=f'copimine.{side}.mixins.json'
             add(name,src/name)
         add('META-INF/copimine-libs/postgresql.jar',Path(driver))
+        for name in authlibs:
+            add('META-INF/copimine-libs/'+name,Path(name))
         add('assets/copimine/sounds.json',repo/'resourcepacks/src/assets/copimine/sounds.json')
         soundroot=repo/'resourcepacks/src/assets/copimine/sounds'
         for f in sorted(soundroot.rglob('*.ogg')):

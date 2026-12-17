@@ -1,0 +1,84 @@
+openapi: 3.1.0
+info:
+  title: CopiMine Public API
+  version: "1.0"
+  description: Loopback read-only snapshots for the CopiMine site and Discord bots.
+servers:
+  - url: http://127.0.0.1:25841
+security:
+  - bearer: []
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  schemas:
+    Envelope:
+      type: object
+      required: [schema, updatedAt, data]
+      properties:
+        schema: {type: integer, const: 1}
+        updatedAt: {type: integer, format: int64}
+        data: {type: object}
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: {type: string}
+            message: {type: string}
+            status: {type: integer}
+paths:
+  /api/v1/health:
+    get:
+      security: []
+      responses:
+        "200": {description: healthy}
+  /api/v1/server/status:
+    get: {responses: {"200": {description: current server snapshot}}}
+  /api/v1/server/statistics:
+    get: {responses: {"200": {description: alias of status}}}
+  /api/v1/players/{uuid}:
+    get:
+      parameters:
+        - {name: uuid, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: last published state}
+        "404": {description: unknown player}
+  /api/v1/players/{uuid}/profile:
+    get:
+      parameters:
+        - {name: uuid, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        "200": {description: profile snapshot}
+  /api/v1/economy/statistics:
+    get: {responses: {"200": {description: committed AR transfer statistics}}}
+  /api/v1/economy/leaderboard:
+    get: {responses: {"200": {description: public top-ten balances}}}
+  /api/v1/elections/current:
+    get: {responses: {"200": {description: current phase and turnout}}}
+  /api/v1/elections/candidates:
+    get: {responses: {"200": {description: public candidates}}}
+  /api/v1/elections/results:
+    get: {responses: {"200": {description: public results}}}
+  /api/v1/elections/history:
+    get: {responses: {"200": {description: historical cycles}}}
+  /api/v1/president/current:
+    get: {responses: {"200": {description: current president}}}
+  /api/v1/events/current:
+    get: {responses: {"200": {description: current event}}}
+  /api/v1/events/end-rift:
+    get: {responses: {"200": {description: End Rift summary}}}
+  /api/v1/events/end-rift/leaderboard:
+    get: {responses: {"200": {description: End Rift winners}}}
+  /api/v1/artifacts:
+    get: {responses: {"200": {description: native artifact catalogue}}}
+  /api/v1/worlds/status:
+    get: {responses: {"200": {description: dimension access and border}}}
+  /api/v1/private/me:
+    get:
+      summary: Reserved for a linked owner; currently 404 until linking is implemented.
+      responses:
+        "401": {description: private token missing}
+        "404": {description: no linked profile}

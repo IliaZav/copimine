@@ -66,6 +66,9 @@ public final class ServiceScreen extends Screen {
                 if(data.get(7).equals("APPLICATIONS")){
                     field(14,272,"Ваша программа",210,s->program=s);
                     btn(14,153,272,"Подать заявку",()->{if(!program.isBlank())send("cmelection apply "+program);});
+                }else if(data.get(7).equals("CAMPAIGN")){
+                    field(14,272,"Изменить программу",210,s->program=s);
+                    btn(14,153,272,"Сохранить программу",()->{if(!program.isBlank())send("cmelection program "+program);});
                 }else{
                     btn(14,153,44,"←",()->send("cmelection menu "+(i-1))).active=i>0;
                     btn(242,153,44,"→",()->send("cmelection menu "+(i+1))).active=i+1<n;
@@ -83,7 +86,7 @@ public final class ServiceScreen extends Screen {
                 text=data.subList(2,data.size()-1);
                 String key=data.getLast();
                 if(key.matches("[0-9a-f-]{36}")){
-                    for(int i=0;i<3;i++){int j=i;btn(14+92*i,153,88,List.of("Руна","Пульс","Лёд").get(i),
+                    for(int i=0;i<4;i++){int j=i;btn(14+68*i,153,64,List.of("Руна","Пульс","Сброс","Стаб").get(i),
                         ()->send("cmlab step "+key+" "+j));}
                 }else btn(14,153,272,"К рецептам",()->send("cmlab"));
             }

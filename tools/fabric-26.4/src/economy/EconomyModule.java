@@ -47,9 +47,9 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(s->worker.shutdown());
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmeco").executes(c->dashboard(c.getSource(),c.getSource().getPlayerOrException()));
-            root.then(literal("confirm").then(argument("token",com.mojang.brigadier.arguments.StringArgumentType.word())
+            root.then(literal("confirm").then(argument("token",net.minecraft.commands.arguments.StringArgument.word())
                 .executes(c->confirm(c.getSource(),c.getSource().getPlayerOrException(),
-                    com.mojang.brigadier.arguments.StringArgumentType.getString(c,"token")))));
+                    net.minecraft.commands.arguments.StringArgument.getString(c,"token")))));
             root.then(literal("balance").executes(c->balance(c.getSource(),c.getSource().getPlayerOrException()))
                 .then(argument("player",EntityArgument.player()).executes(c->{
                     if(!c.getSource().permissions().hasPermission(Permissions.COMMANDS_ADMIN)){
@@ -62,12 +62,47 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                     .executes(c->pay(c.getSource(),c.getSource().getPlayerOrException(),
                         EntityArgument.getPlayer(c,"player"),
                         net.minecraft.commands.arguments.LongArgument.getLong(c,"amount"))))));
+            root.then(literal("payname").then(argument("name",net.minecraft.commands.arguments.StringArgument.word())
+                .then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1_000_000_000))
+                    .executes(c->payName(c.getSource(),c.getSource().getPlayerOrException(),
+                        net.minecraft.commands.arguments.StringArgument.getString(c,"name"),
+                        net.minecraft.commands.arguments.LongArgument.getLong(c,"amount"))))));
+            root.then(literal("payuuid").then(argument("uuid",net.minecraft.commands.arguments.StringArgument.word())
+                .then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1_000_000_000))
+                    .executes(c->payUuid(c.getSource(),c.getSource().getPlayerOrException(),
+                        net.minecraft.commands.arguments.StringArgument.getString(c,"uuid"),
+                        net.minecraft.commands.arguments.LongArgument.getLong(c,"amount"))))));
             root.then(literal("history").executes(c->history(c.getSource(),
                 c.getSource().getPlayerOrException())));
+            root.then(literal("reload").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
+                .executes(c->{loadConfig();publish();c.getSource().sendSuccess(()->Component.literal(
+                        ready?"Экономика перезагружена":"Экономика отключена"),false);return 1;}));
             root.then(literal("admin").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN))).then(literal("credit").then(argument("player",EntityArgument.player())
                 .then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1_000_000_000))
                     .then(literal("confirm").executes(c->admin(c.getSource(),EntityArgument.getPlayer(c,"player"),
                         net.minecraft.commands.arguments.LongArgument.getLong(c,"amount"),true))))))
+                .then(literal("reconcile").executes(c->{
+                    async(c.getSource(),()->{
+                        var out=new StringBuilder("Сверка:");
+                        try(var conn=open();var st=conn.prepareStatement(
+                                "SELECT a.account_id,a.balance,"+
+                                "(SELECT l.balance_after FROM cmv4_bank_ledger l WHERE l.account_id=a.account_id "+
+                                "ORDER BY l.created_at DESC, l.tx_id DESC LIMIT 1) FROM cmv4_bank_accounts a "+
+                                "WHERE a.status='ACTIVE' AND a.currency='AR' LIMIT 100")){
+                            st.setQueryTimeout(10);
+                            int bad=0;
+                            try(var rs=st.executeQuery()){
+                                while(rs.next()){
+                                    long balance=rs.getLong(2);
+                                    if(!rs.wasNull()&&rs.getObject(3)!=null&&rs.getLong(3)!=balance)bad++;
+                                }
+                            }
+                            out.append(" проверено, расхождений ").append(bad);
+                        }
+                        return out.toString();
+                    });
+                    return 1;
+                }))
                 .then(literal("debit").then(argument("player",EntityArgument.player())
                     .then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1_000_000_000))
                         .then(literal("confirm").executes(c->admin(c.getSource(),EntityArgument.getPlayer(c,"player"),
@@ -118,12 +153,20 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     private void publish(){
         if(!ready){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));return;}
         try{worker.execute(()->{
-            try(var c=open();var st=c.prepareStatement("SELECT count(*),coalesce(sum(amount),0) FROM cmv4_bank_transfers WHERE currency='AR' AND status='COMMITTED' AND created_at>=?")){
-                st.setLong(1,System.currentTimeMillis()-86400000L);
-                st.setQueryTimeout(5);
-                try(var r=st.executeQuery()){
+            try(var c=open();var stats=c.prepareStatement("SELECT count(*),coalesce(sum(amount),0) FROM cmv4_bank_transfers WHERE currency='AR' AND status='COMMITTED' AND created_at>=?")){
+                stats.setLong(1,System.currentTimeMillis()-86400000L);
+                stats.setQueryTimeout(5);
+                try(var r=stats.executeQuery()){
                     r.next();me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",true,"currency","AR",
                         "transfers24h",r.getLong(1),"volume24h",r.getString(2)));
+                }
+                try(var st=c.prepareStatement("SELECT owner_name,balance FROM cmv4_bank_accounts WHERE status='ACTIVE' AND account_type='PLAYER' AND currency='AR' ORDER BY balance DESC LIMIT 10")){
+                    st.setQueryTimeout(5);
+                    var top=new ArrayList<Map<String,Object>>();
+                    try(var r=st.executeQuery()){
+                        while(r.next())top.add(Map.of("name",r.getString(1),"balance",r.getLong(2)));
+                    }
+                    me.copimine.fabric.PublicFeed.publish("economy/leaderboard",top);
                 }
             }catch(SQLException e){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));}
         });}catch(RejectedExecutionException ignored){}
@@ -172,13 +215,52 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         if(!ready || sender==recipient || amount<1 || amount>1_000_000_000L){
             src.sendFailure(Component.literal(!ready?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
         }
-        var d=new Draft(Account.snapshot(recipient),amount,UUID.randomUUID().toString(),System.nanoTime()+30_000_000_000L);
-        drafts.put(sender.getUUID(),d);
-        me.copimine.fabric.Panel.show(sender,"confirm",d.to().name(),""+amount,d.token());
+        draft(src,sender,Account.snapshot(recipient),amount);
         return 1;
     }
     private record Draft(Account to,long amount,String token,long expires){}
     private final Map<UUID,Draft> drafts=new HashMap<>();
+    private int payName(CommandSourceStack src,ServerPlayer sender,String name,long amount){
+        if(!ready||amount<1||amount>1_000_000_000L||sender.getName().getString().equalsIgnoreCase(name)){
+            src.sendFailure(Component.literal(!ready?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
+        }
+        var server=src.getServer();
+        try{worker.submit(()->{
+            try(var c=open();var st=c.prepareStatement("SELECT uuid,name FROM cmv4_players WHERE lower(name)=lower(?) LIMIT 1")){
+                st.setString(1,name);
+                try(var rs=st.executeQuery()){
+                    if(!rs.next()){server.execute(()->src.sendFailure(Component.literal("Игрок не найден")));return;}
+                    var target=new Account(UUID.fromString(rs.getString(1)),rs.getString(2));
+                    server.execute(()->draft(src,sender,target,amount));
+                }
+            }catch(Exception e){server.execute(()->src.sendFailure(Component.literal("Игрок не найден или база недоступна")));}
+        });}catch(RejectedExecutionException full){src.sendFailure(Component.literal("Очередь операций занята"));}
+        return 1;
+    }
+    private int payUuid(CommandSourceStack src,ServerPlayer sender,String text,long amount){
+        final UUID id;
+        try{id=UUID.fromString(text);}catch(IllegalArgumentException e){src.sendFailure(Component.literal("Некорректный UUID"));return 0;}
+        if(!ready||amount<1||amount>1_000_000_000L||sender.getUUID().equals(id)){
+            src.sendFailure(Component.literal(!ready?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
+        }
+        var server=src.getServer();
+        try{worker.submit(()->{
+            try(var c=open();var st=c.prepareStatement("SELECT name FROM cmv4_players WHERE uuid=? LIMIT 1")){
+                st.setString(1,id.toString());
+                try(var rs=st.executeQuery()){
+                    String name=rs.next()?rs.getString(1):id.toString();
+                    server.execute(()->draft(src,sender,new Account(id,name),amount));
+                }
+            }catch(Exception e){server.execute(()->src.sendFailure(Component.literal("База недоступна")));}
+        });}catch(RejectedExecutionException full){src.sendFailure(Component.literal("Очередь операций занята"));}
+        return 1;
+    }
+    private void draft(CommandSourceStack src,ServerPlayer sender,Account recipient,long amount){
+        if(recipient.id().equals(sender.getUUID())){src.sendFailure(Component.literal("Нельзя перевести самому себе"));return;}
+        var d=new Draft(recipient,amount,UUID.randomUUID().toString(),System.nanoTime()+30_000_000_000L);
+        drafts.put(sender.getUUID(),d);
+        me.copimine.fabric.Panel.show(sender,"confirm",d.to().name(),""+amount,d.token());
+    }
     private int confirm(CommandSourceStack src,ServerPlayer sender,String token){
         var d=drafts.get(sender.getUUID());
         if(d==null || !d.token().equals(token) || System.nanoTime()>d.expires()){
@@ -212,6 +294,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                     st.setString(8,"minecraft transfer");st.executeUpdate();
                 }
                 c.commit();
+                me.copimine.fabric.PublicFeed.publishEvent("bank.transfer.completed",Map.of(
+                        "from",from.id().toString(),"to",to.id().toString(),"amount",amount,"currency","AR"));
                 return "Переведено "+amount+" AR игроку "+to.name();
             }
         });

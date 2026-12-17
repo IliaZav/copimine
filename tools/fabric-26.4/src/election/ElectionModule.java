@@ -21,7 +21,7 @@ import static net.minecraft.commands.Commands.*;
  * migration is accepted.
  */
 public final class ElectionModule implements DedicatedServerModInitializer {
-    public enum Phase { IDLE, APPLICATIONS, REVIEW, DEBATES, VOTING, COUNTING, SECOND_ROUND, PRESIDENT }
+    public enum Phase { IDLE, APPLICATIONS, REVIEW, CAMPAIGN, DEBATES, VOTING, COUNTING, SECOND_ROUND, PRESIDENT }
     private static final Path FILE=FabricLoader.getInstance().getConfigDir().resolve("copimine/election.properties");
     private Phase phase=Phase.IDLE;
     private int cycle=1;
@@ -34,10 +34,11 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     private final LinkedHashMap<UUID,UUID> votes=new LinkedHashMap<>();
     private final LinkedHashSet<UUID> secondRound=new LinkedHashSet<>();
     private final LinkedHashMap<UUID,String> names=new LinkedHashMap<>();
+    private final List<History> history=new ArrayList<>();
+    public record History(int cycle,String president,long endedAt){}
 
     @Override public void onInitializeServer(){
         load();
-        me.copimine.fabric.PublicFeed.init();
         publish();
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%200==0 && phase==Phase.PRESIDENT && System.currentTimeMillis()>=termEnd){
@@ -47,17 +48,19 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmelection").executes(c->status(c.getSource()));
             root.then(literal("menu").executes(c->menu(c.getSource(),0))
-                .then(argument("index",com.mojang.brigadier.arguments.IntegerArgumentType.integer(0))
-                .executes(c->menu(c.getSource(),com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c,"index")))));
-            root.then(literal("ballot").then(argument("key",com.mojang.brigadier.arguments.StringArgumentType.word())
+                .then(argument("index",net.minecraft.commands.arguments.IntegerArgument.integer(0,1000))
+                .executes(c->menu(c.getSource(),net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"index")))));
+            root.then(literal("ballot").then(argument("key",net.minecraft.commands.arguments.StringArgument.word())
                 .executes(c->{
-                    String key=com.mojang.brigadier.arguments.StringArgumentType.getString(c,"key");
+                    String key=net.minecraft.commands.arguments.StringArgument.getString(c,"key");
                     for(UUID id:candidates.keySet())if(key.equals(ballotKey(id)))return vote(c.getSource(),id);
                     c.getSource().sendFailure(Component.literal("Бюллетень устарел"));return 0;
                 })));
             root.then(literal("status").executes(c->status(c.getSource())));
             root.then(literal("apply").then(argument("program",net.minecraft.commands.arguments.MessageArgument.message())
                 .executes(c->apply(c.getSource(),net.minecraft.commands.arguments.MessageArgument.getMessage(c,"program").getString()))));
+            root.then(literal("program").then(argument("program",net.minecraft.commands.arguments.MessageArgument.message())
+                .executes(c->editProgram(c.getSource(),net.minecraft.commands.arguments.MessageArgument.getMessage(c,"program").getString()))));
             root.then(literal("withdraw").executes(c->withdraw(c.getSource())));
             root.then(literal("vote").then(argument("candidate",EntityArgument.player()).executes(c->vote(c.getSource(),
                 EntityArgument.getPlayer(c,"candidate").getUUID()))));
@@ -65,6 +68,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
             var admin=literal("admin").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .then(literal("open").executes(c->setPhase(c.getSource(),Phase.APPLICATIONS)))
                 .then(literal("review").executes(c->setPhase(c.getSource(),Phase.REVIEW)))
+                .then(literal("campaign").executes(c->setPhase(c.getSource(),Phase.CAMPAIGN)))
                 .then(literal("debates").executes(c->setPhase(c.getSource(),Phase.DEBATES)))
                 .then(literal("voting").executes(c->setPhase(c.getSource(),Phase.VOTING)))
                 .then(literal("close").executes(c->close(c.getSource())))
@@ -93,7 +97,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
                 && !votes.containsKey(p.getUUID()) && !id.equals(p.getUUID());
         String stage=switch(phase){
             case IDLE->"Ожидание";case APPLICATIONS->"Регистрация";case REVIEW->"Рассмотрение";
-            case DEBATES->"Дебаты";case VOTING,SECOND_ROUND->"Голосование";case COUNTING->"Подсчёт";
+            case CAMPAIGN->"Кампания";case DEBATES->"Дебаты";case VOTING,SECOND_ROUND->"Голосование";case COUNTING->"Подсчёт";
             case PRESIDENT->"Президент • "+presidentName;
         };
         me.copimine.fabric.Panel.show(p,"vote",stage+"  /  тур "+round+"  /  голосов "+votes.size(),
@@ -108,6 +112,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
             "turnout",votes.size(),"president",presidentName,"termEnd",termEnd,
             "candidates",eligible().stream().map(id->Map.of("name",name(id),"program",candidates.get(id),
                 "votes",results.getOrDefault(id,phase==Phase.PRESIDENT?0:-1))).toList()));
+        me.copimine.fabric.PublicFeed.publish("elections/history",history);
     }
     private int status(CommandSourceStack src){
         src.sendSuccess(()->Component.literal("Выборы #"+cycle+" • "+phase
@@ -123,6 +128,17 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         applications.put(p.getUUID(),program);names.put(p.getUUID(),p.getName().getString());save();
         src.sendSuccess(()->Component.literal("Заявка принята. Ожидайте рассмотрения."),false);
         return 1;
+    }
+    private int editProgram(CommandSourceStack src,String program){
+        if(phase!=Phase.CAMPAIGN){src.sendFailure(Component.literal("Программу можно менять только в кампании"));return 0;}
+        var p=player(src);if(p==null||!candidates.containsKey(p.getUUID())){
+            src.sendFailure(Component.literal("Вы не зарегистрированный кандидат"));return 0;
+        }
+        if(program==null||program.isBlank()||program.length()>800){
+            src.sendFailure(Component.literal("Программа 1..800 символов"));return 0;
+        }
+        candidates.put(p.getUUID(),program);save();
+        src.sendSuccess(()->Component.literal("Программа обновлена."),false);return 1;
     }
     private int withdraw(CommandSourceStack src){
         var p=player(src);if(p==null)return 0;
@@ -176,6 +192,10 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         }
         president=winner;presidentName=name(winner);termEnd=System.currentTimeMillis()+14L*24*3600*1000;
         phase=Phase.PRESIDENT;save();
+        me.copimine.fabric.PublicFeed.publishEvent("election.finished",Map.of(
+                "cycle",cycle,"round",round,"president",presidentName,"termEnd",termEnd));
+        me.copimine.fabric.PublicFeed.publishEvent("president.changed",Map.of(
+                "president",presidentName,"uuid",winner.toString(),"termEnd",termEnd));
         src.sendSuccess(()->Component.literal("Президент избран: "+presidentName),false);
         return 1;
     }
@@ -191,16 +211,23 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         boolean allowed=switch(phase){
             case IDLE->next==Phase.APPLICATIONS;
             case APPLICATIONS->next==Phase.REVIEW;
-            case REVIEW->next==Phase.DEBATES && applications.isEmpty();
+            case REVIEW->(next==Phase.CAMPAIGN||next==Phase.DEBATES) && applications.isEmpty();
+            case CAMPAIGN->next==Phase.DEBATES;
             case DEBATES->next==Phase.VOTING;
             default->false;
         };
         if(!allowed){src.sendFailure(Component.literal("Недопустимый этап или остались заявки"));return 0;}
         if(next==Phase.VOTING&&candidates.isEmpty()){src.sendFailure(Component.literal("Нет кандидатов"));return 0;}
         phase=next;votes.clear();if(next!=Phase.SECOND_ROUND)secondRound.clear();
-        save();src.sendSuccess(()->Component.literal("Фаза выборов: "+phase),false);return 1;
+        save();
+        me.copimine.fabric.PublicFeed.publishEvent("election."+switch(next){
+            case APPLICATIONS->"opened";case VOTING->"voting.started";default->"stage.changed";},Map.of(
+                "cycle",cycle,"round",round,"phase",next.name()));
+        src.sendSuccess(()->Component.literal("Фаза выборов: "+phase),false);return 1;
     }
     private void clearCycle(){
+        if(president!=null)history.add(new History(cycle,presidentName,System.currentTimeMillis()));
+        if(history.size()>50)history.subList(0,history.size()-50).clear();
         president=null;presidentName="";termEnd=0;names.clear();round=1;
         phase=Phase.IDLE;cycle++;applications.clear();candidates.clear();rejected.clear();
         votes.clear();secondRound.clear();
@@ -231,6 +258,9 @@ public final class ElectionModule implements DedicatedServerModInitializer {
             for(var e:votes.entrySet())p.setProperty("vote."+e.getKey(),e.getValue().toString());
             for(var e:names.entrySet())p.setProperty("name."+e.getKey(),e.getValue());
             p.setProperty("second",String.join(",",secondRound.stream().map(UUID::toString).toList()));
+            var h=history.stream().map(x->x.cycle()+"|"+x.president()+"|"+x.endedAt())
+                    .reduce("",(a,b)->a.isEmpty()?b:a+";"+b);
+            p.setProperty("history",h);
             var tmp=Files.createTempFile(FILE.getParent(),"election-",".tmp");
             try(var out=Files.newOutputStream(tmp)){p.store(out,"CopiMine election preview");}
             Files.move(tmp,FILE,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
@@ -262,6 +292,11 @@ public final class ElectionModule implements DedicatedServerModInitializer {
             }
             var second=p.getProperty("second","");
             if(!second.isBlank())for(var id:second.split(","))if(!id.isBlank())secondRound.add(UUID.fromString(id));
+            var h=p.getProperty("history","");
+            if(!h.isBlank())for(var row:h.split(";")){
+                var parts=row.split("\\|",3);
+                if(parts.length==3)history.add(new History(Integer.parseInt(parts[0]),parts[1],Long.parseLong(parts[2])));
+            }
         }catch(Exception e){throw new IllegalStateException("Invalid election state",e);}
     }
 }

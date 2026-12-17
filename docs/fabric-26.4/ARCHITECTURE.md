@@ -30,6 +30,9 @@ JDK 25 обязателен. Скрипт:
 - `WorldModule` — границы, закрытие Незера/Энда, эвакуация; победа открывает
   Энд через сохраняемое состояние.
 - `dungeon.*` — области, рунические врата, редактор, защита.
+- `platform.ApiModule`/`PublicFeed` — loopback read-only API и webhooks.
+- `auth.AuthModule` — AuthMe BCrypt/SHA256 adapter, выключен по умолчанию.
+- `platform.PlatformServicesModule` — spawn/TAB/ClearLag.
 
 Сервер — единственный источник урона, прогресса, наград и состояния.
 Клиент не присылает попадания и не решает исход боя.

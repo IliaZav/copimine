@@ -222,6 +222,8 @@ public final class RiftService {
         phase=EventPhase.WAVE_1;phaseTicks=0;tick=0;waveInit=false;contacted.clear();
         journal=new BlockJournal(journalFile);
         playMusic(RiftSounds.WAVE_1);save();broadcastState(true);
+        me.copimine.fabric.PublicFeed.publishEvent("event.started",Map.of(
+                "generation",generation,"wave",1));
         return 1;
     }
     public int start(ServerPlayer player){
@@ -529,6 +531,8 @@ public final class RiftService {
     }
 
     private void completeWave(ServerLevel world){
+        me.copimine.fabric.PublicFeed.publishEvent("event.wave.changed",Map.of(
+                "wave",state.wave,"phase",phase.name(),"generation",state.generation));
         if(state.official)awardWave(world,state.wave);
         cleanupWave(world);
         if(state.wave>=7){
@@ -1376,6 +1380,8 @@ public final class RiftService {
         var phaseNow=BossPhase.values()[Math.max(boss.phase(),BossPhasePolicy.phaseFor(boss.getHealth(),boss.getMaxHealth()).rank())];
         if(phaseNow.rank()>boss.phase()){
             boss.phase(phaseNow.rank());
+            me.copimine.fabric.PublicFeed.publishEvent("event.boss.phase.changed",Map.of(
+                    "phase",phaseNow.name(),"health",boss.getHealth(),"generation",generation));
             if(boss.phase()>=2)startCrown(world);
             playMusic(bossMusic(phaseNow));
             if(phaseNow==BossPhase.LAST_SEAL){bossTransition=480;fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),24,0,0,0xFFFFFF,480,"last_seal");}
@@ -1601,6 +1607,11 @@ public final class RiftService {
         playMusic(RiftSounds.VICTORY);
         save();broadcastState(true);
         announce("Энд открыт. Победители увековечены у монумента.");
+        me.copimine.fabric.PublicFeed.publishEvent("event.completed",Map.of(
+                "generation",state.generation,"wave",state.wave));
+        me.copimine.fabric.PublicFeed.publish("event/leaderboard",
+                state.roster.stream().map(id->Map.of("uuid",id.toString(),
+                        "name",player(id)==null?id.toString():player(id).getName().getString())).toList());
     }
     private void buildMonument(ServerLevel world) throws IOException {
         var c=arena.core();

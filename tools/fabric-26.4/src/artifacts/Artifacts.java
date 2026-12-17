@@ -100,6 +100,10 @@ public final class Artifacts implements DedicatedServerModInitializer {
         register("lost_compass",Ability.COMPASS);
     }
     @Override public void onInitializeServer(){
+        var artifacts=new ArrayList<Map<String,Object>>();
+        ITEMS.forEach((id,item)->artifacts.add(Map.of("id",id,"name",displayName(id),
+                "ability",item.ability().name())));
+        me.copimine.fabric.PublicFeed.publish("artifacts",artifacts);
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmartifacts").requires(hasPermission(
                     new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));

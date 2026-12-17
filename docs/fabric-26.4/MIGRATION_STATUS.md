@@ -32,6 +32,8 @@
 - Economy: PostgreSQL-адаптер к существующей схеме `cmv4_*` с транзакциями и
   идемпотентностью; без настроенного URL ничего не подменяет.
 - Admin: `/cmadmin` и серверные проверки прав.
+- Platform: loopback API, webhooks, AuthMe adapter (disabled), ClearLag/TAB/spawn,
+  offline bank transfers, election campaign/history, deeper alchemy.
 - Персональное сохранение инвентаря участника при смерти без изменения
   `keepInventory` мира.
 

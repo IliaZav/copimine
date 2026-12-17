@@ -117,6 +117,15 @@ public final class TrampleTest implements Trample.Output {
             me.copimine.fabric.election.Ballot.count(List.of(a,a,b,c),false).finalists().size()!=3)
             throw new AssertionError("ballot tie or majority");
         System.out.println("Election ties, majority and 49 resonance puzzles OK");}
+        for(int seed=0;seed<997;seed++){
+            var alchemy=me.copimine.fabric.narcotics.AlchemySession.begin(seed);
+            for(int step=0;step<20&&!alchemy.finished()&&!alchemy.failed();step++)
+                alchemy=alchemy.act(me.copimine.fabric.narcotics.AlchemySession.Action.values()[step%4]);
+            if(alchemy.stage()<0||alchemy.stage()>4||alchemy.energy()<0||alchemy.stability()<0
+                    ||alchemy.quality()<0||alchemy.quality()>100)
+                throw new AssertionError("alchemy bounds "+seed);
+        }
+        System.out.println("Alchemy energy, stability and quality bounds OK");
         verifyFootwork();
         verifySiege();
         for(int i=0;i<360;i++){

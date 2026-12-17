@@ -11,13 +11,11 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.sounds.SoundEvents;
 import static net.minecraft.commands.Commands.*;
-import static com.mojang.brigadier.arguments.StringArgumentType.*;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
 final class Laboratory {
-    private record Batch(ServerLevel level,BlockPos pos,String id,UUID key,long until,Resonance puzzle){}
+    private record Batch(ServerLevel level,BlockPos pos,String id,UUID key,long until,AlchemySession puzzle){}
     private final Map<UUID,Batch> batches=new HashMap<>();
     void register(){
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->batches.remove(handler.player.getUUID()));
@@ -27,9 +25,9 @@ final class Laboratory {
             if(b!=null && valid(p,b))display(p,b);
             else Panel.show(p,"recipes",NarcoticsModule.ITEMS.keySet().toArray(String[]::new));
             return 1;
-        }).then(literal("start").then(argument("id",word()).executes(c->start(c.getSource().getPlayerOrException(),getString(c,"id")))))
-          .then(literal("step").then(argument("key",word()).then(argument("keypad",IntegerArgumentType.integer(0,2))
-          .executes(c->step(c.getSource().getPlayerOrException(),getString(c,"key"),IntegerArgumentType.getInteger(c,"keypad"))))))));
+        }).then(literal("start").then(argument("id",net.minecraft.commands.arguments.StringArgument.word()).executes(c->start(c.getSource().getPlayerOrException(),net.minecraft.commands.arguments.StringArgument.getString(c,"id")))))
+          .then(literal("step").then(argument("key",net.minecraft.commands.arguments.StringArgument.word()).then(argument("keypad",net.minecraft.commands.arguments.IntegerArgument.integer(0,3))
+          .executes(c->step(c.getSource().getPlayerOrException(),net.minecraft.commands.arguments.StringArgument.getString(c,"key"),net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"keypad"))))))));
     }
     private boolean valid(ServerPlayer p,Batch b){
         return p.isAlive() && !p.isSpectator() && p.level()==b.level && b.level.getGameTime()<=b.until
@@ -46,33 +44,39 @@ final class Laboratory {
         }
         if(!p.getAbilities().instabuild)hand.shrink(1);
         var b=new Batch(p.level(),hit.getBlockPos(),id,UUID.randomUUID(),p.level().getGameTime()+900,
-                Resonance.begin(p.getRandom().nextInt(49)));
+                AlchemySession.begin(p.getRandom().nextInt(997)));
         batches.put(p.getUUID(),b);display(p,b);return 1;
     }
     private void display(ServerPlayer p,Batch b){
         var r=b.puzzle;
-        Panel.show(p,"lab",b.id,"Печать "+(r.stage()+1)+" / 3    •    запас ошибок "+r.focus(),
-            "Совместите метки на круге от 0 до 6","Сейчас   "+r.dial()+"     →     цель   "+r.target(),
-            "Руна +1     Пульс +3     Лёд −2","После 6 снова идёт 0",
-            "Осталось при открытии   "+((b.until-b.level.getGameTime()+19)/20)+" с",b.key.toString());
+        Panel.show(p,"lab",b.id,
+            "Энергия "+r.energy()+"%    Стабильность "+r.stability()+"%    Качество "+r.quality()+"%",
+            "Печать "+(r.stage()+1)+" / "+AlchemySession.STAGES+"    •    запас "+r.focus(),
+            "Совместите метки 0..6: сейчас "+r.dial()+"   →   цель "+r.target(),
+            "Руна +1     Пульс +3     Сброс давления     Стабилизация",
+            "Осталось "+Math.max(0,(b.until-b.level.getGameTime()+19)/20)+" с",b.key.toString());
     }
     private int step(ServerPlayer p,String key,int button){
         var b=batches.get(p.getUUID());
         if(b==null || !b.key.toString().equals(key))return 0;
         batches.remove(p.getUUID());
         if(!valid(p,b)){p.sendSystemMessage(Component.literal("Связь со стойкой потеряна"));return 0;}
-        var r=b.puzzle.step(button);
+        var r=b.puzzle.act(switch(button){case 0->AlchemySession.Action.RUNE;
+            case 1->AlchemySession.Action.PULSE;case 2->AlchemySession.Action.VENT;
+            case 3->AlchemySession.Action.STABILIZE;default->throw new IllegalArgumentException();});
         boolean tuned=r.stage()>b.puzzle.stage();
         p.playSound(tuned?SoundEvents.AMETHYST_BLOCK_CHIME:SoundEvents.ANVIL_LAND,1,tuned?1.4f:.7f);
         if(r.finished()){
-            var out=new ItemStack(NarcoticsModule.ITEMS.get(b.id),r.focus()==3?2:1);
+            int quality=r.finalQuality();
+            int count=quality>=80?3:quality>=55?2:1;
+            var out=new ItemStack(NarcoticsModule.ITEMS.get(b.id),count);
             out.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,Component.literal(b.id));
             if(!p.getInventory().add(out) && !out.isEmpty()){
                 var drop=new net.minecraft.world.entity.item.ItemEntity(p.level(),p.getX(),p.getY(),p.getZ(),out);
                 drop.setTarget(p.getUUID());p.level().addFreshEntity(drop);
             }
-            Panel.show(p,"lab",b.id,"Все три печати собраны",r.focus()==3?"Идеальная серия • 2 предмета":"Получен 1 предмет","");
-        }else if(r.focus()<=0)Panel.show(p,"lab",b.id,"Резонанс погас","Попытка завершена","");
+            Panel.show(p,"lab",b.id,"Печати собраны • качество "+quality+"%","Получено "+count+" предмет(а)","");
+        }else if(r.failed())Panel.show(p,"lab",b.id,"Резонанс потерян","Основа стабилизировалась впустую","");
         else{
             var next=new Batch(b.level,b.pos,b.id,UUID.randomUUID(),b.until,r);
             batches.put(p.getUUID(),next);display(p,next);

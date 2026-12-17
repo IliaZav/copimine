@@ -137,6 +137,27 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                 json.dumps({'parent':'minecraft:block/cube_all','textures':{'all':texture}}).encode())
             add('assets/copimine/models/item/'+name+'.json',
                 json.dumps({'parent':'copimine:block/'+name}).encode())
+        recipes={
+            'bank_terminal':{
+                'type':'minecraft:crafting_shaped','category':'misc',
+                'pattern':['IGI','GDG','III'],
+                'key':{'I':'minecraft:iron_ingot','G':'minecraft:gold_ingot',
+                       'D':'minecraft:diamond'},
+                'result':{'id':'copimine:bank_terminal','count':1}},
+            'election_tribune':{
+                'type':'minecraft:crafting_shaped','category':'misc',
+                'pattern':['PPP','PBP','PAP'],
+                'key':{'P':'minecraft:dark_oak_planks','B':'minecraft:book',
+                       'A':'minecraft:gold_ingot'},
+                'result':{'id':'copimine:election_tribune','count':1}},
+            'admin_console':{
+                'type':'minecraft:crafting_shaped','category':'misc',
+                'pattern':['DRD','RAR','DRD'],
+                'key':{'D':'minecraft:deepslate_tiles','R':'minecraft:redstone',
+                       'A':'minecraft:amethyst_shard'},
+                'result':{'id':'copimine:admin_console','count':1}}}
+        for name,recipe in recipes.items():
+            add('data/copimine/recipe/'+name+'.json',json.dumps(recipe).encode())
         for name,kind in [('rift_charge','heart_lit'),('rift_seal','seal')]:
             add('assets/copimine/textures/item/'+name+'.png',material(kind,64))
             model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/'+name}}

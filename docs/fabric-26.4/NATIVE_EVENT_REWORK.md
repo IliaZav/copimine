@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `41abe87f78023158e408bf47d662280e729dea35b0052da8a98354fb32e43483`
+SHA-256: `491ff4dc2259c33afc8b92f9a3435e10b442a35da2e68b2e781bcd20e6f7e6ce`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -87,6 +87,14 @@ requires the cauldron and heat source to remain present.
 The Nether variant requires a cauldron in the Nether over soul sand with soul
 fire. It unlocks `ashveil`, `soulfire` and `voidtear`; the same cauldron can
 still brew the ordinary recipes.
+
+Crafts:
+
+- bank terminal — iron ingots, gold ingots and a diamond in a 3×3 pattern;
+- election tribune — dark oak planks, a book and a gold ingot;
+- admin console — deepslate tiles, redstone and an amethyst shard.
+
+The recipe JSON ships under `data/copimine/recipe/` in the built JAR.
 
 ## Interfaces and economy
 

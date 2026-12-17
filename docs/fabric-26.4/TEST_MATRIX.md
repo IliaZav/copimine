@@ -27,6 +27,7 @@
 | `/cmelection status` | RCON | PASS |
 | `/cmadmin performance` | RCON | PASS |
 | `/cmblocks list` | RCON | PASS: 3 service blocks |
+| Сервисные крафты | `data/copimine/recipe` | PASS: три рецепта загружаются |
 | `/cmmap status` + `/api/v1/map` | RCON + loopback HTTP | PASS: BlueMap 5.31, 127.0.0.1:8100 |
 | `setblock ... copimine:bank_terminal` | RCON | PASS |
 | Алхимический котёл | `UseBlockCallback` | BLOCKED: реальный клиент не проверялся |

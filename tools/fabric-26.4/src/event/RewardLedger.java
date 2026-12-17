@@ -4,11 +4,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 
-/**
- * Exactly-once award ledger. A key is committed only after the award has been
- * inserted into the player's inventory by the caller. Replaying a generation
- * can never pay twice.
- */
+/** Durable reservation before delivery. A failed disk write must not consume the key. */
 public final class RewardLedger {
     private final Path file;
     private final Set<String> paid=new LinkedHashSet<>();
@@ -23,13 +19,14 @@ public final class RewardLedger {
     }
     public boolean paid(String key){return paid.contains(key);}
     public boolean commit(String key) throws IOException {
-        if(!paid.add(key)) return false;
+        if(paid.contains(key))return false;
         Files.createDirectories(file.getParent());
         var tmp=Files.createTempFile(file.getParent(),"rewards-",".tmp");
         try {
-            Files.write(tmp,paid.stream().sorted().toList());
+            Files.write(tmp,java.util.stream.Stream.concat(paid.stream(),java.util.stream.Stream.of(key)).sorted().toList());
             Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         } finally {Files.deleteIfExists(tmp);}
+        paid.add(key);
         return true;
     }
     public int size(){return paid.size();}

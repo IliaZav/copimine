@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
  * invisible vanilla carrier: the entity owns its hitbox, health, state and AI.
  */
 public final class RiftMobs {
+    public static final EntityType<Tower> TOWER=type("siege_tower",Tower::new,5,11,0);
+    public static final EntityType<Tower> KEEP=type("siege_keep",Tower::new,7,17,0);
     public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f,180);
     public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f,80);
     public static final EntityType<Guardian> GUARDIAN=type("rift_guardian",Guardian::new,2.6f,5f,900);
@@ -154,7 +156,34 @@ public final class RiftMobs {
         @Override protected void addAdditionalSaveData(ValueOutput out){}
     }
 
+    public static final class Tower extends Structure {
+        private static final EntityDataAccessor<Long> RISE=SynchedEntityData.defineId(Tower.class,EntityDataSerializers.LONG);
+        private static final EntityDataAccessor<Boolean> FALL=SynchedEntityData.defineId(Tower.class,EntityDataSerializers.BOOLEAN);
+        @Override protected void defineSynchedData(SynchedEntityData.Builder data) {
+            super.defineSynchedData(data);
+            data.define(RISE,0L);
+            data.define(FALL,false);
+        }
+        public void animate(boolean fall){
+            entityData.set(RISE,level().getGameTime());
+            entityData.set(FALL,fall);
+        }
+        public boolean collapsing(){return entityData.get(FALL);}
+        public float progress(float partial){
+            return Math.clamp((level().getGameTime()-entityData.get(RISE)+partial)/(collapsing()?38f:50f),0f,1f);
+        }
+        public int form(){return maxHp()-1;}
+        public void form(int stage){setup(generation(),stage+1);}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,net.minecraft.world.damagesource.DamageSource source,float amount){return false;}
+        public Tower(EntityType<Tower> type,Level world){super(type,world);}
+        @Override public boolean isPushable(){return false;}
+        @Override public boolean canBeCollidedWith(Entity other){return isAlive() && !collapsing();}
+        @Override public void push(Entity other){}
+        @Override public void push(double x,double y,double z){}
+    }
     public static final class Ram extends Actor {
+        @Override public boolean isPushable(){return false;}
+        public void motion(int id){mode(id);entityData.set(START,id==0?-1L:level().getGameTime());}
         private static final EntityDataAccessor<Integer> BEATS=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.LONG);
         private static final EntityDataAccessor<Integer> MODE=SynchedEntityData.defineId(Ram.class,EntityDataSerializers.INT);
@@ -166,12 +195,13 @@ public final class RiftMobs {
         public int mode(){return entityData.get(MODE);}
         public void mode(int value){entityData.set(MODE,value);}
         public void beginStomp(long tick,int participants){
+            mode(0);
             entityData.set(BEATS,me.copimine.endevent.domain.RamMovingEarthquakePolicy.beatsFor(participants));
             entityData.set(START,tick);
         }
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel world,
                                             net.minecraft.world.damagesource.DamageSource source,float amount){
-            if(armour()>0) amount*=0.22f;
+            if(armour()>0)return false;
             return super.hurtServer(world,source,amount);
         }
         public void stopStomp(){entityData.set(START,-1L);}
@@ -181,6 +211,16 @@ public final class RiftMobs {
         }
     }
     public static final class Echo extends Actor {
+        public me.copimine.fabric.event.EchoDuel duel;
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
+                net.minecraft.world.damagesource.DamageSource source,float amount) {
+            if(duel==null || !(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
+                    || !duel.owner().equals(p.getUUID()) || !RiftService.get().participant(p))return false;
+            boolean hit=super.hurtServer(level,source,amount);
+            if(hit)duel.received(p);
+            return hit;
+        }
+        @Override protected void dropEquipment(net.minecraft.server.level.ServerLevel level){}
         public Echo(EntityType<Echo> type,Level level) {super(type,level);}
         /** Owner id encoded in the variant field; the client resolves the skin. */
         public void owner(int entityId){form(entityId);}
@@ -188,16 +228,25 @@ public final class RiftMobs {
     public static final class Guardian extends Actor {
         private static final EntityDataAccessor<Integer> PHASE=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Integer> CAST=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
+        private static final EntityDataAccessor<Long> CAST_START=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.LONG);
         private static final EntityDataAccessor<Integer> CAST_TICKS=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
+        public double healthScale=1;
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
+                net.minecraft.world.damagesource.DamageSource source,float amount) {
+            if(role()==8 && (!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
+                    || !RiftService.get().participant(p)))return false;
+            return super.hurtServer(level,source,(float)(amount/Math.max(1,healthScale)));
+        }
         public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){
-            super.defineSynchedData(data);data.define(PHASE,0);data.define(CAST,0);data.define(CAST_TICKS,0);
+            super.defineSynchedData(data);data.define(PHASE,0);data.define(CAST,0);data.define(CAST_TICKS,0);data.define(CAST_START,0L);
         }
         public int phase(){return entityData.get(PHASE);}
         public void phase(int value){entityData.set(PHASE,Math.clamp(value,0,3));}
         public int cast(){return entityData.get(CAST);}
         public int castTicks(){return entityData.get(CAST_TICKS);}
-        public void cast(int id,int ticks){entityData.set(CAST,id);entityData.set(CAST_TICKS,ticks);}
+        public float castAge(float partial){return level().getGameTime()-entityData.get(CAST_START)+partial;}
+        public void cast(int id,int ticks){entityData.set(CAST_START,level().getGameTime());entityData.set(CAST,id);entityData.set(CAST_TICKS,ticks);}
     }
 
     /** Non-living authored construction. Damage and lifecycle are server-owned. */

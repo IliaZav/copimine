@@ -79,7 +79,8 @@ public final class RiftServer implements DedicatedServerModInitializer {
         }
     }
     @Override public void onInitializeServer() {
-        me.copimine.fabric.event.PlayerProtection.register();
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register(
+                (entity,source)->RiftService.get().recordDeath(entity));
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment) ->
             dispatcher.register(literal("cmrift")
                 .requires(net.minecraft.commands.Commands.hasPermission(new net.minecraft.server.permissions.PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
@@ -103,7 +104,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     })))
                 .then(literal("selftest").executes(c->{
                     int result=RiftService.get().selftest(c.getSource().getServer());
-                    c.getSource().sendSuccess(()->Component.literal(result==1?"SELFTEST OK: 7 волн и босс прошли серверный цикл.":"SELFTEST занят официальной попыткой."),false);
+                    c.getSource().sendSuccess(()->Component.literal(result==1?"SELFTEST queued. See server log for results.":"SELFTEST занят официальной попыткой."),false);
                     return result;
                 }))
                 .then(literal("start").executes(c->RiftService.get().start(c.getSource().getPlayerOrException())))
@@ -123,7 +124,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                     c.getSource().sendSuccess(()->Component.literal(result==1?"Попытка восстановлена":"Нет восстановления"),false);
                     return result;
                 }))
-                .then(literal("cleanup").executes(c->{RiftService.get().cleanup(true);stop();
+                .then(literal("cleanup").executes(c->{if(RiftService.get().active() || !RiftService.get().cleanup(true))return 0;stop();
                     c.getSource().sendSuccess(()->Component.literal("Сцены и мобы ивента очищены."),false);return 1;}))
                 .then(literal("arena")
                     .executes(c->RiftService.get().status(c.getSource().getPlayerOrException()))
@@ -188,7 +189,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             stop();
-            RiftService.get().cleanup(true);
+            RiftService.get().shutdown();
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (preview!=null && (--remaining<=0 || viewer.hasDisconnected() || !viewer.isAlive()

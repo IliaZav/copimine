@@ -51,7 +51,7 @@ public final class Protocol implements ModInitializer {
               int color,int ticks,String label) implements CustomPacketPayload {
         public static final Type<Fx> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","fx_v3"));
         public static final byte RING=0,GEYSER=1,BEAM=2,SWEEP=3,TENTACLE=4,SPAWN=5,
-                DEBRIS=6,CINEMATIC=7,MUSIC=8,SHAKE=9,SLASH=10,PROJECTILE=11;
+                DEBRIS=6,CINEMATIC=7,MUSIC=8,SHAKE=9,SLASH=10,PROJECTILE=11,CROWN=12,BATTERY=13;
         Fx(RegistryFriendlyByteBuf b){
             this(b.readByte(),b.readDouble(),b.readDouble(),b.readDouble(),
                 b.readDouble(),b.readDouble(),b.readDouble(),b.readInt(),b.readVarInt(),b.readUtf(64));
@@ -102,6 +102,7 @@ public final class Protocol implements ModInitializer {
     }
 
     public void onInitialize() {
+        me.copimine.fabric.event.ArenaLease.register();
         RiftMobs.register();
         RiftSounds.register();
         me.copimine.fabric.items.EventItems.register();

@@ -29,7 +29,7 @@ public final class RunState {
         return state;
     }
     public boolean active(){
-        return official && !phase.equals("UNCONFIGURED") && !phase.equals("UNLOCKED") && !phase.equals("CLEAN");
+        return !phase.equals("UNCONFIGURED") && !phase.equals("UNLOCKED") && !phase.equals("CLEAN");
     }
     public void save(Path file) throws IOException {
         Files.createDirectories(file.getParent());
@@ -45,7 +45,7 @@ public final class RunState {
         p.setProperty("deliveries",Integer.toString(deliveries));
         p.setProperty("cycles",Integer.toString(cycles));
         p.setProperty("official",Boolean.toString(official));
-        p.setProperty("roster",roster.stream().map(UUID::toString).sorted().reduce("",(a,b)->a.isEmpty()?b:a+","+b));
+        p.setProperty("roster",roster.stream().map(UUID::toString).reduce("",(a,b)->a.isEmpty()?b:a+","+b));
         p.setProperty("paid",String.join(",",paid));
         var tmp=Files.createTempFile(file.getParent(),"run-",".tmp");
         try {

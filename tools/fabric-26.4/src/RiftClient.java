@@ -38,7 +38,10 @@ public final class RiftClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler,game) -> {
             fronts=List.of();RiftVfx.clear();EventHud.reset();
         });
-        ClientPlayNetworking.registerGlobalReceiver(Protocol.State.ID,(f,ctx) -> EventHud.accept(f));
+        ClientPlayNetworking.registerGlobalReceiver(Protocol.State.ID,(f,ctx) -> {
+            if(f.generation()==0){fronts=List.of();RiftVfx.clear();EventHud.reset();return;}
+            EventHud.accept(f);
+        });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Fx.ID,(f,ctx) -> {
             RiftVfx.accept(f);
             if(f.kind()==Protocol.Fx.CINEMATIC)EventHud.acceptCinematic(f.label(),f.ticks());

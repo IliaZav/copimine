@@ -5,6 +5,7 @@ import java.util.List;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import me.copimine.fabric.Protocol;
+import me.copimine.fabric.SiegeBallistics;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -17,38 +18,56 @@ public final class RiftVfx {
     private static final int MAX_EFFECTS=64;
     private record Entry(Protocol.Fx fx,long start){}
     private static volatile List<Entry> entries=List.of();
+    private static volatile Entry crown;
+    private static final Identifier TENDRIL=Identifier.fromNamespaceAndPath("copimineclient","textures/entity/end_rift_tentacle_hd.png");
     private static final Identifier WHITE=Identifier.fromNamespaceAndPath("copimine","textures/effect/white.png");
 
     public static void accept(Protocol.Fx fx){
         var level=Minecraft.getInstance().level;
         long now=level==null?0:level.getGameTime();
+        if(fx.kind()==Protocol.Fx.CROWN){
+            crown=fx.ticks()==0?null:new Entry(fx,now);
+            return;
+        }
         var next=new ArrayList<>(entries);
         next.removeIf(e->now-e.start>e.fx.ticks());
+        if(fx.kind()==Protocol.Fx.BATTERY && fx.ticks()==0){
+            next.removeIf(e->e.fx.kind()==Protocol.Fx.BATTERY && (fx.label().equals("cancel")
+                    || fx.a()==e.fx.a() && fx.b()==e.fx.b() && fx.c()==e.fx.c()));
+            entries=List.copyOf(next);return;
+        }
         if(next.size()>=MAX_EFFECTS)next.removeFirst();
         next.add(new Entry(fx,now));
         entries=List.copyOf(next);
     }
-    public static void clear(){entries=List.of();}
+    public static void clear(){entries=List.of();crown=null;}
 
     public static void register(){
         LevelRenderEvents.COLLECT_SUBMITS.register(ctx->{
             var list=entries;var level=Minecraft.getInstance().level;
-            if(list.isEmpty()||level==null)return;
+            if(level==null)return;
             var layer=RenderTypes.entityTranslucentEmissive(WHITE);
             var camera=ctx.levelState().cameraRenderState.pos;
             var pose=new PoseStack();
+            double now=ctx.levelState().gameTime+ctx.levelState().worldPartialTicks;
+            var scene=crown;
+            if(scene!=null && now>=scene.start && now-scene.start<scene.fx.ticks()){
+                var f=scene.fx;
+                if(f.label().equals("abyss"))
+                    ctx.submitNodeCollector().submitCustomGeometry(pose,RenderTypes.entityCutout(TENDRIL),
+                        (matrix,out)->ArenaCrown.draw(matrix,out,f,now-scene.start,camera,false));
+                ctx.submitNodeCollector().submitCustomGeometry(pose,layer,
+                        (matrix,out)->ArenaCrown.draw(matrix,out,f,now-scene.start,camera,true));
+            }
+            if(list.isEmpty() || now>list.getLast().start+600)return;
             ctx.submitNodeCollector().submitCustomGeometry(pose,layer,(matrix,out)->{
-                long now=level.getGameTime();
                 for(var e:list){
-                    double age=now-e.start+eAge(level);
-                    if(age<0||age>e.fx.ticks())continue;
+                    double age=now-e.start;
+                    if(age<0||age>e.fx.ticks() || camera.distanceToSqr(e.fx.x(),e.fx.y(),e.fx.z())>160*160)continue;
                     draw(matrix,out,e.fx,age,camera);
                 }
             });
         });
-    }
-    private static double eAge(net.minecraft.client.multiplayer.ClientLevel level){
-        return Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
     }
     private static void draw(PoseStack.Pose pose,VertexConsumer out,Protocol.Fx f,double age,Vec3 camera){
         double t=Math.clamp(age/Math.max(1,f.ticks()),0,1);
@@ -56,20 +75,51 @@ public final class RiftVfx {
         int color=(alpha<<24)|(f.color()&0xFFFFFF);
         double cx=f.x()-camera.x,cy=f.y()-camera.y,cz=f.z()-camera.z;
         switch(f.kind()){
-            case Protocol.Fx.RING -> ring(pose,out,cx,cy,cz,Math.max(1,f.label().equals("final")?18:12)*t,color,0.08);
+            case Protocol.Fx.RING -> ring(pose,out,cx,cy,cz,(f.a()>0?f.a():12)*t,color,0.08);
             case Protocol.Fx.SPAWN -> {
                 ring(pose,out,cx,cy+.05,cz,3+5*t,color,0.1);
                 pillar(pose,out,cx,cy,cz,2.4,6*(1-t),color);
             }
             case Protocol.Fx.GEYSER -> {
-                pillar(pose,out,cx,cy,cz,1.4,Math.max(2,f.a())*2,color);
+                double eruption=Math.sin(Math.PI*Math.pow(t,.69));
+                pillar(pose,out,cx,cy,cz,Math.max(.35,f.a())*eruption,Math.max(2,f.b())*eruption,color);
+                pillar(pose,out,cx,cy,cz,.48*eruption,Math.max(3,f.b()+1)*eruption,(alpha<<24)|0xffe189);
                 ring(pose,out,cx,cy+.1,cz,2.4+2.6*t,color,0.08);
             }
             case Protocol.Fx.BEAM -> beam(pose,out,cx,cy,cz,
                     f.a()-camera.x,f.b()-camera.y,f.c()-camera.z,.22+ .2*(1-t),color);
-            case Protocol.Fx.SWEEP -> ring(pose,out,cx,cy,cz,Math.max(2,f.a()*t),color,0.18);
+            case Protocol.Fx.SWEEP -> {
+                for(int trail=0;trail<5;trail++){
+                    double a=me.copimine.fabric.GuardianArc.heading(f.b(),age-trail*.75);
+                    double co=Math.cos(a),si=Math.sin(a);
+                    int tint=((215-trail*40)<<24)|(trail==0?0xffebfe:f.color()&0xffffff);
+                    beam(pose,out,cx+co*2,cy,cz+si*2,cx+co*f.a(),cy,cz+si*f.a(),.38,tint);
+                    if(trail==0)for(int j=0;j<20;j++){
+                        double r=2+(f.a()-2)*j/19.0;
+                        double h=.45-.26*j/19.0;
+                        box(pose,out,cx+r*co,cy+.14*Math.sin(j+age*.3),cz+r*si,h,h,h,tint);
+                    }
+                }
+            }
             case Protocol.Fx.SLASH -> ring(pose,out,cx,cy,cz,1.2+2.4*t,color,0.06);
             case Protocol.Fx.TENTACLE -> tentacle(pose,out,cx,cy,cz,f.a(),8,color,t);
+            case Protocol.Fx.BATTERY -> {
+                var shot=new SiegeBallistics(new Vec3(cx,cy,cz),
+                        new Vec3(f.a()-camera.x,f.b()-camera.y,f.c()-camera.z),f.label().equals("cannon"));
+                var q=shot.at(age);var dest=shot.target();
+                ring(pose,out,dest.x,dest.y+.06,dest.z,3,0xCC000000|f.color(),.09);
+                ring(pose,out,dest.x,dest.y+.08,dest.z,3*(1-t),0xAF000000|f.color(),.055);
+                box(pose,out,q.x,q.y,q.z,.43,.43,.43,0xFF493743);
+                for(int i=0;i<5;i++){
+                    double a=age*.23+i*2*Math.PI/5;
+                    box(pose,out,q.x+.39*Math.cos(a),q.y+.28*Math.sin(a),q.z+.39*Math.sin(a),
+                        .23,.23,.23,i==0?0xFF000000|f.color():0xFF796676);
+                }
+                for(int i=1;i<=5;i++){
+                    var tail=shot.at(age-i*.55);double w=.27-i*.04;
+                    box(pose,out,tail.x,tail.y,tail.z,w,w,w,((180-i*28)<<24)|f.color());
+                }
+            }
             case Protocol.Fx.DEBRIS -> {
                 for(int i=0;i<6;i++){double a=i*1.7;
                     box(pose,out,cx+Math.cos(a)*2*t,cy+Math.sin(a*2)*2*t,cz+Math.sin(a)*2*t,.25,.25,.25,color);}

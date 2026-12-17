@@ -27,14 +27,17 @@ import static net.minecraft.commands.Commands.*;
 public final class EconomyModule implements DedicatedServerModInitializer {
     private static final Path DIR=FabricLoader.getInstance().getConfigDir().resolve("copimine");
     private static final Path CONFIG=DIR.resolve("economy.properties");
-    private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{
+    private final ExecutorService worker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(128),r->{
         var t=new Thread(r,"CopiMine-Economy");t.setDaemon(true);return t;});
     private String url,user,password;
     private volatile boolean ready;
-    private net.minecraft.server.MinecraftServer server;
+    private record Account(UUID id,String name) {
+        static Account snapshot(ServerPlayer p){return new Account(p.getUUID(),p.getName().getString());}
+    }
 
     @Override public void onInitializeServer(){
         loadConfig();
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(s->worker.shutdown());
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmeco");
             root.then(literal("balance").executes(c->balance(c.getSource(),c.getSource().getPlayerOrException()))
@@ -51,7 +54,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                         net.minecraft.commands.arguments.LongArgument.getLong(c,"amount"))))));
             root.then(literal("history").executes(c->history(c.getSource(),
                 c.getSource().getPlayerOrException())));
-            root.then(literal("admin").then(literal("credit").then(argument("player",EntityArgument.player())
+            root.then(literal("admin").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN))).then(literal("credit").then(argument("player",EntityArgument.player())
                 .then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1_000_000_000))
                     .then(literal("confirm").executes(c->admin(c.getSource(),EntityArgument.getPlayer(c,"player"),
                         net.minecraft.commands.arguments.LongArgument.getLong(c,"amount"),true))))))
@@ -102,68 +105,78 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         return DriverManager.getConnection(url,user,password);
     }
     private static String account(UUID id){return "ar:"+id;}
-    private int balance(CommandSourceStack src,ServerPlayer target){
+    private int balance(CommandSourceStack src,ServerPlayer player){
+        var target=Account.snapshot(player);
         async(src,()->{
             try(var c=open()){
                 long value=scalar(c,"SELECT COALESCE(balance,0) FROM cmv4_bank_accounts WHERE account_id=? AND status='ACTIVE'",
-                        account(target.getUUID()));
-                return target.getName().getString()+": "+value+" AR";
+                        account(target.id()));
+                return target.name()+": "+value+" AR";
             }
         });
         return 1;
     }
-    private int pay(CommandSourceStack src,ServerPlayer from,ServerPlayer to,long amount){
+    private int pay(CommandSourceStack src,ServerPlayer sender,ServerPlayer recipient,long amount){
+        var from=Account.snapshot(sender);
+        var to=Account.snapshot(recipient);
         async(src,()->{
             String idem="transfer:"+UUID.randomUUID();
             try(var c=open()){
                 c.setAutoCommit(false);
-                String a=account(from.getUUID()),b=account(to.getUUID());
+                String a=account(from.id()),b=account(to.id());
                 if(a.equals(b))return "Нельзя перевести самому себе";
-                ensureAccount(c,a,from);
-                ensureAccount(c,b,to);
-                long ab=lock(c,a),bb=lock(c,b);
+                boolean forward=a.compareTo(b)<0;
+                ensureAccount(c,forward?a:b,forward?from:to);
+                ensureAccount(c,forward?b:a,forward?to:from);
+                long first=lock(c,forward?a:b),second=lock(c,forward?b:a);
+                long ab=forward?first:second,bb=forward?second:first;
+                long after=Math.addExact(bb,amount);
                 if(ab<amount){c.rollback();return "Недостаточно средств: "+ab;}
                 long now=System.currentTimeMillis();
-                update(c,a,ab-amount,now);update(c,b,bb+amount,now);
-                insertLedger(c,UUID.randomUUID().toString(),a,b,from.getUUID().toString(),
-                        "TRANSFER_OUT",amount,ab-amount,idem,"player","to:"+to.getUUID(),now);
-                insertLedger(c,UUID.randomUUID().toString(),b,a,to.getUUID().toString(),
-                        "TRANSFER_IN",amount,bb+amount,idem,"player","from:"+from.getUUID(),now);
+                update(c,a,ab-amount,now);update(c,b,after,now);
+                insertLedger(c,idem+":out",a,b,from.id().toString(),
+                        "TRANSFER_OUT",amount,ab-amount,idem+":out",from.name(),"to:"+to.id(),now);
+                insertLedger(c,idem+":in",b,a,to.id().toString(),
+                        "TRANSFER_IN",amount,after,idem+":in",from.name(),"from:"+from.id(),now);
                 try(var st=c.prepareStatement("INSERT INTO cmv4_bank_transfers(tx_id,from_account_id,to_account_id,amount,currency,status,idempotency_key,created_at,actor,details) VALUES(?,?,?,?, 'AR','COMMITTED',?,?,?,?)")){
-                    st.setString(1,UUID.randomUUID().toString());st.setString(2,a);st.setString(3,b);
-                    st.setLong(4,amount);st.setString(5,idem);st.setLong(6,now);st.setString(7,"player");
+                    st.setString(1,idem);st.setString(2,a);st.setString(3,b);
+                    st.setLong(4,amount);st.setString(5,idem);st.setLong(6,now);st.setString(7,from.name());
                     st.setString(8,"minecraft transfer");st.executeUpdate();
                 }
                 c.commit();
-                return "Переведено "+amount+" AR игроку "+to.getName().getString();
+                return "Переведено "+amount+" AR игроку "+to.name();
             }
         });
         return 1;
     }
-    private int admin(CommandSourceStack src,ServerPlayer target,long amount,boolean credit){
+    private int admin(CommandSourceStack src,ServerPlayer player,long amount,boolean credit){
+        if(!src.permissions().hasPermission(Permissions.COMMANDS_ADMIN))return 0;
+        var target=Account.snapshot(player);
+        var administrator=src.getEntity()==null?"console":src.getEntity().getUUID().toString();
         async(src,()->{
             try(var c=open()){
-                c.setAutoCommit(false);String a=account(target.getUUID());
+                c.setAutoCommit(false);String a=account(target.id());
                 ensureAccount(c,a,target);
                 long before=lock(c,a);
-                long after=before+amount;
+                long after=Math.addExact(before,amount);
                 if(after<0){c.rollback();return "Баланс не может стать отрицательным";}
                 long now=System.currentTimeMillis();update(c,a,after,now);
-                insertLedger(c,UUID.randomUUID().toString(),a,"",target.getUUID().toString(),
+                insertLedger(c,UUID.randomUUID().toString(),a,"",target.id().toString(),
                         credit?"ADMIN_CREDIT":"ADMIN_DEBIT",Math.abs(amount),after,
-                        "admin:"+UUID.randomUUID(),"console",credit?"admin credit":"admin debit",now);
+                        "admin:"+UUID.randomUUID(),administrator,credit?"admin credit":"admin debit",now);
                 c.commit();
-                return (credit?"Начислено ":"Списано ")+Math.abs(amount)+" AR "+target.getName().getString();
+                return (credit?"Начислено ":"Списано ")+Math.abs(amount)+" AR "+target.name();
             }
         });
         return 1;
     }
-    private int history(CommandSourceStack src,ServerPlayer target){
+    private int history(CommandSourceStack src,ServerPlayer player){
+        var target=Account.snapshot(player);
         async(src,()->{
             var out=new StringBuilder("История:\n");
             try(var c=open();var st=c.prepareStatement(
                     "SELECT tx_type,amount,balance_after,created_at FROM cmv4_bank_ledger WHERE account_id=? ORDER BY created_at DESC LIMIT 10")){
-                st.setString(1,account(target.getUUID()));
+                st.setString(1,account(target.id()));
                 try(var rs=st.executeQuery()){
                     while(rs.next())out.append(rs.getString(1)).append(' ').append(rs.getLong(2))
                             .append(" → ").append(rs.getLong(3)).append('\n');
@@ -175,29 +188,40 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     }
     private void async(CommandSourceStack src,java.util.concurrent.Callable<String> task){
         var server=src.getServer();
-        worker.submit(()->{
+        if(!ready){src.sendFailure(Component.literal("Экономика не подключена"));return;}
+        try{worker.submit(()->{
             String message;
             try{message=task.call();}
-            catch(Exception e){message="Ошибка экономики: "+e.getMessage();}
+            catch(Exception e){
+                message="Операция не подтверждена. Проверьте историю перед повтором.";
+                System.err.println("Economy operation failed: "+e.getClass().getSimpleName()+
+                        (e instanceof SQLException sql?" SQLState="+sql.getSQLState():""));
+            }
             final String result=message;
             server.execute(()->src.sendSuccess(()->Component.literal(result),false));
-        });
+        });}catch(RejectedExecutionException full){
+            src.sendFailure(Component.literal("Очередь операций занята"));
+        }
     }
-    private static void ensureAccount(Connection c,String id,ServerPlayer p)throws SQLException{
-        try(var st=c.prepareStatement("INSERT INTO cmv4_bank_accounts(account_id,owner_uuid,owner_name,account_type,currency,balance,status,version,created_at,updated_at) VALUES(?,?,?,'PLAYER','AR',0,'ACTIVE',0,?,?) ON CONFLICT(account_id) DO UPDATE SET owner_name=excluded.owner_name,updated_at=excluded.updated_at")){
+    private static void ensureAccount(Connection c,String id,Account p)throws SQLException{
+        try(var st=c.prepareStatement("INSERT INTO cmv4_bank_accounts(account_id,owner_uuid,owner_name,account_type,currency,balance,status,version,created_at,updated_at) VALUES(?,?,?,'PLAYER','AR',0,'ACTIVE',0,?,?) ON CONFLICT(account_id) DO NOTHING")){
             long now=System.currentTimeMillis();
-            st.setString(1,id);st.setString(2,p.getUUID().toString());st.setString(3,p.getName().getString());
+            st.setString(1,id);st.setString(2,p.id().toString());st.setString(3,p.name());
             st.setLong(4,now);st.setLong(5,now);st.executeUpdate();
         }
     }
     private static long lock(Connection c,String id)throws SQLException{
-        try(var st=c.prepareStatement("SELECT COALESCE(balance,0) FROM cmv4_bank_accounts WHERE account_id=? FOR UPDATE")){
-            st.setString(1,id);try(var rs=st.executeQuery()){return rs.next()?rs.getLong(1):0;}
+        try(var st=c.prepareStatement("SELECT COALESCE(balance,0) FROM cmv4_bank_accounts WHERE account_id=? AND status='ACTIVE' AND currency='AR' AND account_type='PLAYER' AND owner_uuid=? FOR UPDATE")){
+            st.setString(1,id);st.setString(2,id.substring(3));
+            try(var rs=st.executeQuery()){
+                if(!rs.next())throw new SQLException("No active player account");
+                return rs.getLong(1);
+            }
         }
     }
     private static void update(Connection c,String id,long value,long now)throws SQLException{
         try(var st=c.prepareStatement("UPDATE cmv4_bank_accounts SET balance=?,version=version+1,updated_at=? WHERE account_id=?")){
-            st.setLong(1,value);st.setLong(2,now);st.setString(3,id);st.executeUpdate();
+            st.setLong(1,value);st.setLong(2,now);st.setString(3,id);if(st.executeUpdate()!=1)throw new SQLException("Account update failed");
         }
     }
     private static void insertLedger(Connection c,String tx,String account,String counter,String player,

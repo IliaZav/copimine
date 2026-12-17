@@ -9,56 +9,73 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
-/**
- * Write journal for arena construction. Only air may be replaced. The original
- * states are restored at the end of the encounter, after a failure and after a
- * restart through the persisted coordinate list (those positions were air by
- * contract). Player blocks are never overwritten.
- */
+/** Write the full plan first. Recovery only removes an unchanged block of the recorded type. */
 public final class BlockJournal {
-    private final Map<BlockPos,BlockState> original=new LinkedHashMap<>();
+    private static final Map<String,Block> ALLOWED=Map.of("magma",Blocks.MAGMA_BLOCK,
+            "glass",Blocks.TINTED_GLASS,"obsidian",Blocks.CRYING_OBSIDIAN,
+            "blackstone",Blocks.POLISHED_BLACKSTONE,"bricks",Blocks.POLISHED_BLACKSTONE_BRICKS);
+    private static final int FLAGS=Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE;
+    private final Map<BlockPos,String> plan=new LinkedHashMap<>();
     private final Path file;
+    private ServerLevel level;
+
     public BlockJournal(Path file){this.file=file;}
-    public boolean place(ServerLevel world,BlockPos pos,BlockState state) {
-        var old=world.getBlockState(pos);
-        if(!old.isAir()) return false;
-        if(!world.setBlock(pos,state,Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE)) return false;
-        original.putIfAbsent(pos.immutable(),old);
-        return true;
+    public boolean place(ServerLevel world,BlockPos pos,BlockState state){
+        if(level!=null && world!=level)throw new IllegalArgumentException("mixed dimensions");
+        if(!world.hasChunkAt(pos) || !world.getBlockState(pos).is(Blocks.AIR))return false;
+        String id=ALLOWED.entrySet().stream().filter(e->e.getValue().defaultBlockState()==state)
+                .findFirst().orElseThrow().getKey();
+        level=world;
+        return plan.putIfAbsent(pos.immutable(),id)==null;
     }
-    public void mark(ServerLevel world,BlockPos pos){
-        var old=world.getBlockState(pos);
-        if(old.isAir()) original.putIfAbsent(pos.immutable(),old);
-    }
-    public int size(){return original.size();}
     public void save() throws IOException {
+        if(plan.isEmpty())return;
+        if(Files.exists(file))throw new IOException("Unresolved arena journal");
         Files.createDirectories(file.getParent());
         var lines=new ArrayList<String>();
-        for(var p:original.keySet()) lines.add(p.getX()+" "+p.getY()+" "+p.getZ());
-        var tmp=Files.createTempFile(file.getParent(),"journal-",".tmp");
-        try {
+        lines.add("V2 "+level.dimension().identifier());
+        plan.forEach((p,id)->lines.add(p.getX()+" "+p.getY()+" "+p.getZ()+" "+id));
+        var tmp=Files.createTempFile(file.getParent(),"arena-",".tmp");
+        try{
             Files.write(tmp,lines);
-            Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-        } finally {Files.deleteIfExists(tmp);}
+            try(var channel=java.nio.channels.FileChannel.open(tmp,StandardOpenOption.WRITE)){channel.force(true);}
+            Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE);
+        }finally{Files.deleteIfExists(tmp);}
+        for(var e:plan.entrySet()){
+            var pos=e.getKey();
+            if(!level.getBlockState(pos).is(Blocks.AIR)
+                    || !level.setBlock(pos,ALLOWED.get(e.getValue()).defaultBlockState(),FLAGS))
+                throw new IOException("Arena placement failed at "+pos);
+        }
     }
     public void restore(ServerLevel world) {
-        var air=Blocks.AIR.defaultBlockState();
-        for(var e:original.entrySet()) world.setBlock(e.getKey(),e.getValue()==null?air:e.getValue(),
-                Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE);
-        original.clear();
-        try{Files.deleteIfExists(file);}catch(IOException ignored){}
+        if(level!=null && level!=world)throw new IllegalStateException("wrong journal dimension");
+        recoverAir(world,file);
+        plan.clear();
     }
-    /** Recovery path: the journal only ever contains positions that were air. */
     public static void recoverAir(ServerLevel world,Path file){
-        if(Files.notExists(file)) return;
+        if(Files.notExists(file))return;
         try {
-            for(String line:Files.readAllLines(file)){
-                var p=line.split(" ");
-                if(p.length!=3) continue;
-                var pos=new BlockPos(Integer.parseInt(p[0]),Integer.parseInt(p[1]),Integer.parseInt(p[2]));
-                world.setBlock(pos,Blocks.AIR.defaultBlockState(),Block.UPDATE_CLIENTS|Block.UPDATE_KNOWN_SHAPE);
+            var lines=Files.readAllLines(file);
+            if(!lines.isEmpty() && !lines.getFirst().equals("V2 "+world.dimension().identifier()))
+                throw new IOException("Legacy or foreign journal: manual reconciliation required");
+            if(lines.size()>4097)throw new IOException("Unbounded arena journal");
+            var changes=new LinkedHashMap<BlockPos,Block>();
+            for(int i=1;i<lines.size();i++){
+                var a=lines.get(i).split(" ");
+                if(a.length!=4 || !ALLOWED.containsKey(a[3]))throw new IOException("Unknown arena entry");
+                var pos=new BlockPos(Integer.parseInt(a[0]),Integer.parseInt(a[1]),Integer.parseInt(a[2]));
+                if(!world.hasChunkAt(pos) || changes.putIfAbsent(pos,ALLOWED.get(a[3]))!=null)
+                    throw new IOException("Unavailable or duplicate position "+pos);
             }
-            Files.deleteIfExists(file);
-        } catch(Exception ignored) {}
+            for(var e:changes.entrySet()){
+                if(world.getBlockState(e.getKey())!=e.getValue().defaultBlockState())continue;
+                if(!world.setBlock(e.getKey(),Blocks.AIR.defaultBlockState(),FLAGS))
+                    throw new IOException("Cannot restore "+e.getKey());
+            }
+            Files.delete(file);
+        }catch(IOException|NumberFormatException e){
+            throw new IllegalStateException("Preserved unresolved arena journal "+file,e);
+        }
     }
 }

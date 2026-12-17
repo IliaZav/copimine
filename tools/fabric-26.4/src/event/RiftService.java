@@ -8,7 +8,7 @@ import me.copimine.endevent.domain.*;
 import me.copimine.fabric.Protocol;
 import me.copimine.fabric.RiftMobs;
 import me.copimine.fabric.RiftSounds;
-import me.copimine.fabric.RamMotion;
+import me.copimine.fabric.SiegeEncounter;
 import me.copimine.fabric.RiftMobs.*;
 import me.copimine.fabric.world.WorldModule;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -55,6 +55,17 @@ public final class RiftService {
     private long generation;
     private long tick;
     private long phaseTicks;
+    private ArenaLease lease, diagnostic;
+    private ArenaConfig diagnosticArena;
+    private void releaseArena(){
+        if(lease!=null)lease.close();
+        lease=null;
+    }
+    public void shutdown(){
+        if(diagnostic!=null)diagnostic.close();
+        diagnostic=null;
+        try{cleanup(true);}finally{releaseArena();}
+    }
     private long nextBroadcast;
     private RewardLedger ledger;
     private BlockJournal journal;
@@ -64,11 +75,10 @@ public final class RiftService {
     private final List<UUID> obelisks=new ArrayList<>();
     private final List<UUID> trials=new ArrayList<>();
     private final List<UUID> guards=new ArrayList<>();
-    private final List<Front> fronts=new ArrayList<>();
+    private SiegeEncounter siege;
     private final List<Ring> rings=new ArrayList<>();
-    private final List<Pillar> pillars=new ArrayList<>();
     private final Set<String> contacted=new HashSet<>();
-    private int waveTwoSub,waveTwoDelay,waveFiveCycle,waveFiveTicks;
+    private int waveTwoSub,waveFiveCycle,waveFiveTicks;
     private boolean waveFiveFog;
     private double safeX,safeZ,safeHalf;
     private int waveSevenTrial;
@@ -77,14 +87,26 @@ public final class RiftService {
     private long bossNextCast;
     private int bossTransition;
     private int bossCast;
+    private long crownStart;
+    private double crownHeight;
+    private Vec3 arcCenter;
+    private double arcHeading,arcRadius;
+    private UUID grabbed;
+    private final Set<UUID> swept=new HashSet<>();
+    private void startCrown(ServerLevel world){
+        crownStart=tick;
+        crownHeight=30;
+        var origin=BlockPos.containing(arena.x(),arena.y(),arena.z());
+        for(int i=6;i<=34;i++)if(!world.getBlockState(origin.above(i)).isAir()){
+            crownHeight=Math.max(6,i-1);break;
+        }
+    }
     private int bossPlayers=1;
     private boolean bossFinale;
     private net.minecraft.sounds.SoundEvent currentMusic;
 
-    private record Front(int beat,double x,double z,long start,double damage){}
     private record Ring(double x,double y,double z,long start,int ticks,double radius,double damage,
                         int color,boolean finale){}
-    private record Pillar(double x,double z,float height,int hits,int max){}
 
     private RiftService(){}
 
@@ -93,13 +115,36 @@ public final class RiftService {
     public int wave(){return state==null?0:state.wave;}
     public ArenaConfig arena(){return arena;}
     public RunState state(){return state;}
-    public boolean active(){return state!=null && state.active() && level()!=null;}
+    public boolean active(){return state!=null && state.active();}
+    private final Set<UUID> deaths=new HashSet<>();
+    public boolean participant(ServerPlayer p){
+        return active() && phase!=EventPhase.RECOVERY_REQUIRED && p.level()==level()
+            && state.roster.contains(p.getUUID()) && arena.distanceSqr(p.getX(),p.getZ())<=arena.radius()*arena.radius();
+    }
+    public void recordDeath(LivingEntity e) {
+        if(!active() || e.level()!=level() || !e.entityTags().contains("copimine.gen."+generation))return;
+        UUID id=e.getUUID();
+        if((phase==EventPhase.WAVE_6 && id.equals(ramId) && state.ramPlate==0)
+            || (phase==EventPhase.BOSS_ACTIVE && id.equals(bossId))
+            || (phase==EventPhase.WAVE_7 && trials.contains(id)))deaths.add(id);
+    }
+    private void recovery(String reason){
+        releaseArena();
+        phase=EventPhase.RECOVERY_REQUIRED;
+        phaseTicks=0;
+        stopMusic();
+        save();
+        broadcastState(true);
+        announce("Разлом приостановлен • "+reason);
+    }
 
     public void attach(MinecraftServer server){
         this.server=server;
+        lease=diagnostic=null;
         this.journal=null;
+        this.state=null;arena=null;phase=EventPhase.UNCONFIGURED;deaths.clear();
         coreId=null;ramId=null;bossId=null;
-        portals.clear();obelisks.clear();trials.clear();guards.clear();fronts.clear();rings.clear();pillars.clear();
+        portals.clear();obelisks.clear();trials.clear();guards.clear();siege=null;rings.clear();
         currentMusic=null;
         try {
             ledger=new RewardLedger(rewardsFile);
@@ -116,7 +161,7 @@ public final class RiftService {
                 }
             }
         } catch(Exception e){
-            e.printStackTrace();
+            throw new IllegalStateException("Rift state could not be loaded",e);
         }
     }
 
@@ -132,13 +177,18 @@ public final class RiftService {
     private void save(){
         if(state==null) return;
         state.phase=phase.name();
-        try{state.save(runFile);}catch(IOException e){e.printStackTrace();}
+        try{state.save(runFile);}catch(IOException e){
+            phase=EventPhase.RECOVERY_REQUIRED;
+            state.phase=phase.name();
+            stopMusic();
+            e.printStackTrace();
+        }
     }
 
     // ---------------------------------------------------------------- commands
 
     public int setArena(ServerPlayer player,int radius){
-        if(active()) return fail(player,"Арена заморожена активной попыткой");
+        if(active() || Files.exists(journalFile)) return fail(player,"Арена заморожена активной попыткой");
         var pos=player.position();
         var look=player.getLookAngle();
         var core=pos.add(look.x==0&&look.z==0?new Vec3(0,0,8):new Vec3(look.x,0,look.z).normalize().scale(8));
@@ -155,7 +205,7 @@ public final class RiftService {
     }
     public int setArenaAt(MinecraftServer server,double x,double y,double z,int radius){
         var world=server.overworld();
-        if(active())return 0;
+        if(active() || Files.exists(journalFile))return 0;
         try{
             arena=new ArenaConfig(world.dimension().identifier().toString(),x,y,z,radius,x+8,y,z);
             arena.save(arenaFile);
@@ -163,19 +213,19 @@ public final class RiftService {
         }catch(IOException e){return 0;}
     }
     public int startEmpty(MinecraftServer server){
-        if(active()) return 0;
+        if(active() || Files.exists(journalFile)) return 0;
         if(arena==null||level()==null) return 0;
         generation=System.currentTimeMillis();
         state=RunState.fresh(generation,List.of());
+        state.official=false;
         state.wave=1;state.progress=0;state.target=targetFor(1);
         phase=EventPhase.WAVE_1;phaseTicks=0;tick=0;waveInit=false;contacted.clear();
         journal=new BlockJournal(journalFile);
-        try{journal.save();}catch(IOException ignored){}
         playMusic(RiftSounds.WAVE_1);save();broadcastState(true);
         return 1;
     }
     public int start(ServerPlayer player){
-        if(active()) return fail(player,"Попытка уже идёт: "+phase+" "+wave()+"/7");
+        if(active() || Files.exists(journalFile)) return fail(player,"Попытка уже идёт: "+phase+" "+wave()+"/7");
         if(arena==null) return fail(player,"Сначала /cmrift arena set <радиус>");
         var world=level();
         if(world==null) return fail(player,"Мир арены не загружен");
@@ -183,7 +233,7 @@ public final class RiftService {
         for(var p:world.getPlayers(p->p.isAlive()&&!p.isSpectator()
                 && arena.distanceSqr(p.getX(),p.getZ())<=arena.radius()*arena.radius()))
             roster.add(p.getUUID());
-        if(roster.isEmpty()) roster.add(player.getUUID());
+        if(roster.isEmpty())return fail(player,"Внутри арены нет участников");
         generation=System.currentTimeMillis();
         if(generation<=0) generation=1;
         state=RunState.fresh(generation,roster);
@@ -191,14 +241,13 @@ public final class RiftService {
         phase=EventPhase.WAVE_1;phaseTicks=0;tick=0;waveInit=false;contacted.clear();
         playMusic(RiftSounds.WAVE_1);
         journal=new BlockJournal(journalFile);
-        try{journal.save();}catch(IOException ignored){}
         save();
         broadcastState(true);
         player.sendSystemMessage(Component.literal("Разлом открыт. Волна 1: несите заряды к ядру."));
         return 1;
     }
     public int stop(ServerPlayer player){
-        cleanup(true);
+        if(!cleanup(true))return 0;
         phase=EventPhase.UNCONFIGURED;
         state=null;
         stopMusic();
@@ -208,19 +257,18 @@ public final class RiftService {
         return 1;
     }
     public int resume(ServerPlayer player){
-        if(state==null||state.phase.equals("UNCONFIGURED")) return fail(player,"Нет сохранённой попытки");
+        if(level()==null || state==null||state.phase.equals("UNCONFIGURED")) return fail(player,"Нет сохранённой попытки");
         if(phase!=EventPhase.RECOVERY_REQUIRED) return fail(player,"Попытка уже активна");
-        cleanup(false);
+        if(!cleanup(true))return 0;
         phase=phaseForWave(Math.max(1,state.wave));
         phaseTicks=0;
         waveInit=false;
         journal=new BlockJournal(journalFile);
-        state.official=true;
-        if(state.wave>=8) {
-            var world=level();
-            if(world!=null){phase=EventPhase.BOSS_ACTIVE;spawnBossPreviewPhase=Math.max(1,Math.min(4,state.bossPhase+1));
-                spawnBoss(world);var boss=bossEntity();
-                if(boss!=null&&state.bossHealth>0)boss.setHealth((float)state.bossHealth);}
+
+        if(state.wave>=8){
+            phase=EventPhase.BOSS_CINEMATIC;phaseTicks=1;
+            spawnBossPreviewPhase=Math.clamp(state.bossPhase+1,1,4);
+            resumeHealth=state.bossHealth;
         }
         save();
         broadcastState(true);
@@ -228,20 +276,23 @@ public final class RiftService {
         return 1;
     }
     public int resumeEmpty(MinecraftServer server){
-        if(state==null||phase!=EventPhase.RECOVERY_REQUIRED)return 0;
-        cleanup(false);
+        if(level()==null || state==null||phase!=EventPhase.RECOVERY_REQUIRED)return 0;
+        if(!cleanup(true))return 0;
         phase=phaseForWave(Math.max(1,state.wave));phaseTicks=0;waveInit=false;
-        journal=new BlockJournal(journalFile);state.official=true;
-        if(state.wave>=8){var world=level();if(world!=null){phase=EventPhase.BOSS_ACTIVE;
-            spawnBossPreviewPhase=Math.max(1,Math.min(4,state.bossPhase+1));spawnBoss(world);
-            var boss=bossEntity();if(boss!=null&&state.bossHealth>0)boss.setHealth((float)state.bossHealth);}}
+        journal=new BlockJournal(journalFile);
+        if(state.wave>=8){
+            phase=EventPhase.BOSS_CINEMATIC;phaseTicks=1;
+            spawnBossPreviewPhase=Math.clamp(state.bossPhase+1,1,4);
+            resumeHealth=state.bossHealth;
+        }
         save();broadcastState(true);return 1;
     }
     public int wave(ServerPlayer player,int number){
         if(arena==null) return fail(player,"Сначала задайте арену");
-        if(state==null) return start(player);
+        if(!active() && start(player)==0)return 0;
         if(number<1||number>7) return fail(player,"Волна 1..7");
-        cleanup(false);
+        if(!cleanup(true))return 0;
+        state.official=false;state.ramPlate=7;state.deliveries=0;state.cycles=0;
         state.wave=number;state.progress=0;state.target=targetFor(number);
         phase=phaseForWave(number);phaseTicks=0;waveInit=false;contacted.clear();
         playMusic(waveMusic(number));
@@ -252,11 +303,12 @@ public final class RiftService {
     }
     public int boss(ServerPlayer player,int phaseNo){
         if(arena==null) return fail(player,"Сначала задайте арену");
-        if(state==null){
+        if(!active()){
             var r=start(player);
             if(r==0)return 0;
         }
-        cleanup(false);
+        if(!cleanup(true))return 0;
+        state.official=false;
         state.wave=8;state.progress=0;state.target=1;
         beginBoss(Math.max(1,Math.min(4,phaseNo)));
         phaseTicks=20;
@@ -299,7 +351,7 @@ public final class RiftService {
         int entities=world==null?0:eventEntities(world).size();
         Runtime runtime=Runtime.getRuntime();
         long used=(runtime.totalMemory()-runtime.freeMemory())/1024/1024;
-        return "Фаза "+phase+" • сущностей ивента "+entities+" • фронтов "+fronts.size()
+        return "Фаза "+phase+" • сущностей ивента "+entities+" • осада "+(siege!=null)
                 +" • колец "+rings.size()+" • память "+used+" МБ";
     }
 
@@ -309,42 +361,78 @@ public final class RiftService {
      * boss without a player or a client. It never awards and always cleans up.
      */
     public int selftest(MinecraftServer server){
-        if(state!=null&&state.official)return 0;
-        var savedArena=arena;
+        if(this.server!=server || state!=null || server.getPlayerCount()!=0 ||
+                Files.exists(runFile) || Files.exists(journalFile))return 0;
+        if(diagnostic!=null || lease!=null)return 0;
         var world=server.overworld();
         var spawn=world.getRespawnData().pos();
-        if(this.server==null)attach(server);
+        diagnosticArena=new ArenaConfig(world.dimension().identifier().toString(),
+                spawn.getX()+.5,spawn.getY(),spawn.getZ()+.5,40,
+                spawn.getX()+8.5,spawn.getY(),spawn.getZ()+.5);
+        diagnostic=new ArenaLease(world,diagnosticArena);
+        return 1;
+    }
+
+    private boolean testing;
+    private void pollDiagnostic(){
+        if(state==null && server.getPlayerCount()==0 && !diagnostic.expired()
+                && !Files.exists(runFile) && !Files.exists(journalFile)){
+            if(!diagnostic.poll())return;
+            lease=diagnostic;
+            diagnostic=null;
+            testing=true;
+            try{
+                runDiagnostic();
+                System.out.println("SELFTEST OK: 7 waves, 4 Guardian forms, cleanup");
+            }catch(RuntimeException failure){
+                System.err.println("SELFTEST FAILED: "+failure);
+                failure.printStackTrace();
+            }finally{testing=false;releaseArena();}
+        }else{
+            diagnostic.close();diagnostic=null;
+            System.err.println("SELFTEST cancelled: timeout, player or run present");
+        }
+    }
+
+    private int runDiagnostic(){
+        var savedArena=arena;
+        var world=server.overworld();
         try{
-            arena=new ArenaConfig(world.dimension().identifier().toString(),
-                    spawn.getX()+.5,spawn.getY(),spawn.getZ()+.5,40,
-                    spawn.getX()+8.5,spawn.getY(),spawn.getZ()+.5);
+            arena=diagnosticArena;
             generation=Math.max(1,server.getTickCount());
-            phase=EventPhase.UNCONFIGURED;state=null;waveInit=false;
-            journal=new BlockJournal(journalFile);
             for(int wave=1;wave<=7;wave++){
                 state=RunState.fresh(generation,List.of());
+                state.official=false;
                 state.wave=wave;state.progress=0;state.target=targetFor(wave);
                 phase=phaseForWave(wave);phaseTicks=0;waveInit=false;contacted.clear();
+                state.phase=phase.name();
                 for(int i=0;i<30;i++)tick(server);
-                cleanup(true);state=null;
+                if(phase!=phaseForWave(wave) || !waveInit || eventEntities(world).isEmpty())
+                    throw new IllegalStateException("Smoke failed wave "+wave+" phase "+phase);
+                System.out.println("RIFT_SMOKE wave="+wave+" entities="+eventEntities(world).size());
+                if(!cleanup(true) || !eventEntities(world).isEmpty())throw new IllegalStateException("Wave cleanup failed");
             }
-            state=RunState.fresh(generation,List.of());
-            beginBoss(1);
-            for(int i=0;i<30;i++)tick(server);
-            spawnBoss(world);
-            for(int i=0;i<20;i++)tick(server);
-            var statue=spawn(world,RiftMobs.STATUE,spawn.getX()+2.5,spawn.getY(),spawn.getZ()+.5);
-            if(statue!=null)statue.discard();
-        }catch(RuntimeException e){
-            e.printStackTrace();
-            cleanup(true);state=null;phase=EventPhase.UNCONFIGURED;
-            throw e;
+            for(int form=1;form<=4;form++){
+                state=RunState.fresh(generation,List.of());
+                state.official=false;
+                journal=new BlockJournal(journalFile);
+                beginBoss(form);
+                spawnBoss(world);
+                for(int i=0;i<20;i++)tick(server);
+                var boss=bossEntity();
+                if(phase!=EventPhase.BOSS_ACTIVE || boss==null || boss.phase()!=form-1)
+                    throw new IllegalStateException("Smoke failed Guardian "+form);
+                System.out.println("RIFT_SMOKE guardian="+form+" entities="+eventEntities(world).size());
+                if(!cleanup(true) || !eventEntities(world).isEmpty())throw new IllegalStateException("Boss cleanup failed");
+            }
+            return 1;
+        }finally{
+            stopMusic();
+            if(cleanup(true)){
+                state=null;phase=EventPhase.UNCONFIGURED;arena=savedArena;
+                try{Files.deleteIfExists(runFile);}catch(IOException e){throw new IllegalStateException(e);}
+            }
         }
-        cleanup(true);state=null;phase=EventPhase.UNCONFIGURED;
-        try{Files.deleteIfExists(runFile);Files.deleteIfExists(journalFile);}catch(IOException ignored){}
-        arena=savedArena;
-        if(arena!=null){try{arena.save(arenaFile);}catch(IOException ignored){}}
-        return 1;
     }
 
     private int fail(ServerPlayer p,String message){p.sendSystemMessage(Component.literal(message));return 0;}
@@ -386,18 +474,26 @@ public final class RiftService {
     // ---------------------------------------------------------------- lifecycle
 
     public void tick(MinecraftServer server){
-        if(this.server!=server||state==null) return;
+        if(this.server!=server)return;
+        if(diagnostic!=null)pollDiagnostic();
+        if(state==null)return;
         var world=level();
         if(world==null) return;
         tick++;
         if(phase==EventPhase.RECOVERY_REQUIRED){
-            if(tick%20==0) broadcastState(false);
+            if(tick%20==0) broadcastReset();
             return;
         }
         if(phase==EventPhase.UNCONFIGURED||phase==EventPhase.UNLOCKED) return;
+        if(lease==null)lease=new ArenaLease(world,arena);
+        if(!lease.poll()){
+            if(lease.expired())recovery("Arena load timeout");
+            tick--;
+            return;
+        }
         if(phaseTicks>0){
             phaseTicks--;
-            if(phaseTicks==0) afterIntermission(world);
+            if(phaseTicks==0){afterIntermission(world);return;}
         }
         switch(phase){
             case WAVE_1->tickWave1(world);
@@ -415,14 +511,13 @@ public final class RiftService {
             case BOSS_FINISH->{ if(phaseTicks==0) finishVictory(world); }
             default->{ }
         }
-        tickFronts(world);
         tickRings(world);
         if(tick>=nextBroadcast){broadcastState(false);nextBroadcast=tick+10;}
     }
 
     private void afterIntermission(ServerLevel world){
         if(phase==EventPhase.BOSS_CINEMATIC){phase=EventPhase.BOSS_ACTIVE;spawnBoss(world);save();return;}
-        if(phase==EventPhase.PRE_BOSS_COOLDOWN){phase=EventPhase.BOSS_CINEMATIC;phaseTicks=0;spawnBoss(world);return;}
+        if(phase==EventPhase.PRE_BOSS_COOLDOWN){beginBoss(1);return;}
         if(phase==EventPhase.BOSS_FINISH){finishVictory(world);return;}
         int next=state.wave+1;
         if(next>7){beginBoss(1);return;}
@@ -434,7 +529,7 @@ public final class RiftService {
     }
 
     private void completeWave(ServerLevel world){
-        awardWave(world,state.wave);
+        if(state.official)awardWave(world,state.wave);
         cleanupWave(world);
         if(state.wave>=7){
             recoverParty();
@@ -512,11 +607,23 @@ public final class RiftService {
             if(e instanceof Guardian) continue;
             e.discard();
         }
-        if(state.wave==6&&journal!=null){journal.restore(world);journal=new BlockJournal(journalFile);}
-        portals.clear();obelisks.clear();trials.clear();guards.clear();fronts.clear();rings.clear();
+        deaths.clear();
+
+        portals.clear();obelisks.clear();trials.clear();guards.clear();siege=null;rings.clear();
     }
 
-    public void cleanup(boolean includingBoss){
+    private boolean restoreArena(ServerLevel world){
+        try {
+            if(journal!=null)journal.restore(world);
+            else BlockJournal.recoverAir(world,journalFile);
+            return true;
+        }catch(IllegalStateException failure){
+            failure.printStackTrace();
+            if(state!=null)recovery("Не удалось восстановить арену. Журнал сохранён.");
+            return false;
+        }
+    }
+    public boolean cleanup(boolean includingBoss){
         var world=level();
         if(world!=null){
             for(var e:eventEntities(world)){
@@ -524,11 +631,16 @@ public final class RiftService {
                 if(e instanceof Statue) continue;
                 e.discard();
             }
-            if(journal!=null) journal.restore(world);
-            BlockJournal.recoverAir(world,journalFile);
-        }
+            if(!restoreArena(world))return false;
+        }else if(Files.exists(journalFile))return false;
+        if(!testing)releaseArena();
+        if(waveFiveFog)sendFog(false,0,0);
+        waveFiveFog=false;
+        nextBroadcast=0;
+        deaths.clear();resumeHealth=0;
         coreId=ramId=bossId=null;
-        portals.clear();obelisks.clear();trials.clear();guards.clear();fronts.clear();rings.clear();pillars.clear();
+        portals.clear();obelisks.clear();trials.clear();guards.clear();siege=null;rings.clear();
+        return true;
     }
 
     private List<Entity> eventEntities(ServerLevel world){
@@ -563,7 +675,7 @@ public final class RiftService {
         var result=new ArrayList<UUID>();
         for(var id:state.roster){
             var p=server.getPlayerList().getPlayer(id);
-            if(p!=null&&p.isAlive()&&!p.isSpectator()) result.add(id);
+            if(p!=null&&p.isAlive()&&!p.isSpectator()&&participant(p))result.add(id);
         }
         return result;
     }
@@ -578,9 +690,10 @@ public final class RiftService {
         return best;
     }
     private void damage(ServerPlayer p,Entity source,double amount){
-        if(p==null||!p.isAlive()) return;
-        p.hurtServer((ServerLevel)p.level(),source==null?p.level().damageSources().magic()
-                :p.level().damageSources().mobAttack((LivingEntity)source),(float)amount);
+        if(p==null || !p.isAlive() || p.isSpectator() || !participant(p))return;
+        var sources=p.level().damageSources();
+        var hit=source instanceof LivingEntity mob?sources.mobAttack(mob):sources.magic();
+        p.hurtServer(p.level(),hit,(float)amount);
     }
     private void move(Mob mob,double x,double y,double z,double speed){
         mob.getMoveControl().setWantedPosition(x,y,z,speed);
@@ -598,14 +711,35 @@ public final class RiftService {
         float hp=boss==null?0:(float)Math.clamp(boss.getHealth()/Math.max(1,boss.getMaxHealth()),0,1);
         int flags=0;
         if(boss!=null) flags|=Protocol.State.FLAG_BOSS;
-        if(waveFiveFog) flags|=Protocol.State.FLAG_FOG;
+        if(boss!=null && boss.phase()>=2 && (force || tick-crownStart<50 || tick%40<10) && ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
+            ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.CROWN,arena.x(),arena.y(),arena.z(),
+                    Math.min(64,arena.radius()),crownHeight,Math.max(0,tick-crownStart),0,65,boss.phase()==3?"abyss":"inferno"));
+        if(phase==EventPhase.WAVE_5 && waveFiveFog) flags|=Protocol.State.FLAG_FOG;
         if(phase==EventPhase.BOSS_CINEMATIC) flags|=Protocol.State.FLAG_CINEMATIC;
         if(state.wave>0&&state.wave<=7) flags|=Protocol.State.FLAG_WAVE;
-        var title=boss!=null?BossPhasePolicy.phaseFor(boss.getHealth(),boss.getMaxHealth()).bossBarTitle()
-                :state.wave>0?EndRiftObjective.title(state.wave):"Разлом";
-        var bossPhase=boss==null?"":BossPhasePolicy.phaseFor(boss.getHealth(),boss.getMaxHealth()).name();
+        var title=state.wave>0 && state.wave<=7?EndRiftObjective.title(state.wave):"Разлом";
+        String bossPhase="",bossTitle="";
+        if(boss!=null){
+            var form=BossPhase.values()[boss.phase()];
+            bossPhase=form.name();bossTitle=form.bossBarTitle();
+        }else if(phase==EventPhase.WAVE_6 && ramEntity(level())!=null){
+            flags|=Protocol.State.FLAG_BOSS;
+            var ram=ramEntity(level());bossPhase="RAM";bossTitle="Таран Разлома";
+            hp=ram.getHealth()/ram.getMaxHealth();
+        }else if(phase==EventPhase.WAVE_7 && waveSevenTrial!=1){
+            float health=0,max=0;
+            for(var id:trials)if(level().getEntity(id) instanceof LivingEntity mob && mob.isAlive()){
+                health+=mob.getHealth();max+=mob.getMaxHealth();
+            }
+            if(max>0){
+                flags|=Protocol.State.FLAG_BOSS;
+                hp=health/max;
+                bossPhase=switch(waveSevenTrial){case 0->"WARDEN";case 2->"MARKSMEN";default->"ARCHMAGE";};
+                bossTitle=switch(waveSevenTrial){case 0->"Варден Разлома";case 2->"Стрелки Шпиля";default->"Архимаг";};
+            }
+        }
         ServerPlayNetworking.send(p,new Protocol.State(generation,phase.name(),state.wave,title,
-                objectiveText(),state.progress,state.target,hp,bossPhase,title,flags,server.getTickCount()));
+                objectiveText(),state.progress,state.target,hp,bossPhase,bossTitle,flags,server.getTickCount()));
     }
     private String objectiveText(){
         if(phase.name().startsWith("INTERMISSION"))return "Руны перехода: "+Math.min(10,runeHold/20)+"/10 секунд";
@@ -622,13 +756,23 @@ public final class RiftService {
     }
     private void broadcastState(boolean force){
         if(server==null||state==null) return;
-        for(var p:server.getPlayerList().getPlayers()) state(p,force);
+        for(var p:server.getPlayerList().getPlayers()){
+            if(!state.roster.contains(p.getUUID()))continue;
+            if(participant(p)){
+                state(p,force);
+                if(phase==EventPhase.WAVE_5 && waveFiveFog && ServerPlayNetworking.canSend(p,Protocol.Fog.ID))
+                    ServerPlayNetworking.send(p,new Protocol.Fog(true,safeX,safeZ,safeHalf,waveFiveCycle,waveFiveTicks,true));
+            }else if(ServerPlayNetworking.canSend(p,Protocol.State.ID)){
+                ServerPlayNetworking.send(p,new Protocol.State(0,"UNCONFIGURED",0,"","",0,0,0,"","",0,server.getTickCount()));
+            }
+        }
     }
     private void broadcastReset(){
         if(server==null)return;
         var packet=new Protocol.State(0,"UNCONFIGURED",0,"","",0,0,0,"","",0,server.getTickCount());
         var fog=new Protocol.Fog(false,0,0,0,0,0,false);
         for(var p:server.getPlayerList().getPlayers()){
+            if(state!=null && !state.roster.contains(p.getUUID()))continue;
             if(ServerPlayNetworking.canSend(p,Protocol.State.ID))ServerPlayNetworking.send(p,packet);
             if(ServerPlayNetworking.canSend(p,Protocol.Fog.ID))ServerPlayNetworking.send(p,fog);
         }
@@ -641,7 +785,7 @@ public final class RiftService {
         if(server==null)return;
         var packet=new Protocol.Fx(kind,x,y,z,a,b,c,color,ticks,label);
         for(var p:server.getPlayerList().getPlayers())
-            if(p.level()==level()&&ServerPlayNetworking.canSend(p,Protocol.Fx.ID)) ServerPlayNetworking.send(p,packet);
+            if((participant(p) || state==null && p.level()==level() && p.distanceToSqr(x,y,z)<96*96) && ServerPlayNetworking.canSend(p,Protocol.Fx.ID)) ServerPlayNetworking.send(p,packet);
     }
     private void sound(double x,double y,double z,net.minecraft.sounds.SoundEvent event,float volume,float pitch){
         var w=level();if(w!=null)w.playSound(null,x,y,z,event,SoundSource.HOSTILE,volume,pitch);
@@ -735,7 +879,9 @@ public final class RiftService {
     }
     public int deliver(ServerPlayer player){
         if(phase!=EventPhase.WAVE_1||state==null)return 0;
-        if(!state.roster.contains(player.getUUID()))return fail(player,"Вы не участник попытки");
+        if(!participant(player) || player.isSpectator() || coreId==null ||
+                !(player.level().getEntity(coreId) instanceof Core activeCore) ||
+                activeCore.generation()!=generation || player.distanceToSqr(activeCore)>36)return 0;
         if(!player.getMainHandItem().is(me.copimine.fabric.items.EventItems.CHARGE))return fail(player,"Возьмите заряд Разлома в руку");
         player.getMainHandItem().shrink(1);
         state.deliveries++;state.progress=state.deliveries;
@@ -770,11 +916,9 @@ public final class RiftService {
                 p.addEffect(new MobEffectInstance(MobEffects.DARKNESS,120,0,false,false));
         }
         if(live==0){
-            if(waveTwoDelay++>=20){
-                waveTwoDelay=0;waveTwoSub++;state.progress=waveTwoSub;
-                if(waveTwoSub>=3){completeWave(world);return;}
-                spawnWaveTwoGroup(world,waveTwoSub);save();broadcastState(true);
-            }
+            waveTwoSub++;state.progress=waveTwoSub;
+            if(waveTwoSub>=3){completeWave(world);return;}
+            spawnWaveTwoGroup(world,waveTwoSub);save();broadcastState(true);
         }
     }
     private void spawnWaveTwoGroup(ServerLevel world,int sub){
@@ -867,12 +1011,15 @@ public final class RiftService {
         }
     }
     public void tickFireball(Fireball fb){
-        if(phase!=EventPhase.WAVE_4&&phase!=EventPhase.WAVE_6&&phase!=EventPhase.BOSS_ACTIVE){fb.discard();return;}
+        if(phase!=EventPhase.WAVE_4&&phase!=EventPhase.WAVE_7&&phase!=EventPhase.WAVE_6&&phase!=EventPhase.BOSS_ACTIVE){fb.discard();return;}
         if(tick-fb.birth>160){fb.discard();return;}
         var world=level();if(world==null)return;
         fb.setPos(fb.getX()+fb.getDeltaMovement().x,fb.getY()+fb.getDeltaMovement().y,fb.getZ()+fb.getDeltaMovement().z);
         if(!fb.getDeltaMovement().equals(Vec3.ZERO)&&tick%3==0)
             world.sendParticles(ParticleTypes.FLAME,fb.getX(),fb.getY(),fb.getZ(),2,.2,.2,.2,.01);
+        if(phase==EventPhase.WAVE_7 && (!(world.getEntity(fb.owner()) instanceof Archmage mage) || !trialActive(mage))){
+            fb.discard();return;
+        }
         if(fb.reflected){
             var ob=world.getEntity(fb.target());
             if(ob instanceof Obelisk o){
@@ -897,9 +1044,9 @@ public final class RiftService {
         }
     }
     public boolean reflectFireball(Fireball fb,net.minecraft.world.damagesource.DamageSource source){
-        if(fb.reflected)return false;
+        if(fb.reflected || phase!=EventPhase.WAVE_4)return false;
         if(!(source.getEntity() instanceof ServerPlayer p))return false;
-        if(fb.owner()<0)return false;
+        if(fb.owner()<0 || !participant(p) || p.isSpectator() || p.distanceToSqr(fb)>25)return false;
         fb.reflected=true;
         fb.reflectedTo(fb.owner());
         fx(Protocol.Fx.SLASH,fb.getX(),fb.getY(),fb.getZ(),1,0,0,0xFFFFFF,8,"deflect");
@@ -922,7 +1069,7 @@ public final class RiftService {
         } else {
             for(var id:rosterPlayers()){
                 var p=player(id);if(p==null||p.level()!=world)continue;
-                p.addEffect(new MobEffectInstance(MobEffects.DARKNESS,40,0,false,false));
+                if(tick%20==0)p.addEffect(new MobEffectInstance(MobEffects.DARKNESS,40,0,false,false));
                 boolean safe=Math.abs(p.getX()-safeX)<=safeHalf&&Math.abs(p.getZ()-safeZ)<=safeHalf;
                 if(!safe&&tick%20==0)damage(p,null,BlackFogDamagePolicy.damageFor(p.getHealth()));
             }
@@ -944,58 +1091,35 @@ public final class RiftService {
         if(server==null)return;
         var packet=new Protocol.Fog(active,safeX,safeZ,safeHalf,cycle,ticks,true);
         for(var p:server.getPlayerList().getPlayers())
-            if(ServerPlayNetworking.canSend(p,Protocol.Fog.ID))ServerPlayNetworking.send(p,packet);
+            if(participant(p) && ServerPlayNetworking.canSend(p,Protocol.Fog.ID))ServerPlayNetworking.send(p,packet);
     }
 
     // ------------------------------------------------------------------ wave 6
     private void tickWave6(ServerLevel world){
-        if(!waveInit){waveInit=true;buildSiege(world);spawnRam(world);}
+        if(!waveInit){
+            waveInit=true;
+            spawnRam(world);
+            var ram=ramEntity(world);
+            if(ram==null){recovery("Не удалось создать тарана");return;}
+            siege=new SiegeEncounter(world,ram,arena);
+        }
         var ram=ramEntity(world);
-        if(ram==null){
-            if(ramId!=null){ramId=null;state.progress=7;completeWave(world);return;}
-            if(tick%40==0)spawnRam(world);
+        if(ram==null || siege==null){
+            if(ramId!=null && deaths.remove(ramId) && state.ramPlate==0){
+                ramId=null;state.progress=7;completeWave(world);
+            }else recovery("Таран недоступен без подтверждения гибели");
             return;
         }
-        boolean charging=ram.mode()==1;
-        var target=nearest(world,ram.getX(),ram.getY(),ram.getZ());
-        if(!charging&&target!=null){
-            move(ram,target.getX(),target.getY(),target.getZ(),.32);
-            if(tick%160==0&&ram.distanceTo(target)<28){
-                ram.mode(1);ram.form(1);ram.stopStomp();
-                var dir=target.position().subtract(ram.position()).multiply(1,0,1).normalize().scale(1.05);
-                ram.setDeltaMovement(dir.x,0,dir.z);face(ram,target.getX(),target.getZ());
-                fx(Protocol.Fx.SHAKE,ram.getX(),ram.getY(),ram.getZ(),1,0,0,0xFF6B3D,30,"charge");
-                sound(ram.getX(),ram.getY(),ram.getZ(),SoundEvents.RAVAGER_ROAR,1.3f,.7f);
-            }
-            if(tick%240==0)ram.beginStomp(tick,Math.max(5,rosterPlayers().size()));
+        if(!siege.advance(rosterPlayers().stream().map(this::player).toList())){
+            recovery("Нет свободной опоры для башни или потерян объект осады");return;
         }
-        if(ram.mode()==1){
-            var move=ram.getDeltaMovement();
-            var next=ram.getBoundingBox().move(move.x,0,move.z);
-            if(world.noCollision(ram,next))ram.move(MoverType.SELF,new Vec3(move.x,0,move.z));
-            else ram.mode(0);
-            if(tick%10==0)fx(Protocol.Fx.TENTACLE,ram.getX(),ram.getY(),ram.getZ(),ram.getYRot(),0,0,0xFF6B3D,10,"ram_charge");
-            if(tick%80==0)ram.mode(0);
-            for(var pid:rosterPlayers()){
-                var p=player(pid);
-                if(p!=null&&p.distanceToSqr(ram)<3.5){damage(p,ram,RiftRamPolicy.CHARGE_DAMAGE);
-                    p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,RiftRamPolicy.CHARGE_STUN_TICKS,6,false,true));
-                    ram.mode(0);break;}
-            }
-            for(var pillar:pillars){
-                if(Math.hypot(ram.getX()-pillar.x,ram.getZ()-pillar.z)<3.2&&ram.armour()>0){
-                    ram.mode(0);ram.armour(ram.armour()-1);state.ramPlate=ram.armour();state.progress=7-ram.armour();
-                    state.target=7;
-                    fx(Protocol.Fx.DEBRIS,pillar.x,arena.y()+2,pillar.z,3,0,0,0xFFB066,60,"ram_impact");
-                    sound(pillar.x,arena.y()+2,pillar.z,SoundEvents.GENERIC_EXPLODE.value(),1.4f,.6f);
-                    ram.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,100,5,false,false));
-                    save();broadcastState(true);break;
-                }
-            }
-            if(tick%10==0)fx(Protocol.Fx.TENTACLE,ram.getX(),ram.getY(),ram.getZ(),ram.getYRot(),0,0,0xFF6B3D,10,"ram_charge");
+        if(state.ramPlate!=ram.armour()){
+            state.ramPlate=ram.armour();
+            state.progress=7-state.ramPlate;
+            state.target=7;
+            fx(Protocol.Fx.DEBRIS,ram.getX(),ram.getY()+1,ram.getZ(),3,0,0,0xFFB066,40,"ram_impact");
+            save();broadcastState(true);
         }
-        tickRamStomp(world,ram);
-        if(!ram.isAlive()||ram.getHealth()<=0){ram.discard();state.progress=7;completeWave(world);}
     }
     private Ram ramEntity(ServerLevel world){
         var e=ramId==null?null:world.getEntity(ramId);
@@ -1005,53 +1129,12 @@ public final class RiftService {
         var at=ring(Math.PI*.5,.72);
         var ram=spawn(world,RiftMobs.RAM,at.x,ground(world,at.x,at.z,arena.y()),at.z);
         if(ram==null)return;
-        ram.bind(generation,6,7);ram.armour(Math.max(0,Math.min(7,state.ramPlate)));ram.mode(0);ramId=ram.getUUID();
+        ram.bind(generation,6,0);ram.armour(Math.max(0,Math.min(7,state.ramPlate)));ram.mode(0);ramId=ram.getUUID();
         ram.setHealth(ram.getMaxHealth());
         ram.setCustomName(Component.literal("Таран Разлома"));ram.setCustomNameVisible(true);
         sound(at.x,at.y,at.z,SoundEvents.RAVAGER_ROAR,1.5f,.55f);
         fx(Protocol.Fx.SPAWN,at.x,at.y,at.z,1,0,0,0xFF6B3D,40,"ram");
     }
-    private void buildSiege(ServerLevel world){
-        pillars.clear();
-        if(journal==null)journal=new BlockJournal(journalFile);
-        int n=5;
-        for(int i=0;i<n;i++){
-            double a=Math.PI*2*i/n+.4;
-            double px=arena.x()+Math.cos(a)*arena.radius()*.52,pz=arena.z()+Math.sin(a)*arena.radius()*.52;
-            int height=i==n-1?14:9;
-            var base=BlockPos.containing(px,ground(world,px,pz,arena.y()),pz);
-            boolean built=true;
-            for(int dy=0;dy<height&&built;dy++)for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
-                var pos=base.offset(dx,dy,dz);
-                if(world.getBlockState(pos).isAir()){
-                    var block=(dy==height-1?Blocks.CRYING_OBSIDIAN:dy%3==0?Blocks.END_ROD:Blocks.PURPUR_PILLAR);
-                    if(!journal.place(world,pos,block.defaultBlockState())){built=false;break;}
-                }
-            }
-            if(built)pillars.add(new Pillar(px,pz,height,0,i==n-1?3:1));
-            else pillars.add(new Pillar(px,pz,height,0,i==n-1?3:1));
-        }
-        try{journal.save();}catch(IOException ignored){}
-    }
-    private void tickRamStomp(ServerLevel world,Ram ram){
-        float elapsed=ram.stompTime(0);
-        if(elapsed<0)return;
-        int beats=ram.beats();
-        for(int i=0;i<beats;i++){
-            int age=TrampleAge.intoFront(i,(int)elapsed);
-            if(age==1){
-                var contact=RamMotion.hoof(ram.getX(),ram.getZ(),ram.getYRot(),i,beats);
-                fronts.add(new Front(i,contact.x(),contact.z(),tick,RamMovingEarthquakePolicy.damageFor(i,beats)));
-                fx(Protocol.Fx.RING,contact.x(),arena.y(),contact.z(),0,0,0,0xFF9A55,40,i==beats-1?"final":"stomp");
-                sound(contact.x(),arena.y(),contact.z(),SoundEvents.RAVAGER_STEP,1.2f,.6f);
-            }
-        }
-        if(elapsed>RamMovingEarthquakePolicy.totalTicks(beats))ram.stopStomp();
-    }
-    private static final class TrampleAge{
-        static int intoFront(int beat,int elapsed){return RamMovingEarthquakePolicy.intoFront(beat,elapsed);}
-    }
-
     // ------------------------------------------------------------------ wave 7
     private void tickIntermission(ServerLevel world){
         var players=rosterPlayers();
@@ -1083,16 +1166,15 @@ public final class RiftService {
     }
     private void tickWave7(ServerLevel world){
         if(!waveInit){waveInit=true;waveSevenTrial=Math.min(3,state.progress);spawnWaveSevenTrial(world,waveSevenTrial);}
-        boolean any=false;
-        for(var id:trials)if(world.getEntity(id) instanceof LivingEntity l&&l.isAlive())any=true;
-        for(var id:new ArrayList<>(guards)){
-            var e=world.getEntity(id);
-            if(e instanceof LivingEntity l&&l.isAlive()){
-                // Warden/Marksman/Archmage/Echo run their own server tick; this
-                // loop only owns the sequential-trial lifecycle.
-            } else guards.remove(id);
+        if(phase!=EventPhase.WAVE_7)return;
+        for(var id:trials){
+            if(deaths.contains(id))continue;
+            if(!(world.getEntity(id) instanceof LivingEntity mob) || !mob.isAlive()){
+                recovery("Противник исчез без подтверждённой гибели");return;
+            }
         }
-        if(!any){
+        if(!trials.isEmpty() && deaths.containsAll(trials)){
+            deaths.removeAll(trials);
             waveSevenTrial++;state.progress=waveSevenTrial;
             if(waveSevenTrial>=4){completeWave(world);return;}
             spawnWaveSevenTrial(world,waveSevenTrial);save();broadcastState(true);
@@ -1104,24 +1186,40 @@ public final class RiftService {
         switch(index){
             case 0->{var w=spawn(world,RiftMobs.WARDEN,arena.x(),ground(world,arena.x(),arena.z(),arena.y()),arena.z());
                 if(w!=null){trials.add(w.getUUID());guards.add(w.getUUID());w.setHealth(w.getMaxHealth());w.setCustomName(Component.literal("Варден Разлома"));}}
-            case 1->{for(int i=0;i<2;i++){var m=spawn(world,RiftMobs.MARKSMAN,at.x+i*3,ground(world,at.x+i*3,at.z,arena.y()),at.z);
-                if(m!=null){trials.add(m.getUUID());guards.add(m.getUUID());m.setHealth(m.getMaxHealth());m.defender=i==1;}}}
-            case 2->{var a=spawn(world,RiftMobs.ARCHMAGE,arena.x(),ground(world,arena.x(),arena.z(),arena.y())+1,arena.z());
-                if(a!=null){trials.add(a.getUUID());guards.add(a.getUUID());a.setHealth(a.getMaxHealth());}}
-            case 3->{for(var id:rosterPlayers()){var p=player(id);if(p==null)continue;
-                var e=spawn(world,RiftMobs.ECHO,p.getX()+2,ground(world,p.getX()+2,p.getZ(),p.getY()),p.getZ()+2);
-                if(e!=null){e.bind(generation,7,0);e.owner(p.getId());e.setHealth(Math.max(40,e.getMaxHealth()));
-                    for(var slot:List.of(EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET,
-                            EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND)){
-                        e.setItemSlot(slot,p.getItemBySlot(slot).copy());e.setDropChance(slot,0);}
-                    trials.add(e.getUUID());guards.add(e.getUUID());e.setCustomName(Component.literal("Личное Эхо"));}}
-                for(var id:rosterPlayers()){var p=player(id);if(p!=null)p.sendSystemMessage(Component.literal("Ваше Эхо вышло на арену."));}
+            case 1->{
+                for(var id:rosterPlayers()){
+                    var p=player(id);
+                    Echo echo=null;
+                    for(int i=0;i<8;i++){
+                        double a=i*Math.PI/4;
+                        double x=p.getX()+3.6*Math.cos(a),z=p.getZ()+3.6*Math.sin(a);
+                        if(arena.distanceSqr(x,z)>Math.pow(arena.radius()-1,2))continue;
+                        double y=ground(world,x,z,p.getY());
+                        var box=new AABB(x-.3,y,z-.3,x+.3,y+1.8,z+.3);
+                        if(!world.noCollision(null,box) || world.containsAnyLiquid(box)
+                                || !world.getEntities((Entity)null,box,e->e instanceof LivingEntity).isEmpty())continue;
+                        echo=spawn(world,RiftMobs.ECHO,x,y,z);
+                        if(echo!=null)break;
+                    }
+                    if(echo==null){recovery("Нет свободного места для личного Эха");return;}
+                    echo.bind(generation,7,0);
+                    echo.duel=new EchoDuel(p,echo);
+                    trials.add(echo.getUUID());guards.add(echo.getUUID());
+                    echo.setCustomName(Component.literal("Личное Эхо"));
+                }
             }
+            case 2->{for(int i=0;i<2;i++){var m=spawn(world,RiftMobs.MARKSMAN,at.x+i*3,ground(world,at.x+i*3,at.z,arena.y()),at.z);
+                if(m!=null){trials.add(m.getUUID());guards.add(m.getUUID());m.setHealth(m.getMaxHealth());m.defender=i==1;}}}
+            case 3->{var a=spawn(world,RiftMobs.ARCHMAGE,arena.x(),ground(world,arena.x(),arena.z(),arena.y())+1,arena.z());
+                if(a!=null){trials.add(a.getUUID());guards.add(a.getUUID());a.setHealth(a.getMaxHealth());}}
         }
+        int expected=index==1?rosterPlayers().size():index==2?2:1;
+        if(expected==0 || trials.size()!=expected){recovery("Неполный состав испытания");return;}
         announce("Испытание "+(index+1)+"/4");
         fx(Protocol.Fx.SPAWN,arena.x(),arena.y()+1,arena.z(),1,0,0,0xCE7DFF,50,"trial");
     }
     public void tickWarden(Warden w){
+        if(!trialActive(w))return;
         var world=(ServerLevel)w.level();
         var target=nearest(world,w.getX(),w.getY(),w.getZ());
         if(target==null)return;
@@ -1141,6 +1239,7 @@ public final class RiftService {
         if(w.distanceToSqr(target)<5&&tick%20==0)damage(target,w,10);
     }
     public void tickMarksman(Marksman m){
+        if(!trialActive(m))return;
         var world=(ServerLevel)m.level();
         var target=nearest(world,m.getX(),m.getY(),m.getZ());
         if(target==null)return;
@@ -1151,17 +1250,21 @@ public final class RiftService {
             move(m,m.getX()+side.x*4,m.getY(),m.getZ()+side.z*4,.4);}
         face(m,target.getX(),target.getZ());
         if(tick>=m.nextShot){
-            m.nextShot=tick+45;
-            var arrow=new Arrow(world,m,ItemStack.EMPTY,new ItemStack(Items.ARROW));
+            if(!m.hasLineOfSight(target))return;
+            var arrow=new Arrow(world,m,new ItemStack(Items.ARROW),new ItemStack(Items.BOW));
             arrow.setPos(m.getX(),m.getY()+1.6,m.getZ());
             var aim=target.position().add(0,1,0).subtract(arrow.position()).normalize().scale(1.6);
             arrow.setDeltaMovement(aim);
             arrow.setOwner(m);
-            world.addFreshEntity(arrow);
+            arrow.addTag("copimine.event");
+            arrow.addTag("copimine.gen."+generation);
+            if(!world.addFreshEntity(arrow))return;
+            m.nextShot=tick+45;
             sound(m.getX(),m.getY(),m.getZ(),SoundEvents.SKELETON_SHOOT,1,1.1f);
         }
     }
     public void tickArchmage(Archmage a){
+        if(!trialActive(a))return;
         var world=(ServerLevel)a.level();
         var target=nearest(world,a.getX(),a.getY(),a.getZ());
         if(target==null)return;
@@ -1184,27 +1287,6 @@ public final class RiftService {
             sound(a.getX(),a.getY(),a.getZ(),SoundEvents.EVOKER_CAST_SPELL,1.2f,1.2f);
         }
     }
-    public void tickEcho(ServerLevel world,Echo e){
-        var owner=world.getEntity(e.form());
-        ServerPlayer p = owner instanceof ServerPlayer sp ? sp : nearest(world,e.getX(),e.getY(),e.getZ());
-        if(p==null) return;
-        double d=Math.sqrt(e.distanceToSqr(p));
-        if(d<2.4){
-            if(tick%20==0){damage(p,e,7);p.knockback(.35,Math.sin(Math.toRadians(e.getYRot())),-Math.cos(Math.toRadians(e.getYRot())),p.level().damageSources().mobAttack(e),4);}
-            if(tick%50==0){var side=new Vec3(-(p.getZ()-e.getZ()),0,p.getX()-e.getX()).normalize().scale(1.4);
-                e.setDeltaMovement(side.x,.0,side.z);}
-        } else if(d>3.4){
-            var side=Math.sin(tick*.23)*.55;
-            move(e,p.getX()+(-(p.getZ()-e.getZ())*side),p.getY(),p.getZ()+((p.getX()-e.getX())*side),.42);
-        }
-        face(e,p.getX(),p.getZ());
-        if(tick%100==0&&d<8){p.addEffect(new MobEffectInstance(MobEffects.GLOWING,80,0,false,false));}
-        if(e.getHealth()<e.getMaxHealth()*.5&&tick%60==0){
-            var side=new Vec3(-(p.getZ()-e.getZ()),0,p.getX()-e.getX()).normalize().scale(3);
-            e.move(MoverType.SELF,side);
-            fx(Protocol.Fx.SPAWN,e.getX(),e.getY(),e.getZ(),1,0,0,0xB07DFF,15,"echo_step");
-        }
-    }
     public void tickShade(Shade s){}
 
     // ------------------------------------------------------------------ boss
@@ -1219,17 +1301,24 @@ public final class RiftService {
         spawnBossPreviewPhase=forcedPhase;
         save();broadcastState(true);
     }
+    private double resumeHealth;
     private int spawnBossPreviewPhase=1;
     private void spawnBoss(ServerLevel world){
         if(bossEntity()!=null)return;
         var at=arena.core();
         var boss=spawn(world,RiftMobs.GUARDIAN,at.getX()+.5,ground(world,at.getX()+.5,at.getZ()+.5,arena.y()),at.getZ()+.5);
-        if(boss==null){announce("Не удалось создать Стража");return;}
-        double health=(900+300.0*Math.max(0,bossPlayers-1));
+        if(boss==null){recovery("Не удалось создать Стража");return;}
+        bossPlayers=Math.max(1,state.roster.size());
+        double health=BossScalingPolicy.maxHealthForPlayers(bossPlayers);
         boss.getAttribute(Attributes.MAX_HEALTH).setBaseValue(health);
-        boss.setHealth((float)health);
+        boss.healthScale=health/boss.getMaxHealth();
+        boss.setHealth(boss.getMaxHealth());
+        if(resumeHealth>0)boss.setHealth((float)resumeHealth);
+        resumeHealth=0;
         boss.bind(generation,8,Math.max(0,Math.min(3,spawnBossPreviewPhase-1)));
         boss.phase(spawnBossPreviewPhase-1);
+        if(boss.phase()>=2)startCrown(world);
+        if(boss.phase()==3)spawnTentacles(world);
         boss.setCustomName(Component.literal("Страж Разлома"));boss.setCustomNameVisible(true);
         bossId=boss.getUUID();
         bossNextCast=tick+80;bossCast=0;bossCastEnd=0;bossFinale=false;bossTransition=0;
@@ -1242,10 +1331,11 @@ public final class RiftService {
     private void tickBoss(ServerLevel world){
         var boss=bossEntity();
         if(boss==null){
-            if(bossId!=null){bossId=null;bossDefeated(world);}
+            if(bossId!=null && deaths.remove(bossId)){bossId=null;bossDefeated(world);}
+            else recovery("Страж недоступен без подтверждения гибели");
             return;
         }
-        if(boss.getHealth()<=0){bossDefeated(world);return;}
+
         if(tick%20==0){state.bossHealth=boss.getHealth();state.bossPhase=boss.phase();if(tick%100==0)save();}
         if(bossTransition>0){
             bossTransition--;
@@ -1264,6 +1354,7 @@ public final class RiftService {
         var phaseNow=BossPhase.values()[Math.max(boss.phase(),BossPhasePolicy.phaseFor(boss.getHealth(),boss.getMaxHealth()).rank())];
         if(phaseNow.rank()>boss.phase()){
             boss.phase(phaseNow.rank());
+            if(boss.phase()>=2)startCrown(world);
             playMusic(bossMusic(phaseNow));
             if(phaseNow==BossPhase.LAST_SEAL){bossTransition=480;fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),24,0,0,0xFFFFFF,480,"last_seal");}
             else bossTransition=80;
@@ -1276,23 +1367,26 @@ public final class RiftService {
                     cinematic.durationMillis()/1000.0,0,0,cinematic.rgb(),(int)(cinematic.durationMillis()/50),cinematic.poseAnimation());
             announce(cinematic.title());
             sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.WARDEN_ROAR,1.6f,.6f);
-            if(phaseNow==BossPhase.LAST_SEAL)spawnTentacles(world);
+            bossCast=0;bossCastEnd=0;boss.cast(0,0);
+            state.bossPhase=boss.phase();state.bossHealth=boss.getHealth();
             save();broadcastState(true);
+            return;
         }
         if(target==null){move(boss,arena.x(),arena.y(),arena.z(),.1);return;}
         move(boss,target.getX(),target.getY(),target.getZ(),BossPhasePolicy.movementSpeed(phaseNow)*.34);
         face(boss,target.getX(),target.getZ());
-        if(boss.distanceToSqr(target)<10&&tick%25==0){damage(target,boss,12);fx(Protocol.Fx.SLASH,
+        if(bossCast==0 && boss.distanceToSqr(target)<10&&tick%25==0){damage(target,boss,12);fx(Protocol.Fx.SLASH,
                 target.getX(),target.getY()+1,target.getZ(),1,0,0,0xC7B3FF,8,"swipe");}
         if(bossCast>0){
             bossCastEnd--;
-            if(bossCastEnd<=0){bossCast=0;bossNextCast=tick+60+java.util.concurrent.ThreadLocalRandom.current().nextInt(60);}
+            if(bossCastEnd<=0){boss.cast(0,0);bossCast=0;bossNextCast=tick+60+java.util.concurrent.ThreadLocalRandom.current().nextInt(60);}
             else castBossAbility(world,boss,target);
             return;
         }
         if(tick>=bossNextCast){
             bossCast=chooseBossAbility(phaseNow);
-            bossCastEnd=switch(bossCast){case 1->30;case 2->40;case 3->50;case 4->60;case 5->90;default->30;};
+            bossCastEnd=switch(bossCast){case 1->30;case 2->40;case 3->50;case 4->60;case 5->90;case 6->72;case 7->68;default->30;};
+            grabbed=null;swept.clear();
             boss.cast(bossCast,bossCastEnd);
             sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.WARDEN_SONIC_CHARGE,1.3f,.8f);
         }
@@ -1322,7 +1416,7 @@ public final class RiftService {
             case 2->{ // ground slam
                 if(left==25){
                     rings.add(new Ring(boss.getX(),arena.y(),boss.getZ(),tick,40,14,10,0xFF9A55,true));
-                    fx(Protocol.Fx.RING,boss.getX(),arena.y(),boss.getZ(),0,0,0,0xFF9A55,45,"slam");
+                    fx(Protocol.Fx.RING,boss.getX(),arena.y(),boss.getZ(),14,0,0,0xFF9A55,40,"slam");
                     sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.GENERIC_EXPLODE.value(),1.5f,.6f);
                 }
             }
@@ -1348,20 +1442,45 @@ public final class RiftService {
                     }
                 }
             }
-            case 5->{ // grab
-                if(left==30&&boss.distanceToSqr(target)<144){
-                    target.addEffect(new MobEffectInstance(MobEffects.LEVITATION,25,1,false,false));
-                    fx(Protocol.Fx.TENTACLE,target.getX(),target.getY(),target.getZ(),1,0,0,0xD36BFF,30,"grab");
-                    target.setDeltaMovement(target.getDeltaMovement().add(0,.6,0));
+            case 5->{
+                if(left==50 && boss.hasLineOfSight(target) && boss.distanceToSqr(target)<18*18){
+                    grabbed=target.getUUID();
+                    fx(Protocol.Fx.TENTACLE,target.getX(),target.getY(),target.getZ(),boss.getYRot(),0,0,0xD36BFF,40,"grab");
                 }
-                if(left==10)target.hurtServer(world,world.damageSources().mobAttack(boss),16);
+                var victim=grabbed==null?null:player(grabbed);
+                if(victim==null || !participant(victim) || !victim.isAlive() || victim.isSpectator()
+                        || !boss.hasLineOfSight(victim) || victim.distanceToSqr(boss)>20*20){grabbed=null;return;}
+                if(left==32){
+                    victim.addEffect(new MobEffectInstance(MobEffects.LEVITATION,19,2,false,false));
+                    sound(victim.getX(),victim.getY(),victim.getZ(),SoundEvents.ANVIL_LAND,1.3f,.6f);
+                }
+                if(left==12){
+                    var dir=victim.position().subtract(boss.position()).multiply(1,0,1).normalize();
+                    var landing=victim.position().add(dir.scale(10));
+                    if(arena.distanceSqr(landing.x,landing.z)>Math.pow(arena.radius()-2,2))
+                        dir=new Vec3(arena.x()-victim.getX(),0,arena.z()-victim.getZ()).normalize();
+                    damage(victim,boss,12);
+                    victim.knockback(1.65,-dir.x,-dir.z,world.damageSources().mobAttack(boss),6);
+                    grabbed=null;
+                }
             }
-            case 6->{ // 360 sweep
-                if(left==30){
-                    for(var id:rosterPlayers()){var pl=player(id);
-                        if(pl!=null&&pl.distanceToSqr(boss)<225){damage(pl,boss,12);
-                            pl.knockback(.8,boss.getX()-pl.getX(),boss.getZ()-pl.getZ(),world.damageSources().mobAttack(boss),6);}}
-                    fx(Protocol.Fx.SWEEP,boss.getX(),boss.getY()+1,boss.getZ(),14,0,0,0xE7C6FF,30,"sweep");
+            case 6->{
+                int age=56-left;
+                if(age==0){
+                    arcCenter=boss.position();
+                    arcHeading=Math.atan2(target.getZ()-arcCenter.z,target.getX()-arcCenter.x)-Math.PI/2;
+                    arcRadius=Math.clamp(arena.radius()*.72,12,35);
+                    fx(Protocol.Fx.SWEEP,arcCenter.x,arcCenter.y+.65,arcCenter.z,arcRadius,arcHeading,0,
+                            0xBF65FF,me.copimine.fabric.GuardianArc.TICKS,"sweep");
+                }
+                if(age<1 || age>me.copimine.fabric.GuardianArc.TICKS || arcCenter==null)return;
+                for(var id:rosterPlayers()){
+                    var pl=player(id);if(pl==null || swept.contains(id))continue;
+                    var d=pl.position().subtract(arcCenter);
+                    if(!me.copimine.fabric.GuardianArc.intersects(d.x,d.z,d.y,arcHeading,arcRadius,age))continue;
+                    swept.add(id);
+                    damage(pl,boss,12);
+                    pl.knockback(.8,-d.x,-d.z,world.damageSources().mobAttack(boss),6);
                 }
             }
             case 7->{ // final strike lane
@@ -1393,7 +1512,7 @@ public final class RiftService {
                 if(world.getBlockState(pos).isAir()==false&&world.getBlockState(pos.above()).isAir())
                     journal.place(world,pos.above(),Blocks.MAGMA_BLOCK.defaultBlockState());
             }
-            try{journal.save();}catch(IOException ignored){}
+            try{journal.save();}catch(IOException e){e.printStackTrace();recovery("Ошибка записи журнала арены");}
         }
     }
     private void bossDefeated(ServerLevel world){
@@ -1406,8 +1525,18 @@ public final class RiftService {
         save();broadcastState(true);
     }
     private void finishVictory(ServerLevel world){
+        if(!state.official || state.roster.isEmpty()){
+            if(!cleanup(true))return;
+            stopMusic();
+            phase=EventPhase.UNCONFIGURED;
+            save();
+            broadcastReset();
+            announce("Тренировка завершена. Награды и открытие Энда отключены.");
+            return;
+        }
         phase=EventPhase.VICTORY_PROCESSING;
-        if(journal!=null){journal.restore(world);journal=new BlockJournal(journalFile);}
+        if(!restoreArena(world))return;
+        journal=new BlockJournal(journalFile);
         int index=0;int count=state.roster.size();
         for(var id:state.roster){
             var p=player(id);if(p==null)continue;
@@ -1415,20 +1544,25 @@ public final class RiftService {
             if(ledger!=null&&!ledger.paid(key)){
                 try{
                     if(ledger.commit(key)){
-                        p.getInventory().add(new ItemStack(Items.NETHERITE_SCRAP,4));
-                        p.getInventory().add(new ItemStack(Items.DIAMOND,16));
-                        p.getInventory().add(new ItemStack(Items.EMERALD,24));
+                        dropItem(p,new ItemStack(Items.NETHERITE_SCRAP,4));
+                        dropItem(p,new ItemStack(Items.DIAMOND,16));
+                        dropItem(p,new ItemStack(Items.EMERALD,24));
                         var seal=new ItemStack(me.copimine.fabric.items.EventItems.SEAL,1);
                         seal.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
                                 Component.literal("Печать Разлома"));
-                        if(!p.getInventory().add(seal))dropItem(p,seal);
+                        dropItem(p,seal);
                         p.sendSystemMessage(Component.literal("Награда Разлома получена."));
                     }
                 }catch(IOException e){e.printStackTrace();}
             }
             index++;
         }
-        buildMonument(world);
+        try{
+            buildMonument(world);
+            Files.deleteIfExists(journalFile);
+        }catch(IOException e){
+            e.printStackTrace();recovery("Монумент не сохранён");return;
+        }
         int statueIndex=0;
         for(var id:state.roster){
             var p=player(id);if(p==null)continue;
@@ -1438,15 +1572,15 @@ public final class RiftService {
                 statue.setCustomName(Component.literal(p.getName().getString()));statue.setCustomNameVisible(true);}
             statueIndex++;
         }
-        try{java.nio.file.Files.deleteIfExists(journalFile);}catch(IOException ignored){}
         journal=null;
         WorldModule.openEnd(server);
+        releaseArena();
         phase=EventPhase.UNLOCKED;state.phase=phase.name();state.progress=state.target;
         playMusic(RiftSounds.VICTORY);
         save();broadcastState(true);
         announce("Энд открыт. Победители увековечены у монумента.");
     }
-    private void buildMonument(ServerLevel world){
+    private void buildMonument(ServerLevel world) throws IOException {
         var c=arena.core();
         for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=0;dy<3;dy++){
             var pos=c.offset(dx,dy,dz);
@@ -1460,27 +1594,10 @@ public final class RiftService {
             if(world.getBlockState(pos).isAir())journal.place(world,pos,Blocks.POLISHED_BLACKSTONE.defaultBlockState());
             if(world.getBlockState(pos.above()).isAir())journal.place(world,pos.above(),Blocks.TINTED_GLASS.defaultBlockState());
         }
-        try{journal.save();}catch(IOException ignored){}
+        journal.save();
     }
 
     // ------------------------------------------------------------------ shared ticking
-    private void tickFronts(ServerLevel world){
-        var it=fronts.iterator();
-        while(it.hasNext()){
-            var f=it.next();
-            int age=(int)(tick-f.start);
-            if(age<1||age>RamMovingEarthquakePolicy.BEAT_FRONT_TICKS){if(age>RamMovingEarthquakePolicy.BEAT_FRONT_TICKS)it.remove();continue;}
-            double prev=RamMovingEarthquakePolicy.frontRadius(age-1),radius=RamMovingEarthquakePolicy.frontRadius(age);
-            for(var id:rosterPlayers()){
-                var p=player(id);if(p==null||p.level()!=world)continue;
-                double d=Math.hypot(p.getX()-f.x,p.getZ()-f.z);
-                double h=p.getY()-arena.y();
-                String key=f.start+":"+id+":"+f.beat;
-                if(contacted.add(key)&&RamMovingEarthquakePolicy.frontHits(d,h,p.onGround(),prev,radius,false))
-                    damage(p,ramEntity(world),f.damage);
-            }
-        }
-    }
     private void tickRings(ServerLevel world){
         var it=rings.iterator();
         while(it.hasNext()){
@@ -1495,15 +1612,24 @@ public final class RiftService {
             }
         }
     }
-    public void tickActor(RiftMobs.Actor actor){}
+    public void tickActor(RiftMobs.Actor actor){
+        if(actor instanceof Echo echo && echo.duel!=null && trialActive(echo)){
+            var p=player(echo.duel.owner());
+            echo.duel.tick(echo,p!=null && participant(p)?p:null);
+        }
+    }
+    private boolean trialActive(LivingEntity e){
+        return phase==EventPhase.WAVE_7 && e.isAlive() && e.level()==level() && trials.contains(e.getUUID());
+    }
     public void tickStructure(Structure structure){}
     public void tickHarbinger(Harbinger h){}
     private void dropItem(ServerPlayer p,ItemStack stack){
         if(p.getInventory().add(stack))return;
-        if(level()!=null){
-            var drop=new ItemEntity(level(),p.getX(),p.getY()+.5,p.getZ(),stack);
+        if(p.level()!=null){
+            var drop=new ItemEntity(p.level(),p.getX(),p.getY()+.5,p.getZ(),stack);
             drop.setNoPickUpDelay();
-            level().addFreshEntity(drop);
+            drop.setTarget(p.getUUID());
+            p.level().addFreshEntity(drop);
         }
     }
 }

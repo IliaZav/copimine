@@ -20,6 +20,8 @@ import net.minecraft.world.entity.EntityType;
 
 public final class NativeRenderers {
     public static void register() {
+        bind(RiftMobs.TOWER,TowerRenderer::new);
+        bind(RiftMobs.KEEP,TowerRenderer::new);
         bind(RiftMobs.RAM,RamRenderer::new);
         bind(RiftMobs.ECHO,EchoRenderer::new);
         bind(RiftMobs.GUARDIAN,GuardianRenderer::new);
@@ -53,7 +55,8 @@ public final class NativeRenderers {
         @Override public void extractRenderState(RiftMobs.Ram actor,RavagerRenderState state,float partial) {
             super.extractRenderState(actor,state,partial);
             var frame=(SiegeModel.Frame)state;
-            frame.plates=actor.form();
+            frame.plates=actor.role()==6?7-actor.armour():0;
+            frame.motion=actor.mode();
             frame.beats=actor.beats();
             frame.elapsed=actor.stompTime(partial);
         }
@@ -95,20 +98,20 @@ public final class NativeRenderers {
         public Identifier getTextureLocation(EchoState s){return s.skin;}
         protected int getModelTint(EchoState state){return 0xffc7bed4;}
     }
-    static final class FormState extends LivingEntityRenderState { int phase; int cast; }
+    static final class FormState extends LivingEntityRenderState { int phase; int cast; float castAge; }
     static final class GuardianRenderer extends EntityRenderer<RiftMobs.Guardian,FormState> {
         GuardianRenderer(EntityRendererProvider.Context c){super(c);}
         public FormState createRenderState(){return new FormState();}
         public void extractRenderState(RiftMobs.Guardian actor,FormState s,float partial) {
             super.extractRenderState(actor,s,partial);
-            s.phase=Math.clamp(actor.form(),0,3);
-            s.cast=actor.cast();
+            s.phase=actor.role()==8?actor.phase():Math.clamp(actor.form(),0,3);
+            s.cast=actor.cast();s.castAge=actor.castAge(partial);
             s.bodyRot=actor.getYRot();
             s.walkAnimationSpeed=actor.walkAnimation.speed(partial);
         }
         public void submit(FormState s,PoseStack matrices,SubmitNodeCollector out,CameraRenderState camera) {
             super.submit(s,matrices,out,camera);
-            var pose=UserEndBossAnimationPlayer.sample(clip(s),s.ageInTicks);
+            var pose=UserEndBossAnimationPlayer.sample(clip(s),s.cast==0?s.ageInTicks:s.castAge);
             matrices.pushPose();
             matrices.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(180-s.bodyRot)));
             matrices.scale(-1,-1,1);

@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         atlas=assets/'textures/entity/end_rift_user_boss.png'
         add(atlas.as_posix(),original/atlas)
         for name in (['end_rift_ram_siege',*[f'rift_sovereign_{i}' for i in range(4)]]
-                +['end_rift_enderman','end_rift_skeleton','end_rift_spider','end_rift_warden',
+                +['end_rift_enderman','end_rift_skeleton','end_rift_spider',
                   'end_rift_wave7_warden','end_rift_wave7_marksman','end_rift_wave7_archmage',
                   'end_rift_spire_harbinger','end_rift_user_enderman','end_rift_user_enderman_scream',
                   'end_rift_elite','end_rift_elite_skeleton','end_rift_elite_spider',
@@ -101,9 +101,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                   'dungeon_arena_warden']):
             rel=assets/'textures/entity'/(name+'.png')
             source=(client/'resources'/rel) if (client/'resources'/rel).exists() else (original/rel)
-            if not source.exists():
-                print('SKIP missing texture',rel)
-                continue
+            if not source.exists(): raise FileNotFoundError(rel)
             add(rel.as_posix(),source)
         portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
@@ -163,5 +161,5 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             if tex not in names: raise ValueError('missing '+tex)
     testcp=os.pathsep.join([str(out),cp,str(root/'test')])
     subprocess.run(['javac','-proc:none','-cp',testcp,'-d',root/'test',src/'AssetTest.java'],check=True)
-    subprocess.run(['java','-Djava.awt.headless=true','-cp',testcp,'me.copimine.client.AssetTest'],check=True)
+    subprocess.run(['java','-Djava.awt.headless=true','-cp',testcp,'me.copimine.client.AssetTest',out],check=True)
     print(out,sha256(out.read_bytes()).hexdigest())

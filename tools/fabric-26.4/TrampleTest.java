@@ -35,6 +35,38 @@ public final class TrampleTest implements Trample.Output {
                 || cast.advance(0,0,bodies,this)) throw new AssertionError();
         System.out.println("roster="+size+" contacts="+contacts+" hits="+hits+" peak="+peak);
     }
+    private static void verifySiege() {
+        var drive=new SiegeDrive(0);
+        if(drive.finish(SiegeDrive.Impact.TOWER))throw new AssertionError("early damage");
+        for(int i=0;i<SiegeDrive.AIM;i++)drive.advance(0,12);
+        for(int i=0;i<SiegeDrive.BRACE;i++){
+            var brace=drive.advance(20,0);
+            if(brace.yaw()!=0 || brace.dz()!=0)throw new AssertionError("unlocked brace");
+        }
+        double last=0;
+        for(int i=0;i<16;i++){
+            var step=drive.advance(-18,1);
+            if(step.dx()!=0 || step.dz()<last || step.dz()>.94)throw new AssertionError("tracking charge");
+            last=step.dz();
+        }
+        if(!drive.finish(SiegeDrive.Impact.TOWER) || drive.finish(SiegeDrive.Impact.TOWER))
+            throw new AssertionError("duplicate tower receipt");
+        for(int i=0;i<SiegeDrive.RECOVER;i++)
+            if(drive.advance(0,1).phase()!=SiegeDrive.Phase.RECOVERING)throw new AssertionError("recovery");
+        if(drive.advance(0,1).phase()!=SiegeDrive.Phase.DONE)throw new AssertionError("never finished");
+        if(SiegeDrive.sweep(0,2,-1,1,1,2)!=.5 || SiegeDrive.sweep(-2,0,-2,-1,-1,1)!=.5 ||
+                SiegeDrive.sweep(1,1,.5,.5,1,1)!=.5 || Double.isFinite(SiegeDrive.sweep(0,1,1,0,2,1)) ||
+                Double.isFinite(SiegeDrive.sweep(1,1,.75,0,1,.5)))throw new AssertionError("swept contact");
+        for(int i=0;i<=6;i++){
+            var mesh=TowerMesh.model(i);
+            double height=mesh.stream().mapToDouble(b->b.y()+b.h()).max().orElseThrow();
+            if(height!=(i<4?11:17) || mesh.size()>160 || mesh.stream().anyMatch(b->b.w()<=0||b.h()<=0||b.d()<=0))
+                throw new AssertionError("tower bounds "+i);
+        }
+        if(TowerMesh.model(4).size()<=TowerMesh.model(5).size() || TowerMesh.model(5).size()<=TowerMesh.model(6).size())
+            throw new AssertionError("tiers did not break");
+        System.out.println("charge lock, acceleration, swept collision, recovery, tower meshes OK");
+    }
     private static void verifyFootwork() {
         var right=RamMotion.hoof(0,0,0,0,5);
         var left=RamMotion.hoof(0,0,0,1,5);
@@ -72,6 +104,32 @@ public final class TrampleTest implements Trample.Output {
     }
     public static void main(String[] args) throws Exception {
         verifyFootwork();
+        verifySiege();
+        for(int i=0;i<360;i++){
+            double a=Math.toRadians(i);
+            int hits=0;
+            for(int t=1;t<=GuardianArc.TICKS;t++){
+                if(GuardianArc.intersects(20*Math.cos(a),20*Math.sin(a),0,1.3,25,t))hits++;
+                if(GuardianArc.intersects(20*Math.cos(a),20*Math.sin(a),1.2,1.3,25,t))
+                    throw new AssertionError("jump not respected");
+            }
+            if(hits==0 || hits>2)throw new AssertionError("sweep sector "+i);
+        }
+        var dir=java.nio.file.Files.createTempDirectory("rift-persistence");
+        var file=dir.resolve("run");
+        var members=List.of(new UUID(3,3),new UUID(1,1));
+        var run=me.copimine.fabric.event.RunState.fresh(99,members);
+        run.wave=6;run.ramPlate=4;run.phase="WAVE_6";run.official=false;
+        run.save(file);
+        var reloaded=me.copimine.fabric.event.RunState.load(file);
+        if(!reloaded.active() || reloaded.official || reloaded.ramPlate!=4 || !List.copyOf(reloaded.roster).equals(members))
+            throw new AssertionError("recovery changed run");
+        var ledger=new me.copimine.fabric.event.RewardLedger(file.resolve("rewards"));
+        try{ledger.commit("test");throw new AssertionError("expected failure");}
+        catch(java.io.IOException expected){if(ledger.paid("test"))throw new AssertionError("lost reward");}
+        java.nio.file.Files.delete(file);
+        java.nio.file.Files.delete(dir);
+        System.out.println("360 sectors, jump immunity, run reload, failed ledger write OK");
         for(int beats:new int[]{5,6})for(int i=0;i<beats;i++){
             int contact=RamMotion.WINDUP+frontStartTick(i);
             var pose=RamMotion.sample(contact,beats);

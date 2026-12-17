@@ -1,0 +1,96 @@
+package me.copimine.fabric.event;
+
+import me.copimine.endevent.domain.EchoScalingPolicy;
+import me.copimine.fabric.RiftMobs.Echo;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.*;
+import java.util.UUID;
+
+/** One target, one finite memory, vanilla navigation and line-of-sight checks. */
+public final class EchoDuel {
+    private final UUID owner;
+    private final float damage;
+    private int side, nextSwing, nextStep, nextGuard, guardEnd, nextJump;
+    private int samples, pressure, criticals, guarded;
+    public EchoDuel(ServerPlayer p,Echo actor) {
+        owner=p.getUUID();
+        side=(actor.getId()&1)==0?1:-1;
+        nextSwing=12+Math.floorMod(actor.getId(),9);
+        damage=(float)EchoScalingPolicy.copyDamage(Math.clamp(p.getAttributeValue(Attributes.ATTACK_DAMAGE),2,8));
+        actor.getAttribute(Attributes.MAX_HEALTH).setBaseValue(EchoScalingPolicy.copyMaxHealth(p.getMaxHealth()));
+        actor.setHealth(actor.getMaxHealth());
+        actor.owner(p.getId());
+        for(var slot:new EquipmentSlot[]{EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,
+                EquipmentSlot.FEET,EquipmentSlot.MAINHAND,EquipmentSlot.OFFHAND}){
+            var original=p.getItemBySlot(slot);
+            if(original.isEmpty())continue;
+            // Do not copy containers, enchants, item identities, consumables or custom components.
+            var type=original.getItem();
+            boolean hand=slot==EquipmentSlot.MAINHAND || slot==EquipmentSlot.OFFHAND;
+            if(hand && type!=Items.SHIELD && !original.is(ItemTags.SWORDS) && !original.is(ItemTags.AXES))continue;
+            var replica=new ItemStack(type);
+            if(!hand && actor.getEquipmentSlotForItem(replica)!=slot)continue;
+            actor.setItemSlot(slot,replica);
+            actor.setDropChance(slot,0);
+        }
+    }
+    public UUID owner(){return owner;}
+    public void received(ServerPlayer p){
+        if(samples>=32){samples/=2;pressure/=2;criticals/=2;}
+        samples++;
+        if(p.isSprinting())pressure++;
+        if(!p.onGround() && p.getDeltaMovement().y<0)criticals++;
+    }
+    public void tick(Echo e,ServerPlayer p){
+        if(p==null || !owner.equals(p.getUUID()) || !p.isAlive() || p.isSpectator() || e.level()!=p.level()){
+            e.getNavigation().stop();e.stopUsingItem();return;
+        }
+        if(e.form()!=p.getId())e.owner(p.getId());
+        int t=e.tickCount;
+        var line=p.position().subtract(e.position()).multiply(1,0,1);
+        double d=line.length();
+        var dir=line.normalize();
+        e.getLookControl().setLookAt(p,40,40);
+        e.setYRot((float)Math.toDegrees(Math.atan2(-dir.x,dir.z)));
+        if(t>=nextStep){
+            side=-side;
+            nextStep=t+11+Math.floorMod(t+e.getId(),10);
+        }
+        if(e.isUsingItem() && t>=guardEnd)e.stopUsingItem();
+        boolean visible=e.hasLineOfSight(p);
+        boolean rush=samples>=3 && pressure*2>=samples;
+        boolean flank=p.isBlocking() || guarded>1;
+        boolean closing=d>3.1 || !visible;
+        e.setSprinting(closing && !e.isUsingItem());
+        if(closing){
+            if(t%6==0 || e.getNavigation().isDone() && t%3==0)
+                e.getNavigation().moveTo(p,1.05);
+            return;
+        }
+        e.getNavigation().stop();
+        if(t>=nextGuard && d<2.8 && e.getOffhandItem().getItem()==Items.SHIELD &&
+                nextSwing-t>6 && (rush || p.isSprinting())){
+            e.startUsingItem(InteractionHand.OFF_HAND);
+            guardEnd=t+9;nextGuard=t+82;
+        }
+        float advance=d>(rush?2.45:2.1)?.65f:d<1.6 || t<nextSwing-9?-.65f:0;
+        e.getMoveControl().strafe(advance,side*(flank?.95f:.55f));
+        if(e.isUsingItem())return;
+        if(t>=nextJump && e.onGround() && d>1.8 && nextSwing-t>=4 && nextSwing-t<=7
+                && (criticals>=2 || p.getHealth()<8)){
+            e.getJumpControl().jump();nextJump=t+60;
+        }
+        if(t<nextSwing || d>2.65 || Math.abs(p.getY()-e.getY())>1.55)return;
+        var weapon=e.getMainHandItem();
+        nextSwing=t+(weapon.is(ItemTags.AXES)?21:14)+Math.floorMod(e.getId()+t,4);
+        e.swing(InteractionHand.MAIN_HAND,weapon.getAttackAnimation(),true);
+        guarded=p.isBlocking()?Math.min(4,guarded+1):Math.max(0,guarded-1);
+        var source=e.damageSources().mobAttack(e);
+        if(p.hurtServer(p.level(),source,damage))
+            p.knockback(.32,-dir.x,-dir.z,source,4);
+    }
+}

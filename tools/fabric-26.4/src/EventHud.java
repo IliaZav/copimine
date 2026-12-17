@@ -24,7 +24,14 @@ public final class EventHud implements HudElement {
     private volatile String cinematic="";
     private volatile int cinematicTicks;
 
-    public static void accept(Protocol.State snapshot){state=snapshot;}
+    public static void accept(Protocol.State snapshot){
+        if(state==null || state.generation()!=snapshot.generation())reset();
+        if((snapshot.flags()&Protocol.State.FLAG_FOG)==0)fog=null;
+        if("RAM".equals(snapshot.bossPhase()) && state!=null && "RAM".equals(state.bossPhase())
+                && snapshot.progress()>state.progress())INSTANCE.breakAt=System.nanoTime();
+        state=snapshot;
+    }
+    private long breakAt;
     public static void accept(Protocol.Fog snapshot){fog=snapshot;}
     public static void acceptCinematic(String name,int ticks){INSTANCE.cinematic=name;INSTANCE.cinematicTicks=ticks;}
     public static void reset(){state=null;fog=null;INSTANCE.titleTicks=0;INSTANCE.cinematic="";INSTANCE.cinematicTicks=0;}
@@ -62,6 +69,7 @@ public final class EventHud implements HudElement {
         }
         if(s.flags()==0)return;
         int accent=switch(s.bossPhase()){
+            case "RAM"->0xffffb44d;case "WARDEN"->0xff42dec8;case "MARKSMEN"->0xffd9ce95;case "ARCHMAGE"->0xffb378fe;
             case "AWAKENING"->0xFF9A62FF;case "RIFT"->0xFFF34CDB;
             case "OVERLOAD"->0xFFFFC857;case "LAST_SEAL"->0xFFF4F4FF;default->0xFF69E5D6;
         };
@@ -78,11 +86,30 @@ public final class EventHud implements HudElement {
             int fill=s.target()<=0?0:(int)(barW*Math.clamp(s.progress()/(double)s.target(),0,1));
             g.fill(x,y,x+fill,y+3,accent);
         }
+        if("RAM".equals(s.bossPhase())){
+            double age=(System.nanoTime()-breakAt)/650000000d;
+            for(int i=0;i<7;i++){
+                int x=w/2-67+i*20,y=68;
+                if(i==s.progress()-1 && age>=0 && age<1){
+                    int d=(int)(age*8);
+                    g.fill(x-d,y+d,x+6-d,y+10+d,0xffffbf63);
+                    g.fill(x+8+d,y+d,x+14+d,y+10+d,0xffff8531);
+                }else if(i>=s.progress()){
+                    g.fill(x,y,x+14,y+10,0xff682f21);
+                    g.fill(x+2,y+2,x+12,y+9,0xffffb44d);
+                    g.fill(x+4,y+9,x+10,y+12,0xffcb6534);
+                }else g.fill(x+2,y+4,x+12,y+6,0xff604257);
+            }
+        }
         if((s.flags()&Protocol.State.FLAG_BOSS)!=0){
             int barW=Math.min(440,w-32),x=(w-barW)/2,y=h-68;
             g.fill(x-3,y-3,x+barW+3,y+20,0xE0100A18);
             g.fill(x-3,y-3,x+barW+3,y-1,accent);
-            g.blit(GuiPipeline.TEXTURED,PORTRAIT,x+2,y-8,0,0,28,28,128,128);
+            if(s.wave()==8)g.blit(GuiPipeline.TEXTURED,PORTRAIT,x+2,y-8,0,0,28,28,28,28);
+            else {
+                g.fill(x+5,y+2,x+24,y+17,accent);
+                g.fill(x+7,y+6,x+22,y+10,0xff25182e);
+            }
             String boss=s.bossPhase().isBlank()?s.title():s.bossTitle();
             g.text(font,boss,x+34,y+2,0xFFF1E6FF);
             int fill=(int)((barW-40)*Math.clamp(s.bossHealth(),0,1));
@@ -90,7 +117,7 @@ public final class EventHud implements HudElement {
             String pct=Math.round(s.bossHealth()*100)+"%";
             g.text(font,pct,x+barW-font.width(pct)-2,y+2,0xFFD8C8FF);
             String phase=s.bossPhase();
-            if(!phase.isBlank())g.text(font,phase,x+34,y+19,0xFF8DE8FF);
+
         }
         if((s.flags()&Protocol.State.FLAG_CINEMATIC)!=0){
             g.fill(0,0,w,h,0x44000000);

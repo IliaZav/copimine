@@ -53,6 +53,11 @@ public final class ServiceScreen extends Screen {
                 btn(14,153,102,"Отменить",()->send("cmeco"));
                 btn(122,153,164,"Перевести",()->{if(data.get(2).matches("[a-f0-9-]{36}"))send("cmeco confirm "+data.get(2));});
             }
+            case "receipt"->{
+                accent=0xff7ee0b0;title="КВИТАНЦИЯ";hint="Операция подтверждена";
+                text=List.of("Получатель   "+data.get(1),"Сумма   "+data.get(2)+" AR","ID операции",data.get(0));
+                btn(14,153,272,"Закрыть",this::onClose);
+            }
             case "vote"->{
                 accent=0xffbda1ff;int i=Integer.parseInt(data.get(1)),n=Integer.parseInt(data.get(2));
                 title="ВЫБОРЫ    /    "+data.get(0);hint=data.get(3)+(n>0?"   •   "+(i+1)+" / "+n:"")+"   "+data.get(6);

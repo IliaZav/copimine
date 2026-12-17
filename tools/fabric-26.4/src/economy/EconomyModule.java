@@ -151,7 +151,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     }
     private static String account(UUID id){return "ar:"+id;}
     private void publish(){
-        if(!ready){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));return;}
+        if(!ready){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));
+            me.copimine.fabric.PublicFeed.publish("economy/leaderboard",List.of());return;}
         try{worker.execute(()->{
             try(var c=open();var stats=c.prepareStatement("SELECT count(*),coalesce(sum(amount),0) FROM cmv4_bank_transfers WHERE currency='AR' AND status='COMMITTED' AND created_at>=?")){
                 stats.setLong(1,System.currentTimeMillis()-86400000L);
@@ -296,6 +297,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 c.commit();
                 me.copimine.fabric.PublicFeed.publishEvent("bank.transfer.completed",Map.of(
                         "from",from.id().toString(),"to",to.id().toString(),"amount",amount,"currency","AR"));
+                me.copimine.fabric.Panel.show(sender,"receipt",idem,to.name(),""+amount);
                 return "Переведено "+amount+" AR игроку "+to.name();
             }
         });

@@ -74,7 +74,9 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             z.writestr(zipfile.ZipInfo(name),data,compress_type=zipfile.ZIP_DEFLATED)
         rune_gate(z)
         add('fabric.mod.json',src/'fabric.mod.json')
-        add('copimine.server.mixins.json',src/'copimine.server.mixins.json')
+        for side in ['client','server']:
+            name=f'copimine.{side}.mixins.json'
+            add(name,src/name)
         add('META-INF/copimine-libs/postgresql.jar',Path(driver))
         add('assets/copimine/sounds.json',repo/'resourcepacks/src/assets/copimine/sounds.json')
         soundroot=repo/'resourcepacks/src/assets/copimine/sounds'
@@ -141,6 +143,10 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
                 add('assets/copimine/models/item/narcotic_'+name+'.json',
                     json.dumps(model,ensure_ascii=False).encode())
             else: print('SKIP missing narcotic texture',source)
+        for name in sorted(p for p in list(z.namelist()) if p.startswith('assets/copimine/models/item/') and p.endswith('.json')):
+            item=name.split('/')[-1][:-5]
+            path='assets/copimine/items/'+item+'.json'
+            if path not in z.namelist():add(path,json.dumps({'model':{'type':'minecraft:model','model':'copimine:item/'+item}}).encode())
         for f in sorted(classes.rglob('*.class')):
             if not f.name.startswith('TrampleTest'): add(f.relative_to(classes).as_posix(),f)
     with zipfile.ZipFile(out) as z:

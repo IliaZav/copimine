@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "copimine_rift",
-  "version": "0.3.0+26.4",
+  "version": "0.4.0+26.4",
   "name": "CopiMine",
   "environment": "*",
   "entrypoints": {
@@ -9,7 +9,7 @@
     "server": ["me.copimine.fabric.dungeon.DungeonModule", "me.copimine.fabric.world.WorldModule", "me.copimine.fabric.RiftServer", "me.copimine.fabric.admin.AdminModule", "me.copimine.fabric.artifacts.Artifacts", "me.copimine.fabric.election.ElectionModule", "me.copimine.fabric.economy.EconomyModule", "me.copimine.fabric.narcotics.NarcoticsModule"],
     "client": ["me.copimine.fabric.RiftClient"]
   },
-  "mixins": [{"config":"copimine.server.mixins.json","environment":"server"}],
+  "mixins": [{"config":"copimine.client.mixins.json","environment":"client"},{"config":"copimine.server.mixins.json","environment":"server"}],
   "jars": [{"file":"META-INF/jars/fabric-api-0.169.4+26.4.jar"}],
   "depends": {"fabricloader": ">=0.20.1", "minecraft": "26.4", "java": ">=25", "fabric-api": ">=0.169.4"}
 }

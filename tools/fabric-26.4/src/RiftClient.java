@@ -32,11 +32,15 @@ public final class RiftClient implements ClientModInitializer {
         me.copimine.client.NativeRenderers.register();
         me.copimine.fabric.dungeon.BuilderOverlay.register();
         RiftVfx.register();
+        ClientPlayNetworking.registerGlobalReceiver(Panel.ID,(panel,ctx)->{
+            if(panel.page().equals("trip")){TripInput.start(panel.lines().getFirst());return;}
+            Minecraft.getInstance().gui.setScreen(new ServiceScreen(panel));
+        });
         net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry.addLast(
                 Identifier.fromNamespaceAndPath("copimine","event_hud"),EventHud.INSTANCE);
         var layer=RenderTypes.entityTranslucentEmissive(Identifier.fromNamespaceAndPath("copimine","textures/ram_fault.png"));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,game) -> {
-            fronts=List.of();RiftVfx.clear();EventHud.reset();
+            TripInput.reset();fronts=List.of();RiftVfx.clear();EventHud.reset();
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.State.ID,(f,ctx) -> {
             if(f.generation()==0){fronts=List.of();RiftVfx.clear();EventHud.reset();return;}

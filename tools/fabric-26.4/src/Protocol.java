@@ -104,6 +104,9 @@ public final class Protocol implements ModInitializer {
     public void onInitialize() {
         me.copimine.fabric.event.ArenaLease.register();
         RiftMobs.register();
+        me.copimine.fabric.narcotics.NarcoticsModule.registerItems();
+        me.copimine.fabric.artifacts.Artifacts.registerItems();
+        PayloadTypeRegistry.clientboundPlay().register(Panel.ID,CustomPacketPayload.codec(Panel::write,Panel::new));
         RiftSounds.register();
         me.copimine.fabric.items.EventItems.register();
         RuneGate.register();

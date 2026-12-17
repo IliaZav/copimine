@@ -696,7 +696,9 @@ public final class RiftService {
         p.hurtServer(p.level(),hit,(float)amount);
     }
     private void move(Mob mob,double x,double y,double z,double speed){
-        mob.getMoveControl().setWantedPosition(x,y,z,speed);
+        if(mob.horizontalCollision || !mob.getNavigation().isDone()){
+            if((tick+mob.getId())%14==0)mob.getNavigation().moveTo(x,y,z,speed);
+        }else mob.getMoveControl().setWantedPosition(x,y,z,speed);
         mob.getLookControl().setLookAt(x,y,z);
     }
     private void face(Entity e,double x,double z){
@@ -846,7 +848,11 @@ public final class RiftService {
             var core=world.getEntity(coreId);
             double tx=core==null?arena.coreX():core.getX(),tz=core==null?arena.coreZ():core.getZ();
             if(target!=null){tx=target.getX();tz=target.getZ();}
-            move(c,tx,c.getY(),tz,.65);
+            if(target!=null && c.distanceToSqr(target)<36 && c.distanceToSqr(target)>8){
+                double side=(c.getId()%2==0?1:-1)*.34;
+                tx+=(target.getZ()-c.getZ())*side;tz-=(target.getX()-c.getX())*side;
+            }
+            move(c,tx,c.getY(),tz,.83);
             if(target!=null&&c.distanceToSqr(target)<6&&tick%25==0)damage(target,c,4);
             if(tick%20==0)world.sendParticles(ParticleTypes.PORTAL,c.getX(),c.getY()+1.5,c.getZ(),3,.3,.6,.3,.02);
         }
@@ -906,7 +912,19 @@ public final class RiftService {
             else {
                 var target=nearest(world,r.getX(),r.getY(),r.getZ());
                 if(target!=null){
-                    move(r,target.getX(),target.getY(),target.getZ(),.55);
+                    double distance=r.distanceToSqr(target);
+                    long clock=tick+13L*r.getId();
+                    if(r.variant()==2 && distance<400 && r.hasLineOfSight(target)){
+                        face(r,target.getX(),target.getZ());
+                        if(distance<49)move(r,2*r.getX()-target.getX(),r.getY(),2*r.getZ()-target.getZ(),.8);
+                        if(clock%72==0)volley(r,target,1,0,1.4);
+                    }else{
+                        move(r,target.getX(),target.getY(),target.getZ(),r.variant()==0?1.05:.86);
+                        if(r.variant()==1 && r.onGround() && distance>6 && distance<49 && clock%45==0){
+                            var leap=target.position().subtract(r.position()).normalize().scale(.53);
+                            r.setDeltaMovement(leap.x,.38,leap.z);
+                        }
+                    }
                     if(r.distanceToSqr(target)<5&&tick%20==0)damage(target,r,4);
                 }
             }
@@ -953,6 +971,7 @@ public final class RiftService {
             for(var pid:rosterPlayers()){
                 var p=player(pid);
                 if(p!=null&&p.level()==world&&p.distanceToSqr(portal.getX(),portal.getY(),portal.getZ())<12){
+                    if(occupied)break;
                     occupied=true;portal.progress=Math.min(100,portal.progress+1);
                     if(portal.progress%10==0)fx(Protocol.Fx.RING,portal.getX(),portal.getY()+1,portal.getZ(),
                             portal.progress/100.0,0,0,0xBF7DFF,14,"portal");
@@ -968,7 +987,7 @@ public final class RiftService {
             }
             if(tick%100==0&&portal.progress<100){
                 long live=world.getEntities((Entity)null,portal.getBoundingBox().inflate(20),x->x instanceof Riftling&&x.isAlive()).size();
-                if(live<6){double a=java.util.concurrent.ThreadLocalRandom.current().nextDouble()*Math.PI*2;
+                if(live<6 && guards.size()<18){double a=java.util.concurrent.ThreadLocalRandom.current().nextDouble()*Math.PI*2;
                     var r=spawn(world,RiftMobs.RIFT_ENDER,portal.getX()+Math.cos(a)*4,portal.getY()+1,portal.getZ()+Math.sin(a)*4);
                     if(r!=null){r.bind(generation,3,i);guards.add(r.getUUID());}}
             }
@@ -988,7 +1007,7 @@ public final class RiftService {
             for(int i=0;i<3;i++){
                 var at=ring(Math.PI*2*i/3,.62);
                 var ob=spawn(world,RiftMobs.OBELISK,at.x,ground(world,at.x,at.z,arena.y())+2.5,at.z);
-                if(ob!=null){ob.setup(generation,3);ob.index=i;ob.nextFire=tick+40;obelisks.add(ob.getUUID());}
+                if(ob!=null){ob.setup(generation,3);ob.index=i;ob.nextFire=tick+40+i*14;obelisks.add(ob.getUUID());}
             }
         }
         for(var id:new ArrayList<>(obelisks)){
@@ -1060,9 +1079,12 @@ public final class RiftService {
         if(!waveFiveFog){
             if(waveFiveTicks<=0){waveFiveFog=true;waveFiveTicks=BlackFogTimingPolicy.FOG_SECONDS*20;
                 int side=BlackFogSafeZonePolicy.sideForCycleAndPlayers(waveFiveCycle,Math.max(1,rosterPlayers().size()));
-                safeHalf=Math.max(4,side/2.0);safeX=arena.x();safeZ=arena.z();
-                sendFog(true,360,waveFiveCycle);sound(arena.x(),arena.y(),arena.z(),SoundEvents.WARDEN_AMBIENT,1,.5f);
-                for(int i=0;i<5;i++){double a=java.util.concurrent.ThreadLocalRandom.current().nextDouble()*Math.PI*2;var at=ring(a,.5+java.util.concurrent.ThreadLocalRandom.current().nextDouble()*.35);
+                safeHalf=Math.max(4,side/2.0);
+                double radius=waveFiveCycle==0?0:Math.max(0,Math.min(arena.radius()*.25,arena.radius()-safeHalf*1.42-2));
+                safeX=arena.x()+radius*Math.cos(waveFiveCycle*2.4);
+                safeZ=arena.z()+radius*Math.sin(waveFiveCycle*2.4);
+                sendFog(true,waveFiveTicks,waveFiveCycle);sound(arena.x(),arena.y(),arena.z(),SoundEvents.WARDEN_AMBIENT,1,.5f);
+                for(int i=0;i<5 && guards.size()<10;i++){double a=java.util.concurrent.ThreadLocalRandom.current().nextDouble()*Math.PI*2;var at=ring(a,.5+java.util.concurrent.ThreadLocalRandom.current().nextDouble()*.35);
                     var s=spawn(world,RiftMobs.SHADE,at.x,ground(world,at.x,at.z,arena.y()),at.z);
                     if(s!=null){guards.add(s.getUUID());}}
             }
@@ -1076,7 +1098,7 @@ public final class RiftService {
             if(waveFiveTicks<=0){
                 waveFiveFog=false;waveFiveTicks=BlackFogTimingPolicy.SAFE_ZONE_SECONDS*20;
                 waveFiveCycle++;state.progress=waveFiveCycle;sendFog(false,140,waveFiveCycle);
-                broadcastState(true);
+                save();broadcastState(true);
                 if(waveFiveCycle>=5){sendFog(false,0,5);completeWave(world);return;}
             }
         }
@@ -1498,7 +1520,7 @@ public final class RiftService {
         for(int i=0;i<6;i++){
             double a=Math.PI*2*i/6;double x=arena.x()+Math.cos(a)*arena.radius()*.62,z=arena.z()+Math.sin(a)*arena.radius()*.62;
             var t=spawn(world,RiftMobs.TENTACLE,x,ground(world,x,z,arena.y()),z);
-            if(t!=null){t.setup(generation,1);t.slot=i;t.kind=0;guards.add(t.getUUID());
+            if(t!=null){t.bind(generation,8,i);t.nextStrike=tick+40+i*18;guards.add(t.getUUID());
                 fx(Protocol.Fx.TENTACLE,x,arena.y(),z,a,0,0,0x9B5EFF,60,"tentacle");}
         }
         // The Last Seal physically changes the floor. Only air is replaced and
@@ -1613,16 +1635,80 @@ public final class RiftService {
         }
     }
     public void tickActor(RiftMobs.Actor actor){
+        if(actor instanceof Tentacle arm){tickArm(arm);return;}
         if(actor instanceof Echo echo && echo.duel!=null && trialActive(echo)){
             var p=player(echo.duel.owner());
             echo.duel.tick(echo,p!=null && participant(p)?p:null);
+        }
+    }
+    private boolean activeArm(Tentacle arm){
+        var boss=bossEntity();
+        return phase==EventPhase.BOSS_ACTIVE && bossTransition==0 && boss!=null && boss.phase()==3
+            && arm.isAlive() && arm.generation()==generation && guards.contains(arm.getUUID());
+    }
+    public boolean canSever(Tentacle arm,ServerPlayer p){
+        return activeArm(arm) && participant(p) && p.isAlive() && !p.isSpectator();
+    }
+    private void tickArm(Tentacle arm){
+        if(!activeArm(arm))return;
+        if(arm.pending){
+            if(arm.elapsed()<24)return;
+            arm.pending=false;
+            if(arm.elapsed()>27)return;
+            var origin=arm.position();
+            var reach=new Vec3(arm.dx(),0,arm.dz());
+            var tip=origin.add(reach);
+            for(var id:rosterPlayers()){
+                var p=player(id);
+                var rel=p.position().subtract(origin);
+                double along=Math.clamp(rel.dot(reach)/Math.max(.001,reach.lengthSqr()),0,1);
+                if(rel.subtract(reach.scale(along)).horizontalDistanceSqr()<2.25
+                        && Math.abs(rel.y)<1.1 && arm.hasLineOfSight(p)){
+                    damage(p,arm,8);p.push(0,.35,0);
+                }
+            }
+            fx(Protocol.Fx.DEBRIS,tip.x,tip.y+.3,tip.z,0,0,0,0xB680FF,16,"lash");
+            sound(tip.x,tip.y,tip.z,SoundEvents.ANVIL_LAND,.8f,.55f);
+        }else if(tick>=arm.nextStrike){
+            arm.nextStrike=tick+19;
+            var p=nearest((ServerLevel)arm.level(),arm.getX(),arm.getY(),arm.getZ());
+            if(p==null || arm.distanceToSqr(p)>144 || !arm.hasLineOfSight(p))return;
+            var aim=p.position().subtract(arm.position());
+            var line=new Vec3(aim.x,0,aim.z).normalize().scale(12);
+            arm.prime(line.x,line.z);arm.nextStrike=tick+116+arm.variant()*3;
+            sound(arm.getX(),arm.getY(),arm.getZ(),SoundEvents.WARDEN_AMBIENT,.8f,1.3f);
         }
     }
     private boolean trialActive(LivingEntity e){
         return phase==EventPhase.WAVE_7 && e.isAlive() && e.level()==level() && trials.contains(e.getUUID());
     }
     public void tickStructure(Structure structure){}
-    public void tickHarbinger(Harbinger h){}
+    public void tickHarbinger(Harbinger h){
+        if(phase!=EventPhase.WAVE_6 || siege==null || !siege.owns(h) || !h.isAlive())return;
+        var world=(ServerLevel)h.level();
+        var p=nearest(world,h.getX(),h.getY(),h.getZ());
+        if(p==null)return;
+        face(h,p.getX(),p.getZ());
+        if(world.getGameTime()<h.nextShot || !h.hasLineOfSight(p))return;
+        boolean fan=h.mode++%2==0;
+        h.nextShot=world.getGameTime()+(fan?54:72);
+        volley(h,p,fan?5:3,fan?.095:.035,2.1);
+    }
+    private void volley(Mob shooter,ServerPlayer target,int count,double spread,double speed){
+        var world=(ServerLevel)shooter.level();
+        var origin=shooter.getEyePosition();
+        var delta=target.position().add(0,1,0).subtract(origin);
+        double flight=Math.min(24,delta.length()/speed);
+        var aim=delta.add(target.getDeltaMovement().scale(flight*.55)).add(0,.025*flight*flight,0).normalize();
+        for(int i=0;i<count;i++){
+            var arrow=new Arrow(world,shooter,new ItemStack(Items.ARROW),new ItemStack(Items.BOW));
+            arrow.setPos(origin);arrow.setOwner(shooter);
+            arrow.setDeltaMovement(aim.yRot((float)((i-count/2)*spread)).scale(speed));
+            arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+generation);
+            world.addFreshEntity(arrow);
+        }
+        sound(origin.x,origin.y,origin.z,SoundEvents.SKELETON_SHOOT,1.3f,count>1?.75f:1.15f);
+    }
     private void dropItem(ServerPlayer p,ItemStack stack){
         if(p.getInventory().add(stack))return;
         if(p.level()!=null){

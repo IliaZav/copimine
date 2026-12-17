@@ -18,6 +18,25 @@ public final class SiegeEncounter implements Trample.Output {
     private final RiftMobs.Ram ram;
     private final ArenaConfig arena;
     private RiftMobs.Tower tower;
+    private RiftMobs.Harbinger sentinel;
+    public boolean owns(RiftMobs.Harbinger h){return h==sentinel && tower!=null && tower.isAlive() && !tower.collapsing();}
+    private long nextDeploy;
+    private void deploySentinel(){
+        if(world.getGameTime()<nextDeploy)return;
+        nextDeploy=world.getGameTime()+60;
+        var h=RiftMobs.HARBINGER.create(world,EntitySpawnReason.EVENT);
+        if(h==null)return;
+        h.snapTo(tower.getX(),tower.getBoundingBox().maxY+.04,tower.getZ(),0,0);
+        if(!world.noCollision(h,h.getBoundingBox()))return;
+        h.setNoGravity(true);
+        h.addTag("copimine.event");h.addTag("copimine.gen."+ram.generation());
+        h.setItemSlot(EquipmentSlot.MAINHAND,new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BOW));
+        h.setDropChance(EquipmentSlot.MAINHAND,0);
+        h.nextShot=world.getGameTime()+35;
+        if(world.addFreshEntity(h)){
+            sentinel=h;sound(h,SoundEvents.SKELETON_AMBIENT,.65f);
+        }
+    }
     private List<ServerPlayer> party=List.of();
     private SiegeDrive drive;
     private Trample stomp;
@@ -88,6 +107,8 @@ public final class SiegeEncounter implements Trample.Output {
     public boolean advance(List<ServerPlayer> players) {
         party=players;
         if(tower!=null && !tower.isAlive())return false;
+        if(tower!=null && !tower.collapsing() && tower.form()>=4 && tower.progress(0)>=1 && sentinel==null)
+            deploySentinel();
         battery.tick(tower,party);
         if(rest>0){rest--;return true;}
         if(retreat>0){
@@ -187,6 +208,7 @@ public final class SiegeEncounter implements Trample.Output {
             recoil=step.normalize().scale(-.32);
             retreat=ram.armour()==0?0:Math.min(22,(int)(run/.32));
             int stage=7-ram.armour();
+            if(stage==7 && sentinel!=null)sentinel.discard();
             if(stage<=4 || stage==7)tower.animate(true);
             else tower.form(stage);
             sound(tower,SoundEvents.GENERIC_EXPLODE.value(),.65f);

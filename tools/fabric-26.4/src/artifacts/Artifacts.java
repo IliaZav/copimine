@@ -90,7 +90,7 @@ public final class Artifacts implements DedicatedServerModInitializer {
         Registry.register(BuiltInRegistries.ITEM,key,item);
         ITEMS.put(id,item);
     }
-    @Override public void onInitializeServer(){
+    public static void registerItems(){
         register("berserker_heart",Ability.BERSERK);
         register("night_cloak",Ability.CLOAK);
         register("angel_seal",Ability.ANGEL);
@@ -98,6 +98,8 @@ public final class Artifacts implements DedicatedServerModInitializer {
         register("signal_bell",Ability.BELL);
         register("miner_pickaxe",Ability.MINER);
         register("lost_compass",Ability.COMPASS);
+    }
+    @Override public void onInitializeServer(){
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmartifacts").requires(hasPermission(
                     new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));

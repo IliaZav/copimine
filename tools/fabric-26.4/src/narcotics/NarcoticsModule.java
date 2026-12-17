@@ -46,13 +46,18 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
                 case COLOR_CONVOLVE->MobEffects.NAUSEA;
                 case SCAN_PINCUSHION->MobEffects.GLOWING;
                 case GREEN_NOISE->MobEffects.POISON;
-                case INVERT->MobEffects.BLINDNESS;
+                case INVERT->MobEffects.SPEED;
                 case WOBBLE->MobEffects.NAUSEA;
                 case BLOBS->MobEffects.SLOWNESS;
                 case PENCIL->MobEffects.MINING_FATIGUE;
                 case CHAOS->MobEffects.WEAKNESS;
             };
-            player.addEffect(new MobEffectInstance(potion,200,0,false,true));
+            if(player instanceof net.minecraft.server.level.ServerPlayer p){
+                me.copimine.fabric.Panel.show(p,"trip",effect.name());
+                if(effect.name().equals("INVERT")||effect.name().equals("CHAOS"))
+                    p.sendSystemMessage(Component.literal("Зеркальное движение • 6 с"));
+            }
+            player.addEffect(new MobEffectInstance(potion,160,0,false,true));
             player.getCooldowns().addCooldown(stack,300);
             if(!player.getAbilities().instabuild)stack.shrink(1);
             return InteractionResult.CONSUME;
@@ -63,8 +68,11 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
         var item=new DrugItem(id,type,new Item.Properties());
         Registry.register(BuiltInRegistries.ITEM,key,item);ITEMS.put(id,item);
     }
-    @Override public void onInitializeServer(){
+    public static void registerItems(){
         for(var n:Narcotic.values())register(n.name().toLowerCase(Locale.ROOT),n);
+    }
+    @Override public void onInitializeServer(){
+        new Laboratory().register();
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmnarcotics").requires(hasPermission(
                     new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));

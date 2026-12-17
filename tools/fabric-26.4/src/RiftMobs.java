@@ -38,7 +38,7 @@ public final class RiftMobs {
     public static final EntityType<Portal> PORTAL=type("rift_portal",Portal::new,5f,7f,0);
     public static final EntityType<Obelisk> OBELISK=type("rift_obelisk",Obelisk::new,1.8f,5f,0);
     public static final EntityType<Core> CORE=type("rift_core",Core::new,3f,3f,0);
-    public static final EntityType<Tentacle> TENTACLE=type("rift_tentacle",Tentacle::new,1.2f,8f,0);
+    public static final EntityType<Tentacle> TENTACLE=type("rift_tentacle",Tentacle::new,1.6f,8f,64);
     public static final EntityType<Statue> STATUE=typePersistent("victory_statue",Statue::new,.6f,1.8f);
     public static final EntityType<Fireball> FIREBALL=type("rift_fireball",Fireball::new,.7f,.7f,0);
 
@@ -294,10 +294,30 @@ public final class RiftMobs {
             return net.minecraft.world.InteractionResult.PASS;
         }
     }
-    public static final class Tentacle extends Structure {
-        public int slot; public int kind; public int animation=0;
-        public Tentacle(EntityType<Tentacle> t,Level l){super(t,l);}
-        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel w,net.minecraft.world.damagesource.DamageSource s,float a){return false;}
+    public static final class Tentacle extends Actor {
+        private static final EntityDataAccessor<Long> START=SynchedEntityData.defineId(Tentacle.class,EntityDataSerializers.LONG);
+        private static final EntityDataAccessor<Float> DX=SynchedEntityData.defineId(Tentacle.class,EntityDataSerializers.FLOAT);
+        private static final EntityDataAccessor<Float> DZ=SynchedEntityData.defineId(Tentacle.class,EntityDataSerializers.FLOAT);
+        public long nextStrike;
+        public boolean pending;
+        public Tentacle(EntityType<Tentacle> t,Level l){super(t,l);setNoGravity(true);}
+        @Override protected void defineSynchedData(SynchedEntityData.Builder data){
+            super.defineSynchedData(data);data.define(START,-100L);data.define(DX,0f);data.define(DZ,0f);
+        }
+        public void prime(double dx,double dz){
+            entityData.set(DX,(float)dx);entityData.set(DZ,(float)dz);
+            entityData.set(START,level().getGameTime());pending=true;
+        }
+        public float dx(){return entityData.get(DX);}
+        public float dz(){return entityData.get(DZ);}
+        public long elapsed(){return level().getGameTime()-entityData.get(START);}
+        @Override public boolean isPushable(){return false;}
+        @Override public void push(double x,double y,double z){}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
+                net.minecraft.world.damagesource.DamageSource source,float amount){
+            return source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p
+                && RiftService.get().canSever(this,p) && super.hurtServer(level,source,amount);
+        }
     }
     public static final class Statue extends Actor {
         public Statue(EntityType<Statue> t,Level l){super(t,l);setNoAi(true);setPermanentlyInvulnerable(true);}

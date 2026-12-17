@@ -102,7 +102,21 @@ public final class TrampleTest implements Trample.Output {
         if(runner.hits!=1)throw new AssertionError("runner crossed the moving front");
         System.out.println("hoof anchors, planted turn, jump, landing and crossing OK");
     }
+    private static boolean solvable(me.copimine.fabric.narcotics.Resonance r){
+        if(r.finished())return true;
+        if(r.focus()<=0)return false;
+        for(int i=0;i<3;i++)if(solvable(r.step(i)))return true;
+        return false;
+    }
     public static void main(String[] args) throws Exception {
+        for(int seed=0;seed<49;seed++)if(!solvable(me.copimine.fabric.narcotics.Resonance.begin(seed)))
+            throw new AssertionError("Impossible puzzle "+seed);
+        {var a=UUID.randomUUID();var b=UUID.randomUUID();var c=UUID.randomUUID();
+        if(me.copimine.fabric.election.Ballot.count(List.of(a,b),true).winner()!=null ||
+            !me.copimine.fabric.election.Ballot.count(List.of(a,a,b),false).winner().equals(a) ||
+            me.copimine.fabric.election.Ballot.count(List.of(a,a,b,c),false).finalists().size()!=3)
+            throw new AssertionError("ballot tie or majority");
+        System.out.println("Election ties, majority and 49 resonance puzzles OK");}
         verifyFootwork();
         verifySiege();
         for(int i=0;i<360;i++){

@@ -50,16 +50,23 @@ public final class RiftStructures {
     }
 
     public static final class StructureState extends EntityRenderState {
-        int hp=1, max=1;
+        int hp=1, max=1;float dx,dz,bend;
     }
 
-    private abstract static class Base<T extends RiftMobs.Structure>
+    private abstract static class Base<T extends net.minecraft.world.entity.Entity>
             extends EntityRenderer<T,StructureState> {
         protected Base(EntityRendererProvider.Context c){super(c);}
         public StructureState createRenderState(){return new StructureState();}
         @Override public void extractRenderState(T actor,StructureState s,float partial){
             super.extractRenderState(actor,s,partial);
-            s.hp=actor.hp();s.max=Math.max(1,actor.maxHp());
+            if(actor instanceof RiftMobs.Structure structure){
+                s.hp=structure.hp();s.max=Math.max(1,structure.maxHp());
+            }else if(actor instanceof RiftMobs.Tentacle arm){
+                float age=arm.elapsed()+partial;
+                s.dx=arm.dx();s.dz=arm.dz();
+                float k=Math.clamp(age<24?(age-15)/9:(42-age)/18,0,1);
+                s.bend=k*k*(3-2*k);
+            }
         }
         protected static void vertex(PoseStack.Pose pose,VertexConsumer out,
                                      float x,float y,float z,float u,float v,int color){
@@ -226,6 +233,9 @@ public final class RiftStructures {
     public static final class TentacleRenderer extends Base<RiftMobs.Tentacle> {
         public TentacleRenderer(EntityRendererProvider.Context c){super(c);}
         @Override public void submit(StructureState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
+            float bend=s.bend;
+            float dx=s.dx*bend,dz=s.dz*bend;
+            float height=8-7.4f*bend;
             var cut=TENTACLE_CUT;
             var glow=TENTACLE_GLOW;
             float t=s.ageInTicks;
@@ -234,20 +244,22 @@ public final class RiftStructures {
                 int n=16;
                 for(int i=0;i<n;i++){
                     float f0=i/(float)n,f1=(i+1)/(float)n;
-                    float y0=f0*8,y1=f1*8;
+                    float y0=f0*height,y1=f1*height;
                     float r0=.8f*(1-f0*.65f),r1=.8f*(1-f1*.65f);
                     float bx=(float)Math.sin(f0*5+t*.012f)*.5f,bz=(float)Math.cos(f0*5+t*.012f)*.5f;
-                    tubeSegment(m,b,r0,r1,y0,y1,bx,bz,0xFFE3D4FF);
+                    float wave0=f0*(1-f0)*(1-bend),wave1=f1*(1-f1)*(1-bend);
+                    tubeSegment(m,b,r0,r1,y0,y1,dx*f0+wave0, dz*f0-wave0,
+                        dx*f1+wave1,dz*f1-wave1,0xFFE3D4FF);
                 }
             });
             out.submitCustomGeometry(pose,glow,(m,b)->{
                 float r=.35f+(float)(Math.sin(t*.15f)*.05f);
-                box(m,b,-r,8,-r,r,8.25f,r,0xE8B7FF);
+                box(m,b,dx-r,height,dz-r,dx+r,height+.25f,dz+r,0xFFE8B7FF);
             });
             pose.popPose();
         }
         private static void tubeSegment(PoseStack.Pose m,VertexConsumer b,float r0,float r1,
-                                        float y0,float y1,float bx,float bz,int color){
+                                        float y0,float y1,float ax,float az,float bx,float bz,int color){
             int sides=8;
             for(int i=0;i<sides;i++){
                 double a=Math.PI*2*i/sides,c=Math.PI*2*(i+1)/sides;
@@ -255,7 +267,7 @@ public final class RiftStructures {
                 float x1=(float)Math.cos(c)*r0,z1=(float)Math.sin(c)*r0;
                 float x2=(float)Math.cos(c)*r1+bx,z2=(float)Math.sin(c)*r1+bz;
                 float x3=(float)Math.cos(a)*r1+bx,z3=(float)Math.sin(a)*r1+bz;
-                quad(m,b,x0,y0,z0,x1,y0,z1,x2,y1,z2,x3,y1,z3,
+                quad(m,b,x0+ax,y0,z0+az,x1+ax,y0,z1+az,x2,y1,z2,x3,y1,z3,
                         i/(float)sides,0,(i+1)/(float)sides,1,color);
             }
         }

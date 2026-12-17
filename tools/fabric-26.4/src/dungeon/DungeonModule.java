@@ -47,6 +47,35 @@ public final class DungeonModule implements DedicatedServerModInitializer {
         String dim=key(p.level());
         return s!=null&&dim.equals(s.dimension)?s:new Selection(dim,null,null);
     }
+    private int shift(ServerPlayer p,int dx,int dy,int dz){
+        var s=current(p);
+        if(s.a==null||s.b==null)return fail(p,"Сначала задайте A и B");
+        var next=new Selection(s.dimension,s.a.offset(dx,dy,dz),s.b.offset(dx,dy,dz));
+        selections.put(p.getUUID(),next);show(p,next.a,next.b);
+        p.sendSystemMessage(Component.literal("Выделение сдвинуто на "+dx+" "+dy+" "+dz));
+        return 1;
+    }
+    private int expand(ServerPlayer p,String axis,int amount){
+        if(amount<1||amount>256)return fail(p,"Шаг 1..256");
+        var s=current(p);
+        if(s.a==null||s.b==null)return fail(p,"Сначала задайте A и B");
+        var a=s.a;var b=s.b;
+        var nextA=a;var nextB=b;
+        switch(axis){
+            case "down" -> nextA=a.offset(0,-amount,0);
+            case "up" -> nextB=b.offset(0,amount,0);
+            case "west" -> nextA=a.offset(-amount,0,0);
+            case "east" -> nextB=b.offset(amount,0,0);
+            case "north" -> nextA=a.offset(0,0,-amount);
+            case "south" -> nextB=b.offset(0,0,amount);
+            default -> {return fail(p,"Оси: down up west east north south");}
+        }
+        var next=new Selection(s.dimension,nextA,nextB);
+        selections.put(p.getUUID(),next);show(p,next.a,next.b);
+        p.sendSystemMessage(Component.literal("Выделение расширено: "+axis+" "+amount));
+        return 1;
+    }
+    private int fail(ServerPlayer p,String text){p.sendSystemMessage(Component.literal(text));return 0;}
     private int point(ServerPlayer p,BlockPos pos,boolean first){
         var s=current(p);
         var next=new Selection(s.dimension,first?pos.immutable():s.a,first?s.b:pos.immutable());
@@ -214,6 +243,18 @@ public final class DungeonModule implements DedicatedServerModInitializer {
             for(boolean first:new boolean[]{true,false})root.then(literal(first?"pos1":"pos2").executes(c->{
                 var p=c.getSource().getPlayerOrException();return point(p,p.blockPosition(),first);
             }));
+            root.then(literal("shift").then(argument("x",net.minecraft.commands.arguments.IntegerArgument.integer(-256,256))
+                .then(argument("y",net.minecraft.commands.arguments.IntegerArgument.integer(-256,256))
+                .then(argument("z",net.minecraft.commands.arguments.IntegerArgument.integer(-256,256))
+                    .executes(c->shift(c.getSource().getPlayerOrException(),
+                        net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"x"),
+                        net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"y"),
+                        net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"z")))))));
+            root.then(literal("expand").then(argument("axis",StringArgument.word())
+                .then(argument("amount",net.minecraft.commands.arguments.IntegerArgument.integer(1,256))
+                    .executes(c->expand(c.getSource().getPlayerOrException(),
+                        StringArgument.getString(c,"axis"),
+                        net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"amount"))))));
             var registered=dispatcher.register(root);
             dispatcher.register(literal("dun").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN))).redirect(registered));
         });

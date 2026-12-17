@@ -97,6 +97,10 @@ public final class RiftService {
 
     public void attach(MinecraftServer server){
         this.server=server;
+        this.journal=null;
+        coreId=null;ramId=null;bossId=null;
+        portals.clear();obelisks.clear();trials.clear();guards.clear();fronts.clear();rings.clear();pillars.clear();
+        currentMusic=null;
         try {
             ledger=new RewardLedger(rewardsFile);
             Files.createDirectories(dir);

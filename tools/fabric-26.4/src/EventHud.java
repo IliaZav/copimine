@@ -60,29 +60,37 @@ public final class EventHud implements HudElement {
                 g.fill(w/2-pad,h/2-pad,w/2+pad,h/2+pad,0x22000000);
             }
         }
-        if(s.flags()==0||(!(s.flags()>0)))return;
+        if(s.flags()==0)return;
+        int accent=switch(s.bossPhase()){
+            case "AWAKENING"->0xFF9A62FF;case "RIFT"->0xFFF34CDB;
+            case "OVERLOAD"->0xFFFFC857;case "LAST_SEAL"->0xFFF4F4FF;default->0xFF69E5D6;
+        };
         if((s.flags()&Protocol.State.FLAG_WAVE)!=0){
             String head="ВОЛНА "+s.wave()+" / 7";
+            int panel=Math.min(360,w-32);
+            g.fill((w-panel)/2,6,(w+panel)/2,66,0x66100A1C);
+            g.fill((w-panel)/2,6,(w-panel)/2+3,66,0xAA000000|(accent&0xFFFFFF));
             g.centeredText(font,head,w/2,12,0xFFE8D9FF);
             g.centeredText(font,s.title(),w/2,26,0xFFB79CFF);
             g.centeredText(font,s.objective(),w/2,40,0xFFD9CFFF);
             int barW=Math.min(300,w-40),x=(w-barW)/2,y=54;
             g.fill(x-1,y-1,x+barW+1,y+4,0xCC160F22);
             int fill=s.target()<=0?0:(int)(barW*Math.clamp(s.progress()/(double)s.target(),0,1));
-            g.fill(x,y,x+fill,y+3,0xFF9A62FF);
+            g.fill(x,y,x+fill,y+3,accent);
         }
         if((s.flags()&Protocol.State.FLAG_BOSS)!=0){
-            int barW=Math.min(420,w-40),x=(w-barW)/2,y=h-64;
-            g.fill(x-2,y-2,x+barW+2,y+18,0xE0100A18);
-            g.blit(GuiPipeline.TEXTURED,PORTRAIT,x+2,y-8,0,0,26,26,128,128);
+            int barW=Math.min(440,w-32),x=(w-barW)/2,y=h-68;
+            g.fill(x-3,y-3,x+barW+3,y+20,0xE0100A18);
+            g.fill(x-3,y-3,x+barW+3,y-1,accent);
+            g.blit(GuiPipeline.TEXTURED,PORTRAIT,x+2,y-8,0,0,28,28,128,128);
             String boss=s.bossPhase().isBlank()?s.title():s.bossTitle();
-            g.text(font,boss,x+32,y+2,0xFFF1E6FF);
-            int fill=(int)((barW-36)*Math.clamp(s.bossHealth(),0,1));
-            g.fill(x+32,y+13,x+32+fill,y+16,0xFFFF5FBF);
+            g.text(font,boss,x+34,y+2,0xFFF1E6FF);
+            int fill=(int)((barW-40)*Math.clamp(s.bossHealth(),0,1));
+            g.fill(x+34,y+14,x+34+fill,y+17,accent);
             String pct=Math.round(s.bossHealth()*100)+"%";
             g.text(font,pct,x+barW-font.width(pct)-2,y+2,0xFFD8C8FF);
             String phase=s.bossPhase();
-            if(!phase.isBlank())g.text(font,phase,x+2,y+22,0xFF8DE8FF);
+            if(!phase.isBlank())g.text(font,phase,x+34,y+19,0xFF8DE8FF);
         }
         if((s.flags()&Protocol.State.FLAG_CINEMATIC)!=0){
             g.fill(0,0,w,h,0x44000000);

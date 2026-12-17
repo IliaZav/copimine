@@ -33,23 +33,14 @@ public final class NativeRenderers {
         bind(RiftMobs.HARBINGER,RiftRenderers.HarbingerRenderer::new);
         bind(RiftMobs.SHADE,RiftRenderers.ShadeRenderer::new);
         bind(RiftMobs.STATUE,RiftRenderers.StatueRenderer::new);
-        bindStructure(RiftMobs.PORTAL,"end_event_ritual_membrane",5,7,5);
-        bindStructure(RiftMobs.OBELISK,"end_event_rift_obelisk_full",2.6f,5,2.6f);
-        bindStructure(RiftMobs.CORE,"end_event_core_charged",3,3,3);
-        bind(RiftMobs.TENTACLE,RiftRenderers.TentacleRenderer::new);
+        bind(RiftMobs.PORTAL,RiftStructures.PortalRenderer::new);
+        bind(RiftMobs.OBELISK,RiftStructures.ObeliskRenderer::new);
+        bind(RiftMobs.CORE,RiftStructures.CoreRenderer::new);
+        bind(RiftMobs.TENTACLE,RiftStructures.TentacleRenderer::new);
         bind(RiftMobs.FIREBALL,RiftRenderers.FireballRenderer::new);
     }
     private static <T extends Entity> void bind(EntityType<T> type,EntityRendererProvider<T> factory) {
         Registry.register(BuiltInClientRegistries.ENTITY_RENDERER,EntityType.getKey(type),factory);
-    }
-    @SuppressWarnings({"unchecked","rawtypes"})
-    private static <T extends RiftMobs.Structure> void bindStructure(EntityType<T> type,String texture){
-        bindStructure(type,texture,3,4,3);
-    }
-    @SuppressWarnings({"unchecked","rawtypes"})
-    private static <T extends RiftMobs.Structure> void bindStructure(EntityType<T> type,String texture,float w,float h,float d){
-        EntityRendererProvider<RiftMobs.Structure> provider=c->new RiftRenderers.StructureRenderer(c,texture,w,h,d);
-        Registry.register(BuiltInClientRegistries.ENTITY_RENDERER,EntityType.getKey(type),(EntityRendererProvider)provider);
     }
     static Identifier skin(String id) {
         return Identifier.fromNamespaceAndPath("copimineclient","textures/entity/"+id+".png");

@@ -68,7 +68,7 @@ public final class RiftService {
     private final List<Ring> rings=new ArrayList<>();
     private final List<Pillar> pillars=new ArrayList<>();
     private final Set<String> contacted=new HashSet<>();
-    private int waveTwoSub,waveTwoDelay,waveThreeSpawn,waveFiveCycle,waveFiveTicks;
+    private int waveTwoSub,waveTwoDelay,waveFiveCycle,waveFiveTicks;
     private boolean waveFiveFog;
     private double safeX,safeZ,safeHalf;
     private int waveSevenTrial;
@@ -184,7 +184,7 @@ public final class RiftService {
         if(generation<=0) generation=1;
         state=RunState.fresh(generation,roster);
         state.wave=1;state.progress=0;state.target=EndRiftObjective.REQUIRED_CARRIER_DELIVERIES;
-        phase=EventPhase.WAVE_1;phaseTicks=0;tick=0;waveInit=false;waveInitPause=false;contacted.clear();
+        phase=EventPhase.WAVE_1;phaseTicks=0;tick=0;waveInit=false;contacted.clear();
         playMusic(RiftSounds.WAVE_1);
         journal=new BlockJournal(journalFile);
         try{journal.save();}catch(IOException ignored){}
@@ -746,10 +746,9 @@ public final class RiftService {
     }
 
     // ------------------------------------------------------------------ wave 2
-    private int waveTwoSpawned;
     private void tickWave2(ServerLevel world){
         if(!waveInit){
-            waveInit=true;waveTwoSub=Math.min(2,state.progress);waveTwoSpawned=0;spawnWaveTwoGroup(world,waveTwoSub);
+            waveInit=true;waveTwoSub=Math.min(2,state.progress);spawnWaveTwoGroup(world,waveTwoSub);
         }
         long live=guards.stream().map(world::getEntity).filter(e->e instanceof Riftling r&&r.isAlive()).count();
         for(var id:new ArrayList<>(guards)){
@@ -766,7 +765,7 @@ public final class RiftService {
             var p=player(id);if(p!=null&&tick%80==0)
                 p.addEffect(new MobEffectInstance(MobEffects.DARKNESS,120,0,false,false));
         }
-        if(live==0&&!waveInitPause){
+        if(live==0){
             if(waveTwoDelay++>=20){
                 waveTwoDelay=0;waveTwoSub++;state.progress=waveTwoSub;
                 if(waveTwoSub>=3){completeWave(world);return;}
@@ -774,7 +773,6 @@ public final class RiftService {
             }
         }
     }
-    private boolean waveInitPause;
     private void spawnWaveTwoGroup(ServerLevel world,int sub){
         int count=8+sub*2;
         for(int i=0;i<count;i++){
@@ -790,7 +788,6 @@ public final class RiftService {
     }
 
     // ------------------------------------------------------------------ wave 3
-    private int portalSpawnCalls;
     private void tickWave3(ServerLevel world){
         if(!waveInit){
             waveInit=true;
@@ -951,8 +948,8 @@ public final class RiftService {
         if(!waveInit){waveInit=true;buildSiege(world);spawnRam(world);}
         var ram=ramEntity(world);
         if(ram==null){
-            if(state.progress>=7)completeWave(world);
-            else if(tick%40==0)spawnRam(world);
+            if(ramId!=null){ramId=null;state.progress=7;completeWave(world);return;}
+            if(tick%40==0)spawnRam(world);
             return;
         }
         boolean charging=ram.mode()==1;

@@ -9,13 +9,15 @@ import net.minecraft.network.chat.Component;
 
 /** The client offers editing actions. Every operation is authorized and validated by the server. */
 final class BuilderScreen extends Screen {
-    private static final String[] KEYS={"gate","entry","region"};
-    private static final String[] LABELS={"Ворота","Вход","Защита"};
+    private static final String[] KEYS={"gate","entry","region","room","corridor","entrance","exit",
+            "spawn","trigger","secret","wave","music","checkpoint","camera"};
+    private static final String[] LABELS={"Ворота","Вход","Защита","Комната","Коридор","Вход в данж",
+            "Выход","Точка спавна","Триггер","Секрет","Волна","Музыка","Чекпоинт","Камера"};
     private static String lastName="";
     private static int tab;
     private final EditorFrame frame;
     private EditBox id;
-    private Button toggle,save,show,remove;
+    private Button toggle,save,show,remove,type;
     private String pending="";
     private int x,y;
     BuilderScreen(EditorFrame frame) {
@@ -32,6 +34,7 @@ final class BuilderScreen extends Screen {
         onClose();
     }
     private String prefix(){return KEYS[tab].toUpperCase(Locale.ROOT)+".";}
+    private boolean gate(){return KEYS[tab].equals("gate");}
     private String matching(){
         String key=prefix()+lastName+":";
         for(var n:frame.names())if(n.startsWith(key))return n;
@@ -55,19 +58,17 @@ final class BuilderScreen extends Screen {
     private void refresh(){
         pending="";
         remove.setMessage(Component.literal("Удалить"));
+        if(type!=null)type.setMessage(Component.literal("Тип: "+LABELS[tab]));
         boolean exists=!matching().isEmpty();
-        toggle.setMessage(Component.literal(tab==0?(enabled()?"Открыть":"Закрыть"):(enabled()?"Отключить":"Включить")));
+        toggle.setMessage(Component.literal(gate()?(enabled()?"Открыть":"Закрыть"):(enabled()?"Отключить":"Включить")));
         save.active=!exists && lastName.matches("[a-z0-9_-]{1,40}") &&
                 frame.selection().a()!=null && frame.selection().b()!=null;
-        remove.active=exists && !(tab==0 && enabled());
+        remove.active=exists && !(gate() && enabled());
         toggle.active=show.active=exists;
     }
     @Override protected void init(){
         x=(width-300)/2;y=(height-210)/2;
-        for(int i=0;i<3;i++){
-            int index=i;
-            button(8+96*i,25,92,LABELS[i],()->{tab=index;refresh();});
-        }
+        type=button(8,25,284,"Тип: "+LABELS[tab],()->{tab=(tab+1)%KEYS.length;refresh();});
         button(8,50,24,"<",()->cycle(-1));
         button(268,50,24,">",()->cycle(1));
         id=addRenderableWidget(new EditBox(font,x+37,y+50,226,18,Component.literal("Имя области")));
@@ -79,7 +80,7 @@ final class BuilderScreen extends Screen {
         button(176,113,116,frame.wand()?"Убрать жезл":"Включить жезл",()->run("wand"));
         save=button(8,138,140,"Создать",()->action("set"));
         show=button(152,138,140,"Выделить",()->action("show"));
-        toggle=button(8,160,140,"",()->action(tab==0?(enabled()?"open":"close"):(enabled()?"disable":"enable")));
+        toggle=button(8,160,140,"",()->action(gate()?(enabled()?"open":"close"):(enabled()?"disable":"enable")));
         remove=button(152,160,140,"Удалить",()->action("remove"));
         id.setResponder(value->{lastName=value;refresh();});
         refresh();
@@ -87,9 +88,9 @@ final class BuilderScreen extends Screen {
     private String point(BlockPos p){return p==null?"—":p.toShortString();}
     @Override public void extractRenderState(GuiGraphicsExtractor g){
         g.fill(x,y,x+300,y+210,0xf3101120);
-        g.fill(x+8+96*tab,y+21,x+100+96*tab,y+23,0xff69e5d6);
+        g.fill(x+8,y+21,x+292,y+23,0xff69e5d6);
         g.text(font,"ДАНЖ  /  "+LABELS[tab],x+9,y+8,0xffdafaff);
-        String status=matching().isEmpty()?"Новая область":tab==0?(enabled()?"Цель: закрыть":"Цель: открыть"):(enabled()?"Включено":"Выключено");
+        String status=matching().isEmpty()?"Новая область":gate()?(enabled()?"Цель: закрыть":"Цель: открыть"):(enabled()?"Включено":"Выключено");
         g.text(font,status,x+290-font.width(status),y+8,0xff81dddf);
         var a=frame.selection().a();var b=frame.selection().b();
         g.text(font,"A   "+point(a),x+10,y+75,0xff73f5df);
@@ -98,9 +99,28 @@ final class BuilderScreen extends Screen {
             String size=(Math.abs(a.getX()-b.getX())+1)+" × "+(Math.abs(a.getY()-b.getY())+1)+" × "+(Math.abs(a.getZ()-b.getZ())+1);
             g.text(font,size,x+10,y+99,0xffe6eaff);
         }
-        g.text(font,tab==0?"Пустой проём толщиной в один блок":tab==1?"Имя входа должно совпадать с воротами":"Запрет разрушения блоков игроками",x+10,y+186,0xffbad4ed);
+        g.text(font,hint(),x+10,y+186,0xffbad4ed);
         g.text(font,"Стержень ифрита   •   ЛКМ A   /   ПКМ B",x+10,y+198,0xff96a6bd);
         super.extractRenderState(g);
     }
     @Override public boolean isPauseScreen(){return false;}
+    private String hint(){
+        return switch(KEYS[tab]){
+            case "gate"->"Пустой проём толщиной в один блок";
+            case "entry"->"Имя входа должно совпадать с именем ворот";
+            case "region"->"Запрет разрушения и установки блоков игроками";
+            case "room"->"Комната как отдельная единица данжа";
+            case "corridor"->"Коридор между комнатами";
+            case "entrance"->"Точка входа игрока в данж";
+            case "exit"->"Точка выхода после прохождения";
+            case "spawn"->"Точка появления мобов";
+            case "trigger"->"Триггер события или условия";
+            case "secret"->"Скрытая зона или секрет";
+            case "wave"->"Зона волны мобов";
+            case "music"->"Зона смены музыки";
+            case "checkpoint"->"Контрольная точка прогресса";
+            case "camera"->"Точка кинематографической камеры";
+            default->"";
+        };
+    }
 }

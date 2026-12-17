@@ -14,6 +14,7 @@ import net.minecraft.client.model.monster.warden.WardenModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.*;
 import net.minecraft.client.renderer.entity.state.*;
+import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -84,78 +85,30 @@ public final class RiftRenderers {
         }
     }
 
-    static final class StructureRenderer extends EntityRenderer<RiftMobs.Structure,EntityRenderState> {
-        private final String texture;
-        private final float width,height,depth;
-        StructureRenderer(EntityRendererProvider.Context c,String texture){this(c,texture,3,4,3);}
-        StructureRenderer(EntityRendererProvider.Context c,String texture,float width,float height,float depth){
-            super(c);this.texture=texture;this.width=width;this.height=height;this.depth=depth;
-        }
-        public EntityRenderState createRenderState(){return new EntityRenderState();}
-        @Override public void submit(EntityRenderState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
-            var layer=RenderTypes.entityCutout(tex(texture));
-            pose.pushPose();
-            pose.translate(0,0,0);
-            out.submitCustomGeometry(pose,layer,(m,b)->box(m,b,-width/2,0,-depth/2,width,height,depth));
-            pose.popPose();
-        }
-        private static void box(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,
-                                float x0,float y0,float z0,float w,float h,float d){
-            float x1=x0+w,y1=y0+h,z1=z0+d;
-            q(m,b,x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0);
-            q(m,b,x1,y0,z1,x0,y0,z1,x0,y1,z1,x1,y1,z1);
-            q(m,b,x0,y0,z1,x0,y0,z0,x0,y1,z0,x0,y1,z1);
-            q(m,b,x1,y0,z0,x1,y0,z1,x1,y1,z1,x1,y1,z0);
-            q(m,b,x0,y1,z0,x1,y1,z0,x1,y1,z1,x0,y1,z1);
-            q(m,b,x0,y0,z1,x1,y0,z1,x1,y0,z0,x0,y0,z0);
-        }
-        private static void q(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,
-                              float x0,float y0,float z0,float x1,float y1,float z1,
-                              float x2,float y2,float z2,float x3,float y3,float z3){
-            v(m,b,x0,y0,z0,0,0);v(m,b,x1,y1,z1,1,0);v(m,b,x2,y2,z2,1,1);v(m,b,x3,y3,z3,0,1);
-        }
-        private static void v(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,float x,float y,float z,float u,float v){
-            b.addVertex(m,x,y,z).setColor(-1).setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(0xF000F0).setNormal(m,0,1,0);
-        }
-    }
-
     static final class FireballRenderer extends EntityRenderer<RiftMobs.Fireball,EntityRenderState> {
         private final Identifier texture=tex("end_event_rift_fireball");
+        private final RenderType layer=RenderTypes.entityTranslucentEmissive(texture);
         FireballRenderer(EntityRendererProvider.Context c){super(c);}
         public EntityRenderState createRenderState(){return new EntityRenderState();}
         @Override public void submit(EntityRenderState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
-            var layer=RenderTypes.entityTranslucentEmissive(texture);
             pose.pushPose();pose.scale(1.2f,1.2f,1.2f);
             out.submitCustomGeometry(pose,layer,(m,b)->{
-                b.addVertex(m,-.6f,-.6f,0).setColor(0xFFFFFFFF).setUv(0,0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(m,0,0,1);
-                b.addVertex(m,.6f,-.6f,0).setColor(0xFFFFFFFF).setUv(1,0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(m,0,0,1);
-                b.addVertex(m,.6f,.6f,0).setColor(0xFFFFFFFF).setUv(1,1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(m,0,0,1);
-                b.addVertex(m,-.6f,.6f,0).setColor(0xFFFFFFFF).setUv(0,1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(m,0,0,1);
+                quad(m,b,-.6f,-.6f,0,.6f,-.6f,0,.6f,.6f,0,-.6f,.6f,0,0,0,1,1,-1);
+                quad(m,b,0,-.6f,-.6f,0,-.6f,.6f,0,.6f,.6f,0,.6f,-.6f,0,0,1,1,-1);
+                quad(m,b,-.6f,0,-.6f,.6f,0,-.6f,.6f,0,.6f,-.6f,0,.6f,0,0,1,1,-1);
+                quad(m,b,-.6f,.6f,0,.6f,.6f,0,.6f,-.6f,0,-.6f,-.6f,0,0,0,1,1,-1);
+                quad(m,b,0,.6f,-.6f,0,.6f,.6f,0,-.6f,.6f,0,-.6f,-.6f,0,0,1,1,-1);
             });
             pose.popPose();
         }
-    }
-
-    /** Tentacles are authored as a curved ribbon, not a flat decal. */
-    static final class TentacleRenderer extends EntityRenderer<RiftMobs.Tentacle,EntityRenderState> {
-        private final Identifier texture=tex("end_rift_tentacle_hd");
-        TentacleRenderer(EntityRendererProvider.Context c){super(c);}
-        public EntityRenderState createRenderState(){return new EntityRenderState();}
-        @Override public void submit(EntityRenderState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
-            var layer=RenderTypes.entityCutout(texture);
-            out.submitCustomGeometry(pose,layer,(m,b)->{
-                int n=14;
-                for(int i=0;i<n;i++){
-                    float y0=i*1.1f,y1=(i+1)*1.1f;
-                    float r0=.9f*(1-i/(float)n*.55f),r1=.9f*(1-(i+1)/(float)n*.55f);
-                    float wob= (float)Math.sin(i*.8)*.25f;
-                    v(m,b,-r0,y0,wob,0,0);v(m,b,r0,y0,wob,1,0);v(m,b,r1,y1,wob,1,1);v(m,b,-r1,y1,wob,0,1);
-                    v(m,b,0,y0,-r0,0,0);v(m,b,0,y0,r0,1,0);v(m,b,0,y1,r1,1,1);v(m,b,0,y1,-r1,0,1);
-                }
-            });
+        private static void quad(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,
+                                 float x0,float y0,float z0,float x1,float y1,float z1,
+                                 float x2,float y2,float z2,float x3,float y3,float z3,
+                                 float u0,float v0,float u1,float v1,int color){
+            v(m,b,x0,y0,z0,u0,v0);v(m,b,x1,y1,z1,u1,v0);v(m,b,x2,y2,z2,u1,v1);v(m,b,x3,y3,z3,u0,v1);
         }
-        private static void v(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,float x,float y,float z,float u,float v){
+        private static void v(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,
+                              float x,float y,float z,float u,float v){
             b.addVertex(m,x,y,z).setColor(-1).setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(0xF000F0).setNormal(m,0,1,0);
         }

@@ -81,6 +81,8 @@ public final class RiftService {
     private final Set<String> contacted=new HashSet<>();
     private int waveTwoSub,waveFiveCycle,waveFiveTicks;
     private int waveFiveTarget=5;
+    private int waveFourTarget=3;
+    private int waveTwoIntro;
     private UUID waveTwoMarked;
     private int waveTwoMarkTicks;
     private int waveTwoCursor;
@@ -814,7 +816,7 @@ public final class RiftService {
             case 1->"Зарядов доставлено: "+state.deliveries+"/3";
             case 2->"Подволн очищено: "+state.progress+"/3";
             case 3->"Порталов закрыто: "+state.progress+"/3";
-            case 4->"Обелисков уничтожено: "+state.progress+"/3";
+            case 4->"Обелисков уничтожено: "+state.progress+"/"+state.target;
             case 5->"Циклов тумана: "+state.progress+"/"+state.target;
             case 6->"Плит брони: "+state.ramPlate+"/7";
             case 7->"Испытаний: "+state.progress+"/4";
@@ -1022,8 +1024,19 @@ public final class RiftService {
     // ------------------------------------------------------------------ wave 2
     private void tickWave2(ServerLevel world){
         if(!waveInit){
-            waveInit=true;waveTwoSub=Math.min(2,state.progress);spawnWaveTwoGroup(world,waveTwoSub);
+            waveInit=true;waveTwoSub=Math.min(2,state.progress);
             waveTwoMarked=null;waveTwoMarkTicks=0;waveTwoCursor=0;
+            waveTwoIntro=state.official?360:0;
+            if(waveTwoIntro<=0)spawnWaveTwoGroup(world,waveTwoSub);
+            else{
+                announce("Взгляд Разлома: совет наблюдателей пробуждается.");
+                fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),18,0,0,0xCB7DFF,360,"wave2_intro");
+            }
+        }
+        if(waveTwoIntro>0){
+            waveTwoIntro--;
+            if(waveTwoIntro==0)spawnWaveTwoGroup(world,waveTwoSub);
+            return;
         }
         waveTwoMarkTicks++;
         if(waveTwoMarked==null || waveTwoMarkTicks>=400 || player(waveTwoMarked)==null
@@ -1093,11 +1106,7 @@ public final class RiftService {
     private void tickWave3(ServerLevel world){
         if(!waveInit){
             waveInit=true;
-            for(int i=state.progress;i<3;i++){
-                var at=ring(Math.PI*2*i/3, .58);
-                var portal=spawn(world,RiftMobs.PORTAL,at.x,ground(world,at.x,at.z,arena.y())+2,at.z);
-                if(portal!=null){portal.setup(generation,1);portal.index=i;portal.progress=0;portals.add(portal.getUUID());}
-            }
+            spawnWaveThreePortal(world,state.progress);
         }
         for(int i=0;i<portals.size();i++){
             var id=portals.get(i);var e=world.getEntity(id);
@@ -1119,13 +1128,14 @@ public final class RiftService {
                         3,5,0,0xF0B3FF,40,"portal_close");
                 sound(portal.getX(),portal.getY(),portal.getZ(),SoundEvents.END_PORTAL_SPAWN,1,1.4f);
                 if(state.progress>=3){completeWave(world);return;}
+                spawnWaveThreePortal(world,state.progress);
                 save();broadcastState(true);
             }
             if(tick%100==0&&portal.progress<100){
                 long live=world.getEntities((Entity)null,portal.getBoundingBox().inflate(20),x->x instanceof Riftling&&x.isAlive()).size();
                 if(live<6 && guards.size()<18){double a=java.util.concurrent.ThreadLocalRandom.current().nextDouble()*Math.PI*2;
                     var r=spawn(world,RiftMobs.RIFT_ENDER,portal.getX()+Math.cos(a)*4,portal.getY()+1,portal.getZ()+Math.sin(a)*4);
-                    if(r!=null){r.bind(generation,3,i);guards.add(r.getUUID());}}
+                    if(r!=null){r.bind(generation,3,portal.index);guards.add(r.getUUID());}}
             }
         }
         for(var id:new ArrayList<>(guards)){
@@ -1135,13 +1145,24 @@ public final class RiftService {
                 if(r.distanceToSqr(target)<5&&tick%20==0)damage(target,r,4);}
         }
     }
+    private void spawnWaveThreePortal(ServerLevel world,int index){
+        if(index>=3)return;
+        var at=ring(Math.PI*2*index/3,.58);
+        var portal=spawn(world,RiftMobs.PORTAL,at.x,ground(world,at.x,at.z,arena.y())+2,at.z);
+        if(portal==null){recovery("Не удалось создать портал");return;}
+        portal.setup(generation,1);portal.index=index;portal.progress=0;
+        portals.add(portal.getUUID());
+        fx(Protocol.Fx.SPAWN,at.x,at.y,at.z,1,0,0,0xBF7DFF,40,"portal");
+    }
 
     // ------------------------------------------------------------------ wave 4
     private void tickWave4(ServerLevel world){
         if(!waveInit){
             waveInit=true;
-            for(int i=state.progress;i<3;i++){
-                var at=ring(Math.PI*2*i/3,.62);
+            waveFourTarget=Math.clamp(3+(rosterPlayers().size()-4)/3,3,6);
+            state.target=waveFourTarget;
+            for(int i=0;i<waveFourTarget;i++){
+                var at=ring(Math.PI*2*i/waveFourTarget,.62);
                 var ob=spawn(world,RiftMobs.OBELISK,at.x,ground(world,at.x,at.z,arena.y())+2.5,at.z);
                 if(ob!=null){ob.setup(generation,3);ob.index=i;ob.nextFire=tick+40+i*14;obelisks.add(ob.getUUID());}
             }
@@ -1162,7 +1183,7 @@ public final class RiftService {
             if(tick%60==0)world.sendParticles(ParticleTypes.END_ROD,ob.getX(),ob.getY()+2,ob.getZ(),2,1.2,2.2,1.2,0);
             if(ob.hp()<=0){obelisks.remove(id);ob.discard();state.progress++;fx(Protocol.Fx.DEBRIS,ob.getX(),ob.getY()+2,ob.getZ(),3,0,0,0xFFBB66,50,"obelisk");
                 sound(ob.getX(),ob.getY(),ob.getZ(),SoundEvents.ARMOR_STAND_BREAK,1.4f,.8f);
-                if(state.progress>=3){completeWave(world);return;}save();broadcastState(true);}
+                if(state.progress>=waveFourTarget){completeWave(world);return;}save();broadcastState(true);}
         }
     }
     public void tickFireball(Fireball fb){

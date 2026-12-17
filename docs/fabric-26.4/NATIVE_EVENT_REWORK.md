@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `8cf4287859796ad82ecda09a10ca4e7d4390213a37405f995041fe20b81e7642`
+SHA-256: `41abe87f78023158e408bf47d662280e729dea35b0052da8a98354fb32e43483`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -105,8 +105,12 @@ still brew the ordinary recipes.
   an instant interaction. Releasing, moving away, death or disconnect cancels
   the hold. The carrier owner receives Slowness II while carrying a charge.
 - **Wave 2:** the marked player rotates on a 20-second clock; Darkness is sent
-  only to the marked participant. The 18-second authored intro and full
-  three-group presentation are still pending.
+  only to the marked participant. Official runs now have the 18-second intro;
+  the headless selftest skips it.
+- **Wave 3:** portals are now strictly sequential — one portal exists at a time,
+  the next is created only after the previous closure.
+- **Wave 4:** obelisk count is roster-scaled from 3 to 6 and the objective uses
+  the actual target.
 - **Wave 5:** cycle count now follows the frozen roster (5–10), and outside the
   safe volume the wave applies Wither II/III plus Slowness II instead of the old
   direct fog damage. Exact combat/warning timing and the full authored fog

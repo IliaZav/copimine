@@ -16,6 +16,8 @@
 | `/cmrift selftest` | RCON, старый рельефный `integration` | BLOCKED на Wave 6: нет точки башни |
 | W1: 300-тиковое удержание | TrampleTest / `ChargeItem` | PASS (код и константа), клиент не проверен |
 | W5: 5–10 циклов по составу | TrampleTest `BlackFogTimingPolicy` | PASS |
+| W3: последовательные порталы | `cmrift selftest` | PASS: на волне 3 одна сущность |
+| W4: масштаб обелисков 3–6 | `tickWave4` | сборка; состав не проверен в клиенте |
 | Boss one-shot 50%/20%/10% | `RunState` round-trip | PASS |
 | Мобильная Последняя печать | `LastSealController` | сборка + selftest без игроков; бой BLOCKED |
 | Восстановление после stop/restart | RCON `stop`, restart, `cmrift status` | PASS: `RECOVERY_REQUIRED` |
@@ -30,7 +32,7 @@
 | Алхимический котёл | `UseBlockCallback` | BLOCKED: реальный клиент не проверялся |
 | Наркотические эффекты | `NarcoticsModule` | BLOCKED: визуал/управление в клиенте не проверялись |
 | Новые вещества | `/cmnarcotics list` | PASS: 12, включая 3 адских |
-| Trip-визуал | `TripVisuals`, `TripPlayerRendererMixin` | сборка; клиент не проверен |
+| Trip-визуал | `TripVisuals`, `TripPlayerRendererMixin` | сборка; плавный ramp 0.9 с, клиент не проверен |
 | Voice pitch | `TripVoicechatPlugin` + voicechat 2.6.28 | PASS: plugin loaded; реальный голос не проверен |
 | Эхо с луком | `EchoDuel` | сборка; бой с игроком не проверен |
 | Все интерфейсы блоков | — | BLOCKED: реальный клиент не проверялся |

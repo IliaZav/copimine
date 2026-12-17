@@ -7,7 +7,7 @@ import net.minecraft.resources.Identifier;
 
 /** Per-entity cosmetic trip state. Expires locally; the server owns the source. */
 public final class TripVisuals {
-    private record Visual(UUID uuid,String mode,long until){}
+    private record Visual(UUID uuid,String mode,long start,long until){} 
     private static final Map<Integer,Visual> VISUALS=new ConcurrentHashMap<>();
     private static final Identifier RAINBOW=tex("trip_rainbow");
     private static final Identifier SOUL=tex("trip_soul");
@@ -23,7 +23,8 @@ public final class TripVisuals {
             VISUALS.remove(packet.entityId());
             return;
         }
-        VISUALS.put(packet.entityId(),new Visual(packet.uuid(),packet.mode(),System.currentTimeMillis()+packet.ticks()*50L));
+        VISUALS.put(packet.entityId(),new Visual(packet.uuid(),packet.mode(),
+                System.currentTimeMillis(),System.currentTimeMillis()+packet.ticks()*50L));
     }
     public static void clear(){VISUALS.clear();}
     private static String mode(int id){
@@ -33,7 +34,11 @@ public final class TripVisuals {
         return visual.mode();
     }
     public static float scale(int id){
-        return switch(mode(id)){
+        var visual=VISUALS.get(id);
+        if(visual==null)return 1f;
+        long now=System.currentTimeMillis();
+        if(now>=visual.until()){VISUALS.remove(id);return 1f;}
+        float target=switch(visual.mode()){
             case "GIANT" -> 1.85f;
             case "TINY" -> .55f;
             case "ASH" -> 1.55f;
@@ -41,6 +46,15 @@ public final class TripVisuals {
             case "VOID" -> .68f;
             default -> 1f;
         };
+        return 1f+(target-1f)*strength(visual,now);
+    }
+    private static float strength(Visual visual,long now){
+        long total=Math.max(1,visual.until()-visual.start());
+        long fade=Math.min(900L,Math.max(120L,total/4));
+        double in=Math.clamp((now-visual.start())/(double)fade,0,1);
+        double out=Math.clamp((visual.until()-now)/(double)fade,0,1);
+        double t=Math.min(in,out);
+        return (float)(t*t*(3-2*t));
     }
     public static Identifier texture(int id){
         return switch(mode(id)){
@@ -69,7 +83,7 @@ public final class TripVisuals {
         for(var visual:VISUALS.values()){
             if(visual.until()<=now)continue;
             if(!visual.uuid().equals(uuid))continue;
-            return switch(visual.mode()){
+            float target=switch(visual.mode()){
                 case "GIANT" -> .55f;
                 case "TINY" -> 1.8f;
                 case "SOUL" -> .82f;
@@ -78,6 +92,7 @@ public final class TripVisuals {
                 case "RAINBOW" -> 1.12f;
                 default -> 1f;
             };
+            return 1f+(target-1f)*strength(visual,now);
         }
         return 1f;
     }

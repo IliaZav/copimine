@@ -3,7 +3,7 @@
 Branch: `deepseek/fabric-native-event-overhaul`  
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `8cf4287859796ad82ecda09a10ca4e7d4390213a37405f995041fe20b81e7642`
+SHA-256: `41abe87f78023158e408bf47d662280e729dea35b0052da8a98354fb32e43483`
 
 ## Scope
 
@@ -33,9 +33,9 @@ Fabric cutover.
   (`trip_rainbow`, `trip_soul`, `trip_void`, `trip_ash`) are generated at build
   time; the client renderer scales the avatar and swaps the skin/tint.
 - Optional Simple Voice Chat integration shifts the affected player's received
-  voice: GIANT 0.55×, TINY 1.8×, SOUL 0.82×, VOID 0.68×, ASH 0.62×. The plugin
-  keeps the voice frame length stable and is loaded only when voicechat is
-  installed.
+  voice: GIANT 0.55×, TINY 1.8×, SOUL 0.82×, VOID 0.68×, ASH 0.62×. Both the
+  model scale and the voice pitch ramp smoothly from 1.0 to the target and back
+  over a bounded ~0.9 s ease, so the effect does not snap on or off.
 - A second cauldron mode exists in the Nether: soul sand plus soul fire enables
   three Nether-only narcotics (`ashveil`, `soulfire`, `voidtear`).
 - Echo trial now supports bow/crossbow replicas with a finite arrow budget,

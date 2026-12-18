@@ -4,13 +4,14 @@ from pathlib import Path
 import hmac
 import json
 import logging
+import re
 import secrets
 import time
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .auth import create_user, router as auth_router
@@ -235,6 +236,56 @@ def create_app(settings=None):
         else:
             easter.record(request)
         return error_page(418)
+
+    # Stable launcher URLs point only at a separately verified, immutable client pack.
+    # No fallback to the 26.3 client when a compatible pack has not been staged.
+    def client_pack():
+        root = settings.frontend / "assets" / "downloads"
+        try:
+            manifest = root / "copimine-fabric-manifest.json"
+            if manifest.is_symlink():
+                raise ValueError("unexpected symlink")
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            if (set(data) != {"schema", "minecraft", "loader", "javaMin", "mod", "archive"}
+                    or data["schema"] != 1
+                    or not re.fullmatch(r"[0-9.]+", data["minecraft"])
+                    or type(data["javaMin"]) is not int or data["javaMin"] < 25
+                    or set(data["loader"]) != {"id", "min", "verified"}
+                    or data["loader"]["id"] != "fabric"
+                    or any(not re.fullmatch(r"[0-9.]+", data["loader"][k]) for k in ("min", "verified"))
+                    or any(set(data[k]) != {"file", "sha256", "bytes"} for k in ("mod", "archive"))):
+                raise ValueError("invalid client pack manifest")
+            file = data["archive"]["file"]
+            digest = data["archive"]["sha256"]
+            size = data["archive"]["bytes"]
+            mod = data["mod"]
+            if (not re.fullmatch(r"copimine-fabric-[0-9.]+-mc[0-9.]+-[0-9a-f]{12}\.zip", file)
+                    or not re.fullmatch(r"CopiMine-[0-9.]+\+[0-9.]+\.jar", mod["file"])
+                    or any(not re.fullmatch(r"[0-9a-f]{64}", d) for d in (digest, mod["sha256"]))
+                    or any(type(n) is not int or n < 1 for n in (size, mod["bytes"]))
+                    or not file.endswith("-" + mod["sha256"][:12] + ".zip")):
+                raise ValueError("invalid client pack file")
+            archive = root / file
+            if archive.is_symlink() or not archive.is_file() or archive.stat().st_size != size:
+                raise ValueError("client pack unavailable")
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return data
+
+    @app.api_route("/downloads/copimine-mods.zip", methods=["GET", "HEAD"])
+    def client_download():
+        data = client_pack()
+        if data is None:
+            return error_page(404)
+        return RedirectResponse("/assets/downloads/" + data["archive"]["file"], status_code=307,
+                                headers={"Cache-Control": "no-store"})
+
+    @app.api_route("/downloads/copimine-mods.manifest.json", methods=["GET", "HEAD"])
+    def client_download_manifest():
+        data = client_pack()
+        if data is None:
+            return error_page(404)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     app.mount("/assets", StaticFiles(directory=settings.frontend / "assets"), name="assets")
     # Only immutable release reference data is public. Administrative action

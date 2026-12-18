@@ -41,6 +41,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 
 public final class ModulesFixture implements DedicatedServerModInitializer {
     static final UUID A=UUID.fromString("6b650f21-501d-4c7f-89f3-dd9100226a31");
@@ -190,13 +192,16 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
         level.getChunkAt(pos);
         level.setBlock(pos.below(),Blocks.MAGMA_BLOCK.defaultBlockState(),3);
         level.setBlock(pos,Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,3),3);
-        c.snapTo(pos.getX()-1.5,pos.getY(),pos.getZ()+.5,-90,26);
+        c.snapTo(pos.getX()+.5,pos.getY()+1.2,pos.getZ()+.5,0,90);
+        c.lookAt(EntityAnchorArgument.Anchor.EYES,Vec3.atCenterOf(pos));
         var inv=c.getInventory();
         inv.setItem(1,new ItemStack(Items.STICK,2));
         inv.setItem(2,new ItemStack(Items.SAND,2));
         inv.setItem(3,new ItemStack(Items.COBBLESTONE,2));
         var ray=c.pick(5,1,false);
-        check(ray instanceof BlockHitResult hit&&hit.getBlockPos().equals(pos),"fixture ray missed the actual cauldron");
+        check(ray instanceof BlockHitResult hit&&hit.getType()==net.minecraft.world.phys.HitResult.Type.BLOCK&&hit.getBlockPos().equals(pos),
+                "fixture ray missed the actual cauldron at "+pos+" ray="+ray.getType()+"/"+ray.getLocation()
+                    +" eyes="+c.getEyePosition()+" look="+c.getViewVector(1)+" block="+level.getBlockState(pos));
         c.gameMode.useItemOn(c,level,ItemStack.EMPTY,InteractionHand.MAIN_HAND,(BlockHitResult)ray);
         var recipes=labFrame("recipes");
         check(recipes!=null&&recipes.lines().equals(List.of("1")),"real cauldron did not open fixture catalog");

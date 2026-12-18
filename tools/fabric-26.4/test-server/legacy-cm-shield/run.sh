@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+src=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$src/../../../.." && pwd)
+release=${COPIMINE_BUILD_DIR:-$repo/build/fabric-26.4}
+release=$(cd "$release" && pwd)
+candidate="$release/CopiMine-26.4-preview.jar"
+expected=${EXPECTED_SHA256:-b31f2fbd4518bbe58245223507aed4f060f8eb60adb7a2ccf8ccb5a26330cd9b}
+[[ $expected =~ ^[a-f0-9]{64}$ ]]
+printf '%s  %s\n' "$expected" "$candidate" | sha256sum --check
+java_bin=${JAVA_HOME:+$JAVA_HOME/bin/}
+"${java_bin}java" -version 2>&1 | grep -E ' version "25([."+-])'
+qa=${COPIMINE_QA_DIR:-$repo/../qa-evidence}
+mkdir -p "$qa"
+export TMPDIR=$(cd "$qa" && pwd)
+out=$(mktemp -d "$TMPDIR/copimine-shield.XXXXXX")
+printf 'Evidence: %s\n' "$out"
+
+mkdir -p "$out/dependencies" "$out/classes" "$out/server/mods"
+(
+  cd "$out/dependencies"
+  "${java_bin}jar" xf "$release/server.jar"
+  "${java_bin}jar" xf "$release/fabric-api-0.169.4+26.4.jar"
+  cp=$(find META-INF "$release/libraries" -name '*.jar' -printf '%p:')
+  "${java_bin}javac" -proc:none -cp "$cp$candidate" -d "$out/classes" "$src/ShieldFixture.java"
+)
+"${java_bin}jar" cf "$out/server/mods/shield-fixture.jar" -C "$out/classes" . -C "$src" fabric.mod.json
+cp "$candidate" "$out/server/mods/CopiMine.jar"
+printf '%s  %s\n' "$expected" "$out/server/mods/CopiMine.jar" | sha256sum --check
+
+cd "$out/server"
+ln -s "$release/libraries" libraries
+ln -s "$release/server.jar" server.jar
+cp "$release/fabric-server-launch.jar" .
+printf 'eula=true\n' > eula.txt
+port=$(python3 -B - <<'PY'
+import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+)
+cat > server.properties <<PROPERTIES
+server-ip=127.0.0.1
+server-port=$port
+online-mode=true
+enforce-secure-profile=true
+enable-status=false
+enable-rcon=false
+level-name=items-qa
+level-type=minecraft:flat
+generate-structures=false
+spawn-protection=0
+pause-when-empty-seconds=0
+view-distance=4
+simulation-distance=4
+PROPERTIES
+
+run() {
+  local mode=$1
+  shift
+  if ! env -u COPIMINE_WEBHOOK_URL -u COPIMINE_WEBHOOK_SECRET \
+      -u COPIMINE_FEED_TOKEN -u COPIMINE_PRIVATE_TOKEN \
+      -u COPIMINE_ECONOMY_TOKEN -u COPIMINE_ALCHEMY_TOKEN \
+      COPIMINE_FEED_PORT=0 timeout 100s "${java_bin}java" \
+      "-Djava.io.tmpdir=$TMPDIR" -Dcopimine.test.shield=true "$@" \
+      -Xms384m -Xmx1000m -jar fabric-server-launch.jar nogui > "$out/$mode.log" 2>&1; then
+    tail -60 "$out/$mode.log" >&2
+    return 1
+  fi
+  if grep -Fq 'COPIMINE_SHIELD_RUNTIME_FIXTURE FAIL' "$out/$mode.log"; then
+    tail -60 "$out/$mode.log" >&2
+    return 1
+  fi
+}
+run run
+grep -F 'COPIMINE_SHIELD ' "$out/run.log"
+grep -F 'COPIMINE_SHIELD_RUNTIME_FIXTURE PASS' "$out/run.log"

@@ -119,6 +119,23 @@ public final class RiftMobs {
     }
     public static final class Warden extends Monster {
         public long nextStrike; public int strikes; public me.copimine.fabric.event.TrialTelegraph prepared;
+        public static final byte THRUST=101,SWEEP=102,SONIC=103,CONTACT=104;
+        public final AnimationState trialThrust=new AnimationState();
+        public final AnimationState trialSweep=new AnimationState();
+        public final AnimationState trialSonic=new AnimationState();
+        public final AnimationState trialContact=new AnimationState();
+        @Override public void handleEntityEvent(byte event){
+            if(event>=THRUST && event<=CONTACT){
+                trialThrust.stop();trialSweep.stop();trialSonic.stop();trialContact.stop();
+                switch(event){
+                    case THRUST->trialThrust.start(tickCount);
+                    case SWEEP->trialSweep.start(tickCount);
+                    case SONIC->trialSonic.start(tickCount);
+                    case CONTACT->trialContact.start(tickCount);
+                    default->{}
+                }
+            }else super.handleEntityEvent(event);
+        }
         public Warden(EntityType<Warden> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickWarden(this);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
@@ -135,6 +152,12 @@ public final class RiftMobs {
     }
     public static final class Archmage extends Monster {
         public long nextCast; public int spells; public me.copimine.fabric.event.TrialTelegraph prepared;
+        public static final byte FANGS=105,SPEARS=106,STEP=107,BEAM=108;
+        public int visualCast,visualStart;
+        @Override public void handleEntityEvent(byte event){
+            if(event>=FANGS && event<=BEAM){visualCast=event;visualStart=tickCount;}
+            else super.handleEntityEvent(event);
+        }
         public Archmage(EntityType<Archmage> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickArchmage(this);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}

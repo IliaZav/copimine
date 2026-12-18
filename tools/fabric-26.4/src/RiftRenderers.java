@@ -49,11 +49,30 @@ public final class RiftRenderers {
     static final class WardenRiftRenderer extends MobRenderer<RiftMobs.Warden,WardenRenderState,WardenModel> {
         WardenRiftRenderer(EntityRendererProvider.Context c){super(c,new WardenModel(c.bakeLayer(ModelLayers.WARDEN)),1.6f);}
         public WardenRenderState createRenderState(){return new WardenRenderState();}
+        @Override public void extractRenderState(RiftMobs.Warden actor,WardenRenderState s,float partial){
+            super.extractRenderState(actor,s,partial);
+            s.sniffAnimationState.copyFrom(actor.trialThrust);
+            s.roarAnimationState.copyFrom(actor.trialSweep);
+            s.sonicBoomAnimationState.copyFrom(actor.trialSonic);
+            s.attackAnimationState.copyFrom(actor.trialContact);
+        }
         public Identifier getTextureLocation(WardenRenderState s){return tex("end_rift_wave7_warden");}
     }
-    static final class MarksmanRenderer extends MobRenderer<RiftMobs.Marksman,SkeletonRenderState,SkeletonModel<SkeletonRenderState>> {
-        MarksmanRenderer(EntityRendererProvider.Context c){super(c,new SkeletonModel<>(c.bakeLayer(ModelLayers.SKELETON)),.6f);}
+    static final class MarksmanRenderer extends HumanoidMobRenderer<RiftMobs.Marksman,SkeletonRenderState,SkeletonModel<SkeletonRenderState>> {
+        MarksmanRenderer(EntityRendererProvider.Context c){
+            super(c,new SkeletonModel<>(c.bakeLayer(ModelLayers.SKELETON)),.6f);
+            addLayer(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer<>(this));
+        }
         public SkeletonRenderState createRenderState(){return new SkeletonRenderState();}
+        @Override public void extractRenderState(RiftMobs.Marksman actor,SkeletonRenderState s,float partial){
+            super.extractRenderState(actor,s,partial);
+            s.isAggressive=actor.isAggressive();
+            s.isHoldingBow=actor.getMainHandItem().is(net.minecraft.world.item.Items.BOW);
+        }
+        @Override protected HumanoidModel.ArmPose getArmPose(RiftMobs.Marksman actor,net.minecraft.world.entity.HumanoidArm arm){
+            if(actor.isUsingItem() && actor.getMainArm()==arm)return HumanoidModel.ArmPose.BOW_AND_ARROW;
+            return super.getArmPose(actor,arm);
+        }
         public Identifier getTextureLocation(SkeletonRenderState s){return tex("end_rift_wave7_marksman");}
     }
     static final class HarbingerRenderer extends MobRenderer<RiftMobs.Harbinger,SkeletonRenderState,SkeletonModel<SkeletonRenderState>> {
@@ -61,10 +80,50 @@ public final class RiftRenderers {
         public SkeletonRenderState createRenderState(){return new SkeletonRenderState();}
         public Identifier getTextureLocation(SkeletonRenderState s){return tex("end_rift_spire_harbinger");}
     }
-    static final class ArchmageRenderer extends MobRenderer<RiftMobs.Archmage,HumanoidRenderState,HumanoidModel<HumanoidRenderState>> {
-        ArchmageRenderer(EntityRendererProvider.Context c){super(c,new HumanoidModel<>(c.bakeLayer(ModelLayers.PLAYER)),.7f);}
-        public HumanoidRenderState createRenderState(){return new HumanoidRenderState();}
-        public Identifier getTextureLocation(HumanoidRenderState s){return tex("end_rift_wave7_archmage");}
+    static final class ArchmageState extends HumanoidRenderState {
+        int spell;
+        float age;
+        boolean casting;
+    }
+    static final class ArchmageModel extends HumanoidModel<ArchmageState> {
+        ArchmageModel(net.minecraft.client.model.geom.ModelPart root){super(root);}
+        @Override public void setupAnim(ArchmageState state){
+            super.setupAnim(state);
+            if(!state.casting)return;
+            float stage=Math.clamp(state.age/9f,0f,1f);
+            stage=stage*stage*(3-2*stage);
+            float flutter=.065f*(float)Math.sin(state.age*.44f);
+            switch(state.spell){
+                case RiftMobs.Archmage.FANGS -> {
+                    rightArm.xRot-=1.48f*stage;leftArm.xRot-=.75f*stage;
+                    rightArm.zRot+=.26f*stage;leftArm.zRot-=.24f*stage;
+                }
+                case RiftMobs.Archmage.SPEARS -> {
+                    rightArm.xRot-=2.22f*stage;leftArm.xRot-=.96f*stage;
+                    rightArm.yRot+=.23f*stage;leftArm.yRot-=.15f*stage;
+                }
+                case RiftMobs.Archmage.STEP -> {
+                    rightArm.xRot-=.67f*stage;leftArm.xRot-=.68f*stage;
+                    rightArm.yRot-=.65f*stage;leftArm.yRot+=.65f*stage;
+                }
+                default -> {
+                    rightArm.xRot-=1.57f*stage;leftArm.xRot-=1.56f*stage;
+                    rightArm.zRot+=.42f*stage;leftArm.zRot-=.42f*stage;
+                }
+            }
+            rightArm.xRot+=flutter*stage;leftArm.xRot-=flutter*stage;
+        }
+    }
+    static final class ArchmageRenderer extends HumanoidMobRenderer<RiftMobs.Archmage,ArchmageState,ArchmageModel> {
+        ArchmageRenderer(EntityRendererProvider.Context c){super(c,new ArchmageModel(c.bakeLayer(ModelLayers.PLAYER)),.7f);}
+        public ArchmageState createRenderState(){return new ArchmageState();}
+        @Override public void extractRenderState(RiftMobs.Archmage actor,ArchmageState s,float partial){
+            super.extractRenderState(actor,s,partial);
+            s.casting=actor.isAggressive();
+            s.spell=actor.visualCast;
+            s.age=actor.visualStart>0?actor.tickCount-actor.visualStart+partial:6;
+        }
+        public Identifier getTextureLocation(ArchmageState s){return tex("end_rift_wave7_archmage");}
     }
     static final class ShadeRenderer extends MobRenderer<RiftMobs.Shade,EndermanRenderState,EndermanModel<EndermanRenderState>> {
         ShadeRenderer(EntityRendererProvider.Context c){super(c,new EndermanModel<>(c.bakeLayer(ModelLayers.ENDERMAN)),.7f);}

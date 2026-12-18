@@ -1916,7 +1916,11 @@ public final class RiftService {
                         x=at.x+i*3;z=at.z;
                     }
                     var m=spawn(world,RiftMobs.MARKSMAN,x,ground(world,x,z,arena.y()),z);
-                    if(m!=null){trials.add(m.getUUID());guards.add(m.getUUID());m.setHealth(m.getMaxHealth());m.defender=i==count-1;}
+                    if(m!=null){
+                        trials.add(m.getUUID());guards.add(m.getUUID());m.setHealth(m.getMaxHealth());m.defender=i==count-1;
+                        m.setItemSlot(EquipmentSlot.MAINHAND,new ItemStack(Items.BOW));
+                        m.setDropChance(EquipmentSlot.MAINHAND,0);
+                    }
                 }
             }
             case 3->{var a=spawn(world,RiftMobs.ARCHMAGE,arena.x(),ground(world,arena.x(),arena.z(),arena.y()),arena.z());
@@ -1983,6 +1987,7 @@ public final class RiftService {
             if(tick<cast.due())return;
             w.prepared=null;w.nextStrike=tick+(fast?28:40);
             if(trialInterrupted(w,cast,1.2))return;
+            if(cast.move()!=TrialTelegraph.Move.WARDEN_SONIC)world.broadcastEntityEvent(w,Warden.CONTACT);
             switch(cast.move()){
                 case WARDEN_SONIC->{
                     trialLine(world,w,cast,1.05,fast?12:9,0x84EFFF);
@@ -2033,6 +2038,8 @@ public final class RiftService {
             double length=move==TrialTelegraph.Move.WARDEN_SONIC?18:move==TrialTelegraph.Move.WARDEN_THRUST?4.7:4.25;
             int tell=move==TrialTelegraph.Move.WARDEN_SONIC?30:move==TrialTelegraph.Move.WARDEN_SWEEP?25:17;
             var to=from.add(forward.scale(length));
+            world.broadcastEntityEvent(w,move==TrialTelegraph.Move.WARDEN_SONIC?Warden.SONIC:
+                    move==TrialTelegraph.Move.WARDEN_SWEEP?Warden.SWEEP:Warden.THRUST);
             if(move==TrialTelegraph.Move.WARDEN_SWEEP){
                 var floor=w.position();
                 fx(Protocol.Fx.ARC,floor.x,floor.y+.12,floor.z,4.6,Math.atan2(forward.z,forward.x),
@@ -2054,6 +2061,7 @@ public final class RiftService {
             freezeTrial(m,cast.to());
             if(tick<cast.due())return;
             m.prepared=null;
+            m.stopUsingItem();m.setAggressive(false);
             boolean alone=trials.stream().filter(id->!deaths.contains(id)).count()==1;
             m.nextShot=tick+(alone?27:m.defender?49:37);
             if(trialInterrupted(m,cast,m.getEyeY()-m.getY()))return;
@@ -2089,6 +2097,8 @@ public final class RiftService {
             var move=cycle==0?TrialTelegraph.Move.QUICK_ARROW:cycle==1?TrialTelegraph.Move.HEAVY_ARROW:TrialTelegraph.Move.ARROW_FAN;
             if(d<6 && cycle!=1)move=TrialTelegraph.Move.ARROW_FAN;
             int windup=move==TrialTelegraph.Move.HEAVY_ARROW?27:move==TrialTelegraph.Move.ARROW_FAN?19:12;
+            m.setAggressive(true);
+            m.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
             m.prepared=prepareTrial(m,move,m.getEyePosition(),target.position().add(0,1,0),windup,
                     move==TrialTelegraph.Move.HEAVY_ARROW?0xDE9F55:0x9CC8AA,SoundEvents.CROSSBOW_LOADING_START.value(),
                     move==TrialTelegraph.Move.HEAVY_ARROW?.8f:1.25f,false);
@@ -2128,7 +2138,7 @@ public final class RiftService {
             var cast=a.prepared;
             freezeTrial(a,cast.to());
             if(tick<cast.due())return;
-            a.prepared=null;
+            a.prepared=null;a.setAggressive(false);
             a.nextCast=tick+(a.getHealth()<a.getMaxHealth()*.5?35:48);
             if(trialInterrupted(a,cast,1.1))return;
             switch(cast.move()){
@@ -2204,6 +2214,13 @@ public final class RiftService {
             case 3->a.prepared=prepareTrial(a,TrialTelegraph.Move.BEAM,from,
                     from.add(aim.subtract(from).normalize().scale(24)),35,0xA38ECB,SoundEvents.EVOKER_PREPARE_ATTACK,.62f,true);
         }
+        if(a.prepared!=null){
+            a.setAggressive(true);
+            world.broadcastEntityEvent(a,switch(a.prepared.move()){
+                case FANGS->Archmage.FANGS;case SPEARS->Archmage.SPEARS;case STEP->Archmage.STEP;default->Archmage.BEAM;
+            });
+        }
+
     }
     public void tickShade(Shade s){
         if(phase!=EventPhase.WAVE_5 || !s.isAlive() || !guards.contains(s.getUUID()))return;

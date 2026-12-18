@@ -201,7 +201,7 @@ public final class SiegeEncounter implements Trample.Output {
             deploySentinel();
         fortify();
         battery.tick(tower,party);
-        if(rest>0){rest--;return true;}
+        if(rest>0){rest--;if(rest==0 && drive==null && stomp==null)ram.motion(0);return true;}
         if(retreat>0){
             ram.motion(0);
             retreat--;
@@ -239,7 +239,7 @@ public final class SiegeEncounter implements Trample.Output {
         }
         if(bashAt>0){
             if(now<bashAt)return true;
-            bashAt=0;nextBash=now+48;rest=14;
+            bashAt=0;nextBash=now+48;rest=14;ram.motion(4);
             for(var p:party){
                 var local=p.position().subtract(ram.position());
                 double along=local.x*Math.cos(bashHeading)+local.z*Math.sin(bashHeading);
@@ -255,7 +255,7 @@ public final class SiegeEncounter implements Trample.Output {
         if(drive==null && ram.armour()==0 && now>=nextBash && now<nextCharge && charges<2
                 && delta.horizontalDistanceSqr()<=BASH_RADIUS*BASH_RADIUS && Math.abs(delta.y)<1.45
                 && ram.hasLineOfSight(target)){
-            bashHeading=Math.atan2(delta.z,delta.x);bashAt=now+BASH_TELL;
+            bashHeading=Math.atan2(delta.z,delta.x);bashAt=now+BASH_TELL;ram.motion(2);
             turn((float)Math.toDegrees(bashHeading)-90);
             sendBash(0xBC8B55,BASH_TELL,"trial_warning");
             sound(ram,SoundEvents.RAVAGER_AMBIENT,.62f);

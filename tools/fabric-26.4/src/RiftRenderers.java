@@ -1,8 +1,11 @@
 package me.copimine.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.WeakHashMap;
 import me.copimine.fabric.Protocol;
 import me.copimine.fabric.RiftMobs;
+import me.copimine.fabric.event.GuardianDirector;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
@@ -21,6 +24,8 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Native renderers for every registered Rift actor and construction. */
 public final class RiftRenderers {
@@ -156,32 +161,76 @@ public final class RiftRenderers {
         }
     }
 
-    static final class FireballRenderer extends EntityRenderer<RiftMobs.Fireball,EntityRenderState> {
-        private final Identifier texture=tex("end_event_rift_fireball");
-        private final RenderType layer=RenderTypes.entityTranslucentEmissive(texture);
+    static final class FireballState extends EntityRenderState {
+        RiftProjectileMesh.Kind kind;
+        RiftProjectileMesh.Basis basis;
+    }
+    static final class FireballRenderer extends EntityRenderer<RiftMobs.Fireball,FireballState> {
+        // This neutral mask is already built into the Fabric JAR. Every visible
+        // color and silhouette comes from the tessellation, not a legacy card.
+        private static final Identifier MASK=Identifier.fromNamespaceAndPath("copimine","textures/effect/white.png");
+        private static final RenderType BODY=RenderTypes.entityCutoutCull(MASK);
+        private static final RenderType TRAIL=RenderTypes.entityTranslucentEmissive(MASK);
+        private static final class History {
+            RiftProjectileMesh.Kind kind;
+            RiftProjectileMesh.Basis basis;
+        }
+        private final WeakHashMap<RiftMobs.Fireball,History> histories=new WeakHashMap<>();
         FireballRenderer(EntityRendererProvider.Context c){super(c);}
-        public EntityRenderState createRenderState(){return new EntityRenderState();}
-        @Override public void submit(EntityRenderState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
-            pose.pushPose();pose.scale(1.2f,1.2f,1.2f);
-            out.submitCustomGeometry(pose,layer,(m,b)->{
-                quad(m,b,-.6f,-.6f,0,.6f,-.6f,0,.6f,.6f,0,-.6f,.6f,0,0,0,1,1,-1);
-                quad(m,b,0,-.6f,-.6f,0,-.6f,.6f,0,.6f,.6f,0,.6f,-.6f,0,0,1,1,-1);
-                quad(m,b,-.6f,0,-.6f,.6f,0,-.6f,.6f,0,.6f,-.6f,0,.6f,0,0,1,1,-1);
-                quad(m,b,-.6f,.6f,0,.6f,.6f,0,.6f,-.6f,0,-.6f,-.6f,0,0,0,1,1,-1);
-                quad(m,b,0,.6f,-.6f,0,.6f,.6f,0,-.6f,.6f,0,-.6f,-.6f,0,0,1,1,-1);
-            });
-            pose.popPose();
+        public FireballState createRenderState(){return new FireballState();}
+        @Override public void extractRenderState(RiftMobs.Fireball actor,FireballState s,float partial){
+            super.extractRenderState(actor,s,partial);
+            var history=histories.computeIfAbsent(actor,key->new History());
+            var received=point(actor.getDeltaMovement());
+            var moved=point(actor.position().subtract(actor.oldPosition()));
+            var owner=actor.owner()>0?actor.level().getEntity(actor.owner()):null;
+            RiftProjectileMesh.Kind hint=null;
+            if(owner instanceof RiftMobs.Guardian guardian){
+                if(guardian.cast()==GuardianDirector.Skill.CHEST.id)hint=RiftProjectileMesh.Kind.CHEST;
+                else if(guardian.cast()==GuardianDirector.Skill.FAN.id)hint=RiftProjectileMesh.Kind.FAN;
+            }
+            s.kind=RiftProjectileMesh.identify(actor.owner(),actor.target(),received,moved,hint,history.kind);
+            var reflection=s.kind==RiftProjectileMesh.Kind.REFLECTED && owner instanceof RiftMobs.Obelisk
+                    ? point(owner.position().add(0,2,0).subtract(actor.position())):null;
+            s.basis=RiftProjectileMesh.basis(received,moved,reflection,history.basis);
+            if(s.kind!=null)history.kind=s.kind;
+            if(s.basis!=null)history.basis=s.basis;
         }
-        private static void quad(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,
-                                 float x0,float y0,float z0,float x1,float y1,float z1,
-                                 float x2,float y2,float z2,float x3,float y3,float z3,
-                                 float u0,float v0,float u1,float v1,int color){
-            v(m,b,x0,y0,z0,u0,v0);v(m,b,x1,y1,z1,u1,v0);v(m,b,x2,y2,z2,u1,v1);v(m,b,x3,y3,z3,u0,v1);
+        @Override protected AABB getBoundingBoxForCulling(RiftMobs.Fireball actor,float partial){
+            // Visual tail outside the physics box is culled only after it leaves view.
+            return super.getBoundingBoxForCulling(actor,partial).inflate(1.58);
         }
-        private static void v(PoseStack.Pose m,com.mojang.blaze3d.vertex.VertexConsumer b,
-                              float x,float y,float z,float u,float v){
-            b.addVertex(m,x,y,z).setColor(-1).setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(0xF000F0).setNormal(m,0,1,0);
+        @Override public void submit(FireballState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
+            final var style=s.kind;
+            final var basis=s.basis;
+            if(style==null || basis==null || s.isInvisible)return;
+            final double pulse=Float.isFinite(s.ageInTicks)?1+.075*Math.sin(s.ageInTicks*.56):1;
+            // Capture immutable inputs: custom geometry is drawn after extraction.
+            out.submitCustomGeometry(pose,BODY,(matrix,vertices)->emit(matrix,vertices,style.hull,basis,pulse,false));
+            out.submitCustomGeometry(pose,TRAIL,(matrix,vertices)->emit(matrix,vertices,style.trail,basis,pulse,true));
+        }
+        private static RiftProjectileMesh.Point point(Vec3 v){
+            return new RiftProjectileMesh.Point(v.x,v.y,v.z);
+        }
+        private static void emit(PoseStack.Pose matrix,VertexConsumer out,RiftProjectileMesh.Mesh mesh,
+                                 RiftProjectileMesh.Basis basis,double pulse,boolean translucent){
+            for(var face:mesh.faces()){
+                var n=basis.transform(face.normal());
+                double tone=translucent?.79+face.tone()*.21:face.tone();
+                vertex(matrix,out,mesh.vertices().get(face.a()),basis,n,tone,pulse,0,0);
+                vertex(matrix,out,mesh.vertices().get(face.b()),basis,n,tone,pulse,1,0);
+                vertex(matrix,out,mesh.vertices().get(face.c()),basis,n,tone,pulse,1,1);
+                vertex(matrix,out,mesh.vertices().get(face.d()),basis,n,tone,pulse,0,1);
+            }
+        }
+        private static void vertex(PoseStack.Pose matrix,VertexConsumer out,RiftProjectileMesh.Vertex source,
+                                   RiftProjectileMesh.Basis basis,RiftProjectileMesh.Point n,
+                                   double tone,double pulse,float u,float v){
+            var p=basis.transform(source.point());
+            out.addVertex(matrix,(float)p.x(),(float)p.y(),(float)p.z())
+                    .setColor(RiftProjectileMesh.light(source.argb(),tone,pulse))
+                    .setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0)
+                    .setNormal(matrix,(float)n.x(),(float)n.y(),(float)n.z());
         }
     }
 }

@@ -38,7 +38,7 @@ public final class WorldScreen extends Screen {
         rebuildWidgets();
     }
     @Override protected void init(){
-        x=(width-300)/2;y=(height-210)/2;
+        x=(width-300)/2;y=(height-224)/2;
         if(!pending.isEmpty()){
             button(12,172,132,"Отмена",()->{pending="";proposal="";rebuildWidgets();});
             button(156,172,132,"Подтвердить",()->command(pending));
@@ -52,13 +52,16 @@ public final class WorldScreen extends Screen {
         button(12,136,83,"5 000",()->proposeRadius("5000"));
         button(103,136,88,"10 000",()->proposeRadius("10000"));
         button(199,136,89,"20 000",()->proposeRadius("20000"));
-        button(12,172,132,"Эвакуация",()->{
+        button(12,160,132,"Применить границу",()->{
+            pending="cmworld border apply";proposal="Применить сохранённую границу";rebuildWidgets();
+        });
+        button(156,160,132,"Эвакуация",()->{
             pending="cmworld safecheck";proposal="Переместить игроков из закрытых зон";rebuildWidgets();
         });
-        button(156,172,132,"В админку",()->command("cmadmin gui"));
+        button(12,184,276,"В админку",()->command("cmadmin gui"));
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g){
-        g.fill(x,y,x+300,y+210,0xff1d201b);
+        g.fill(x,y,x+300,y+224,0xff1d201b);
         g.fill(x+1,y+1,x+299,y+39,0xff302d22);
         g.fill(x+11,y+38,x+289,y+39,0xffefc579);
         g.text(font,"Миры и границы",x+12,y+8,0xffffefd3);
@@ -67,7 +70,7 @@ public final class WorldScreen extends Screen {
             g.text(font,"Незер: "+(frame.nether()?"открыт":"закрыт"),x+12,y+49,0xffe6d9bb);
             g.text(font,"Энд: "+(frame.end()?"открыт":"закрыт"),x+156,y+49,0xffe6d9bb);
             g.text(font,"Новый радиус границы",x+12,y+94,0xffe6d9bb);
-            if(!proposal.isEmpty())g.text(font,proposal,x+12,y+199,0xfff39e82);
+            if(!proposal.isEmpty())g.text(font,proposal,x+12,y+211,0xfff39e82);
         }else{
             g.fill(x+10,y+47,x+290,y+153,0xff302b23);
             g.text(font,"Проверьте действие",x+18,y+61,0xffefc579);

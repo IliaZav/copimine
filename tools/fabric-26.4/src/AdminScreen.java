@@ -17,7 +17,7 @@ public final class AdminScreen extends Screen {
     private String selected="",notice="";
     private record Pending(String label,String target,String command){}
     private Pending pending;
-    private static final String[] TABS={"Сервер","Игрок","Разлом","Сервисы","Приколы"};
+    private static final String[] TABS={"Сервер","Игрок","Разлом","Сервисы","Сцены"};
     private static final String[] SCENES={"Чьи-то шаги","Дом без дверей","Взгляд из тьмы","Сердце бездны","Крипер Купидон",
         "Беглая монета","Акула на суше","След двойника","Метеор","Вальс огней","Подкоп","Ледяная спираль",
         "Стая в темноте","Ложный портал","Козий экспресс"};
@@ -88,7 +88,7 @@ public final class AdminScreen extends Screen {
         }
         switch(tab){
             case 0->{
-                action(0,"Нагрузка","cmadmin performance");action(1,"Диагностика","cmadmin check");action(2,"Онлайн","cmadmin players");
+                action(0,"Память","cmadmin performance");action(1,"Диагностика","cmadmin check");action(2,"Онлайн","cmadmin players");
                 action(3,"Рассвет","time set day");action(4,"Полночь","time set midnight");action(5,"Ясно","weather clear");
                 action(6,"Дождь","weather rain");action(7,"Гроза","weather thunder");action(8,"Сохранить","save-all");
                 action(9,"Белый список","whitelist list");action(10,"Сложность","difficulty");action(11,"Граница","cmworld border status");
@@ -141,7 +141,7 @@ public final class AdminScreen extends Screen {
         }else if(tab==1||tab==4){
             String target=selected.isEmpty()?"Нет игроков онлайн":"Игрок: "+selected+"  •  "+(index+1)+" / "+targetCount;
             g.text(font,target,x+(318-font.width(target))/2,y+59,0xffefc579);
-            if(!notice.isEmpty())g.text(font,notice,x+8,y+205,0xfff39e82);
+            if(!notice.isEmpty())g.text(font,font.plainSubstrByWidth(notice,195),x+8,y+205,0xfff39e82);
         }else{
             g.fill(x+7,y+52,x+311,y+73,0xff2e3027);
             g.text(font,"Разлом: "+frame.phase()+" / волна "+frame.wave()+"   •   радиус "+frame.radius(),x+10,y+59,0xffe6d9bb);

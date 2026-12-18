@@ -327,3 +327,44 @@ def test_a_stale_cart_total_is_refused_before_any_charge(pg):
     with pg.auth_conn() as conn:
         assert conn.execute("SELECT 1 FROM artifact_purchases WHERE player_uuid=%s",
                             (owner["minecraft_uuid"],)).fetchone() is None
+
+def test_fabric_pickup_is_owner_scoped_and_freeze_prevents_debit(pg):
+    owner = make_player(pg, "FabricOwner")
+    other = make_player(pg, "OtherBuyer")
+    fund(pg, owner, 500)
+    receipt = checkout(pg, owner, ["test-lamp"], 60, "fabric-order-01")
+    account = pg.ar_shop_account_sync(owner)
+    pending, = account["orders"]
+    order_id = receipt["items"][0]["purchaseId"]
+    assert account["balance"] == receipt["balanceAfter"] == 440
+    assert pending["claimable"] and pending["id"] == order_id
+    assert not pg.ar_shop_account_sync(other)["orders"]
+    with pg.auth_conn() as db:
+        db.execute("UPDATE artifact_purchases SET status='DELIVERING' WHERE purchase_id=%s", (order_id,))
+        db.execute("UPDATE artifact_pending_deliveries SET status='DELIVERING' WHERE purchase_id=%s", (order_id,))
+        db.commit()
+    assert pg.ar_shop_account_sync(owner)["orders"][0]["status"] == "DELIVERING"
+    assert not pg.ar_shop_account_sync(owner)["orders"][0]["claimable"]
+    with pg.auth_conn() as db:
+        db.execute("UPDATE artifact_purchases SET status='DELIVERED' WHERE purchase_id=%s", (order_id,))
+        db.execute("UPDATE artifact_pending_deliveries SET status='DELIVERED' WHERE purchase_id=%s", (order_id,))
+        db.execute("UPDATE artifact_item_instances SET status='ACTIVE' WHERE purchase_id=%s", (order_id,))
+        db.execute("UPDATE cmv4_bank_accounts SET status='FROZEN' WHERE owner_uuid=%s", (owner["minecraft_uuid"],))
+        db.commit()
+    with pytest.raises(pg.HTTPException) as error:
+        checkout(pg, owner, ["test-pickaxe"], 40, "fabric-order-02")
+    assert error.value.status_code == 409
+    final = pg.ar_shop_account_sync(owner)
+    assert final["balance"] == 440 and final["walletStatus"] == "FROZEN"
+    assert len(final["orders"]) == 1 and final["orders"][0]["status"] == "DELIVERED"
+
+
+def test_replay_survives_catalog_changes_and_never_charges_twice(pg, monkeypatch):
+    owner = make_player(pg, "ChangedCatalog")
+    fund(pg, owner, 500)
+    first = checkout(pg, owner, ["test-lamp"], 60, "changed-catalog-01")
+    monkeypatch.setattr(pg, "ar_catalog_snapshot_sync", lambda: {"byId": {}})
+    replay = checkout(pg, owner, ["test-lamp"], 60, "changed-catalog-01")
+    assert replay["idempotent"]
+    assert replay["items"][0]["purchaseId"] == first["items"][0]["purchaseId"]
+    assert pg.ar_shop_account_sync(owner)["balance"] == 440

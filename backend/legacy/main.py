@@ -1942,6 +1942,9 @@ def _configure_pg_connection(conn: Any) -> Any:
     conn.execute(f"SET search_path TO {pg_ident(POSTGRES_SCHEMA)}")
     conn.execute("SET statement_timeout TO 5000")
     conn.execute("SET lock_timeout TO 3000")
+    # New physical connection only. A rollback of its first request must
+    # not drop the schema search path for all later borrowers.
+    conn.commit()
     return conn
 
 
@@ -5523,6 +5526,8 @@ def lock_bank_accounts_ordered(conn: Any, first_account_id: str, second_account_
         row = conn.execute("SELECT * FROM cmv4_bank_accounts WHERE account_id=%s FOR UPDATE", (account_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Bank account not found")
+        if row["status"] != "ACTIVE" or row["currency"] != "AR":
+            raise HTTPException(status_code=409, detail="Банковский счёт недоступен для этой операции")
         locked_rows[account_id] = dict(row)
     return locked_rows[safe_first], locked_rows[safe_second]
 
@@ -17131,6 +17136,37 @@ def normalize_cart_checkout_input(data: PlayerCartCheckoutIn) -> tuple[list[str]
     return item_ids, key
 
 
+def ar_shop_account_sync(account: dict[str, Any]) -> dict[str, Any]:
+    """Read balance and fulfilment from the authoritative game schema, not the site schema."""
+    player_uuid = str(account.get("minecraft_uuid") or "").strip()
+    if not player_uuid:
+        raise HTTPException(status_code=409, detail="Привяжите Minecraft в настройках.")
+    if not pg_ready():
+        raise HTTPException(status_code=503, detail="Игровая база временно недоступна")
+    with auth_conn() as conn:
+        ensure_v4_schema(conn)
+        bank = conn.execute(
+            "SELECT balance,status FROM cmv4_bank_accounts WHERE account_id=%s AND owner_uuid=%s "
+            "AND account_type='PLAYER' AND currency='AR'", (f"ar:{player_uuid}", player_uuid)
+        ).fetchone()
+        rows = conn.execute(
+            """SELECT p.purchase_id,p.item_id,p.price_ar,p.status,p.created_at,p.updated_at,
+                      d.status AS delivery_status
+               FROM artifact_purchases p LEFT JOIN artifact_pending_deliveries d
+                 ON d.purchase_id=p.purchase_id AND d.player_uuid=p.player_uuid
+                AND d.unique_item_id=p.unique_item_id AND d.item_id=p.item_id
+               WHERE p.player_uuid=%s AND p.price_ar>0
+               ORDER BY p.created_at DESC,p.purchase_id DESC LIMIT 100""", (player_uuid,)
+        ).fetchall()
+    return {"balance": int(row_get(bank, "balance", 0) or 0), "currency": "AR",
+            "walletStatus": row_get(bank, "status", None), "pickupCommand": "/cmshop",
+            "orders": [{"id": row["purchase_id"], "itemId": row["item_id"], "total": int(row["price_ar"]),
+                        "currency": "AR", "status": row["status"], "at": row["created_at"],
+                        "updatedAt": row["updated_at"], "deliveryStatus": row["delivery_status"],
+                        "claimable": row["status"] == "PENDING_DELIVERY" and row["delivery_status"] == "PENDING"}
+                       for row in rows]}
+
+
 def checkout_ar_cart_sync(account: dict[str, Any], data: PlayerCartCheckoutIn) -> dict[str, Any]:
     if not pg_ready():
         raise HTTPException(status_code=503, detail="PostgreSQL недоступен")
@@ -17139,20 +17175,6 @@ def checkout_ar_cart_sync(account: dict[str, Any], data: PlayerCartCheckoutIn) -
     if not player_uuid:
         raise HTTPException(status_code=400, detail="Сначала привяжи Minecraft-ник")
     item_ids, key = normalize_cart_checkout_input(data)
-    catalog = ar_catalog_snapshot_sync()
-    catalog_by_id = dict(catalog.get("byId") or {})
-    selected_items: list[dict[str, Any]] = []
-    for item_id in item_ids:
-        item = dict(catalog_by_id.get(item_id) or {})
-        if not item or not bool(item.get("enabled")):
-            raise HTTPException(status_code=404, detail="Один из AR-предметов больше недоступен")
-        if str(item.get("category") or "").upper() == "RP":
-            raise HTTPException(status_code=409, detail="Один из выбранных предметов пока нельзя купить на сайте")
-        price = int(item.get("price_ar") or 0)
-        if price <= 0:
-            raise HTTPException(status_code=409, detail="Для одного из выбранных предметов не задана цена AR")
-        selected_items.append(item)
-
     now = donation_now_ms()
     cart_key = f"web-ar-cart-{key}"
     item_purchase_keys = {item_id: f"{cart_key}:{item_id}" for item_id in item_ids}
@@ -17192,9 +17214,23 @@ def checkout_ar_cart_sync(account: dict[str, Any], data: PlayerCartCheckoutIn) -
                 ],
                 "totalPriceAr": existing_total,
                 "balanceAfter": int(row_get(balance_row, "balance", 0) or 0),
-                "pickupHint": "Все оплаченные предметы уже ждут выдачи в игре через /cmartifacts claim.",
+                "pickupHint": "Все оплаченные предметы уже ждут выдачи в игре через /cmshop.",
                 "idempotent": True,
             }
+
+        catalog = ar_catalog_snapshot_sync()
+        catalog_by_id = dict(catalog.get("byId") or {})
+        selected_items: list[dict[str, Any]] = []
+        for item_id in item_ids:
+            item = dict(catalog_by_id.get(item_id) or {})
+            if not item or not bool(item.get("enabled")):
+                raise HTTPException(status_code=404, detail="Один из AR-предметов больше недоступен")
+            if str(item.get("category") or "").upper() == "RP":
+                raise HTTPException(status_code=409, detail="Один из выбранных предметов пока нельзя купить на сайте")
+            price = int(item.get("price_ar") or 0)
+            if price <= 0:
+                raise HTTPException(status_code=409, detail="Для одного из выбранных предметов не задана цена AR")
+            selected_items.append(item)
 
         total_price = sum(int(item.get("price_ar") or 0) for item in selected_items)
         if int(data.expected_total) != total_price:
@@ -17299,7 +17335,7 @@ def checkout_ar_cart_sync(account: dict[str, Any], data: PlayerCartCheckoutIn) -
         "items": created_items,
         "totalPriceAr": total_price,
         "balanceAfter": after,
-        "pickupHint": "Все оплаченные предметы уже ждут выдачи в игре через /cmartifacts claim.",
+        "pickupHint": "Все оплаченные предметы уже ждут выдачи в игре через /cmshop.",
     }
 
 

@@ -280,6 +280,12 @@ def build_state(request):
             saved = json.loads(row["result"])
             if row["operation"] == "checkout":
                 result["orders"].extend(saved.get("orders", []))
+        if user["minecraft_uuid"] and result["orders"] and not database.sqlite:
+            actual = {row["id"]: row for row in pickup_orders(db, user["minecraft_uuid"])}
+            for order in result["orders"]:
+                current = actual.get(order["id"])
+                if current and current["itemId"] == order["itemId"] and order.get("currency") == "AR":
+                    order.update(status=current["status"], updatedAt=current["updatedAt"])
     if info.get("adapter") and "players.view" in permissions:
         existing = {p.get("minecraftUuid") for p in result["players"] if p.get("minecraftUuid")}
         for player in info.get("onlinePlayers", []):
@@ -2111,6 +2117,25 @@ async def link_confirm(request: Request):
     return {**result, "user": review_user(updated)}
 
 
+@router.get("/api/v7/shop/ar")
+def ar_catalog(request: Request):
+    items = request.app.state.game.catalog()
+    fields = ("id", "name", "price", "currency", "description", "image", "category", "limit")
+    return {"items": [{key: item[key] for key in fields if key in item}
+                      for item in items if item.get("currency") == "AR" and item.get("enabled")
+                      and type(item.get("price")) is int and item["price"] > 0],
+            "pickupCommand": "/cmshop"}
+
+
+@router.get("/api/v7/shop/orders")
+def my_orders(request: Request, response: Response):
+    user = current_user(request)
+    if not user.get("minecraft_uuid"):
+        fail(409, "game_link_required", "Привяжите Minecraft в настройках.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return request.app.state.game.shop_account(user)
+
+
 @router.get("/api/v7/economy")
 def wallet(request: Request):
     user = current_user(request)
@@ -2250,6 +2275,37 @@ def read_transfers(request: Request):
     return {"ok": True}
 
 
+@router.post("/api/v7/shop/ar/checkout")
+async def checkout_ar(request: Request):
+    user = current_user(request)
+    if not user.get("minecraft_uuid"):
+        fail(409, "game_link_required", "Привяжите Minecraft в настройках.")
+    data = await request.json()
+    if not isinstance(data, dict):
+        fail(400, "invalid_cart", "Неверная корзина.")
+    rows, total, key, pin = (data.get(key) for key in ("items", "expectedTotal", "idempotencyKey", "pin"))
+    if (not isinstance(rows, list) or not 1 <= len(rows) <= 12
+            or type(total) is not int or not 1 <= total <= 1_000_000_000):
+        fail(400, "invalid_cart", "Неверная корзина или сумма.")
+    items = []
+    for row in rows:
+        item = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(item, str) or not re.fullmatch(r"[a-z0-9_-]{1,100}", item):
+            fail(400, "invalid_cart", "Неверный предмет.")
+        if type(row.get("qty", 1)) is not int or row.get("qty", 1) != 1 or item in items:
+            fail(400, "invalid_cart", "Выберите по одному экземпляру разных предметов.")
+        items.append(item)
+    if not isinstance(pin, str) or not re.fullmatch(r"[0-9]{4,8}", pin):
+        fail(400, "pin_required", "Введите банковский PIN из 4–8 цифр.")
+    if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9:_-]{8,120}", key):
+        fail(400, "idempotency_required", "Отсутствует идентификатор покупки.")
+    value = await run_in_threadpool(request.app.state.game.checkout, user, items, pin, total,
+                                    "site-ar-" + hashlib.sha256((user["id"] + ":" + key).encode()).hexdigest(), "AR")
+    return {"ok": True, "receipt": value, "pickupCommand": "/cmshop",
+            "message": "Оплата подтверждена. Предметы и статус выдачи доступны в кабинете и в /cmshop."}
+
+
+@router.post("/api/v7/shop/checkout")
 @router.post("/api/v6/checkout")
 async def checkout(request: Request):
     user = current_user(request)
@@ -2288,6 +2344,8 @@ async def checkout(request: Request):
     value = await run_in_threadpool(request.app.state.game.checkout, user, items, pin, total, "site-" + hashlib.sha256((user["id"] + key).encode()).hexdigest(), next(iter(currencies)))
     orders = [{"id": row["purchaseId"], "playerId": user["id"], "itemId": row["itemId"], "qty": 1, "status": row["status"], "total": row.get("priceAr", catalog[row["itemId"]]["price"]), "currency": next(iter(currencies)), "at": int(time.time() * 1000)} for row in value["items"]]
     result = {"ok": True, "orders": orders, "receipt": value, "message": value.get("pickupHint", "Покупка записана. Получите предмет в игре.")}
+    if currencies == {"AR"}:
+        result.update(pickupCommand="/cmshop", message="Оплачено. Откройте лавку в игре через /cmshop.")
     save_receipt(request.app.state.database, user, key, "checkout", fingerprint, result)
     request.app.state.database.audit(user, "shop.checkout", details={"items": items, "total": total})
     return result

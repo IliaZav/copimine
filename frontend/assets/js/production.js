@@ -102,13 +102,99 @@ F['production-account']=async(f,d)=>{await X.request('/admin/accounts',{method:'
 H['production-account-edit']=b=>{const p=M.state.players.find(x=>x.id===b.dataset.id);if(!p)return;M.openModal('Доступ: '+E(p.name),'<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Изменение доступа</strong><p>Новая роль и закрытие доступа применяются сразу, а все сеансы этого аккаунта завершаются — человеку придётся войти заново. Роль «Администратор» даёт доступ почти ко всей админке.</p></div></div><form data-form="production-account-edit"><input type="hidden" name="id" value="'+E(p.id)+'">'+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],p.serverRole||p.role)+'<label class="check-row"><input type="checkbox" name="enabled" '+(p.enabled?'checked':'')+'>Доступ к сайту открыт</label>'+field('Причина','reason','','text','required minlength="3"')+field('Введите имя «'+E(p.name)+'» для подтверждения','confirmName','','text','required autocomplete="off" spellcheck="false" placeholder="'+E(p.name)+'"')+V.actions('Сохранить доступ')+'</form>');};
 F['production-account-edit']=async(f,d)=>{const p=M.state.players.find(x=>x.id===d.get('id'));const name=String(d.get('confirmName')||'').trim();if(!p||name.toLowerCase()!==String(p.name).toLowerCase())throw Error('Для подтверждения введите имя аккаунта: '+((p&&p.name)||''));await X.request('/admin/accounts/'+encodeURIComponent(d.get('id')),{method:'PATCH',body:{role:d.get('role'),enabled:!!d.get('enabled'),reason:d.get('reason')}});await Q.reload();M.closeModal();M.toast('Доступ обновлён.');};
 
+const arWallet={owner:null,data:null,error:'',loading:false};
+const currencyLabel=n=>Number(n).toLocaleString('ru-RU')+' AR';
+const pickupLabels={PENDING_DELIVERY:'Ожидает выдачи',DELIVERING:'Выдаётся или ожидает сверки',
+ DELIVERED:'Выдано',CANCELLED:'Отменено',REFUNDED:'Возвращено',FAILED:'Ошибка выдачи'};
+async function shopRequest(path,body){
+ const headers={'Accept':'application/json'};
+ if(body){headers['Content-Type']='application/json';headers['X-Review-CSRF']=Q.csrf||'';}
+ const r=await fetch('/api/v7/shop/'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers,body:body?JSON.stringify(body):undefined});
+ const j=await r.json();
+ if(!r.ok)throw Object.assign(Error(j.error?.message||j.detail||'Лавка временно недоступна.'),{code:j.error?.code});
+ return j;
+}
+function resetShopOwner(owner){
+ if(arWallet.owner===owner)return;
+ Object.assign(arWallet,{owner,data:null,error:'',loading:false});
+}
+async function refreshShopAccount(){
+ const owner=M.me()?.id||null;
+ resetShopOwner(owner);
+ if(!owner||arWallet.loading)return;
+ arWallet.loading=true;arWallet.error='';
+ try{
+  const result=await shopRequest('orders');
+  if(arWallet.owner===owner&&M.me()?.id===owner)arWallet.data=result;
+ }catch(error){
+  if(arWallet.owner===owner&&M.me()?.id===owner){
+   arWallet.data=null;
+   arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':error.message;
+  }
+ }finally{
+  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner)M.render();}
+ }
+}
+H['production-ar-refresh']=refreshShopAccount;
+const previousAccount=M.renderers.account;
+M.renderers.account=tab=>{
+ const base=previousAccount(tab),owner=M.me()?.id||null;
+ resetShopOwner(owner);
+ if(!owner||!['','overview','profile','orders'].includes(tab||''))return base;
+ const model=arWallet.data;
+ const orders=model?.orders||[];
+ const wallet=model?(model.walletStatus&&model.walletStatus!=='ACTIVE'?' · счёт ограничен':''):'';
+ const rows=orders.map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
+  E(x.claimable?'Заберите через /cmshop':(pickupLabels[x.deliveryStatus]||pickupLabels[x.status]||'Уточняется')),
+  E(M.date(x.at,true))]);
+ return base+'<section class="panel mt" aria-label="Игровая лавка"><div class="panel-head"><h2>Игровая лавка · AR</h2>'
+  +button('Обновить','production-ar-refresh','refresh','ghost small')+'</div>'
+  +'<p>'+E(arWallet.error||(model?'Баланс: '+currencyLabel(model.balance)+wallet:'Загружаем игровой баланс…'))+'</p>'
+  +(model?'<p class="hint">Оплатите на сайте. Заберите предметы в Minecraft командой <code>/cmshop</code>.</p>'
+    +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Покупок за AR ещё нет.</p>'):'')
+  +M.link('Открыть магазин','#shop','arrow-right','small')+'</section>';
+};
+V.after.push((page,tab)=>{
+ resetShopOwner(M.me()?.id||null);
+ if(page==='account'&&['','overview','profile','orders'].includes(tab||'')&&!arWallet.data&&!arWallet.error)
+  void refreshShopAccount();
+});
 H['checkout']=()=>{
  if(!M.me())return M.navTo('auth/login');
  const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
  if(!items.length)return M.toast('Корзина пуста.',true);
- M.openModal('Подтвердить покупку','<p>Покупка проводится игровым банком. Предметы будут доступны через выдачу артефактов на сервере.</p><form data-form="production-checkout">'+field('PIN игрового банка','pin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="off"')+V.actions('Купить')+'</form>');
+ const currencies=new Set(items.map(x=>M.item(x.id)?.currency));
+ if(currencies.size!==1)return M.toast('Покупки за AR и CM нужно оформить отдельно.',true);
+ const total=items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0);
+ const isAr=currencies.has('AR');
+ M.openModal('Подтвердить покупку','<p>К списанию: <strong>'+E(isAr?currencyLabel(total):total+' CM')
+  +'</strong>. '+(isAr?'Получение в Minecraft: <code>/cmshop</code>.':'Получите предметы в игре.')
+  +'</p><form data-form="production-checkout" data-total="'+total+'">'
+  +field('PIN игрового банка','pin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="off"')+V.actions('Купить')+'</form>');
 };
-F['production-checkout']=async(f,d)=>{const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));const total=items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0);await X.request('/checkout',{method:'POST',body:{items,pin:d.get('pin'),expectedTotal:total,idempotencyKey:f.dataset.key||(f.dataset.key=X.uid('checkout'))}});M.state.cart=[];await X.refresh();M.closeModal();M.toast('Игровой банк подтвердил покупку.');};
+F['production-checkout']=async(f,d)=>{
+ const owner=M.me()?.id;
+ if(!owner)throw Error('Войдите в аккаунт.');
+ const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
+ const total=Number(f.dataset.total);
+ const isAr=items.every(x=>M.item(x.id)?.currency==='AR');
+ if(!items.length||total!==items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0))
+  throw Error('Корзина изменилась. Подтвердите её заново.');
+ const slot='copimine-ar-checkout:'+owner+':'+JSON.stringify([total,items.map(x=>[x.id,x.qty]).sort()]);
+ let key=f.dataset.key;
+ if(isAr){try{key=sessionStorage.getItem(slot)||key;}catch{}}
+ key=key||X.uid('checkout');
+ f.dataset.key=key;
+ if(isAr){try{sessionStorage.setItem(slot,key);}catch{}}
+ const body={items,pin:d.get('pin'),expectedTotal:total,idempotencyKey:key};
+ const result=isAr?await shopRequest('ar/checkout',body):await X.request('/checkout',{method:'POST',body});
+ if(isAr){try{sessionStorage.removeItem(slot);}catch{}}
+ if(M.me()?.id!==owner)return;
+ M.state.cart=[];M.closeModal();
+ M.toast(result.message||'Игровой банк подтвердил покупку.');
+ if(isAr){arWallet.data=null;arWallet.error='';M.navTo('account/orders');}
+ try{await X.refresh();}catch{} // a refresh failure is not a failed payment
+};
 F['v6-totp-confirm']=async(f,d)=>{const r=await X.request('/auth/totp/confirm',{method:'POST',body:{totp:d.get('totp')}});await Q.reload();M.openModal('Резервные коды 2FA','<p>Сохраните эти одноразовые коды. Повторно они показаны не будут.</p><pre class="production-codes">'+E((r.backupCodes||[]).join('\n'))+'</pre>'+button('Сохранил коды','close','check','primary'));};
 
 const bytes=n=>{if(n==null)return '—';const units=['Б','КБ','МБ','ГБ','ТБ'];let v=Number(n),i=0;while(v>=1024&&i<units.length-1){v/=1024;i++;}return v.toFixed(v>=10||i===0?0:1)+' '+units[i];};

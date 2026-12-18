@@ -196,6 +196,8 @@ class GameAdapter:
             legacy.ensure_v4_schema(db)
             db.execute("INSERT INTO site_accounts(id,username,username_norm,password_hash,role,enabled,minecraft_uuid,minecraft_name,created_at,updated_at,last_login_at,registration_ip) VALUES(%s,%s,%s,%s,'player',1,%s,%s,%s,%s,0,'') ON CONFLICT(id) DO NOTHING", (user["id"], user["name"], user["name_norm"], "external-website-session", user["minecraft_uuid"], user["minecraft_name"], now, now))
             row = db.execute("SELECT * FROM site_accounts WHERE id=%s", (user["id"],)).fetchone()
+            if linked and (not row or row["minecraft_uuid"] != user["minecraft_uuid"]):
+                fail(409, "game_link_mismatch", "Привязка аккаунта изменилась. Обновите сессию перед операцией.")
             db.commit()
         return dict(row)
 
@@ -269,6 +271,11 @@ class GameAdapter:
         legacy = self.legacy()
         result = legacy.player_bank_overview_sync(self.account(user))
         return result
+
+    def shop_account(self, user):
+        # The authenticated site account already carries the verified Minecraft UUID.
+        # Reading the cabinet must not create/sync a game account or backfill a balance.
+        return self.legacy().ar_shop_account_sync(user)
 
     def transfer(self, user, recipient, amount, pin, note, key):
         legacy = self.legacy()

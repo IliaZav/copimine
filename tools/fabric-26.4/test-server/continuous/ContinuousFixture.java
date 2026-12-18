@@ -145,6 +145,7 @@ public final class ContinuousFixture implements DedicatedServerModInitializer {
             if(fb.hurtServer(level,level.damageSources().playerAttack(a),4)){sawReflection=true;break;}
         }
     }
+    private long graceObservedAt=-1;
     private void tick(MinecraftServer server){
         try {
             for(int index=0;index<channels.size();index++){
@@ -332,12 +333,19 @@ public final class ContinuousFixture implements DedicatedServerModInitializer {
                         shieldProof=true;
                     }
                     var root=alive(RiftMobs.Tentacle.class).stream().filter(t->t.role()==24).findFirst().orElse(null);
+                    if(graceObservedAt>=0)require(root==null && !r.bossShielded(boss),"root grew inside earned vulnerability window");
                     if(root!=null){
                         move(a,root.getX()+2,root.getY(),root.getZ());
                         hit(root,a,9000);nextHit=now+4;return;
                     }
-                    require(r.state().cooldowns.getOrDefault("rootGrace",0L)>=290,
-                            "final root death did not persist at least 15s unshielded grace");
+                    if(graceObservedAt<0){
+                        require(r.state().cooldowns.getOrDefault("rootGrace",0L)>=290,
+                                "final root death did not persist at least 15s unshielded grace");
+                        graceObservedAt=r.bossTick();
+                        return;
+                    }
+                    if(r.bossTick()-graceObservedAt<280)return;
+                    System.out.println("COPIMINE_CONTINUOUS rootGraceObserved="+(r.bossTick()-graceObservedAt)+" noShields=true");
                     require(boss.hurtServer(level,level.damageSources().playerAttack(a),overpower),
                             "final lethal hit rejected after protection was removed");
                     require(r.phase().name().equals("BOSS_FINISH") && r.state().bossHealth==0 && boss.isAlive()

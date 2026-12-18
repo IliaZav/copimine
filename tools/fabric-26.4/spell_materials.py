@@ -1,0 +1,38 @@
+"""Deterministic grayscale UV materials for the native spell mesh; not frame sprites."""
+import math
+import struct
+import zlib
+
+SIZE=64
+
+def _chunk(code,raw):
+    return struct.pack('>I',len(raw))+code+raw+struct.pack('>I',zlib.crc32(code+raw)&0xffffffff)
+
+def pixel(x,y):
+    medium=y//16
+    v=max(1,min(14,y%16))
+    noise=((x*29+v*47+(x*v)*13)^((x+v)*19))&15
+    if medium==0:  # emissive current, with a bright filament separated from the envelope
+        wave=math.sin((x%32)*math.tau/32+v*.49)
+        ink=int(225+13*wave+noise)
+        alpha=int(205+38*wave+noise*.7)
+    elif medium==1:  # tightly packed chisel marks on the mortar/iron shell
+        seam=((x+(v//4%2)*8)%16 in (0,1)) or v in (4,10)
+        ink=136+noise*5-(34 if seam else 0)
+        alpha=255
+    elif medium==2:  # crystal facets and thin polished veins, no solid drawn shape
+        facet=((x+2*v)//9+(v//5))%4
+        vein=(x-2*v)%19 in (0,1)
+        ink=(246 if vein else 165+facet*18)+noise//4
+        alpha=243 if vein else 236+facet*4
+    else:  # furnace and artillery dust: soft alpha plus a restrained dither in the material
+        filament=abs(math.sin(x*math.tau/32+v*.31))
+        ink=175+int(48*filament)+noise
+        alpha=124+int(91*filament)+noise
+    ink=max(0,min(255,ink));alpha=max(0,min(255,alpha))
+    return (ink,ink,ink,alpha)
+
+def atlas():
+    raw=b''.join(b'\0'+bytes(component for x in range(SIZE) for component in pixel(x,y)) for y in range(SIZE))
+    header=struct.pack('>IIBBBBB',SIZE,SIZE,8,6,0,0,0)
+    return b'\x89PNG\r\n\x1a\n'+_chunk(b'IHDR',header)+_chunk(b'IDAT',zlib.compress(raw,9))+_chunk(b'IEND',b'')

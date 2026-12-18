@@ -2142,7 +2142,7 @@ public final class RiftService {
                 damage(p,mob,amount);
         }
         var from=cast.from();
-        fx(Protocol.Fx.BEAM,from.x,from.y,from.z,end.x,end.y,end.z,color,13,"trial_contact");
+        fx(Protocol.Fx.BEAM,from.x,from.y,from.z,end.x,end.y,end.z,color,13,mob instanceof Warden?"trial_contact_warden":"trial_contact_mage");
         fx(Protocol.Fx.DEBRIS,end.x,end.y,end.z,0,0,0,color,14,"trial_contact");
     }
     private boolean trialInterrupted(Mob mob, TrialTelegraph prep,double eyeOffset){
@@ -2811,7 +2811,7 @@ public final class RiftService {
                     && bossClear(source,start,p.position().add(0,1,0)))
                 damage(p,source,amount);
         }
-        fx(Protocol.Fx.BEAM,start.x,start.y,start.z,stop.x,stop.y,stop.z,color,14,"impact");
+        fx(Protocol.Fx.BEAM,start.x,start.y,start.z,stop.x,stop.y,stop.z,color,14,"impact_guardian_beam");
         fx(Protocol.Fx.DEBRIS,stop.x,stop.y,stop.z,0,0,0,color,17,"impact");
     }
     private void castBossAbility(ServerLevel world,Guardian boss,GuardianDirector.Cast cast){

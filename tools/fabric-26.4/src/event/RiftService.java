@@ -1603,7 +1603,7 @@ public final class RiftService {
     }
     public void tickFireball(Fireball fb){
         if(phase!=EventPhase.WAVE_4&&phase!=EventPhase.WAVE_7&&phase!=EventPhase.WAVE_6&&phase!=EventPhase.BOSS_ACTIVE){fb.discard();return;}
-        if(tick-fb.birth>160){fb.discard();return;}
+        if(tick-fb.birth>GuardianProjectilePattern.TIME_TO_LIVE){fb.discard();return;}
         var world=level();if(world==null)return;
         if(phase==EventPhase.WAVE_4 && !(world.getEntity(fb.owner()) instanceof Obelisk)){
             fb.discard();return;
@@ -2584,8 +2584,6 @@ public final class RiftService {
         var aim=new Vec3(cast.x(),cast.y(),cast.z());
         var frame=strikes.origin();
         var muzzle=strikes.muzzle();
-        var locked=player(cast.target());
-        int targetId=locked!=null && participant(locked)?locked.getId():-1;
         switch(cast.skill()){
             case BEAM->{
                 if(left==cast.skill().ticks-cast.skill().impact){
@@ -2602,31 +2600,22 @@ public final class RiftService {
                     sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.GENERIC_EXPLODE.value(),1.5f,.6f);
                 }
             }
-            case FAN->{ // arrow volley / projectile fan
+            case FAN,CHEST->{
                 if(left==cast.skill().ticks-cast.skill().impact){
-                    for(int i=-3;i<=3;i++){
-                        double a=Math.atan2(aim.z-muzzle.z,aim.x-muzzle.x)+i*.225;
-                        var fb=spawn(world,RiftMobs.FIREBALL,muzzle.x,muzzle.y,muzzle.z);
-                        if(fb!=null){fb.fire(boss.getId(),targetId,0);fb.birth=tick;
-                            fb.straight=true;fb.setDeltaMovement(new Vec3(Math.cos(a)*.44,-.06,Math.sin(a)*.44));}
+                    for(var direction:strikes.shots()){
+                        var shot=spawn(world,RiftMobs.FIREBALL,muzzle.x,muzzle.y,muzzle.z);
+                        if(shot==null)continue;
+                        shot.fire(boss.getId(),-1,0);shot.birth=tick;shot.straight=true;
+                        shot.setDeltaMovement(direction);
                     }
-                    fx(Protocol.Fx.RING,boss.getX(),boss.getY()+3,boss.getZ(),0,0,0,0xFF6B9A,30,"volley");
+                    boolean fan=cast.skill()==GuardianDirector.Skill.FAN;
+                    fx(Protocol.Fx.DEBRIS,muzzle.x,muzzle.y,muzzle.z,0,0,0,fan?0xD5A9F6:0xEADDFF,12,
+                            fan?"guardian_fan_release":"guardian_chest_release");
+                    sound(muzzle.x,muzzle.y,muzzle.z,fan?SoundEvents.ARROW_SHOOT:SoundEvents.WARDEN_SONIC_BOOM,
+                            fan?1.05f:1.2f,fan?.78f:.85f);
                 }
             }
             case FURNACE->strikes.resolve(boss,cast,tick);
-            case CHEST->{
-                if(left==cast.skill().ticks-cast.skill().impact){
-                    var origin=muzzle;
-                    var fb=spawn(world,RiftMobs.FIREBALL,origin.x,origin.y,origin.z);
-                    if(fb!=null){
-                        fb.fire(boss.getId(),targetId,0);fb.birth=tick;fb.straight=true;
-                        var d=aim.subtract(origin).normalize().scale(.55);
-                        fb.setDeltaMovement(d);
-                    }
-                    fx(Protocol.Fx.DEBRIS,origin.x,origin.y,origin.z,0,0,0,0xEADDFF,12,"chest_release");
-                    sound(origin.x,origin.y,origin.z,SoundEvents.WARDEN_SONIC_BOOM,1.2f,.85f);
-                }
-            }
             case SWIPE,CLEAVE,CRUSH,SHOVE->strikes.resolve(boss,cast,tick);
         }
     }

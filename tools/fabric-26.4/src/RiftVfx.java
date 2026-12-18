@@ -130,6 +130,18 @@ public final class RiftVfx {
                 }else if(f.label().equals("guardian_beam_warn")){
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
                     verticalBeam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
+                }else if(f.label().equals("guardian_fan_ray") || f.label().equals("guardian_shot_warn")){
+                    boolean fan=f.label().equals("guardian_fan_ray");
+                    var d=new Vec3(ex-cx,ey-cy,ez-cz);
+                    int steps=Math.clamp((int)Math.ceil(d.length()/(fan?1.7:1.35)),1,30);
+                    double w=(fan?.034:.061)*(1+.40*t);
+                    int tint=(((fan?112:158)+(int)(40*t))<<24)|(f.color()&0xFFFFFF);
+                    for(int i=0;i<steps;i++){
+                        var a=d.scale((double)i/steps);
+                        var b=d.scale((i+.5+.18*t)/steps);
+                        beam(pose,out,cx+a.x,cy+a.y,cz+a.z,cx+b.x,cy+b.y,cz+b.z,w,tint);
+                        if(!fan)verticalBeam(pose,out,cx+a.x,cy+a.y,cz+a.z,cx+b.x,cy+b.y,cz+b.z,w,tint);
+                    }
                 }else if(f.label().equals("trial_warning")){
                     double length=Math.sqrt((ex-cx)*(ex-cx)+(ey-cy)*(ey-cy)+(ez-cz)*(ez-cz));
                     int n=Math.clamp((int)Math.ceil(length/.75),1,32);

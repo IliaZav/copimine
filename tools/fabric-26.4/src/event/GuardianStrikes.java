@@ -12,11 +12,13 @@ final class GuardianStrikes {
     private Vec3 origin,muzzle;
     private static final double CHEST_HEIGHT=2.55;
     private double angle,range,half;
+    private java.util.List<Vec3> shots=java.util.List.of();
     private ArenaConfig arena;
     private final java.util.Set<java.util.UUID> furnaceWaveHit=new java.util.HashSet<>();
     GuardianStrikes(RiftService service){this.service=service;}
     void lock(Guardian boss,GuardianDirector.Cast c,ArenaConfig arena){
         this.arena=arena;
+        shots=java.util.List.of();
         furnaceWaveHit.clear();
         origin=boss.position();
         angle=Math.atan2(c.z()-origin.z,c.x()-origin.x);
@@ -25,19 +27,29 @@ final class GuardianStrikes {
         muzzle=origin.add(Math.cos(angle)*.78,CHEST_HEIGHT,Math.sin(angle)*.78);
         if(c.skill().physical()){
             service.bossSound(origin.x,origin.y,origin.z,SoundEvents.RAVAGER_AMBIENT,1,
-                    c.skill()==CRUSH?.49f:c.skill()==SHOVE?.96f:.72f);
-            arc(c.skill().impact,0xBB87FF,"guardian_wind");
-        } else if(c.skill()==CHEST || c.skill()==BEAM){
+                    c.skill()==CRUSH?.49f:c.skill()==SHOVE?.96f:c.skill()==SWIPE?.82f:.67f);
+            arc(c.skill().impact,boss.phase()==0 && c.skill()==SWIPE?0xE2B38C:0xBB87FF,"guardian_wind");
+        } else if(c.skill()==BEAM){
             var toward=new Vec3(c.x(),c.y(),c.z()).subtract(muzzle).normalize();
             var end=muzzle.add(toward.scale(Math.min(64,arena.radius()*1.5)));
             var stop=boss.level().clip(new net.minecraft.world.level.ClipContext(muzzle,end,
                     net.minecraft.world.level.ClipContext.Block.COLLIDER,
                     net.minecraft.world.level.ClipContext.Fluid.NONE,boss)).getLocation();
             service.bossEffect(Protocol.Fx.BEAM,muzzle.x,muzzle.y,muzzle.z,stop.x,stop.y,stop.z,
-                    c.skill()==CHEST?0xF9B8A0:0x9E81F4,c.skill().impact,"guardian_beam_warn");
-        } else if(c.skill()==FAN){
-            service.bossEffect(Protocol.Fx.ARC,muzzle.x,muzzle.y-.2,muzzle.z,5,angle,.675,
-                    0xD5A9F6,c.skill().impact,"guardian_fan_warn");
+                    0x9E81F4,c.skill().impact,"guardian_beam_warn");
+        } else if(c.skill()==CHEST || c.skill()==FAN){
+            var fan=c.skill()==FAN;
+            shots=GuardianProjectilePattern.lock(c.skill(),muzzle,new Vec3(c.x(),c.y(),c.z()));
+            var center=new Vec3(arena.x(),arena.y(),arena.z());
+            for(var velocity:shots){
+                var end=GuardianProjectilePattern.edge(muzzle,velocity,center,arena.radius()+2);
+                var stop=boss.level().clip(new net.minecraft.world.level.ClipContext(muzzle,end,
+                        net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                        net.minecraft.world.level.ClipContext.Fluid.NONE,boss)).getLocation();
+                if(stop.distanceToSqr(muzzle)<=.09)continue;
+                service.bossEffect(Protocol.Fx.BEAM,muzzle.x,muzzle.y,muzzle.z,stop.x,stop.y,stop.z,
+                        fan?0xCDB2EA:0xF9B8A0,c.skill().impact,fan?"guardian_fan_ray":"guardian_shot_warn");
+            }
         } else if(c.skill()==SLAM){
             service.bossEffect(Protocol.Fx.ARC,origin.x,origin.y+.12,origin.z,14,angle,Math.PI,
                     0xF5BA72,c.skill().impact,"guardian_slam_warn");
@@ -45,6 +57,7 @@ final class GuardianStrikes {
     }
     Vec3 origin(){return origin;}
     Vec3 muzzle(){return muzzle;}
+    java.util.List<Vec3> shots(){return shots;}
     void faceLocked(Guardian boss){
         float yaw=(float)Math.toDegrees(angle)-90;
         boss.setYRot(yaw);boss.setYHeadRot(yaw);boss.setYBodyRot(yaw);
@@ -88,7 +101,7 @@ final class GuardianStrikes {
         service.bossSound(origin.x,origin.y,origin.z,SoundEvents.RAVAGER_ATTACK,1.35f,c.skill()==CRUSH?.54f:.85f);
         for(var p:service.bossPlayers()){
             var v=p.position().subtract(origin);
-            if(Math.abs(v.y)>2.6 || !GuardianDirector.inArc(v.x,v.z,angle,range,half)
+            if(!GuardianDirector.strikeHeight(c.skill(),boss.phase(),v.y) || !GuardianDirector.inArc(v.x,v.z,angle,range,half)
                     || !service.bossClear(boss,origin.add(0,1.15,0),p.position().add(0,.95,0)))continue;
             if(service.bossDamage(p,boss,c.skill()==CRUSH?16:c.skill()==SHOVE?7:10)){
                 p.knockback(c.skill()==SHOVE?1.7:.45,-v.x,-v.z,p.damageSources().mobAttack(boss),5);

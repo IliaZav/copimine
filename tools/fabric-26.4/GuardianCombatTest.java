@@ -26,6 +26,48 @@ public final class GuardianCombatTest {
             if(p==3)verify(ranged==null,"Last Seal uses its own heavy slot");
             else verify(ranged.skill()==(p==2?FURNACE:BEAM),"phase's first ranged answer");
         }
+        // Fissures underfoot must be a Phase III signature. A close-range
+        // Phase II combatant sees a shove before the telegraphed fan instead.
+        director.enter(1,0,0);
+        var firstHunt=director.begin(12,player,3,1,0,3,1);
+        verify(firstHunt!=null && firstHunt.skill()==SWIPE,"Rift begins with a physical strike");
+        director.recover(40);
+        var secondHunt=director.begin(48,player,3,1,0,3,1);
+        verify(secondHunt!=null && secondHunt.skill()==CRUSH,"Rift heavy pressure keeps its warning");
+        director.recover(95);
+        var castRift=director.begin(103,player,3,1,0,3,1);
+        verify(castRift!=null && castRift.skill()==SHOVE,"Rift disengages with a readable shove; fissures belong to Overload");
+        director.recover(137);
+        verify(director.begin(144,player,3,1,0,3,1)==null,"Rift must allow seven ticks of response after shove recovery");
+        var castRiftFollowUp=director.begin(145,player,7,1,0,7,1);
+        verify(castRiftFollowUp!=null && castRiftFollowUp.skill()==FAN,"Rift returns with one warned fan after the disengage");
+        verify(GuardianDirector.strikeHeight(SWIPE,0,0),"opening low sweep reaches grounded target");
+        verify(!GuardianDirector.strikeHeight(SWIPE,0,1.08),"opening low sweep has an actual jump counter");
+        verify(GuardianDirector.strikeHeight(CRUSH,0,1.08),"jump is not a universal melee counter");
+        verify(GuardianDirector.strikeHeight(SWIPE,1,1.08),"Rift's higher swing is distinct from the opening swipe");
+        var another=UUID.fromString("22222222-2222-3333-4444-555555555555");
+        director.enter(1,0,0);
+        director.begin(12,player,3,1,0,3,1);director.recover(40);
+        director.begin(48,player,3,1,0,3,1);director.recover(95);
+        verify(director.begin(103,player,3,1,0,3,1).skill()==SHOVE,"follow-up setup");
+        director.recover(137);
+        verify(director.begin(145,another,7,1,0,7,1)==null,"the old shove cannot be spent on a new target");
+        verify(director.begin(146,player,7,1,0,7,1)==null,"changing target cancels the follow-up");
+        var muzzle=new net.minecraft.world.phys.Vec3(1,2.55,0);
+        var raised=new net.minecraft.world.phys.Vec3(8,4,0);
+        var fan=GuardianProjectilePattern.lock(FAN,muzzle,raised);
+        verify(fan.size()==7 && fan.get(0).z*fan.get(6).z<0,"the full spread leaves separate advertised lanes");
+        var centerShot=fan.get(3);var upward=raised.subtract(muzzle).normalize();
+        verify(centerShot.y>0 && centerShot.normalize().dot(upward)>.99999,"walkway target is not shot beneath");
+        verify(fan.stream().allMatch(v->Math.abs(v.length()-.44)<1e-6 && Math.abs(v.y-centerShot.y)<1e-6),
+                "sideways spread must not change elevation, pitch or velocity");
+        var lowered=raised.subtract(new net.minecraft.world.phys.Vec3(0,5,0));
+        verify(GuardianProjectilePattern.lock(FAN,muzzle,lowered).get(3).y<0,"a descending lane also tracks the captured elevation");
+        var chest=GuardianProjectilePattern.lock(CHEST,muzzle,raised);
+        verify(chest.size()==1 && chest.getFirst().normalize().dot(upward)>.99999,"the chest shot uses exactly its announced fixed frame");
+        var edge=GuardianProjectilePattern.edge(muzzle,centerShot,net.minecraft.world.phys.Vec3.ZERO,28);
+        verify(Math.abs(edge.horizontalDistance()-28)<1e-6,"projectile warning stops on the playable boundary");
+        verify(GuardianProjectilePattern.lock(FAN,muzzle,muzzle).isEmpty(),"degenerate target emits no phantom shot");
         verify(GuardianDirector.inArc(5,0,0,6,.5),"front in reach");
         verify(!GuardianDirector.inArc(0,5,0,6,.5),"side is a dodge");
         verify(!GuardianDirector.inArc(7,0,0,6,.5),"outside reach");

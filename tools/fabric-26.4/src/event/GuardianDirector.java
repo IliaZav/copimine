@@ -17,8 +17,8 @@ public final class GuardianDirector {
     private int combo,sequence,form,ranged,special;
     private long ready,transitionEnd,magicReady;
     private Cast cast;
-    private UUID focus;
-    private long review;
+    private UUID focus,riftFollowUp;
+    private long review,riftFollowUpUntil;
     private final java.util.Map<UUID,Long> pressure=new java.util.HashMap<>();
     public void hit(UUID id,long now){pressure.put(id,now);}
     public UUID focus(){return focus;}
@@ -39,6 +39,7 @@ public final class GuardianDirector {
     public void enter(int phase,long tick,int transition){
         focus=null;review=0;pressure.clear();
         form=phase;sequence=combo=ranged=special=0;cast=null;
+        riftFollowUp=null;riftFollowUpUntil=0;
         transitionEnd=tick+transition;ready=transitionEnd+12;magicReady=transitionEnd+36;
     }
     public int transition(long now){return (int)Math.max(0,transitionEnd-now);}
@@ -48,15 +49,29 @@ public final class GuardianDirector {
     }
     public Cast begin(long now,UUID target,double x,double y,double z,double distance,int nearby){
         if(now<ready || cast!=null || target==null || distance>48)return null;
+        // Form II can make space with a single shove and spend that opening
+        // on one warned volley. Changing targets or losing the opening must
+        // not let the next approach inherit the pre-armed cast.
+        if(riftFollowUp!=null){
+            if(now>riftFollowUpUntil || !target.equals(riftFollowUp))riftFollowUp=null;
+            else if(distance>=5.2 && distance<=13){
+                riftFollowUp=null;ranged++;combo=0;magicReady=now+Skill.FAN.ticks+76;
+                return cast=new Cast(Skill.FAN,target,x,y,z,now);
+            }
+        }
         Skill skill;
         if(form<3 && now>=magicReady && (ranged<2 || distance>9) && (distance>5 || combo>=2)){
             int step=special++;
             skill=switch(form){
                 case 0->distance<=10 && (nearby>=2 || step%2==0)?Skill.SLAM:Skill.BEAM;
-                case 1->distance>18 && step%2==0?Skill.BEAM:distance>9?Skill.CHEST:step%2==1?Skill.FAN:Skill.FURNACE;
+                case 1->distance>18 && step%2==0?Skill.BEAM:distance>9?Skill.CHEST:
+                        distance<=4.2 && step%2==0?Skill.SHOVE:Skill.FAN;
                 default->step%3==0?Skill.FURNACE:distance>12?(step%3==1?Skill.CHEST:Skill.FAN):Skill.SLAM;
             };
             ranged++;combo=0;magicReady=now+skill.ticks+100-24*form;
+            if(form==1 && skill==Skill.SHOVE){
+                riftFollowUp=target;riftFollowUpUntil=now+skill.ticks+64;
+            }
         }else{
             if(distance>5)return null;
             ranged=0;
@@ -69,6 +84,11 @@ public final class GuardianDirector {
             };
         }
         return cast=new Cast(skill,target,x,y,z,now);
+    }
+    static boolean strikeHeight(Skill skill,int form,double offset){
+        // Awakening telegraphs a low swipe; a timely jump evades it. The
+        // broad cleave and the heavy overhead strike are not ground sweeps.
+        return Math.abs(offset)<=2.6 && (form!=0 || skill!=Skill.SWIPE || offset<=.85);
     }
     public static boolean inArc(double x,double z,double heading,double range,double half){
         return x*x+z*z<=range*range && Math.abs(Math.IEEEremainder(Math.atan2(z,x)-heading,Math.PI*2))<=half;

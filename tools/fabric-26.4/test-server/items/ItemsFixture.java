@@ -65,6 +65,47 @@ public final class ItemsFixture implements DedicatedServerModInitializer {
         hold(player,stack);
         return player.gameMode.useItem(player,level,player.getMainHandItem(),InteractionHand.MAIN_HAND);
     }
+    private static void effect(ServerPlayer player,net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> status,
+                               int ticks,int amplifier){
+        var e=player.getEffect(status);
+        check(e!=null&&e.getDuration()==ticks&&e.getAmplifier()==amplifier,
+            "effect mismatch "+status+" expected "+ticks+"/"+amplifier+" found "+e);
+    }
+    private void activeTools(){
+        var angel=artifact("angel_seal");
+        check(use(mover,angel).consumesAction()&&!mover.getAbilities().mayfly,"Angel seal must not grant flight");
+        effect(mover,MobEffects.SLOW_FALLING,300,0);effect(mover,MobEffects.JUMP_BOOST,300,1);
+        // Keep the wings control independent of the seal's effect.
+        mover.removeEffect(MobEffects.SLOW_FALLING);mover.removeEffect(MobEffects.JUMP_BOOST);
+
+        var heart=artifact("berserker_heart");
+        mover.setHealth(mover.getMaxHealth()*.5f);
+        check(!use(mover,heart).consumesAction()&&!mover.getCooldowns().isOnCooldown(heart),"exactly half HP should not trigger heart");
+        mover.setHealth(8);
+        check(use(mover,heart).consumesAction()&&mover.getHealth()==14,"low-health heart heal");
+        effect(mover,MobEffects.STRENGTH,100,1);effect(mover,MobEffects.SPEED,80,0);
+
+        var cleanse=artifact("pohuy_na_debaffy_amulet");
+        mover.addEffect(new net.minecraft.world.effect.MobEffectInstance(MobEffects.MINING_FATIGUE,150));
+        mover.addEffect(new net.minecraft.world.effect.MobEffectInstance(MobEffects.GLOWING,180));
+        check(use(mover,cleanse).consumesAction()&&!mover.hasEffect(MobEffects.MINING_FATIGUE)
+            &&mover.hasEffect(MobEffects.GLOWING),"amulet should cleanse fatigue but not glowing");
+
+        var cloak=artifact("night_cloak");var other=artifact("donation_night_cloak");
+        check(use(mover,cloak).consumesAction()&&!mover.hasEffect(MobEffects.GLOWING)
+            &&mover.getCooldowns().isOnCooldown(other)&&!use(mover,other).consumesAction(),"cloak variants must share the same cooldown");
+        effect(mover,MobEffects.INVISIBILITY,180,0);
+
+        var pick=artifact("miner_pickaxe");
+        check(use(mover,pick).consumesAction(),"Miner's pick must give its buffs");
+        effect(mover,MobEffects.HASTE,240,1);effect(mover,MobEffects.NIGHT_VISION,400,0);
+
+        var repair=artifact("repair_kit");var sword=new ItemStack(Items.NETHERITE_SWORD);sword.setDamageValue(17);
+        mover.setItemInHand(InteractionHand.OFF_HAND,sword);
+        check(use(mover,repair).consumesAction()&&sword.getDamageValue()==0&&repair.isEmpty(),"repair vanilla offhand item; consume kit");
+        mover.setItemInHand(InteractionHand.OFF_HAND,ItemStack.EMPTY);
+        System.out.println("COPIMINE_ITEMS ACTIVE sealFlight=false heartBelowHalf=true cleanseSelective=true cloaksShareCooldown=true minerBuffs=true repairConsumed=true");
+    }
     private void hitVanilla(){
         var target=EntityTypes.ZOMBIE.create(level,EntitySpawnReason.COMMAND);
         check(target!=null,"zombie creation");
@@ -93,6 +134,52 @@ public final class ItemsFixture implements DedicatedServerModInitializer {
         check(p.getCooldowns().isOnCooldown(scythe),"scythe cooldown missing");
         target.discard();
         System.out.printf(java.util.Locale.ROOT,"COPIMINE_ITEMS COMBAT swordDamage=%.2f controlHeal=0 scytheDamage=%.2f nativeHeal=4.0 cooldown=true%n",vanillaAttack,hit);
+    }
+    private void lethalScythe(){
+        var target=EntityTypes.ZOMBIE.create(level,EntitySpawnReason.COMMAND);
+        check(target!=null,"zombie creation");
+        target.setNoAi(true);target.setHealth(.5f);target.snapTo(v.getX(),v.getY(),v.getZ()+1.8,180,0);
+        check(level.addFreshEntity(target),"add lethal zombie");
+        v.setHealth(8);
+        var scythe=artifact("kosa_nalogovoy_inspekcii");
+        hold(v,scythe);v.attack(target);
+        check(!target.isAlive()&&v.getHealth()==12&&v.getCooldowns().isOnCooldown(scythe),
+            "accepted finishing blow must heal and cool down: target="+target.getHealth()+" attacker="+v.getHealth());
+        System.out.println("COPIMINE_ITEMS FINISH targetDead=true heal=4 cooldown=true");
+    }
+    private void armor(){
+        var slots=java.util.Map.of("kaska_prorab_huev", "helmet_foreman",
+            "mne_pohuy_ya_v_tanke_vest", "vest_tank", "treasurer_chestplate", "vest_treasurer");
+        for(var e:slots.entrySet()){
+            var stack=artifact(e.getKey());
+            var equip=stack.get(net.minecraft.core.component.DataComponents.EQUIPPABLE);
+            var baseline=new ItemStack(e.getValue().equals("helmet_foreman")?Items.NETHERITE_HELMET:Items.NETHERITE_CHESTPLATE);
+            check(equip!=null&&equip.assetId().isPresent()&&equip.assetId().get().identifier().toString().equals("copimine:"+e.getValue()),"missing equipped asset "+e);
+            check(stack.getMaxDamage()==baseline.getMaxDamage()&&java.util.Objects.equals(
+                stack.get(net.minecraft.core.component.DataComponents.ATTRIBUTE_MODIFIERS),
+                baseline.get(net.minecraft.core.component.DataComponents.ATTRIBUTE_MODIFIERS)),
+                "changed armor defense or durability "+e);
+        }
+        System.out.println("COPIMINE_ITEMS ARMOR assets=3 unchangedVanillaAttributes=true");
+    }
+    private void harvest(){
+        var center=course.offset(0,4,8);
+        var corner=center.offset(-2,0,-2);
+        for(var q:List.of(center,corner)){
+            block(q.below(),Blocks.FARMLAND);
+            var crop=(net.minecraft.world.level.block.CropBlock)Blocks.WHEAT;
+            check(level.setBlock(q,crop.getStateForAge(crop.getMaxAge()),3),"prepare ripe wheat "+q);
+        }
+        var hoe=artifact("fermer_bez_sna_hoe");
+        hoe.setDamageValue(hoe.getMaxDamage()-2);
+        snap(v,center.offset(0,0,1));hold(v,hoe);v.setShiftKeyDown(true);
+        var result=v.gameMode.useItemOn(v,level,hoe,InteractionHand.MAIN_HAND,
+            new BlockHitResult(Vec3.atCenterOf(center),Direction.UP,center,false));
+        v.setShiftKeyDown(false);
+        check(result.consumesAction()&&level.getBlockState(center).isAir()&&level.getBlockState(corner).is(Blocks.WHEAT)
+            &&hoe.getDamageValue()==hoe.getMaxDamage()-1, "harvest must prioritize clicked crop with near-broken hoe: "+result+" centered="+level.getBlockState(center)
+            +" exterior="+level.getBlockState(corner)+" wear="+hoe.getDamageValue());
+        System.out.println("COPIMINE_ITEMS HARVEST clickedFirst=true untouchedFarCorner=true");
     }
     private void block(BlockPos x,net.minecraft.world.level.block.Block value){
         level.getChunkAt(x);
@@ -199,9 +286,14 @@ public final class ItemsFixture implements DedicatedServerModInitializer {
             }else if(stage==1&&now>=start+25){
                 hitVanilla();hold(p,artifact("kosa_nalogovoy_inspekcii"));stage=2;
             }else if(stage==2&&now>=start+55){
-                combat();mine();tilling();protection();startLeases(now);stage=3;
+                combat();lethalScythe();armor();activeTools();mine();tilling();harvest();protection();startLeases(now);stage=3;
             }else if(stage==3&&now-usedAt>=170){
                 check(!p.hasEffect(MobEffects.NAUSEA),"expired nausea lease persisted");
+                var kola=remedy("kola",2);
+                check(use(v,kola).consumesAction()&&kola.getCount()==1&&v.hasEffect(MobEffects.NAUSEA)
+                    &&v.getEffect(MobEffects.SPEED)!=null&&v.getEffect(MobEffects.SPEED).getDuration()==40,
+                    "Kola must have the short acceleration that distinguishes it from Chups");
+                System.out.println("COPIMINE_ITEMS KOLA speedTicks=40 nausea=true consume=1");
                 var drun=remedy("drun",2);
                 check(use(p,drun).consumesAction()&&p.getMainHandItem().getCount()==1&&p.hasEffect(MobEffects.GLOWING),"distinct remedy did not activate after previous lease");
                 check(mover.getAbilities().mayfly&&mover.getAbilities().flying,"flight lease ended too soon");

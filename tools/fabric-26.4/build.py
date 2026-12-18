@@ -183,30 +183,35 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/'+name}}
             add('assets/copimine/models/item/'+name+'.json',json.dumps(model).encode())
         add('assets/copimine/models/item/ar_note.json',b'{"parent":"minecraft:block/diamond_ore"}')
-        artifact_names={
-            'berserker_heart':'berserker_heart','night_cloak':'donation_night_cloak',
-            'angel_seal':'angel_seal','eternal_totem':'eternal_totem',
-            'signal_bell':'signal_bell','miner_pickaxe':'copimine_miner_pickaxe',
-            'lost_compass':'gde_moy_lut_blyat_compass'}
+        from artifact_style import EQUIPMENT, HANDHELD, SCULPTURES, equipment_overlay, icon as artifact_icon
+        artifact_names={key:key for key in ['berserker_heart','night_cloak','angel_seal',
+            'eternal_totem','signal_bell','miner_pickaxe','lost_compass']}
         catalog=json.loads((repo/'resourcepacks/item_texture_sources.json').read_text(encoding='utf8'))
-        aliases={'angel_wings':'angel_seal','combat_crossbow':'teleport_bow'}
         for row in catalog['items']:
             if row['catalog'] in ('AR','DONATION'):
                 key=row['id']
-                artifact_names[key]='recipe_note' if key.startswith('narcotic_recipe_') else aliases.get(key,key)
+                artifact_names[key]='teleport_bow' if key=='combat_crossbow' else key
         artifact_root=repo/'resourcepacks/src/assets/copimine/textures/item/artifacts'
         for item_id,texture in artifact_names.items():
             source=artifact_root/(texture+'.png')
-            if source.exists():
-                path='assets/copimine/textures/item/artifacts/'+texture+'.png'
-                if path not in z.namelist():
+            path='assets/copimine/textures/item/artifacts/'+texture+'.png'
+            if path not in z.namelist():
+                if item_id in SCULPTURES or item_id.startswith('narcotic_recipe_'):
+                    add(path,artifact_icon(item_id))
+                else:
                     add(path,source)
                     if source.with_suffix('.png.mcmeta').exists():add(path+'.mcmeta',source.with_suffix('.png.mcmeta'))
-                model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/artifacts/'+texture}}
-                add('assets/copimine/models/item/artifact_'+item_id+'.json',
-                    json.dumps(model,ensure_ascii=False).encode())
-            else:
-                raise FileNotFoundError(source)
+            parent='minecraft:item/handheld' if item_id in HANDHELD else 'minecraft:item/generated'
+            model={'parent':parent,'textures':{'layer0':'copimine:item/artifacts/'+texture}}
+            add('assets/copimine/models/item/artifact_'+item_id+'.json',
+                json.dumps(model,ensure_ascii=False).encode())
+        for asset in EQUIPMENT:
+            model={'layers':{'humanoid':[{'texture':'minecraft:netherite'},{'texture':'copimine:'+asset}],
+                             'humanoid_baby':[{'texture':'minecraft:netherite'}]},
+                   'trim_overrides':[{'palette':'minecraft:trim/netherite_darker',
+                                     'when':{'material':'minecraft:netherite'}}]}
+            add('assets/copimine/equipment/'+asset+'.json',json.dumps(model).encode())
+            add('assets/copimine/textures/entity/equipment/humanoid/'+asset+'.png',equipment_overlay(asset))
         from lab_art import icon
         for name in ['borshevik','chups','drun','feta','girion','kola','sbp','sos','zhuzevo',
                      'ashveil','soulfire','voidtear']:

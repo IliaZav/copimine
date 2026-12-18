@@ -54,12 +54,18 @@ final class ShopTools {
                 && held.isCorrectToolForDrops(initial)){
             boolean vertical=Math.abs(p.getXRot())>52;
             boolean x=p.getDirection().getAxis()==Direction.Axis.X;
+            int chipped=0;
             for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
                 if(i==0 && j==0)continue;
                 var cell=vertical?pos.offset(i,0,j):pos.offset(x?0:i,j,x?i:0);
                 if(!w.hasChunkAt(cell))continue;
                 var state=w.getBlockState(cell);
-                if(state.is(initial.getBlock())&&held.isCorrectToolForDrops(state))breakOne(p,cell,held);
+                if(state.is(initial.getBlock())&&held.isCorrectToolForDrops(state)&&breakOne(p,cell,held))chipped++;
+            }
+            if(chipped>0){
+                w.sendParticles(ParticleTypes.CRIT,pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5,
+                    chipped,.35,.3,.35,.035);
+                w.playSound(null,pos,SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.BLOCKS,.38f,.76f);
             }
         }
         boolean tree=item.ability==FOREST&&initial.is(BlockTags.LOGS);
@@ -88,14 +94,25 @@ final class ShopTools {
             w.playSound(null,pos,tree?SoundEvents.SWEET_BERRY_BUSH_PICK_BERRIES:SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.BLOCKS,.38f,1.24f);
         }
     }
+    private static boolean harvestOne(ServerPlayer p,BlockPos pos,ItemStack held){
+        if(!ripe(p,pos))return false;
+        // Vanilla zero-hardness crops consume no tool durability when broken. The powered harvest has a
+        // per-crop cost; only charge where Vanilla cannot, preserving normal Unbreaking computation.
+        boolean vanillaFree=p.level().getBlockState(pos).getDestroySpeed(p.level(),pos)==0;
+        if(!breakOne(p,pos,held))return false;
+        if(vanillaFree&&!p.isCreative())held.hurtAndBreak(1,p,EquipmentSlot.MAINHAND);
+        return true;
+    }
     static boolean harvest(ServerPlayer p,BlockPos pos,ItemStack held){
-        if(!p.getMainHandItem().equals(held)||!ripe(p,pos))return false;
-        int n=0;
-        for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
-            var q=pos.offset(x,0,z);
-            if(ripe(p,q)&&breakOne(p,q,held))n++;
-        }
-        return n>0;
+        if(p.getMainHandItem()!=held||!harvestOne(p,pos,held))return false;
+        // The clicked crop consumes wear first; progress expands from the centre, never from a corner first.
+        for(int ring=1;ring<=2;ring++)
+            for(int x=-ring;x<=ring;x++)for(int z=-ring;z<=ring;z++){
+                if(Math.max(Math.abs(x),Math.abs(z))!=ring)continue;
+                var q=pos.offset(x,0,z);
+                harvestOne(p,q,held);
+            }
+        return true;
     }
     private static boolean ripe(ServerPlayer p,BlockPos cell){
         if(!p.level().hasChunkAt(cell))return false;
@@ -141,10 +158,16 @@ final class ShopTools {
             Vec3 end=hit.getLocation();
             boolean stopped=hit.getType()!=HitResult.Type.MISS;
             if(ability==BLAST){
-                for(var m:level.getEntitiesOfClass(Monster.class,new AABB(at,end).inflate(.35))){
-                    var cut=m.getBoundingBox().inflate(.25).clip(at,end);
-                    if(cut.isPresent()){end=cut.get();stopped=true;}
+                Vec3 closest=end;
+                double reach=at.distanceToSqr(end);
+                for(var m:level.getEntitiesOfClass(Monster.class,new AABB(at,end).inflate(.35),Monster::isAlive)){
+                    var box=m.getBoundingBox().inflate(.25);
+                    var cut=box.contains(at)?at:box.clip(at,end).orElse(null);
+                    if(cut==null)continue;
+                    double d=at.distanceToSqr(cut);
+                    if(d<reach){closest=cut;reach=d;stopped=true;}
                 }
+                end=closest;
             }
             for(int i=0;i<4;i++){
                 var spot=at.lerp(end,(i+1)/4.0);

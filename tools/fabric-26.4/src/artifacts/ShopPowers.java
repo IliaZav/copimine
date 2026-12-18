@@ -29,7 +29,8 @@ import static me.copimine.fabric.artifacts.Artifacts.Ability.*;
 
 final class ShopPowers {
     private static final int[][] LANDING_COLUMNS={{0,0},{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{-1,1},{1,-1},{1,1}};
-    private static final Map<UUID,Integer> flight=new HashMap<>();
+    private record Flight(ServerLevel level,int expires){}
+    private static final Map<UUID,Flight> flight=new HashMap<>();
     private static final Map<UUID,GlobalPos> bells=new HashMap<>();
     static Item.Properties properties(Ability ability){
         var p=new Item.Properties();
@@ -41,10 +42,18 @@ final class ShopPowers {
             case DRAGON,DUTY->p.sword(ToolMaterial.NETHERITE,3,-2.4f);
             case SCYTHE->p.sword(ToolMaterial.NETHERITE,3,-2.6f);
             case HAMMER->p.axe(ToolMaterial.NETHERITE,6,-3.3f);
-            case TANK,TREASURY->p.humanoidArmor(ArmorMaterials.NETHERITE,ArmorType.CHESTPLATE);
-            case HELM->p.humanoidArmor(ArmorMaterials.NETHERITE,ArmorType.HELMET);
+            case TANK->p.humanoidArmor(armor("vest_tank"),ArmorType.CHESTPLATE);
+            case TREASURY->p.humanoidArmor(armor("vest_treasurer"),ArmorType.CHESTPLATE);
+            case HELM->p.humanoidArmor(armor("helmet_foreman"),ArmorType.HELMET);
             default->p;
         };
+    }
+    private static ArmorMaterial armor(String asset){
+        var base=ArmorMaterials.NETHERITE;
+        var key=net.minecraft.resources.ResourceKey.create(EquipmentAssets.ROOT_ID,
+            net.minecraft.resources.Identifier.fromNamespaceAndPath("copimine",asset));
+        return new ArmorMaterial(base.durability(),base.defense(),base.enchantmentValue(),base.equipSound(),
+            base.toughness(),base.knockbackResistance(),base.repairIngredient(),key);
     }
     static boolean eligible(ServerPlayer p){
         return p.isAlive()&&!p.isSpectator()&&AuthModule.isAuthenticated(p);
@@ -102,7 +111,7 @@ final class ShopPowers {
             case WINGS->{
                 if(p.getAbilities().mayfly||RiftService.get().participant(p)||p.isPassenger())return InteractionResult.FAIL;
                 p.getAbilities().mayfly=true;p.getAbilities().flying=true;p.onUpdateAbilities();
-                flight.put(p.getUUID(),w.getServer().getTickCount()+300);
+                flight.put(p.getUUID(),new Flight(w,w.getServer().getTickCount()+300));
                 color=ParticleTypes.CLOUD;
             }
             case BELL->{
@@ -118,14 +127,29 @@ final class ShopPowers {
                 color=ParticleTypes.WAX_OFF;
             }
             case COMPASS->{
-                var drop=w.getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(32),e->e.isAlive())
+                var drop=w.getEntitiesOfClass(ItemEntity.class,p.getBoundingBox().inflate(32),e->e.isAlive()&&e.distanceToSqr(p)<=32*32)
                     .stream().min(Comparator.comparingDouble(e->e.distanceToSqr(p))).orElse(null);
                 if(drop==null){p.sendSystemMessage(Component.literal("Поблизости нет выпавших предметов"));return InteractionResult.FAIL;}
-                var delta=drop.position().subtract(p.position());
-                for(int i=1;i<=24;i++){
-                    var v=p.position().add(delta.scale(i/24.0)).add(0,.35,0);
+                var origin=p.getEyePosition();
+                var delta=drop.position().subtract(origin);
+                // The slotted compass traces a short bearing; the brass locator places a pin on the drop.
+                int points=item.id.equals("lost_compass")?8:18;
+                double length=item.id.equals("lost_compass")?Math.min(delta.length(),5.0):delta.length();
+                var step=delta.normalize().scale(length/points);
+                for(int i=1;i<=points;i++){
+                    var v=origin.add(step.scale(i));
                     w.sendParticles(p,ParticleTypes.END_ROD,false,false,v.x,v.y,v.z,1,0,0,0,0);
                 }
+                if(!item.id.equals("lost_compass"))
+                    w.sendParticles(p,ParticleTypes.WAX_ON,false,false,drop.getX(),drop.getY()+.25,drop.getZ(),8,.24,.2,.24,.01);
+                // Precise inventory-help information stays with the user, not in public chat.
+                p.connection.send(new net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket(
+                    Component.literal("До предмета: "+Math.max(1,Math.round(delta.length()))+" бл.")));
+                cooldown(p,item);
+                p.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(
+                    net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(SoundEvents.AMETHYST_BLOCK_CHIME),
+                    SoundSource.PLAYERS,p.getX(),p.getY(),p.getZ(),.55f,1.35f,p.getRandom().nextLong()));
+                return InteractionResult.CONSUME;
             }
             case NOTE->{
                 p.sendSystemMessage(Component.literal(me.copimine.fabric.narcotics.NarcoticsModule.hint(item.id.substring(16))));
@@ -209,20 +233,25 @@ final class ShopPowers {
         return false;
     }
     static void hit(ServerPlayer p,LivingEntity target,ArtifactItem item,ItemStack stack){
-        if(!eligible(p)||target==p||!target.isAlive()||p.getCooldowns().isOnCooldown(stack)
+        if(!eligible(p)||target==p||(!target.isAlive()&&item.ability!=SCYTHE)||p.getCooldowns().isOnCooldown(stack)
             ||target instanceof ServerPlayer other&&!p.canHarmPlayer(other))return;
         switch(item.ability){
             case DRAGON->{buff(target,MobEffects.WEAKNESS,65,0);target.igniteForSeconds(3);}
             case DUTY->{buff(target,MobEffects.SLOWNESS,60,1);buff(target,MobEffects.WEAKNESS,80,1);}
             case BELT->{var v=p.getLookAngle();target.push(v.x*.9,.4,v.z*.9);buff(target,MobEffects.SLOWNESS,50,0);}
-            case SCYTHE->{if(target instanceof Monster||target instanceof ServerPlayer)p.heal(4);else return;}
+            case SCYTHE->{
+                if(!(target instanceof Monster||target instanceof ServerPlayer)||p.getHealth()>=p.getMaxHealth())return;
+                p.heal(4);
+            }
             default->{return;}
         }
         cooldown(p,item);
         p.level().playSound(null,target.blockPosition(),item.ability==DRAGON?SoundEvents.GENERIC_EXPLODE.value():
             item.ability==SCYTHE?SoundEvents.AMETHYST_BLOCK_CHIME:SoundEvents.RAVAGER_ATTACK,SoundSource.PLAYERS,.38f,1.4f);
-        p.level().sendParticles(item.ability==DRAGON?ParticleTypes.FLAME:item.ability==SCYTHE?ParticleTypes.DAMAGE_INDICATOR:ParticleTypes.CRIT,
+        p.level().sendParticles(item.ability==DRAGON?ParticleTypes.FLAME:item.ability==SCYTHE?ParticleTypes.ENCHANTED_HIT:ParticleTypes.CRIT,
             target.getX(),target.getY()+1,target.getZ(),12,.35,.4,.35,.05);
+        if(item.ability==SCYTHE)
+            p.level().sendParticles(ParticleTypes.HEART,p.getX(),p.getY()+1.1,p.getZ(),3,.2,.28,.2,0);
     }
     private static void land(ServerPlayer p){
         if(flight.remove(p.getUUID())==null||p.isCreative()||p.isSpectator())return;
@@ -260,7 +289,8 @@ final class ShopPowers {
                 bells.forEach((id,where)->{
                     if(!where.equals(pos)||opener.getUUID().equals(id))return;
                     var owner=opener.level().getServer().getPlayerList().getPlayer(id);
-                    if(owner!=null&&(has(owner.getMainHandItem(),BELL)||has(owner.getOffhandItem(),BELL))){
+                    if(owner!=null&&owner.level()==opener.level()&&eligible(owner)
+                            &&(has(owner.getMainHandItem(),BELL)||has(owner.getOffhandItem(),BELL))){
                         owner.sendSystemMessage(Component.literal("К сундуку прикасается "+opener.getName().getString()));
                         pulse(owner,ParticleTypes.NOTE,SoundEvents.BELL_BLOCK);
                     }
@@ -278,7 +308,8 @@ final class ShopPowers {
             if(s.getTickCount()%10!=0)return;
             for(var p:s.getPlayerList().getPlayers()){
                 var until=flight.get(p.getUUID());
-                if(until!=null&&(!eligible(p)||s.getTickCount()>=until||RiftService.get().participant(p)))land(p);
+                if(until!=null&&(!eligible(p)||s.getTickCount()>=until.expires()||p.level()!=until.level()
+                        ||p.isPassenger()||RiftService.get().participant(p)))land(p);
                 if(s.getTickCount()%100==0&&eligible(p)&&has(p.getItemBySlot(EquipmentSlot.HEAD),HELM)
                     &&!p.level().canSeeSky(p.blockPosition()))buff(p,MobEffects.NIGHT_VISION,320,0);
             }

@@ -48,12 +48,15 @@ public final class Artifacts implements DedicatedServerModInitializer {
                 java.util.function.Consumer<Component> output,TooltipFlag flag){
             output.accept(Component.literal(hint).withStyle(net.minecraft.ChatFormatting.AQUA));
             String action=switch(ability){
-                case HELM,TANK,TREASURY->"Наденьте • срабатывает автоматически";
+                case HELM->"Наденьте • работает под крышей";
+                case TANK,TREASURY->"Наденьте • после неблокированного удара";
                 case BELT,SCYTHE,DRAGON,DUTY->"Атака в ближнем бою";
                 case VEIN,WIDE,FOREST,DIG,PROSPECT->"Добыча • Shift отключает эффект";
                 case TOTEM->"Держите в основной руке";
                 case REPAIR->"ПКМ • инструмент в другой руке";
                 case FARM->"Shift + ПКМ по зрелой культуре";
+                case BELL->"ПКМ: поиск  •  Shift + ПКМ: дозор у сундука";
+                case COMPASS->"ПКМ: ближайший предмет в пределах 32 бл.";
                 case BRIDGE->"ПКМ • стрела и булыжник";
                 case BLAST,BLINK->"ПКМ • одна обычная стрела";
                 case BOOST->"ПКМ в полёте на элитрах";
@@ -112,18 +115,18 @@ public final class Artifacts implements DedicatedServerModInitializer {
         register("batin_remen_sudnogo_dnya","Батин ремень Судного дня",Ability.BELT,16,"Удар отбрасывает и замедляет врага");
         register("nu_ty_i_nakopal_blyat_pickaxe","Ну ты и накопал, блять",Ability.PROSPECT,35,"Ускоряет добычу после руды");
         register("kosa_nalogovoy_inspekcii","Коса налоговой инспекции",Ability.SCYTHE,20,"Высасывает здоровье в ближнем бою");
-        register("kaska_prorab_huev","Каска прораба",Ability.HELM,18,"Ночное зрение под землёй");
+        register("kaska_prorab_huev","Каска прораба",Ability.HELM,0,"Ночное зрение под землёй");
         register("mne_pohuy_ya_v_tanke_vest","Я в танке",Ability.TANK,28,"Защитная стойка при получении урона");
-        register("pohuy_na_debaffy_amulet","Амулет против дебаффов",Ability.CLEANSE,38,"Снимает отравление, слабость и замедление");
+        register("pohuy_na_debaffy_amulet","Амулет против дебаффов",Ability.CLEANSE,38,"Снимает отравление, слабость, замедление и усталость");
         register("vremya_platit_nalogi_clock","Время платить налоги",Ability.TIME,55,"Замедляет монстров вокруг на 4 секунды");
-        register("gde_moy_lut_blyat_compass","Где мой лут?",Ability.COMPASS,10,"Показывает путь к ближайшему дропу");
+        register("gde_moy_lut_blyat_compass","Где мой лут?",Ability.COMPASS,10,"Отмечает ближайший выпавший предмет");
         register("zhilorez_pickaxe","Жилорез",Ability.VEIN,5,"Разрабатывает до 12 блоков жилы");
         register("donation_night_cloak","Плащ ночи",Ability.CLOAK,20,"Скрывает и ускоряет на короткое время");
         register("berserker_heart","Сердце берсерка",Ability.BERSERK,15,"Сила и лечение при низком здоровье");
         register("night_cloak","Плащ ночи",Ability.CLOAK,20,"Скрывает и ускоряет на короткое время");
         register("angel_seal","Печать ангела",Ability.ANGEL,25,"Прыжок и плавное падение");
         register("miner_pickaxe","Кирка старателя",Ability.MINER,15,"Спешка и ночное зрение");
-        register("lost_compass","Компас потерянного",Ability.COMPASS,10,"Показывает путь к ближайшему дропу");
+        register("lost_compass","Компас потерянного",Ability.COMPASS,10,"Короткий луч указывает направление к находке");
         register("zmei_gorynych","Змей Горыныч",Ability.DRAGON,12,"Огненный удар ослабляет противника");
         register("repair_kit","Ремкомплект",Ability.REPAIR,1,"Чинит обычный предмет в другой руке");
         register("return_stone","Камень возвращения",Ability.HOME,300,"Возвращает к точке возрождения");
@@ -149,7 +152,7 @@ public final class Artifacts implements DedicatedServerModInitializer {
         register("dezhurniy_argument_sword","Меч «Дежурный аргумент»",Ability.DUTY,30,"Удар замедляет и ослабляет цель");
         register("vechniy_razgon_firework","Фейерверк «Вечный разгон II»",Ability.BOOST,3,"Разгон в полёте на элитрах");
         register("eternal_totem","Тотем бессмертия — бесконечный",Ability.TOTEM,120,"В основной руке спасает от смерти");
-        register("treasurer_chestplate","Нагрудник Казначея",Ability.TREASURY,28,"Щит при получении урона");
+        register("treasurer_chestplate","Нагрудник Казначея",Ability.TREASURY,28,"Даёт сердца поглощения при получении урона");
         register("copimine_miner_pickaxe","Кирка CopiMine Miner",Ability.WIDE,0,"Проход 3×3 в камне. Shift для одного блока");
         register("craftsman_hammer","Молот Ветра",Ability.HAMMER,300,"Ударная волна подбрасывает монстров");
     }

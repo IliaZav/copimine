@@ -4,6 +4,7 @@ import json
 import re
 import sys
 import zipfile
+from artifact_style import EQUIPMENT, HANDHELD, SCULPTURES
 
 
 def main(jar_path: str) -> None:
@@ -29,6 +30,7 @@ def main(jar_path: str) -> None:
             raise ValueError(f"Native model registration mismatch: missing={expected - actual} unexpected={actual - expected}")
         if any(name.endswith("/alchemy.json") for name in jar.namelist()):
             raise ValueError("Private server recipe catalog must not be in the common JAR")
+        sprites={}
         for item in expected:
             definition = json.loads(jar.read(f"assets/copimine/items/{item}.json"))
             target = definition["model"]["model"]
@@ -37,8 +39,25 @@ def main(jar_path: str) -> None:
             model = json.loads(jar.read(f"assets/copimine/models/item/{item}.json"))
             texture = model["textures"]["layer0"]
             domain, relative = texture.split(":", 1)
-            if domain != "copimine" or not jar.read(f"assets/{domain}/textures/{relative}.png").startswith(b"\x89PNG\r\n\x1a\n"):
+            png=jar.read(f"assets/{domain}/textures/{relative}.png")
+            if domain != "copimine" or not png.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError(f"Invalid native item texture: {texture}")
+            if item.startswith("artifact_"):
+                key=item.removeprefix("artifact_")
+                parent="minecraft:item/handheld" if key in HANDHELD else "minecraft:item/generated"
+                if model.get("parent")!=parent:
+                    raise ValueError(f"Wrong hand pose for {item}")
+                if key in SCULPTURES or key.startswith("narcotic_recipe_"):
+                    sprites[key]=png
+        if len(set(sprites.values()))!=len(SCULPTURES)+8:
+            raise ValueError("A distinct authored item icon has been lost or reused")
+        for asset in EQUIPMENT:
+            model=json.loads(jar.read(f"assets/copimine/equipment/{asset}.json"))
+            if {str(row["texture"]) for row in model["layers"]["humanoid"]}!={"minecraft:netherite","copimine:"+asset}:
+                raise ValueError(f"Armor overlay layers invalid: {asset}")
+            png=jar.read(f"assets/copimine/textures/entity/equipment/humanoid/{asset}.png")
+            if png[16:24]!=bytes.fromhex("0000004000000020"):
+                raise ValueError(f"Wrong armor UV size: {asset}")
     print(f"Artifact catalog PASS: {len(registered)} artifacts and {len(narcotics)} alchemy items")
 
 

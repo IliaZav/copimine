@@ -30,10 +30,12 @@ import net.minecraft.world.phys.Vec3;
 public final class SiegeTerrainFixture implements DedicatedServerModInitializer {
     final RiftService r=RiftService.get();
     final List<Integer> cleared=new ArrayList<>();
+    final int stages=Math.clamp(Integer.getInteger("copimine.test.siege.stages",2),1,7);
+    boolean defeated;
     ServerPlayer bait;
     ServerLevel level;
     EmbeddedChannel channel;
-    int x,y,z,started;
+    int x,y,z,started,lastRamMode;
     boolean done;
     UUID arranged;
     double maxTravel;
@@ -105,6 +107,15 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
         }
         throw new AssertionError("test terrain has no collision-free bait lane for tower "+tower.form());
     }
+    private void complete(MinecraftServer server){
+        require(r.stop(bait)==1,"wave cleanup failed");
+        require(alive(RiftMobs.Ram.class).isEmpty()&&alive(RiftMobs.Tower.class).isEmpty(),"ram or tower leaked");
+        require(level.getBlockState(new BlockPos(x+22,y+5,z)).is(Blocks.OBSIDIAN),"tower changed terrain");
+        done=true;
+        System.out.println("COPIMINE_SIEGE_TERRAIN PASS realCharges="+cleared.size()+
+                " terrainIntact=true stages="+cleared+" defeated="+defeated);
+        server.halt(false);
+    }
     void tick(MinecraftServer server){
         if(done || server.getTickCount()<25)return;
         try{
@@ -121,8 +132,13 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 started=server.getTickCount();
                 return;
             }
-            require(server.getTickCount()-started<1800,"timeout; forms="+cleared+" max ram travel="+maxTravel+" status="+r.statusLine());
+            require(server.getTickCount()-started<(stages>2?2700:1800),"timeout; forms="+cleared+" max ram travel="+maxTravel+" status="+r.statusLine());
             require(!r.phase().name().equals("RECOVERY_REQUIRED"),"event recovery "+r.statusLine());
+            if(defeated){
+                if(!r.phase().name().equals("INTERMISSION_6"))return;
+                complete(server);
+                return;
+            }
             var ram=alive(RiftMobs.Ram.class).stream().findFirst().orElse(null);
             if(ram==null)return;
             var tower=alive(RiftMobs.Tower.class).stream().filter(t->t.form()<7&&!t.collapsing())
@@ -138,13 +154,14 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 System.out.println("COPIMINE_SIEGE_TERRAIN COLLISION stage="+broken+" travel="+maxTravel);
                 maxTravel=0;ramOrigin=null;
             }
-            if(cleared.size()>=2){
-                require(r.stop(bait)==1,"wave cleanup failed");
-                require(alive(RiftMobs.Ram.class).isEmpty()&&alive(RiftMobs.Tower.class).isEmpty(),"ram or tower leaked");
-                require(level.getBlockState(new BlockPos(x+22,y+5,z)).is(Blocks.OBSIDIAN),"tower changed terrain");
-                done=true;
-                System.out.println("COPIMINE_SIEGE_TERRAIN PASS two real charges, terrainIntact=true stages="+cleared);
-                server.halt(false);
+            if(cleared.size()>=stages){
+                if(stages<7)complete(server);
+                else {
+                    require(ram.armour()==0,"ram remains armoured");
+                    require(ram.hurtServer(level,level.damageSources().playerAttack(bait),9000)&&!ram.isAlive(),
+                            "exposed ram cannot be defeated by an encounter participant");
+                    defeated=true;
+                }
                 return;
             }
             if(tower!=null&&!tower.getUUID().equals(arranged)){
@@ -153,6 +170,17 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 System.out.println("COPIMINE_SIEGE_TERRAIN SPAWN stage="+tower.form()+" at="+tower.position()+" terraceRise=5");
                 arrange(ram,tower);
             }
+            if(stages>2 && tower!=null && ram.mode()==1 && lastRamMode!=1 && ramOrigin!=null
+                    && ram.position().distanceToSqr(ramOrigin)>1){
+                // During the long cooldown the ram can walk to the wall. The
+                // extended fixture reconstructs a full run-up at the beginning
+                // of a new aim, before the actual heading/charge is committed.
+                arrange(ram,tower);
+                maxTravel=0;
+                System.out.println("COPIMINE_SIEGE_TERRAIN RESET_LANE stage="+tower.form());
+            }
+            lastRamMode=ram.mode();
+
         }catch(Throwable failure){
             done=true;
             System.err.println("COPIMINE_SIEGE_TERRAIN FAILED forms="+cleared);

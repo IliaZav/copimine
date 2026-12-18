@@ -218,7 +218,12 @@ public final class RiftService {
             sound(root.getX(),root.getY(),root.getZ(),SoundEvents.AMETHYST_BLOCK_CHIME,1,.6f);
         }
         if(phase==EventPhase.BOSS_ACTIVE && id.equals(bossId)){
-            if(deaths.add(id)){state.defeated=true;save();}
+            if(!(e instanceof Guardian guardian) || guardian.phase()!=BossPhase.LAST_SEAL.rank()){
+                // An out-of-band removal/death in a live early form is not a victory receipt.
+                recovery("Страж погиб до Последней печати. Победа не засчитана; доступно восстановление.");
+                return;
+            }
+            if(deaths.add(id)){state.defeated=true;state.bossHealth=0;save();}
         }else if(phase==EventPhase.WAVE_6 && id.equals(ramId) && state.ramPlate==0){
             if(deaths.add(id)){state.ramDefeated=true;save();}
         }else if(phase==EventPhase.WAVE_7 && trials.contains(id))deaths.add(id);

@@ -24,5 +24,47 @@ lip, lower ground and an obstruction in the preferred tower slot. The
 fixture then positions the ram and a creative-mode bait on a legal approach;
 the production code does all movement, collision, armour loss and cleanup.
 The test neither fakes hits nor skips armour stages. It checks the first two
-collisions and whether the terrain and arena cleanup are intact. It does not
-prove all seven stages or a natural playthrough on the production map.
+collisions and whether the terrain and arena cleanup are intact. Pass a second argument `7` to attempt the extended seven-stage case and verify
+that an exposed Ram can be defeated and opens the intermission. If a
+cooldown or stomp has brought the ram to the wall, the extended case
+repositions it at the very start of aim, before the heading commits.
+Every actual charge and collision still runs through the production
+mechanics. Neither variant is a natural playthrough on the production map.
+
+
+## Early waves (W1–W5)
+
+With JDK 25 on PATH and the Fabric release built, run:
+
+```bash
+bash tools/fabric-26.4/test-server/run-fixture.sh waves
+```
+
+This runs a separate, opt-in test mod (`-Dcopimine.test.waves=true`) and waits
+for `COPIMINE_WAVES_FIXTURE PASS`. Two in-memory server players exercise one
+W1 delivery (real pickup, damage/range cancellation and a full 300-tick hold),
+W2 personal Darkness and all three groups, three W3 portals and field cleanup,
+destruction of one W4 obelisk by projectile reflection, and the exposed versus
+sheltered players during the first W5 fog cycle. The test uses preview commands
+to pick each wave, teleports the test players, and accelerates server ticks;
+production code owns progression. It does not cover a continuous playthrough,
+a human client's visuals, or live-server conditions.
+
+## Continuous official attempt
+
+`bash tools/fabric-26.4/test-server/run-fixture.sh continuous` uses a separate
+empty, loopback-only server to run the official start, all seven waves, all four
+Guardian forms, the retained death scene, two physical winner seals and End
+unlock. It also checks that a non-final external death is recoverable, not a
+victory, and that large player hits cannot skip phase boundaries. Real game
+callbacks advance the event; the harness positions players on purpose and
+accelerates the simulation. This is not a natural duel, a real GUI or a
+performance benchmark.
+
+## Restart and recovery
+
+`python3 tools/fabric-26.4/test-server/recovery.py` creates a new stand in the
+OS temporary directory, runs three ordinary boots, and verifies a won attempt
+can resume after a cold start without duplicating winners' rewards or leaving
+an altered block in an otherwise unloaded chunk. No existing game save or
+database is opened. Requires JDK 25 and the completed `build.py` cache.

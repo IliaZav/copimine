@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_test_shop",
+  "version": "1.0.0",
+  "name": "CopiMine physical shop test only",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.ShopFixture"]},
+  "depends": {"fabricloader": "*", "fabric-api": "*", "minecraft": "26.4", "copimine_rift": "*"}
+}

@@ -7,7 +7,9 @@ out=$(realpath "$1")
 case "${2:-combat}" in
     combat) fixture="$source_dir/CombatFixture.java"; manifest="$source_dir" ;;
     siege) fixture="$source_dir/siege-terrain/SiegeTerrainFixture.java"; manifest="$source_dir/siege-terrain" ;;
-    *) echo "Fixture must be combat or siege" >&2; exit 2 ;;
+    waves) fixture="$source_dir/waves/WavesFixture.java"; manifest="$source_dir/waves" ;;
+    continuous) fixture="$source_dir/continuous/ContinuousFixture.java"; manifest="$source_dir/continuous" ;;
+    *) echo "Fixture must be combat, siege, waves or continuous" >&2; exit 2 ;;
 esac
 jarfile="copimine-${2:-combat}-fixture.jar"
 [[ "$out" != "$release" && ! -e "$out/$jarfile" ]]

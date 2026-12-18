@@ -7,7 +7,9 @@ mode=${1:-combat}
 case "$mode" in
     combat) opt=copimine.test.runtime; marker=COPIMINE_COMBAT_FIXTURE ;;
     siege) opt=copimine.test.siege; marker=COPIMINE_SIEGE_TERRAIN ;;
-    *) echo "Fixture must be combat or siege" >&2; exit 2 ;;
+    waves) opt=copimine.test.waves; marker=COPIMINE_WAVES_FIXTURE ;;
+    continuous) opt=copimine.test.continuous; marker=COPIMINE_CONTINUOUS ;;
+    *) echo "Fixture must be combat, siege, waves or continuous" >&2; exit 2 ;;
 esac
 out=$(mktemp -d "${TMPDIR:-/tmp}/copimine-$mode.XXXXXX")
 echo "Fixture log: $out/runtime.log"
@@ -42,7 +44,7 @@ generate-structures=false
 view-distance=5
 simulation-distance=5
 PROPERTIES
-COPIMINE_FEED_PORT=0 timeout 160 java "-D$opt=true" -Xms512m -Xmx1500m \
+COPIMINE_FEED_PORT=0 timeout 200 java "-D$opt=true" "-Dcopimine.test.siege.stages=${2:-2}" -Xms512m -Xmx1500m \
     -jar fabric-server-launch.jar nogui > "$out/runtime.log" 2>&1 || {
     tail -80 "$out/runtime.log"; exit 1;
 }

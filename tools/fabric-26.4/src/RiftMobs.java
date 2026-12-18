@@ -1,6 +1,7 @@
 package me.copimine.fabric;
 
 import me.copimine.fabric.event.RiftService;
+import me.copimine.fabric.event.GuardianPhaseHealth;
 
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.Registry;
@@ -238,6 +239,13 @@ public final class RiftMobs {
             if(!RiftService.get().collapse(this))super.die(source);
         }
         public double healthScale=1;
+        // Only scoped around a participant's accepted vanilla damage pipeline.
+        // Direct health commands and the final-form death scene retain their own paths.
+        private float hitHealthFloor;
+        @Override public void setHealth(float health){
+            if(hitHealthFloor>0 && health<getHealth())health=Math.max(health,hitHealthFloor);
+            super.setHealth(health);
+        }
         private record Window(int until,float previous){}
         private final java.util.Map<java.util.UUID,Window> windows=new java.util.HashMap<>();
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
@@ -251,6 +259,9 @@ public final class RiftMobs {
                 RiftService.get().shieldHit(this,p);
                 return false;
             }
+            float phaseFloor=GuardianPhaseHealth.floor(phase(),getMaxHealth());
+            // A second hit before the server enters the next phase cannot chew through it.
+            if(phaseFloor>0 && getHealth()<=phaseFloor)return false;
             float scaled=(float)(amount/Math.max(1,healthScale));
             // In 26.4 LivingEntity.hurtServer uses damageCooldownTime, not
             // Entity.invulnerableTime. Keep the matching vanilla damage pair per attacker.
@@ -260,6 +271,8 @@ public final class RiftMobs {
             float old=lastHurt;
             damageCooldownTime=prior==null?0:Math.max(0,prior.until()-tickCount);
             lastHurt=prior==null?0:prior.previous();
+            float oldFloor=hitHealthFloor;
+            hitHealthFloor=phaseFloor;
             try{
                 float before=getHealth();
                 boolean accepted=super.hurtServer(level,source,scaled);
@@ -268,7 +281,7 @@ public final class RiftMobs {
                     if(getHealth()<before)RiftService.get().guardianHit(this,p);
                 }
                 return accepted;
-            }finally{damageCooldownTime=shared;lastHurt=old;}
+            }finally{hitHealthFloor=oldFloor;damageCooldownTime=shared;lastHurt=old;}
         }
         public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){

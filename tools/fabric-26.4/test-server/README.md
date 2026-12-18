@@ -85,3 +85,15 @@ active. This does not change vanilla respawn, heal again, or invent an arena
 return teleport when no entry is configured. A full roster of outstanding
 death receipts ends the attempt without reusing the normal victory path or
 revoking rewards earned before the wipe.
+
+## Guardian III–IV counterplay and cold restart
+
+`bash tools/fabric-26.4/test-server/run-fixture.sh late-guardian` runs the
+same production JAR twice on a new private flat world. The first boot checks
+that the locked Fissure can hit someone who stands still, not a player in
+the exit or behind real newly placed stone. It wounds one real shield root
+and stops. The second boot uses normal resume, checks the exact saved root
+and HP, kills it, hits the actual boss in the opening, and confirms that the
+replacement root does not steal the opening. Neither boot awards victory or
+opens the End. The fixture JAR and file marker remain in the temporary
+directory only; the mode does not launch a graphical client.

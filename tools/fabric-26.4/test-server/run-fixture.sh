@@ -9,8 +9,9 @@ case "$mode" in
     siege) opt=copimine.test.siege; marker=COPIMINE_SIEGE_TERRAIN ;;
     waves) opt=copimine.test.waves; marker=COPIMINE_WAVES_FIXTURE ;;
     party-wipe) opt=copimine.test.partyWipe; marker=COPIMINE_PARTY_WIPE ;;
+    late-guardian) opt=copimine.test.lateGuardian; marker=COPIMINE_LATE_GUARDIAN ;;
     continuous) opt=copimine.test.continuous; marker=COPIMINE_CONTINUOUS ;;
-    *) echo "Fixture must be combat, siege, waves, party-wipe or continuous" >&2; exit 2 ;;
+    *) echo "Fixture must be combat, siege, waves, party-wipe, late-guardian or continuous" >&2; exit 2 ;;
 esac
 # Wall-clock watchdog, independent of the test's own event-tick budget.
 limit=${COPIMINE_FIXTURE_TIMEOUT:-200}
@@ -51,10 +52,16 @@ generate-structures=false
 view-distance=5
 simulation-distance=5
 PROPERTIES
-COPIMINE_FEED_PORT=0 timeout "$limit" java "-D$opt=true" "-Dcopimine.test.siege.stages=${2:-2}" -Xms512m -Xmx1500m \
-    -jar fabric-server-launch.jar nogui > "$out/runtime.log" 2>&1 || {
-    tail -80 "$out/runtime.log"; exit 1;
+launch() {
+    COPIMINE_FEED_PORT=0 timeout "$limit" java "-D$opt=true" "-Dcopimine.test.siege.stages=${2:-2}" -Xms512m -Xmx1500m \
+        -jar fabric-server-launch.jar nogui > "$1" 2>&1 || { tail -80 "$1"; return 1; }
 }
+if [[ "$mode" == late-guardian ]]; then
+    launch "$out/first-boot.log"
+    if ! grep -q "$marker RESTART" "$out/first-boot.log"; then tail -80 "$out/first-boot.log"; exit 1; fi
+    grep "$marker" "$out/first-boot.log"
+fi
+launch "$out/runtime.log"
 if ! grep -q "$marker PASS" "$out/runtime.log"; then
     tail -80 "$out/runtime.log"
     exit 1

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_test_late_guardian",
+  "version": "1.0.0",
+  "name": "CopiMine Native Late Guardian Fixture",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.LateGuardianFixture"]},
+  "depends": {"fabricloader": ">=0.20.1", "copimine_rift": "*"}
+}

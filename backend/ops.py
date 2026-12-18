@@ -20,6 +20,11 @@ from .security import current_user, fail
 
 router = APIRouter()
 GAME_UNIT = "copimine-game.service"
+FABRIC_UNIT = "copimine-fabric-test.service"
+
+
+def active_game_unit(use_fabric):
+    return FABRIC_UNIT if use_fabric else GAME_UNIT
 # Замер по умолчанию раз в 3 секунды; интервал настраивается в панели мониторинга.
 SAMPLE_SECONDS = 3
 SAMPLE_MIN, SAMPLE_MAX = 2, 300
@@ -60,6 +65,11 @@ def _server(settings):
 
 def _releases_root(settings):
     return settings.map_root.parent / "releases"
+
+
+def _paper_release_only(request):
+    if request.app.state.game.native:
+        fail(409, "fabric_operator_release", "Это управление было для Paper. Релиз Fabric выполняется отдельно, после резервной копии и проверок.")
 
 
 def sample_interval(database):
@@ -161,10 +171,13 @@ def database_stats(database):
         return {"engine": "postgresql", "ok": False}
 
 
-def log_errors(settings, tail=4000):
-    path = _server(settings) / "logs" / "latest.log"
+def log_errors(settings, tail=4000, *, fabric=False):
+    source_dir = Path("/var/lib/copimine-fabric-test/server") if fabric else _server(settings)
+    path = source_dir / "logs" / "latest.log"
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-tail:]
+        with path.open("rb") as stream:
+            stream.seek(max(0, path.stat().st_size - 256 * 1024))
+            lines = stream.read(256 * 1024).decode("utf-8", errors="replace").splitlines()[-tail:]
     except OSError:
         return {"available": False}
     by_source, samples = {}, []
@@ -177,7 +190,7 @@ def log_errors(settings, tail=4000):
                 source = tag.split("/")[0]
                 break
         by_source[source] = by_source.get(source, 0) + 1
-        if len(samples) < 8:
+        if not fabric and len(samples) < 8:
             samples.append(line.strip()[:300])
     return {"available": True, "count": sum(by_source.values()), "bySource": by_source, "samples": samples, "tail": tail}
 
@@ -275,18 +288,19 @@ def sample(database, settings, game, now=None):
     # раз в три секунды это лишняя нагрузка на сервер.
     mono = time.monotonic()
     if mono - HEAVY_CACHE["at"] >= HEAVY_SECONDS:
-        HEAVY_CACHE["host"] = {"process": service_state(), "system": host_stats()}
+        unit = active_game_unit(getattr(game, "native", False) is True)
+        HEAVY_CACHE["host"] = {"process": service_state(unit), "system": host_stats(), "gameUnit": unit}
         HEAVY_CACHE["database"] = database_stats(database)
-        HEAVY_CACHE["errors"] = log_errors(settings)
+        HEAVY_CACHE["errors"] = log_errors(settings, fabric=unit == FABRIC_UNIT)
         HEAVY_CACHE["at"] = mono
     host = dict(HEAVY_CACHE["host"])
     if host.get("process"):
-        host["process"] = {**host["process"], "cpuPercent": process_cpu()}
+        host["process"] = {**host["process"], "cpuPercent": process_cpu(host.get("gameUnit", GAME_UNIT))}
     row = {
         "id": uuid.uuid4().hex,
         "sampled_s": now,
         "online": 1 if health.get("online") else 0,
-        "players": int(health.get("online") or 0),
+        "players": int(health.get("players") or 0),
         "tps": health.get("tps"),
         "mspt": health.get("mspt"),
         "cpu": (host.get("process") or {}).get("cpuPercent"),
@@ -295,7 +309,7 @@ def sample(database, settings, game, now=None):
         "host": json.dumps(host),
         "database": json.dumps(HEAVY_CACHE["database"]),
         "errors": json.dumps(HEAVY_CACHE["errors"]),
-        "source": "bridge" if health.get("tps") is not None else "unavailable",
+        "source": "fabric" if health.get("platform") == "Fabric" and health.get("ready") else ("bridge" if health.get("tps") is not None else "unavailable"),
     }
     with database.transaction() as db:
         db.execute(
@@ -378,7 +392,7 @@ def monitor(request: Request):
         "incidents": incident_list(database),
         "intervalSeconds": interval,
         "stale": max(0, int(time.time()) - latest["sampled_s"]),
-        "requiredPlugins": list(REQUIRED_PLUGINS),
+        "requiredPlugins": [] if request.app.state.game.native else list(REQUIRED_PLUGINS),
     }
 
 
@@ -453,6 +467,11 @@ def releases(request: Request):
         health = request.app.state.game.health()
     except Exception:
         health = {}
+    if request.app.state.game.native:
+        return {"installed": {"platform": "Fabric", "minecraft": health.get("version") or "",
+                               "build": health.get("build") or "", "verifiedByGame": bool(health.get("ready")),
+                               "plugins": []}, "staging": [], "releases": rows, "requiredPlugins": [],
+                "canDeploy": False, "reason": "Релизы Fabric проверяются и устанавливаются вне веб-админки."}
     return {
         "installed": {
             "commit": database.setting("release.commit", ""),
@@ -465,7 +484,7 @@ def releases(request: Request):
         "staging": staging_inventory(settings),
         "stagingPath": str(_releases_root(settings) / "staging"),
         "releases": rows,
-        "requiredPlugins": list(REQUIRED_PLUGINS),
+        "requiredPlugins": [] if request.app.state.game.native else list(REQUIRED_PLUGINS),
         "installCommand": "/opt/copimine-site/deploy/cm-release install ",
     }
 
@@ -496,6 +515,7 @@ async def report_release_state(request: Request):
 @router.post("/api/v6/admin/releases")
 async def create_release(request: Request):
     user = current_user(request, "release.manage", fresh=True)
+    _paper_release_only(request)
     data = await request.json()
     reason = safe_reason(data.get("reason"))
     database, settings = request.app.state.database, request.app.state.settings
@@ -545,6 +565,7 @@ def _save(database, release_id, **fields):
 def backup_release(request: Request, release_id: str):
     """pg_dump + a copy of every installed jar. This is what rollback restores."""
     user = current_user(request, "release.manage", fresh=True)
+    _paper_release_only(request)
     database, settings = request.app.state.database, request.app.state.settings
     release = _release(database, release_id)
     directory = _releases_root(settings) / release_id
@@ -574,6 +595,7 @@ def backup_release(request: Request, release_id: str):
 @router.post("/api/v6/admin/releases/{release_id}/check")
 def check_release(request: Request, release_id: str):
     user = current_user(request, "release.manage", fresh=True)
+    _paper_release_only(request)
     database, settings = request.app.state.database, request.app.state.settings
     release = _release(database, release_id)
     target = release["target"] or {}
@@ -644,6 +666,7 @@ async def apply_release(request: Request, release_id: str):
     ever gets a root-owned helper unit.
     """
     user = current_user(request, "release.manage", fresh=True)
+    _paper_release_only(request)
     data = await request.json()
     if str(data.get("confirm", "")).strip().upper() != "УСТАНОВИТЬ":
         fail(400, "confirm_required", "Введи слово УСТАНОВИТЬ, чтобы подтвердить установку.")
@@ -668,6 +691,7 @@ async def apply_release(request: Request, release_id: str):
 @router.post("/api/v6/admin/releases/{release_id}/rollback")
 async def rollback_release(request: Request, release_id: str):
     user = current_user(request, "release.manage", fresh=True)
+    _paper_release_only(request)
     data = await request.json()
     if str(data.get("confirm", "")).strip().upper() != "ОТКАТИТЬ":
         fail(400, "confirm_required", "Введи слово ОТКАТИТЬ, чтобы подтвердить откат.")

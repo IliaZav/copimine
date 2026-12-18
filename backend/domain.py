@@ -235,7 +235,9 @@ def build_state(request):
         "maintenance": database.setting("maintenance", {"enabled": False}),
     }
     config.update(public_config(request))
-    config["serverVersion"] = config.get("gameVersion", config["serverVersion"])
+    config["serverVersion"] = info["version"] if info.get("platform") == "Fabric" else config.get("gameVersion", config["serverVersion"])
+    if info.get("platform") == "Fabric":
+        config["gameVersion"] = config["serverVersion"]
     result = {
         "players": [], "catalog": game.catalog(private=bool(request.state.user and "catalog.manage" in PERMISSIONS.get(request.state.user["role"], []))), "orders": [], "payments": [], "ledger": [],
         "tickets": [], "audit": [], "sanctions": [], "playerSnapshots": [], "playerActions": [],
@@ -286,6 +288,10 @@ def build_state(request):
                 current = actual.get(order["id"])
                 if current and current["itemId"] == order["itemId"] and order.get("currency") == "AR":
                     order.update(status=current["status"], updatedAt=current["updatedAt"])
+    if info.get("adapter"):
+        online_ids = {row["uuid"] for row in info.get("onlinePlayers", [])}
+        for player_data in result["players"]:
+            player_data["online"] = player_data.get("minecraftUuid") in online_ids
     if info.get("adapter") and "players.view" in permissions:
         existing = {p.get("minecraftUuid") for p in result["players"] if p.get("minecraftUuid")}
         for player in info.get("onlinePlayers", []):
@@ -467,6 +473,12 @@ def _rate_skin(request, key):
     игроков сразу тянет десятки штук, поэтому запас щедрый.
     """
     now = time.time()
+    if key not in SKIN_RATE and len(SKIN_RATE) >= 1024:
+        stale = [item for item, hits in SKIN_RATE.items() if not hits or now - hits[-1] > 60]
+        for item in stale:
+            SKIN_RATE.pop(item, None)
+        if len(SKIN_RATE) >= 1024:
+            fail(429, "too_many_requests", "Подождите немного, прежде чем загружать ещё один скин.")
     bucket = SKIN_RATE.setdefault(key, [])
     while bucket and now - bucket[0] > 60:
         bucket.pop(0)
@@ -493,43 +505,78 @@ def _validate_skin(raw):
     return width, height
 
 
+def _saved_skin(value, slim, sha, uploaded=True):
+    key = _skin_key(value)
+    suffix = f"?v={sha[:16]}" if sha else ""
+    return {"uuid": value, "source": "uploaded" if uploaded else "lookup", "slim": bool(slim),
+            **{part: f"/api/v6/skin/{key}/{part}{suffix}" for part in ("texture", "avatar", "body")}}
+
+
+def _skin_state(request, user):
+    game = request.app.state.game
+    info = game.health() if game.native else {}
+    row = None
+    if user["minecraft_uuid"]:
+        with request.app.state.database.transaction() as db:
+            row = db.execute("SELECT slim, sha256 FROM cm_site_skins WHERE player_uuid=%s",
+                             (user["minecraft_uuid"],)).fetchone()
+    return {"linked": bool(user["minecraft_uuid"]),
+            "skin": _saved_skin(user["minecraft_uuid"], row["slim"], row["sha256"]) if row else None,
+            "gameSync": {"available": bool(info.get("gameSkinSync")), "intervalSeconds": info.get("skinIntervalSeconds", 5)}}
+
+
+@router.get("/api/v6/account/skin")
+def my_skin(request: Request):
+    return _skin_state(request, current_user(request))
+
+
 @router.post("/api/v6/account/skin")
 async def upload_skin(request: Request):
     """Загрузить свой скин. Нужен пиратским аккаунтам: лицензионного скина у них нет."""
     user = current_user(request)
     if not user["minecraft_uuid"]:
         fail(409, "not_linked", "Сначала привяжите аккаунт Minecraft — скин привязан к игровому профилю.")
+    from .site_skin import clean_png
+    database = request.app.state.database
+    throttle(database, "skin-upload:" + user["id"], 12, 600)
     data = await request.json()
-    import base64
-    try:
-        raw = base64.b64decode(str(data.get("image") or ""), validate=True)
-    except Exception:  # noqa: BLE001 — битый base64 не должен приводить к 500
-        fail(400, "invalid_skin", "Не удалось прочитать файл скина.")
-    width, height = _validate_skin(raw)
-    slim = bool(data.get("slim"))
-    now = int(time.time())
+    preset = str(data.get("preset") or "").strip()
+    if preset:
+        known = next((entry for entry in SKIN_PRESETS if entry["id"] == preset), None)
+        if known is None or data.get("image"):
+            fail(400, "invalid_skin", "Выберите один скин из набора.")
+        try:
+            path = request.app.state.settings.frontend / "assets" / "skins" / (known["id"] + ".png")
+            raw = path.read_bytes()
+        except OSError:
+            fail(404, "invalid_skin", "Файл набора не найден.")
+        slim = known["slim"]
+    else:
+        try:
+            raw = base64.b64decode(str(data.get("image") or ""), validate=True)
+        except (ValueError, TypeError):
+            fail(400, "invalid_skin", "Не удалось прочитать файл скина.")
+        slim = data.get("slim") is True
+    raw, width, height = await run_in_threadpool(clean_png, raw)
+    # Legacy 64x32 has no narrow independent left arm layout.
+    slim = slim and height == 64
     uuid_ = str(user["minecraft_uuid"])
-    with request.app.state.database.transaction() as db:
+    sha = hashlib.sha256(raw).hexdigest()
+    now = int(time.time())
+    with database.transaction() as db:
         db.execute(
             "INSERT INTO cm_site_skins(player_uuid,texture,slim,bytes,sha256,uploaded_s,updated_s,actor_id)"
             " VALUES(%s,%s,%s,%s,%s,%s,%s,%s)"
             " ON CONFLICT(player_uuid) DO UPDATE SET texture=excluded.texture,slim=excluded.slim,"
             " bytes=excluded.bytes,sha256=excluded.sha256,updated_s=excluded.updated_s,"
             " actor_id=excluded.actor_id",
-            (uuid_, raw, 1 if slim else 0, len(raw), hashlib.sha256(raw).hexdigest(), now, now, user["id"]),
+            (uuid_, raw, 1 if slim else 0, len(raw), sha, now, now, user["id"]),
         )
     for key in list(SKIN_CACHE):
-        if key.endswith(uuid_.replace("-", "").lower()):
+        if key.endswith(_skin_key(uuid_)):
             SKIN_CACHE.pop(key, None)
-    request.app.state.database.audit(
-        user, "account.skin", user["name"],
-        details={"bytes": len(raw), "size": f"{width}x{height}", "slim": slim},
-    )
-    key = uuid_.replace("-", "").lower()
-    return {"ok": True, "skin": {"texture": f"/api/v6/skin/{key}/texture?v={now}",
-                                 "avatar": f"/api/v6/skin/{key}/avatar?v={now}",
-                                 "body": f"/api/v6/skin/{key}/body?v={now}",
-                                 "slim": slim}}
+    database.audit(user, "account.skin", user["name"], details={"size": f"{width}×{height}", "slim": slim})
+    return {"ok": True, **_skin_state(request, user)}
 
 
 @router.delete("/api/v6/account/skin")
@@ -582,13 +629,15 @@ async def admin_set_player_skin(request: Request, player_id: str):
     Право players.moderate: скин — внешний вид, но всё равно действие над
     чужим аккаунтом, поэтому пишется в журнал.
     """
-    actor = current_user(request, "players.moderate")
+    from .site_skin import clean_png
+    actor = current_user(request, "players.moderate", fresh=True)
     data = await request.json()
     with request.app.state.database.transaction() as db:
-        target = db.execute("SELECT id, name, minecraft_uuid FROM cm_site_users WHERE id=%s"
+        target = db.execute("SELECT id, name, minecraft_uuid, role FROM cm_site_users WHERE id=%s"
                             , (player_id,)).fetchone()
         if not target:
             fail(404, "unknown_player", "Аккаунт не найден.")
+        check_hierarchy(actor, dict(target))
         uuid_ = str(target["minecraft_uuid"] or "")
         if not uuid_:
             fail(409, "not_linked", "У игрока нет привязанного аккаунта Minecraft.")
@@ -604,14 +653,14 @@ async def admin_set_player_skin(request: Request, player_id: str):
                 raw = base64.b64decode(str(image), validate=True)
             except Exception:  # noqa: BLE001
                 fail(400, "invalid_skin", "Не удалось прочитать файл скина.")
-            width, height = _validate_skin(raw)
+            raw, width, height = clean_png(raw)
             db.execute(
                 "INSERT INTO cm_site_skins(player_uuid,texture,slim,bytes,sha256,uploaded_s,updated_s,actor_id)"
                 " VALUES(%s,%s,%s,%s,%s,%s,%s,%s)"
                 " ON CONFLICT(player_uuid) DO UPDATE SET texture=excluded.texture,slim=excluded.slim,"
                 " bytes=excluded.bytes,sha256=excluded.sha256,updated_s=excluded.updated_s,"
                 " actor_id=excluded.actor_id",
-                (uuid_, raw, 1 if data.get("slim") else 0, len(raw),
+                (uuid_, raw, 1 if data.get("slim") is True and height == 64 else 0, len(raw),
                  hashlib.sha256(raw).hexdigest(), now, now, actor["id"]),
             )
             action = "admin.skin.upload"
@@ -619,7 +668,7 @@ async def admin_set_player_skin(request: Request, player_id: str):
             known = {item["id"]: item for item in SKIN_PRESETS}
             if preset not in known:
                 fail(400, "invalid_skin", "Неизвестный скин из набора.")
-            path = Path(__file__).resolve().parent.parent / "frontend" / "assets" / "skins" / f"{preset}.png"
+            path = request.app.state.settings.frontend / "assets" / "skins" / f"{preset}.png"
             try:
                 raw = path.read_bytes()
             except OSError:
@@ -829,7 +878,9 @@ async def refresh_skin_from_source(db, user_row, force=False):
     if not uuid_ or not nick:
         return None
     now = int(time.time())
-    stored = db.execute("SELECT updated_s FROM cm_site_skins WHERE player_uuid=%s", (uuid_,)).fetchone()
+    stored = db.execute("SELECT updated_s, actor_id FROM cm_site_skins WHERE player_uuid=%s", (uuid_,)).fetchone()
+    if stored and not force and str(stored["actor_id"]) not in LOOKUPS:
+        return None  # preserve an explicitly selected website skin
     if stored and not force and now - int(stored["updated_s"]) < SKIN_REFRESH_AFTER:
         return None
     source = str(user_row.get("skin_source") or "") or None
@@ -847,7 +898,7 @@ async def refresh_skin_from_source(db, user_row, force=False):
         "INSERT INTO cm_site_skins(player_uuid,texture,slim,bytes,sha256,uploaded_s,updated_s,actor_id)"
         " VALUES(%s,%s,%s,%s,%s,%s,%s,%s)"
         " ON CONFLICT(player_uuid) DO UPDATE SET texture=excluded.texture,slim=excluded.slim,"
-        " bytes=excluded.bytes,sha256=excluded.sha256,updated_s=excluded.updated_s",
+        " bytes=excluded.bytes,sha256=excluded.sha256,updated_s=excluded.updated_s,actor_id=excluded.actor_id",
         (uuid_, raw, 1 if found["slim"] else 0, len(raw),
          hashlib.sha256(raw).hexdigest(), now, now, key),
     )
@@ -1023,7 +1074,7 @@ async def skin_avatar(request: Request, uuid: str):
             f"https://mc-heads.net/skin/{key}",
             f"https://minotar.net/skin/{key}",
         ])
-    head = _render_head(texture) if texture and len(texture) >= SKIN_PLACEHOLDER_BYTES else None
+    head = _render_head(texture) if texture and (row or len(texture) >= SKIN_PLACEHOLDER_BYTES) else None
     if head:
         _skin_cache_put("a:" + key, head, "image/png")
         return Response(head, media_type="image/png",
@@ -1046,6 +1097,24 @@ async def skin_body(request: Request, uuid: str):
     if not key:
         fail(404, "no_skin", "Скин не найден.")
     _rate_skin(request, "bd:" + key)
+    uuid_full = key[:8] + "-" + key[8:12] + "-" + key[12:16] + "-" + key[16:20] + "-" + key[20:]
+    with request.app.state.database.transaction() as db:
+        picked = db.execute("SELECT texture, slim, sha256 FROM cm_site_skins WHERE player_uuid=%s", (uuid_full,)).fetchone()
+    if picked:
+        from .site_skin import front
+        cache_key = f"b-local:{picked['sha256']}:{picked['slim']}:{key}"
+        cached, _ = _skin_cache_get(cache_key)
+        if cached is None:
+            image = _texture_bytes(picked["texture"])
+            try:
+                cached = await run_in_threadpool(front, image, bool(picked["slim"]))
+            except (OSError, ValueError, SyntaxError):
+                cached = None
+            if cached:
+                _skin_cache_put(cache_key, cached, "image/png")
+        if cached:
+            return Response(cached, media_type="image/png",
+                            headers={"Cache-Control": "public, max-age=60", "X-Skin-Source": "uploaded"})
     cached, mime = _skin_cache_get("b:" + key)
     if cached:
         return Response(cached, media_type=mime, headers={"Cache-Control": "public, max-age=600"})
@@ -2089,13 +2158,21 @@ def admin_actions(request: Request):
     current_user(request, "players.view")
     path = request.app.state.settings.private / "admin-actions.json"
     definitions = json.loads(path.read_text(encoding="utf-8"))["actions"]
-    return {"actions": [row for row in definitions if row["id"] in SUPPORTED_ACTIONS], "unsupportedReason": "В игровом адаптере нет подтверждённого обработчика этой операции."}
+    game = request.app.state.game
+    capabilities = game.health() if game.native else {}
+    supported = set(capabilities.get("actions", [])) if game.native else SUPPORTED_ACTIONS
+    return {"actions": [row for row in definitions if row["id"] in supported],
+            "inventoryView": bool(capabilities.get("inventoryView", not game.native)),
+            "inventoryMutation": not game.native,
+            "platform": capabilities.get("platform", "Paper"),
+            "unsupportedReason": "В игровом адаптере нет подтверждённого обработчика этой операции."}
 
 
 @router.get("/api/v6/game/status")
 def game_status(request: Request):
     value = request.app.state.game.health()
-    return {key: value[key] for key in ("online", "ready", "players", "maxPlayers", "version")}
+    keys = ("online", "ready", "players", "maxPlayers", "version", "platform", "build", "event", "linkReady", "gameSkinSync")
+    return {key: value[key] for key in keys if key in value}
 
 
 @router.post("/api/v6/account/minecraft/request")

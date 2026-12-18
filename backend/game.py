@@ -16,6 +16,7 @@ import uuid
 
 from fastapi import HTTPException
 from .security import fail
+from . import native, native_identity
 
 MC_NAME = re.compile(r"[A-Za-z0-9_]{1,32}\Z")
 
@@ -40,7 +41,7 @@ class GameAdapter:
         self._health = (0.0, {})
 
     def legacy(self):
-        if self.database.sqlite or not self.server.is_dir():
+        if self.database.sqlite or (not self.native and not self.server.is_dir()):
             fail(503, "game_unavailable", "Игровой сервер ещё не подключён. Операция не выполнена.")
         with self._lock:
             if self._legacy is None:
@@ -112,7 +113,19 @@ class GameAdapter:
             fail(503, result.get("code", "game_unavailable"), result.get("message", "Игровой сервер не ответил."))
         return result
 
+    @property
+    def native(self):
+        return native.native_enabled()
+
     def rpc(self, operation, actor, parameters=None, key=None):
+        if self.native:
+            values = dict(parameters or {})
+            if operation == "inventory.snapshot":
+                return native.call("inventory", values)
+            if operation in native.ACTIONS:
+                action_key = hashlib.sha256(f"{actor.get('id')}:{key or uuid.uuid4().hex}".encode()).hexdigest()
+                return native.call("action", {**values, "operation": operation, "key": action_key})
+            fail(409, "unsupported_action", "Этот инструмент пока доступен только в игре.")
         if not self.requests.is_dir():
             fail(503, "game_unavailable", "Защищённый мост с Minecraft ещё не подключён.")
         api_key = os.getenv("PLUGIN_API_KEY", "")
@@ -168,6 +181,18 @@ class GameAdapter:
         if now - self._health[0] < 5 and not detailed:
             return self._health[1]
         result = {"online": False, "ready": False, "adapter": False, "players": 0, "maxPlayers": 50, "version": "26.3"}
+        if self.native:
+            result.update(platform="Fabric", version="26.4", actions=[], inventoryView=False, gameSkinSync=False, linkReady=False)
+            try:
+                data = native.call("status")["data"]
+            except HTTPException:
+                ping = native.vanilla_status()
+                if ping:
+                    result.update(ping, online=True)
+            else:
+                result.update(data, online=True, ready=True, adapter=True, linkReady=bool(data.get("authRequired")))
+            self._health = (now, result)
+            return result
         try:
             with socket.create_connection((os.getenv("MC_HOST", "127.0.0.1"), int(os.getenv("MC_PORT", "25565"))), timeout=0.5):
                 result["online"] = True
@@ -202,6 +227,8 @@ class GameAdapter:
         return dict(row)
 
     def link_start(self, user, name):
+        if self.native:
+            return native_identity.start(self, user, name)
         if not MC_NAME.fullmatch(str(name)):
             fail(400, "invalid_player", "Проверьте ник Minecraft.")
         legacy = self.legacy()
@@ -221,6 +248,8 @@ class GameAdapter:
         return {"ok": True, "deliveredInGame": bool(result.get("ok")), "expiresAt": now + LINK_TTL_MS}
 
     def link_confirm(self, user, code):
+        if self.native:
+            return native_identity.confirm(self, user, code)
         legacy = self.legacy()
         result = legacy.confirm_link_code_sync(self.account(user, linked=False), code)
         account = result["account"]

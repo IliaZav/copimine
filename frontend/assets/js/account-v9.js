@@ -110,13 +110,18 @@ async function api(path, body, method) {
     try {
       const route = sessionStorage.getItem(authReturnKey) || '';
       sessionStorage.removeItem(authReturnKey);
-      return /^account(?:\/[a-z-]+)?(?:\?ticket=[a-f0-9]+)?$/i.test(route) ? route : 'account/link';
-    } catch { return 'account/link'; }
+      return safeAuthReturn(route) ? route : 'account';
+    } catch { return 'account'; }
+  }
+  function safeAuthReturn(route) {
+    return /^(?:cart|shop|settings\/profile|account(?:\/[a-z-]+)?(?:\?(?:ticket=[a-f0-9-]+|tab=(?:overview|transfer|history)))?)$/i.test(route);
   }
 
   function saveAuthReturn(route) {
+    if(!safeAuthReturn(route))return;
     try { sessionStorage.setItem(authReturnKey, route); } catch { /* Optional navigation convenience. */ }
   }
+  window.CMAuthReturn=saveAuthReturn;
 
   function passField(label, name, autocomplete, placeholder, minlength = 0, hint = '') {
     return `<label class="field">${label}<span class="v7-pass-wrap"><input name="${name}" type="password" required${minlength ? ` minlength="${minlength}"` : ''} maxlength="256" autocomplete="${autocomplete}" placeholder="${placeholder}"${hint ? ` aria-describedby="auth-${name}-hint"` : ''}><button type="button" class="v7-pass-toggle" data-action="v7-pass-toggle" aria-label="Показать пароль" aria-pressed="false">${icon('eye')}</button></span>${hint ? `<small class="field-hint" id="auth-${name}-hint">${hint}</small>` : ''}<em class="v7-caps" data-caps-lock role="status" hidden>Caps Lock включён</em></label>`;
@@ -124,9 +129,9 @@ async function api(path, body, method) {
 
   function authMarkup(tab) {
     const registering = tab === 'register';
-    const title = registering ? 'Создать аккаунт' : 'Войти';
-    const intro = registering ? 'Создай логин и пароль. Затем привяжи Minecraft, чтобы видеть баланс и покупки.' : 'Введи логин и пароль.';
-    return `<div class="v7-auth-layout v9-auth-layout"><aside class="v7-auth-aside"><img src="${M.asset('assets/img/world.webp')}" alt="" decoding="async"></aside><section class="v7-auth-main"><h1>${title}</h1><p class="v7-auth-lead">${intro}</p><nav class="v7-auth-tabs" aria-label="Вход или регистрация"><a class="${registering ? '' : 'active'}" href="#auth/login"${registering ? '' : ' aria-current="page"'}>Вход</a><a class="${registering ? 'active' : ''}" href="#auth/register"${registering ? ' aria-current="page"' : ''}>Регистрация</a></nav><form data-form="${registering ? 'v7-register' : 'v7-login'}"><label class="field">Логин сайта<input name="username" type="text" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Логин сайта" value=""></label>${registering ? passField('Пароль', 'password', 'new-password', 'Пароль', 10, 'Минимум 10 символов.') + passField('Повтори пароль', 'repeat', 'new-password', 'Ещё раз', 10) + '<label class="check-row"><input type="checkbox" name="terms" required><span>Принимаю <a href="#rules">правила сервера</a></span></label>' : passField('Пароль', 'password', 'current-password', 'Пароль аккаунта') + '<label class="check-row"><input type="checkbox" name="remember" checked><span>Оставаться в аккаунте на этом устройстве<small class="v7-remember-hint">30 дней без повторного входа. Без галочки сеанс завершится при закрытии браузера.</small></span></label>' + '<details class="v7-2fa"><summary>Включена двухфакторная защита</summary><label class="field">Код из приложения<input name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6 цифр"></label></details>'}<div class="form-error" role="alert"></div><button type="submit" class="btn primary wide">${title}${icon('arrow-right')}</button></form>${registering ? '<p class="v7-auth-bottom">Уже зарегистрирован? <a href="#auth/login">Войти</a></p>' : '<p class="v7-auth-bottom">Нет аккаунта? <a href="#auth/register">Создать</a></p>'}</section></div>`;
+    const title = registering ? 'Создать аккаунт' : 'Вход в CopiMine';
+    const intro = registering ? 'Создай логин и пароль. Затем привяжи Minecraft, чтобы видеть баланс и покупки.' : 'Используй логин сайта. Он может отличаться от ника в Minecraft.';
+    return `<div class="v7-auth-layout v9-auth-layout"><aside class="v7-auth-aside cm-auth-scene"><img src="${M.asset('assets/photos/copimine-riverside-house.webp')}" alt="" decoding="async"><p><span>CopiMine</span><strong>Улица у спавна</strong></p></aside><section class="v7-auth-main"><h1>${title}</h1><p class="v7-auth-lead">${intro}</p><nav class="v7-auth-tabs" aria-label="Вход или регистрация"><a class="${registering ? '' : 'active'}" href="#auth/login"${registering ? '' : ' aria-current="page"'}>Вход</a><a class="${registering ? 'active' : ''}" href="#auth/register"${registering ? ' aria-current="page"' : ''}>Регистрация</a></nav><form data-form="${registering ? 'v7-register' : 'v7-login'}"><label class="field">Логин сайта<input name="username" type="text" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Логин сайта" value=""></label>${registering ? passField('Пароль', 'password', 'new-password', 'Пароль', 10, 'Минимум 10 символов.') + passField('Повтори пароль', 'repeat', 'new-password', 'Ещё раз', 10) + '<label class="check-row"><input type="checkbox" name="terms" required><span>Принимаю <a href="#rules">правила сервера</a></span></label>' : passField('Пароль', 'password', 'current-password', 'Пароль аккаунта') + '<label class="check-row"><input type="checkbox" name="remember"><span>Оставаться в аккаунте на этом устройстве<small class="v7-remember-hint">30 дней без повторного входа. Без галочки сеанс завершится при закрытии браузера.</small></span></label>' + '<details class="v7-2fa"><summary>Код 2FA (если включена защита)</summary><label class="field">Код из приложения<input name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6 цифр"></label></details>'}<div class="form-error" role="alert"></div><button type="submit" class="btn primary wide">${registering?'Создать аккаунт':'Войти'}${icon('arrow-right')}</button></form>${registering ? '<p class="v7-auth-bottom">Уже зарегистрирован? <a href="#auth/login">Войти</a></p>' : '<p class="v7-auth-bottom">Нет аккаунта? <a href="#auth/register">Создать</a> · <a href="#auth/reset">Забыл пароль</a></p>'}</section></div>`;
   }
 
   const capsHint = event => {
@@ -199,7 +204,7 @@ async function api(path, body, method) {
   // двумя согласиями. Этот слой рисует вход, а вход в аккаунт без подтверждения
   // не создаёт, поэтому перехватывать регистрацию ему нельзя.
   const registerAuth = typeof R.auth === 'function' ? R.auth : null;
-  R.auth = tab => (tab === 'register' && registerAuth ? registerAuth(tab) : authMarkup(tab === 'register' ? 'register' : 'login'));
+  R.auth = tab => (registerAuth&&(Q.flow||(tab&&tab!=='login'))?registerAuth(tab):authMarkup('login'));
   R.inbox = () => authMarkup('login');
   F['v7-login'] = async (form, data) => {
     let result;
@@ -242,11 +247,12 @@ async function api(path, body, method) {
 
   R.account = tab => {
     Q.hint = false;
+    if (!M.me()) {const param=M.UI?.params?.get('tab');saveAuthReturn('account'+(tab?'/'+tab:'')+(param?'?tab='+param:''));}
     if (tab === 'link' && M.me()) {
       const user = M.me();
       const linked = !!user.gameLinkVerified;
       const body = linked
-        ? '<section class="v7-settings-section"><h2>Аккаунт привязан</h2><p class="muted">Игровой профиль ' + E(user.minecraftName || '') + ' связан с этим аккаунтом. Скин и покупки подтягиваются автоматически.</p><div class="actions mt">' + M.link('Настройки скина', '#settings/profile', 'settings', 'ghost') + '</div></section>'
+        ? '<section class="v7-settings-section"><h2>Аккаунт привязан</h2><p class="muted">Игровой профиль ' + E(user.minecraftName || '') + ' связан с этим аккаунтом. Скин и состояние покупок можно посмотреть здесь.</p><div class="actions mt">' + M.link('Настройки скина', '#settings/profile?section=skin', 'settings', 'ghost') + '</div></section>'
         : '<section class="v7-settings-section"><h2>Привязка аккаунта</h2><p class="muted">Зайди на сервер copimine.ru, выполни <code>/link</code> и введи ник здесь — код придёт личным сообщением в игре.</p>'
           + '<form data-form="production-mc-code"><label class="field">Ник в Minecraft<input name="name" type="text" required pattern="[A-Za-z0-9_]{3,16}" autocomplete="off" placeholder="Твой ник"></label><div class="actions mt">' + M.btn('Получить код в игре', 'v7-game-link-submit', 'arrow-right', 'primary') + '</div></form>'
           + '<form data-form="production-mc-confirm" class="mt"><label class="field">Код из игры<input name="code" type="text" required minlength="6" maxlength="12" autocomplete="one-time-code" placeholder="000000"></label><div class="actions mt">' + M.btn('Подтвердить', 'v7-game-link-confirm', 'check', 'ghost') + '</div></form>'
@@ -364,11 +370,11 @@ async function api(path, body, method) {
   }
 
   R.settings = (requested = 'profile') => {
-    if (!M.me()) return R.auth('login');
+    if (!M.me()) { saveAuthReturn('settings/profile'); return R.auth('login'); }
     const tab = requested === 'connections' ? 'security' : requested;
     if (tab === 'profile') {
       const p = M.me();
-    return settingsShell(tab, `<section class="v7-settings-section"><h2>Профиль</h2><form data-form="v7-profile" class="v7-form-narrow">${V.field('Отображаемое имя', 'displayName', p.displayName || p.name, 'text', 'required minlength="1" maxlength="32" autocomplete="nickname"')}<label class="field">Ник на сайте<input value="${E(p.name)}" readonly aria-readonly="true"></label><p class="hint">Изменение отображаемого имени не меняет игровой ник.</p><div class="form-error" role="alert"></div>${V.actions('Сохранить')}</form></section>`);
+    return settingsShell(tab, `<section class="v7-settings-section"><h2>Профиль</h2><form data-form="v7-profile" class="v7-form-narrow">${V.field('Отображаемое имя', 'displayName', p.displayName || p.name, 'text', 'required minlength="1" maxlength="32" autocomplete="nickname"')}<label class="field">Ник на сайте<input value="${E(p.name)}" readonly aria-readonly="true"></label><p class="hint">Изменение отображаемого имени не меняет игровой ник.</p><div class="form-error" role="alert"></div>${V.actions('Сохранить')}</form></section>${window.CM72?.skinSettings?.()||''}`);
     }
     if (tab === 'security') {
       return settingsShell(tab, `<section class="v7-settings-section"><h2>Сменить пароль</h2><form data-form="v7-password" class="v7-form-narrow">${V.field('Текущий пароль', 'current', '', 'password', 'required autocomplete="current-password" maxlength="256"')}${V.field('Новый пароль', 'password', '', 'password', 'required minlength="10" maxlength="256" autocomplete="new-password"')}${V.field('Повтори новый пароль', 'repeat', '', 'password', 'required minlength="10" maxlength="256" autocomplete="new-password"')}<p class="hint">После смены остальные устройства выйдут из аккаунта.</p><div class="form-error" role="alert"></div>${V.actions('Сменить пароль')}</form></section>`);

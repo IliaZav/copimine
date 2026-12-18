@@ -191,7 +191,13 @@ function mountRoute(page,tab){if(page==='shop')bindShop();if(page==='map')CMMap.
 function render(){if(window.CM_SERVER_MODE&&window.CMReview?.ready!==true)return;const sideScroll=document.querySelector('.v71-admin-nav')?.scrollTop||0;const prevRoute=UI.renderedRoute,scrollY=window.scrollY,focusId=document.activeElement?.id,focusStart=document.activeElement?.selectionStart;closeModal();const raw=(location.hash.slice(1)||'home');const [route,query='']=raw.split('?');let [page,tab]=route.split('/');UI.params=new URLSearchParams(query);window.CMV4?.beforeRender?.();if(!renderers[page]){const slug=page,visible=(state.pages||[]).some(item=>item?.slug===slug&&item.published);if(visible){tab=slug;page='page';}else{location.assign('/error.html?code=404');return;}}UI.page=page;UI.tab=tab||'';
 // Админка ждёт библиотеку предметов: пикер выдачи и поиск строятся по ней синхронно.
 if(page==='admin'&&window.CMMaterials&&!window.CM6_MATERIALS&&!materialsLoading)window.CMMaterials.load().then(()=>{if(UI.page==='admin')render();}).catch(()=>{});document.body.className=page==='admin'?'admin-body':'';document.documentElement.dataset.motion=state.preferences.motion?'on':'off';document.title=({home:'Главная',shop:'Магазин',map:'Карта',mapart:'Картины',account:'Личный кабинет',auth:'Аккаунт',settings:'Настройки',admin:'Управление',rules:'Правила',privacy:'Политика конфиденциальности',cart:'Корзина',donate:'Донат',payment:'Оплата',download:'Установка',order:'Заказ','launcher-link':'Вход в лаунчер','launcher-demo':'Проверка лаунчера',page:'Страница'}[page]||'CopiMine')+' · CopiMine';const html=renderers[page](tab);const bridge=window.CopimineReactBridge;if(bridge?.render){const same=prevRoute===raw;UI.renderedRoute=raw;bridge.render({page,tab:tab||'',raw,html,header:header(page),footer:page==='map'?'':footer(),dock:dock(),same,scrollY,sideScroll,focusId,focusStart,revision:(UI.reactRevision=(UI.reactRevision||0)+1)});return;}const app=el('app');app.removeAttribute('aria-busy');if(!el('persistent-header'))app.innerHTML='<div id="persistent-header"></div><div id="page-root"></div>';const h=el('persistent-header'),headerHtml=header(page);if(h.dataset.signature!==headerHtml){h.innerHTML=headerHtml;h.dataset.signature=headerHtml;}const root=el('page-root');if(page==='admin'&&root.querySelector('.admin-shell')&&root.querySelector('.admin-shell').className===new DOMParser().parseFromString(html,'text/html').querySelector('.admin-shell')?.className){const template=document.createElement('template');template.innerHTML=html;const fresh=template.content;root.querySelector('#view').replaceChildren(...fresh.querySelector('#view').childNodes);const breadcrumb=root.querySelector('.breadcrumb');if(breadcrumb)breadcrumb.innerHTML=fresh.querySelector('.breadcrumb').innerHTML;const side=root.querySelector('.admin-sidebar');if(side){side.innerHTML=fresh.querySelector('.admin-sidebar').innerHTML;const inner=side.querySelector('.v71-admin-nav');if(inner)inner.scrollTop=sideScroll;}}else root.innerHTML=page==='admin'?html:`<main id="view"${page==='map'?'':' class="container"'}>${html}</main>`+(page==='map'?'':`<div class="container">${footer()}</div>`);if(el('dock-root').innerHTML!==dock())el('dock-root').innerHTML=dock();const mt=document.querySelector('.header-actions button[aria-label="Открыть меню"]');if(mt)mt.classList.add('mobile-nav-toggle');if(page==='shop')bindShop();if(page==='map')CMMap.init(false);if(page==='admin')bindAdmin(tab||'overview');if(page==='settings')bindSettings(tab||'profile');window.CMV4?.afterRender?.(page,tab||'');const same=prevRoute===raw;UI.renderedRoute=raw;if(same){window.scrollTo({top:scrollY,behavior:'instant'});const focus=focusId?document.getElementById(focusId):null;if(focus){focus.focus({preventScroll:true});try{focus.setSelectionRange(focusStart,focusStart);}catch{}}}else window.scrollTo({top:0,behavior:'instant'});}
-function productCard(p){return `<article class="product reveal"><div class="product-image"><span class="tag">${esc(p.category)}</span><img src="${asset(p.image)}" alt="${esc(p.name)}" width="86" height="86" loading="lazy">${iconBtn('arrow-up-right','Подробнее: '+esc(p.name),'product',`data-id="${p.id}"`)}</div><div class="product-body"><h3><button data-action="product" data-id="${p.id}" style="text-align:left;padding:0;font:inherit">${esc(p.name)}</button></h3><p>${esc(p.description)}</p><div class="product-bottom"><span class="price">${p.price.toLocaleString('ru-RU')} <small>${p.currency}</small></span>${btn('В корзину','add-cart','plus','',`data-id="${p.id}"`)}</div></div></article>`;}
+const fabricPreviewIds=new Set(["zmei_gorynych", "repair_kit", "return_stone", "gravedigger_contract", "signal_bell", "angel_wings", "infinite_torch", "combat_crossbow", "cobblestone_trail_bow", "explosive_crossbow", "smena_bez_perekura_pickaxe", "lesnoy_bespredel_axe", "kopatel_transhey_shovel", "fermer_bez_sna_hoe", "dezhurniy_argument_sword", "vechniy_razgon_firework", "eternal_totem", "treasurer_chestplate", "copimine_miner_pickaxe", "craftsman_hammer"]);
+function artifactArt(p){
+  const art=p?.image||'assets/img/icon.webp';
+  if(p?.currency==='AR'&&fabricPreviewIds.has(p.id)&&/^assets\/(?:custom|materials)\//.test(art))return '/assets/craft/'+p.id+'.png';
+  return asset(art);
+}
+function productCard(p){return `<article class="product reveal"><div class="product-image"><span class="tag">${esc(p.category)}</span><img src="${artifactArt(p)}" alt="${esc(p.name)}" width="86" height="86" loading="lazy">${iconBtn('arrow-up-right','Подробнее: '+esc(p.name),'product',`data-id="${p.id}"`)}</div><div class="product-body"><h3><button data-action="product" data-id="${p.id}" style="text-align:left;padding:0;font:inherit">${esc(p.name)}</button></h3><p>${esc(p.description)}</p><div class="product-bottom"><span class="price">${p.price.toLocaleString('ru-RU')} <small>${p.currency}</small></span>${btn('В корзину','add-cart','plus','',`data-id="${p.id}"`)}</div></div></article>`;}
 renderers.home=()=>`<section class="hero"><img class="hero-photo" src="${asset('assets/img/world.webp')}" alt="Игровой пейзаж из материалов CopiMine" fetchpriority="high"><div class="hero-copy"><div class="kicker">Minecraft · CopiMine</div><h1>${esc(state.config.headline)}</h1><p>${esc(state.config.description)}</p><div class="actions">${btn('Начать играть','play','play','primary large')}${link('Посмотреть карту','#map','map','large')}</div></div><div class="hero-foot"><strong>ГОЛОСОВОЙ ЧАТ И ОБЩИЙ МИР</strong><span>Лаунчер — по желанию</span></div></section><div class="intro-rail"><a href="#shop">${icon('bag')}<div><strong>Игровые предметы</strong><small>Выбрать, купить, забрать в игре</small></div>${icon('arrow-up-right','push-right')}</a><a href="#map">${icon('map')}<div><strong>Карта мира</strong><small>Без позиций игроков</small></div>${icon('arrow-up-right','push-right')}</a><button data-action="discord">${icon('discord')}<div><strong>Наш Discord</strong><small>Общение, помощь и планы на вечер</small></div>${icon('arrow-up-right','push-right')}</button></div><section class="section"><div class="section-head"><div><div class="kicker">О сервере</div><h2>Карта миров.</h2></div><p>Карта помогает ориентироваться, но не следить за другими игроками.</p></div><div class="map-teaser map-teaser-unavailable"><div class="map-teaser-copy"><span class="tag green">${icon('map')}Статус карты</span><h3>Карта ещё не опубликована</h3><p>Снимок появится после проверки и публикации в настройках карты.</p>${link('Открыть карту','#map','arrow-right','primary')}</div></div><div class="protect-strip">${icon('shield')}<div><strong>Постройку сломали? Разберёмся по истории.</strong><p>Жалоба, проверка блоков, решение модератора.</p></div>${btn('Как это работает','protection','arrow-up-right','ghost small')}</div></section><section class="section" style="padding-top:0"><div class="section-head"><div><div class="kicker">Магазин CopiMine</div><h2>Полезное в дорогу.</h2></div><a class="text-link" href="#shop">Весь каталог ${icon('arrow-right')}</a></div><div class="product-grid four">${['return_stone','infinite_torch','pohuy_na_debaffy_amulet','berserker_heart'].map(id=>item(id)).filter(x=>x?.enabled).map(productCard).join('')}</div></section><section class="discord-band"><div class="discord-identity">${icon('discord')}<div><h2>Продолжим в Discord.</h2><p>Найди компанию, задай вопрос или покажи свою постройку.</p></div></div><div class="discord-actions">${btn('Открыть сервер','discord','arrow-up-right','primary')}<button class="text-link" data-action="discord-widget">Посмотреть баннер Discord ${icon('arrow-right')}</button></div></section>`;
 renderers.shop=()=>`<div class="page-head"><div><h1>Магазин</h1><p>Игровые предметы с понятными свойствами. Все покупки — в твоём кабинете.</p></div>${btn(`Корзина <span class="badge-count" id="cart-count">${state.cart.reduce((s,x)=>s+x.qty,0)}</span>`,'cart','bag','')}</div><div class="shop-layout"><aside class="shop-side"><div class="label">Каталог</div><div class="filter-nav" id="category-nav">${['Все предметы','Инструменты','Снаряжение','Путешествия','Оружие'].map(x=>`<button data-action="category" data-value="${x}" class="${UI.category===x?'active':''}">${x}<small>${state.catalog.filter(p=>p.enabled&&(p.visibility||'public')==='public'&&(x==='Все предметы'||x===p.category)).length}</small></button>`).join('')}</div><div class="wallet-note">${me()?`<strong>На твоём счёте</strong><p class="mt12">${money(me().AR,'AR')}<br>${money(me().CM,'CM')}</p>${link('Открыть кабинет','#account','','small mt12')}`:`<strong>Сначала можно выбрать.</strong><p class="mt12">Войти понадобится перед покупкой.</p>${link('Войти','#auth/login','user','small mt12')}`}</div><div class="wallet-note"><strong>AR и CM не смешиваются</strong><p class="mt12">AR — игровая валюта. CM — донатные монеты. Корзина считает их отдельно.</p></div></aside><section><div class="shop-tools"><label class="input-wrap search-box">${icon('search')}<input id="shop-search" placeholder="Название, материал или способность" value="${esc(UI.search)}" aria-label="Поиск предметов"></label><div class="segmented" id="currency-nav">${[['ALL','Все'],['AR','За AR'],['CM','За CM']].map(([v,l])=>`<button data-action="currency" data-value="${v}" class="${UI.currency===v?'active':''}">${l}</button>`).join('')}</div><select id="shop-sort" aria-label="Сортировка"><option value="default">По умолчанию</option><option value="price">Сначала дешевле</option><option value="name">По названию</option></select></div><div class="row mb"><span id="result-count" class="hint"></span><span class="spacer"></span><button class="text-link" data-action="how-buy">Как получить покупку ${icon('info')}</button></div><div class="product-grid" id="products"></div></section></div>`;
 function bindShop(){el('shop-sort').value=UI.sort;el('shop-search').addEventListener('input',e=>{UI.search=e.target.value;updateProducts();});el('shop-sort').onchange=e=>{UI.sort=e.target.value;updateProducts();};updateProducts();}
@@ -210,10 +216,10 @@ function releaseDownload(type){const f=window.CM_RELEASE_FILES?.[type];if(f){con
 handlers['download-mods']=()=>releaseDownload('mods');handlers['download-launcher']=()=>releaseDownload('launcher');
 handlers.menu=()=>openModal('CopiMine',`<div class="filter-nav" style="display:flex;flex-direction:column">${[['#home','Главная'],['#shop','Магазин'],['#map','Карта'],['#mapart','Картины'],['#rules','Правила'],['#auth/login','Войти'],['#auth/register','Регистрация'],['#account','Личный кабинет']].map(([h,l])=>link(l,h)).join('')}</div>`);
 handlers.protection=()=>openModal('Как разбирают жалобы',`<p>Сигнал — это повод проверить историю, а не автоматический приговор.</p><div class="steps mt">${[['01','Жалоба','Сообщи место, время и что произошло.'],['02','Проверка','Модератор сравнит блоки и действия игроков.'],['03','Решение','При подтверждении — точечный откат и санкция.']].map(([n,t,p])=>`<div><span class="step-num">${n}</span><strong>${t}</strong><p>${p}</p></div>`).join('')}</div><div class="notice mt">${icon('shield')}Мы не обещаем «бан за минуту». Срок зависит от доказательств и проверки.</div><div class="actions mt">${link('Сообщить о проблеме','#account/support','chat','primary')}${link('Открыть пример расследования','#admin/moderation','arrow-right')}</div>`);
-handlers.product=b=>{const p=item(b.dataset.id);if(!p)return;openModal(esc(p.name),`<div class="product-detail"><div class="product-detail-visual"><img src="${asset(p.image)}" alt="${esc(p.name)}"></div><div>${pill(p.category)}<p class="mt12">${esc(p.description)}</p><dl class="detail-specs"><div><dt>Стоимость</dt><dd>${money(p.price,p.currency)}</dd></div><div><dt>Перезарядка</dt><dd>${p.cooldown?p.cooldown+' сек.':'Не указана'}</dd></div><div><dt>Привязан к владельцу</dt><dd>${p.ownerBound?'Да':'Нет'}</dd></div><div><dt>Лимит в заказе</dt><dd>${p.limit}</dd></div></dl>${btn('Добавить в корзину','add-cart','plus','primary wide',`data-id="${p.id}"`)}<p class="hint mt12">Текстура, цена и свойства — из каталога проекта. Названия отредактированы для новой витрины.</p></div></div>`);};
+handlers.product=b=>{const p=item(b.dataset.id);if(!p)return;openModal(esc(p.name),`<div class="product-detail"><div class="product-detail-visual"><img src="${artifactArt(p)}" alt="${esc(p.name)}"></div><div>${pill(p.category)}<p class="mt12">${esc(p.description)}</p><dl class="detail-specs"><div><dt>Стоимость</dt><dd>${money(p.price,p.currency)}</dd></div><div><dt>Перезарядка</dt><dd>${p.cooldown?p.cooldown+' сек.':'Не указана'}</dd></div><div><dt>Привязан к владельцу</dt><dd>${p.ownerBound?'Да':'Нет'}</dd></div><div><dt>Лимит в заказе</dt><dd>${p.limit}</dd></div></dl>${btn('Добавить в корзину','add-cart','plus','primary wide',`data-id="${p.id}"`)}<p class="hint mt12">Текстура, цена и свойства — из каталога проекта. Названия отредактированы для новой витрины.</p></div></div>`);};
 handlers['add-cart']=b=>{const p=item(b.dataset.id);if(!p?.enabled)return;const row=state.cart.find(x=>x.id===p.id);if((row?.qty||0)>=p.limit)return toast('Достигнут лимит: '+p.limit+' шт.',true);if(row)row.qty++;else state.cart.push({id:p.id,qty:1});save();if(el('cart-count'))el('cart-count').textContent=state.cart.reduce((s,x)=>s+x.qty,0);toast(p.name+' — в корзине');};
 handlers.category=b=>{UI.category=b.dataset.value;updateProducts();};handlers.currency=b=>{UI.currency=b.dataset.value;updateProducts();};
-function cartModal(){let q;try{q=C.quote(state.cart,state.catalog);}catch(e){openModal('Корзина',`<div class="notice warn">${icon('alert')}${esc(e.message)}</div>${btn('Очистить корзину','clear-cart','trash','mt')}`);return;}openModal('Корзина'+(q.lines.length?' · '+q.lines.length:''),q.lines.length?`${q.lines.map(p=>`<div class="cart-line"><img src="${asset(p.image)}" alt=""><div class="cart-info"><strong>${esc(p.name)}</strong><small>${money(p.price,p.currency)} за штуку</small></div><div class="qty">${iconBtn('minus','Уменьшить количество','qty-minus',`data-id="${p.id}"`)}<span>${p.qty}</span>${iconBtn('plus','Увеличить количество','qty-plus',`data-id="${p.id}"`)}</div><span class="price">${money(p.total,p.currency)}</span>${iconBtn('trash','Убрать '+esc(p.name),'remove-cart',`data-id="${p.id}"`)}</div>`).join('')}<div class="checkout-total">${Object.entries(q.totals).filter(([,n])=>n).map(([c,n])=>`<div class="cart-total"><span>${c==='AR'?'Игровая валюта':'Донатные монеты'}</span><strong>${money(n,c)}</strong></div>`).join('')}</div><p class="hint mt12">${me()?'Получатель: '+esc(me().name)+'. ':'Для покупки войди в аккаунт. '}Выдача — после обработки заказа в игре.</p><div class="actions mt">${me()?btn('Оформить тестовую покупку','checkout','check','primary wide'):link('Войти и продолжить','#auth/login','user','primary wide')}</div><p class="hint mt12">Локальный прототип: настоящие деньги и игровые балансы не затрагиваются.</p>`:empty('Корзина пуста','Добавь предметы из каталога.','bag'));}
+function cartModal(){let q;try{q=C.quote(state.cart,state.catalog);}catch(e){openModal('Корзина',`<div class="notice warn">${icon('alert')}${esc(e.message)}</div>${btn('Очистить корзину','clear-cart','trash','mt')}`);return;}openModal('Корзина'+(q.lines.length?' · '+q.lines.length:''),q.lines.length?`${q.lines.map(p=>`<div class="cart-line"><img src="${artifactArt(p)}" alt=""><div class="cart-info"><strong>${esc(p.name)}</strong><small>${money(p.price,p.currency)} за штуку</small></div><div class="qty">${iconBtn('minus','Уменьшить количество','qty-minus',`data-id="${p.id}"`)}<span>${p.qty}</span>${iconBtn('plus','Увеличить количество','qty-plus',`data-id="${p.id}"`)}</div><span class="price">${money(p.total,p.currency)}</span>${iconBtn('trash','Убрать '+esc(p.name),'remove-cart',`data-id="${p.id}"`)}</div>`).join('')}<div class="checkout-total">${Object.entries(q.totals).filter(([,n])=>n).map(([c,n])=>`<div class="cart-total"><span>${c==='AR'?'Игровая валюта':'Донатные монеты'}</span><strong>${money(n,c)}</strong></div>`).join('')}</div><p class="hint mt12">${me()?'Получатель: '+esc(me().name)+'. ':'Для покупки войди в аккаунт. '}Выдача — после обработки заказа в игре.</p><div class="actions mt">${me()?btn('Оформить тестовую покупку','checkout','check','primary wide'):link('Войти и продолжить','#auth/login','user','primary wide')}</div><p class="hint mt12">Локальный прототип: настоящие деньги и игровые балансы не затрагиваются.</p>`:empty('Корзина пуста','Добавь предметы из каталога.','bag'));}
 handlers.cart=cartModal;handlers['clear-cart']=()=>{state.cart=[];save();cartModal();};handlers['remove-cart']=b=>{state.cart=state.cart.filter(x=>x.id!==b.dataset.id);save();cartModal();};handlers['qty-minus']=b=>{const r=state.cart.find(x=>x.id===b.dataset.id);if(r&&r.qty>1)r.qty--;else state.cart=state.cart.filter(x=>x.id!==b.dataset.id);save();cartModal();};handlers['qty-plus']=b=>{const r=state.cart.find(x=>x.id===b.dataset.id);if(r.qty<item(r.id).limit)r.qty++;else toast('Больше нельзя: ограничение предмета.',true);save();cartModal();};
 handlers.checkout=()=>{const p=me();if(!p)return navTo('auth/login');let q;try{q=C.quote(state.cart,state.catalog);}catch(e){toast(e.message,true);return;}if(!q.lines.length)return;for(const c of ['AR','CM'])if(p[c]<q.totals[c])return toast('Недостаточно '+c+'. Пополни тестовый баланс в кабинете.',true);const now=Date.now();p.AR-=q.totals.AR;p.CM-=q.totals.CM;for(const [i,l] of q.lines.entries()){const order={id:'LOCAL-'+now.toString().slice(-7)+'-'+i,player:p.name,item:l.id,name:l.name,qty:l.qty,total:l.total,currency:l.currency,status:'queued',at:now,provenance:'local-demo'};state.orders.unshift(order);state.ledger.unshift({id:order.id,player:p.name,amount:-l.total,currency:l.currency,reason:'Покупка '+l.name,at:now});}state.cart=[];audit('Покупка',p.name,'Локальный заказ: '+q.lines.length+' позиций');render();openModal('Заказ оформлен',`<div class="center"><div class="success-check">${icon('check')}</div><h3>Предметы ждут выдачи.</h3><p class="mt12">Заказ появился в кабинете и в очереди администратора.</p>${link('Открыть покупки','#account/orders','arrow-right','primary mt')}<p class="hint mt">Это тестовая покупка. Реальной выдачи и списания на сервере нет.</p></div>`);};
 handlers['order-detail']=b=>{const o=state.orders.find(x=>x.id===b.dataset.id);if(!o)return;openModal('Заказ '+esc(o.id),`<div class="list-row"><img src="${asset(item(o.item)?.image||'assets/items/01.png')}" alt=""><div><strong>${esc(o.name)}</strong><small>${o.qty} шт. · ${money(o.total,o.currency)}</small></div>${status(o.status)}</div><dl class="detail-specs"><div><dt>Получатель</dt><dd>${esc(o.player)}</dd></div><div><dt>Дата</dt><dd>${date(o.at)}</dd></div></dl><p>${o.status==='delivered'?'Выдача отмечена в локальной истории.':'Предмет ожидает обработки. В рабочей версии выдача подтверждается игровым плагином.'}</p>`);};
@@ -260,7 +266,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');
 document.addEventListener('submit',async e=>{const f=e.target.closest('form[data-form]');if(!f)return;e.preventDefault();const err=f.querySelector('.form-error'),submit=f.querySelector('[type=submit]');if(err)err.textContent='';if(submit){submit.disabled=true;submit.setAttribute('aria-busy','true');submit.classList.add('is-loading');}try{if(forms[f.dataset.form])await forms[f.dataset.form](f,new FormData(f));}catch(error){if(err){err.textContent=error.message;err.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});}else toast(error.message,true);}finally{if(submit?.isConnected){submit.disabled=false;submit.removeAttribute('aria-busy');submit.classList.remove('is-loading');}}});
 window.addEventListener('hashchange',render);
 window.addEventListener('DOMContentLoaded',()=>{document.querySelector('.skip-link').addEventListener('click',e=>{e.preventDefault();const main=document.querySelector('main');if(main){main.tabIndex=-1;main.focus();main.scrollIntoView({block:'start',behavior:'auto'});}});el('modal').addEventListener('click',e=>{if(e.target===el('modal')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeModal();}});render();});
-window.CM={get state(){return state;},UI,handlers,forms,renderers,render,mountRoute,navTo,save,me,audit,toast,openModal,closeModal,asset,item,esc,btn,link,iconBtn,pill,status,date,money,empty,copyText,downloadFile,orderRows,clone,productCard,accountTabs,updateProducts,startSession,endSession};
+window.CM={get state(){return state;},UI,handlers,forms,icon,renderers,render,mountRoute,navTo,save,me,audit,toast,openModal,closeModal,asset,item,esc,btn,link,iconBtn,pill,status,date,money,empty,copyText,downloadFile,orderRows,clone,artifactArt,productCard,accountTabs,updateProducts,startSession,endSession};
 document.addEventListener("click",e=>{const a=e.target.closest("#modal a[href^=\"#\"]");if(a)closeModal();});
 window.addEventListener("copimine:react-ready",()=>window.CM?.render?.());
 // Broken screen: offer support once per session instead of failing silently.
@@ -507,7 +513,7 @@ function delivery(){return`<ol class="delivery-list"><li><span>1</span><div><str
 function gallery(){const a=s().gallery.filter(x=>x.published).sort((a,b)=>(a.position||0)-(b.position||0));if(!a.length)return'';return`<section class="section gallery-section" aria-label="Галерея CopiMine"><div class="section-head"><div><h2>Кадры проекта</h2><p class="mt12">Открой кадр, чтобы рассмотреть детали.</p></div><div class="gallery-meta"><span class="tag green">${icon('images')}${a.length} фото</span></div></div><div class="photo-wall">${a.map((item,i)=>`<button class="gallery-card ${i===0?'featured':''} ${item.id.startsWith('map-')?'map-card':''}" data-action="gallery-open" data-id="${item.id}" aria-label="Открыть ${E(item.title)}"><img src="${M.asset(item.src)}" alt="${E(item.alt)}" loading="lazy" draggable="false"><span class="gallery-caption"><strong>${E(item.title)}</strong><span>${E(item.caption)}</span></span><span class="gallery-enlarge">${icon('fullscreen')}</span></button>`).join('')}</div></section>`;}
 R.home=()=>`<section class="hero"><img class="hero-photo" src="${M.asset('assets/img/world.webp')}" alt="Вечерний пейзаж CopiMine" fetchpriority="high"><div class="hero-copy"><h1>${E(s().config.headline)}</h1><p>${E(s().config.description)}</p><div class="actions">${M.btn('Начать играть','play','play','primary large')}${M.link('В магазин','#shop','bag','large')}</div><button class="ip-copy" data-action="copy-ip" aria-label="Скопировать IP сервера"><span><small>Адрес сервера</small><strong>${E(s().config.serverIp)}</strong></span>${icon('copy')}</button></div></section><div class="intro-rail"><a href="#map">${icon('map')}<div><strong>Карта</strong><small>Основной мир, Незер и Энд</small></div>${icon('arrow-up-right','push-right')}</a><a href="#rules">${icon('shield')}<div><strong>Правила</strong><small>Что нужно знать перед входом</small></div>${icon('arrow-up-right','push-right')}</a><button data-action="discord">${icon('discord')}<div><strong>Discord</strong><small>Общение и помощь</small></div>${icon('arrow-up-right','push-right')}</button></div>${gallery()}<section class="section" style="padding-top:0"><div class="section-head"><div><h2>Предметы</h2><p class="mt12">Инструменты, снаряжение и предметы для путешествий.</p></div><a class="text-link" href="#shop">Весь магазин ${icon('arrow-right')}</a></div><div class="product-grid four">${['return_stone','infinite_torch','pohuy_na_debaffy_amulet','signal_bell'].map(M.item).filter(p=>p?.enabled).map(M.productCard).join('')}</div></section><section class="section home-map-section"><div class="map-teaser"><a class="map-teaser-image" href="#map"><img src="${s().mapPublished.image||M.asset('assets/img/map-world.webp')}" alt="Снимок поверхности из сохранения мира" loading="lazy"><span class="image-credit">Сохранённый мир CopiMine</span></a><div class="map-teaser-copy"><span class="tag green">${icon('clock')}Обновление раз в 12 часов</span><h2>Посмотри карту</h2><p>Основной мир, Незер и Энд. Масштабируй карту и находи нужные координаты.</p><p class="hint">Время снимка и параметры обновления указаны на карте.</p>${M.link('Открыть карту','#map','arrow-up-right','primary')}</div></div><div class="protect-strip">${icon('shield')}<div><strong>Постройку сломали?</strong><p>Напиши администрации. Проверим историю действий.</p></div>${M.btn('Как подать жалобу','protection','arrow-up-right','ghost small')}</div></section><section class="section" style="padding-top:0"><div class="section-head"><h2>Вопросы перед входом</h2></div><div class="faq-list">${s().faq.filter(x=>x.published).map(x=>`<details><summary>${E(x.question)}${icon('plus')}</summary><p>${E(mapAnswer(x))}</p></details>`).join('')}</div></section><section class="discord-band"><div class="discord-identity">${icon('discord')}<div><h2>CopiMine в Discord</h2><p>Договорись об игре, покажи постройку или задай вопрос.</p></div></div><div class="discord-actions">${M.btn('Открыть Discord','discord','arrow-up-right','primary')}</div></section>`;
 H['gallery-open']=b=>{const a=s().gallery.find(x=>x.id===b.dataset.id);if(!a)return;M.openModal(E(a.title),`<figure class="gallery-lightbox"><img src="${M.asset(a.src)}" alt="${E(a.alt)}"><figcaption>${E(a.caption)}</figcaption></figure>`,'wide-dialog');};
-R.cart=()=>{let q;try{q=CMCore.quote(s().cart,s().catalog);}catch(err){return head('Корзина','')+V.note(E(err.message),'warn')+M.btn('Очистить','clear-cart','trash','mt');}return head('Корзина',q.lines.length?'Проверь количество, получателя и валюту.':'Здесь будут выбранные предметы.',M.link('Продолжить выбор','#shop','arrow-left','ghost'))+(!q.lines.length?`<div class="basket-empty">${icon('bag')}<h2>Корзина пуста</h2><p>Добавь предметы из магазина.</p>${M.link('Открыть магазин','#shop','arrow-right','primary')}</div>`:`<div class="basket-layout"><div><section class="basket-items">${q.lines.map(p=>`<article class="basket-item"><button class="basket-image" data-action="product" data-id="${p.id}"><img src="${M.asset(p.image)}" alt="${E(p.name)}"></button><div class="basket-item-copy"><h3>${E(p.name)}</h3><p>${E(p.description)}</p><small>${M.money(p.price,p.currency)} за штуку</small></div><div class="qty">${M.iconBtn('minus','Уменьшить количество','qty-minus',`data-id="${p.id}"`)}<span>${p.qty}</span>${M.iconBtn('plus','Увеличить количество','qty-plus',`data-id="${p.id}"`)}</div><strong class="numeric">${M.money(p.total,p.currency)}</strong>${M.iconBtn('trash','Убрать '+E(p.name),'remove-cart',`data-id="${p.id}"`)}</article>`).join('')}</section><div class="basket-delivery"><h2>Как получить</h2>${delivery()}</div></div><aside class="basket-summary panel"><h3>Оформление</h3><div class="recipient-line mt">${icon('user')}<div><small>Получатель</small><strong>${E(M.me()?.name||'Войди в аккаунт')}</strong></div>${M.me()?M.pill('Этот аккаунт'):''}</div><div class="checkout-total">${Object.entries(q.totals).filter(([,n])=>n).map(([c,n])=>`<div class="cart-total"><span>${c==='AR'?'Игровая валюта':'Донатные монеты'}</span><strong>${M.money(n,c)}</strong></div>`).join('')}</div>${M.me()?`<div class="balance-check">${['AR','CM'].filter(c=>q.totals[c]).map(c=>`<div class="row"><span>На счёте ${c}</span><strong class="push-right ${M.me()[c]<q.totals[c]?'danger':'green'}">${M.money(M.me()[c],c)}</strong></div>`).join('')}</div>${M.me().CM<q.totals.CM?M.link('Пополнить CM','#donate','plus','wide mt12'):''}${M.btn('Оформить заказ','checkout','check','primary wide mt')}<p class="hint mt12">AR и CM списываются отдельно. Рубли на этом экране не списываются.</p>`:`${M.btn('Войти и продолжить','cart-login','user','primary wide mt')}<p class="hint mt12">Корзина сохранится после входа.</p>`}${window.CM6?.live?'':'<p class="demo-note mt">Просмотр оформления на тестовых данных.</p>'}</aside></div>`);};
+R.cart=()=>{let q;try{q=CMCore.quote(s().cart,s().catalog);}catch(err){return head('Корзина','')+V.note(E(err.message),'warn')+M.btn('Очистить','clear-cart','trash','mt');}return head('Корзина',q.lines.length?'Проверь количество, получателя и валюту.':'Здесь будут выбранные предметы.',M.link('Продолжить выбор','#shop','arrow-left','ghost'))+(!q.lines.length?`<div class="basket-empty">${icon('bag')}<h2>Корзина пуста</h2><p>Добавь предметы из магазина.</p>${M.link('Открыть магазин','#shop','arrow-right','primary')}</div>`:`<div class="basket-layout"><div><section class="basket-items">${q.lines.map(p=>`<article class="basket-item"><button class="basket-image" data-action="product" data-id="${p.id}"><img src="${M.artifactArt(p)}" alt="${E(p.name)}"></button><div class="basket-item-copy"><h3>${E(p.name)}</h3><p>${E(p.description)}</p><small>${M.money(p.price,p.currency)} за штуку</small></div><div class="qty">${M.iconBtn('minus','Уменьшить количество','qty-minus',`data-id="${p.id}"`)}<span>${p.qty}</span>${M.iconBtn('plus','Увеличить количество','qty-plus',`data-id="${p.id}"`)}</div><strong class="numeric">${M.money(p.total,p.currency)}</strong>${M.iconBtn('trash','Убрать '+E(p.name),'remove-cart',`data-id="${p.id}"`)}</article>`).join('')}</section><div class="basket-delivery"><h2>Как получить</h2>${delivery()}</div></div><aside class="basket-summary panel"><h3>Оформление</h3><div class="recipient-line mt">${icon('user')}<div><small>Получатель</small><strong>${E(M.me()?.name||'Войди в аккаунт')}</strong></div>${M.me()?M.pill('Этот аккаунт'):''}</div><div class="checkout-total">${Object.entries(q.totals).filter(([,n])=>n).map(([c,n])=>`<div class="cart-total"><span>${c==='AR'?'Игровая валюта':'Донатные монеты'}</span><strong>${M.money(n,c)}</strong></div>`).join('')}</div>${M.me()?`<div class="balance-check">${['AR','CM'].filter(c=>q.totals[c]).map(c=>`<div class="row"><span>На счёте ${c}</span><strong class="push-right ${M.me()[c]<q.totals[c]?'danger':'green'}">${M.money(M.me()[c],c)}</strong></div>`).join('')}</div>${M.me().CM<q.totals.CM?M.link('Пополнить CM','#donate','plus','wide mt12'):''}${M.btn('Оформить заказ','checkout','check','primary wide mt')}<p class="hint mt12">AR и CM списываются отдельно. Рубли на этом экране не списываются.</p>`:`${M.btn('Войти и продолжить','cart-login','user','primary wide mt')}<p class="hint mt12">Корзина сохранится после входа.</p>`}${window.CM6?.live?'':'<p class="demo-note mt">Просмотр оформления на тестовых данных.</p>'}</aside></div>`);};
 H.cart=()=>M.navTo('cart');H['cart-login']=()=>{s().authReturn='cart';M.save();M.navTo('auth/login');};
 H['clear-cart']=()=>{s().cart=[];M.save();M.render();};
 for(const a of ['qty-minus','qty-plus','remove-cart'])H[a]=b=>{const r=s().cart.find(x=>x.id===b.dataset.id);if(!r)return;if(a==='remove-cart'||(a==='qty-minus'&&r.qty===1))s().cart=s().cart.filter(x=>x.id!==r.id);else if(a==='qty-minus')r.qty--;else if(r.qty<M.item(r.id).limit)r.qty++;else return M.toast('Достигнут лимит предмета.',true);M.save();M.render();};
@@ -515,7 +521,7 @@ const add=H['add-cart'];H['add-cart']=b=>{add(b);document.querySelectorAll('[dat
 H.checkout=()=>{const p=M.me();if(!p){s().authReturn='cart';M.save();return M.navTo('auth/login');}if(p.status==='banned')return M.toast('Покупка недоступна для заблокированного аккаунта.',true);if(!p.linked)return M.toast('Сначала подтверди Minecraft-ник в настройках.',true);let q=CMCore.quote(s().cart,s().catalog);if(!q.lines.length)return;for(const c of ['AR','CM'])if(p[c]<q.totals[c])return M.toast('Недостаточно '+c+' на счёте.',true);const id=V.uid('CM'),now=Date.now();for(const c of ['AR','CM'])p[c]-=q.totals[c];for(const [i,l]of q.lines.entries()){let o={id:id+'-'+i,checkout:id,player:p.name,item:l.id,name:l.name,qty:l.qty,total:l.total,currency:l.currency,status:'queued',at:now,events:[{at:now,status:'queued',text:'Заказ оплачен с тестового баланса'}],provenance:'local-demo'};s().orders.unshift(o);s().ledger.unshift({id:o.id,player:p.name,amount:-l.total,currency:l.currency,reason:'Покупка '+l.name,at:now});}s().cart=[];s().lastCheckout=id;M.audit('Оформление заказа',p.name,id);M.navTo('order/'+id);};
 R.order=id=>{const orders=s().orders.filter(o=>o.checkout===id&&o.player===M.me()?.name);if(!orders.length)return head('Заказ не найден','Проверь аккаунт или открой историю покупок.',M.link('Мои покупки','#account/orders','bag'));return`<section class="order-success"><div class="success-check">${icon('check')}</div><h1>Заказ оформлен</h1><p>Получатель: <strong>${E(M.me().name)}</strong>. Предметы появились в очереди.</p></section><div class="basket-layout"><div class="panel">${M.orderRows(orders)}</div><div><h3>Дальше — в игре</h3>${delivery()}${M.link('Мои покупки','#account/orders','arrow-right','primary')}</div></div>`;};
 H['how-buy']=()=>M.openModal('Получение заказа',delivery());
-H.product=b=>{const p=M.item(b.dataset.id);if(!p)return;M.openModal(E(p.name),`<div class="product-detail"><div class="product-detail-visual"><img src="${M.asset(p.image)}" alt="${E(p.name)}"></div><div>${M.pill(p.category)}<p class="product-description mt">${E(p.description)}</p><dl class="detail-specs"><div><dt>Цена</dt><dd>${M.money(p.price,p.currency)}</dd></div><div><dt>Перезарядка</dt><dd>${p.cooldown?p.cooldown+' сек.':'Нет'}</dd></div><div><dt>Привязка к владельцу</dt><dd>${p.ownerBound?'Есть':'Нет'}</dd></div><div><dt>Не больше в заказе</dt><dd>${p.limit} шт.</dd></div></dl>${M.btn('В корзину','add-cart','plus','primary wide',`data-id="${p.id}"`)}<a class="text-link mt12" href="#cart">Перейти в корзину ${icon('arrow-right')}</a></div></div>`);};
+H.product=b=>{const p=M.item(b.dataset.id);if(!p)return;M.openModal(E(p.name),`<div class="product-detail"><div class="product-detail-visual"><img src="${M.artifactArt(p)}" alt="${E(p.name)}"></div><div>${M.pill(p.category)}<p class="product-description mt">${E(p.description)}</p><dl class="detail-specs"><div><dt>Цена</dt><dd>${M.money(p.price,p.currency)}</dd></div><div><dt>Перезарядка</dt><dd>${p.cooldown?p.cooldown+' сек.':'Нет'}</dd></div><div><dt>Привязка к владельцу</dt><dd>${p.ownerBound?'Есть':'Нет'}</dd></div><div><dt>Не больше в заказе</dt><dd>${p.limit} шт.</dd></div></dl>${M.btn('В корзину','add-cart','plus','primary wide',`data-id="${p.id}"`)}<a class="text-link mt12" href="#cart">Перейти в корзину ${icon('arrow-right')}</a></div></div>`);};
 H['order-detail']=b=>{const o=s().orders.find(x=>x.id===b.dataset.id);if(!o)return;M.openModal('Заказ '+E(o.id),`<div class="list-row"><img src="${M.asset(M.item(o.item)?.image||'assets/items/01.png')}" alt=""><div><strong>${E(o.name)}</strong><small>${o.qty} шт. · ${M.money(o.total,o.currency)}</small></div>${M.status(o.status)}</div><div class="timeline mt">${(o.events||[{at:o.at,status:o.status,text:'Состояние из тестового набора'}]).map(a=>`<div class="timeline-row"><small>${M.date(a.at)}</small><strong>${E(a.text)}</strong></div>`).join('')}</div>${o.status==='queued'?'<p class="mt">Зайди на сервер и забери предмет через меню покупок. При заполненном инвентаре заказ останется в очереди.</p>':''}<div class="actions mt">${M.btn('Проблема с заказом','order-help','chat','',`data-id="${o.id}"`)}</div>`);};
 H['order-help']=b=>{if(!M.me()){s().authReturn='account/support';M.navTo('auth/login');return;}const o=s().orders.find(x=>x.id===b.dataset.id);M.openModal('Вопрос по заказу',`<form data-form="ticket">${V.select('Категория','type',['Покупка'],'Покупка')}${V.field('Тема','title','Заказ '+o.id,'text','required')}${V.area('Что нужно проверить','body','Заказ: '+o.id+'\nПредмет: '+o.name+'\n',4,'required minlength="10"')}${V.actions('Отправить')}</form>`);};
 R.donate=()=>head('Донат','Пополнение CM для покупок в магазине.',M.link('История платежей','#account/payments','history','ghost'))+`<div class="donation-layout"><section><div class="donation-intro"><div class="donation-symbol">${icon('wallet')}</div><div><h2>Сколько CM добавить?</h2><p>Сумма и получатель будут видны до оплаты.</p></div></div><div class="donation-packs">${s().config.topupPacks.map(n=>`<button data-action="donate-pack" data-value="${n}" class="donation-pack ${n===pack?'selected':''}"><strong>${n}</strong><span>CM</span><small>${n*s().config.cmRate} ₽</small>${n===pack?icon('check'):''}</button>`).join('')}</div><label class="field custom-amount">Другая сумма, CM<input id="donation-amount" type="number" min="1" max="100000" step="1" value="${pack}"></label><h3 class="mt">Способ оплаты</h3><div class="payment-methods mt12"><button data-action="payment-method" data-method="sbp" class="${payMethod==='sbp'?'selected':''}"><img class="payment-brand payment-brand-sbp" src="${M.asset('assets/img/brands/sbp.webp')}" alt="" aria-hidden="true"><span><strong>СБП</strong><small>Через приложение банка</small></span>${payMethod==='sbp'?icon('check'):''}</button><button data-action="payment-method" data-method="card" class="${payMethod==='card'?'selected':''}"><img class="payment-brand payment-brand-mir" src="${M.asset('assets/img/brands/mir.webp')}" alt="МИР" loading="lazy"><span><strong>Банковская карта</strong><small>На странице платёжного сервиса</small></span>${payMethod==='card'?icon('check'):''}</button></div><div class="donation-info"><h3>Что произойдёт после оплаты</h3><p>CM зачислятся на выбранный аккаунт. Потратить их можно сразу, а предметы забрать при следующем входе в игру.</p><p>CM и AR — разные балансы. Пополнение CM не добавляет AR.</p></div></section><aside class="panel donation-summary"><div class="label">Получатель</div><div class="recipient-line">${icon('user')}<strong>${E(M.me()?.name||'Не выбран')}</strong></div><dl class="detail-specs"><div><dt>Будет зачислено</dt><dd id="donate-total-cm">${pack} CM</dd></div><div><dt>К оплате</dt><dd id="donate-total-rub">${pack*s().config.cmRate} ₽</dd></div><div><dt>Способ</dt><dd>${payMethod==='sbp'?'СБП':'Карта'}</dd></div></dl>${M.me()?`<form data-form="create-payment"><label class="radio-line mb"><input type="checkbox" name="agree" required>Проверил получателя и сумму</label>${V.actions('Продолжить')}</form>`:M.btn('Войти и продолжить','donate-login','user','primary wide')}<p class="demo-note mt">Демонстрация: 1 CM = ${s().config.cmRate} ₽. Это не утверждённый тариф. Реальная оплата не подключена.</p></aside></div>`;
@@ -2760,7 +2766,7 @@ R.account=tab=>{if(['','overview','profile','inventory'].includes(tab||'')&&M.me
 const oldHome=R.home;
 R.home=()=>{const cfg=s().mapSettings;return oldHome().replace(/Обновление (?:раз в|каждые) 12 часов/g,E(D.mapInterval(cfg.intervalMinutes,cfg.enabled&&cfg.autoRefresh!==false))).replace(/Участок 1024 × 1024 блока/g,'Полная карта сохранённого мира').replace(/Без позиций игроков/g,cfg.showPlayers?'Позиции игроков включены':'Позиции игроков скрыты').replace(/Публичные ориентиры и территории\. Без позиций игроков[^<]*/g,'Основной мир, Незер и Энд. Масштабируй карту и находи нужные координаты.');};
 X.cartControl=id=>{const q=s().cart.find(x=>x.id===id)?.qty||0;let canAdd=true;try{D.validateCart(s().cart.filter(x=>x.id!==id).concat({id,qty:q+1}),s().catalog,M.me(),s().orders);}catch(_){canAdd=false;}return '<span class="v6-cart-control" data-cart-control="'+E(id)+'">'+(q?'<span class="v6-quantity" role="group" aria-label="Количество в корзине"><button type="button" data-action="v6-cart-minus" data-id="'+E(id)+'" aria-label="Уменьшить количество">'+icon('minus')+'</button><output aria-live="polite">'+q+'</output><button type="button" data-action="v6-cart-plus" data-id="'+E(id)+'" aria-label="Увеличить количество" '+(canAdd?'':'disabled title="Достигнут лимит покупки"')+'>'+icon('plus')+'</button></span>':M.btn('В корзину','add-cart','plus','', 'data-id="'+E(id)+'" '+(canAdd?'':'disabled title="Достигнут лимит покупки"')))+'</span>';};
-productCard=function(p){return '<article class="product reveal seen"><div class="product-image"><span class="tag">'+E(p.category)+'</span><img src="'+M.asset(p.image)+'" alt="'+E(p.name)+'" width="86" height="86" loading="lazy" decoding="async">'+M.iconBtn('arrow-up-right','Подробнее: '+E(p.name),'product','data-id="'+E(p.id)+'"')+'</div><div class="product-body"><h3><button type="button" data-action="product" data-id="'+E(p.id)+'">'+E(p.name)+'</button></h3><p>'+E(p.description)+'</p><div class="product-bottom"><span class="price">'+Number(p.price).toLocaleString('ru-RU')+' <small>'+E(p.currency)+'</small></span>'+X.cartControl(p.id)+'</div></div></article>';};
+productCard=function(p){return '<article class="product reveal seen"><div class="product-image"><span class="tag">'+E(p.category)+'</span><img src="'+M.artifactArt(p)+'" alt="'+E(p.name)+'" width="86" height="86" loading="lazy" decoding="async">'+M.iconBtn('arrow-up-right','Подробнее: '+E(p.name),'product','data-id="'+E(p.id)+'"')+'</div><div class="product-body"><h3><button type="button" data-action="product" data-id="'+E(p.id)+'">'+E(p.name)+'</button></h3><p>'+E(p.description)+'</p><div class="product-bottom"><span class="price">'+Number(p.price).toLocaleString('ru-RU')+' <small>'+E(p.currency)+'</small></span>'+X.cartControl(p.id)+'</div></div></article>';};
 M.productCard=productCard;
 X.updateCart=()=>{
  const active=document.activeElement,control=active?.closest('[data-cart-control]'),target=active?.dataset.action,keep=control?.dataset.cartControl,focusScope=active?.closest('#modal')||document;
@@ -2772,7 +2778,7 @@ X.updateCart=()=>{
 function setQuantity(id,delta){const row=s().cart.find(x=>x.id===id),qty=(row?.qty||0)+delta,next=s().cart.filter(x=>x.id!==id).map(x=>({...x}));if(qty>0)next.push({id,qty});D.validateCart(next,s().catalog,M.me(),s().orders);s().cart=next;M.save();if(M.UI.page==='cart')M.render();else X.updateCart();if(delta>0)X.track?.('add_to_cart',{itemId:id,quantity:delta});else if(delta<0)X.track?.('cart_remove',{itemId:id,quantity:Math.abs(delta)});}
 H['add-cart']=b=>setQuantity(b.dataset.id,1);H['v6-cart-plus']=H['add-cart'];H['v6-cart-minus']=b=>setQuantity(b.dataset.id,-1);
 function videoEmbed(url){const safe=String(url||'').trim();const local=/^\/api\/v6\/media\/[a-f0-9]{24}\.(?:mp4|webm)$/.test(safe);if(!local&&!/^https:\/\//i.test(safe))return '';const yt=safe.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/i);if(yt)return '<iframe class="cm-product-video-frame" src="https://www.youtube.com/embed/'+E(yt[1])+'" title="Видео о товаре" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';const rt=safe.match(/rutube\.ru\/(?:video|play\/embed)\/([\w-]+)/i);if(rt)return '<iframe class="cm-product-video-frame" src="https://rutube.ru/play/embed/'+E(rt[1])+'/" title="Видео о товаре" loading="lazy" allow="clipboard-write; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';if(/\.(mp4|webm)(?:[?#].*)?$/i.test(safe))return '<video class="cm-product-video-frame" src="'+E(safe)+'" controls preload="metadata" playsinline></video>';return '<a class="cm-product-video-link" href="'+E(safe)+'" target="_blank" rel="noopener noreferrer">Смотреть видео</a>';}
-H.product=b=>{const p=M.item(b.dataset.id);if(!p||((p.visibility||'public')!=='public'&&!X.canAdmin()))return;X.track?.('product_view',{itemId:p.id});M.openModal(E(p.name),'<div class="product-detail-v6"><img class="v6-detail-item" src="'+M.asset(p.image)+'" width="112" height="112" alt="'+E(p.name)+'"><p>'+E(p.description)+'</p>'+(p.video?'<div class="cm-product-video">'+videoEmbed(p.video)+'</div>':'')+'<dl class="detail-specs"><div><dt>Категория</dt><dd>'+E(p.category)+'</dd></div><div><dt>Цена</dt><dd>'+M.money(p.price,p.currency)+'</dd></div>'+(p.cooldown?'<div><dt>Перезарядка</dt><dd>'+p.cooldown+' с</dd></div>':'')+(p.ownerBound?'<div><dt>Привязка</dt><dd>К владельцу</dd></div>':'')+'</dl>'+(p.enabled&&(p.visibility||'public')==='public'?X.cartControl(p.id):M.pill('Недоступен для покупки'))+'</div>');};
+H.product=b=>{const p=M.item(b.dataset.id);if(!p||((p.visibility||'public')!=='public'&&!X.canAdmin()))return;X.track?.('product_view',{itemId:p.id});M.openModal(E(p.name),'<div class="product-detail-v6"><img class="v6-detail-item" src="'+M.artifactArt(p)+'" width="112" height="112" alt="'+E(p.name)+'"><p>'+E(p.description)+'</p>'+(p.video?'<div class="cm-product-video">'+videoEmbed(p.video)+'</div>':'')+'<dl class="detail-specs"><div><dt>Категория</dt><dd>'+E(p.category)+'</dd></div><div><dt>Цена</dt><dd>'+M.money(p.price,p.currency)+'</dd></div>'+(p.cooldown?'<div><dt>Перезарядка</dt><dd>'+p.cooldown+' с</dd></div>':'')+(p.ownerBound?'<div><dt>Привязка</dt><dd>К владельцу</dd></div>':'')+'</dl>'+(p.enabled&&(p.visibility||'public')==='public'?X.cartControl(p.id):M.pill('Недоступен для покупки'))+'</div>');};
 const previewCheckout=H.checkout;
 H.checkout=async()=>{if(!M.me())return M.navTo('auth/login');D.validateCart(s().cart,s().catalog,M.me(),s().orders);X.track?.('checkout_start');if(!X.live)return previewCheckout();const signature=JSON.stringify(s().cart);if(X.checkoutSignature!==signature){X.checkoutSignature=signature;X.checkoutKey=X.uid('checkout');}await X.request('/checkout',{method:'POST',body:{items:s().cart.map(x=>({id:x.id,qty:x.qty})),idempotencyKey:X.checkoutKey}});s().cart=[];X.checkoutKey=null;await X.refresh();X.track?.('checkout_completed');M.navTo('account/orders');M.toast('Заказ создан. Статус выдачи появится в покупках.');};
 let donationAmount=Number(s().config.topupPacks?.[2]||250),donationMethod='sbp';
@@ -2872,7 +2878,7 @@ function actionButton(id,p,small=false){const a=X.actions.find(x=>x.id===id);if(
 function detail(label,value){return '<div><dt>'+label+'</dt><dd>'+E(value??'Нет данных')+'</dd></div>';}
 function ender(p,admin){const snap=X.snapshot(p,'ender'),list=slots(snap);return '<section class="inventory-panel v6-ender-panel"><div class="panel-head"><div><h2>Эндер-сундук</h2><p class="hint mt12">'+(snap?formatTime(snap.at):'Снимок с сервера ещё не получен')+'</p></div>'+W.texture('minecraft:ender_chest',36)+'</div><div class="v6-ender-stage"><div class="v6-ender-chest" role="group" aria-label="27 ячеек эндер-сундука">'+list.slice(0,27).map((v,i)=>'<button type="button" class="v6-chest-slot '+(v?'filled':'')+'" data-action="v6-slot-detail" data-player="'+E(p.id)+'" data-kind="ender" data-slot="'+i+'" aria-label="'+E('Ячейка '+(i+1)+(v?', '+W.materialName(v.customId||v.id)+', '+v.qty+' шт.':', нет предмета в снимке'))+'">'+(v?W.texture(v.customId||v.id,32)+(v.qty>1?'<span>'+v.qty+'</span>':''):'')+'</button>').join('')+'</div></div><div class="inventory-meta"><span>'+icon('lock')+'Личный сундук</span><span>'+icon('package')+'27 ячеек</span></div>'+(!snap?V.note('Пока нет снимка, содержимое сундука неизвестно.'):admin?'<p class="hint">Нажми на предмет, чтобы посмотреть свойства или изменить количество.</p>':'')+'</section>';}
 function inventories(p,admin){if(window.CM73Inventory&&admin)return CM73Inventory.view(p,'inventory');let inventory=W.inventoryView(p);if(X.live)inventory=inventory.replace(/<label class="btn small">[\s\S]*?Импорт JSON[\s\S]*?<\/label>/,'');return '<div class="v6-inventory-toolbar"><span class="hint">Состояние сохраняется игровым сервером.</span>'+M.btn('Обновить инвентари','v6-snapshot-refresh','refresh','small','data-player="'+E(p.id)+'"')+'</div><div class="v6-inventories">'+inventory+ender(p,admin)+'</div>';}
-X.profile=(p,admin=false)=>{const donations=playerDonations(p),paid=donations.filter(x=>['paid','succeeded','completed'].includes(x.status)),orders=playerOrders(p),location=p.location||p.position;return '<div class="v6-player-head">'+head(p)+'<div><div class="kicker">'+(admin?'Карточка игрока':'Мой аккаунт')+'</div><h2>'+E(p.displayName||p.name)+'</h2>'+(p.displayName&&p.displayName!==p.name?'<span class="hint">'+E(p.name)+'</span>':'')+'</div><div class="v6-player-state">'+M.pill(playerStatus(p),p.online?'green':'')+M.pill(p.role)+'</div>'+(admin?'<div class="actions">'+actionButton('give',p,true)+actionButton('money.adjust',p,true)+'</div>':'')+'</div><div class="v6-player-layout"><div><div class="v6-profile-kpis"><div><span>Баланс AR</span><strong>'+M.money(p.AR,'AR')+'</strong></div><div><span>Баланс CM</span><strong>'+M.money(p.CM,'CM')+'</strong></div><div><span>Покупок</span><strong>'+new Set(orders.map(o=>o.id)).size+'</strong></div><div><span>Донаты</span><strong>'+M.money(paid.reduce((n,x)=>n+Number(x.rubles||0),0),'₽')+'</strong></div></div>'+inventories(p,admin)+'<section class="panel mt"><div class="panel-head"><h2>Последние покупки</h2>'+M.link('Все покупки',admin?'#admin/players?sub=finance&player='+encodeURIComponent(p.id):'#account/orders','arrow-right','small')+'</div>'+(orders.length?M.orderRows(orders.slice(0,5)):M.empty('Покупок пока нет','Оформленные заказы появятся здесь.','bag'))+'</section></div><aside class="panel v6-player-info"><div class="v6-skin-display"><img src="'+M.asset(p.skin?.body||p.skin?.front||'assets/skins/steve-front.png')+'" alt="Скин '+E(p.name)+'" width="96" height="192" loading="lazy"></div>'+skinPicker(p)+'<h3>Об игроке</h3><dl class="detail-specs">'+detail('Ник',p.name)+detail('UUID',p.gameUuid||p.uuid)+detail('Регистрация',formatTime(p.createdAt||p.registeredAt))+detail('Последний вход',formatTime(p.lastSeen||p.lastLogin))+detail('Время в игре',p.playtimeSeconds!=null?Math.floor(p.playtimeSeconds/3600)+' ч':null)+detail('Мир',location?.world||p.world)+detail('Координаты',location?[location.x,location.y,location.z].map(Math.round).join(', '):null)+detail('Здоровье',p.health!=null?p.health+' / '+(p.maxHealth||20):null)+detail('Сытость',p.food!=null?p.food+' / 20':null)+detail('Уровень',p.level)+detail('Связь с Minecraft',p.gameLinkVerified?'Подтверждена':X.live?'Не подтверждена':'Пример')+'</dl>'+(admin?'<p class="hint">Чувствительные действия требуют подтверждения входа и записываются в журнал.</p>':'')+'</aside></div>';};
+X.profile=(p,admin=false)=>{const donations=playerDonations(p),paid=donations.filter(x=>['paid','succeeded','completed'].includes(x.status)),orders=playerOrders(p),location=p.location||p.position;return '<div class="v6-player-head">'+head(p)+'<div><div class="kicker">'+(admin?'Карточка игрока':'Мой аккаунт')+'</div><h2>'+E(p.displayName||p.name)+'</h2>'+(p.displayName&&p.displayName!==p.name?'<span class="hint">'+E(p.name)+'</span>':'')+'</div><div class="v6-player-state">'+M.pill(playerStatus(p),p.online?'green':'')+M.pill(p.role)+'</div>'+(admin?'<div class="actions">'+actionButton('give',p,true)+actionButton('money.adjust',p,true)+'</div>':'')+'</div><div class="v6-player-layout"><div><div class="v6-profile-kpis"><div><span>Баланс AR</span><strong>'+(p.AR==null?'—':M.money(p.AR,'AR'))+'</strong></div><div><span>Баланс CM</span><strong>'+(p.CM==null?'—':M.money(p.CM,'CM'))+'</strong></div><div><span>Покупок</span><strong>'+new Set(orders.map(o=>o.id)).size+'</strong></div><div><span>Донаты</span><strong>'+M.money(paid.reduce((n,x)=>n+Number(x.rubles||0),0),'₽')+'</strong></div></div>'+inventories(p,admin)+'<section class="panel mt"><div class="panel-head"><h2>Последние покупки</h2>'+M.link('Все покупки',admin?'#admin/players?sub=finance&player='+encodeURIComponent(p.id):'#account/orders','arrow-right','small')+'</div>'+(orders.length?M.orderRows(orders.slice(0,5)):M.empty('Покупок пока нет','Оформленные заказы появятся здесь.','bag'))+'</section></div><aside class="panel v6-player-info"><div class="v6-skin-display"><img src="'+M.asset(p.skin?.body||p.skin?.front||'assets/skins/steve-front.png')+'" alt="Скин '+E(p.name)+'" width="96" height="192" loading="lazy"></div>'+skinPicker(p)+'<h3>Об игроке</h3><dl class="detail-specs">'+detail('Ник',p.name)+detail('UUID',p.gameUuid||p.uuid)+detail('Регистрация',formatTime(p.createdAt||p.registeredAt))+detail('Последний вход',formatTime(p.lastSeen||p.lastLogin))+detail('Время в игре',p.playtimeSeconds!=null?Math.floor(p.playtimeSeconds/3600)+' ч':null)+detail('Мир',location?.world||p.world)+detail('Координаты',location?[location.x,location.y,location.z].map(Math.round).join(', '):null)+detail('Здоровье',p.health!=null?p.health+' / '+(p.maxHealth||20):null)+detail('Сытость',p.food!=null?p.food+' / 20':null)+detail('Уровень',p.level)+detail('Связь с Minecraft',p.gameLinkVerified?'Подтверждена':X.live?'Не подтверждена':'Пример')+'</dl>'+(admin?'<p class="hint">Чувствительные действия требуют подтверждения входа и записываются в журнал.</p>':'')+'</aside></div>';};
 function listPlayers(){return '<section class="panel"><div class="panel-head"><h2>Игроки</h2><span class="hint">'+s().players.length+'</span></div><label class="input-wrap search-box"><span>'+icon('search')+'</span><input id="v6-player-search" placeholder="Ник или UUID" aria-label="Найти игрока"></label><div class="v6-player-list">'+s().players.slice(0,300).map(p=>'<a class="v6-player-list-row" data-player-search="'+E([p.name,p.id,p.uuid].filter(Boolean).join(' ').toLowerCase())+'" href="#admin/players?player='+encodeURIComponent(p.id)+'">'+W.head(p,32)+'<span><strong>'+E(p.name)+'</strong><small>'+E(p.role)+'</small></span><span>'+E(playerStatus(p))+'</span>'+icon('chevron-right')+'</a>').join('')+'</div><p id="v6-player-empty" class="hint mt" hidden>Ничего не найдено. Попробуй ник или UUID.</p></section>';}
 function actionView(p){const groups=[...new Set(X.actions.filter(a=>a.scope!=='server').map(a=>a.group))];return X.previewNote()+'<label class="input-wrap search-box mb">'+icon('search')+'<input id="v6-action-search" aria-label="Найти действие над игроком" placeholder="Например: выдать предмет, мут, телепорт"></label><div class="v6-action-groups">'+groups.map(group=>'<section class="panel v6-action-group"><div class="panel-head"><h2>'+E(group)+'</h2></div><div class="v6-actions-grid">'+X.actions.filter(a=>a.scope!=='server'&&a.group===group).map(a=>'<button type="button" class="v6-action-card" data-action="v6-player-action" data-player="'+E(p.id)+'" data-id="'+E(a.id)+'" data-action-search="'+E(a.label+' '+a.id)+'" '+(!D.canManage(M.me(),p)||(X.live&&a.permission&&!X.can(a.permission))?'disabled':'')+'>'+icon(a.icon||'settings')+'<span>'+E(a.label)+'</span>'+icon('chevron-right')+'</button>').join('')+'</div></section>').join('')+'</div>';}
 const kindLabel=k=>({ban:'Бан','ban.ip':'Бан IP',mute:'Мут',warn:'Предупреждение',freeze:'Заморозка',jail:'Тюрьма'}[k]||k);
@@ -3008,8 +3014,8 @@ function extraFields(a,p){const id=a.id;let fields='';
  if(id==='fly'||id==='god')fields+=V.select('Состояние','enabled',[['true','Включить'],['false','Выключить']],'true');
  if(id==='give')fields+=itemPicker()+V.field('Количество','quantity',1,'number','required min="1" max="64" step="1"');
  if(id==='inventory.restore'){const snap=X.snapshot(p),history=(s().playerSnapshots||[]).filter(x=>(x.player===p.name||x.playerId===p.id)&&(x.kind||'inventory')==='inventory');fields+=V.select('Снимок для восстановления','snapshotId',history.map(x=>[x.id,formatTime(x.at)]),snap?.id||'')+'<input name="expectedSnapshotId" type="hidden" value="'+E(snap?.id||'')+'"><p class="hint">Текущий инвентарь будет заменён выбранным снимком. Действие фиксируется в журнале.</p>';}
- if(id==='money.adjust')fields+='<div class="v6-form-grid">'+V.select('Баланс','currency',[['AR','AR'],['CM','CM']],'AR')+V.select('Операция','mode',[['credit','Начислить'],['debit','Списать'],['set','Установить остаток']],'credit')+'</div>'+V.field('Сумма','amount',1,'number','required min="0" max="1000000000" step="1"')+'<p class="hint">Текущий баланс: '+M.money(p.AR,'AR')+' · '+M.money(p.CM,'CM')+'</p>';
- if(id==='money.credit')fields+='<div class="v6-form-grid">'+V.select('Валюта','currency',[['AR','AR — игровая'],['DONATION','Донат-валюта']],'AR')+'</div>'+'<div class="v6-form-grid">'+V.field('Начислить','credit',0,'number','min="0" max="1000000000000" step="1"')+V.field('Списать','debit',0,'number','min="0" max="1000000000000" step="1"')+'</div>'+V.field('Причина','reason','','text','required maxlength="160"')+'<label class="check"><input type="checkbox" name="visibleToPlayer"> Показать игроку запись об операции в личном кабинете</label><p class="hint">Заполни только одно поле: начислить или списать. Текущий баланс: '+M.money(p.AR,'AR')+' · '+M.money(p.CM,'CM')+'. Операция всегда попадает в журнал администрации. Если галочка снята, в личном кабинете игрока записи не будет — баланс изменится молча.</p>';
+ if(id==='money.adjust')fields+='<div class="v6-form-grid">'+V.select('Баланс','currency',[['AR','AR'],['CM','CM']],'AR')+V.select('Операция','mode',[['credit','Начислить'],['debit','Списать'],['set','Установить остаток']],'credit')+'</div>'+V.field('Сумма','amount',1,'number','required min="0" max="1000000000" step="1"')+'<p class="hint">Текущий баланс: '+(p.AR==null?'—':M.money(p.AR,'AR'))+' · '+(p.CM==null?'—':M.money(p.CM,'CM'))+'</p>';
+ if(id==='money.credit')fields+='<div class="v6-form-grid">'+V.select('Валюта','currency',[['AR','AR — игровая'],['DONATION','Донат-валюта']],'AR')+'</div>'+'<div class="v6-form-grid">'+V.field('Начислить','credit',0,'number','min="0" max="1000000000000" step="1"')+V.field('Списать','debit',0,'number','min="0" max="1000000000000" step="1"')+'</div>'+V.field('Причина','reason','','text','required maxlength="160"')+'<label class="check"><input type="checkbox" name="visibleToPlayer"> Показать игроку запись об операции в личном кабинете</label><p class="hint">Заполни только одно поле: начислить или списать. Текущий баланс: '+(p.AR==null?'—':M.money(p.AR,'AR'))+' · '+(p.CM==null?'—':M.money(p.CM,'CM'))+'. Операция всегда попадает в журнал администрации. Если галочка снята, в личном кабинете игрока записи не будет — баланс изменится молча.</p>';
  if(id==='purchase.limit')fields+=itemPicker(true)+V.field('Максимум предметов всего, 0 — без ограничения','maximum',3,'number','required min="0" max="1000000000" step="1"')+'<label class="check"><input type="checkbox" name="reset"> Обнулить счётчик уже совершённых покупок</label><p class="hint">Лимит действует, пока ты его не изменишь. Обнуление счётчика не удаляет историю покупок.</p>';
  if(id.startsWith('tp.')||id==='teleport')fields+=worldField();
  if(id==='tp.coords'||id==='teleport')fields+='<div class="v6-form-grid three">'+V.field('X','x',p.location?.x||0,'number','required step="any" min="-29999984" max="29999984"')+V.field('Y','y',p.location?.y||64,'number','required step="any" min="-64" max="320"')+V.field('Z','z',p.location?.z||0,'number','required step="any" min="-29999984" max="29999984"')+'</div>';
@@ -3650,9 +3656,18 @@ function normalizeData(data,user){
  const sanctions=(data.sanctions||[]).map(raw=>{const a=named(raw);return{...a,playerId:a.playerId||a.user_id,createdAt:a.createdAt||a.created_at,expiresAt:a.expiresAt??a.expires_at,revokedAt:a.revokedAt??a.revoked_at,actorName:byId.get(a.actor_id)?.name||a.actorName};});
  return{...data,players,orders,payments:(data.payments||[]).map(raw=>{const p=named(raw);return{...p,status:p.status==='completed'?'paid':p.status,rubles:p.rubles??(p.currency==='RUB'?p.amount:0)};}),ledger:(data.ledger||[]).map(r=>({...named(r),balance:r.balance??r.balance_after})),tickets:(data.tickets||[]).map(named),sanctions,playerSnapshots:snapshots,playerActions:(data.playerActions||[]).map(named)};
 }
+X.applyActionRegistry=(rows)=>{
+ const known=new Map((X.baseActions||[]).map(a=>[a.id,a]));
+ X.actions=[];
+ for(const a of Array.isArray(rows)?rows:[]){
+  if(!a?.id||a.available===false||a.requiresPhysicalAdmin||X.actions.some(p=>p.id===a.id))continue;
+  const b=known.get(a.id)||{};
+  X.actions.push({...b,...a,label:b.label||a.label||a.name||a.id,group:b.group||(a.scope==='server'?'Сервер':'Дополнительные действия'),icon:b.icon||'settings'});
+ }
+};
 X.refresh=async function(options={}){
  if(!X.live)return;if(refreshing)return refreshing;
- refreshing=(async()=>{const session=await X.request('/session');X.sessionUser=session.user||null;X.actions=[];if(session.user?.permissions?.includes('players.view')){const capabilities=await X.request('/admin/actions');const known=new Map((X.baseActions||[]).map(a=>[a.id,a]));for(const a of capabilities.actions||[]){if(X.actions.some(x=>x.id===a.id))continue;const b=known.get(a.id)||{};X.actions.push({...b,...a,label:b.label||a.label||a.name||a.id,group:b.group||(a.scope==='server'?'Сервер':'Дополнительные действия'),icon:b.icon||'settings'});}}const rawState=await X.request('/state');window.CM6_CATALOG_SOURCE=rawState.catalog||[];const data=normalizeData(rawState,session.user),cart=s().cart,preferences=s().preferences;for(const key of ['players','orders','payments','ledger','sanctions','playerSnapshots','playerActions','purchaseLimits','tickets','audit','eventLog','siteSessions','contactIdentities'])s()[key]=data[key]||[];for(const key of ['catalog','mapSettings','pages','gallery','faq','galleryVersion','faqVersion'])if(data[key])s()[key]=data[key];s().config={...s().config,...data.config};s().session=session.user?{id:session.user.id}:null;s().cart=cart.filter(x=>s().catalog.some(p=>p.id===x.id&&p.enabled&&(p.visibility||'public')==='public'));s().preferences=preferences;s().v4Ready=true;s().v5Ready=true;s().v6Ready=true;if(!X.ready)csrf='';X.ready=true;X.connectionError=null;if(!options.silent)M.render();return data;})().catch(error=>{X.ready=true;X.connectionError=error.message;throw error;}).finally(()=>{refreshing=null;});return refreshing;
+ refreshing=(async()=>{const session=await X.request('/session');X.sessionUser=session.user||null;X.actions=[];if(session.user?.permissions?.includes('players.view')){const capabilities=await X.request('/admin/actions');X.applyActionRegistry(capabilities.actions);}const rawState=await X.request('/state');window.CM6_CATALOG_SOURCE=rawState.catalog||[];const data=normalizeData(rawState,session.user),cart=s().cart,preferences=s().preferences;for(const key of ['players','orders','payments','ledger','sanctions','playerSnapshots','playerActions','purchaseLimits','tickets','audit','eventLog','siteSessions','contactIdentities'])s()[key]=data[key]||[];for(const key of ['catalog','mapSettings','pages','gallery','faq','galleryVersion','faqVersion'])if(data[key])s()[key]=data[key];s().config={...s().config,...data.config};s().session=session.user?{id:session.user.id}:null;s().cart=cart.filter(x=>s().catalog.some(p=>p.id===x.id&&p.enabled&&(p.visibility||'public')==='public'));s().preferences=preferences;s().v4Ready=true;s().v5Ready=true;s().v6Ready=true;if(!X.ready)csrf='';X.ready=true;X.connectionError=null;if(!options.silent)M.render();return data;})().catch(error=>{X.ready=true;X.connectionError=error.message;throw error;}).finally(()=>{refreshing=null;});return refreshing;
 };
 const oldCanAdmin=X.canAdmin;
 X.canAdmin=()=>X.live?!!X.sessionUser&&D.roleLevel(X.sessionUser.role)>=10:oldCanAdmin();
@@ -4178,11 +4193,11 @@ const inheritedAccount=R.account;
 // Вкладок в кабинете много не нужно: всё про деньги и покупки живёт в «Кошельке»,
 // Minecraft переехал в настройки. Осталось пять осмысленных пунктов.
 // Вкладок в кабинете немного: всё про деньги живёт в «Банке», Minecraft — в настройках.
-const accountNav=[['overview','Обзор','user'],['bank','Банк','transfer'],['elections','Выборы','vote'],['treasury','Казна','bank'],['support','Обращения','chat']];
+const accountNav=[['overview','Обзор','user'],['bank','Банк','transfer'],['orders','Покупки','package'],['elections','Выборы','vote'],['treasury','Казна','bank'],['support','Обращения','chat']];
 accountTabs=tab=>A.tabs('account',accountNav,tab);M.accountTabs=accountTabs;
 A.nudge=()=>Q.hint?`<div class="v7-email-nudge"><div class="v7-connection-icon">${icon('mail')}</div><div><strong>Добавь почту на всякий случай</strong><p>Ещё один способ вернуть доступ, если с входом через VK возникнут проблемы.</p></div>${M.link('Привязать почту','#settings/connections','arrow-right','small')}${M.iconBtn('x','Закрыть','v7-dismiss-hint')}</div>`:'';
 function profileSummary(){const p=M.me(),orders=s().orders.filter(x=>x.playerId===p.id||x.player===p.name),wallet=A.wallet,balance=wallet?.balance??p.AR,linked=p.gameLinkVerified||p.linked;
- return `<section class="v71-account-cover"><img class="v71-cover-scene" src="${M.asset('assets/img/world.webp')}" alt=""><div class="v71-account-intro"><div class="v71-status"><i></i>Твой аккаунт</div><h1>${A.publicPlayer(p)}</h1><p>${linked?'Игровой аккаунт привязан':'Привяжи Minecraft для игровых сервисов'}</p><div class="actions">${M.link('Настройки аккаунта','#settings/profile','settings','small')}${M.btn('Скопировать ник','v71-copy-name','copy','small ghost')}</div></div><img class="v71-account-skin" src="${M.asset(p.skin?.front||'assets/skins/steve-front.png')}" alt="Скин персонажа"></section>
+ return `<section class="v71-account-cover"><img class="v71-cover-scene" src="${M.asset('assets/img/world.webp')}" alt=""><div class="v71-account-intro"><div class="v71-status"><i></i>Твой аккаунт</div><h1>${A.publicPlayer(p)}</h1><p>${linked?'Игровой аккаунт привязан':'Привяжи Minecraft для игровых сервисов'}</p><div class="actions">${M.link('Сменить скин','#settings/profile?section=skin','edit','small')}${M.link('Настройки','#settings/security','settings','small')}${M.btn('Скопировать ник','v71-copy-name','copy','small ghost')}</div></div><img class="v71-account-skin" src="${M.asset(p.skin?.front||'assets/skins/steve-front.png')}" alt="Скин персонажа"></section>
  ${accountTabs('overview')}${A.nudge()}<div class="v71-account-grid"><div><section class="v71-balances"><article class="v71-balance-main"><div class="v71-balance-caption">${icon('bank')}Игровой баланс ${A.help('АР — игровая валюта. CM — донатный баланс. Это разные счета.')}</div><strong class="v71-balance-number${p.gameLinkVerified&&A.wallet?'':' is-empty'}">${p.gameLinkVerified&&A.wallet?`${Number(balance).toLocaleString('ru-RU')} <small>АР</small>`:'—'}</strong><p>${p.gameLinkVerified&&A.wallet?'Для торговли и расчётов с игроками.':'Привяжи Minecraft, чтобы видеть игровой баланс.'}</p><div class="actions">${M.link('Перевести АР','#account/bank?tab=transfer','send','primary')}${M.link('История','#account/bank?tab=history','history','ghost')}</div></article><article class="v71-balance-cm"><div class="v71-balance-caption">${icon('heart')}Донатный баланс</div><strong class="v71-balance-number${p.CM==null?' is-empty':''}">${p.CM==null?'—':`${Number(p.CM).toLocaleString('ru-RU')} <small>CM</small>`}</strong><p>Для покупок в донат-магазине.</p>${M.link('Пополнить','#donate','plus','small')}</article></section>
  <section class="v71-section"><div class="v71-section-heading"><h2>Последние покупки</h2>${M.link('Все покупки','#account/orders','arrow-right','ghost small')}</div>${orders.length?M.orderRows(orders.slice(0,4)):M.empty('Покупок пока нет','Выбери предмет в магазине. Здесь появится история заказов.','bag')}</section>
  <section class="v71-section"><div class="v71-section-heading"><h2>Последние переводы</h2>${M.link('Вся история','#account/bank?tab=history','arrow-right','ghost small')}</div>${A.transferRows?A.transferRows((wallet?.transfers||[]).slice(0,3),true):'<p class="hint">Загружаем историю переводов.</p>'}</section></div>
@@ -4341,7 +4356,7 @@ const api={slots,fingerprint,remove,quote,rank,normalize,keyboard,typo,productSe
 const M=CM,A=CM71,Q=CMReview,W=CM5,V=CMV4,E=M.esc,H=M.handlers,F=M.forms,s=()=>M.state;
 const historyFilterKey=()=>`copimine.transfer.filter.v1.${M.me()?.id||'guest'}`;
 const savedHistoryFilter=()=>{try{return ['all','in','out'].includes(sessionStorage.getItem(historyFilterKey()))?sessionStorage.getItem(historyFilterKey()):'all';}catch{return 'all';}};
-let loadedUser='',loading=false,error='',draft={to:'',amount:'',note:''},pending=null,filter=savedHistoryFilter();
+let walletOwner='',loading=false,error='',draft={to:'',amount:'',note:''},pending=null,filter=savedHistoryFilter();
 A.wallet=null;
 // Уведомления живут отдельно от игрового счёта: они нужны и без привязки Minecraft.
 A.notices={items:[],unread:0};
@@ -4366,15 +4381,30 @@ A.muted=kind=>(kind==='transfer'?s().reviewPersonal?.notifyTransfers===false:kin
 A.unreadCount=()=>{const items=A.notices?.items||[];return items.filter(x=>!x.read&&!A.muted(x.type)).length;};
 A.refreshNotices=async(force=false)=>{
  if(!Q.ready||!M.me()||Q.offline)return;if(!force&&Date.now()-noticesAt<15000)return;noticesAt=Date.now();
- try{const feed=await Q.request('notifications');if(Array.isArray(feed?.notifications)){A.notices={items:feed.notifications,unread:Number(feed.unread)||0};A.updateBadge();}}catch{}
+ const owner=M.me()?.id;try{const feed=await Q.request('notifications');if(owner===M.me()?.id&&Array.isArray(feed?.notifications)){A.notices={items:feed.notifications,unread:Number(feed.unread)||0};A.updateBadge();}}catch{}
 };
+function resetWalletOwner(){
+ const id=M.me()?.id||'';
+ if(id!==walletOwner){
+  walletOwner=id;A.wallet=null;A.notices={items:[],unread:0};noticesAt=0;loading=false;error='';
+  draft={to:'',amount:'',note:''};pending=null;filter=savedHistoryFilter();
+ }
+ return id;
+}
 A.refreshWallet=async(force=false)=>{
- const p=M.me(),user=Q.user;if(!Q.ready||!p||user?.id===p.id&&!user.gameLinkVerified||p.gameLinkVerified!==true||loading||(!force&&loadedUser===p.id))return;
- const id=p.id;loading=true;error='';
- try{const [economy,feed]=await Promise.allSettled(Q.offline?[Promise.resolve(offlineView(id)),Promise.resolve(null)]:[Q.request('economy'),Q.request('notifications')]);if(M.me()?.id!==id)return;if(economy.status==='fulfilled'){A.wallet=economy.value;loadedUser=id;p.AR=economy.value.balance;}else{error=economy.reason?.message||'Не удалось загрузить игровой счёт.';loadedUser=id;A.wallet={balance:p.AR,recipients:[],transfers:[],notifications:[],unread:0};}if(feed.status==='fulfilled'&&feed.value){A.wallet.notifications=feed.value.notifications||[];A.wallet.unread=Number(feed.value.unread)||0;A.notices={items:feed.value.notifications||[],unread:Number(feed.value.unread)||0};}}
- catch(e){error=e.message;loadedUser=id;if(M.me()?.id===id)A.wallet={balance:p.AR,recipients:[],transfers:[],notifications:[],unread:0};}
- finally{loading=false;if(M.me()?.id===id&&['account','settings'].includes(M.UI.page))M.render();else A.updateBadge();}
+ const id=resetWalletOwner(),p=M.me();
+ if(!Q.ready||!id||p.gameLinkVerified!==true||loading||(!force&&(A.wallet||error)))return;
+ loading=true;
+ try{
+  const result=Q.offline?offlineView(id):await Q.request('economy');
+  if(walletOwner===id&&M.me()?.id===id){
+   if(!Number.isSafeInteger(result?.balance)||result.balance<0)throw Error('Банк не смог подтвердить остаток.');
+   A.wallet=result;p.AR=result.balance;error='';
+  }
+ }catch(e){if(walletOwner===id&&M.me()?.id===id){A.wallet=null;error=e.message||'Банк временно недоступен.';}}
+ finally{if(walletOwner===id&&M.me()?.id===id){loading=false;if(['account','settings'].includes(M.UI.page))M.render();}}
 };
+H['cm-bank-reload']=()=>{error='';const task=A.refreshWallet(true);M.render();return task;};
 A.updateBadge=()=>{const n=A.unreadCount(),old=document.querySelector('.v71-notification-button');if(old){old.querySelector('b')?.remove();if(n){const b=document.createElement('b');b.textContent=String(n);old.append(b);old.setAttribute('aria-label','Уведомления: '+n+' непрочитанных');}else old.setAttribute('aria-label','Уведомления');}tabsBadge(n);};
 // Счётчики на вкладках кабинета и в заголовке окна считаются по href непрочитанных уведомлений.
 function routeOf(href){const m=String(href||'').match(/^#((?:account|settings)\/[a-z0-9-]+)/i);return m?m[1]:'';}
@@ -4396,7 +4426,8 @@ function recipientList(query=''){
  const list=(A.wallet?.recipients||s().players.filter(p=>p.id!==M.me()?.id).map(p=>({id:p.id,name:p.displayName||p.name}))).filter(p=>(p.name+' '+(player(p.id)?.name||'')).toLowerCase().includes(query.trim().toLowerCase()));
  return list.length?list.map(p=>`<button type="button" data-action="v71-select-recipient" data-id="${E(p.id)}" class="v71-recipient ${draft.to===p.id?'selected':''}" aria-pressed="${draft.to===p.id}">${W.head(player(p.id),38)}<span><strong>${E(p.name)}</strong><small>${E(player(p.id)?.name||p.name)}</small></span>${icon(draft.to===p.id?'check-circle':'plus')}</button>`).join(''):`<div class="v71-recipient-empty">${icon('search')}<strong>Игрок не найден</strong><p>Проверь ник или выбери игрока из списка.</p></div>`;
 }
-function selectedRecipient(){return (A.wallet?.recipients||[]).find(p=>p.id===draft.to)||s().players.filter(p=>p.id!==M.me()?.id).map(p=>({id:p.id,name:p.displayName||p.name})).find(p=>p.id===draft.to);}
+function selectedRecipient(){return (A.wallet?.recipients||[]).find(p=>p.id===draft.to);}
+
 function summary(){const p=selectedRecipient();return `<span class="label">Получатель</span><div class="v71-recipient-summary">${p?W.head(player(p.id),52):`<span class="v71-placeholder-avatar">${icon('user')}</span>`}<div><strong>${p?E(p.name):'Выбери игрока'}</strong><small>${p?'Получатель увидит твой ник':'Начни с ника в форме слева'}</small></div></div><dl class="v71-transfer-totals"><div><dt>Доступно</dt><dd>${number(A.wallet?.balance??M.me()?.AR)} АР</dd></div>${feeRows(Number(draft.amount)||0,previewQuote(Number(draft.amount)||0).fee,feePercent())}<div class="v71-total"><dt>Получит игрок</dt><dd id="v71-summary-amount">${number(Number(draft.amount)||0)} АР</dd></div></dl>`;}
 // Банк: слева разделы, справа круговая диаграмма. Счета AR и донат видны
 // сразу, таблица отвечает «что и когда», детали открываются по клику.
@@ -4425,10 +4456,10 @@ function skinHead(p){
 function opIcon(t){
  return skinHead(player(t.incoming?t.fromId:t.toId));
 }
-function opRow(t,i){
+function opRow(t){
  const inc=!!t.incoming,who=inc?t.fromName:t.toName;
- return '<tr class="op" data-op="'+i+'" tabindex="0">'
-  +'<td><div class="bank-what"><img src="'+E(opIcon(t))+'" alt="" loading="lazy"><div><b>'+E(opTitle(t))+'</b><small>'+E(who||'—')+' · '+M.date(t.at||t.created*1000,true)+'</small></div></div></td>'
+ return '<tr class="op">'
+  +'<td><div class="bank-what"><img src="'+E(opIcon(t))+'" alt="" loading="lazy"><div><button class="cm-bank-op-link" type="button" data-action="bank-op" data-id="'+E(t.id)+'">'+E(opTitle(t))+'</button><small>'+E(who||'—')+' · '+M.date(t.at||t.created*1000,true)+'</small></div></div></td>'
   +'<td class="bank-amt '+(inc?'in':'out')+'">'+number(t.amount)+' <small>'+currencyIcon('ar')+'АР</small></td></tr>';
 }
 A.transferRows=(rows,small=false)=>rows.length
@@ -4436,39 +4467,27 @@ A.transferRows=(rows,small=false)=>rows.length
  :'<p class="bank-empty">Операций нет</p>';
 function history(){const rows=periodRows().filter(t=>filter==='all'||(filter==='in'?t.incoming:!t.incoming));return A.transferRows(rows);}
 
-// Круговая диаграмма: раскрывается при отрисовке, сегменты — по направлению.
-function ring(){
- const rows=periodRows(),t=totals(rows),total=t.incoming+t.outgoing;
- if(!total)return '<p class="bank-empty">Движений пока нет</p>';
- const part=t.outgoing/total,R=62,C=2*Math.PI*R;
- return '<div class="bank-ring"><svg viewBox="0 0 160 160" role="img" aria-label="Расходы '+Math.round(part*100)+'%, доходы '+Math.round((1-part)*100)+'%">'
-  +'<circle class="track" cx="80" cy="80" r="'+R+'"/>'
-  +'<circle class="out" cx="80" cy="80" r="'+R+'" stroke-dasharray="'+(C*part).toFixed(2)+' '+(C*(1-part)).toFixed(2)+'"/>'
-  +'<circle class="in" cx="80" cy="80" r="'+R+'" stroke-dasharray="'+(C*(1-part)).toFixed(2)+' '+(C*part).toFixed(2)+'" stroke-dashoffset="'+(-C*part).toFixed(2)+'"/>'
-  +'</svg><div class="bank-ring-mid"><b>−'+number(t.outgoing)+'</b><span>'+ (bankPeriod==='week'?'за неделю':bankPeriod==='month'?'за месяц':'всего') +'</span></div></div>'
-  +'<ul class="bank-legend"><li class="out"><i></i>Расходы<b>'+number(t.outgoing)+'</b></li><li class="in"><i></i>Доходы<b>'+number(t.incoming)+'</b></li></ul>';
-}
 // Донат показывается только там, где им можно распорядиться. На вкладке
 // перевода его нет: донат не переводится, и число вводило людей в заблуждение.
 function accounts(){
- const ar=A.wallet?.balance??M.me()?.AR??0,cm=A.wallet?.donation??0;
+ const ar=A.wallet?.balance,donation=A.wallet?.donation??M.me()?.CM, cm=Number.isFinite(donation)?number(donation):'—';
  const onlyAr=bankTab()==='transfer';
  return '<section class="bank-accounts">'
-  +'<div class="bank-acc"><div class="bank-acc-lbl">Игровые</div><div class="bank-acc-sum"><b>'+number(ar)+'</b></div><small>Валюта сервера для торговли</small></div>'
+  +'<div class="bank-acc"><div class="bank-acc-lbl">Игровые</div><div class="bank-acc-sum"><b>'+(Number.isInteger(ar)?number(ar)+' АР':'—')+'</b></div><small>Валюта сервера для торговли</small></div>'
   +(onlyAr
-    ?'<div class="bank-acc"><div class="bank-acc-lbl">Доступно к переводу</div><div class="bank-acc-sum"><b>'+number(ar)+'</b></div><small>Донат в переводах не участвует</small></div>'
-    :'<div class="bank-acc"><div class="bank-acc-lbl">Донат</div><div class="bank-acc-sum"><b>'+number(cm)+'</b></div><small>Для покупок в магазине, не для перевода</small></div>')
+    ?'<div class="bank-acc"><div class="bank-acc-lbl">Перевод внутри сервера</div><strong>Только АР</strong><small>Донатный баланс в переводах не участвует</small></div>'
+    :'<div class="bank-acc"><div class="bank-acc-lbl">Донат</div><div class="bank-acc-sum"><b>'+cm+'</b></div><small>Для покупок в магазине, не для перевода</small></div>')
  +'</section>';
 }
 function recipientSelect(){
- const me=M.me()?.id,list=(s().players||[]).filter(p=>p.id!==me).slice(0,200);
- const cur=draft.to?player(draft.to):null;
- return '<div class="bank-pick" id="bank-pick"><button type="button" class="bank-pick-btn" data-action="bank-pick-toggle">'
+ const list=A.wallet?.recipients||[];
+ const cur=selectedRecipient();
+ return '<div class="bank-pick" id="bank-pick"><button type="button" class="bank-pick-btn" data-action="bank-pick-toggle" aria-expanded="false" aria-controls="bank-recipient-list" aria-label="'+E(cur?'Получатель: '+(cur.displayName||cur.name):'Выбери игрока')+'">'
   +(cur?'<img src="'+E(skinHead(cur))+'" alt="">':'<span class="bank-pick-face">'+icon('user')+'</span>')
   +'<span>'+(cur?E(cur.name):'Выбери игрока')+'</span>'+icon('chevron-down','bank-pick-caret')+'</button>'
-  +'<div class="bank-pick-list">'
-  +'<label class="bank-pick-search">'+icon('search')+'<input id="bank-pick-query" placeholder="Найти игрока" autocomplete="off"></label>'
-  +list.map(p=>'<button type="button" data-action="bank-pick" data-id="'+E(p.id)+'"><img src="'+E(skinHead(p))+'" alt="" loading="lazy"><span>'+E(p.name)+'</span>'+(p.online?'<small>В сети</small>':'')+'</button>').join('')
+  +'<div class="bank-pick-list" id="bank-recipient-list">'
+  +'<label class="bank-pick-search">'+icon('search')+'<input id="bank-pick-query" aria-label="Найти игрока" placeholder="Найти игрока" autocomplete="off"></label>'
+  +(list.length?list.map(p=>'<button type="button" data-action="bank-pick" data-id="'+E(p.id)+'"><img src="'+E(skinHead(p))+'" alt="" loading="lazy"><span>'+E(p.displayName||p.name)+'</span>'+(p.online?'<small>В сети</small>':'')+'</button>').join(''):'<p class="hint">Нет привязанных получателей</p>')
   +'</div></div>';
 }
 function summaryBox(){
@@ -4476,20 +4495,21 @@ function summaryBox(){
  return '<dl class="bank-sum"><div><dt>Получатель</dt><dd>'+(p?E(p.name):'—')+'</dd></div><div><dt>Сумма</dt><dd>'+number(amt)+' '+currencyIcon('ar')+'АР</dd></div><div><dt>Комиссия</dt><dd>'+(q.fee?number(q.fee)+' '+currencyIcon('ar')+'АР':'нет')+'</dd></div><div class="total"><dt>Получит</dt><dd id="v71-summary-amount">'+number(q.net??amt)+' '+currencyIcon('ar')+'АР</dd></div></dl>';
 }
 function overviewTab(){
- const rows=periodRows().slice(0,8);
+ const visible=periodRows(),rows=visible.slice(0,8),sum=totals(visible);
  const periods=[['week','Неделя'],['month','Месяц'],['all','Всё время']];
- return '<div class="bank-split"><div class="bank-main"><section class="bank-card"><div class="bank-card-head"><h2>Доходы и расходы</h2>'
-  +'<div class="bank-filters" role="group" aria-label="Период">'+periods.map(([k,l])=>'<button type="button" data-action="bank-period" data-key="'+k+'" aria-pressed="'+(bankPeriod===k)+'" class="'+(bankPeriod===k?'active':'')+'">'+l+'</button>').join('')+'</div></div>'+A.transferRows(rows)+'</section></div>'
-  +'<aside class="bank-side"><section class="bank-card"><div class="bank-card-head"><h2>Куда ушло</h2></div>'+ring()+'</section></aside></div>';
+ return '<section class="bank-card bank-overview-journal"><div class="bank-card-head"><h2>Операции</h2>'
+  +'<div class="bank-filters" role="group" aria-label="Период">'+periods.map(([k,l])=>'<button type="button" data-action="bank-period" data-key="'+k+'" aria-pressed="'+(bankPeriod===k)+'" class="'+(bankPeriod===k?'active':'')+'">'+l+'</button>').join('')+'</div></div>'
+  +(visible.length?'<p class="bank-period-totals"><span>Входящие <strong>'+number(sum.incoming)+' АР</strong></span><span>Исходящие <strong>'+number(sum.outgoing)+' АР</strong></span></p>':'')
+  +A.transferRows(rows)+'</section>';
 }
 function transferTab(){
  return '<div class="bank-split"><div class="bank-main"><section class="bank-card"><h2>Новый перевод</h2><form data-form="v71-transfer" id="v71-transfer-form" class="bank-form">'
-  +'<label class="field">Кому'+recipientSelect()+'</label>'
+  +'<div class="field"><span>Кому</span>'+recipientSelect()+'</div>'
   +'<label class="field">Сумма<span class="bank-amount"><input id="v71-transfer-amount" name="amount" inputmode="numeric" autocomplete="off" required maxlength="10" placeholder="0" value="'+E(draft.amount)+'"><span>'+currencyIcon('ar')+'АР</span></span></label>'
   +'<div class="bank-presets">'+[50,100,250,500,1000].map(n=>'<button type="button" data-action="v71-amount" data-amount="'+n+'">'+n+'</button>').join('')+'</div>'
   +'<label class="field">Сообщение <span class="quiet">Необязательно</span><input id="v71-transfer-note" name="note" maxlength="140" placeholder="За что" value="'+E(draft.note)+'"></label>'
   +'<div class="form-error" role="alert">'+E(error)+'</div>'
-  +'<button class="btn primary large" type="submit" '+(loading?'disabled':'')+'>Перевести'+icon('arrow-right')+'</button></form>'
+  +'<button class="btn primary large" type="submit" '+(loading||!A.wallet?.recipients?.length?'disabled':'')+'>Продолжить'+icon('arrow-right')+'</button></form>'
   +'<p class="bank-note">Перевод необратим. Проверь получателя перед отправкой.</p></section></div>'
   +'<aside class="bank-side"><section class="bank-card" id="v71-transfer-summary"><h2>Что получится</h2>'+summaryBox()+'</section></aside></div>';
 }
@@ -4499,26 +4519,33 @@ function historyTab(){
   +'<div id="v71-history-rows">'+history()+'</div></section></div><aside class="bank-side"></aside></div>';
 }
 A.transferPage=()=>{
+ resetWalletOwner();
  const tab=bankTab();
- const body=tab==='transfer'?transferTab():tab==='history'?historyTab():overviewTab();
- return A.heading('Банк','Движение денег на счетах.',M.link('В кабинет','#account','arrow-left','ghost'))
+ const body=!A.wallet?'<section class="panel cm-bank-status" role="status"><h2>'+(error?'Игровой банк недоступен':'Запрашиваем игровой банк')+'</h2><p>'+E(error||'Проверяем баланс и историю в Minecraft. Подождите немного.')+'</p>'+(error?M.btn('Повторить','cm-bank-reload','refresh','small'):'')+'</section>':tab==='transfer'?transferTab():tab==='history'?historyTab():overviewTab();
+ return A.heading('Банк','Движение денег на счетах.','<div class="actions cm-bank-head-actions">'+M.link('В кабинет','#account','arrow-left','ghost small')+M.btn('Обновить баланс','cm-bank-reload','refresh','ghost small',loading?'disabled':'')+M.btn('PIN банка','cm-bank-pin','key','ghost small')+'</div>')
  +M.accountTabs('bank')
  +'<div class="bank-switch">'+[['overview','Обзор'],['transfer','Перевод'],['history','История']].map(([k,l])=>'<a href="#account/bank?tab='+k+'" class="'+(tab===k?'on':'')+'">'+l+'</a>').join('')+'</div>'
- +accounts()+body;
+ +(A.wallet?accounts():'')+body;
 };
 // Выбор получателя из списка с головами.
 // Период меняет и таблицу, и круг: это одно и то же окно времени.
 H['bank-period']=b=>{bankPeriod=b.dataset.key||'week';M.render();};
-H['bank-pick-toggle']=()=>document.getElementById('bank-pick')?.classList.toggle('open');
+H['bank-pick-toggle']=b=>{
+ const open=document.getElementById('bank-pick')?.classList.toggle('open');
+ b.setAttribute('aria-expanded',String(!!open));if(open)document.getElementById('bank-pick-query')?.focus();
+};
 H['bank-pick']=b=>{
+  if(!A.wallet?.recipients?.some(p=>p.id===b.dataset.id))return;
   draft.to=b.dataset.id;
   const pick=document.getElementById('bank-pick');
   if(pick){
     pick.classList.remove('open');
     const btn=pick.querySelector('.bank-pick-btn');
     if(btn){
-      const pl=player(draft.to);
-      btn.innerHTML='<img src="'+E(skinHead(pl))+'" alt=""><span>'+E(pl?.name||'')+'</span>'+icon('chevron-down','bank-pick-caret');
+      const recipient=selectedRecipient(),pl=player(draft.to);
+      btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Получатель: '+(recipient?.displayName||recipient?.name||''));
+      btn.focus({preventScroll:true});
+      btn.innerHTML='<img src="'+E(skinHead(pl))+'" alt=""><span>'+E(recipient?.displayName||recipient?.name||'')+'</span>'+icon('chevron-down','bank-pick-caret');
     }
   }
   const box=document.getElementById('v71-transfer-summary');
@@ -4529,7 +4556,7 @@ H['bank-pick']=b=>{
 };
 // Детали операции: то, что строка не показывает — категория, точное время, комиссия.
 H['bank-op']=b=>{
-  const rows=sortedTransfers(), t=rows[Number(b.dataset.op)];
+  const t=(A.wallet?.transfers||[]).find(row=>String(row.id)===b.dataset.id);
   if(!t)return;
   const inc=!!t.incoming, who=inc?t.fromName:t.toName, at=Number(t.at||t.created*1000);
   M.openModal('Операция',
@@ -4543,7 +4570,6 @@ H['bank-op']=b=>{
     +'<div><dt>Номер</dt><dd class="mono">'+E(t.id||'—')+'</dd></div>'
     +'</dl>');
 };
-function sortedTransfers(){return periodRows();}
 H['v71-select-recipient']=b=>{draft.to=b.dataset.id;clearTransferError();document.querySelectorAll('.v71-recipient').forEach(n=>{n.classList.toggle('selected',n.dataset.id===draft.to);n.setAttribute('aria-pressed',String(n.dataset.id===draft.to));n.querySelector(':scope>svg:last-child').outerHTML=icon(n.dataset.id===draft.to?'check-circle':'plus');});document.getElementById('v71-transfer-summary').innerHTML=summary();document.getElementById('v71-transfer-amount')?.focus({preventScroll:true});};
 H['v71-amount']=b=>{draft.amount=b.dataset.amount;const input=document.getElementById('v71-transfer-amount');input.value=draft.amount;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus({preventScroll:true});};
 H['v71-history-filter']=b=>{filter=b.dataset.key;try{sessionStorage.setItem(historyFilterKey(),filter);}catch{}document.querySelectorAll('[data-action="v71-history-filter"]').forEach(n=>{n.classList.toggle('active',n.dataset.key===filter);n.setAttribute('aria-pressed',String(n.dataset.key===filter));});document.getElementById('v71-history-rows').innerHTML=history();};
@@ -4551,11 +4577,29 @@ F['v71-transfer']=(form,data)=>{const p=selectedRecipient(),raw=String(data.get(
  M.openModal('Подтверди перевод',`<div class="v71-confirm-identity">${W.head(player(p.id),56)}<div><small>Получатель</small><strong>${E(p.name)}</strong><span>${E(player(p.id)?.name||p.name)}</span></div></div><div class="v71-confirm-amount">${number(amount)} <span>АР</span></div>${draft.note?`<blockquote class="v71-transfer-comment">${E(draft.note)}</blockquote>`:''}<dl class="v71-transfer-totals">${feeRows(amount,quoted.fee,quoted.percent)}<div><dt>Останется на счёте</dt><dd>${number((A.wallet?.balance??M.me()?.AR)-quoted.total)} АР</dd></div></dl><p class="v71-inline-info">${icon('shield')}Проверь данные. Отменить перевод нельзя.</p><label class="field">PIN игрового банка<input id="production-bank-pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required></label><div class="form-error" id="v71-send-error" role="alert"></div><div class="v71-dialog-actions">${M.btn('Назад','close','','ghost')}${M.btn('Отправить '+number(amount)+' АР','v71-send','send','primary')}</div>`,'v71-transfer-dialog');
 };
 H['v71-send']=async b=>{
- if(!pending||b.disabled)return;b.disabled=true;b.classList.add('is-loading');b.setAttribute('aria-busy','true');const data={...pending};
- try{let receipt;
-  data.pin=document.getElementById('production-bank-pin')?.value||'';receipt=(await Q.request('transfer',data)).transfer;A.wallet=await Q.request('economy');
-  const recipient=selectedRecipient();M.me().AR=A.wallet.balance;pending=null;draft={to:'',amount:'',note:''};M.render();M.openModal('Перевод выполнен',`<div class="v71-transfer-success"><div class="v71-success-mark">${icon('check')}</div><h2>${number(data.amount)} АР</h2><p>Отправлено <strong>${E(recipient?.name||receipt.toName||data.to)}</strong></p><small>Получатель увидит уведомление в кабинете.</small></div><dl class="v71-transfer-totals">${feeRows(data.amount,receipt.fee||0,receipt.fee_percent||0)}<div><dt>Квитанция</dt><dd><code>${E(receipt.id)}</code></dd></div><div><dt>Статус</dt><dd class="green">Выполнен</dd></div></dl><p class="hint">АР — игровая валюта: реальные деньги при переводе не списываются.</p><div class="v71-dialog-actions">${M.btn('Закрыть','close','','primary')}${M.link('История переводов','#account/transfers?history=1','history','ghost')}</div>`,'v71-transfer-dialog');}
- catch(err){document.getElementById('v71-send-error').textContent=err.message;b.disabled=false;b.classList.remove('is-loading');b.setAttribute('aria-busy','false');}
+ const owner=resetWalletOwner();
+ if(!owner||!pending||!A.wallet||b.disabled)return;
+ const pin=document.getElementById('production-bank-pin');
+ const alert=document.getElementById('v71-send-error');
+ if(!pin||!pin.reportValidity())return;
+ b.disabled=true;b.classList.add('is-loading');b.setAttribute('aria-busy','true');
+ const data={...pending,pin:pin.value};
+ const recipient=selectedRecipient();
+ try{
+  const receipt=(await Q.request('transfer',data)).transfer;
+  if(M.me()?.id!==owner||walletOwner!==owner)return;
+  pin.value='';
+  pending=null;draft={to:'',amount:'',note:''};
+  try{A.wallet=await Q.request('economy');}
+  catch(e){A.wallet=null;error='Перевод принят, но новый баланс не удалось загрузить. Нажмите «Повторить».';}
+  if(M.me()?.id!==owner||walletOwner!==owner)return;
+  if(A.wallet)M.me().AR=A.wallet.balance;
+  M.render();M.openModal('Перевод выполнен',`<div class="v71-transfer-success"><div class="v71-success-mark">${icon('check')}</div><h2>${number(data.amount)} АР</h2><p>Отправлено <strong>${E(recipient?.name||receipt?.toName||data.to)}</strong></p><small>Номер операции: ${E(receipt?.id||'проверь историю')}</small></div>`);
+ }catch(err){
+  if(alert?.isConnected)alert.textContent=err.message;
+  if(pin.isConnected)pin.value='';
+  b.disabled=false;b.classList.remove('is-loading');b.setAttribute('aria-busy','false');
+ }
 };
 H['v71-transfer-detail']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;M.openModal('Детали перевода',`<div class="v71-transfer-success"><span class="v71-transaction-icon ${t.incoming?'incoming':''}">${icon(t.incoming?'arrow-down-left':'arrow-up-right')}</span><h2>${t.incoming?'+':'-'}${number(t.amount)} АР</h2><p>${t.incoming?'Входящий перевод':'Исходящий перевод'}</p></div><dl class="v71-transfer-totals">${t.incoming?'':feeRows(t.amount,t.fee||0,t.fee_percent||0)}<div><dt>Отправитель</dt><dd>${E(t.fromName)}</dd></div><div><dt>Получатель</dt><dd>${E(t.toName)}</dd></div><div><dt>Дата</dt><dd>${M.date(t.at||t.created*1000)}</dd></div><div><dt>Квитанция</dt><dd><code>${E(t.id)}</code></dd></div><div><dt>Статус</dt><dd class="green">Выполнен</dd></div></dl>${t.note?`<blockquote class="v71-transfer-comment">${E(t.note)}</blockquote>`:''}<div class="v71-dialog-actions">${M.btn('Закрыть','close','','ghost')}${M.btn(t.incoming?'Ответный перевод':'Повторить перевод','v71-repeat-transfer','transfer','primary',`data-id="${E(t.id)}"`)}</div>`,'v71-transfer-dialog');};
 H['v71-repeat-transfer']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;draft={to:t.incoming?t.sender:t.recipient,amount:String(t.amount),note:''};M.closeModal();M.navTo('account/bank?tab=transfer');M.render();document.getElementById('v71-transfer-amount')?.focus();};
@@ -4580,7 +4624,7 @@ H['v71-notifications']=async()=>{await A.refreshNotices(true);const isOff=s().re
 H['v71-notification-open']=b=>{const n=(A.notices?.items||[]).find(item=>item.id===b.dataset.id);if(!n){H['v71-transfer-detail']?.(b);return;}if(!n.read&&!Q.offline){n.read=true;A.updateBadge();void Q.request('notifications/'+encodeURIComponent(n.id)+'/read',{}).catch(()=>{n.read=false;A.updateBadge();});}const href=String(n.href||'');if(/^#(?:account|settings|admin)\/[a-z0-9-]+(?:\?[a-z0-9_=&%.-]*)?$/i.test(href)){M.closeModal();M.navTo(href.slice(1));return;}M.openModal(n.title,`<p>${E(n.body)}</p><p class="hint mt">${M.date(n.createdAt)}</p><div class="v71-dialog-actions">${M.btn('Закрыть','close','','primary small')}</div>`);};
 H['v71-notifications-read']=async()=>{if(Q.offline){offlineLedger().transfers.filter(t=>t.recipient===M.me().id).forEach(t=>t.seen=true);A.wallet=offlineView(M.me().id);M.save();}else{await Q.request('transfers-read',{});A.notices={items:(A.notices?.items||[]).map(n=>({...n,read:true})),unread:0};}A.updateBadge();M.toast('Уведомления прочитаны');H['v71-notifications']();};
 V.after.push((page,tab)=>{
- if(M.me()?.id!==loadedUser){A.wallet=null;draft={to:'',amount:'',note:''};pending=null;filter=savedHistoryFilter();loadedUser='';}
+ resetWalletOwner();
  if(M.me()&&Q.ready&&!loading)void A.refreshWallet();
  if(M.me()&&Q.ready)void A.refreshNotices();
  setTimeout(()=>A.updateBadge(),0);
@@ -5388,8 +5432,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     return `<div class="cm72-skin-view" ${interactive ? 'tabindex="0" role="group" aria-label="Скин игрока. Перетащи для поворота или используй стрелки клавиатуры."' : ''}><div class="cm72-skin-shadow"></div><div class="cm72-skin-model" data-texture="${E(texture)}" data-slim="${p.skin?.model === 'slim'}"><img class="cm72-skin-fallback" src="${asset(p.skin?.front || 'assets/skins/steve-front.png')}" alt="Скин игрока"></div>${interactive ? `<button type="button" class="cm72-skin-reset icon-btn" data-action="cm72-skin-reset" title="Вернуть ракурс" aria-label="Вернуть ракурс">${icon('refresh')}</button><span class="cm72-skin-instruction">Перетащи, чтобы повернуть</span>` : ''}</div>`;
   }
   function restoreSkin() {
-    const p = M.me(), saved = state().reviewPersonal?.skin;
-    if (p && saved && state().reviewPersonal.skinOwner === p.id) p.skin = saved;
+    const p=M.me(),saved=p&&applied.get(p.id);if(p&&saved)p.skin=saved;
   }
   const previousAccount = R.account;
   R.account = function (tab) {
@@ -5404,30 +5447,28 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   };
   function skinSettings() {
     const p = M.me();
-    const nick = p.premiumName || p.minecraftName || '';
-    const source = p.skin?.source;
-    const titles = { ely: 'Ely.by', mojang: 'Mojang', tlauncher: 'TLauncher', uploaded: 'загруженный', upload: 'загруженный' };
-    const label = source && titles[source] ? 'Скин с ' + titles[source] : 'Стандартный скин';
-    const connected = p.skinSource ? titles[p.skinSource] || p.skinSource : '';
+    const linked=p.gameLinkVerified===true;
     return `<section class="v7-settings-section cm72-skin-settings" id="cm72-skin-settings">
       <div class="cm72-skin-settings-preview">${skinStage(p)}</div>
       <div class="cm72-skin-settings-copy">
-        <h2>Твой скин</h2>
-        <p>Он отображается в личном кабинете, в списке игроков и в игре.</p>
-        <span class="cm72-skin-source">${label}${connected ? ' · подключено: ' + connected : ''}</span>
-        <label class="field">
-          Ник в лаунчере
-          <input id="cm72-premium-name" value="${E(nick)}" placeholder="Тот, под которым заходишь в игру" autocomplete="off">
-        </label>
-        <div class="cm72-upload-row">
-          <button type="button" class="btn primary" data-action="cm72-skin-check">Проверить и подтянуть</button>
-        </div>
-        <p class="hint" id="cm72-skin-found"></p>
-        <small>Сайт сам ищет скин на Ely.by, Mojang и в TLauncher по твоему нику. Зайдёшь в игру — подтянется автоматически, ничего делать не нужно.</small>
-        <p class="form-error" id="cm72-skin-error" role="alert"></p>
+        <h2>Скин Minecraft</h2>
+        ${linked ? `<p>Выбери готовый образ или загрузи свою текстуру.</p>
+        <p class="cm-skin-status" aria-live="polite">Проверяем текущий скин…</p>
+        <form id="cm-upload-skin" aria-label="Загрузить скин Minecraft">
+          <fieldset class="cm-skin-fieldset">
+            <legend>Своя текстура</legend>
+            <label class="field">Файл PNG<input type="file" name="texture" accept="image/png,.png" required></label>
+            <p class="hint">64 × 64 или 64 × 32 пикселя, до 64 КБ.</p>
+            <label class="field">Модель<select name="model"><option value="classic">Обычная · Стив</option><option value="slim">Узкие руки · Алекс</option></select></label>
+            <div class="cm-skin-controls"><button class="btn primary" type="submit">Сохранить скин</button><button type="button" class="btn ghost" data-action="cm-skin-reset">Вернуть стандартный</button></div>
+          </fieldset>
+        </form>
+        <details><summary>Готовые образы</summary><div class="cm-skin-presets" aria-live="polite">Загрузка…</div></details>
+        <p class="form-error" id="cm72-skin-error" role="alert"></p>` : `<p>Скин хранится у игрового профиля.</p><a class="btn primary" href="#account/link">Привязать Minecraft</a>`}
       </div>
     </section>`;
   }
+  api.skinSettings = skinSettings;
   const previousSettings = R.settings;
   R.settings = function (tab = 'profile') {
     restoreSkin(); const html = previousSettings(tab); if (!M.me()) return html;
@@ -5443,62 +5484,135 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   };
 
   async function readSkin(file, model) {
-    if (file.type !== 'image/png' || file.size > 2 * 1024 * 1024) throw new Error('Нужен PNG до 2 МБ.');
+    if (!file || file.size > 64 * 1024 || (file.type !== 'image/png' && !/\.png$/i.test(file.name))) throw new Error('Нужен PNG до 64 КБ.');
     const texture = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Не удалось прочитать файл.')); reader.readAsDataURL(file); });
     const im = await loadImage(texture);
     if (im.width !== 64 || ![32, 64].includes(im.height)) throw new Error('Размер скина: 64×64 или 64×32.');
-    const modern = im.height === 64, arm = modern && model === 'slim' ? 3 : 4;
-    const flat = (w, h, parts) => {
-      const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
-      const ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = false;
-      for (const [x, y, sw, sh, dx, dy, mirror] of parts) {
-        ctx.save(); if (mirror) { ctx.translate(dx + sw, dy); ctx.scale(-1, 1); ctx.drawImage(im, x, y, sw, sh, 0, 0, sw, sh); }
-        else ctx.drawImage(im, x, y, sw, sh, dx, dy, sw, sh); ctx.restore();
-      }
-      return canvas.toDataURL('image/png');
-    };
-    const front = [[8,8,8,8,4,0],[20,20,8,12,4,8],[44,20,arm,12,4-arm,8],[4,20,4,12,4,20]];
-    const back = [[24,8,8,8,4,0],[32,20,8,12,4,8],[48+arm,20,arm,12,12,8],[12,20,4,12,8,20]];
-    if (modern) {
-      front.push([36,52,arm,12,12,8],[20,52,4,12,8,20],[20,36,8,12,4,8],[44,36,arm,12,4-arm,8],[52,52,arm,12,12,8],[4,36,4,12,4,20],[4,52,4,12,8,20]);
-      back.push([40+arm,52,arm,12,4-arm,8],[28,52,4,12,4,20],[32,36,8,12,4,8],[48+arm,36,arm,12,12,8],[56+arm,52,arm,12,4-arm,8],[12,36,4,12,8,20],[12,52,4,12,4,20]);
-    } else { front.push([44,20,4,12,12,8,true],[4,20,4,12,8,20,true]); back.push([52,20,4,12,0,8,true],[12,20,4,12,4,20,true]); }
-    front.push([40,8,8,8,4,0]); back.push([56,8,8,8,4,0]);
-    return { texture, model: modern ? model : 'classic', head: flat(8,8,[[8,8,8,8,0,0],[40,8,8,8,0,0]]), front: flat(16,32,front), back: flat(16,32,back), source: 'upload', at: Date.now() };
+    return { texture, model: im.height === 64 ? model : 'classic' };
   }
 
-  function saveSkin() { const p = M.me(); state().reviewPersonal ||= {}; state().reviewPersonal.skin = M.clone(p.skin); state().reviewPersonal.skinOwner = p.id; M.save(); }
-  // Скин хранится на сервере: иначе он виден только в этом браузере.
-  H['cm72-skin-default'] = async () => {
-    const p = M.me(), name = p.id === 'demo-admin' ? 'alex' : 'steve';
-    p.skin = { texture: `assets/skins/${name}.png`, head: `assets/skins/${name}-head.png`, front: `assets/skins/${name}-front.png`, back: `assets/skins/${name}-back.png`, source: 'default', model: name === 'alex' ? 'slim' : 'classic' };
-    if (X && X.live) { try { await X.request('/account/skin', { method: 'DELETE' }); } catch (err) { M.toast(err.message, true); return; } }
-    saveSkin(); M.render(); M.toast('Стандартный скин восстановлен.');
+  const skinState = new Map(), applied = new Map();
+  function applySkinData(model, root, owner){
+    if(M.me()?.id!==owner||!root?.isConnected)return;
+    const label=root.querySelector('.cm-skin-status');
+    if(label){
+      const seconds=Number(model.gameSync?.intervalSeconds);
+      const sync=model.gameSync?.available===true;
+      label.dataset.state=sync?'ready':'error';
+      label.textContent=(model.skin?'Свой скин сохранён. ':'Используется стандартный скин. ')+(sync?(seconds>0?'В игре обновится примерно за '+seconds+' сек.':'Игровой сервер получит изменение.'): 'Синхронизация с Minecraft сейчас недоступна.');
+    }
+    const reset=root.querySelector('[data-action="cm-skin-reset"]');if(reset)reset.disabled=!model.skin;
+    const style=root.querySelector('select[name=model]');if(style&&model.skin)style.value=model.skin.slim?'slim':'classic';
+    const p=M.me();
+    if(model.skin?.texture){
+      const skin={...model.skin,source:'upload'};
+      p.skin=skin;applied.set(owner,skin);
+    }else if(applied.has(owner)||['upload','uploaded'].includes(p.skin?.source)){
+      delete p.skin;applied.delete(owner);
+    }
+    const stage=root.querySelector('.cm72-skin-model');
+    const texture=asset(model.skin?.texture||p.skin?.texture||'assets/skins/steve.png');
+    if(stage&&(stage.dataset.texture!==texture||stage.dataset.slim!==String(!!model.skin?.slim))){
+      stage.dataset.texture=texture;stage.dataset.slim=String(!!model.skin?.slim);
+      delete stage.dataset.bound;void bindSkins();
+    }
+  }
+  async function loadSkinPanel(root,{force=false}={}){
+    const owner=M.me()?.id;
+    if(!owner||!root?.querySelector('#cm-upload-skin'))return;
+    if(!force){
+      const cached=skinState.get(owner);
+      if(cached?.data&&Date.now()-cached.at<15000){applySkinData(cached.data,root,owner);return;}
+      if(cached?.promise){try{applySkinData(await cached.promise,root,owner);}catch{}return;}
+    }
+    const promise=X.request('/account/skin');
+    skinState.set(owner,{promise});
+    try{
+      const data=await promise;
+      if(skinState.get(owner)?.promise!==promise)return;
+      skinState.set(owner,{data,at:Date.now()});applySkinData(data,root,owner);
+    }catch(error){
+      if(skinState.get(owner)?.promise===promise)skinState.delete(owner);
+      if(!root.isConnected||M.me()?.id!==owner)return;
+      const label=root.querySelector('.cm-skin-status');if(label){label.textContent='Не удалось проверить скин. Обнови страницу или повтори позже.';label.dataset.state='error';}
+    }
+  }
+  async function bindSkinPresets(root){
+    const details=root.querySelector('details'),target=root.querySelector('.cm-skin-presets');
+    if(!details||!target)return;
+    details.addEventListener('toggle',async()=>{
+      if(!details.open||target.dataset.ready)return;
+      try{
+        const data=await X.request('/skins/presets');
+        const entries=(data.presets||[]).filter(p=>/^\/[a-z0-9_/-]+\.png$/i.test(p.texture)&&/^\/[a-z0-9_/-]+\.png$/i.test(p.avatar));
+        target.replaceChildren();
+        for(const row of entries){
+          const button=document.createElement('button');button.type='button';button.className='btn ghost small';button.dataset.action='cm-skin-preset';
+          button.dataset.preset=row.id;
+          const img=document.createElement('img');img.src=row.avatar;img.alt='';
+          const name=document.createElement('span');name.textContent=row.name;button.append(img,name);target.append(button);
+        }
+        if(!entries.length)target.textContent='Готовых скинов пока нет.';
+        target.dataset.ready='true';
+      }catch{target.textContent='Список недоступен. Закрой и открой раздел, чтобы повторить.';}
+    });
+  }
+  async function changeSkin(root,execute){
+    const owner=M.me()?.id;if(!owner||!root?.isConnected||root.dataset.saving)return;
+    root.dataset.saving='true';
+    const form=root.querySelector('fieldset');
+    const error=root.querySelector('#cm72-skin-error');
+    error.textContent='';if(form)form.disabled=true;
+    for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=true;
+    try{
+      await execute();
+      if(M.me()?.id!==owner||!root.isConnected)return;
+      try { await loadSkinPanel(root,{force:true}); } catch {}
+      M.toast('Изменение скина сохранено на сайте.');
+    }catch(err){if(root.isConnected)error.textContent=err.message||'Не удалось сохранить скин.';}
+    finally{
+      delete root.dataset.saving;
+      if(form)form.disabled=false;
+      for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=false;
+    }
+  }
+  H['cm-skin-preset']=b=>{
+    const preset=b.dataset.preset;if(!/^[a-z0-9_-]+$/i.test(preset))return;
+    return changeSkin(b.closest('#cm72-skin-settings'),()=>X.request('/account/skin',{method:'POST',body:{preset}}));
   };
-  H['cm72-skin-check'] = async b => {
-    const name = (el('cm72-premium-name')?.value || '').trim();
-    const error = el('cm72-skin-error'), found = el('cm72-skin-found');
-    if (error) error.textContent = '';
-    if (found) found.textContent = '';
-    if (!name) { if (error) error.textContent = 'Укажи ник, под которым заходишь в игру.'; return; }
-    b.disabled = true;
-    try {
-      const sources = await X.request('/account/skin-source', { method: 'POST', body: { name } });
-      const me = M.me();
-      me.premiumName = name;
-      if (sources.skin) me.skin = Object.assign({}, sources.skin, { source: 'external' });
-      saveSkin(); M.render();
-      M.toast('Скин подтянут.');
-    } catch (err) {
-      if (error) error.textContent = err.message; else M.toast(err.message, true);
-    } finally { b.disabled = false; }
-  };
+  H['cm-skin-reset']=b=>changeSkin(b.closest('#cm72-skin-settings'),()=>X.request('/account/skin',{method:'DELETE'}));
+  V.after.push((page,tab)=>{
+    if(page!=='settings'||(tab&&tab!=='profile'))return;
+    const root=el('cm72-skin-settings');
+    if(!root||root.dataset.skinBound)return;
+    root.dataset.skinBound='true';
+    if(M.UI?.params?.get('section')==='skin'){
+      requestAnimationFrame(()=>{
+        if(!root.isConnected)return;
+        root.setAttribute('tabindex','-1');
+        root.scrollIntoView({block:'start',behavior:'instant'});
+        root.focus({preventScroll:true});
+      });
+    }
+    void loadSkinPanel(root);
+    void bindSkinPresets(root);
+    root.querySelector('#cm-upload-skin')?.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const f=e.currentTarget, file=f.elements.texture.files?.[0], mode=f.elements.model.value;
+      if(!file)return;
+      await changeSkin(root,async()=>{
+        const skin=await readSkin(file,mode);
+        await X.request('/account/skin',{method:'POST',body:{image:String(skin.texture).split(',')[1],slim:skin.model==='slim'}});
+      });
+    });
+  });
   H['cm72-skin-reset'] = b => { api.skinYaw = -25; api.skinPitch = -6; rotateSkin(b.closest('.cm72-skin-view')); };
   function rotateSkin(stage) { const model = stage?.querySelector('.cm72-skin-model'); if (model) model.style.transform = `rotateX(${api.skinPitch}deg) rotateY(${api.skinYaw}deg)`; }
   async function bindSkins() {
     for (const model of document.querySelectorAll('.cm72-skin-model:not([data-bound])')) {
       model.dataset.bound = 'true'; const stage = model.closest('.cm72-skin-view'); rotateSkin(stage);
-      try { const html = await skinGeometry(model.dataset.texture, model.dataset.slim === 'true'); if (model.isConnected) { model.innerHTML = html; model.dataset.rendered = 'true'; } }
+      const texture=model.dataset.texture, slim=model.dataset.slim;
+      try { const html = await skinGeometry(texture, slim === 'true'); if (model.isConnected&&model.dataset.texture===texture&&model.dataset.slim===slim) { model.innerHTML = html; model.dataset.rendered = 'true'; } }
       catch (_) { stage?.classList.add('cm72-skin-static'); }
       if (!stage || stage.dataset.dragBound) continue; stage.dataset.dragBound = 'true';
       let dragging = null;
@@ -5516,24 +5630,6 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     reader.onerror = () => reject(new Error('Не удалось прочитать файл скина.'));
     reader.readAsDataURL(file);
   });
-  document.addEventListener('change', async e => {
-    if (e.target.id === 'cm72-skin-file') {
-      const file = e.target.files?.[0]; if (!file || !M.me()) return;
-      const oldModel = el('cm72-skin-kind')?.value || 'classic';
-      try {
-        const skin = await readSkin(file, oldModel);
-        if (X && X.live) {
-          const image = await fileToBase64(file);
-          const saved = await X.request('/account/skin', { method: 'POST', body: { image, slim: oldModel === 'slim' } });
-          Object.assign(skin, saved.skin || {});
-        }
-        M.me().skin = skin; saveSkin(); M.render(); M.toast('Скин обновлён.');
-      }
-      catch (err) { if (el('cm72-skin-error')) el('cm72-skin-error').textContent = err.message; else M.toast(err.message, true); }
-    }
-    if (e.target.id === 'cm72-skin-kind' && M.me()) { M.me().skin ||= { texture: 'assets/skins/steve.png' }; M.me().skin.model = e.target.value; saveSkin(); M.render(); }
-  });
-  document.addEventListener('keydown', e => { if (e.target.id === 'cm72-upload-trigger' && ['Enter', ' '].includes(e.key)) { e.preventDefault(); el('cm72-skin-file')?.click(); } });
 
   // Local quality-of-life feedback, without extra calls to the Minecraft server.
   H['cm72-top'] = () => window.scrollTo({ top: 0, behavior: motion() ? 'smooth' : 'instant' });
@@ -5709,16 +5805,17 @@ const permitted=p=>X.canAdmin()&&CM6Domain.canManage(M.me(),p);
 const slotName=(i,kind)=>kind==='ender'?'Ячейка '+(i+1):({36:'Ботинки',37:'Поножи',38:'Нагрудник',39:'Шлем',40:'Левая рука'}[i]|| (i<9?'Быстрый доступ '+(i+1):'Ячейка '+(i+1)));
 const itemName=item=>item?.name||W.materialName(item?.customId||item?.id)||'Предмет';
 const snapshot=(p,kind)=>X.snapshot(p,kind);
+const canMutate=(p,kind)=>permitted(p)&&!snapshot(p,kind)?.readOnly&&(!X.live||window.CMProduction?.capabilities?.inventoryMutation===true);
 function cell(p,kind,list,index){const it=list[index],active=selected.player===p.id&&selected.kind===kind&&selected.slot===index;
  return `<button type="button" class="cm73-slot ${it?'occupied':''} ${active?'selected':''}" data-action="v73-inv-slot" data-player="${E(p.id)}" data-kind="${kind}" data-slot="${index}" aria-label="${E(slotName(index,kind)+(it?': '+itemName(it)+', '+it.qty+' шт.':': пусто'))}" aria-pressed="${active}" title="${E(it?itemName(it):slotName(index,kind))}">${it?W.texture(it.customId||it.id,34):''}${it&&it.qty>1?`<b>${it.qty}</b>`:''}${it?.durability!=null?`<i class="cm73-durability" style="--durability:${Math.max(0,Math.min(1,it.durability))*100}%"></i>`:''}${index<9&&kind==='inventory'?`<small>${index+1}</small>`:''}</button>`;
 }
 function inspector(p,kind){const snap=snapshot(p,kind),it=D.slots(snap,kind)[selected.player===p.id&&selected.kind===kind?selected.slot:-1];
- if(!it)return `<div class="cm73-inspector-empty">${icon('mouse-pointer')}<strong>Выбери предмет</strong><p>Нажми на ячейку, чтобы увидеть свойства. ПКМ открывает действия.</p><small>На телефоне достаточно обычного нажатия.</small></div>`;
- return `<div class="cm73-inspector-title">${W.texture(it.customId||it.id,52)}<div><strong>${E(itemName(it))}</strong><span>${E(slotName(it.slot,kind))}</span></div></div><dl class="detail-specs"><div><dt>Количество</dt><dd>${it.qty} шт.</dd></div>${it.durability!=null?`<div><dt>Прочность</dt><dd>${Math.round(it.durability*100)}%</dd></div>`:''}</dl><code class="cm73-item-id">${E(it.customId||it.id)}</code>${Object.keys(it.enchantments||{}).length?`<div class="cm73-enchantments">${Object.entries(it.enchantments).map(([key,lvl])=>`<span>${E(({efficiency:'Эффективность',unbreaking:'Прочность',mending:'Починка',sharpness:'Острота',protection:'Защита',power:'Сила'})[key]||key)} ${E(lvl)}</span>`).join('')}</div>`:''}<div class="cm73-inspector-actions">${M.btn('Изъять предметы','v73-inv-remove','minus','cm73-danger',`data-player="${E(p.id)}" data-kind="${kind}" data-slot="${it.slot}" ${permitted(p)?'':'disabled'}`)}<button type="button" class="btn ghost small" data-action="v73-copy-item" data-id="${E(it.customId||it.id)}">${icon('copy')}Копировать ID</button></div>`;
+ if(!it)return `<div class="cm73-inspector-empty">${icon('mouse-pointer')}<strong>Выбери предмет</strong><p>Нажми на ячейку, чтобы увидеть свойства предмета.</p><small>На телефоне достаточно обычного нажатия.</small></div>`;
+ return `<div class="cm73-inspector-title">${W.texture(it.customId||it.id,52)}<div><strong>${E(itemName(it))}</strong><span>${E(slotName(it.slot,kind))}</span></div></div><dl class="detail-specs"><div><dt>Количество</dt><dd>${it.qty} шт.</dd></div>${it.durability!=null?`<div><dt>Прочность</dt><dd>${Math.round(it.durability*100)}%</dd></div>`:''}</dl><code class="cm73-item-id">${E(it.customId||it.id)}</code>${Object.keys(it.enchantments||{}).length?`<div class="cm73-enchantments">${Object.entries(it.enchantments).map(([key,lvl])=>`<span>${E(({efficiency:'Эффективность',unbreaking:'Прочность',mending:'Починка',sharpness:'Острота',protection:'Защита',power:'Сила'})[key]||key)} ${E(lvl)}</span>`).join('')}</div>`:''}<div class="cm73-inspector-actions">${canMutate(p,kind)?M.btn('Изъять предметы','v73-inv-remove','minus','cm73-danger',`data-player="${E(p.id)}" data-kind="${kind}" data-slot="${it.slot}"`):''}<button type="button" class="btn ghost small" data-action="v73-copy-item" data-id="${E(it.customId||it.id)}">${icon('copy')}Копировать ID</button></div>`;
 }
 function view(p,kind='inventory',compact=false){
  if(!X.canAdmin())return '';kind=kind==='ender'?'ender':'inventory';const snap=snapshot(p,kind),list=D.slots(snap,kind),n=list.filter(Boolean).length;
- return `<section class="cm73-inventory ${compact?'compact':''}" data-player="${E(p.id)}" data-kind="${kind}" data-search-target="inventory"><div class="cm73-inventory-head"><div><h2>Инвентари</h2><small>${E(p.name)} · ${snap?'Снимок от '+M.date(snap.at,true):'Снимок не получен'}</small></div>${M.btn('JSON','v73-inv-export','download','small ghost',`data-player="${E(p.id)}" data-kind="${kind}"`)}</div><div class="cm73-inventory-tabs" role="group" aria-label="Контейнер игрока">${[['inventory','Инвентарь','bag'],['ender','Эндер-сундук','package']].map(([key,name,ic])=>`<button type="button" data-action="v73-inv-tab" data-kind="${key}" data-player="${E(p.id)}" class="${kind===key?'active':''}" aria-pressed="${kind===key}">${icon(ic)}${name}</button>`).join('')}</div><div class="cm73-inventory-body"><div class="cm73-inventory-board">${kind==='inventory'?`<div class="cm73-gear"><span class="cm73-grid-label">Снаряжение</span><div>${[39,38,37,36,40].map(i=>`<label>${cell(p,kind,list,i)}<span>${slotName(i,kind)}</span></label>`).join('')}</div></div><span class="cm73-grid-label">Основной инвентарь</span><div class="cm73-slot-grid" role="group" aria-label="27 основных ячеек">${Array.from({length:27},(_,i)=>cell(p,kind,list,i+9)).join('')}</div><span class="cm73-grid-label">Быстрый доступ</span><div class="cm73-slot-grid">${Array.from({length:9},(_,i)=>cell(p,kind,list,i)).join('')}</div>`:`<span class="cm73-grid-label">Личный сундук · 27 ячеек</span><div class="cm73-slot-grid" role="group" aria-label="Эндер-сундук">${Array.from({length:27},(_,i)=>cell(p,kind,list,i)).join('')}</div>`}<p class="cm73-inventory-caption"><span>${n} / ${kind==='ender'?27:41} занято</span><span>${icon('mouse-pointer')}ПКМ — действия</span></p>${!snap?'<p class="cm73-hint">Пустая сетка не означает пустой инвентарь: снимок ещё не получен.</p>':''}</div><aside class="cm73-inspector" aria-live="polite">${inspector(p,kind)}</aside></div><div class="cm73-inventory-foot">${icon('shield')}Изменения требуют причины и сохраняются в журнале. Снимок приходит с игрового сервера.</div></section>`;
+ return `<section class="cm73-inventory ${compact?'compact':''}" data-player="${E(p.id)}" data-kind="${kind}" data-search-target="inventory"><div class="cm73-inventory-head"><div><h2>Инвентари</h2><small>${E(p.name)} · ${snap?'Снимок от '+M.date(snap.at,true):'Снимок не получен'}</small></div>${M.btn('JSON','v73-inv-export','download','small ghost',`data-player="${E(p.id)}" data-kind="${kind}"`)}</div><div class="cm73-inventory-tabs" role="group" aria-label="Контейнер игрока">${[['inventory','Инвентарь','bag'],['ender','Эндер-сундук','package']].map(([key,name,ic])=>`<button type="button" data-action="v73-inv-tab" data-kind="${key}" data-player="${E(p.id)}" class="${kind===key?'active':''}" aria-pressed="${kind===key}">${icon(ic)}${name}</button>`).join('')}</div><div class="cm73-inventory-body"><div class="cm73-inventory-board">${kind==='inventory'?`<div class="cm73-gear"><span class="cm73-grid-label">Снаряжение</span><div>${[39,38,37,36,40].map(i=>`<label>${cell(p,kind,list,i)}<span>${slotName(i,kind)}</span></label>`).join('')}</div></div><span class="cm73-grid-label">Основной инвентарь</span><div class="cm73-slot-grid" role="group" aria-label="27 основных ячеек">${Array.from({length:27},(_,i)=>cell(p,kind,list,i+9)).join('')}</div><span class="cm73-grid-label">Быстрый доступ</span><div class="cm73-slot-grid">${Array.from({length:9},(_,i)=>cell(p,kind,list,i)).join('')}</div>`:`<span class="cm73-grid-label">Личный сундук · 27 ячеек</span><div class="cm73-slot-grid" role="group" aria-label="Эндер-сундук">${Array.from({length:27},(_,i)=>cell(p,kind,list,i)).join('')}</div>`}<p class="cm73-inventory-caption"><span>${n} / ${kind==='ender'?27:41} занято</span><span>${icon('mouse-pointer')}${canMutate(p,kind)?'ПКМ — действия':'Только просмотр'}</span></p>${!snap?'<p class="cm73-hint">Пустая сетка не означает пустой инвентарь: снимок ещё не получен.</p>':''}</div><aside class="cm73-inspector" aria-live="polite">${inspector(p,kind)}</aside></div><div class="cm73-inventory-foot">${icon('shield')}${canMutate(p,kind)?'Изменения требуют причины и сохраняются в журнале.':'Снимок только для просмотра. Предметы и их количество здесь не меняются.'}</div></section>`;
 }
 function refreshSelection(){const p=getPlayer(selected.player);if(!p)return;document.querySelectorAll('.cm73-inventory').forEach(host=>{if(host.dataset.player!==p.id||host.dataset.kind!==selected.kind)return;host.querySelectorAll('.cm73-slot').forEach(b=>{const on=Number(b.dataset.slot)===selected.slot;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on));});host.querySelector('.cm73-inspector').innerHTML=inspector(p,selected.kind);});}
 function open(p,kind='inventory',slot=null){closeContext();selected={player:p.id,kind,slot};M.openModal('Инвентарь · '+E(p.name),view(p,kind,true),'cm73-inventory-dialog');}
@@ -5729,13 +5826,13 @@ H['v73-inv-export']=b=>{const p=getPlayer(b.dataset.player),snap=snapshot(p,b.da
 H['v73-copy-item']=b=>M.copyText(b.dataset.id);
 H['v73-inv-remove']=b=>{
  closeContext();const p=getPlayer(b.dataset.player),kind=b.dataset.kind||'inventory',slot=Number(b.dataset.slot),snap=snapshot(p,kind),it=D.slots(snap,kind)[slot];
- if(!p||!it||!permitted(p))return M.toast('Нельзя изменить эту ячейку.',true);
+ if(!p||!it||!canMutate(p,kind))return M.toast('Нельзя изменить эту ячейку.',true);
  pending={player:p.id,kind,slot,expected:D.fingerprint(snap,kind)};
  M.openModal('Изъять предметы',`<div class="cm73-item-detail-head">${W.texture(it.customId||it.id,56)}<div><strong>${E(itemName(it))}</strong><span>${E(p.name)} · ${E(slotName(slot,kind))}</span></div></div><div class="cm-danger-note" role="alert">${icon('alert')}<div><strong>Изъятие из живой игры</strong><p>Предметы спишутся из инвентаря игрока сразу. Вернуть их можно только восстановлением из снимка, если он есть.</p></div></div><form data-form="v73-inv-remove">${V.field('Сколько изъять','qty',it.qty,'number',`required min="1" max="${it.qty}" step="1"`)}<p class="hint">В стопке ${it.qty} шт. Остальные ячейки не изменятся.</p>${V.area('Причина — только для администрации','reason','',2,'required minlength="3" maxlength="240"')}${V.field('Введите «ИЗЪЯТЬ» для подтверждения','confirmWord','','text','required autocomplete="off" spellcheck="false" placeholder="ИЗЪЯТЬ"')}<div class="form-error" role="alert"></div><div class="v71-dialog-actions">${M.btn('К инвентарю','v73-inv-back','arrow-left','ghost')}<button type="submit" class="btn cm73-danger">${icon('minus')}Изъять из снимка</button></div></form>`,'cm73-remove-dialog');
 };
 H['v73-inv-back']=()=>{if(pending)open(getPlayer(pending.player),pending.kind,pending.slot);};
 F['v73-inv-remove']=async(f,data)=>{
- if(!pending)throw Error('Сначала выберите предмет.');const p=getPlayer(pending.player);if(!permitted(p))throw Error('Недостаточно прав.');
+ if(!pending)throw Error('Сначала выберите предмет.');const p=getPlayer(pending.player);if(!canMutate(p,pending.kind))throw Error('Эта копия инвентаря доступна только для просмотра.');
  if(String(data.get('confirmWord')||'').trim().toUpperCase()!=='ИЗЪЯТЬ')throw Error('Для подтверждения введите «ИЗЪЯТЬ».');
  const snap=snapshot(p,pending.kind),reason=String(data.get('reason')||'').trim();
  const result=await X.request('/admin/players/'+encodeURIComponent(p.id)+'/inventory/remove',{method:'POST',body:{kind:pending.kind,slot:pending.slot,quantity:Number(data.get('qty')),expectedVersion:snap?.version||'',reason,key:f.dataset.key||(f.dataset.key=X.uid('inventory'))}});
@@ -5743,7 +5840,7 @@ F['v73-inv-remove']=async(f,data)=>{
 };
 function closeContext(){document.getElementById('cm73-slot-menu')?.remove();}
 function context(b,x,y){
- closeContext();select(b);const p=getPlayer(b.dataset.player),it=D.slots(snapshot(p,b.dataset.kind),b.dataset.kind)[Number(b.dataset.slot)];if(!it)return;
+ closeContext();select(b);const p=getPlayer(b.dataset.player),it=D.slots(snapshot(p,b.dataset.kind),b.dataset.kind)[Number(b.dataset.slot)];if(!it||!canMutate(p,b.dataset.kind))return;
  const menu=document.createElement('div');menu.id='cm73-slot-menu';menu.className='cm73-slot-menu';menu.setAttribute('role','menu');
  menu.innerHTML=`<strong>${E(itemName(it))}</strong><small>${it.qty} шт. · ${E(slotName(it.slot,b.dataset.kind))}</small><button type="button" role="menuitem" data-action="v73-inv-remove" data-player="${E(p.id)}" data-kind="${b.dataset.kind}" data-slot="${it.slot}" ${permitted(p)?'':'disabled'}>${icon('minus')}Изъять предметы…</button><button type="button" role="menuitem" data-action="v73-copy-item" data-id="${E(it.customId||it.id)}">${icon('copy')}Копировать ID</button>`;
  // Native dialogs are in the top layer; keep this menu in that layer too.
@@ -6173,12 +6270,29 @@ F['production-mc-confirm']=async(f,d)=>{
 
 P.refreshInventory=async id=>{
  const r=await X.request('/admin/players/'+encodeURIComponent(id)+'/inventory'),p=M.state.players.find(p=>p.id===id),snap=r.snapshot;
+ if(!snap)throw Error('Снимок инвентаря не получен.');
  M.state.playerSnapshots=M.state.playerSnapshots.filter(x=>x.playerId!==id);
- for(const [kind,key,version] of [['inventory','inventory','inventoryVersion'],['ender','enderChest','enderVersion']]){
-  M.state.playerSnapshots.push({id:snap.id+'-'+kind,playerId:id,player:p?.name||snap.player,kind,at:snap.capturedAt,source:'live',version:snap[version],slots:(snap[key]||[]).filter(x=>x.amount>0&&x.material!=='AIR').map(x=>({...x,id:'minecraft:'+x.material.toLowerCase(),qty:x.amount}))});
+ if(snap.readOnly){
+  for(const [kind,key] of [['inventory','inventory'],['ender','ender'],['equipment','equipment']]){
+     const gear={feet:36,legs:37,chest:38,head:39,offhand:40,off_hand:40};
+   const slots=(snap[key]||[]).map(x=>({...x,slot:typeof x.slot==='number'?x.slot:gear[String(x.slot).toLowerCase()]}));
+   if(kind==='inventory')for(const x of (snap.equipment||[])){
+    const slot=typeof x.slot==='number'?x.slot:gear[String(x.slot).toLowerCase()];
+    if(Number.isInteger(slot)&&slot>=36&&slot<=40&&!slots.some(row=>row.slot===slot))slots.push({...x,slot});
+   }
+   const rows=slots.filter(row=>Number.isSafeInteger(row.count)&&row.count>0&&Number.isInteger(row.slot));
+   M.state.playerSnapshots.push({id:id+'-'+kind+'-'+snap.updatedAt,playerId:id,player:p?.name||snap.name,kind,at:snap.updatedAt,source:'live',
+      readOnly:true,version:snap.version||'',slots:rows.map(x=>({...x,id:x.itemId,qty:x.count}))});
+  }
+ }else{
+  for(const [kind,key,version] of [['inventory','inventory','inventoryVersion'],['ender','enderChest','enderVersion']]){
+   M.state.playerSnapshots.push({id:snap.id+'-'+kind,playerId:id,player:p?.name||snap.player,kind,at:snap.capturedAt,source:'live',version:snap[version],
+      slots:(snap[key]||[]).filter(x=>x.amount>0&&x.material!=='AIR').map(x=>({...x,id:'minecraft:'+x.material.toLowerCase(),qty:x.amount}))});
+  }
  }
  return snap;
 };
+
 H['production-inventory-refresh']=async b=>{
  try{await P.refreshInventory(b.dataset.player);M.render();M.toast('Получен снимок Minecraft.');}
  catch(e){M.toast(e.message,true);}
@@ -6188,7 +6302,21 @@ const originalInventory=window.CM73?.inventory;
 
 const beforeAdminOverview=W.adminExtensions.overview;
 function metric(label,value){return '<section class="panel"><span class="label">'+label+'</span><strong class="production-metric">'+E(value)+'</strong></section>';}
-P.refreshHealth=async()=>{P.health=await X.request('/admin/health');};
+P.refreshHealth=async()=>{
+ const owner=M.me()?.id;
+ const [health,capabilities]=await Promise.allSettled([X.request('/admin/health'),X.request('/admin/actions')]);
+ if(owner!==M.me()?.id)return;
+ if(capabilities.status==='fulfilled'){
+  P.capabilities=capabilities.value;
+  CM6.applyActionRegistry?.(P.capabilities.actions||[]);
+ }else{
+  P.capabilities={actions:[],inventoryView:false,inventoryMutation:false,unsupportedReason:'Список действий недоступен.'};
+  CM6.applyActionRegistry?.([]);
+ }
+ if(health.status==='rejected')throw health.reason;
+ P.health=health.value;
+};
+
 function gameStatus(game,health=P.health){
  if(health?.error)return 'Нет доступа к проверке';
  if(!health)return 'Проверяется';
@@ -6196,6 +6324,16 @@ function gameStatus(game,health=P.health){
  if(game.online&&game.adapter)return 'Не все плагины готовы';
  if(game.online)return 'Игровой мост не отвечает';
  return 'Игровой сервер не отвечает';
+}
+function integrationPanel(game){
+ if(!game?.platform)return '';
+ const known=[['Привязка Minecraft',game.linkReady],['Игровой банк',game.bank],['Скины',game.gameSkinSync],
+  ['Карта',game.map],['Просмотр инвентаря',game.inventoryView]];
+ const badge=value=>value===true||value?.ready===true?['ok','Подключено']:value===false||value?.ready===false?['offline','Недоступно']:['unknown','Не проверено'];
+ const event=game.event?.active?'Волна '+(game.event.wave??'—')+', '+(game.event.phase||'идёт'):'Ивент не запущен';
+ return '<section class="panel cm-admin-integrations"><div class="panel-head"><div><h2>Интеграции Fabric</h2><p class="hint">Сборка: '+E(game.build||game.version||'не указана')+'</p></div>'+button('Проверить','production-health','refresh','ghost small')+'</div><ul>'
+  +known.map(([label,value])=>{const [state,text]=badge(value);return '<li><span>'+label+'</span><strong data-state="'+state+'">'+text+'</strong></li>';}).join('')
+  +'<li><span>Разлом</span><strong>'+E(game.online?event:'Состояние недоступно')+'</strong></li></ul></section>';
 }
 function databaseStatus(health){
  if(health?.error)return 'Нет доступа к проверке';
@@ -6210,7 +6348,7 @@ const attention=(label,count,href,text,ic)=>'<a class="v71-attention" href="'+hr
 W.adminExtensions.overview=()=>{
  const game=P.health?.game||M.state.game||{},{open,queue,drafts}=needs();
  const recent=(M.state.audit||[]).filter(r=>r.action!=='auth.login').slice(0,10);
- return '<div class="v6-server-summary">'+metric('Игровой сервер',gameStatus(game))+metric('Онлайн',game.players??'—')+metric('База сайта',databaseStatus(P.health))+'</div>'
+ return '<div class="v6-server-summary">'+metric('Игровой сервер',gameStatus(game))+metric('Онлайн',game.players??'—')+metric('База сайта',databaseStatus(P.health))+'</div>'+integrationPanel(game)
   +'<section class="panel mt"><div class="panel-head"><h2>Требует внимания</h2></div><div class="v71-attention-grid">'
   +attention('Обращения',open.length,'#admin/requests',open.length?'Ждут ответа':'Всё разобрано','chat')
   +attention('Выдача заказов',queue.length,'#admin/finance?sub=orders',queue.length?'В очереди':'Очередь пуста','package')
@@ -6222,9 +6360,9 @@ W.adminExtensions.overview=()=>{
 };
 W.adminExtensions.system=()=>{
  const h=P.health,g=h?.game||{};
- return '<section class="panel"><h2>Подключения</h2>'+V.table(['Сервис','Состояние'],[['База сайта',E(databaseStatus(h))],['Minecraft',E(gameStatus(g,h))],['Платежи','Не подключены']])+'<div class="actions mt">'+button('Проверить подключения','production-health','refresh','ghost small')+'</div></section>'+(X.can('accounts.manage')?'<section class="panel mt"><h2>Аккаунты сайта</h2><p class="hint">Создай аккаунт или измени роль и доступ. Все изменения записываются в журнал.</p>'+button('Создать аккаунт','production-account-new','plus','primary mt')+V.table(['Аккаунт','Роль','Доступ',''],M.state.players.filter(p=>!p.gameOnly).map(p=>[E(p.displayName||p.name),E(p.serverRole||p.role),p.enabled?'Открыт':'Закрыт',p.id!==M.me()?.id?button('Изменить','production-account-edit','edit','small').replace('data-action="production-account-edit"','data-action="production-account-edit" data-id="'+E(p.id)+'"'):'Текущий аккаунт']))+'</section>':'')+(X.serverActionsPanel?X.serverActionsPanel():'');
+ return '<section class="panel"><h2>Подключения</h2>'+V.table(['Сервис','Состояние'],[['База сайта',E(databaseStatus(h))],['Minecraft',E(gameStatus(g,h))],['Сервис платежей',h?.payments?.configured?'Настроен':'Не подтверждён' ]])+'<div class="actions mt">'+button('Проверить подключения','production-health','refresh','ghost small')+'</div></section>'+integrationPanel(g)+(X.can('accounts.manage')?'<section class="panel mt"><h2>Аккаунты сайта</h2><p class="hint">Создай аккаунт или измени роль и доступ. Все изменения записываются в журнал.</p>'+button('Создать аккаунт','production-account-new','plus','primary mt')+V.table(['Аккаунт','Роль','Доступ',''],M.state.players.filter(p=>!p.gameOnly).map(p=>[E(p.displayName||p.name),E(p.serverRole||p.role),p.enabled?'Открыт':'Закрыт',p.id!==M.me()?.id?button('Изменить','production-account-edit','edit','small').replace('data-action="production-account-edit"','data-action="production-account-edit" data-id="'+E(p.id)+'"'):'Текущий аккаунт']))+'</section>':'')+(X.serverActionsPanel?X.serverActionsPanel():'');
 };
-H['production-health']=async()=>{await P.refreshHealth();M.render();};
+H['production-health']=async b=>{if(b)b.disabled=true;try{await P.refreshHealth();}catch(e){P.health={error:e.message};M.toast(e.message,true);}finally{M.render();}};
 H['production-account-new']=()=>M.openModal('Создать аккаунт','<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Обрати внимание</strong><p>Аккаунт получит доступ сразу после создания с выбранной ролью. Пароль передайте лично: сменить его владелец сможет только через восстановление доступа.</p></div></div><form data-form="production-account">'+field('Логин','name','','text','required pattern="[A-Za-z0-9_]{3,32}"')+field('Временный пароль','password','','password','required minlength="10" autocomplete="new-password"')+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],'player')+field('Причина','reason','','text','required minlength="3"')+V.actions('Создать аккаунт')+'</form>');
 F['production-account']=async(f,d)=>{await X.request('/admin/accounts',{method:'POST',body:Object.fromEntries(d)});await Q.reload();M.closeModal();M.toast('Аккаунт создан.');};
 H['production-account-edit']=b=>{const p=M.state.players.find(x=>x.id===b.dataset.id);if(!p)return;M.openModal('Доступ: '+E(p.name),'<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Изменение доступа</strong><p>Новая роль и закрытие доступа применяются сразу, а все сеансы этого аккаунта завершаются — человеку придётся войти заново. Роль «Администратор» даёт доступ почти ко всей админке.</p></div></div><form data-form="production-account-edit"><input type="hidden" name="id" value="'+E(p.id)+'">'+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],p.serverRole||p.role)+'<label class="check-row"><input type="checkbox" name="enabled" '+(p.enabled?'checked':'')+'>Доступ к сайту открыт</label>'+field('Причина','reason','','text','required minlength="3"')+field('Введите имя «'+E(p.name)+'» для подтверждения','confirmName','','text','required autocomplete="off" spellcheck="false" placeholder="'+E(p.name)+'"')+V.actions('Сохранить доступ')+'</form>');};
@@ -6260,44 +6398,74 @@ async function refreshShopAccount(){
    arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':error.message;
   }
  }finally{
-  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner)M.render();}
+  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner&&['account','shop','cart'].includes(M.UI.page))M.render();}
  }
 }
 H['production-ar-refresh']=refreshShopAccount;
-const previousAccount=M.renderers.account;
+const previousAccount=M.renderers.account, previousShop=M.renderers.shop, previousCart=M.renderers.cart;
+const orderTab=tab=>['orders',''].includes(tab||'')||tab==='overview'||tab==='profile';
 M.renderers.account=tab=>{
- const base=previousAccount(tab),owner=M.me()?.id||null;
+ const owner=M.me()?.id||null;
  resetShopOwner(owner);
- if(!owner||!['','overview','profile','orders'].includes(tab||''))return base;
- const model=arWallet.data;
- const orders=model?.orders||[];
- const wallet=model?(model.walletStatus&&model.walletStatus!=='ACTIVE'?' · счёт ограничен':''):'';
- const rows=orders.map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
-  E(x.claimable?'Заберите через /cmshop':(pickupLabels[x.deliveryStatus]||pickupLabels[x.status]||'Уточняется')),
+ if(!owner||!orderTab(tab))return previousAccount(tab);
+ const model=arWallet.data, pending=(model?.orders||[]).filter(row=>row.claimable).length;
+ const rows=(model?.orders||[]).map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
+  (x.claimable?'<span class="cm-pickup-ready">Забрать в Minecraft</span>':E(pickupLabels[x.deliveryStatus]||pickupLabels[x.status]||'Уточняется')),
   E(M.date(x.at,true))]);
- return base+'<section class="panel mt" aria-label="Игровая лавка"><div class="panel-head"><h2>Игровая лавка · AR</h2>'
+ const panel='<section id="cm-order-panel" class="panel cm-order-panel" aria-label="Заказы за АР"><div class="panel-head"><h2>'+(tab==='orders'?'Покупки за АР':'Получение покупок')+'</h2>'
   +button('Обновить','production-ar-refresh','refresh','ghost small')+'</div>'
-  +'<p>'+E(arWallet.error||(model?'Баланс: '+currencyLabel(model.balance)+wallet:'Загружаем игровой баланс…'))+'</p>'
-  +(model?'<p class="hint">Оплатите на сайте. Заберите предметы в Minecraft командой <code>/cmshop</code>.</p>'
-    +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Покупок за AR ещё нет.</p>'):'')
-  +M.link('Открыть магазин','#shop','arrow-right','small')+'</section>';
+  +'<div role="status">'+(arWallet.error?'<p>'+E(arWallet.error)+'</p>':model?'<span class="label">Доступно в банке</span><div class="cm-order-balance">'+E(currencyLabel(model.balance))+'</div>'+(model.walletStatus&&model.walletStatus!=='ACTIVE'?'<p>Операции по счёту ограничены.</p>':''):'<p>Запрашиваем игровой баланс…</p>')+'</div>'
+  +(model?'<p class="hint">'+(pending?'<strong>Готово к выдаче: '+pending+'</strong>. ':'')+'Зайди в Minecraft под привязанным ником, открой <code>/cmshop</code> и выбери заказ. Предмет останется в списке, если инвентарь заполнен.</p>'
+    +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Заказов за АР ещё нет.</p>'):'')
+  +M.link('В лавку','#shop','arrow-right','small')+'</section>';
+ if(tab==='orders')return '<header class="page-head"><div><h1>Покупки</h1><p>Заказы и получение предметов в Minecraft.</p></div></header>'+M.accountTabs('orders')+panel
+  +'<section class="panel mt cm-shop-ledger"><p>Пополнения CM и прежние операции хранятся отдельно в разделе доната.</p>'+M.link('Донат','#donate','arrow-right','ghost small')+'</section>';
+ return previousAccount(tab)+panel;
 };
+function shopGuide(){
+ const owner=M.me()?.id||null;resetShopOwner(owner);
+ return '<aside class="cm-shop-ledger" aria-label="Как работает покупка"><p><strong>АР</strong> списываются с игрового счёта. Предметы за АР выдаются через <code>/cmshop</code>. <strong>CM</strong> — отдельный баланс.</p>'
+  +M.link(owner?'Мои покупки':'Войти','#'+(owner?'account/orders':'auth/login'),'arrow-right','ghost small')+'</aside>';
+}
+M.renderers.shop=(...args)=>shopGuide()+previousShop(...args);
+M.renderers.cart=(...args)=>shopGuide()+previousCart(...args);
 V.after.push((page,tab)=>{
  resetShopOwner(M.me()?.id||null);
- if(page==='account'&&['','overview','profile','orders'].includes(tab||'')&&!arWallet.data&&!arWallet.error)
-  void refreshShopAccount();
+ if((page==='account'&&orderTab(tab)||page==='shop'||page==='cart')&&!arWallet.data&&!arWallet.error)void refreshShopAccount();
 });
+H['cm-bank-pin']=async()=>{
+ const wallet=await Q.request('bank/pin');
+ if(!wallet.minecraft)return M.navTo('account/link');
+ M.openModal(wallet.pin?'Сменить PIN игрового банка':'Установить PIN игрового банка',
+  '<p>PIN нужен для подтверждения перевода и покупки. Используй 4–8 цифр, не пароль от сайта.</p><form data-form="cm-bank-pin">'
+  +(wallet.pin?field('Текущий PIN','oldPin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="off"'):'')
+  +field('Новый PIN','pin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="new-password"')
+  +field('Повтори новый PIN','again','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="new-password"')+V.actions('Сохранить PIN')+'</form>');
+};
+F['cm-bank-pin']=async(form,data)=>{
+ const pin=String(data.get('pin')||'');
+ if(!/^\d{4,8}$/.test(pin)||new Set(pin).size===1)throw Error('Выбери от 4 до 8 цифр, не все одинаковые.');
+ if(pin!==data.get('again'))throw Error('Введённые PIN не совпадают.');
+ await Q.request('bank/pin',{pin,oldPin:String(data.get('oldPin')||'')});
+ M.closeModal();M.toast('PIN сохранён.');await window.CM71?.refreshWallet?.(true);
+};
+document.querySelector('[data-cm-skip]')?.addEventListener('click',e=>{
+ const target=document.getElementById('view');if(!target)return;
+ e.preventDefault();target.setAttribute('tabindex','-1');target.focus();target.scrollIntoView({block:'start'});
+});
+
 H['checkout']=()=>{
- if(!M.me())return M.navTo('auth/login');
+ if(!M.me()){window.CMAuthReturn?.('cart');return M.navTo('auth/login');}
  const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
  if(!items.length)return M.toast('Корзина пуста.',true);
  const currencies=new Set(items.map(x=>M.item(x.id)?.currency));
  if(currencies.size!==1)return M.toast('Покупки за AR и CM нужно оформить отдельно.',true);
  const total=items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0);
  const isAr=currencies.has('AR');
- M.openModal('Подтвердить покупку','<p>К списанию: <strong>'+E(isAr?currencyLabel(total):total+' CM')
+ const contents=JSON.stringify(items.map(x=>[x.id,x.qty]).sort());
+ M.openModal('Подтвердить покупку','<p>Подтверди списание: <strong>'+E(isAr?currencyLabel(total):total+' CM')
   +'</strong>. '+(isAr?'Получение в Minecraft: <code>/cmshop</code>.':'Получите предметы в игре.')
-  +'</p><form data-form="production-checkout" data-total="'+total+'">'
+  +'</p><form data-form="production-checkout" data-total="'+total+'" data-contents="'+E(contents)+'">'
   +field('PIN игрового банка','pin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="off"')+V.actions('Купить')+'</form>');
 };
 F['production-checkout']=async(f,d)=>{
@@ -6306,8 +6474,8 @@ F['production-checkout']=async(f,d)=>{
  const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
  const total=Number(f.dataset.total);
  const isAr=items.every(x=>M.item(x.id)?.currency==='AR');
- if(!items.length||total!==items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0))
-  throw Error('Корзина изменилась. Подтвердите её заново.');
+ if(!items.length||JSON.stringify(items.map(x=>[x.id,x.qty]).sort())!==f.dataset.contents||total!==items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0))
+  throw Error('Корзина изменилась. Закрой окно и подтверди покупку ещё раз.');
  const slot='copimine-ar-checkout:'+owner+':'+JSON.stringify([total,items.map(x=>[x.id,x.qty]).sort()]);
  let key=f.dataset.key;
  if(isAr){try{key=sessionStorage.getItem(slot)||key;}catch{}}
@@ -6417,6 +6585,13 @@ W.adminExtensions.releases=()=>{
  if(!r)return '<section class="panel" role="status"><h2>Центр управления релизами</h2><p>Читаем установленные плагины и контрольные суммы.</p></section>';
  if(r.error)return '<section class="panel"><h2>Центр управления релизами</h2><p class="hint">'+E(r.error)+'</p><div class="actions mt">'+button('Повторить','production-release-refresh','refresh','ghost small')+'</div></section>';
  const i=r.installed||{},plugins=i.plugins||[],staging=r.staging||[],ci=i.ci||null;
+ if(r.canDeploy===false||i.platform==='Fabric'){
+  const history=(r.releases||[]).map(row=>[E(row.version),E(releaseStatus[row.status]||row.status||'—'),E(row.actor_name||'—'),E(row.reason||'—')]);
+  return '<section class="panel cm-admin-integrations"><div class="panel-head"><h2>Сборка Fabric</h2>'+button('Обновить','production-release-refresh','refresh','ghost small')+'</div>'
+   +V.table(['Параметр','Фактическое состояние'],[['Платформа','Fabric'],['Minecraft',E(i.minecraft||'—')],['Версия сборки',E(i.build||'—')],['Источник',i.verifiedByGame?'Подтверждена игровым сервером':'Игровой сервер не подтвердил версию']])
+   +'<p class="hint">'+E(r.reason||'Установка Fabric через сайт недоступна. Обновляй сборку отдельным проверенным релизом на сервере.')+'</p></section>'
+   +(history.length?'<section class="panel mt"><h2>Журнал версий</h2>'+V.table(['Версия','Состояние','Кто','Причина'],history)+'</section>':'');
+ }
  const rows=(r.releases||[]).map(x=>{
   const id=E(x.id),state=releaseStatus[x.status]||x.status;
   const actions=(x.status==='blocked'?'':M.btn('Копия','production-release-backup','package','small','data-id="'+id+'"'))+(x.status==='prepared'||x.status==='blocked'?M.btn('Проверить','production-release-check','check','small','data-id="'+id+'"'):'')+(x.status==='checked'?M.btn('Установить','production-release-apply','server','small','data-id="'+id+'"'):'')+(x.backup?.jars?M.btn('Откатить','production-release-rollback','undo','small','data-id="'+id+'"'):'');
@@ -6498,10 +6673,11 @@ V.after.push((page,tab)=>{
  const send=document.getElementById('v71-send-error');
  if(send&&!document.getElementById('production-bank-pin'))send.insertAdjacentHTML('beforebegin',field('PIN игрового банка','pin','','password','id="production-bank-pin" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required'));
  if(page==='admin'&&tab==='players'){
-  document.querySelectorAll('.cm73-inventory').forEach(n=>{if(!n.querySelector('[data-action="production-inventory-refresh"]'))n.querySelector('.cm73-inventory-head')?.insertAdjacentHTML('beforeend',button('Обновить из игры','production-inventory-refresh','refresh','small').replace('data-action="production-inventory-refresh"','data-action="production-inventory-refresh" data-player="'+E(n.dataset.player)+'"'));});
+  document.querySelectorAll('.cm73-inventory').forEach(n=>{if(P.capabilities?.inventoryView!==false&&!n.querySelector('[data-action="production-inventory-refresh"]'))n.querySelector('.cm73-inventory-head')?.insertAdjacentHTML('beforeend',button('Обновить из игры','production-inventory-refresh','refresh','small').replace('data-action="production-inventory-refresh"','data-action="production-inventory-refresh" data-player="'+E(n.dataset.player)+'"'));});
  }
  // Каждая из этих загрузок заканчивается M.render(), поэтому повторный запрос
  // запускается только когда данных ещё нет — иначе страница рендерится по кругу.
+ const owner=M.me()?.id||null;if(owner!==P.healthOwner){P.healthOwner=owner;P.health=null;P.capabilities=null;P.monitor=null;P.releases=null;}
  if(page==='admin'&&!P.health&&!P.loading){P.loading=true;P.refreshHealth().then(()=>M.render()).catch(e=>{P.health={error:e.message};}).finally(()=>P.loading=false);}
  if(page==='admin'&&tab==='monitor'&&!P.monitor&&!P.monitorLoad){P.monitorLoad=true;P.refreshMonitor().then(()=>{if(!paintMonitor())M.render();}).catch(e=>{P.monitor={sample:null,history:[],error:e.message};M.render();}).finally(()=>P.monitorLoad=false);}
  if(page==='admin'&&tab==='monitor')P.monitorLive();else P.monitorStop();
@@ -7070,13 +7246,18 @@ async function api(path, body, method) {
     try {
       const route = sessionStorage.getItem(authReturnKey) || '';
       sessionStorage.removeItem(authReturnKey);
-      return /^account(?:\/[a-z-]+)?(?:\?ticket=[a-f0-9]+)?$/i.test(route) ? route : 'account/link';
-    } catch { return 'account/link'; }
+      return safeAuthReturn(route) ? route : 'account';
+    } catch { return 'account'; }
+  }
+  function safeAuthReturn(route) {
+    return /^(?:cart|shop|settings\/profile|account(?:\/[a-z-]+)?(?:\?(?:ticket=[a-f0-9-]+|tab=(?:overview|transfer|history)))?)$/i.test(route);
   }
 
   function saveAuthReturn(route) {
+    if(!safeAuthReturn(route))return;
     try { sessionStorage.setItem(authReturnKey, route); } catch { /* Optional navigation convenience. */ }
   }
+  window.CMAuthReturn=saveAuthReturn;
 
   function passField(label, name, autocomplete, placeholder, minlength = 0, hint = '') {
     return `<label class="field">${label}<span class="v7-pass-wrap"><input name="${name}" type="password" required${minlength ? ` minlength="${minlength}"` : ''} maxlength="256" autocomplete="${autocomplete}" placeholder="${placeholder}"${hint ? ` aria-describedby="auth-${name}-hint"` : ''}><button type="button" class="v7-pass-toggle" data-action="v7-pass-toggle" aria-label="Показать пароль" aria-pressed="false">${icon('eye')}</button></span>${hint ? `<small class="field-hint" id="auth-${name}-hint">${hint}</small>` : ''}<em class="v7-caps" data-caps-lock role="status" hidden>Caps Lock включён</em></label>`;
@@ -7084,9 +7265,9 @@ async function api(path, body, method) {
 
   function authMarkup(tab) {
     const registering = tab === 'register';
-    const title = registering ? 'Создать аккаунт' : 'Войти';
-    const intro = registering ? 'Создай логин и пароль. Затем привяжи Minecraft, чтобы видеть баланс и покупки.' : 'Введи логин и пароль.';
-    return `<div class="v7-auth-layout v9-auth-layout"><aside class="v7-auth-aside"><img src="${M.asset('assets/img/world.webp')}" alt="" decoding="async"></aside><section class="v7-auth-main"><h1>${title}</h1><p class="v7-auth-lead">${intro}</p><nav class="v7-auth-tabs" aria-label="Вход или регистрация"><a class="${registering ? '' : 'active'}" href="#auth/login"${registering ? '' : ' aria-current="page"'}>Вход</a><a class="${registering ? 'active' : ''}" href="#auth/register"${registering ? ' aria-current="page"' : ''}>Регистрация</a></nav><form data-form="${registering ? 'v7-register' : 'v7-login'}"><label class="field">Логин сайта<input name="username" type="text" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Логин сайта" value=""></label>${registering ? passField('Пароль', 'password', 'new-password', 'Пароль', 10, 'Минимум 10 символов.') + passField('Повтори пароль', 'repeat', 'new-password', 'Ещё раз', 10) + '<label class="check-row"><input type="checkbox" name="terms" required><span>Принимаю <a href="#rules">правила сервера</a></span></label>' : passField('Пароль', 'password', 'current-password', 'Пароль аккаунта') + '<label class="check-row"><input type="checkbox" name="remember" checked><span>Оставаться в аккаунте на этом устройстве<small class="v7-remember-hint">30 дней без повторного входа. Без галочки сеанс завершится при закрытии браузера.</small></span></label>' + '<details class="v7-2fa"><summary>Включена двухфакторная защита</summary><label class="field">Код из приложения<input name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6 цифр"></label></details>'}<div class="form-error" role="alert"></div><button type="submit" class="btn primary wide">${title}${icon('arrow-right')}</button></form>${registering ? '<p class="v7-auth-bottom">Уже зарегистрирован? <a href="#auth/login">Войти</a></p>' : '<p class="v7-auth-bottom">Нет аккаунта? <a href="#auth/register">Создать</a></p>'}</section></div>`;
+    const title = registering ? 'Создать аккаунт' : 'Вход в CopiMine';
+    const intro = registering ? 'Создай логин и пароль. Затем привяжи Minecraft, чтобы видеть баланс и покупки.' : 'Используй логин сайта. Он может отличаться от ника в Minecraft.';
+    return `<div class="v7-auth-layout v9-auth-layout"><aside class="v7-auth-aside cm-auth-scene"><img src="${M.asset('assets/photos/copimine-riverside-house.webp')}" alt="" decoding="async"><p><span>CopiMine</span><strong>Улица у спавна</strong></p></aside><section class="v7-auth-main"><h1>${title}</h1><p class="v7-auth-lead">${intro}</p><nav class="v7-auth-tabs" aria-label="Вход или регистрация"><a class="${registering ? '' : 'active'}" href="#auth/login"${registering ? '' : ' aria-current="page"'}>Вход</a><a class="${registering ? 'active' : ''}" href="#auth/register"${registering ? ' aria-current="page"' : ''}>Регистрация</a></nav><form data-form="${registering ? 'v7-register' : 'v7-login'}"><label class="field">Логин сайта<input name="username" type="text" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_]{3,32}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Логин сайта" value=""></label>${registering ? passField('Пароль', 'password', 'new-password', 'Пароль', 10, 'Минимум 10 символов.') + passField('Повтори пароль', 'repeat', 'new-password', 'Ещё раз', 10) + '<label class="check-row"><input type="checkbox" name="terms" required><span>Принимаю <a href="#rules">правила сервера</a></span></label>' : passField('Пароль', 'password', 'current-password', 'Пароль аккаунта') + '<label class="check-row"><input type="checkbox" name="remember"><span>Оставаться в аккаунте на этом устройстве<small class="v7-remember-hint">30 дней без повторного входа. Без галочки сеанс завершится при закрытии браузера.</small></span></label>' + '<details class="v7-2fa"><summary>Код 2FA (если включена защита)</summary><label class="field">Код из приложения<input name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6 цифр"></label></details>'}<div class="form-error" role="alert"></div><button type="submit" class="btn primary wide">${registering?'Создать аккаунт':'Войти'}${icon('arrow-right')}</button></form>${registering ? '<p class="v7-auth-bottom">Уже зарегистрирован? <a href="#auth/login">Войти</a></p>' : '<p class="v7-auth-bottom">Нет аккаунта? <a href="#auth/register">Создать</a> · <a href="#auth/reset">Забыл пароль</a></p>'}</section></div>`;
   }
 
   const capsHint = event => {
@@ -7159,7 +7340,7 @@ async function api(path, body, method) {
   // двумя согласиями. Этот слой рисует вход, а вход в аккаунт без подтверждения
   // не создаёт, поэтому перехватывать регистрацию ему нельзя.
   const registerAuth = typeof R.auth === 'function' ? R.auth : null;
-  R.auth = tab => (tab === 'register' && registerAuth ? registerAuth(tab) : authMarkup(tab === 'register' ? 'register' : 'login'));
+  R.auth = tab => (registerAuth&&(Q.flow||(tab&&tab!=='login'))?registerAuth(tab):authMarkup('login'));
   R.inbox = () => authMarkup('login');
   F['v7-login'] = async (form, data) => {
     let result;
@@ -7202,11 +7383,12 @@ async function api(path, body, method) {
 
   R.account = tab => {
     Q.hint = false;
+    if (!M.me()) {const param=M.UI?.params?.get('tab');saveAuthReturn('account'+(tab?'/'+tab:'')+(param?'?tab='+param:''));}
     if (tab === 'link' && M.me()) {
       const user = M.me();
       const linked = !!user.gameLinkVerified;
       const body = linked
-        ? '<section class="v7-settings-section"><h2>Аккаунт привязан</h2><p class="muted">Игровой профиль ' + E(user.minecraftName || '') + ' связан с этим аккаунтом. Скин и покупки подтягиваются автоматически.</p><div class="actions mt">' + M.link('Настройки скина', '#settings/profile', 'settings', 'ghost') + '</div></section>'
+        ? '<section class="v7-settings-section"><h2>Аккаунт привязан</h2><p class="muted">Игровой профиль ' + E(user.minecraftName || '') + ' связан с этим аккаунтом. Скин и состояние покупок можно посмотреть здесь.</p><div class="actions mt">' + M.link('Настройки скина', '#settings/profile?section=skin', 'settings', 'ghost') + '</div></section>'
         : '<section class="v7-settings-section"><h2>Привязка аккаунта</h2><p class="muted">Зайди на сервер copimine.ru, выполни <code>/link</code> и введи ник здесь — код придёт личным сообщением в игре.</p>'
           + '<form data-form="production-mc-code"><label class="field">Ник в Minecraft<input name="name" type="text" required pattern="[A-Za-z0-9_]{3,16}" autocomplete="off" placeholder="Твой ник"></label><div class="actions mt">' + M.btn('Получить код в игре', 'v7-game-link-submit', 'arrow-right', 'primary') + '</div></form>'
           + '<form data-form="production-mc-confirm" class="mt"><label class="field">Код из игры<input name="code" type="text" required minlength="6" maxlength="12" autocomplete="one-time-code" placeholder="000000"></label><div class="actions mt">' + M.btn('Подтвердить', 'v7-game-link-confirm', 'check', 'ghost') + '</div></form>'
@@ -7324,11 +7506,11 @@ async function api(path, body, method) {
   }
 
   R.settings = (requested = 'profile') => {
-    if (!M.me()) return R.auth('login');
+    if (!M.me()) { saveAuthReturn('settings/profile'); return R.auth('login'); }
     const tab = requested === 'connections' ? 'security' : requested;
     if (tab === 'profile') {
       const p = M.me();
-    return settingsShell(tab, `<section class="v7-settings-section"><h2>Профиль</h2><form data-form="v7-profile" class="v7-form-narrow">${V.field('Отображаемое имя', 'displayName', p.displayName || p.name, 'text', 'required minlength="1" maxlength="32" autocomplete="nickname"')}<label class="field">Ник на сайте<input value="${E(p.name)}" readonly aria-readonly="true"></label><p class="hint">Изменение отображаемого имени не меняет игровой ник.</p><div class="form-error" role="alert"></div>${V.actions('Сохранить')}</form></section>`);
+    return settingsShell(tab, `<section class="v7-settings-section"><h2>Профиль</h2><form data-form="v7-profile" class="v7-form-narrow">${V.field('Отображаемое имя', 'displayName', p.displayName || p.name, 'text', 'required minlength="1" maxlength="32" autocomplete="nickname"')}<label class="field">Ник на сайте<input value="${E(p.name)}" readonly aria-readonly="true"></label><p class="hint">Изменение отображаемого имени не меняет игровой ник.</p><div class="form-error" role="alert"></div>${V.actions('Сохранить')}</form></section>${window.CM72?.skinSettings?.()||''}`);
     }
     if (tab === 'security') {
       return settingsShell(tab, `<section class="v7-settings-section"><h2>Сменить пароль</h2><form data-form="v7-password" class="v7-form-narrow">${V.field('Текущий пароль', 'current', '', 'password', 'required autocomplete="current-password" maxlength="256"')}${V.field('Новый пароль', 'password', '', 'password', 'required minlength="10" maxlength="256" autocomplete="new-password"')}${V.field('Повтори новый пароль', 'repeat', '', 'password', 'required minlength="10" maxlength="256" autocomplete="new-password"')}<p class="hint">После смены остальные устройства выйдут из аккаунта.</p><div class="form-error" role="alert"></div>${V.actions('Сменить пароль')}</form></section>`);

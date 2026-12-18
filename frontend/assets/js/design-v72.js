@@ -196,8 +196,7 @@
     return `<div class="cm72-skin-view" ${interactive ? 'tabindex="0" role="group" aria-label="Скин игрока. Перетащи для поворота или используй стрелки клавиатуры."' : ''}><div class="cm72-skin-shadow"></div><div class="cm72-skin-model" data-texture="${E(texture)}" data-slim="${p.skin?.model === 'slim'}"><img class="cm72-skin-fallback" src="${asset(p.skin?.front || 'assets/skins/steve-front.png')}" alt="Скин игрока"></div>${interactive ? `<button type="button" class="cm72-skin-reset icon-btn" data-action="cm72-skin-reset" title="Вернуть ракурс" aria-label="Вернуть ракурс">${icon('refresh')}</button><span class="cm72-skin-instruction">Перетащи, чтобы повернуть</span>` : ''}</div>`;
   }
   function restoreSkin() {
-    const p = M.me(), saved = state().reviewPersonal?.skin;
-    if (p && saved && state().reviewPersonal.skinOwner === p.id) p.skin = saved;
+    const p=M.me(),saved=p&&applied.get(p.id);if(p&&saved)p.skin=saved;
   }
   const previousAccount = R.account;
   R.account = function (tab) {
@@ -212,30 +211,28 @@
   };
   function skinSettings() {
     const p = M.me();
-    const nick = p.premiumName || p.minecraftName || '';
-    const source = p.skin?.source;
-    const titles = { ely: 'Ely.by', mojang: 'Mojang', tlauncher: 'TLauncher', uploaded: 'загруженный', upload: 'загруженный' };
-    const label = source && titles[source] ? 'Скин с ' + titles[source] : 'Стандартный скин';
-    const connected = p.skinSource ? titles[p.skinSource] || p.skinSource : '';
+    const linked=p.gameLinkVerified===true;
     return `<section class="v7-settings-section cm72-skin-settings" id="cm72-skin-settings">
       <div class="cm72-skin-settings-preview">${skinStage(p)}</div>
       <div class="cm72-skin-settings-copy">
-        <h2>Твой скин</h2>
-        <p>Он отображается в личном кабинете, в списке игроков и в игре.</p>
-        <span class="cm72-skin-source">${label}${connected ? ' · подключено: ' + connected : ''}</span>
-        <label class="field">
-          Ник в лаунчере
-          <input id="cm72-premium-name" value="${E(nick)}" placeholder="Тот, под которым заходишь в игру" autocomplete="off">
-        </label>
-        <div class="cm72-upload-row">
-          <button type="button" class="btn primary" data-action="cm72-skin-check">Проверить и подтянуть</button>
-        </div>
-        <p class="hint" id="cm72-skin-found"></p>
-        <small>Сайт сам ищет скин на Ely.by, Mojang и в TLauncher по твоему нику. Зайдёшь в игру — подтянется автоматически, ничего делать не нужно.</small>
-        <p class="form-error" id="cm72-skin-error" role="alert"></p>
+        <h2>Скин Minecraft</h2>
+        ${linked ? `<p>Выбери готовый образ или загрузи свою текстуру.</p>
+        <p class="cm-skin-status" aria-live="polite">Проверяем текущий скин…</p>
+        <form id="cm-upload-skin" aria-label="Загрузить скин Minecraft">
+          <fieldset class="cm-skin-fieldset">
+            <legend>Своя текстура</legend>
+            <label class="field">Файл PNG<input type="file" name="texture" accept="image/png,.png" required></label>
+            <p class="hint">64 × 64 или 64 × 32 пикселя, до 64 КБ.</p>
+            <label class="field">Модель<select name="model"><option value="classic">Обычная · Стив</option><option value="slim">Узкие руки · Алекс</option></select></label>
+            <div class="cm-skin-controls"><button class="btn primary" type="submit">Сохранить скин</button><button type="button" class="btn ghost" data-action="cm-skin-reset">Вернуть стандартный</button></div>
+          </fieldset>
+        </form>
+        <details><summary>Готовые образы</summary><div class="cm-skin-presets" aria-live="polite">Загрузка…</div></details>
+        <p class="form-error" id="cm72-skin-error" role="alert"></p>` : `<p>Скин хранится у игрового профиля.</p><a class="btn primary" href="#account/link">Привязать Minecraft</a>`}
       </div>
     </section>`;
   }
+  api.skinSettings = skinSettings;
   const previousSettings = R.settings;
   R.settings = function (tab = 'profile') {
     restoreSkin(); const html = previousSettings(tab); if (!M.me()) return html;
@@ -251,62 +248,135 @@
   };
 
   async function readSkin(file, model) {
-    if (file.type !== 'image/png' || file.size > 2 * 1024 * 1024) throw new Error('Нужен PNG до 2 МБ.');
+    if (!file || file.size > 64 * 1024 || (file.type !== 'image/png' && !/\.png$/i.test(file.name))) throw new Error('Нужен PNG до 64 КБ.');
     const texture = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Не удалось прочитать файл.')); reader.readAsDataURL(file); });
     const im = await loadImage(texture);
     if (im.width !== 64 || ![32, 64].includes(im.height)) throw new Error('Размер скина: 64×64 или 64×32.');
-    const modern = im.height === 64, arm = modern && model === 'slim' ? 3 : 4;
-    const flat = (w, h, parts) => {
-      const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
-      const ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = false;
-      for (const [x, y, sw, sh, dx, dy, mirror] of parts) {
-        ctx.save(); if (mirror) { ctx.translate(dx + sw, dy); ctx.scale(-1, 1); ctx.drawImage(im, x, y, sw, sh, 0, 0, sw, sh); }
-        else ctx.drawImage(im, x, y, sw, sh, dx, dy, sw, sh); ctx.restore();
-      }
-      return canvas.toDataURL('image/png');
-    };
-    const front = [[8,8,8,8,4,0],[20,20,8,12,4,8],[44,20,arm,12,4-arm,8],[4,20,4,12,4,20]];
-    const back = [[24,8,8,8,4,0],[32,20,8,12,4,8],[48+arm,20,arm,12,12,8],[12,20,4,12,8,20]];
-    if (modern) {
-      front.push([36,52,arm,12,12,8],[20,52,4,12,8,20],[20,36,8,12,4,8],[44,36,arm,12,4-arm,8],[52,52,arm,12,12,8],[4,36,4,12,4,20],[4,52,4,12,8,20]);
-      back.push([40+arm,52,arm,12,4-arm,8],[28,52,4,12,4,20],[32,36,8,12,4,8],[48+arm,36,arm,12,12,8],[56+arm,52,arm,12,4-arm,8],[12,36,4,12,8,20],[12,52,4,12,4,20]);
-    } else { front.push([44,20,4,12,12,8,true],[4,20,4,12,8,20,true]); back.push([52,20,4,12,0,8,true],[12,20,4,12,4,20,true]); }
-    front.push([40,8,8,8,4,0]); back.push([56,8,8,8,4,0]);
-    return { texture, model: modern ? model : 'classic', head: flat(8,8,[[8,8,8,8,0,0],[40,8,8,8,0,0]]), front: flat(16,32,front), back: flat(16,32,back), source: 'upload', at: Date.now() };
+    return { texture, model: im.height === 64 ? model : 'classic' };
   }
 
-  function saveSkin() { const p = M.me(); state().reviewPersonal ||= {}; state().reviewPersonal.skin = M.clone(p.skin); state().reviewPersonal.skinOwner = p.id; M.save(); }
-  // Скин хранится на сервере: иначе он виден только в этом браузере.
-  H['cm72-skin-default'] = async () => {
-    const p = M.me(), name = p.id === 'demo-admin' ? 'alex' : 'steve';
-    p.skin = { texture: `assets/skins/${name}.png`, head: `assets/skins/${name}-head.png`, front: `assets/skins/${name}-front.png`, back: `assets/skins/${name}-back.png`, source: 'default', model: name === 'alex' ? 'slim' : 'classic' };
-    if (X && X.live) { try { await X.request('/account/skin', { method: 'DELETE' }); } catch (err) { M.toast(err.message, true); return; } }
-    saveSkin(); M.render(); M.toast('Стандартный скин восстановлен.');
+  const skinState = new Map(), applied = new Map();
+  function applySkinData(model, root, owner){
+    if(M.me()?.id!==owner||!root?.isConnected)return;
+    const label=root.querySelector('.cm-skin-status');
+    if(label){
+      const seconds=Number(model.gameSync?.intervalSeconds);
+      const sync=model.gameSync?.available===true;
+      label.dataset.state=sync?'ready':'error';
+      label.textContent=(model.skin?'Свой скин сохранён. ':'Используется стандартный скин. ')+(sync?(seconds>0?'В игре обновится примерно за '+seconds+' сек.':'Игровой сервер получит изменение.'): 'Синхронизация с Minecraft сейчас недоступна.');
+    }
+    const reset=root.querySelector('[data-action="cm-skin-reset"]');if(reset)reset.disabled=!model.skin;
+    const style=root.querySelector('select[name=model]');if(style&&model.skin)style.value=model.skin.slim?'slim':'classic';
+    const p=M.me();
+    if(model.skin?.texture){
+      const skin={...model.skin,source:'upload'};
+      p.skin=skin;applied.set(owner,skin);
+    }else if(applied.has(owner)||['upload','uploaded'].includes(p.skin?.source)){
+      delete p.skin;applied.delete(owner);
+    }
+    const stage=root.querySelector('.cm72-skin-model');
+    const texture=asset(model.skin?.texture||p.skin?.texture||'assets/skins/steve.png');
+    if(stage&&(stage.dataset.texture!==texture||stage.dataset.slim!==String(!!model.skin?.slim))){
+      stage.dataset.texture=texture;stage.dataset.slim=String(!!model.skin?.slim);
+      delete stage.dataset.bound;void bindSkins();
+    }
+  }
+  async function loadSkinPanel(root,{force=false}={}){
+    const owner=M.me()?.id;
+    if(!owner||!root?.querySelector('#cm-upload-skin'))return;
+    if(!force){
+      const cached=skinState.get(owner);
+      if(cached?.data&&Date.now()-cached.at<15000){applySkinData(cached.data,root,owner);return;}
+      if(cached?.promise){try{applySkinData(await cached.promise,root,owner);}catch{}return;}
+    }
+    const promise=X.request('/account/skin');
+    skinState.set(owner,{promise});
+    try{
+      const data=await promise;
+      if(skinState.get(owner)?.promise!==promise)return;
+      skinState.set(owner,{data,at:Date.now()});applySkinData(data,root,owner);
+    }catch(error){
+      if(skinState.get(owner)?.promise===promise)skinState.delete(owner);
+      if(!root.isConnected||M.me()?.id!==owner)return;
+      const label=root.querySelector('.cm-skin-status');if(label){label.textContent='Не удалось проверить скин. Обнови страницу или повтори позже.';label.dataset.state='error';}
+    }
+  }
+  async function bindSkinPresets(root){
+    const details=root.querySelector('details'),target=root.querySelector('.cm-skin-presets');
+    if(!details||!target)return;
+    details.addEventListener('toggle',async()=>{
+      if(!details.open||target.dataset.ready)return;
+      try{
+        const data=await X.request('/skins/presets');
+        const entries=(data.presets||[]).filter(p=>/^\/[a-z0-9_/-]+\.png$/i.test(p.texture)&&/^\/[a-z0-9_/-]+\.png$/i.test(p.avatar));
+        target.replaceChildren();
+        for(const row of entries){
+          const button=document.createElement('button');button.type='button';button.className='btn ghost small';button.dataset.action='cm-skin-preset';
+          button.dataset.preset=row.id;
+          const img=document.createElement('img');img.src=row.avatar;img.alt='';
+          const name=document.createElement('span');name.textContent=row.name;button.append(img,name);target.append(button);
+        }
+        if(!entries.length)target.textContent='Готовых скинов пока нет.';
+        target.dataset.ready='true';
+      }catch{target.textContent='Список недоступен. Закрой и открой раздел, чтобы повторить.';}
+    });
+  }
+  async function changeSkin(root,execute){
+    const owner=M.me()?.id;if(!owner||!root?.isConnected||root.dataset.saving)return;
+    root.dataset.saving='true';
+    const form=root.querySelector('fieldset');
+    const error=root.querySelector('#cm72-skin-error');
+    error.textContent='';if(form)form.disabled=true;
+    for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=true;
+    try{
+      await execute();
+      if(M.me()?.id!==owner||!root.isConnected)return;
+      try { await loadSkinPanel(root,{force:true}); } catch {}
+      M.toast('Изменение скина сохранено на сайте.');
+    }catch(err){if(root.isConnected)error.textContent=err.message||'Не удалось сохранить скин.';}
+    finally{
+      delete root.dataset.saving;
+      if(form)form.disabled=false;
+      for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=false;
+    }
+  }
+  H['cm-skin-preset']=b=>{
+    const preset=b.dataset.preset;if(!/^[a-z0-9_-]+$/i.test(preset))return;
+    return changeSkin(b.closest('#cm72-skin-settings'),()=>X.request('/account/skin',{method:'POST',body:{preset}}));
   };
-  H['cm72-skin-check'] = async b => {
-    const name = (el('cm72-premium-name')?.value || '').trim();
-    const error = el('cm72-skin-error'), found = el('cm72-skin-found');
-    if (error) error.textContent = '';
-    if (found) found.textContent = '';
-    if (!name) { if (error) error.textContent = 'Укажи ник, под которым заходишь в игру.'; return; }
-    b.disabled = true;
-    try {
-      const sources = await X.request('/account/skin-source', { method: 'POST', body: { name } });
-      const me = M.me();
-      me.premiumName = name;
-      if (sources.skin) me.skin = Object.assign({}, sources.skin, { source: 'external' });
-      saveSkin(); M.render();
-      M.toast('Скин подтянут.');
-    } catch (err) {
-      if (error) error.textContent = err.message; else M.toast(err.message, true);
-    } finally { b.disabled = false; }
-  };
+  H['cm-skin-reset']=b=>changeSkin(b.closest('#cm72-skin-settings'),()=>X.request('/account/skin',{method:'DELETE'}));
+  V.after.push((page,tab)=>{
+    if(page!=='settings'||(tab&&tab!=='profile'))return;
+    const root=el('cm72-skin-settings');
+    if(!root||root.dataset.skinBound)return;
+    root.dataset.skinBound='true';
+    if(M.UI?.params?.get('section')==='skin'){
+      requestAnimationFrame(()=>{
+        if(!root.isConnected)return;
+        root.setAttribute('tabindex','-1');
+        root.scrollIntoView({block:'start',behavior:'instant'});
+        root.focus({preventScroll:true});
+      });
+    }
+    void loadSkinPanel(root);
+    void bindSkinPresets(root);
+    root.querySelector('#cm-upload-skin')?.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const f=e.currentTarget, file=f.elements.texture.files?.[0], mode=f.elements.model.value;
+      if(!file)return;
+      await changeSkin(root,async()=>{
+        const skin=await readSkin(file,mode);
+        await X.request('/account/skin',{method:'POST',body:{image:String(skin.texture).split(',')[1],slim:skin.model==='slim'}});
+      });
+    });
+  });
   H['cm72-skin-reset'] = b => { api.skinYaw = -25; api.skinPitch = -6; rotateSkin(b.closest('.cm72-skin-view')); };
   function rotateSkin(stage) { const model = stage?.querySelector('.cm72-skin-model'); if (model) model.style.transform = `rotateX(${api.skinPitch}deg) rotateY(${api.skinYaw}deg)`; }
   async function bindSkins() {
     for (const model of document.querySelectorAll('.cm72-skin-model:not([data-bound])')) {
       model.dataset.bound = 'true'; const stage = model.closest('.cm72-skin-view'); rotateSkin(stage);
-      try { const html = await skinGeometry(model.dataset.texture, model.dataset.slim === 'true'); if (model.isConnected) { model.innerHTML = html; model.dataset.rendered = 'true'; } }
+      const texture=model.dataset.texture, slim=model.dataset.slim;
+      try { const html = await skinGeometry(texture, slim === 'true'); if (model.isConnected&&model.dataset.texture===texture&&model.dataset.slim===slim) { model.innerHTML = html; model.dataset.rendered = 'true'; } }
       catch (_) { stage?.classList.add('cm72-skin-static'); }
       if (!stage || stage.dataset.dragBound) continue; stage.dataset.dragBound = 'true';
       let dragging = null;
@@ -324,24 +394,6 @@
     reader.onerror = () => reject(new Error('Не удалось прочитать файл скина.'));
     reader.readAsDataURL(file);
   });
-  document.addEventListener('change', async e => {
-    if (e.target.id === 'cm72-skin-file') {
-      const file = e.target.files?.[0]; if (!file || !M.me()) return;
-      const oldModel = el('cm72-skin-kind')?.value || 'classic';
-      try {
-        const skin = await readSkin(file, oldModel);
-        if (X && X.live) {
-          const image = await fileToBase64(file);
-          const saved = await X.request('/account/skin', { method: 'POST', body: { image, slim: oldModel === 'slim' } });
-          Object.assign(skin, saved.skin || {});
-        }
-        M.me().skin = skin; saveSkin(); M.render(); M.toast('Скин обновлён.');
-      }
-      catch (err) { if (el('cm72-skin-error')) el('cm72-skin-error').textContent = err.message; else M.toast(err.message, true); }
-    }
-    if (e.target.id === 'cm72-skin-kind' && M.me()) { M.me().skin ||= { texture: 'assets/skins/steve.png' }; M.me().skin.model = e.target.value; saveSkin(); M.render(); }
-  });
-  document.addEventListener('keydown', e => { if (e.target.id === 'cm72-upload-trigger' && ['Enter', ' '].includes(e.key)) { e.preventDefault(); el('cm72-skin-file')?.click(); } });
 
   // Local quality-of-life feedback, without extra calls to the Minecraft server.
   H['cm72-top'] = () => window.scrollTo({ top: 0, behavior: motion() ? 'smooth' : 'instant' });

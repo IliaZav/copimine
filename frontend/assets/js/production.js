@@ -45,12 +45,29 @@ F['production-mc-confirm']=async(f,d)=>{
 
 P.refreshInventory=async id=>{
  const r=await X.request('/admin/players/'+encodeURIComponent(id)+'/inventory'),p=M.state.players.find(p=>p.id===id),snap=r.snapshot;
+ if(!snap)throw Error('Снимок инвентаря не получен.');
  M.state.playerSnapshots=M.state.playerSnapshots.filter(x=>x.playerId!==id);
- for(const [kind,key,version] of [['inventory','inventory','inventoryVersion'],['ender','enderChest','enderVersion']]){
-  M.state.playerSnapshots.push({id:snap.id+'-'+kind,playerId:id,player:p?.name||snap.player,kind,at:snap.capturedAt,source:'live',version:snap[version],slots:(snap[key]||[]).filter(x=>x.amount>0&&x.material!=='AIR').map(x=>({...x,id:'minecraft:'+x.material.toLowerCase(),qty:x.amount}))});
+ if(snap.readOnly){
+  for(const [kind,key] of [['inventory','inventory'],['ender','ender'],['equipment','equipment']]){
+     const gear={feet:36,legs:37,chest:38,head:39,offhand:40,off_hand:40};
+   const slots=(snap[key]||[]).map(x=>({...x,slot:typeof x.slot==='number'?x.slot:gear[String(x.slot).toLowerCase()]}));
+   if(kind==='inventory')for(const x of (snap.equipment||[])){
+    const slot=typeof x.slot==='number'?x.slot:gear[String(x.slot).toLowerCase()];
+    if(Number.isInteger(slot)&&slot>=36&&slot<=40&&!slots.some(row=>row.slot===slot))slots.push({...x,slot});
+   }
+   const rows=slots.filter(row=>Number.isSafeInteger(row.count)&&row.count>0&&Number.isInteger(row.slot));
+   M.state.playerSnapshots.push({id:id+'-'+kind+'-'+snap.updatedAt,playerId:id,player:p?.name||snap.name,kind,at:snap.updatedAt,source:'live',
+      readOnly:true,version:snap.version||'',slots:rows.map(x=>({...x,id:x.itemId,qty:x.count}))});
+  }
+ }else{
+  for(const [kind,key,version] of [['inventory','inventory','inventoryVersion'],['ender','enderChest','enderVersion']]){
+   M.state.playerSnapshots.push({id:snap.id+'-'+kind,playerId:id,player:p?.name||snap.player,kind,at:snap.capturedAt,source:'live',version:snap[version],
+      slots:(snap[key]||[]).filter(x=>x.amount>0&&x.material!=='AIR').map(x=>({...x,id:'minecraft:'+x.material.toLowerCase(),qty:x.amount}))});
+  }
  }
  return snap;
 };
+
 H['production-inventory-refresh']=async b=>{
  try{await P.refreshInventory(b.dataset.player);M.render();M.toast('Получен снимок Minecraft.');}
  catch(e){M.toast(e.message,true);}
@@ -60,7 +77,21 @@ const originalInventory=window.CM73?.inventory;
 
 const beforeAdminOverview=W.adminExtensions.overview;
 function metric(label,value){return '<section class="panel"><span class="label">'+label+'</span><strong class="production-metric">'+E(value)+'</strong></section>';}
-P.refreshHealth=async()=>{P.health=await X.request('/admin/health');};
+P.refreshHealth=async()=>{
+ const owner=M.me()?.id;
+ const [health,capabilities]=await Promise.allSettled([X.request('/admin/health'),X.request('/admin/actions')]);
+ if(owner!==M.me()?.id)return;
+ if(capabilities.status==='fulfilled'){
+  P.capabilities=capabilities.value;
+  CM6.applyActionRegistry?.(P.capabilities.actions||[]);
+ }else{
+  P.capabilities={actions:[],inventoryView:false,inventoryMutation:false,unsupportedReason:'Список действий недоступен.'};
+  CM6.applyActionRegistry?.([]);
+ }
+ if(health.status==='rejected')throw health.reason;
+ P.health=health.value;
+};
+
 function gameStatus(game,health=P.health){
  if(health?.error)return 'Нет доступа к проверке';
  if(!health)return 'Проверяется';
@@ -68,6 +99,16 @@ function gameStatus(game,health=P.health){
  if(game.online&&game.adapter)return 'Не все плагины готовы';
  if(game.online)return 'Игровой мост не отвечает';
  return 'Игровой сервер не отвечает';
+}
+function integrationPanel(game){
+ if(!game?.platform)return '';
+ const known=[['Привязка Minecraft',game.linkReady],['Игровой банк',game.bank],['Скины',game.gameSkinSync],
+  ['Карта',game.map],['Просмотр инвентаря',game.inventoryView]];
+ const badge=value=>value===true||value?.ready===true?['ok','Подключено']:value===false||value?.ready===false?['offline','Недоступно']:['unknown','Не проверено'];
+ const event=game.event?.active?'Волна '+(game.event.wave??'—')+', '+(game.event.phase||'идёт'):'Ивент не запущен';
+ return '<section class="panel cm-admin-integrations"><div class="panel-head"><div><h2>Интеграции Fabric</h2><p class="hint">Сборка: '+E(game.build||game.version||'не указана')+'</p></div>'+button('Проверить','production-health','refresh','ghost small')+'</div><ul>'
+  +known.map(([label,value])=>{const [state,text]=badge(value);return '<li><span>'+label+'</span><strong data-state="'+state+'">'+text+'</strong></li>';}).join('')
+  +'<li><span>Разлом</span><strong>'+E(game.online?event:'Состояние недоступно')+'</strong></li></ul></section>';
 }
 function databaseStatus(health){
  if(health?.error)return 'Нет доступа к проверке';
@@ -82,7 +123,7 @@ const attention=(label,count,href,text,ic)=>'<a class="v71-attention" href="'+hr
 W.adminExtensions.overview=()=>{
  const game=P.health?.game||M.state.game||{},{open,queue,drafts}=needs();
  const recent=(M.state.audit||[]).filter(r=>r.action!=='auth.login').slice(0,10);
- return '<div class="v6-server-summary">'+metric('Игровой сервер',gameStatus(game))+metric('Онлайн',game.players??'—')+metric('База сайта',databaseStatus(P.health))+'</div>'
+ return '<div class="v6-server-summary">'+metric('Игровой сервер',gameStatus(game))+metric('Онлайн',game.players??'—')+metric('База сайта',databaseStatus(P.health))+'</div>'+integrationPanel(game)
   +'<section class="panel mt"><div class="panel-head"><h2>Требует внимания</h2></div><div class="v71-attention-grid">'
   +attention('Обращения',open.length,'#admin/requests',open.length?'Ждут ответа':'Всё разобрано','chat')
   +attention('Выдача заказов',queue.length,'#admin/finance?sub=orders',queue.length?'В очереди':'Очередь пуста','package')
@@ -94,9 +135,9 @@ W.adminExtensions.overview=()=>{
 };
 W.adminExtensions.system=()=>{
  const h=P.health,g=h?.game||{};
- return '<section class="panel"><h2>Подключения</h2>'+V.table(['Сервис','Состояние'],[['База сайта',E(databaseStatus(h))],['Minecraft',E(gameStatus(g,h))],['Платежи','Не подключены']])+'<div class="actions mt">'+button('Проверить подключения','production-health','refresh','ghost small')+'</div></section>'+(X.can('accounts.manage')?'<section class="panel mt"><h2>Аккаунты сайта</h2><p class="hint">Создай аккаунт или измени роль и доступ. Все изменения записываются в журнал.</p>'+button('Создать аккаунт','production-account-new','plus','primary mt')+V.table(['Аккаунт','Роль','Доступ',''],M.state.players.filter(p=>!p.gameOnly).map(p=>[E(p.displayName||p.name),E(p.serverRole||p.role),p.enabled?'Открыт':'Закрыт',p.id!==M.me()?.id?button('Изменить','production-account-edit','edit','small').replace('data-action="production-account-edit"','data-action="production-account-edit" data-id="'+E(p.id)+'"'):'Текущий аккаунт']))+'</section>':'')+(X.serverActionsPanel?X.serverActionsPanel():'');
+ return '<section class="panel"><h2>Подключения</h2>'+V.table(['Сервис','Состояние'],[['База сайта',E(databaseStatus(h))],['Minecraft',E(gameStatus(g,h))],['Сервис платежей',h?.payments?.configured?'Настроен':'Не подтверждён' ]])+'<div class="actions mt">'+button('Проверить подключения','production-health','refresh','ghost small')+'</div></section>'+integrationPanel(g)+(X.can('accounts.manage')?'<section class="panel mt"><h2>Аккаунты сайта</h2><p class="hint">Создай аккаунт или измени роль и доступ. Все изменения записываются в журнал.</p>'+button('Создать аккаунт','production-account-new','plus','primary mt')+V.table(['Аккаунт','Роль','Доступ',''],M.state.players.filter(p=>!p.gameOnly).map(p=>[E(p.displayName||p.name),E(p.serverRole||p.role),p.enabled?'Открыт':'Закрыт',p.id!==M.me()?.id?button('Изменить','production-account-edit','edit','small').replace('data-action="production-account-edit"','data-action="production-account-edit" data-id="'+E(p.id)+'"'):'Текущий аккаунт']))+'</section>':'')+(X.serverActionsPanel?X.serverActionsPanel():'');
 };
-H['production-health']=async()=>{await P.refreshHealth();M.render();};
+H['production-health']=async b=>{if(b)b.disabled=true;try{await P.refreshHealth();}catch(e){P.health={error:e.message};M.toast(e.message,true);}finally{M.render();}};
 H['production-account-new']=()=>M.openModal('Создать аккаунт','<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Обрати внимание</strong><p>Аккаунт получит доступ сразу после создания с выбранной ролью. Пароль передайте лично: сменить его владелец сможет только через восстановление доступа.</p></div></div><form data-form="production-account">'+field('Логин','name','','text','required pattern="[A-Za-z0-9_]{3,32}"')+field('Временный пароль','password','','password','required minlength="10" autocomplete="new-password"')+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],'player')+field('Причина','reason','','text','required minlength="3"')+V.actions('Создать аккаунт')+'</form>');
 F['production-account']=async(f,d)=>{await X.request('/admin/accounts',{method:'POST',body:Object.fromEntries(d)});await Q.reload();M.closeModal();M.toast('Аккаунт создан.');};
 H['production-account-edit']=b=>{const p=M.state.players.find(x=>x.id===b.dataset.id);if(!p)return;M.openModal('Доступ: '+E(p.name),'<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Изменение доступа</strong><p>Новая роль и закрытие доступа применяются сразу, а все сеансы этого аккаунта завершаются — человеку придётся войти заново. Роль «Администратор» даёт доступ почти ко всей админке.</p></div></div><form data-form="production-account-edit"><input type="hidden" name="id" value="'+E(p.id)+'">'+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],p.serverRole||p.role)+'<label class="check-row"><input type="checkbox" name="enabled" '+(p.enabled?'checked':'')+'>Доступ к сайту открыт</label>'+field('Причина','reason','','text','required minlength="3"')+field('Введите имя «'+E(p.name)+'» для подтверждения','confirmName','','text','required autocomplete="off" spellcheck="false" placeholder="'+E(p.name)+'"')+V.actions('Сохранить доступ')+'</form>');};
@@ -132,44 +173,74 @@ async function refreshShopAccount(){
    arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':error.message;
   }
  }finally{
-  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner)M.render();}
+  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner&&['account','shop','cart'].includes(M.UI.page))M.render();}
  }
 }
 H['production-ar-refresh']=refreshShopAccount;
-const previousAccount=M.renderers.account;
+const previousAccount=M.renderers.account, previousShop=M.renderers.shop, previousCart=M.renderers.cart;
+const orderTab=tab=>['orders',''].includes(tab||'')||tab==='overview'||tab==='profile';
 M.renderers.account=tab=>{
- const base=previousAccount(tab),owner=M.me()?.id||null;
+ const owner=M.me()?.id||null;
  resetShopOwner(owner);
- if(!owner||!['','overview','profile','orders'].includes(tab||''))return base;
- const model=arWallet.data;
- const orders=model?.orders||[];
- const wallet=model?(model.walletStatus&&model.walletStatus!=='ACTIVE'?' · счёт ограничен':''):'';
- const rows=orders.map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
-  E(x.claimable?'Заберите через /cmshop':(pickupLabels[x.deliveryStatus]||pickupLabels[x.status]||'Уточняется')),
+ if(!owner||!orderTab(tab))return previousAccount(tab);
+ const model=arWallet.data, pending=(model?.orders||[]).filter(row=>row.claimable).length;
+ const rows=(model?.orders||[]).map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
+  (x.claimable?'<span class="cm-pickup-ready">Забрать в Minecraft</span>':E(pickupLabels[x.deliveryStatus]||pickupLabels[x.status]||'Уточняется')),
   E(M.date(x.at,true))]);
- return base+'<section class="panel mt" aria-label="Игровая лавка"><div class="panel-head"><h2>Игровая лавка · AR</h2>'
+ const panel='<section id="cm-order-panel" class="panel cm-order-panel" aria-label="Заказы за АР"><div class="panel-head"><h2>'+(tab==='orders'?'Покупки за АР':'Получение покупок')+'</h2>'
   +button('Обновить','production-ar-refresh','refresh','ghost small')+'</div>'
-  +'<p>'+E(arWallet.error||(model?'Баланс: '+currencyLabel(model.balance)+wallet:'Загружаем игровой баланс…'))+'</p>'
-  +(model?'<p class="hint">Оплатите на сайте. Заберите предметы в Minecraft командой <code>/cmshop</code>.</p>'
-    +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Покупок за AR ещё нет.</p>'):'')
-  +M.link('Открыть магазин','#shop','arrow-right','small')+'</section>';
+  +'<div role="status">'+(arWallet.error?'<p>'+E(arWallet.error)+'</p>':model?'<span class="label">Доступно в банке</span><div class="cm-order-balance">'+E(currencyLabel(model.balance))+'</div>'+(model.walletStatus&&model.walletStatus!=='ACTIVE'?'<p>Операции по счёту ограничены.</p>':''):'<p>Запрашиваем игровой баланс…</p>')+'</div>'
+  +(model?'<p class="hint">'+(pending?'<strong>Готово к выдаче: '+pending+'</strong>. ':'')+'Зайди в Minecraft под привязанным ником, открой <code>/cmshop</code> и выбери заказ. Предмет останется в списке, если инвентарь заполнен.</p>'
+    +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Заказов за АР ещё нет.</p>'):'')
+  +M.link('В лавку','#shop','arrow-right','small')+'</section>';
+ if(tab==='orders')return '<header class="page-head"><div><h1>Покупки</h1><p>Заказы и получение предметов в Minecraft.</p></div></header>'+M.accountTabs('orders')+panel
+  +'<section class="panel mt cm-shop-ledger"><p>Пополнения CM и прежние операции хранятся отдельно в разделе доната.</p>'+M.link('Донат','#donate','arrow-right','ghost small')+'</section>';
+ return previousAccount(tab)+panel;
 };
+function shopGuide(){
+ const owner=M.me()?.id||null;resetShopOwner(owner);
+ return '<aside class="cm-shop-ledger" aria-label="Как работает покупка"><p><strong>АР</strong> списываются с игрового счёта. Предметы за АР выдаются через <code>/cmshop</code>. <strong>CM</strong> — отдельный баланс.</p>'
+  +M.link(owner?'Мои покупки':'Войти','#'+(owner?'account/orders':'auth/login'),'arrow-right','ghost small')+'</aside>';
+}
+M.renderers.shop=(...args)=>shopGuide()+previousShop(...args);
+M.renderers.cart=(...args)=>shopGuide()+previousCart(...args);
 V.after.push((page,tab)=>{
  resetShopOwner(M.me()?.id||null);
- if(page==='account'&&['','overview','profile','orders'].includes(tab||'')&&!arWallet.data&&!arWallet.error)
-  void refreshShopAccount();
+ if((page==='account'&&orderTab(tab)||page==='shop'||page==='cart')&&!arWallet.data&&!arWallet.error)void refreshShopAccount();
 });
+H['cm-bank-pin']=async()=>{
+ const wallet=await Q.request('bank/pin');
+ if(!wallet.minecraft)return M.navTo('account/link');
+ M.openModal(wallet.pin?'Сменить PIN игрового банка':'Установить PIN игрового банка',
+  '<p>PIN нужен для подтверждения перевода и покупки. Используй 4–8 цифр, не пароль от сайта.</p><form data-form="cm-bank-pin">'
+  +(wallet.pin?field('Текущий PIN','oldPin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="off"'):'')
+  +field('Новый PIN','pin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="new-password"')
+  +field('Повтори новый PIN','again','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="new-password"')+V.actions('Сохранить PIN')+'</form>');
+};
+F['cm-bank-pin']=async(form,data)=>{
+ const pin=String(data.get('pin')||'');
+ if(!/^\d{4,8}$/.test(pin)||new Set(pin).size===1)throw Error('Выбери от 4 до 8 цифр, не все одинаковые.');
+ if(pin!==data.get('again'))throw Error('Введённые PIN не совпадают.');
+ await Q.request('bank/pin',{pin,oldPin:String(data.get('oldPin')||'')});
+ M.closeModal();M.toast('PIN сохранён.');await window.CM71?.refreshWallet?.(true);
+};
+document.querySelector('[data-cm-skip]')?.addEventListener('click',e=>{
+ const target=document.getElementById('view');if(!target)return;
+ e.preventDefault();target.setAttribute('tabindex','-1');target.focus();target.scrollIntoView({block:'start'});
+});
+
 H['checkout']=()=>{
- if(!M.me())return M.navTo('auth/login');
+ if(!M.me()){window.CMAuthReturn?.('cart');return M.navTo('auth/login');}
  const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
  if(!items.length)return M.toast('Корзина пуста.',true);
  const currencies=new Set(items.map(x=>M.item(x.id)?.currency));
  if(currencies.size!==1)return M.toast('Покупки за AR и CM нужно оформить отдельно.',true);
  const total=items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0);
  const isAr=currencies.has('AR');
- M.openModal('Подтвердить покупку','<p>К списанию: <strong>'+E(isAr?currencyLabel(total):total+' CM')
+ const contents=JSON.stringify(items.map(x=>[x.id,x.qty]).sort());
+ M.openModal('Подтвердить покупку','<p>Подтверди списание: <strong>'+E(isAr?currencyLabel(total):total+' CM')
   +'</strong>. '+(isAr?'Получение в Minecraft: <code>/cmshop</code>.':'Получите предметы в игре.')
-  +'</p><form data-form="production-checkout" data-total="'+total+'">'
+  +'</p><form data-form="production-checkout" data-total="'+total+'" data-contents="'+E(contents)+'">'
   +field('PIN игрового банка','pin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="off"')+V.actions('Купить')+'</form>');
 };
 F['production-checkout']=async(f,d)=>{
@@ -178,8 +249,8 @@ F['production-checkout']=async(f,d)=>{
  const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
  const total=Number(f.dataset.total);
  const isAr=items.every(x=>M.item(x.id)?.currency==='AR');
- if(!items.length||total!==items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0))
-  throw Error('Корзина изменилась. Подтвердите её заново.');
+ if(!items.length||JSON.stringify(items.map(x=>[x.id,x.qty]).sort())!==f.dataset.contents||total!==items.reduce((n,x)=>n+(M.item(x.id)?.price||0)*x.qty,0))
+  throw Error('Корзина изменилась. Закрой окно и подтверди покупку ещё раз.');
  const slot='copimine-ar-checkout:'+owner+':'+JSON.stringify([total,items.map(x=>[x.id,x.qty]).sort()]);
  let key=f.dataset.key;
  if(isAr){try{key=sessionStorage.getItem(slot)||key;}catch{}}
@@ -289,6 +360,13 @@ W.adminExtensions.releases=()=>{
  if(!r)return '<section class="panel" role="status"><h2>Центр управления релизами</h2><p>Читаем установленные плагины и контрольные суммы.</p></section>';
  if(r.error)return '<section class="panel"><h2>Центр управления релизами</h2><p class="hint">'+E(r.error)+'</p><div class="actions mt">'+button('Повторить','production-release-refresh','refresh','ghost small')+'</div></section>';
  const i=r.installed||{},plugins=i.plugins||[],staging=r.staging||[],ci=i.ci||null;
+ if(r.canDeploy===false||i.platform==='Fabric'){
+  const history=(r.releases||[]).map(row=>[E(row.version),E(releaseStatus[row.status]||row.status||'—'),E(row.actor_name||'—'),E(row.reason||'—')]);
+  return '<section class="panel cm-admin-integrations"><div class="panel-head"><h2>Сборка Fabric</h2>'+button('Обновить','production-release-refresh','refresh','ghost small')+'</div>'
+   +V.table(['Параметр','Фактическое состояние'],[['Платформа','Fabric'],['Minecraft',E(i.minecraft||'—')],['Версия сборки',E(i.build||'—')],['Источник',i.verifiedByGame?'Подтверждена игровым сервером':'Игровой сервер не подтвердил версию']])
+   +'<p class="hint">'+E(r.reason||'Установка Fabric через сайт недоступна. Обновляй сборку отдельным проверенным релизом на сервере.')+'</p></section>'
+   +(history.length?'<section class="panel mt"><h2>Журнал версий</h2>'+V.table(['Версия','Состояние','Кто','Причина'],history)+'</section>':'');
+ }
  const rows=(r.releases||[]).map(x=>{
   const id=E(x.id),state=releaseStatus[x.status]||x.status;
   const actions=(x.status==='blocked'?'':M.btn('Копия','production-release-backup','package','small','data-id="'+id+'"'))+(x.status==='prepared'||x.status==='blocked'?M.btn('Проверить','production-release-check','check','small','data-id="'+id+'"'):'')+(x.status==='checked'?M.btn('Установить','production-release-apply','server','small','data-id="'+id+'"'):'')+(x.backup?.jars?M.btn('Откатить','production-release-rollback','undo','small','data-id="'+id+'"'):'');
@@ -370,10 +448,11 @@ V.after.push((page,tab)=>{
  const send=document.getElementById('v71-send-error');
  if(send&&!document.getElementById('production-bank-pin'))send.insertAdjacentHTML('beforebegin',field('PIN игрового банка','pin','','password','id="production-bank-pin" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required'));
  if(page==='admin'&&tab==='players'){
-  document.querySelectorAll('.cm73-inventory').forEach(n=>{if(!n.querySelector('[data-action="production-inventory-refresh"]'))n.querySelector('.cm73-inventory-head')?.insertAdjacentHTML('beforeend',button('Обновить из игры','production-inventory-refresh','refresh','small').replace('data-action="production-inventory-refresh"','data-action="production-inventory-refresh" data-player="'+E(n.dataset.player)+'"'));});
+  document.querySelectorAll('.cm73-inventory').forEach(n=>{if(P.capabilities?.inventoryView!==false&&!n.querySelector('[data-action="production-inventory-refresh"]'))n.querySelector('.cm73-inventory-head')?.insertAdjacentHTML('beforeend',button('Обновить из игры','production-inventory-refresh','refresh','small').replace('data-action="production-inventory-refresh"','data-action="production-inventory-refresh" data-player="'+E(n.dataset.player)+'"'));});
  }
  // Каждая из этих загрузок заканчивается M.render(), поэтому повторный запрос
  // запускается только когда данных ещё нет — иначе страница рендерится по кругу.
+ const owner=M.me()?.id||null;if(owner!==P.healthOwner){P.healthOwner=owner;P.health=null;P.capabilities=null;P.monitor=null;P.releases=null;}
  if(page==='admin'&&!P.health&&!P.loading){P.loading=true;P.refreshHealth().then(()=>M.render()).catch(e=>{P.health={error:e.message};}).finally(()=>P.loading=false);}
  if(page==='admin'&&tab==='monitor'&&!P.monitor&&!P.monitorLoad){P.monitorLoad=true;P.refreshMonitor().then(()=>{if(!paintMonitor())M.render();}).catch(e=>{P.monitor={sample:null,history:[],error:e.message};M.render();}).finally(()=>P.monitorLoad=false);}
  if(page==='admin'&&tab==='monitor')P.monitorLive();else P.monitorStop();

@@ -118,7 +118,7 @@ public final class RiftMobs {
         public Riftling(EntityType<Riftling> t,Level l){super(t,l);}
     }
     public static final class Warden extends Monster {
-        public long lastStrike,nextStrike; public boolean enraged; public double lastKnownX,lastKnownZ;
+        public long nextStrike; public int strikes; public me.copimine.fabric.event.TrialTelegraph prepared;
         public Warden(EntityType<Warden> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickWarden(this);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
@@ -126,7 +126,7 @@ public final class RiftMobs {
         @Override protected void addAdditionalSaveData(ValueOutput out){}
     }
     public static final class Marksman extends Monster {
-        public long nextShot; public int shots; public boolean defender;
+        public long nextShot; public int shots; public boolean defender; public me.copimine.fabric.event.TrialTelegraph prepared;
         public Marksman(EntityType<Marksman> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickMarksman(this);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
@@ -134,7 +134,7 @@ public final class RiftMobs {
         @Override protected void addAdditionalSaveData(ValueOutput out){}
     }
     public static final class Archmage extends Monster {
-        public long nextCast,castUntil; public int spell;
+        public long nextCast; public int spells; public me.copimine.fabric.event.TrialTelegraph prepared;
         public Archmage(EntityType<Archmage> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickArchmage(this);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}

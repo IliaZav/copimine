@@ -85,7 +85,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register(
                 (entity,source)->{
                     RiftService.get().waveActorDefeated(entity,source);
-                    RiftService.get().recordDeath(entity);
+                    RiftService.get().recordDeath(entity,source);
                 });
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,base,actual,blocked)->{
             if(actual>0 && !blocked && entity instanceof ServerPlayer player)
@@ -93,12 +93,11 @@ public final class RiftServer implements DedicatedServerModInitializer {
         });
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
             var direct=source.getDirectEntity();
-            if(direct instanceof net.minecraft.world.entity.projectile.arrow.Arrow arrow
-                    && arrow.entityTags().contains("copimine.echo")){
-                for(var tag:arrow.entityTags())
-                    if(tag.startsWith("copimine.echo."))
-                        return entity.getUUID().toString().equals(tag.substring("copimine.echo.".length()));
-                return false;
+            if(direct instanceof net.minecraft.world.entity.projectile.arrow.Arrow arrow){
+                boolean echo=arrow.entityTags().contains("copimine.echo");
+                if(echo || arrow.entityTags().contains("copimine.trial_arrow")){
+                    return entity instanceof ServerPlayer player && RiftService.get().trialArrowAllowed(arrow,player,echo);
+                }
             }
             return true;
         });

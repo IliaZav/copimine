@@ -20,7 +20,8 @@ public final class EchoDuel {
     private int samples, pressure, criticals, guarded;
     private int lastApproach, retreatUntil, nextFeint;
     private final boolean ranged;
-    private int arrows, nextShot;
+    private int arrows, nextShot, shootAt;
+    private net.minecraft.world.phys.Vec3 drawnAt;
     private double previousDistance;
     public EchoDuel(ServerPlayer p,Echo actor) {
         owner=p.getUUID();
@@ -58,7 +59,7 @@ public final class EchoDuel {
     }
     public void tick(Echo e,ServerPlayer p){
         if(p==null || !owner.equals(p.getUUID()) || !p.isAlive() || p.isSpectator() || e.level()!=p.level()){
-            e.getNavigation().stop();e.stopUsingItem();return;
+            e.getNavigation().stop();e.stopUsingItem();drawnAt=null;return;
         }
         if(e.form()!=p.getId())e.owner(p.getId());
         int t=e.tickCount;
@@ -79,6 +80,41 @@ public final class EchoDuel {
         previousDistance=d;
         if(t>=nextFeint && t-lastApproach<5 && (rush || p.isSprinting()) && d<2.8 && nextSwing-t>5){
             retreatUntil=t+5;nextFeint=t+46;side=-side;
+        }
+        if(drawnAt!=null){
+            e.getNavigation().stop();e.getMoveControl().strafe(0,0);
+            e.getLookControl().setLookAt(drawnAt.x,drawnAt.y,drawnAt.z);
+            if(t<shootAt)return;
+            var aim=drawnAt;drawnAt=null;
+            e.stopUsingItem();
+            nextShot=t+(e.getMainHandItem().getItem() instanceof CrossbowItem?55:42);
+            if(!visible || d>18)return; // Losing the duel target cancels this shot.
+            var world=(ServerLevel)e.level();
+            var arrow=new net.minecraft.world.entity.projectile.arrow.Arrow(world,e,
+                    new ItemStack(Items.ARROW),new ItemStack(Items.BOW));
+            arrow.setPos(e.getEyePosition());
+            var delta=aim.subtract(arrow.position());
+            double travel=Math.min(15,delta.length()/1.78);
+            arrow.setDeltaMovement(delta.add(0,.026*travel*travel,0).normalize().scale(1.78));
+            arrow.setOwner(e);
+            arrow.addTag("copimine.event");
+            arrow.addTag("copimine.gen."+e.generation());
+            arrow.addTag("copimine.echo");
+            if(world.addFreshEntity(arrow)){
+                arrows--;
+                world.playSound(null,e.getX(),e.getY(),e.getZ(),SoundEvents.SKELETON_SHOOT,
+                        net.minecraft.sounds.SoundSource.HOSTILE,.82f,1.08f);
+            }
+            return;
+        }
+        if(ranged && arrows>0 && visible && d>=4 && d<=17 && t>=nextShot && !e.isUsingItem()){
+            drawnAt=p.position().add(0,1.05,0);
+            shootAt=t+18;guardEnd=shootAt+1;
+            e.getNavigation().stop(); e.getMoveControl().strafe(0,0);
+            e.startUsingItem(InteractionHand.MAIN_HAND);
+            ((ServerLevel)e.level()).playSound(null,e.getX(),e.getY(),e.getZ(),
+                    SoundEvents.CROSSBOW_LOADING_START.value(),net.minecraft.sounds.SoundSource.HOSTILE,.67f,1.45f);
+            return;
         }
         boolean closing=d>3.1 || !visible;
         e.setSprinting(closing && !e.isUsingItem());
@@ -102,26 +138,6 @@ public final class EchoDuel {
             side=-side;advance=0;retreatUntil=0;
             e.getMoveControl().strafe(0,0);
         }else e.getMoveControl().strafe(advance,side*(flank?.95f:.55f));
-        if(e.isUsingItem())return;
-        if(ranged && arrows>0 && d>4 && visible && t>=nextShot){
-            var world=(ServerLevel)e.level();
-            var arrow=new net.minecraft.world.entity.projectile.arrow.Arrow(world,e,
-                    new ItemStack(Items.ARROW),new ItemStack(Items.BOW));
-            arrow.setPos(e.getX(),e.getY()+1.4,e.getZ());
-            var aim=p.position().add(0,1,0).subtract(arrow.position()).normalize().scale(1.6);
-            arrow.setDeltaMovement(aim);
-            arrow.setOwner(e);
-            arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+e.generation());
-            arrow.addTag("copimine.echo");arrow.addTag("copimine.echo."+owner);
-            if(world.addFreshEntity(arrow)){
-                arrows--;
-                nextShot=t+(e.getMainHandItem().getItem() instanceof CrossbowItem?55:42);
-                e.swing(InteractionHand.MAIN_HAND,e.getMainHandItem().getAttackAnimation(),true);
-                world.playSound(null,e.getX(),e.getY(),e.getZ(),SoundEvents.SKELETON_SHOOT,
-                        net.minecraft.sounds.SoundSource.HOSTILE,.8f,1.1f);
-            }
-            return;
-        }
         if(e.isUsingItem())return;
         if(t>=nextJump && e.onGround() && d>1.8 && nextSwing-t>=4 && nextSwing-t<=7
                 && (criticals>=2 || p.getHealth()<8)){

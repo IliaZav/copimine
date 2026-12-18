@@ -19,6 +19,7 @@ public final class RunState {
     public final Map<String,Long> cooldowns=new HashMap<>();
     public int ramPlate=7;
     public boolean ramDefeated;
+    public long handoffAtMillis;
     public int deliveries;
     public int cycles;
     public final int[] obeliskHealth={-1,-1,-1,-1,-1,-1};
@@ -46,6 +47,11 @@ public final class RunState {
             defeated=true;
     }
     boolean shouldResumeVictory(){return wave>=8 && defeated;}
+    /** A reserved Wave 7 handoff cannot perform the one-time inventory repair again. */
+    public int handoffTicks(long now){
+        long remaining=Math.clamp(handoffAtMillis-now,0L,40_000L);
+        return (int)Math.max(1,(remaining+49L)/50L);
+    }
     boolean waveObjectiveComplete(){
         return switch(wave){
             case 1->deliveries>=3;
@@ -72,6 +78,7 @@ public final class RunState {
         p.setProperty("bossPhase",Integer.toString(bossPhase));
         p.setProperty("ramPlate",Integer.toString(ramPlate));
         p.setProperty("ramDefeated",Boolean.toString(ramDefeated));
+        p.setProperty("handoffAtMillis",Long.toString(handoffAtMillis));
         p.setProperty("deliveries",Integer.toString(deliveries));
         p.setProperty("cycles",Integer.toString(cycles));
         for(int i=0;i<obeliskHealth.length;i++)if(obeliskHealth[i]>=0)
@@ -108,6 +115,10 @@ public final class RunState {
             s.bossPhase=Integer.parseInt(p.getProperty("bossPhase","0"));
             s.ramPlate=Integer.parseInt(p.getProperty("ramPlate","7"));
             s.ramDefeated=Boolean.parseBoolean(p.getProperty("ramDefeated","false"));
+            s.handoffAtMillis=Math.max(0,Long.parseLong(p.getProperty("handoffAtMillis","0")));
+            // 0.12.3 already applied heal and repair before publishing this phase.
+            if(s.handoffAtMillis==0 && s.wave==7 && s.progress>=4 && s.phase.equals("PRE_BOSS_COOLDOWN"))
+                s.handoffAtMillis=1;
             s.deliveries=Integer.parseInt(p.getProperty("deliveries","0"));
             s.cycles=Integer.parseInt(p.getProperty("cycles","0"));
             for(int i=0;i<s.obeliskHealth.length;i++)

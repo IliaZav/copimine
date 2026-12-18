@@ -94,7 +94,10 @@ public final class SiegeEncounter implements Trample.Output {
     private Vec3 recoil=Vec3.ZERO;
     private int retreat;
     private double run,floor;
-    private long nextCharge;
+    private long nextCharge, nextBash, bashAt;
+    private double bashHeading;
+    private static final double BASH_RADIUS=3.45,BASH_ANGLE=.94;
+    private static final int BASH_TELL=14;
     public SiegeEncounter(ServerLevel world,RiftMobs.Ram ram,ArenaConfig arena){
         this.world=world;this.ram=ram;this.arena=arena;
         ram.setNoAi(true);battery=new SiegeBattery(world);
@@ -144,15 +147,38 @@ public final class SiegeEncounter implements Trample.Output {
         if(r.maxY<=b.minY || r.minY>=b.maxY)return Double.POSITIVE_INFINITY;
         return sweep(delta.x,delta.z,b.minX-r.maxX,b.minZ-r.maxZ,b.maxX-r.minX,b.maxZ-r.minZ);
     }
+    private boolean supports(Vec3 step){
+        var box=ram.getBoundingBox();
+        var next=box.move(step);
+        var path=box.expandTowards(step);
+        double limit=Math.pow(arena.radius(),2);
+        return arena.distanceSqr(next.minX,next.minZ)<=limit && arena.distanceSqr(next.minX,next.maxZ)<=limit
+            && arena.distanceSqr(next.maxX,next.minZ)<=limit && arena.distanceSqr(next.maxX,next.maxZ)<=limit
+            && world.hasChunksAt(BlockPos.containing(path.minX,path.minY,path.minZ),BlockPos.containing(path.maxX,path.maxY,path.maxZ))
+            && world.getWorldBorder().isWithinBounds(path) && world.noCollision(ram,path) && !world.containsAnyLiquid(path)
+            && !world.noCollision(null,next.move(0,-.09,0));
+    }
     private boolean move(Vec3 step) {
         var next=ram.position().add(step);
-        var path=ram.getBoundingBox().expandTowards(step);
-        if(arena.distanceSqr(next.x,next.z)>Math.pow(arena.radius()-1,2)
-                || !world.hasChunkAt(BlockPos.containing(next)) || !world.getWorldBorder().isWithinBounds(path)
-                || !world.noCollision(ram,path) || world.containsAnyLiquid(path)
-                || world.noCollision(ram,ram.getBoundingBox().move(step).move(0,-.09,0)))return false;
+        if(!supports(step))return false;
         ram.move(MoverType.SELF,step);
         return ram.position().distanceToSqr(next)<1e-8;
+    }
+    private void warnCharge(float yaw){
+        var from=ram.position().add(0,.35,0);
+        double a=Math.toRadians(yaw);
+        var direction=new Vec3(-Math.sin(a),0,Math.cos(a));
+        double length=0;
+        for(int i=1;i<=19;i++){
+            // Sample the whole width; do not warn through cliffs or a door-sized gap.
+            if(!supports(direction.scale(i)))break;
+            length=i;
+        }
+        if(length==0)return;
+        var end=from.add(direction.scale(length));
+        for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
+            ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.BEAM,from.x,from.y,from.z,
+                    end.x,end.y,end.z,0xC68A59,BRACE,"trial_warning"));
     }
     private void turn(float yaw){
         ram.setYRot(yaw);ram.setYBodyRot(yaw);ram.setYHeadRot(yaw);
@@ -191,7 +217,7 @@ public final class SiegeEncounter implements Trample.Output {
             return true;
         }
         if(party.isEmpty()){
-            drive=null;stomp=null;focus=null;ram.stopStomp();ram.motion(0);return true;
+            drive=null;stomp=null;focus=null;bashAt=0;ram.stopStomp();ram.motion(0);return true;
         }
         var target=party.stream().filter(p->p.getUUID().equals(focus)).findFirst().orElseGet(()->
             party.stream().min(Comparator.comparingDouble(this::baitScore)).orElseThrow());
@@ -209,6 +235,30 @@ public final class SiegeEncounter implements Trample.Output {
             if(!stomp.advance(ram.getX(),ram.getZ(),ram.getYRot(),bodies,this)){
                 stomp=null;ram.stopStomp();rest=20;focus=null;
             }
+            return true;
+        }
+        if(bashAt>0){
+            if(now<bashAt)return true;
+            bashAt=0;nextBash=now+48;rest=14;
+            for(var p:party){
+                var local=p.position().subtract(ram.position());
+                double along=local.x*Math.cos(bashHeading)+local.z*Math.sin(bashHeading);
+                if(local.horizontalDistanceSqr()>BASH_RADIUS*BASH_RADIUS || Math.abs(local.y)>1.45
+                        || along<local.horizontalDistance()*Math.cos(BASH_ANGLE) || !ram.hasLineOfSight(p))continue;
+                var source=ram.damageSources().mobAttack(ram);
+                if(p.hurtServer(world,source,8))p.knockback(.88,-local.x,-local.z,source,5);
+            }
+            sendBash(0xECAF75,12,"hit");
+            sound(ram,SoundEvents.RAVAGER_ATTACK,.86f);
+            return true;
+        }
+        if(drive==null && ram.armour()==0 && now>=nextBash && now<nextCharge && charges<2
+                && delta.horizontalDistanceSqr()<=BASH_RADIUS*BASH_RADIUS && Math.abs(delta.y)<1.45
+                && ram.hasLineOfSight(target)){
+            bashHeading=Math.atan2(delta.z,delta.x);bashAt=now+BASH_TELL;
+            turn((float)Math.toDegrees(bashHeading)-90);
+            sendBash(0xBC8B55,BASH_TELL,"trial_warning");
+            sound(ram,SoundEvents.RAVAGER_AMBIENT,.62f);
             return true;
         }
         if(drive==null){
@@ -242,7 +292,7 @@ public final class SiegeEncounter implements Trample.Output {
             ram.motion(s.phase().ordinal()+1);
             switch(s.phase()){
                 case AIMING -> sound(ram,SoundEvents.RAVAGER_AMBIENT,.8f);
-                case BRACING -> sound(ram,SoundEvents.RAVAGER_ROAR,.72f);
+                case BRACING -> {sound(ram,SoundEvents.RAVAGER_ROAR,.72f);warnCharge(s.yaw());}
                 case RUNNING -> sound(ram,SoundEvents.RAVAGER_ATTACK,.8f);
                 case DONE -> {drive=null;ram.motion(0);focus=null;}
                 default -> {}
@@ -256,15 +306,22 @@ public final class SiegeEncounter implements Trample.Output {
             double t=contact(p,step);
             if(t<first){first=t;victim=p;}
         }
-        // A charge can break masonry without consuming a shield. Never break a wall behind the victim.
+        // A charge can break one reachable bastion without consuming a plate.
+        // Confirm the approach to the wall first; terrain can block the same segment.
+        RiftMobs.Tower reachable=null;
+        double wallContact=Double.POSITIVE_INFINITY;
         for(var wall:bastions){
-            if(wall.collapsing())continue;
+            if(wall.collapsing() || wall.progress(0)<=.55f)continue;
             double hit=contact(wall,step);
-            if(hit<=1 && hit<first && wall.progress(0)>.55f)shatter(wall);
+            if(hit<=1 && hit<first && hit<wallContact){
+                wallContact=hit;reachable=wall;
+            }
         }
+        if(reachable!=null && supports(step.scale(Math.max(0,wallContact-1e-5))))shatter(reachable);
         var motion=step.scale(Math.max(0,Math.min(1,first)-1e-5));
         if(!move(motion)){
             drive.finish(Impact.WALL);
+            ram.motion(4);
             sound(ram,SoundEvents.ANVIL_LAND,.75f);
             return true;
         }
@@ -301,6 +358,12 @@ public final class SiegeEncounter implements Trample.Output {
         }
         return true;
     }
+    private void sendBash(int color,int ticks,String label){
+        var at=ram.position();
+        for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
+            ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.ARC,at.x,at.y+.14,at.z,
+                    BASH_RADIUS,bashHeading,BASH_ANGLE,color,ticks,label));
+    }
     public void draw(Trample.Front f){
         if(!f.contact())return;
         world.playSound(null,f.x(),floor,f.z(),SoundEvents.RAVAGER_STEP,SoundSource.HOSTILE,1.4f,f.finale()?.5f:.8f);
@@ -308,6 +371,7 @@ public final class SiegeEncounter implements Trample.Output {
         for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Shock.ID))ServerPlayNetworking.send(p,shock);
     }
     public void hit(UUID id,double amount){
-        for(var p:party)if(p.getUUID().equals(id))p.hurtServer(world,ram.damageSources().mobAttack(ram),(float)amount);
+        for(var p:party)if(p.getUUID().equals(id) && p.hurtServer(world,ram.damageSources().mobAttack(ram),(float)amount))
+            p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,40));
     }
 }

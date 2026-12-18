@@ -109,7 +109,11 @@ public final class RiftVfx {
                         beam(pose,out,cx,cy,cz,cx+radius*Math.cos(edge),cy,cz+radius*Math.sin(edge),.045,color);
                 }
             }
-            case Protocol.Fx.RING -> ring(pose,out,cx,cy,cz,(f.a()>0?f.a():12)*t,color,0.08);
+            case Protocol.Fx.RING -> {
+                boolean warning=f.label().equals("trial_warning");
+                double radius=(f.a()>0?f.a():12)*(warning?1:t);
+                ring(pose,out,cx,cy,cz,radius,color,warning?.069+.026*Math.sin(age*.65):.08);
+            }
             case Protocol.Fx.SPAWN -> ring(pose,out,cx,cy+.05,cz,3+4*t,color,0.07);
             case Protocol.Fx.GEYSER -> {
                 double eruption=Math.sin(Math.PI*Math.pow(t,.69));
@@ -118,8 +122,7 @@ public final class RiftVfx {
             case Protocol.Fx.BEAM -> {
                 double ex=f.a()-camera.x,ey=f.b()-camera.y,ez=f.c()-camera.z;
                 if(f.label().equals("guardian_beam_live")){
-                    // A translucent dangerous envelope and a bright crossed core;
-                    // a single horizontal ribbon vanishes edge-on at player height.
+                    // A translucent dangerous envelope and a bright crossed core.
                     beam(pose,out,cx,cy,cz,ex,ey,ez,1.52,0x469374CF);
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.42,0xE2B798ED);
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.13,0xFFFAEEFF);
@@ -127,6 +130,16 @@ public final class RiftVfx {
                 }else if(f.label().equals("guardian_beam_warn")){
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
                     verticalBeam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
+                }else if(f.label().equals("trial_warning")){
+                    double length=Math.sqrt((ex-cx)*(ex-cx)+(ey-cy)*(ey-cy)+(ez-cz)*(ez-cz));
+                    int n=Math.clamp((int)Math.ceil(length/.75),1,32);
+                    for(int i=0;i<n;i++){
+                        double a=(double)i/n,b=(i+.58)/n;
+                        beam(pose,out,cx+(ex-cx)*a,cy+(ey-cy)*a,cz+(ez-cz)*a,
+                                cx+(ex-cx)*b,cy+(ey-cy)*b,cz+(ez-cz)*b,.047+.04*t,color);
+                    }
+                }else if(f.label().equals("shelter")){
+                    pillar(pose,out,cx,cy,cz,.17,ey-cy,color);
                 }else beam(pose,out,cx,cy,cz,ex,ey,ez,.22+.2*(1-t),color);
             }
             case Protocol.Fx.SWEEP -> {

@@ -20,6 +20,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -105,6 +106,7 @@ public final class RiftService {
     private long nextWaveTwoGroup;
     private UUID portalElite;
     private int waveSevenTrial;
+    private long waitForEchoSince=-1;
     private int runeHold;
     private final RiftMobs.Seal[] seals=new RiftMobs.Seal[3];
     private void retireSeals(){
@@ -220,7 +222,7 @@ public final class RiftService {
         return me.copimine.fabric.auth.AuthModule.isAuthenticated(p) && active() && phase!=EventPhase.RECOVERY_REQUIRED && p.level()==level()
             && state.roster.contains(p.getUUID()) && arena.distanceSqr(p.getX(),p.getZ())<=arena.radius()*arena.radius();
     }
-    public void recordDeath(LivingEntity e) {
+    public void recordDeath(LivingEntity e,net.minecraft.world.damagesource.DamageSource source) {
         if(!active() || e.level()!=level() || !e.entityTags().contains("copimine.gen."+generation))return;
         UUID id=e.getUUID();
         if(e instanceof Tentacle root && guards.remove(id)){
@@ -238,7 +240,10 @@ public final class RiftService {
             recovery("Страж исчез вне подтверждённого боя. Победа не засчитана; доступно восстановление.");
         }else if(phase==EventPhase.WAVE_6 && id.equals(ramId) && state.ramPlate==0){
             if(deaths.add(id)){state.ramDefeated=true;save();}
-        }else if(phase==EventPhase.WAVE_7 && trials.contains(id))deaths.add(id);
+        }else if(phase==EventPhase.WAVE_7 && trials.contains(id)){
+            if(source.getEntity() instanceof ServerPlayer p && p.isAlive() && !p.isSpectator() && participant(p))deaths.add(id);
+            else recovery("Участник испытания выбыл не от удара игрока. Победа не засчитана.");
+        }
     }
     private void recovery(String reason){
         retireSeals();
@@ -255,7 +260,7 @@ public final class RiftService {
         this.server=server;
         lease=diagnostic=null;resumeRequested=false;
         this.journal=null;vault=null;
-        this.state=null;arena=null;phase=EventPhase.UNCONFIGURED;deaths.clear();
+        this.state=null;arena=null;phase=EventPhase.UNCONFIGURED;deaths.clear();waitForEchoSince=-1;
         coreId=null;ramId=null;bossId=null;
         portals.clear();obelisks.clear();trials.clear();guards.clear();siege=null;rings.clear();
         currentMusic=null;
@@ -410,7 +415,9 @@ public final class RiftService {
         if(!cleanup(true,true)){releaseArena();return;}
         phase=phaseForWave(Math.max(1,state.wave));phaseTicks=0;waveInit=false;
         journal=new BlockJournal(journalFile);
-        if(state.shouldResumeVictory()){
+        if(state.wave==7 && state.progress>=4 && state.handoffAtMillis>0){
+            resumeHandoff();
+        }else if(state.shouldResumeVictory()){
             phase=EventPhase.BOSS_FINISH;phaseTicks=1;
         }else if(state.wave>=8){
             phase=EventPhase.BOSS_CINEMATIC;phaseTicks=1;
@@ -426,7 +433,7 @@ public final class RiftService {
         if(!active() && start(player)==0)return 0;
         if(number<1||number>7) return fail(player,"Волна 1..7");
         if(!cleanup(true))return 0;
-        state.official=false;state.ramPlate=7;state.ramDefeated=false;state.deliveries=0;state.deliveredCharges.clear();state.cycles=0;
+        state.official=false;state.handoffAtMillis=0;waitForEchoSince=-1;state.ramPlate=7;state.ramDefeated=false;state.deliveries=0;state.deliveredCharges.clear();state.cycles=0;
         state.wave=number;state.progress=0;state.target=targetFor(number);
         Arrays.fill(state.obeliskHealth,-1);
         phase=phaseForWave(number);phaseTicks=0;waveInit=false;contacted.clear();
@@ -680,6 +687,7 @@ public final class RiftService {
         }
         if(phaseTicks>0){
             phaseTicks--;
+            if(phase==EventPhase.PRE_BOSS_COOLDOWN && phaseTicks==280)showHandoff(280);
             if(phaseTicks==0){afterIntermission(world);return;}
         }
         switch(phase){
@@ -705,7 +713,7 @@ public final class RiftService {
     private void afterIntermission(ServerLevel world){
         retireSeals();
         if(phase==EventPhase.BOSS_CINEMATIC){phase=EventPhase.BOSS_ACTIVE;spawnBoss(world);save();return;}
-        if(phase==EventPhase.PRE_BOSS_COOLDOWN){beginBoss(1);return;}
+        if(phase==EventPhase.PRE_BOSS_COOLDOWN){beginBoss(1,true);return;}
         if(phase==EventPhase.BOSS_FINISH){finishVictory(world);return;}
         int next=state.wave+1;
         if(next>7){beginBoss(1);return;}
@@ -728,11 +736,16 @@ public final class RiftService {
         }
         cleanupWave(world);
         if(state.wave>=7){
-            if(state.official)recoverParty();
+            if(state.handoffAtMillis>0){resumeHandoff();save();broadcastState(true);return;}
+            state.handoffAtMillis=System.currentTimeMillis()+40_000L;
             phase=EventPhase.PRE_BOSS_COOLDOWN;
             phaseTicks=800;
+            // Inventory repair is not idempotent. Persist the at-most-once intent
+            // before touching any item. A crash here must not grant a second repair.
+            if(!save())return;
+            if(state.official)recoverParty();
             announce("Последний рубеж пройден. Печать Разлома открывается через 40 секунд.");
-            save();broadcastState(true);
+            broadcastState(true);
             return;
         }
         phase=EventPhase.valueOf("INTERMISSION_"+state.wave);
@@ -742,9 +755,18 @@ public final class RiftService {
         save();broadcastState(true);
     }
 
+    private void resumeHandoff(){
+        phase=EventPhase.PRE_BOSS_COOLDOWN;
+        phaseTicks=state.handoffTicks(System.currentTimeMillis());
+        if(phaseTicks<=280)showHandoff((int)phaseTicks);
+    }
+    private void showHandoff(int ticks){
+        playMusic(RiftSounds.BOSS_CINEMATIC);
+        fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y(),arena.z(),14,0,0,0x9A62FF,ticks,"last_seal_transition");
+    }
     private void recoverParty(){
         for(var id:state.roster){
-            var p=player(id);if(p==null)continue;
+            var p=player(id);if(p==null || !p.isAlive() || p.isSpectator() || !participant(p))continue;
             p.setHealth(p.getMaxHealth());
             Set<ItemStack> repaired=Collections.newSetFromMap(new IdentityHashMap<>());
             for(int i=0;i<p.getInventory().getContainerSize();i++){
@@ -1821,7 +1843,16 @@ public final class RiftService {
         return new Vec3(x,ground(level(),x,z,arena.y())+.0,z);
     }
     private void tickWave7(ServerLevel world){
-        if(!waveInit){waveInit=true;waveSevenTrial=Math.min(3,state.progress);spawnWaveSevenTrial(world,waveSevenTrial);}
+        if(!waveInit){
+            waveSevenTrial=Math.min(3,state.progress);
+            if(waveSevenTrial==1 && rosterPlayers().size()!=state.roster.size()){
+                if(waitForEchoSince<0){waitForEchoSince=tick;announce("Эхо ждёт всех участников на арене");}
+                if(tick-waitForEchoSince>=1200)recovery("Не все владельцы Эха вернулись в арену");
+                return;
+            }
+            waitForEchoSince=-1;
+            waveInit=true;spawnWaveSevenTrial(world,waveSevenTrial);
+        }
         if(phase!=EventPhase.WAVE_7)return;
         for(var id:trials){
             if(deaths.contains(id))continue;
@@ -1842,7 +1873,9 @@ public final class RiftService {
             deaths.removeAll(trials);
             waveSevenTrial++;state.progress=waveSevenTrial;
             if(waveSevenTrial>=4){completeWave(world);return;}
-            spawnWaveSevenTrial(world,waveSevenTrial);save();broadcastState(true);
+            // The next trial is reserved before spawning anything, including the
+            // complete Echo roster after a teammate reconnects.
+            waveInit=false;waitForEchoSince=-1;save();broadcastState(true);
         }
     }
     private void spawnWaveSevenTrial(ServerLevel world,int index){
@@ -1874,7 +1907,7 @@ public final class RiftService {
                 }
             }
             case 2->{
-                int count=rosterPlayers().size()>=5?3:2;
+                int count=state.roster.size()>=5?3:2;
                 for(int i=0;i<count;i++){
                     double angle=Math.PI*.5+(i-count/2)*.35;
                     double x=at.x+Math.cos(angle)*3.0*(i+1);
@@ -1886,50 +1919,164 @@ public final class RiftService {
                     if(m!=null){trials.add(m.getUUID());guards.add(m.getUUID());m.setHealth(m.getMaxHealth());m.defender=i==count-1;}
                 }
             }
-            case 3->{var a=spawn(world,RiftMobs.ARCHMAGE,arena.x(),ground(world,arena.x(),arena.z(),arena.y())+1,arena.z());
+            case 3->{var a=spawn(world,RiftMobs.ARCHMAGE,arena.x(),ground(world,arena.x(),arena.z(),arena.y()),arena.z());
                 if(a!=null){trials.add(a.getUUID());guards.add(a.getUUID());a.setHealth(a.getMaxHealth());}}
         }
-        int marksmen=rosterPlayers().size()>=5?3:2;
-        int expected=index==1?rosterPlayers().size():index==2?marksmen:1;
+        int marksmen=state.roster.size()>=5?3:2;
+        int expected=index==1?state.roster.size():index==2?marksmen:1;
         for(var id:trials)if(world.getEntity(id) instanceof LivingEntity mob)trialCapacity+=mob.getMaxHealth();
         if(expected==0 || trials.size()!=expected){recovery("Неполный состав испытания");return;}
-        announce("Испытание "+(index+1)+"/4");
+        announce("Испытание "+(index+1)+"/4 • "+switch(index){case 0->"Варден";case 1->"Личное Эхо";case 2->"Стрелки";default->"Архимаг";});
         fx(Protocol.Fx.SPAWN,arena.x(),arena.y()+1,arena.z(),1,0,0,0xCE7DFF,50,"trial");
+    }
+    private Vec3 clipTrial(ServerLevel world,Mob mob,Vec3 from,Vec3 to){
+        var clipped=world.clip(new net.minecraft.world.level.ClipContext(from,to,
+            net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,mob)).getLocation();
+        // Keep visuals, contact and arrows within the encounter even at the edge.
+        var axis=clipped.subtract(from);
+        if(arena.distanceSqr(clipped.x,clipped.z)<=arena.radius()*arena.radius())return clipped;
+        double low=0,high=1;
+        for(int i=0;i<12;i++){
+            double mid=(low+high)*.5;
+            var at=from.add(axis.scale(mid));
+            if(arena.distanceSqr(at.x,at.z)<=arena.radius()*arena.radius())low=mid;else high=mid;
+        }
+        return from.add(axis.scale(low));
+    }
+    private void freezeTrial(Mob mob,Vec3 aim){
+        mob.getNavigation().stop();
+        mob.getMoveControl().setWantedPosition(mob.getX(),mob.getY(),mob.getZ(),0);
+        mob.setDeltaMovement(mob.getDeltaMovement().multiply(.22,1,.22));
+        face(mob,aim.x,aim.z);
+    }
+    private TrialTelegraph prepareTrial(Mob mob,TrialTelegraph.Move move,Vec3 from,Vec3 to,int ticks,
+                                       int color,SoundEvent cue,float pitch,boolean beam){
+        freezeTrial(mob,to);
+        if(beam){
+            var end=clipTrial((ServerLevel)mob.level(),mob,from,to);
+            fx(Protocol.Fx.BEAM,from.x,from.y,from.z,end.x,end.y,end.z,color,ticks,"trial_warning");
+        }else fx(Protocol.Fx.RING,to.x,to.y-.9,to.z,1.35,0,0,color,ticks,"trial_warning");
+        sound(from.x,from.y,from.z,cue,.95f,pitch);
+        return new TrialTelegraph(move,from,to,tick+ticks);
+    }
+    private void trialLine(ServerLevel world,Mob mob,TrialTelegraph cast,double width,double amount,int color){
+        var end=clipTrial(world,mob,cast.from(),cast.to());
+        for(var id:rosterPlayers()){
+            var p=player(id);
+            if(mob.hasLineOfSight(p) && TrialTelegraph.inLine(cast.from(),end,p.position().add(0,.9,0),width))
+                damage(p,mob,amount);
+        }
+        var from=cast.from();
+        fx(Protocol.Fx.BEAM,from.x,from.y,from.z,end.x,end.y,end.z,color,13,"trial_contact");
+        fx(Protocol.Fx.DEBRIS,end.x,end.y,end.z,0,0,0,color,14,"trial_contact");
+    }
+    private boolean trialInterrupted(Mob mob, TrialTelegraph prep,double eyeOffset){
+        return mob.position().add(0,eyeOffset,0).distanceToSqr(prep.from())>1.45*1.45;
     }
     public void tickWarden(Warden w){
         if(!trialActive(w))return;
         var world=(ServerLevel)w.level();
-        var target=nearest(world,w.getX(),w.getY(),w.getZ());
-        if(target==null)return;
-        w.enraged=w.getHealth()<w.getMaxHealth()*.5;
-        if(w.lastStrike>0){
-            face(w,w.lastKnownX,w.lastKnownZ);
-            if(tick<w.lastStrike)return;
-            w.lastStrike=0;w.nextStrike=tick+(w.enraged?55:85);
-            var origin=w.position().add(0,1.4,0);
-            var axis=new Vec3(w.lastKnownX-w.getX(),0,w.lastKnownZ-w.getZ()).normalize();
-            strikeLine(world,w,origin,origin.add(axis.scale(w.enraged?22:16)),1.6,w.enraged?12:8,0x66E0FF);
-            sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_SONIC_BOOM,1.4f,.8f);
+        boolean fast=w.getHealth()<w.getMaxHealth()*.5;
+        if(w.prepared!=null){
+            var cast=w.prepared;
+            freezeTrial(w,cast.to());
+            if(tick<cast.due())return;
+            w.prepared=null;w.nextStrike=tick+(fast?28:40);
+            if(trialInterrupted(w,cast,1.2))return;
+            switch(cast.move()){
+                case WARDEN_SONIC->{
+                    trialLine(world,w,cast,1.05,fast?12:9,0x84EFFF);
+                    sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_SONIC_BOOM,1.2f,.86f);
+                }
+                case WARDEN_THRUST->{
+                    trialLine(world,w,cast,.78,fast?11:8,0xBCECE4);
+                    sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_ATTACK_IMPACT,1.05f,1.18f);
+                }
+                case WARDEN_SWEEP->{
+                    for(var id:rosterPlayers()){
+                        var p=player(id);
+                        if(w.hasLineOfSight(p) && TrialTelegraph.inArc(cast.from(),cast.to(),p.position().add(0,.9,0),4.6,-.15)
+                                && damage(p,w,fast?10:7)){
+                            var v=p.position().subtract(w.position()).multiply(1,0,1).normalize();
+                            p.knockback(.75,-v.x,-v.z,p.damageSources().mobAttack(w),5);
+                        }
+                    }
+                    var origin=cast.from();
+                    var heading=cast.to().subtract(origin);
+                    fx(Protocol.Fx.ARC,origin.x,origin.y-1.05,origin.z,4.6,Math.atan2(heading.z,heading.x),
+                            Math.acos(-.15),0x85D8B8,14,"hit");
+                    sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_ATTACK_IMPACT,1.2f,.76f);
+                }
+                default->{}
+            }
             return;
         }
+        var target=nearest(world,w.getX(),w.getY(),w.getZ());
+        if(target==null)return;
         if(!w.hasLineOfSight(target)){
             if(tick%12==0)w.getNavigation().moveTo(target,1);
             return;
         }
-        move(w,target.getX(),target.getY(),target.getZ(),w.enraged?1.12:.85);
-        face(w,target.getX(),target.getZ());
-        if(w.distanceToSqr(target)<5 && tick%20==0)damage(target,w,10);
-        if(tick>=w.nextStrike && w.distanceToSqr(target)<484){
-            w.lastKnownX=target.getX();w.lastKnownZ=target.getZ();
-            w.lastStrike=tick+(w.enraged?16:26);
-            w.getNavigation().stop();
-            sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_SONIC_CHARGE,1.2f,.9f);
-            fx(Protocol.Fx.SPAWN,w.getX(),w.getY()+1.4,w.getZ(),1,0,0,0x66E0FF,w.enraged?16:26,"sonic_charge");
+        double d=w.distanceToSqr(target);
+        // Keep recovery as a genuine opportunity to retaliate.
+        if(tick<w.nextStrike && d<21)return;
+        if(tick>=w.nextStrike && d<22*22){
+            var from=w.position().add(0,1.2,0);
+            var toward=target.position().add(0,.9,0).subtract(from);
+            var forward=toward.multiply(1,0,1).normalize();
+            if(forward.lengthSqr()<.5)forward=w.getLookAngle().multiply(1,0,1).normalize();
+            if(forward.lengthSqr()<.5)return;
+            var move=d>5.6*5.6 || (w.strikes>0 && w.strikes%4==0)
+                ? TrialTelegraph.Move.WARDEN_SONIC
+                : w.strikes%2==0?TrialTelegraph.Move.WARDEN_THRUST:TrialTelegraph.Move.WARDEN_SWEEP;
+            w.strikes++;
+            double length=move==TrialTelegraph.Move.WARDEN_SONIC?18:move==TrialTelegraph.Move.WARDEN_THRUST?4.7:4.25;
+            int tell=move==TrialTelegraph.Move.WARDEN_SONIC?30:move==TrialTelegraph.Move.WARDEN_SWEEP?25:17;
+            var to=from.add(forward.scale(length));
+            if(move==TrialTelegraph.Move.WARDEN_SWEEP){
+                var floor=w.position();
+                fx(Protocol.Fx.ARC,floor.x,floor.y+.12,floor.z,4.6,Math.atan2(forward.z,forward.x),
+                        Math.acos(-.15),0x4AA391,tell,"trial_warning");
+                freezeTrial(w,to);
+                sound(from.x,from.y,from.z,SoundEvents.WARDEN_ROAR,.92f,.74f);
+                w.prepared=new TrialTelegraph(move,from,to,tick+tell);
+            }else w.prepared=prepareTrial(w,move,from,to,tell,0x62B7AE,SoundEvents.WARDEN_SONIC_CHARGE,
+                    move==TrialTelegraph.Move.WARDEN_SONIC?.95f:1.55f,true);
+            return;
         }
+        move(w,target.getX(),target.getY(),target.getZ(),fast?1.12:.9);
     }
     public void tickMarksman(Marksman m){
         if(!trialActive(m))return;
         var world=(ServerLevel)m.level();
+        if(m.prepared!=null){
+            var cast=m.prepared;
+            freezeTrial(m,cast.to());
+            if(tick<cast.due())return;
+            m.prepared=null;
+            boolean alone=trials.stream().filter(id->!deaths.contains(id)).count()==1;
+            m.nextShot=tick+(alone?27:m.defender?49:37);
+            if(trialInterrupted(m,cast,m.getEyeY()-m.getY()))return;
+            boolean fan=cast.move()==TrialTelegraph.Move.ARROW_FAN;
+            boolean heavy=cast.move()==TrialTelegraph.Move.HEAVY_ARROW;
+            if(clipTrial(world,m,cast.from(),cast.to()).distanceToSqr(cast.from())<1)return;
+            double speed=heavy?1.48:fan?1.74:2.22;
+            var delta=cast.to().subtract(cast.from());
+            double flight=Math.min(24,delta.length()/speed);
+            var aim=delta.add(0,.025*flight*flight,0).normalize();
+            int arrows=fan?3:1;
+            for(int i=0;i<arrows;i++){
+                var arrow=new Arrow(world,m,new ItemStack(Items.ARROW),new ItemStack(Items.BOW));
+                arrow.setPos(cast.from());arrow.setOwner(m);
+                if(heavy)arrow.setBaseDamage(4.5);
+                arrow.setDeltaMovement(aim.yRot((float)((i-arrows/2)*.14)).scale(speed));
+                arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+generation);
+                arrow.addTag("copimine.trial_arrow");
+                world.addFreshEntity(arrow);
+            }
+            sound(m.getX(),m.getY(),m.getZ(),SoundEvents.SKELETON_SHOOT,1.2f,heavy?.68f:fan?.93f:1.2f);
+            return;
+        }
         var target=nearest(world,m.getX(),m.getY(),m.getZ());
         if(target==null)return;
         double d=Math.sqrt(m.distanceToSqr(target));
@@ -1937,70 +2084,125 @@ public final class RiftService {
             if((tick+m.getId())%12==0)m.getNavigation().moveTo(target,1);
             return;
         }
-        if(d<7)move(m,m.getX()-(target.getX()-m.getX())*.4,m.getY(),m.getZ()-(target.getZ()-m.getZ())*.4,.55);
-        else if(d>15)move(m,target.getX(),target.getY(),target.getZ(),.45);
-        else {var side=new Vec3(-(target.getZ()-m.getZ()),0,target.getX()-m.getX()).normalize().scale(m.defender?1:-1);
-            move(m,m.getX()+side.x*4,m.getY(),m.getZ()+side.z*4,.4);}
-        face(m,target.getX(),target.getZ());
-        if(tick>=m.nextShot){
-            if(!m.hasLineOfSight(target))return;
-            if(m.shots==0){m.shots++;m.nextShot=tick+(m.defender?30:14);return;}
-            boolean alone=trials.stream().filter(id->!deaths.contains(id)).count()==1;
-            boolean fan=m.shots++%(m.defender?2:3)==0;
-            volley(m,target,fan?3:1,.11,m.defender?1.55:2.05);
-            m.nextShot=tick+(alone?27:m.defender?54:39);
+        if(tick>=m.nextShot && d<=23){
+            int cycle=m.shots++%3;
+            var move=cycle==0?TrialTelegraph.Move.QUICK_ARROW:cycle==1?TrialTelegraph.Move.HEAVY_ARROW:TrialTelegraph.Move.ARROW_FAN;
+            if(d<6 && cycle!=1)move=TrialTelegraph.Move.ARROW_FAN;
+            int windup=move==TrialTelegraph.Move.HEAVY_ARROW?27:move==TrialTelegraph.Move.ARROW_FAN?19:12;
+            m.prepared=prepareTrial(m,move,m.getEyePosition(),target.position().add(0,1,0),windup,
+                    move==TrialTelegraph.Move.HEAVY_ARROW?0xDE9F55:0x9CC8AA,SoundEvents.CROSSBOW_LOADING_START.value(),
+                    move==TrialTelegraph.Move.HEAVY_ARROW?.8f:1.25f,false);
+            return;
         }
+        if(d<7)move(m,m.getX()-(target.getX()-m.getX())*.4,m.getY(),m.getZ()-(target.getZ()-m.getZ())*.4,.55);
+        else if(d>15)move(m,target.getX(),target.getY(),target.getZ(),.65);
+        else {
+            var side=new Vec3(-(target.getZ()-m.getZ()),0,target.getX()-m.getX()).normalize().scale(m.defender?1:-1);
+            move(m,m.getX()+side.x*4,m.getY(),m.getZ()+side.z*4,.43);
+        }
+        face(m,target.getX(),target.getZ());
+    }
+    private boolean stepTrial(ServerLevel world,Mob mob,Vec3 pos){
+        var box=mob.getBoundingBox().move(pos.subtract(mob.position()));
+        var path=mob.getBoundingBox().expandTowards(pos.subtract(mob.position()));
+        return arena.distanceSqr(pos.x,pos.z)<=Math.pow(arena.radius()-2,2)
+            && world.getWorldBorder().isWithinBounds(box) && world.noCollision(mob,box)
+            && !world.containsAnyLiquid(box) && !world.noCollision(null,box.move(0,-.08,0))
+            && world.getEntities(mob,box.inflate(.4),e->e instanceof LivingEntity).isEmpty()
+            && world.noCollision(mob,path);
+    }
+    private Vec3 mageStep(ServerLevel world,Archmage a,ServerPlayer target){
+        var forward=target.position().subtract(a.position()).multiply(1,0,1).normalize();
+        for(int i=0;i<8;i++){
+            var side=forward.yRot((float)(Math.PI*.75+i*Math.PI/4)).scale(5);
+            var at=a.position().add(side);
+            var pos=new Vec3(at.x,ground(world,at.x,at.z,a.getY()),at.z);
+            if(stepTrial(world,a,pos))return pos;
+        }
+        return null;
     }
     public void tickArchmage(Archmage a){
         if(!trialActive(a))return;
         var world=(ServerLevel)a.level();
-        var target=nearest(world,a.getX(),a.getY(),a.getZ());
-        if(target==null)return;
-        face(a,target.getX(),target.getZ());
-        if(a.castUntil==0){
-            double range=a.distanceToSqr(target);
-            if(range>20*20 || !a.hasLineOfSight(target)){
-                if(tick%10==0)move(a,target.getX(),target.getY(),target.getZ(),.72);
-                return;
+        if(a.prepared!=null){
+            var cast=a.prepared;
+            freezeTrial(a,cast.to());
+            if(tick<cast.due())return;
+            a.prepared=null;
+            a.nextCast=tick+(a.getHealth()<a.getMaxHealth()*.5?35:48);
+            if(trialInterrupted(a,cast,1.1))return;
+            switch(cast.move()){
+                case FANGS->{
+                    // The lane is locked, clipped and rendered before the bite. Only
+                    // near-ground players are eligible; visual teeth deal no damage.
+                    var end=clipTrial(world,a,cast.from(),cast.to());
+                    var ray=end.subtract(cast.from());
+                    for(double d=.8;d<ray.length();d+=1.15){
+                        var loc=cast.from().add(ray.normalize().scale(d));
+                        world.sendParticles(net.minecraft.core.particles.ParticleTypes.SWEEP_ATTACK,loc.x,loc.y-.48,loc.z,1,0,0,0,0);
+                    }
+                    for(var id:rosterPlayers()){
+                        var p=player(id);
+                        if(a.hasLineOfSight(p) && Math.abs(p.getY()-(cast.from().y-1.1))<.8
+                                && TrialTelegraph.inLine(cast.from(),end,p.position().add(0,.9,0),.9))
+                            damage(p,a,8);
+                    }
+                    sound(a.getX(),a.getY(),a.getZ(),SoundEvents.EVOKER_FANGS_ATTACK,1.25f,.9f);
+                }
+                case SPEARS->{
+                    var delta=cast.to().subtract(cast.from()).normalize();
+                    for(int i=-1;i<=1;i++){
+                        var from=cast.from();
+                        var dir=delta.yRot(i*.135f);
+                        var fb=spawn(world,RiftMobs.FIREBALL,from.x,from.y,from.z);
+                        if(fb!=null){
+                            fb.fire(a.getId(),0,0);fb.birth=tick;
+                            fb.straight=true;fb.setDeltaMovement(dir.scale(.61));
+                        }
+                    }
+                    sound(a.getX(),a.getY(),a.getZ(),SoundEvents.EVOKER_CAST_SPELL,1.2f,1.18f);
+                }
+                case STEP->{
+                    var pos=cast.to();
+                    if(!stepTrial(world,a,pos))return;
+                    fx(Protocol.Fx.DEBRIS,a.getX(),a.getY()+1,a.getZ(),0,0,0,0xB06CFF,16,"vanish");
+                    a.snapTo(pos.x,pos.y,pos.z,a.getYRot(),0);a.setDeltaMovement(Vec3.ZERO);
+                    fx(Protocol.Fx.SPAWN,pos.x,pos.y,pos.z,1,0,0,0xB06CFF,20,"blink");
+                    sound(pos.x,pos.y,pos.z,SoundEvents.ENDERMAN_TELEPORT,1.0f,.9f);
+                }
+                case BEAM->{
+                    trialLine(world,a,cast,1.15,10,0xDFC3FF);
+                    sound(a.getX(),a.getY(),a.getZ(),SoundEvents.AMETHYST_BLOCK_CHIME,1.5f,.66f);
+                }
+                default->{}
             }
-            if(tick<a.nextCast)return;
-            a.getNavigation().stop();
-            a.spell=range<25 && a.spell!=1 ? 1 : a.spell==1?2:a.spell==0?2:0;
-            a.castUntil=tick+(a.spell==1?14:22);
-            sound(a.getX(),a.getY(),a.getZ(),SoundEvents.EVOKER_PREPARE_ATTACK,1,1.3f);
-            fx(Protocol.Fx.RING,a.getX(),a.getY()+.2,a.getZ(),a.spell==1?1.5:3,0,0,0xB06CFF,(int)(a.castUntil-tick),"archmage");
             return;
         }
-        if(tick>=a.castUntil){
-            a.castUntil=0;
-            a.nextCast=tick+(a.spell==1?16:a.getHealth()<a.getMaxHealth()*.5?46:68);
-            if(!a.hasLineOfSight(target))return;
-            switch(a.spell){
-                case 0->{for(int i=0;i<8;i++){double ang=Math.atan2(target.getZ()-a.getZ(),target.getX()-a.getX())+Math.PI*2*i/8;
-                    var fb=spawn(world,RiftMobs.FIREBALL,a.getX(),a.getY()+2,a.getZ());
-                    if(fb!=null){fb.fire(a.getId(),target.getId(),0);fb.birth=tick;
-                        fb.straight=true;fb.setDeltaMovement(new Vec3(Math.cos(ang)*.35,-.018,Math.sin(ang)*.35));}}
-                    fx(Protocol.Fx.RING,a.getX(),a.getY()+1,a.getZ(),0,0,0,0xB06CFF,30,"archmage");}
-                case 1->{
-                    for(int i=0;i<8;i++){
-                        var d=target.getLookAngle().multiply(1,0,1).normalize().yRot((float)(i*Math.PI/4));
-                        var behind=target.position().add(d.scale(-6));
-                        if(arena.distanceSqr(behind.x,behind.z)>Math.pow(arena.radius()-2,2))continue;
-                        var pos=new Vec3(behind.x,ground(world,behind.x,behind.z,arena.y()),behind.z);
-                        var box=a.getBoundingBox().move(pos.subtract(a.position()));
-                        if(!world.getWorldBorder().isWithinBounds(box)||!world.noCollision(a,box)||
-                                world.containsAnyLiquid(box)||world.noCollision(a,box.move(0,-.1,0)))continue;
-                        fx(Protocol.Fx.DEBRIS,a.getX(),a.getY()+1,a.getZ(),0,0,0,0xB06CFF,16,"vanish");
-                        a.snapTo(pos.x,pos.y,pos.z,a.getYRot(),0);
-                        fx(Protocol.Fx.SPAWN,a.getX(),a.getY(),a.getZ(),1,0,0,0xB06CFF,20,"blink");
-                        break;
-                    }
-                }
-                default->{var fb=spawn(world,RiftMobs.FIREBALL,a.getX(),a.getY()+2,a.getZ());
-                    if(fb!=null){fb.fire(a.getId(),target.getId(),0);fb.birth=tick;
-                        fb.setDeltaMovement(target.position().add(0,1,0).subtract(fb.position()).normalize().scale(.5));}}
+        var target=nearest(world,a.getX(),a.getY(),a.getZ());
+        if(target==null)return;
+        if(a.distanceToSqr(target)>20*20 || !a.hasLineOfSight(target)){
+            if((tick+a.getId())%12==0)a.getNavigation().moveTo(target,.82);
+            return;
+        }
+        if(tick<a.nextCast)return;
+        var from=a.position().add(0,1.1,0);
+        var aim=target.position().add(0,.9,0);
+        var flat=aim.subtract(from).multiply(1,0,1).normalize();
+        if(flat.lengthSqr()<.5)flat=a.getLookAngle().multiply(1,0,1).normalize();
+        switch(a.spells++%4){
+            case 0->a.prepared=prepareTrial(a,TrialTelegraph.Move.FANGS,from,from.add(flat.scale(11)),
+                    25,0xA97A78,SoundEvents.EVOKER_PREPARE_ATTACK,.77f,true);
+            case 1->a.prepared=prepareTrial(a,TrialTelegraph.Move.SPEARS,from,aim,
+                    23,0xDFA77B,SoundEvents.EVOKER_PREPARE_ATTACK,1.35f,true);
+            case 2->{
+                var step=mageStep(world,a,target);
+                if(step!=null)a.prepared=prepareTrial(a,TrialTelegraph.Move.STEP,from,step.add(0,.9,0),
+                        21,0xAB6CC8,SoundEvents.EVOKER_PREPARE_ATTACK,1.52f,false);
+                else a.nextCast=tick+17;
+                if(a.prepared!=null)a.prepared=new TrialTelegraph(a.prepared.move(),from,step,a.prepared.due());
             }
-            sound(a.getX(),a.getY(),a.getZ(),SoundEvents.EVOKER_CAST_SPELL,1.2f,1.2f);
+            case 3->a.prepared=prepareTrial(a,TrialTelegraph.Move.BEAM,from,
+                    from.add(aim.subtract(from).normalize().scale(24)),35,0xA38ECB,SoundEvents.EVOKER_PREPARE_ATTACK,.62f,true);
         }
     }
     public void tickShade(Shade s){
@@ -2023,19 +2225,23 @@ public final class RiftService {
     }
 
     // ------------------------------------------------------------------ boss
-    private void beginBoss(int forcedPhase){
+    private void beginBoss(int forcedPhase){beginBoss(forcedPhase,false);}
+    private void beginBoss(int forcedPhase,boolean handoffShown){
         var world=level();if(world==null)return;
         state.cooldowns.clear();state.lastSealState="";state.defeated=false;
         state.bossHealth=0;state.bossPhase=Math.clamp(forcedPhase-1,0,3);
         state.bossDestruction20=state.bossDestruction10=state.bossRepelDone=false;
         state.wave=8;state.progress=0;state.target=1;
-        phase=EventPhase.BOSS_CINEMATIC;phaseTicks=280;waveInit=false;
-        playMusic(RiftSounds.BOSS_CINEMATIC);
+        phase=EventPhase.BOSS_CINEMATIC;phaseTicks=handoffShown?0:280;waveInit=false;
         bossPlayers=Math.max(1,rosterPlayers().size());
-        fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y(),arena.z(),14,0,0,0x9A62FF,280,"last_seal_transition");
-        announce("Печать Разлома: арена перестраивается. Приготовьтесь.");
+        if(!handoffShown){
+            showHandoff(280);
+            announce("Печать Разлома: арена перестраивается. Приготовьтесь.");
+        }
         spawnBossPreviewPhase=forcedPhase;
-        save();broadcastState(true);
+        if(!save())return;
+        if(handoffShown)spawnBoss(world);
+        broadcastState(true);
     }
     private double resumeHealth;
     private int spawnBossPreviewPhase=1;
@@ -2546,6 +2752,13 @@ public final class RiftService {
             fx(Protocol.Fx.BEAM,from.x,from.y,from.z,from.x+line.x,from.y,from.z+line.z,0xAA70D2,24,"root_lash_warning");
             sound(arm.getX(),arm.getY(),arm.getZ(),SoundEvents.WARDEN_AMBIENT,.8f,1.3f);
         }
+    }
+    public boolean trialArrowAllowed(Arrow arrow,ServerPlayer player,boolean echo){
+        if(!player.isAlive() || player.isSpectator() || !participant(player)
+                || !arrow.entityTags().contains("copimine.gen."+generation)
+                || !(arrow.getOwner() instanceof Mob owner) || !trialActive(owner))return false;
+        if(!echo)return owner instanceof Marksman;
+        return owner instanceof Echo echoOwner && echoOwner.duel!=null && echoOwner.duel.owner().equals(player.getUUID());
     }
     private boolean trialActive(LivingEntity e){
         return phase==EventPhase.WAVE_7 && e.isAlive() && e.level()==level() && trials.contains(e.getUUID());

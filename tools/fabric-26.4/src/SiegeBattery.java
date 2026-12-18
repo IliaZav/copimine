@@ -12,6 +12,7 @@ final class SiegeBattery {
     private final ServerLevel level;
     private final List<SiegeBallistics> shots=new ArrayList<>(6);
     private final Set<UUID> struck=new HashSet<>();
+    private static final int WINDUP=24;
     private int age,cooldown=38,cursor;
     SiegeBattery(ServerLevel level){this.level=level;}
 
@@ -34,7 +35,7 @@ final class SiegeBattery {
         boolean cannon=tower.form()==4;
         if(shots.isEmpty()){
             if(--cooldown>0)return;
-            age=0;struck.clear();cooldown=cannon?72:100;
+            age=-WINDUP;struck.clear();cooldown=cannon?72:100;
             int n=Math.clamp(3+party.size()/8,3,6);
             for(int i=0;i<n;i++){
                 var p=party.get(Math.floorMod(cursor+i,party.size()));
@@ -51,14 +52,24 @@ final class SiegeBattery {
                         new Vec3(Math.copySign(4.65,d.x),10.07,0):new Vec3(0,10.07,Math.copySign(4.65,d.z)));
                 var shot=new SiegeBallistics(origin,target,cannon);
                 shots.add(shot);
-                send(party,new Protocol.Fx(Protocol.Fx.BATTERY,origin.x,origin.y,origin.z,target.x,target.y,target.z,
-                        cannon?0xFF7028:0xFFCA78,shot.duration(),cannon?"cannon":"stone"));
+                send(party,new Protocol.Fx(Protocol.Fx.RING,target.x,target.y+.06,target.z,3,0,0,
+                        cannon?0xD17B59:0xD8A86A,WINDUP,"trial_warning"));
             }
             cursor+=n;
-            if(!shots.isEmpty())level.playSound(null,tower.blockPosition(),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.HOSTILE,2,cannon?.6f:.95f);
+            if(!shots.isEmpty())level.playSound(null,tower.blockPosition(),SoundEvents.ANVIL_USE,SoundSource.HOSTILE,1.3f,cannon?.7f:1.04f);
             return;
         }
         age++;
+        if(age<0)return;
+        if(age==0){
+            for(var shot:shots){
+                var origin=shot.at(0);var target=shot.target();
+                send(party,new Protocol.Fx(Protocol.Fx.BATTERY,origin.x,origin.y,origin.z,target.x,target.y,target.z,
+                        cannon?0xFF7028:0xFFCA78,shot.duration(),cannon?"cannon":"stone"));
+            }
+            level.playSound(null,tower.blockPosition(),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.HOSTILE,2,cannon?.6f:.95f);
+            return;
+        }
         for(var it=shots.iterator();it.hasNext();){
             var shot=it.next();
             var a=shot.at(age-1);var b=shot.at(age);

@@ -1129,18 +1129,27 @@ public final class RiftService {
         if(core!=null){core.setup(generation,3);core.hp(state.deliveries);coreId=core.getUUID();}
     }
     private void spawnCarriers(ServerLevel world,int count){
+        double start=Math.random()*Math.PI*2;
         for(int i=0;i<count;i++){
-            double a=java.util.concurrent.ThreadLocalRandom.current().nextDouble()*Math.PI*2;
-            var at=ring(a,.62+java.util.concurrent.ThreadLocalRandom.current().nextDouble()*.2);
-            var c=spawn(world,RiftMobs.CARRIER,at.x,ground(world,at.x,at.z,arena.y()),at.z);
-            if(c==null)continue;
-            c.bind(generation,1,0);
-            c.getAttribute(Attributes.MAX_HEALTH).setBaseValue(132);
-            c.setHealth(132);guards.add(c.getUUID());
+            Carrier carrier=null;
+            for(int probe=0;probe<10 && carrier==null;probe++){
+                double a=start+i*2.35+probe*.26;
+                var at=ring(a,.68-(probe/4)*.1);
+                var y=ground(world,at.x,at.z,arena.y());
+                var pos=BlockPos.containing(at.x,y,at.z);
+                if(!world.hasChunkAt(pos)||!world.getBlockState(pos.below()).isFaceSturdy(world,pos.below(),net.minecraft.core.Direction.UP)
+                        ||!world.noCollision(new AABB(at.x-.45,y,at.z-.45,at.x+.45,y+2.55,at.z+.45)))continue;
+                carrier=spawn(world,RiftMobs.CARRIER,at.x,y,at.z);
+            }
+            if(carrier==null){recovery("Не удалось поставить носителя на свободной земле.");return;}
+            carrier.bind(generation,1,0);
+            carrier.getAttribute(Attributes.MAX_HEALTH).setBaseValue(132);
+            carrier.setHealth(132);guards.add(carrier.getUUID());
         }
     }
-    public void carrierDied(Carrier carrier){
+    public void carrierDied(Carrier carrier,net.minecraft.world.damagesource.DamageSource source){
         if(phase!=EventPhase.WAVE_1||carrier.generation()!=generation || !guards.remove(carrier.getUUID()))return;
+        if(!(source.getEntity() instanceof ServerPlayer p)||!p.isAlive()||p.isSpectator()||!participant(p))return;
         var stack=new ItemStack(me.copimine.fabric.items.EventItems.CHARGE,1);
         net.minecraft.world.item.component.CustomData.update(net.minecraft.core.component.DataComponents.CUSTOM_DATA,
                 stack,tag->{

@@ -111,7 +111,7 @@ public final class RiftMobs {
         public boolean charging=true;
         @Override public void die(net.minecraft.world.damagesource.DamageSource source){
             super.die(source);
-            if(!level().isClientSide()) RiftService.get().carrierDied(this);
+            if(!level().isClientSide()) RiftService.get().carrierDied(this,source);
         }
     }
     public static final class Riftling extends Actor {

@@ -42,6 +42,11 @@ public final class EventHud implements HudElement {
     }
     private long breakAt;
     public static void accept(Protocol.Fog snapshot){fog=snapshot;}
+    public static boolean exposedFog(){
+        var view=fog;var snapshot=state;
+        return view!=null&&view.active()&&!view.safeZone()&&snapshot!=null&&snapshot.wave()==5
+                &&(snapshot.flags()&Protocol.State.FLAG_FOG)!=0;
+    }
     public static void acceptCinematic(String name,int ticks){INSTANCE.cinematic=name;INSTANCE.cinematicTicks=ticks;}
     public static void reset(){state=null;fog=null;INSTANCE.titleTicks=0;INSTANCE.cinematic="";INSTANCE.cinematicTicks=0;}
 
@@ -57,21 +62,6 @@ public final class EventHud implements HudElement {
         int w=g.guiWidth(),h=g.guiHeight();
         var s=state;
         if(s==null)return;
-        // fog lease: the safe rectangle is server-owned and identical for all players
-        var f=fog;
-        if(f!=null&&f.active()){
-            double dx=0,dz=0;
-            var p=Minecraft.getInstance().player;
-            if(p!=null){dx=p.getX()-f.centerX();dz=p.getZ()-f.centerZ();}
-            boolean inside=Math.abs(dx)<=f.half()&&Math.abs(dz)<=f.half();
-            if(!inside){
-                int edge=Math.max(2,Math.min(w,h)/18);
-                g.fill(0,0,w,edge,0x78100c19);
-                g.fill(0,h-edge,w,h,0x78100c19);
-                g.fill(0,edge,edge,h-edge,0x78100c19);
-                g.fill(w-edge,edge,w,h-edge,0x78100c19);
-            }
-        }
         if(s.flags()==0)return;
         int accent=switch(s.bossPhase()){
             case "RAM"->0xffffb44d;case "WARDEN"->0xff42dec8;case "MARKSMEN"->0xffd9ce95;case "ARCHMAGE"->0xffb378fe;
@@ -83,15 +73,15 @@ public final class EventHud implements HudElement {
             if(s.wave()==1 && player!=null && player.isUsingItem() && player.getUseItem().is(me.copimine.fabric.items.EventItems.CHARGE)){
                 int total=me.copimine.fabric.event.ChargeChannel.TICKS;
                 int t=Math.clamp(player.getTicksUsingItem(),0,total);
-                int y=h/2+27;
-                g.fill(w/2-62,y-2,w/2+62,y+6,0xc4151025);
-                for(int i=0;i<15;i++){
-                    int left=w/2-60+i*8;
-                    g.fill(left,y,left+7,y+4,0xff463658);
-                    int n=Math.clamp(t-i*20,0,20);
-                    if(n>0)g.fill(left,y,left+(7*n+19)/20,y+4,n==20?0xff96eadc:0xffe6c6ff);
+                // Four visible stages above the hotbar, no text across the fight.
+                int y=h-61;
+                g.fill(w/2-48,y-2,w/2+48,y+7,0xa5141020);
+                for(int i=0;i<4;i++){
+                    int left=w/2-45+i*23;
+                    g.fill(left,y,left+20,y+4,0xff463658);
+                    int n=Math.clamp(t-i*75,0,75);
+                    if(n>0)g.fill(left,y,left+(20*n+74)/75,y+4,n==75?0xff96eadc:0xffe6c6ff);
                 }
-                g.centeredText(font,"Удерживайте  •  "+((total-t+19)/20)+" с",w/2,y+9,0xffeee2ff);
             }
             String head="ВОЛНА "+s.wave()+" / 7";
             int panel=Math.min(360,w-32);

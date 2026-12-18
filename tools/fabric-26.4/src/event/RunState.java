@@ -21,6 +21,7 @@ public final class RunState {
     public boolean ramDefeated;
     public int deliveries;
     public int cycles;
+    public final int[] obeliskHealth={-1,-1,-1,-1,-1,-1};
     public boolean bossRepelDone;
     public boolean bossDestruction20;
     public boolean bossDestruction10;
@@ -73,6 +74,8 @@ public final class RunState {
         p.setProperty("ramDefeated",Boolean.toString(ramDefeated));
         p.setProperty("deliveries",Integer.toString(deliveries));
         p.setProperty("cycles",Integer.toString(cycles));
+        for(int i=0;i<obeliskHealth.length;i++)if(obeliskHealth[i]>=0)
+            p.setProperty("obelisk."+i,Integer.toString(obeliskHealth[i]));
         p.setProperty("bossRepelDone",Boolean.toString(bossRepelDone));
         p.setProperty("bossDestruction20",Boolean.toString(bossDestruction20));
         p.setProperty("bossDestruction10",Boolean.toString(bossDestruction10));
@@ -107,6 +110,8 @@ public final class RunState {
             s.ramDefeated=Boolean.parseBoolean(p.getProperty("ramDefeated","false"));
             s.deliveries=Integer.parseInt(p.getProperty("deliveries","0"));
             s.cycles=Integer.parseInt(p.getProperty("cycles","0"));
+            for(int i=0;i<s.obeliskHealth.length;i++)
+                s.obeliskHealth[i]=Math.clamp(Integer.parseInt(p.getProperty("obelisk."+i,"-1")),-1,3);
             // Read the transitional receipt as well as native Astra checkpoints.
             s.defeated|=Boolean.parseBoolean(p.getProperty("bossDefeated","false"));
             s.checkpointInterruptedVictory();

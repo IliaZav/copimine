@@ -112,6 +112,7 @@ public final class Protocol implements ModInitializer {
     }
 
     public void onInitialize() {
+        me.copimine.fabric.skins.SiteSkinPayload.register();
         me.copimine.fabric.event.ArenaLease.register();
         RiftMobs.register();
         me.copimine.fabric.narcotics.NarcoticsModule.registerItems();

@@ -6,8 +6,8 @@
   "environment": "*",
   "entrypoints": {
     "main": ["me.copimine.fabric.Protocol"],
-    "server": ["me.copimine.fabric.dungeon.DungeonModule", "me.copimine.fabric.world.WorldModule", "me.copimine.fabric.RiftServer", "me.copimine.fabric.admin.AdminModule", "me.copimine.fabric.artifacts.Artifacts", "me.copimine.fabric.election.ElectionModule", "me.copimine.fabric.economy.EconomyModule", "me.copimine.fabric.narcotics.NarcoticsModule", "me.copimine.fabric.platform.ApiModule", "me.copimine.fabric.platform.PlatformServicesModule", "me.copimine.fabric.platform.ChatModule", "me.copimine.fabric.platform.SitModule", "me.copimine.fabric.platform.ServiceBlocksModule", "me.copimine.fabric.platform.MapModule", "me.copimine.fabric.auth.AuthModule"],
-    "client": ["me.copimine.fabric.RiftClient"],
+    "server": ["me.copimine.fabric.dungeon.DungeonModule", "me.copimine.fabric.world.WorldModule", "me.copimine.fabric.RiftServer", "me.copimine.fabric.admin.AdminModule", "me.copimine.fabric.artifacts.Artifacts", "me.copimine.fabric.election.ElectionModule", "me.copimine.fabric.economy.EconomyModule", "me.copimine.fabric.narcotics.NarcoticsModule", "me.copimine.fabric.platform.ApiModule", "me.copimine.fabric.platform.PlatformServicesModule", "me.copimine.fabric.platform.ChatModule", "me.copimine.fabric.platform.SitModule", "me.copimine.fabric.platform.ServiceBlocksModule", "me.copimine.fabric.platform.MapModule", "me.copimine.fabric.auth.AuthModule", "me.copimine.fabric.platform.NativeSiteModule"],
+    "client": ["me.copimine.fabric.RiftClient", "me.copimine.fabric.skins.SiteSkinClient"],
     "voicechat": ["me.copimine.client.TripVoicechatPlugin"]
   },
   "mixins": [{"config":"copimine.client.mixins.json","environment":"client"},{"config":"copimine.server.mixins.json","environment":"server"}],

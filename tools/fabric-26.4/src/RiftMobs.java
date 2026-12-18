@@ -118,19 +118,20 @@ public final class RiftMobs {
         public Riftling(EntityType<Riftling> t,Level l){super(t,l);}
     }
     public static final class Warden extends Monster {
-        public long nextStrike; public int strikes; public me.copimine.fabric.event.TrialTelegraph prepared;
-        public static final byte THRUST=101,SWEEP=102,SONIC=103,CONTACT=104;
+        public long nextStrike; public int strikes; public boolean lastStand;
+        public me.copimine.fabric.event.TrialTelegraph prepared;
+        public static final byte THRUST=101,SWEEP=102,SONIC=103,CONTACT=104,LAST_STAND=109;
         public final AnimationState trialThrust=new AnimationState();
         public final AnimationState trialSweep=new AnimationState();
         public final AnimationState trialSonic=new AnimationState();
         public final AnimationState trialContact=new AnimationState();
         @Override public void handleEntityEvent(byte event){
-            if(event>=THRUST && event<=CONTACT){
+            if((event>=THRUST && event<=CONTACT) || event==LAST_STAND){
                 trialThrust.stop();trialSweep.stop();trialSonic.stop();trialContact.stop();
                 switch(event){
                     case THRUST->trialThrust.start(tickCount);
                     case SWEEP->trialSweep.start(tickCount);
-                    case SONIC->trialSonic.start(tickCount);
+                    case SONIC,LAST_STAND->trialSonic.start(tickCount);
                     case CONTACT->trialContact.start(tickCount);
                     default->{}
                 }
@@ -266,13 +267,13 @@ public final class RiftMobs {
         @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
                 net.minecraft.world.damagesource.DamageSource source,float amount) {
             if(duel==null || !(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
-                    || !duel.owner().equals(p.getUUID()) || !RiftService.get().participant(p))return false;
+                    || !duel.owner().equals(p.getUUID()) || !RiftService.get().trialHurtAllowed(this,source))return false;
             boolean hit=super.hurtServer(level,source,amount);
             if(hit)duel.received(p);
             return hit;
         }
         @Override protected void dropEquipment(net.minecraft.server.level.ServerLevel level){}
-        public Echo(EntityType<Echo> type,Level level) {super(type,level);}
+        public Echo(EntityType<Echo> type,Level level) {super(type,level);xpReward=0;}
         /** Owner id encoded in the variant field; the client resolves the skin. */
         public void owner(int entityId){form(entityId);}
     }

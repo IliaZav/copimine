@@ -111,9 +111,17 @@ public final class RiftVfx {
                 }
             }
             case Protocol.Fx.RING -> {
-                boolean warning=f.label().equals("trial_warning") || f.label().equals("siege_warning");
+                boolean burstWarning=f.label().equals("trial_burst_warning"),burstContact=f.label().equals("trial_burst_contact");
+                boolean warning=burstWarning || f.label().equals("trial_warning") || f.label().equals("siege_warning");
                 double radius=(f.a()>0?f.a():12)*(warning?1:t);
                 ring(pose,out,cx,cy,cz,radius,color,warning?.069+.026*Math.sin(age*.65):.08);
+                if(burstWarning){
+                    ring(pose,out,cx,cy+.035,cz,.7+(radius-.7)*t,color,.045+t*.04);
+                    for(int i=0;i<8;i++){
+                        double a=i*Math.PI/4,bx=Math.cos(a)*radius,bz=Math.sin(a)*radius;
+                        pillar(pose,out,cx+bx,cy,cz+bz,.068,.20+t*.56,color);
+                    }
+                }else if(burstContact && radius>.7)ring(pose,out,cx,cy+.31,cz,radius-.6,color,.14*(1-t));
             }
             case Protocol.Fx.SPAWN -> ring(pose,out,cx,cy+.05,cz,3+4*t,color,0.07);
             case Protocol.Fx.GEYSER -> {

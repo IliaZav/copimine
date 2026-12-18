@@ -81,6 +81,7 @@ public final class RiftService {
     private final List<UUID> portals=new ArrayList<>();
     private final List<UUID> obelisks=new ArrayList<>();
     private final List<UUID> trials=new ArrayList<>();
+    private final Map<UUID,Long> trialArrows=new HashMap<>();
     private final List<UUID> guards=new ArrayList<>();
     private SiegeEncounter siege;
     private final List<Ring> rings=new ArrayList<>();
@@ -320,7 +321,7 @@ public final class RiftService {
         this.journal=null;vault=null;
         this.state=null;arena=null;phase=EventPhase.UNCONFIGURED;deaths.clear();waitForEchoSince=-1;
         coreId=null;ramId=null;bossId=null;
-        portals.clear();obelisks.clear();trials.clear();guards.clear();siege=null;rings.clear();
+        portals.clear();obelisks.clear();trials.clear();trialArrows.clear();guards.clear();siege=null;rings.clear();
         currentMusic=null;
         try {
             ledger=new RewardLedger(rewardsFile);
@@ -910,7 +911,7 @@ public final class RiftService {
         chargeHold.clear();deaths.clear();
         issuedCharges.clear();waveTwoDefeated.clear();nextWaveTwoGroup=0;obeliskTell.clear();portalElite=null;
 
-        portals.clear();obelisks.clear();trials.clear();guards.clear();siege=null;rings.clear();
+        portals.clear();obelisks.clear();trials.clear();trialArrows.clear();guards.clear();siege=null;rings.clear();
     }
 
     private boolean restoreArena(ServerLevel world){
@@ -946,7 +947,7 @@ public final class RiftService {
         nextBroadcast=0;
         chargeHold.clear();deaths.clear();resumeHealth=0;
         coreId=ramId=bossId=null;
-        portals.clear();obelisks.clear();trials.clear();guards.clear();siege=null;rings.clear();
+        portals.clear();obelisks.clear();trials.clear();trialArrows.clear();guards.clear();siege=null;rings.clear();
         return true;
     }
 
@@ -1625,11 +1626,23 @@ public final class RiftService {
         if(!fb.getDeltaMovement().equals(Vec3.ZERO)&&tick%3==0)
             world.sendParticles(fb.reflected?ParticleTypes.SOUL_FIRE_FLAME:ParticleTypes.FLAME,fb.getX(),fb.getY(),fb.getZ(),2,.2,.2,.2,.01);
         if(phase==EventPhase.WAVE_4){waveFourHit(fb,previous,next);return;}
-        if(phase==EventPhase.WAVE_7 && (!(world.getEntity(fb.owner()) instanceof Archmage mage) || !trialActive(mage))){
+        if((phase==EventPhase.WAVE_7 || fb.entityTags().contains("copimine.trial_spear"))
+                && (!(world.getEntity(fb.owner()) instanceof Archmage mage) || !trialActive(mage))){
             fb.discard();return;
         }
         if(fb.straight){
-            for(var id:rosterPlayers()){
+            if(fb.entityTags().contains("copimine.trial_spear")){
+                if(tick-fb.birth>45){fb.discard();return;}
+                ServerPlayer target=null;double least=Double.POSITIVE_INFINITY;
+                for(var id:rosterPlayers()){
+                    var p=player(id);var box=p.getBoundingBox().inflate(.27);
+                    var hit=box.contains(previous)?Optional.of(previous):box.clip(previous,next);
+                    if(hit.isPresent() && hit.get().distanceToSqr(previous)<least){
+                        target=p;least=hit.get().distanceToSqr(previous);
+                    }
+                }
+                if(target!=null){damage(target,fb,8);fb.discard();}
+            }else for(var id:rosterPlayers()){
                 var p=player(id);
                 if(p.getBoundingBox().inflate(.32).contains(next) || p.getBoundingBox().inflate(.32).clip(previous,next).isPresent()){damage(p,fb,8);fb.discard();break;}
             }
@@ -1934,7 +1947,7 @@ public final class RiftService {
     }
     private void tickWave7(ServerLevel world){
         if(!waveInit){
-            waveSevenTrial=Math.min(3,state.progress);
+            waveSevenTrial=Math.clamp(state.progress,0,3);
             if(waveSevenTrial==1 && rosterPlayers().size()!=state.roster.size()){
                 if(waitForEchoSince<0){waitForEchoSince=tick;announce("Эхо ждёт всех участников на арене");}
                 if(tick-waitForEchoSince>=1200)recovery("Не все владельцы Эха вернулись в арену");
@@ -1944,6 +1957,12 @@ public final class RiftService {
             waveInit=true;spawnWaveSevenTrial(world,waveSevenTrial);
         }
         if(phase!=EventPhase.WAVE_7)return;
+        trialArrows.entrySet().removeIf(entry->{
+            if(!(world.getEntity(entry.getKey()) instanceof Arrow arrow) || !arrow.isAlive())return true;
+            if(tick<entry.getValue() && arrow.getOwner() instanceof Mob owner && trialActive(owner)
+                    && arena.distanceSqr(arrow.getX(),arrow.getZ())<=arena.radius()*arena.radius())return false;
+            arrow.discard();return true;
+        });
         for(var id:trials){
             if(deaths.contains(id))continue;
             if(!(world.getEntity(id) instanceof LivingEntity mob) || !mob.isAlive()){
@@ -1951,7 +1970,7 @@ public final class RiftService {
             }
             if(mob instanceof Echo echo && echo.duel!=null){
                 var owner=player(echo.duel.owner());
-                if(owner!=null && owner.isAlive() && !owner.isSpectator() && participant(owner)){
+                if(owner!=null && owner.isAlive() && !owner.hasDisconnected() && !owner.isSpectator() && participant(owner)){
                     absentSince.remove(id);
                 }else if(tick-absentSince.computeIfAbsent(id,key->(long)tick)>=1200){
                     recovery("Владелец Эха отсутствует более минуты. Возобновите испытание после возвращения.");
@@ -1961,6 +1980,8 @@ public final class RiftService {
         }
         if(!trials.isEmpty() && deaths.containsAll(trials)){
             deaths.removeAll(trials);
+            for(var id:trialArrows.keySet())if(world.getEntity(id) instanceof Arrow arrow)arrow.discard();
+            trialArrows.clear();
             waveSevenTrial++;state.progress=waveSevenTrial;
             if(waveSevenTrial>=4){completeWave(world);return;}
             // The next trial is reserved before spawning anything, including the
@@ -1969,10 +1990,10 @@ public final class RiftService {
         }
     }
     private void spawnWaveSevenTrial(ServerLevel world,int index){
-        trials.clear();guards.clear();absentSince.clear();trialCapacity=0;
+        trials.clear();trialArrows.clear();guards.clear();absentSince.clear();trialCapacity=0;
         var at=ring(Math.PI*.5,.35);
         switch(index){
-            case 0->{var w=spawn(world,RiftMobs.WARDEN,arena.x(),ground(world,arena.x(),arena.z(),arena.y()),arena.z());
+            case 0->{var w=trialSpawn(world,RiftMobs.WARDEN,new Vec3(arena.x(),arena.y(),arena.z()));
                 if(w!=null){trials.add(w.getUUID());guards.add(w.getUUID());w.setHealth(w.getMaxHealth());w.setCustomName(Component.literal("Варден Разлома"));}}
             case 1->{
                 for(var id:rosterPlayers()){
@@ -1982,11 +2003,7 @@ public final class RiftService {
                         double a=i*Math.PI/4;
                         double x=p.getX()+3.6*Math.cos(a),z=p.getZ()+3.6*Math.sin(a);
                         if(arena.distanceSqr(x,z)>Math.pow(arena.radius()-1,2))continue;
-                        double y=ground(world,x,z,p.getY());
-                        var box=new AABB(x-.3,y,z-.3,x+.3,y+1.8,z+.3);
-                        if(!world.noCollision(null,box) || world.containsAnyLiquid(box)
-                                || !world.getEntities((Entity)null,box,e->e instanceof LivingEntity).isEmpty())continue;
-                        echo=spawn(world,RiftMobs.ECHO,x,y,z);
+                        echo=trialSpawnAt(world,RiftMobs.ECHO,x,p.getY(),z);
                         if(echo!=null)break;
                     }
                     if(echo==null){recovery("Нет свободного места для личного Эха");return;}
@@ -2005,15 +2022,18 @@ public final class RiftService {
                     if(arena.distanceSqr(x,z)>Math.pow(arena.radius()-2,2)){
                         x=at.x+i*3;z=at.z;
                     }
-                    var m=spawn(world,RiftMobs.MARKSMAN,x,ground(world,x,z,arena.y()),z);
+                    var m=trialSpawn(world,RiftMobs.MARKSMAN,new Vec3(x,arena.y(),z));
                     if(m!=null){
                         trials.add(m.getUUID());guards.add(m.getUUID());m.setHealth(m.getMaxHealth());m.defender=i==count-1;
+                        m.nextShot=tick+13+i*19L;
+                        m.shots=i;
+                        m.setCustomName(Component.literal(m.defender?"Страж Шпиля":i==0?"Стрелок Шпиля":"Дозорный Шпиля"));
                         m.setItemSlot(EquipmentSlot.MAINHAND,new ItemStack(Items.BOW));
                         m.setDropChance(EquipmentSlot.MAINHAND,0);
                     }
                 }
             }
-            case 3->{var a=spawn(world,RiftMobs.ARCHMAGE,arena.x(),ground(world,arena.x(),arena.z(),arena.y()),arena.z());
+            case 3->{var a=trialSpawn(world,RiftMobs.ARCHMAGE,new Vec3(arena.x(),arena.y(),arena.z()));
                 if(a!=null){trials.add(a.getUUID());guards.add(a.getUUID());a.setHealth(a.getMaxHealth());}}
         }
         int marksmen=state.roster.size()>=5?3:2;
@@ -2023,6 +2043,42 @@ public final class RiftService {
         announce("Испытание "+(index+1)+"/4 • "+switch(index){case 0->"Варден";case 1->"Личное Эхо";case 2->"Стрелки";default->"Архимаг";});
         fx(Protocol.Fx.SPAWN,arena.x(),arena.y()+1,arena.z(),1,0,0,0xCE7DFF,50,"trial");
     }
+    private <T extends Mob> T trialSpawn(ServerLevel world,EntityType<T> type,Vec3 pos){
+        var exact=trialSpawnAt(world,type,pos.x,pos.y,pos.z);
+        if(exact!=null)return exact;
+        for(int ring=1;ring<=3;ring++)for(int i=0;i<8;i++){
+            double angle=i*Math.PI/4;
+            var at=pos.add(Math.cos(angle)*ring*2.0,0,Math.sin(angle)*ring*2.0);
+            var mob=trialSpawnAt(world,type,at.x,pos.y,at.z);
+            if(mob!=null)return mob;
+        }
+        return null;
+    }
+    private <T extends Mob> T trialSpawnAt(ServerLevel world,EntityType<T> type,double x,double y,double z){
+        double width=type.getWidth()*.5;
+        if(!world.hasChunkAt(BlockPos.containing(x,y,z)) || arena.distanceSqr(x,z)>Math.pow(arena.radius()-width-1,2))
+            return null;
+        double floor=ground(world,x,z,y);
+        var box=new AABB(x-width,floor,z-width,x+width,floor+type.getHeight(),z+width);
+        var below=BlockPos.containing(x,floor-.05,z);
+        var footing=world.getBlockState(below);
+        if(!footing.isFaceSturdy(world,below,net.minecraft.core.Direction.UP)
+                || footing.is(Blocks.MAGMA_BLOCK) || footing.is(Blocks.CAMPFIRE) || footing.is(Blocks.SOUL_CAMPFIRE)
+                || !world.getWorldBorder().isWithinBounds(box) || !world.noCollision(null,box)
+                || world.containsAnyLiquid(box)
+                || !world.getEntities((Entity)null,box,e->e instanceof LivingEntity).isEmpty())return null;
+        return spawn(world,type,x,floor,z);
+    }
+
+    public boolean spawnTrialArrow(ServerLevel world,Mob owner,Arrow arrow){
+        if(!trialActive(owner) || trialArrows.size()>=96)return false;
+        // Wave projectiles are not loot and cannot live into another trial.
+        arrow.pickup=net.minecraft.world.entity.projectile.arrow.AbstractArrow.Pickup.DISALLOWED;
+        if(!world.addFreshEntity(arrow))return false;
+        trialArrows.put(arrow.getUUID(),tick+85);
+        return true;
+    }
+
     private Vec3 clipTrial(ServerLevel world,Mob mob,Vec3 from,Vec3 to){
         var clipped=world.clip(new net.minecraft.world.level.ClipContext(from,to,
             net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,mob)).getLocation();
@@ -2067,6 +2123,60 @@ public final class RiftService {
     private boolean trialInterrupted(Mob mob, TrialTelegraph prep,double eyeOffset){
         return mob.position().add(0,eyeOffset,0).distanceToSqr(prep.from())>1.45*1.45;
     }
+    private boolean trialHit(ServerPlayer player,Mob source,double damage,double impulse,Vec3 origin){
+        float before=player.getHealth()+player.getAbsorptionAmount();
+        boolean accepted=damage(player,source,damage);
+        if(accepted && player.getHealth()+player.getAbsorptionAmount()<before && impulse>0 && player.isAlive()){
+            var direction=player.position().subtract(origin).multiply(1,0,1).normalize();
+            player.knockback(impulse,-direction.x,-direction.z,player.damageSources().mobAttack(source),6);
+        }
+        return accepted;
+    }
+    /** Emits one fixed-floor warning, private to the Echo owner where applicable. */
+    private void trialBurstFx(Mob mob,ServerPlayer owner,Vec3 origin,boolean warning,int ticks){
+        String label=warning?"trial_burst_warning":"trial_burst_contact";
+        int color=owner==null?0xF5BA78:0xBE8FFA;
+        if(owner==null)fx(Protocol.Fx.RING,origin.x,origin.y+.12,origin.z,6,0,0,color,ticks,label);
+        else fxTo(owner,Protocol.Fx.RING,origin.x,origin.y+.12,origin.z,6,0,0,color,ticks,label);
+        sound(origin.x,origin.y,origin.z,warning?SoundEvents.WARDEN_SONIC_CHARGE:SoundEvents.GENERIC_EXPLODE.value(),
+                warning?.82f:1.04f,owner==null?.76f:1.24f);
+    }
+    private TrialTelegraph beginTrialBurst(Mob mob,ServerPlayer owner,Vec3 aim,int duration){
+        var pos=mob.position();
+        freezeTrial(mob,aim);
+        trialBurstFx(mob,owner,pos,true,duration);
+        return new TrialTelegraph(owner==null?TrialTelegraph.Move.WARDEN_LAST_STAND:TrialTelegraph.Move.ECHO_LAST_STAND,
+                pos,aim,tick+duration);
+    }
+    private void finishTrialBurst(Mob mob,ServerPlayer owner,TrialTelegraph cast){
+        if(!trialActive(mob) || trialInterrupted(mob,cast,0)
+                || (owner!=null && (!owner.isAlive() || owner.hasDisconnected() || !participant(owner))))return;
+        if(owner!=null){
+            if(TrialTelegraph.inBurst(cast.from(),owner.position()) && mob.hasLineOfSight(owner))
+                trialHit(owner,mob,7,.55,cast.from());
+        }else for(var id:rosterPlayers()){
+            var player=player(id);
+            if(TrialTelegraph.inBurst(cast.from(),player.position()) && mob.hasLineOfSight(player))
+                trialHit(player,mob,12,1.05,cast.from());
+        }
+        // Physical pulse, no vanilla Explosion, grief, duplicate knockback or
+        // objective progress from the actor's own damage.
+        mob.setHealth(Math.max(1,mob.getHealth()-(owner==null?7:3)));
+        trialBurstFx(mob,owner,cast.from(),false,15);
+    }
+    private void heavyOutline(Warden w,Vec3 from,Vec3 to,int ticks){
+        var world=(ServerLevel)w.level();
+        var end=clipTrial(world,w,from,to);
+        var direction=end.subtract(from).multiply(1,0,1).normalize();
+        if(direction.lengthSqr()<.1)return;
+        var sideways=new Vec3(-direction.z,0,direction.x).scale(1.6);
+        for(double sign:new double[]{-1,1}){
+            var a=from.add(sideways.scale(sign)).add(0,-1.08,0);
+            var b=clipTrial(world,w,a,end.add(sideways.scale(sign)).add(0,-1.08,0));
+            fx(Protocol.Fx.BEAM,a.x,a.y,a.z,b.x,b.y,b.z,0xF6A85F,ticks,"trial_warning");
+        }
+    }
+
     public void tickWarden(Warden w){
         if(!trialActive(w))return;
         var world=(ServerLevel)w.level();
@@ -2076,6 +2186,9 @@ public final class RiftService {
             freezeTrial(w,cast.to());
             if(tick<cast.due())return;
             w.prepared=null;w.nextStrike=tick+(fast?28:40);
+            if(cast.move()==TrialTelegraph.Move.WARDEN_LAST_STAND){
+                finishTrialBurst(w,null,cast);w.nextStrike=tick+58;return;
+            }
             if(trialInterrupted(w,cast,1.2))return;
             if(cast.move()!=TrialTelegraph.Move.WARDEN_SONIC)world.broadcastEntityEvent(w,Warden.CONTACT);
             switch(cast.move()){
@@ -2084,17 +2197,21 @@ public final class RiftService {
                     sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_SONIC_BOOM,1.2f,.86f);
                 }
                 case WARDEN_THRUST->{
-                    trialLine(world,w,cast,.78,fast?11:8,0xBCECE4);
-                    sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_ATTACK_IMPACT,1.05f,1.18f);
+                    var end=clipTrial(world,w,cast.from(),cast.to());
+                    for(var id:rosterPlayers()){
+                        var p=player(id);
+                        if(w.hasLineOfSight(p) && TrialTelegraph.inHeavy(cast.from(),end,p.position().add(0,.9,0),1.6))
+                            trialHit(p,w,fast?16:13,1.18,cast.from());
+                    }
+                    var origin=cast.from();
+                    fx(Protocol.Fx.DEBRIS,end.x,end.y-.7,end.z,0,0,0,0xF6B975,16,"trial_contact");
+                    sound(w.getX(),w.getY(),w.getZ(),SoundEvents.WARDEN_ATTACK_IMPACT,1.33f,.71f);
                 }
                 case WARDEN_SWEEP->{
                     for(var id:rosterPlayers()){
                         var p=player(id);
-                        if(w.hasLineOfSight(p) && TrialTelegraph.inArc(cast.from(),cast.to(),p.position().add(0,.9,0),4.6,-.15)
-                                && damage(p,w,fast?10:7)){
-                            var v=p.position().subtract(w.position()).multiply(1,0,1).normalize();
-                            p.knockback(.75,-v.x,-v.z,p.damageSources().mobAttack(w),5);
-                        }
+                        if(w.hasLineOfSight(p) && TrialTelegraph.inArc(cast.from(),cast.to(),p.position().add(0,.9,0),4.6,-.15))
+                            trialHit(p,w,fast?10:7,.75,cast.from());
                     }
                     var origin=cast.from();
                     var heading=cast.to().subtract(origin);
@@ -2113,6 +2230,12 @@ public final class RiftService {
             return;
         }
         double d=w.distanceToSqr(target);
+        if(!w.lastStand && w.getHealth()<=w.getMaxHealth()*.23 && d<=49 && tick>=w.nextStrike){
+            w.lastStand=true;
+            world.broadcastEntityEvent(w,Warden.LAST_STAND);
+            w.prepared=beginTrialBurst(w,null,target.position(),40);
+            return;
+        }
         // Keep recovery as a genuine opportunity to retaliate.
         if(tick<w.nextStrike && d<21)return;
         if(tick>=w.nextStrike && d<22*22){
@@ -2126,7 +2249,7 @@ public final class RiftService {
                 : w.strikes%2==0?TrialTelegraph.Move.WARDEN_THRUST:TrialTelegraph.Move.WARDEN_SWEEP;
             w.strikes++;
             double length=move==TrialTelegraph.Move.WARDEN_SONIC?18:move==TrialTelegraph.Move.WARDEN_THRUST?4.7:4.25;
-            int tell=move==TrialTelegraph.Move.WARDEN_SONIC?30:move==TrialTelegraph.Move.WARDEN_SWEEP?25:17;
+            int tell=move==TrialTelegraph.Move.WARDEN_SONIC?30:move==TrialTelegraph.Move.WARDEN_SWEEP?25:22;
             var to=from.add(forward.scale(length));
             world.broadcastEntityEvent(w,move==TrialTelegraph.Move.WARDEN_SONIC?Warden.SONIC:
                     move==TrialTelegraph.Move.WARDEN_SWEEP?Warden.SWEEP:Warden.THRUST);
@@ -2137,8 +2260,12 @@ public final class RiftService {
                 freezeTrial(w,to);
                 sound(from.x,from.y,from.z,SoundEvents.WARDEN_ROAR,.92f,.74f);
                 w.prepared=new TrialTelegraph(move,from,to,tick+tell);
-            }else w.prepared=prepareTrial(w,move,from,to,tell,0x62B7AE,SoundEvents.WARDEN_SONIC_CHARGE,
-                    move==TrialTelegraph.Move.WARDEN_SONIC?.95f:1.55f,true);
+            }else if(move==TrialTelegraph.Move.WARDEN_THRUST){
+                freezeTrial(w,to);
+                sound(from.x,from.y,from.z,SoundEvents.WARDEN_ATTACK_IMPACT,.85f,.62f);
+                w.prepared=new TrialTelegraph(move,from,to,tick+tell);
+                heavyOutline(w,from,to,tell);
+            }else w.prepared=prepareTrial(w,move,from,to,tell,0x62B7AE,SoundEvents.WARDEN_SONIC_CHARGE,.95f,true);
             return;
         }
         move(w,target.getX(),target.getY(),target.getZ(),fast?1.12:.9);
@@ -2170,7 +2297,7 @@ public final class RiftService {
                 arrow.setDeltaMovement(aim.yRot((float)((i-arrows/2)*.14)).scale(speed));
                 arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+generation);
                 arrow.addTag("copimine.trial_arrow");
-                world.addFreshEntity(arrow);
+                spawnTrialArrow(world,m,arrow);
             }
             sound(m.getX(),m.getY(),m.getZ(),SoundEvents.SKELETON_SHOOT,1.2f,heavy?.68f:fan?.93f:1.2f);
             return;
@@ -2186,19 +2313,31 @@ public final class RiftService {
             int cycle=m.shots++%3;
             var move=cycle==0?TrialTelegraph.Move.QUICK_ARROW:cycle==1?TrialTelegraph.Move.HEAVY_ARROW:TrialTelegraph.Move.ARROW_FAN;
             if(d<6 && cycle!=1)move=TrialTelegraph.Move.ARROW_FAN;
+            boolean allyDrawing=trials.stream().filter(id->!id.equals(m.getUUID())).anyMatch(id->
+                    world.getEntity(id) instanceof Marksman ally && ally.isAlive()
+                            && ally.prepared!=null && ally.prepared.due()-tick>4);
+            if(allyDrawing){m.shots--;return;}
             int windup=move==TrialTelegraph.Move.HEAVY_ARROW?27:move==TrialTelegraph.Move.ARROW_FAN?19:12;
             m.setAggressive(true);
             m.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
             m.prepared=prepareTrial(m,move,m.getEyePosition(),target.position().add(0,1,0),windup,
-                    move==TrialTelegraph.Move.HEAVY_ARROW?0xDE9F55:0x9CC8AA,SoundEvents.CROSSBOW_LOADING_START.value(),
-                    move==TrialTelegraph.Move.HEAVY_ARROW?.8f:1.25f,false);
+                    move==TrialTelegraph.Move.HEAVY_ARROW?0xDE9F55:move==TrialTelegraph.Move.ARROW_FAN?0xA6BDEC:0x9CC8AA,
+                    SoundEvents.CROSSBOW_LOADING_START.value(),
+                    move==TrialTelegraph.Move.HEAVY_ARROW?.8f:move==TrialTelegraph.Move.ARROW_FAN?1.06f:1.35f,false);
             return;
         }
-        if(d<7)move(m,m.getX()-(target.getX()-m.getX())*.4,m.getY(),m.getZ()-(target.getZ()-m.getZ())*.4,.55);
-        else if(d>15)move(m,target.getX(),target.getY(),target.getZ(),.65);
-        else {
-            var side=new Vec3(-(target.getZ()-m.getZ()),0,target.getX()-m.getX()).normalize().scale(m.defender?1:-1);
-            move(m,m.getX()+side.x*4,m.getY(),m.getZ()+side.z*4,.43);
+        if(d>15){
+            if((tick+m.getId())%12==0)m.getNavigation().moveTo(target,.65);
+        }else if((tick+m.getId())%10==0){
+            var toward=target.position().subtract(m.position()).multiply(1,0,1).normalize();
+            var across=new Vec3(-toward.z,0,toward.x).scale(m.defender?1:-1);
+            // The defender backs off under contact; the other marksmen walk
+            // to side angles. Neither may abandon safe footing for a strafe.
+            var step=d<7?toward.scale(-2.2).add(across.scale(m.defender?.7:1.55)):across.scale(3.2);
+            var point=m.position().add(step);
+            var at=new Vec3(point.x,ground(world,point.x,point.z,m.getY()),point.z);
+            if(stepTrial(world,m,at))m.getNavigation().moveTo(at.x,at.y,at.z,m.defender?.59:.72);
+            else m.getNavigation().stop();
         }
         face(m,target.getX(),target.getZ());
     }
@@ -2256,7 +2395,7 @@ public final class RiftService {
                         var dir=delta.yRot(i*.135f);
                         var fb=spawn(world,RiftMobs.FIREBALL,from.x,from.y,from.z);
                         if(fb!=null){
-                            fb.fire(a.getId(),0,0);fb.birth=tick;
+                            fb.fire(a.getId(),0,0);fb.birth=tick;fb.addTag("copimine.trial_spear");
                             fb.straight=true;fb.setDeltaMovement(dir.scale(.61));
                         }
                     }
@@ -2805,9 +2944,31 @@ public final class RiftService {
         if(actor instanceof Tentacle arm){tickArm(arm);return;}
         if(actor instanceof Echo echo && echo.duel!=null && trialActive(echo)){
             var p=player(echo.duel.owner());
-            echo.duel.tick(echo,p!=null && participant(p)?p:null);
+            echo.duel.tick(echo,p!=null && participant(p) && !p.hasDisconnected()?p:null);
         }
     }
+    public TrialTelegraph echoBurst(Echo echo,ServerPlayer owner){
+        return beginTrialBurst(echo,owner,owner.position(),36);
+    }
+    public boolean echoBurstTick(Echo echo,ServerPlayer owner,TrialTelegraph cast){
+        freezeTrial(echo,cast.to());
+        if(tick<cast.due())return false;
+        finishTrialBurst(echo,owner,cast);
+        return true;
+    }
+    public void echoStrikePrepare(Echo echo,ServerPlayer owner,Vec3 origin,Vec3 aim,int duration){
+        freezeTrial(echo,aim);
+        fxTo(owner,Protocol.Fx.ARC,origin.x,origin.y+.09,origin.z,2.85,
+                Math.atan2(aim.z-origin.z,aim.x-origin.x),Math.acos(.5),0xCF9CFE,duration,"trial_warning");
+        sound(origin.x,origin.y,origin.z,SoundEvents.AMETHYST_BLOCK_CHIME,.53f,.73f);
+    }
+    public void echoStrikeContact(Echo echo,ServerPlayer owner,Vec3 origin,Vec3 aim,double damage){
+        if(!trialActive(echo) || !participant(owner) || !owner.isAlive() || owner.hasDisconnected()
+                || !echo.duel.owner().equals(owner.getUUID()) || echo.position().distanceToSqr(origin)>1.25
+                || !echo.hasLineOfSight(owner) || !TrialTelegraph.inArc(origin.add(0,.9,0),aim,owner.position().add(0,.9,0),2.85,.5))return;
+        trialHit(owner,echo,damage,.38,origin);
+    }
+
     private boolean activeArm(Tentacle arm){
         var boss=bossEntity();
         return phase==EventPhase.BOSS_ACTIVE && director.transition(tick)==0 && boss!=null && boss.phase()==3
@@ -2858,17 +3019,20 @@ public final class RiftService {
     public boolean trialHurtAllowed(Mob mob,net.minecraft.world.damagesource.DamageSource source){
         if(!mob.entityTags().contains("copimine.event"))return true;
         return trialActive(mob) && source.getEntity() instanceof ServerPlayer player && !player.isSpectator()
-            && player.isAlive() && participant(player);
+            && player.isAlive() && !player.hasDisconnected() && participant(player)
+            && (source.getDirectEntity()!=player || mob.hasLineOfSight(player));
     }
     public boolean trialArrowAllowed(Arrow arrow,ServerPlayer player,boolean echo){
-        if(!player.isAlive() || player.isSpectator() || !participant(player)
+        if(!player.isAlive() || player.hasDisconnected() || player.isSpectator() || !participant(player)
+                || tick>=trialArrows.getOrDefault(arrow.getUUID(),0L)
                 || !arrow.entityTags().contains("copimine.gen."+generation)
                 || !(arrow.getOwner() instanceof Mob owner) || !trialActive(owner))return false;
         if(!echo)return owner instanceof Marksman;
         return owner instanceof Echo echoOwner && echoOwner.duel!=null && echoOwner.duel.owner().equals(player.getUUID());
     }
     private boolean trialActive(LivingEntity e){
-        return phase==EventPhase.WAVE_7 && e.isAlive() && e.level()==level() && trials.contains(e.getUUID());
+        return phase==EventPhase.WAVE_7 && e.isAlive() && e.level()==level() && trials.contains(e.getUUID())
+            && e.entityTags().contains("copimine.gen."+generation);
     }
     public void tickStructure(Structure structure){
         if(structure instanceof RiftMobs.Seal && (!phase.name().startsWith("INTERMISSION_")

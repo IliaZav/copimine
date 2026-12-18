@@ -21,7 +21,10 @@ public final class EchoDuel {
     private int lastApproach, retreatUntil, nextFeint;
     private final boolean ranged;
     private int arrows, nextShot, shootAt;
-    private net.minecraft.world.phys.Vec3 drawnAt;
+    private net.minecraft.world.phys.Vec3 drawnAt, meleeOrigin, meleeAim;
+    private TrialTelegraph burst;
+    private boolean lastStand;
+    private int meleeDue;
     private double previousDistance;
     public EchoDuel(ServerPlayer p,Echo actor) {
         owner=p.getUUID();
@@ -38,6 +41,7 @@ public final class EchoDuel {
             if(original.isEmpty())continue;
             // Do not copy containers, enchants, item identities, consumables or custom components.
             var type=original.getItem();
+            if(!net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(type).getNamespace().equals("minecraft"))continue;
             boolean hand=slot==EquipmentSlot.MAINHAND || slot==EquipmentSlot.OFFHAND;
             boolean weapon=type==Items.SHIELD || original.is(ItemTags.SWORDS) || original.is(ItemTags.AXES)
                     || type instanceof BowItem || type instanceof CrossbowItem;
@@ -51,6 +55,7 @@ public final class EchoDuel {
         ranged=bow;arrows=bow?24:0;nextShot=30;
     }
     public UUID owner(){return owner;}
+    public boolean chargingLastStand(){return burst!=null;}
     public void received(ServerPlayer p){
         if(samples>=32){samples/=2;pressure/=2;criticals/=2;}
         samples++;
@@ -59,10 +64,33 @@ public final class EchoDuel {
     }
     public void tick(Echo e,ServerPlayer p){
         if(p==null || !owner.equals(p.getUUID()) || !p.isAlive() || p.isSpectator() || e.level()!=p.level()){
-            e.getNavigation().stop();e.stopUsingItem();drawnAt=null;return;
+            e.getNavigation().stop();e.stopUsingItem();drawnAt=null;burst=null;meleeOrigin=null;return;
         }
         if(e.form()!=p.getId())e.owner(p.getId());
         int t=e.tickCount;
+        var rift=RiftService.get();
+        if(burst!=null){
+            if(rift.echoBurstTick(e,p,burst)){burst=null;nextSwing=t+40;nextShot=t+40;}
+            return;
+        }
+        if(meleeOrigin!=null){
+            e.getNavigation().stop();e.getMoveControl().strafe(0,0);
+            e.getLookControl().setLookAt(meleeAim.x,meleeAim.y,meleeAim.z);
+            if(t<meleeDue)return;
+            var weapon=e.getMainHandItem();
+            e.swing(InteractionHand.MAIN_HAND,weapon.getAttackAnimation(),true);
+            guarded=p.isBlocking()?Math.min(4,guarded+1):Math.max(0,guarded-1);
+            rift.echoStrikeContact(e,p,meleeOrigin,meleeAim,damage);
+            meleeOrigin=null;
+            nextSwing=t+(weapon.is(ItemTags.AXES)?23:17)+Math.floorMod(e.getId()+t,4);
+            return;
+        }
+        if(!lastStand && e.getHealth()<=e.getMaxHealth()*.26 && e.distanceToSqr(p)<=49
+                && e.hasLineOfSight(p) && drawnAt==null && t>=nextSwing){
+            lastStand=true; e.stopUsingItem();
+            burst=rift.echoBurst(e,p);
+            return;
+        }
         var line=p.position().subtract(e.position()).multiply(1,0,1);
         double d=line.length();
         var dir=line.normalize();
@@ -100,7 +128,7 @@ public final class EchoDuel {
             arrow.addTag("copimine.event");
             arrow.addTag("copimine.gen."+e.generation());
             arrow.addTag("copimine.echo");
-            if(world.addFreshEntity(arrow)){
+            if(rift.spawnTrialArrow(world,e,arrow)){
                 arrows--;
                 world.playSound(null,e.getX(),e.getY(),e.getZ(),SoundEvents.SKELETON_SHOOT,
                         net.minecraft.sounds.SoundSource.HOSTILE,.82f,1.08f);
@@ -145,11 +173,9 @@ public final class EchoDuel {
         }
         if(t<nextSwing || d>2.65 || Math.abs(p.getY()-e.getY())>1.55)return;
         var weapon=e.getMainHandItem();
-        nextSwing=t+(weapon.is(ItemTags.AXES)?21:14)+Math.floorMod(e.getId()+t,4);
-        e.swing(InteractionHand.MAIN_HAND,weapon.getAttackAnimation(),true);
-        guarded=p.isBlocking()?Math.min(4,guarded+1):Math.max(0,guarded-1);
-        var source=e.damageSources().mobAttack(e);
-        if(p.hurtServer(p.level(),source,damage))
-            p.knockback(.32,-dir.x,-dir.z,source,4);
+        int warning=weapon.is(ItemTags.AXES)?12:9;
+        meleeOrigin=e.position();meleeAim=p.position().add(0,.9,0);
+        meleeDue=t+warning;
+        rift.echoStrikePrepare(e,p,meleeOrigin,meleeAim,warning);
     }
 }

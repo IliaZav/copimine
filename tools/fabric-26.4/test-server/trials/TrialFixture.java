@@ -33,6 +33,8 @@ public final class TrialFixture implements DedicatedServerModInitializer {
     final List<EmbeddedChannel> channels=new ArrayList<>();
     final Map<BlockPos,BlockState> cover=new LinkedHashMap<>();
     final List<ServerPlayer> players=new ArrayList<>();
+    record Tell(ServerPlayer player,me.copimine.fabric.Protocol.Fx fx){}
+    final List<Tell> warnings=new ArrayList<>();
     ServerPlayer a,b,guest;
     ServerLevel level;
     Vec3 center;
@@ -61,6 +63,10 @@ public final class TrialFixture implements DedicatedServerModInitializer {
         players.add(p);
         server.getPlayerList().placeNewPlayer(connection,p,cookie);
         p.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());
+        p.connection.handleCustomPayload(new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket(
+            new net.fabricmc.fabric.impl.networking.RegistrationPayload(
+                net.fabricmc.fabric.impl.networking.RegistrationPayload.REGISTER,
+                List.of(me.copimine.fabric.Protocol.Fx.ID.id()))));
         p.setGameMode(GameType.SURVIVAL);
         // Embedded test actors have no client movement stream; keep their scripted
         // position stable between explicit terrain probes, without touching trial physics.
@@ -108,6 +114,9 @@ public final class TrialFixture implements DedicatedServerModInitializer {
                 while((packet=channels.get(i).readOutbound())!=null){
                     if(packet instanceof ClientboundKeepAlivePacket ka)
                         players.get(i).connection.handleKeepAlive(new ServerboundKeepAlivePacket(ka.getId()));
+                    if(packet instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket custom
+                            && custom.payload() instanceof me.copimine.fabric.Protocol.Fx fx
+                            && fx.label().equals("trial_burst_warning"))warnings.add(new Tell(players.get(i),fx));
                     ReferenceCountUtil.release(packet);
                 }
             }
@@ -147,8 +156,15 @@ public final class TrialFixture implements DedicatedServerModInitializer {
                 require(hit&&dodged&&warden.containsAll(Set.of(TrialTelegraph.Move.WARDEN_THRUST,
                     TrialTelegraph.Move.WARDEN_SWEEP,TrialTelegraph.Move.WARDEN_SONIC))&&guestDenied&&solidCover,"Warden tell, dodge, legal contact and visitor isolation");
                 require(echoArrow&&bow.size()==3,"Echo shot and Marksman three types");
-                if(requireExpanded)require(heavyHit&&wardenStandDone&&echoStandDone&&spearsLaunched,
+                if(requireExpanded){
+                    require(heavyHit&&wardenStandDone&&echoStandDone&&spearsLaunched,
                         "expanded Warden heavy, two last stands and physical spears");
+                    require(warnings.stream().filter(t->t.fx().ticks()==40).map(Tell::player).collect(java.util.stream.Collectors.toSet()).equals(Set.of(a,b)),
+                            "Warden radius broadcast must reach the two admitted players only");
+                    require(warnings.stream().filter(t->t.fx().ticks()==36).map(Tell::player).collect(java.util.stream.Collectors.toSet()).equals(Set.of(a)),
+                            "Echo danger circle must be private to owner");
+                    require(warnings.stream().allMatch(t->t.fx().a()==6),"packet and actual six-block blast radius");
+                }
                 require(mage.size()==4&&fangsHit&&beamDodged,"Archmage four casts and player outcomes");
                 require(r.stop(a)==1,"cleanup");
                 require(alive(RiftMobs.Archmage.class).isEmpty()&&alive(RiftMobs.Fireball.class).isEmpty(),"owned combat leaked");
@@ -249,20 +265,22 @@ public final class TrialFixture implements DedicatedServerModInitializer {
                     }else if(owner==a && requireExpanded && !echoStandDone){
                         if(!echoLow){
                             a.setHealth(a.getMaxHealth());b.setHealth(b.getMaxHealth());
-                            move(a,echo.position().add(0,0,3.5));move(b,echo.position().add(2.1,0,0));
+                            move(a,echo.position().add(3.5,0,0));move(b,echo.position().add(2.1,0,0));
                             require(echo.hurtServer(level,level.damageSources().playerAttack(a),echo.getHealth()*.84f),"low HP Echo setup");
                             echoLow=true;
                             echoOwner=a.getHealth();echoStranger=b.getHealth();
                         }else if(echo.duel.chargingLastStand()){
                             if(!echoStandTold){
-                                require(a.getHealth()==echoOwner,"Echo warning dealt early damage");echoStandTold=true;
-                            }
-                            move(a,echo.position().add(0,0,2.4));move(b,echo.position().add(1.7,0,0));
+                                // First bow shot was a separate, legal action before the pulse tell.
+                                // Measure from the first observed warning frame, not that arrow's release.
+                                echoOwner=a.getHealth();echoStranger=b.getHealth();echoStandTold=true;
+                            }else require(a.getHealth()==echoOwner,"Echo warning dealt early damage");
+                            move(a,echo.position().add(2.4,0,0));move(b,echo.position().add(1.7,0,0));
                         }else if(echoStandTold){
                             require(a.getHealth()<echoOwner && b.getHealth()==echoStranger && echo.isAlive(),
                                     "owner-only Echo blast "+a.getHealth()+"/"+echoOwner+" other "+b.getHealth()+"/"+echoStranger);
                             echoStandDone=true;
-                        }else move(a,echo.position().add(0,0,3.5));
+                        }else move(a,echo.position().add(3.5,0,0));
                     }else kill(echo,owner);
                 }
                 return;

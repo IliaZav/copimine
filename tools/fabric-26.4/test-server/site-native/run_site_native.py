@@ -286,7 +286,7 @@ simulation-distance=4
                     if feedstatus!=404:
                         break
                     time.sleep(1)
-                assert feedstatus==200 and snapshot.get("type")=="end_rift", (feedstatus,snapshot)
+                assert feedstatus==200 and snapshot.get("schema")==1 and snapshot.get("data",{}).get("type")=="end_rift", (feedstatus,snapshot)
                 print("SITE_NATIVE_ADMIN live inventory read-only and owner-only; event snapshot loopback",flush=True)
 
                 (fixture/"done").touch()

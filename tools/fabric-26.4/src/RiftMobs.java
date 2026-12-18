@@ -137,13 +137,24 @@ public final class RiftMobs {
             }else super.handleEntityEvent(event);
         }
         public Warden(EntityType<Warden> t,Level l){super(t,l);setPersistenceRequired();}
-        @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickWarden(this);}
+        @Override public void tick(){
+            super.tick();
+            if(!level().isClientSide())RiftService.get().tickWarden(this);
+            else{
+                expire(trialThrust,22);expire(trialSweep,29);expire(trialSonic,43);expire(trialContact,24);
+            }
+        }
+        private void expire(AnimationState pose,int ticks){
+            if(pose.isStarted() && pose.getTimeInMillis(tickCount)>=ticks*50L)pose.stop();
+        }
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
         @Override protected void readAdditionalSaveData(ValueInput in){}
         @Override protected void addAdditionalSaveData(ValueOutput out){}
     }
     public static final class Marksman extends Monster {
         public long nextShot; public int shots; public boolean defender; public me.copimine.fabric.event.TrialTelegraph prepared;
+        // A rendered trial weapon is not player farm loot.
+        @Override protected void dropEquipment(net.minecraft.server.level.ServerLevel level){}
         public Marksman(EntityType<Marksman> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickMarksman(this);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}

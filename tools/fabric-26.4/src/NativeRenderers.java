@@ -96,6 +96,19 @@ public final class NativeRenderers {
             s.skin=(p==null ? net.minecraft.client.resources.DefaultPlayerSkin.getDefaultSkin() : p.getSkin()).body().texturePath();
             s.slim=p!=null&&p.getSkin().model()==net.minecraft.world.entity.player.PlayerModelType.SLIM;
         }
+        @Override protected HumanoidModel.ArmPose getArmPose(RiftMobs.Echo actor,net.minecraft.world.entity.HumanoidArm arm){
+            if(actor.isUsingItem()){
+                var using=actor.getUsedItemHand()==net.minecraft.world.InteractionHand.MAIN_HAND
+                    ? actor.getMainArm():actor.getMainArm().getOpposite();
+                if(using==arm){
+                    var item=actor.getUseItem();
+                    if(item.is(net.minecraft.world.item.Items.SHIELD))return HumanoidModel.ArmPose.BLOCK;
+                    if(item.is(net.minecraft.world.item.Items.BOW))return HumanoidModel.ArmPose.BOW_AND_ARROW;
+                    if(item.is(net.minecraft.world.item.Items.CROSSBOW))return HumanoidModel.ArmPose.CROSSBOW_CHARGE;
+                }
+            }
+            return super.getArmPose(actor,arm);
+        }
         public Identifier getTextureLocation(EchoState s){return s.skin;}
         protected int getModelTint(EchoState state){return 0xffc7bed4;}
     }

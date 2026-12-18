@@ -129,6 +129,10 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         if hashlib.sha256((original/atlas).read_bytes()).hexdigest()!='f298ed322335c5439c19dddb8014aa0960b83f3fb27d692580a75e051516c45d':
             raise ValueError('Guardian artist atlas mismatch')
         add(atlas.as_posix(),original/atlas)
+        # Reuse the creator's matching UV atlas, rather than a postprocess tint.
+        for stage in range(1,6):
+            damage_atlas=atlas.with_name(f'end_rift_user_boss_stage{stage}.png')
+            add(damage_atlas.as_posix(),original/damage_atlas)
         for name in (['end_rift_ram_siege']
                 +['end_rift_enderman','end_rift_skeleton','end_rift_spider',
                   'end_rift_wave7_warden','end_rift_wave7_marksman','end_rift_wave7_archmage',

@@ -99,14 +99,19 @@ public final class NativeRenderers {
         public Identifier getTextureLocation(EchoState s){return s.skin;}
         protected int getModelTint(EchoState state){return 0xffc7bed4;}
     }
-    static final class FormState extends LivingEntityRenderState { int phase; int cast; float castAge; int duration; }
+    static final class FormState extends LivingEntityRenderState { int phase; int cast; float castAge; int duration; int appearance; }
     static final class GuardianRenderer extends EntityRenderer<RiftMobs.Guardian,FormState> {
+        private static final Identifier[] ATLAS={
+            skin("end_rift_user_boss"),skin("end_rift_user_boss_stage1"),skin("end_rift_user_boss_stage2"),
+            skin("end_rift_user_boss_stage3"),skin("end_rift_user_boss_stage4"),skin("end_rift_user_boss_stage5")
+        };
         GuardianRenderer(EntityRendererProvider.Context c){super(c);}
         public FormState createRenderState(){return new FormState();}
         public void extractRenderState(RiftMobs.Guardian actor,FormState s,float partial) {
             super.extractRenderState(actor,s,partial);
             s.phase=actor.role()==8?actor.phase():Math.clamp(actor.form(),0,3);
             s.duration=actor.castTicks();s.cast=actor.cast();s.castAge=actor.castAge(partial);
+            s.appearance=GuardianMotion.appearance(s.phase,actor.getHealth()/Math.max(1,actor.getMaxHealth()));
             s.bodyRot=actor.getYRot();
             s.walkAnimationSpeed=actor.walkAnimation.speed(partial);
         }
@@ -118,8 +123,8 @@ public final class NativeRenderers {
             matrices.scale(-1,-1,1);
             matrices.translate(0,-1.501,0);
             int light=s.lightCoords;
-            out.submitCustomGeometry(matrices,RenderTypes.entityCutout(skin("end_rift_user_boss")),(m,b)->
-                ChameleonGuardianGeometry.load().faces(pose,0,(x,y,z,u,v,nx,ny,nz)->b
+            out.submitCustomGeometry(matrices,RenderTypes.entityCutout(ATLAS[s.appearance]),(m,b)->
+                ChameleonGuardianGeometry.load().faces(pose,Math.max(0,s.appearance-3),(x,y,z,u,v,nx,ny,nz)->b
                     .addVertex(m,x/16,y/16+EndRiftBossWorldScalePolicy.modelOriginCorrectionY(),z/16)
                     .setColor(-1).setUv(u/128,v/128).setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(light).setNormal(m,nx,ny,nz)));

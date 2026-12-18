@@ -9,8 +9,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
+
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -48,7 +47,7 @@ public final class LastSealController {
         final List<RiftMobs.Tentacle> carriers=new ArrayList<>();
         final Set<UUID> hit=new HashSet<>();
         final Map<UUID,Long> beamHits=new HashMap<>();
-        boolean held;
+        boolean held,beamStarted;
         UUID heldPlayer;
         long holdStart;
         long holdEnd;
@@ -73,35 +72,37 @@ public final class LastSealController {
     public boolean tick(ServerLevel world,RiftMobs.Guardian boss){
         if(cast==null){
             if(service.bossTick()<nextReady)return false;
-            var target=service.bossPlayers().stream()
-                    .filter(p->p.isAlive()&&!p.isSpectator()&&service.bossParticipant(p))
-                    .min(Comparator.comparingDouble(p->p.distanceToSqr(boss))).orElse(null);
-            if(target==null)return false;
-            var family=choose(target,boss);
-            if(family==null)return false;
-            begin(world,boss,target,family);
-            return true;
+            var party=new ArrayList<>(service.bossPlayers());
+            party.sort(Comparator.comparingDouble(p->p.distanceToSqr(boss)));
+            if(party.isEmpty())return false;
+            var options=Family.values();
+            for(int i=0;i<options.length;i++){
+                int index=Math.floorMod(cursor+i,options.length);
+                var family=options[index];
+                if(!ready(family,service.bossTick()))continue;
+                for(var target:party){
+                    if(!eligible(family,target,boss))continue;
+                    cursor=index;
+                    begin(world,boss,target,family);
+                    return true;
+                }
+            }
+            return false;
         }
         advance(world,boss);
         return true;
     }
 
-    private Family choose(ServerPlayer target,RiftMobs.Guardian boss){
+    private boolean eligible(Family family,ServerPlayer target,RiftMobs.Guardian boss){
         long now=service.bossTick();
         double distance=Math.sqrt(boss.distanceToSqr(target));
-        var options=Family.values();
-        for(int i=0;i<options.length;i++){
-            int index=(cursor+i)%options.length;
-            var family=options[index];
-            if(!ready(family,now))continue;
-            if(family==Family.GRAB_THROW && (distance>19 || !boss.hasLineOfSight(target)
-                    || target.getUUID().equals(lastGrabTarget) && now-lastGrabTick<600))continue;
-            if(family==Family.SWEEP360 && distance>14)continue;
-            if(family==Family.BEAM && !boss.hasLineOfSight(target))continue;
-            cursor=index;
-            return family;
-        }
-        return null;
+        return switch(family){
+            case GRAB_THROW -> distance<=19 && boss.hasLineOfSight(target)
+                    && (!target.getUUID().equals(lastGrabTarget) || now-lastGrabTick>=600);
+            case SWEEP360 -> distance<=Math.min(18,service.bossArena().radius()*.65);
+            case BEAM -> boss.hasLineOfSight(target) && distance>=3 && distance<=52;
+            default -> true;
+        };
     }
 
     private boolean ready(Family family,long now){
@@ -117,7 +118,8 @@ public final class LastSealController {
                 next.carriers.add(carrier(world,next.root.x,service.bossGround(next.root.x,next.root.z),
                         next.root.z,20,0,0,0));
                 service.bossSound(next.root.x,next.root.y,next.root.z,SoundEvents.RAVAGER_ROAR,1.5f,.55f);
-                service.bossEffect(Protocol.Fx.TENTACLE,next.root.x,next.root.y,next.root.z,0,0,0,0x9B5EFF,45,"sweep_warn");
+                service.bossEffect(Protocol.Fx.ARC,next.root.x,next.root.y+.1,next.root.z,
+                        Math.min(18,service.bossArena().radius()*.65),0,Math.PI,0x9B5EFF,next.warn,"guardian_sweep_warn");
             }
             case GRAB_THROW->{
                 var ground=service.bossGround(target.getX(),target.getZ());
@@ -126,10 +128,10 @@ public final class LastSealController {
                 next.direction=target.position().subtract(boss.position()).multiply(1,0,1);
                 if(next.direction.lengthSqr()<.01)next.direction=new Vec3(1,0,0);
                 next.direction=next.direction.normalize();
-                next.carriers.add(carrier(world,next.root.x,next.root.y,next.root.z,21,0,0,0));
+                next.carriers.add(carrier(world,next.root.x,next.root.y,next.root.z,21,0,next.direction.x,next.direction.z));
                 service.bossSound(next.root.x,next.root.y,next.root.z,SoundEvents.WARDEN_AMBIENT,1.2f,.55f);
-                service.bossEffect(Protocol.Fx.TENTACLE,next.root.x,next.root.y,next.root.z,0,0,0,0xD36BFF,30,"grab_warn");
-                lastGrabTarget=target.getUUID();lastGrabTick=service.bossTick();
+                service.bossEffect(Protocol.Fx.ARC,next.root.x,next.root.y+.12,next.root.z,
+                        2.35,0,Math.PI,0xD36BFF,next.warn,"guardian_grab_warn");
             }
             case ERUPTION->{
                 next.warn=30;next.active=10;next.recover=20;
@@ -140,8 +142,8 @@ public final class LastSealController {
                     double x=next.root.x+Math.cos(a)*2.1,z=next.root.z+Math.sin(a)*2.1;
                     next.carriers.add(carrier(world,x,service.bossGround(x,z),z,22,i,0,0));
                 }
-                service.bossEffect(Protocol.Fx.RING,next.root.x,next.root.y+.1,next.root.z,
-                        Math.sqrt(2)*2.5,0,0,0xD36BFF,next.warn,"eruption_warn");
+                service.bossEffect(Protocol.Fx.ARC,next.root.x,next.root.y+.1,next.root.z,
+                        2.5,0,Math.PI,0xD36BFF,next.warn,"guardian_eruption_box");
             }
             case RING_WAVES->{
                 next.warn=30;next.active=LastSealClock.RING_PERIOD*LastSealClock.RING_COUNT;next.recover=20;
@@ -160,20 +162,25 @@ public final class LastSealController {
                     next.carriers.add(carrier(world,x,service.bossGround(x,z),z,23,i,0,0));
                 }
                 for(var t:next.carriers)if(t!=null)
-                    service.bossEffect(Protocol.Fx.RING,t.getX(),t.getY()+.1,t.getZ(),3.5,0,0,0x9B5EFF,next.warn,"scatter_warn");
+                    service.bossEffect(Protocol.Fx.ARC,t.getX(),t.getY()+.1,t.getZ(),3.5,0,Math.PI,0x9B5EFF,next.warn,"guardian_scatter_warn");
             }
             case BEAM->{
                 next.warn=LastSealClock.BEAM_WARN;next.active=LastSealClock.BEAM_ACTIVE;next.recover=LastSealClock.BEAM_RECOVER;
                 next.root=boss.position();
-                var origin=next.root.add(0,2.5,0);
-                next.direction=target.position().add(0,1,0).subtract(origin).normalize();
+                next.direction=target.position().add(0,1,0).subtract(next.root.add(0,2.55,0)).normalize();
+                var origin=beamOrigin(next);
                 var stop=beamEnd(world,boss,origin,next.direction);
                 service.bossEffect(Protocol.Fx.BEAM,origin.x,origin.y,origin.z,
-                        stop.x,stop.y,stop.z,0xC7B3FF,next.warn,"beam_warn");
+                        stop.x,stop.y,stop.z,0xC7B3FF,next.warn,"guardian_beam_warn");
             }
         }
-        if(next.carriers.contains(null)){finish(next);return;}
-        boss.getNavigation().stop();
+        if(next.carriers.contains(null)){
+            service.bossEffect(Protocol.Fx.ARC,boss.getX(),boss.getY(),boss.getZ(),0,0,0,0,0,"guardian_clear");
+            ready.put(family,next.start+HEAVY_GAP);
+            finish(next);return;
+        }
+        service.holdBoss(boss);
+        if(family==Family.GRAB_THROW){lastGrabTarget=target.getUUID();lastGrabTick=service.bossTick();}
         int clip=switch(family){
             case SWEEP360->6;case GRAB_THROW->5;case ERUPTION->13;
             case RING_WAVES->14;case SCATTER->15;case BEAM->1;
@@ -186,11 +193,16 @@ public final class LastSealController {
     }
 
     private RiftMobs.Tentacle carrier(ServerLevel world,double x,double y,double z,int role,int variant,double dx,double dz){
+        var cell=net.minecraft.core.BlockPos.containing(x,y,z);
+        var bounds=RiftMobs.TENTACLE.getSpawnAABB(x,y,z).setMaxY(y+1.6);
+        if(!world.hasChunkAt(cell) || service.bossArena().distanceSqr(x,z)>Math.pow(service.bossArena().radius()-1,2)
+                || !world.getWorldBorder().isWithinBounds(bounds) || world.containsAnyLiquid(bounds)
+                || !world.noCollision(null,bounds) || world.noCollision(null,bounds.move(0,-.15,0)))return null;
         var t=RiftMobs.TENTACLE.create(world,EntitySpawnReason.EVENT);
         if(t==null)return null;
         t.snapTo(x,y,z,0,0);
         t.bind(service.bossGeneration(),role,variant);
-        t.setNoAi(role!=21);t.setPermanentlyInvulnerable(role!=21);
+        t.setNoAi(true);t.setPermanentlyInvulnerable(role!=21);
         if(role==21)t.setHealth(14);
         t.setNoGravity(true);
         t.addTag("copimine.event");t.addTag("copimine.gen."+service.bossGeneration());
@@ -209,7 +221,7 @@ public final class LastSealController {
         if(c.family==Family.GRAB_THROW && c.carriers.stream().noneMatch(t->t.isAlive())){
             recoverGrab(c);return;
         }
-        boss.getNavigation().stop();
+        service.holdBoss(boss);
         if(c.family==Family.BEAM){
             float yaw=(float)Math.toDegrees(Math.atan2(-c.direction.x,c.direction.z));
             boss.setYRot(yaw);boss.setYHeadRot(yaw);boss.setYBodyRot(yaw);
@@ -230,22 +242,7 @@ public final class LastSealController {
         var moment=LastSealClock.moment(elapsed,c.warn,c.active,c.recover);
         if(c.family!=Family.GRAB_THROW && moment==LastSealClock.Moment.DONE){finish(c);return;}
         if(c.family!=Family.GRAB_THROW && moment==LastSealClock.Moment.RECOVERY)return;
-        if(moment==LastSealClock.Moment.WARNING){
-            if(c.family==Family.GRAB_THROW && elapsed>=c.warn-9){
-                var p=service.bossPlayer(c.target);
-                if(p!=null && p.isAlive() && !p.isSpectator() && service.bossParticipant(p)){
-                    var d=c.root.subtract(p.position());
-                    double r=d.horizontalDistance();
-                    if(r>.5 && r<3.6 && Math.abs(d.y)<2 && c.carriers.getFirst().hasLineOfSight(p)){
-                        var pull=d.multiply(.115,0,.115);
-                        if(world.noCollision(p,p.getBoundingBox().expandTowards(pull))){
-                            p.push(pull.x,0,pull.z);p.syncVelocity=true;
-                        }
-                    }
-                }
-            }
-            return;
-        }
+        if(moment==LastSealClock.Moment.WARNING)return;
         if(c.family==Family.RING_WAVES){
             if(elapsed<c.warn+c.active){
                 while(c.wave<LastSealClock.RING_COUNT && now>=c.nextWave){
@@ -277,7 +274,7 @@ public final class LastSealController {
                 }
                 c.held=true;c.heldPlayer=target.getUUID();c.holdStart=now;c.holdEnd=now+LastSealClock.HOLD;
                 c.hit.remove(target.getUUID());
-                target.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,40,3,false,false));
+                c.carriers.getFirst().gripStage(1);
                 service.bossSound(c.root.x,c.root.y,c.root.z,SoundEvents.ANVIL_LAND,1.4f,.55f);
                 return;
             }
@@ -309,7 +306,9 @@ public final class LastSealController {
         for(var p:service.bossPlayers()){
             var d=p.position().subtract(c.root);
             if(me.copimine.fabric.GuardianArc.intersects(d.x,d.z,d.y,0,reach,age)
-                    && boss.hasLineOfSight(p) && c.hit.add(p.getUUID()) && service.bossDamage(p,boss,12)){
+                    && service.bossClear(boss,c.root.add(0,.65,0),p.position().add(0,.65,0))
+                    && !c.hit.contains(p.getUUID()) && service.bossDamage(p,boss,12)){
+                c.hit.add(p.getUUID());
                 p.push(0,.35,0);p.syncVelocity=true;
             }
         }
@@ -319,7 +318,10 @@ public final class LastSealController {
         service.bossSound(c.root.x,c.root.y,c.root.z,SoundEvents.WARDEN_SONIC_BOOM,1.4f,.65f);
         service.bossEffect(Protocol.Fx.GEYSER,c.root.x,c.root.y,c.root.z,2.5,6,0,0xD36BFF,30,"eruption");
         for(var p:service.bossPlayers()){
-            if(Math.abs(p.getX()-c.root.x)<=2.5 && Math.abs(p.getZ()-c.root.z)<=2.5 && Math.abs(p.getY()-c.root.y)<3 && c.hit.add(p.getUUID()) && service.bossDamage(p,service.bossMob(),11)){
+            if(Math.abs(p.getX()-c.root.x)<=2.5 && Math.abs(p.getZ()-c.root.z)<=2.5 && Math.abs(p.getY()-c.root.y)<3
+                    && service.bossClear(service.bossMob(),c.root.add(0,.45,0),p.position().add(0,.45,0))
+                    && !c.hit.contains(p.getUUID()) && service.bossDamage(p,service.bossMob(),11)){
+                c.hit.add(p.getUUID());
                 p.syncVelocity=true;
                 p.push(Math.signum(p.getX()-c.root.x)*.35,.55,Math.signum(p.getZ()-c.root.z)*.35);
             }
@@ -332,7 +334,10 @@ public final class LastSealController {
             var root=tentacle.position();
             service.bossEffect(Protocol.Fx.DEBRIS,root.x,root.y+.3,root.z,0,0,0,0x9B5EFF,16,"scatter");
             for(var p:service.bossPlayers()){
-                if(p.position().distanceToSqr(root)<12.25 && c.hit.add(p.getUUID()) && service.bossDamage(p,service.bossMob(),10)){
+                if(p.position().distanceToSqr(root)<12.25
+                        && service.bossClear(tentacle,root.add(0,.45,0),p.position().add(0,.45,0))
+                        && !c.hit.contains(p.getUUID()) && service.bossDamage(p,service.bossMob(),10)){
+                    c.hit.add(p.getUUID());
                     p.syncVelocity=true;
                     p.push(0,.35,0);
                 }
@@ -347,18 +352,19 @@ public final class LastSealController {
             double d=Math.hypot(p.getX()-c.root.x,p.getZ()-c.root.z);
             if(GuardianDirector.gap(Math.atan2(p.getZ()-c.root.z,p.getX()-c.root.x),c.wave*1.08))continue;
             if(d>=radius-service.bossArena().radius()/(double)LastSealClock.RING_PERIOD-.45 && d<=radius+.45 && Math.abs(p.getY()-c.root.y)<1.1){
-                if(c.hit.add(p.getUUID()) && service.bossDamage(p,service.bossMob(),9)){
-                    p.push(0,.4,0);
+                if(!c.hit.contains(p.getUUID())
+                        && service.bossClear(service.bossMob(),c.root.add(0,.5,0),p.position().add(0,.5,0))
+                        && service.bossDamage(p,service.bossMob(),9)){
+                    c.hit.add(p.getUUID());
+                    p.push(0,.4,0);p.syncVelocity=true;
                 }
             }
         }
     }
     private void tickBeam(ServerLevel world,RiftMobs.Guardian boss,Cast c){
-        var target=service.bossPlayer(c.target);
-        if(target==null||!service.bossParticipant(target)||!target.isAlive()||target.isSpectator()){
-            finish(c);return;
-        }
-        var origin=boss.position().add(0,2.5,0);
+        // The beam remains a finite committed world-space attack even if the
+        // bait leaves. The same muzzle and facing are used in both stages.
+        var origin=beamOrigin(c);
         var stop=beamEnd(world,boss,origin,c.direction);
         var axis=stop.subtract(origin);
         if(axis.lengthSqr()<.01)return;
@@ -369,14 +375,24 @@ public final class LastSealController {
             if(t<0||t>1||rel.subtract(axis.scale(t)).lengthSqr()>2.89)continue;
             long last=c.beamHits.getOrDefault(p.getUUID(),-1_000_000L);
             if(now-last<LastSealClock.BEAM_HIT_GAP)continue;
-            if(!boss.hasLineOfSight(p))continue;
+            if(!service.bossClear(boss,origin,p.position().add(0,1,0)))continue;
             if(service.bossDamage(p,boss,8))c.beamHits.put(p.getUUID(),now);
         }
-        if(now%5==0){
-            service.bossEffect(Protocol.Fx.BEAM,origin.x,origin.y,origin.z,stop.x,stop.y,stop.z,
-                    0xC7B3FF,6,"chest_beam");
-            service.bossSound(origin.x,origin.y,origin.z,SoundEvents.WARDEN_SONIC_BOOM,1.1f,1.25f);
+        if(!c.beamStarted){
+            c.beamStarted=true;
+            service.bossSound(origin.x,origin.y,origin.z,SoundEvents.WARDEN_SONIC_BOOM,1.25f,.76f);
         }
+        long age=now-c.start-c.warn;
+        if(age%4==0){
+            service.bossEffect(Protocol.Fx.BEAM,origin.x,origin.y,origin.z,stop.x,stop.y,stop.z,
+                    0xB89AF0,(int)Math.min(5,c.active-age),"guardian_beam_live");
+        }
+        if(age>0 && age%80==0)
+            service.bossSound(origin.x,origin.y,origin.z,SoundEvents.BEACON_AMBIENT,1,.72f);
+    }
+
+    private Vec3 beamOrigin(Cast c){
+        return c.root.add(0,2.55,0).add(c.direction.multiply(.78,0,.78));
     }
 
     private Vec3 beamEnd(ServerLevel world,RiftMobs.Guardian boss,Vec3 origin,Vec3 direction){
@@ -393,12 +409,13 @@ public final class LastSealController {
             recoverGrab(c);return;
         }
         if(now<c.holdEnd){
-            double u=(now-c.holdStart)/(double)LastSealClock.HOLD;
-            var hook=c.root.add(-c.direction.z*1.3*Math.sin(u*Math.PI),2.6*Math.sin(u*2.6),c.direction.x*1.3*Math.sin(u*Math.PI));
-            var delta=hook.subtract(p.position()).scale(.32);
-            if(delta.lengthSqr()>1 || !world.noCollision(p,p.getBoundingBox().expandTowards(delta))){recoverGrab(c);return;}
-            p.setDeltaMovement(delta.add(0,.08,0));p.syncVelocity=true;
-            if(now%5==0)service.bossEffect(Protocol.Fx.TENTACLE,c.root.x,c.root.y,c.root.z,0,0,0,0xD36BFF,10,"hold");
+            var hook=c.root.add(me.copimine.fabric.KaguneGrip.hook(c.direction,(now-c.holdStart)/(double)LastSealClock.HOLD));
+            var delta=hook.subtract(p.position()).scale(.46);
+            var step=delta.add(0,.06,0);
+            if(delta.lengthSqr()>2.2 || !world.noCollision(p,p.getBoundingBox().expandTowards(step))){
+                recoverGrab(c);return;
+            }
+            p.setDeltaMovement(step);p.resetFallDistance();p.syncVelocity=true;
             return;
         }
         throwHeld(c,p,boss);recoverGrab(c);
@@ -411,7 +428,7 @@ public final class LastSealController {
         dir=dir.normalize();
         var world=p.level();
         var area=service.bossArena();
-        for(double speed=2.7;speed>=2.1;speed-=.1){
+        for(double speed:new double[]{2.7,2.3,1.9,1.55,1.2,.9,.65}){
             var v=dir.scale(speed).add(0,.72,0);
             var offset=Vec3.ZERO;
             boolean safe=false;
@@ -423,15 +440,17 @@ public final class LastSealController {
                     || !world.getWorldBorder().isWithinBounds(box.expandTowards(v))
                     || world.containsAnyLiquid(box.expandTowards(v)))break;
                 if(!world.noCollision(p,box.expandTowards(v))){
-                    safe=v.y<0 && next.subtract(p.position()).horizontalDistance()>=18 && next.subtract(p.position()).horizontalDistance()<=26 && world.noCollision(p,box.move(v.x,0,v.z))
-                        && !world.noCollision(p,box.move(0,v.y,0));
+                    var impact=next.subtract(p.position()).horizontalDistance();
+                    safe=v.y<0 && impact>=4 && impact<=26
+                        && world.noCollision(p,box.expandTowards(v.x,0,v.z))
+                        && !world.noCollision(p,box.move(v.x,0,v.z).expandTowards(0,v.y,0));
                     break;
                 }
                 offset=offset.add(v);v=new Vec3(v.x*.91,(v.y-.08)*.98,v.z*.91);
             }
             if(!safe)continue;
             if(!service.bossDamage(p,boss,12))return;
-            p.setDeltaMovement(dir.scale(speed).add(0,.72,0));p.syncVelocity=true;
+            p.setDeltaMovement(dir.scale(speed).add(0,.72,0));p.resetFallDistance();p.syncVelocity=true;
             c.held=false;c.heldPlayer=null;
             break;
         }
@@ -444,18 +463,15 @@ public final class LastSealController {
     private void releaseHeld(Cast c){
         if(c.heldPlayer==null)return;
         var p=service.bossPlayer(c.heldPlayer);
-        if(p!=null){
-            p.setDeltaMovement(0,p.getDeltaMovement().y,0);p.syncVelocity=true;
-            var slow=p.getEffect(MobEffects.SLOWNESS);
-            if(slow!=null && slow.getAmplifier()==3 && slow.getDuration()<=60)p.removeEffect(MobEffects.SLOWNESS);
+        if(p!=null && service.bossParticipant(p) && p.isAlive()){
+            p.setDeltaMovement(0,Math.min(0,p.getDeltaMovement().y),0);p.resetFallDistance();p.syncVelocity=true;
         }
         c.held=false;c.heldPlayer=null;
     }
 
     private void recoverGrab(Cast c){
         releaseHeld(c);
-        for(var t:c.carriers)if(t!=null)t.discard();
-        c.carriers.clear();
+        for(var t:c.carriers)if(t!=null && t.isAlive())t.gripStage(2);
         c.grabRecoveryEnd=service.bossTick()+c.recover;
         service.checkpointSeal();
     }
@@ -465,7 +481,10 @@ public final class LastSealController {
         for(var t:c.carriers)if(t!=null)t.discard();
         c.carriers.clear();
         var boss=service.bossMob();
-        if(boss!=null)boss.cast(0,0);
+        if(boss!=null){
+            boss.cast(0,0);
+            service.bossEffect(Protocol.Fx.ARC,boss.getX(),boss.getY(),boss.getZ(),0,0,0,0,0,"guardian_clear");
+        }
         cast=null;
         nextReady=service.bossTick()+HEAVY_GAP;
         service.checkpointSeal();

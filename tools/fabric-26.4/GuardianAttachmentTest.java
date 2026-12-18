@@ -36,6 +36,24 @@ public final class GuardianAttachmentTest {
             }
             frames++;
         }
+        if(GuardianMotion.sourceFrame(30,30,58,110,180.834f)!=110
+                || GuardianMotion.sourceFrame(46,46,86,40,80.834f)!=40
+                || GuardianMotion.sourceFrame(13,13,28,26,60)!=26)
+            throw new AssertionError("Authored release marker slipped from server contact");
+        var braced=GuardianMotion.sample(1,386,480,0,0).deltaFor("right_hand");
+        var recovered=GuardianMotion.sample(1,480,480,0,0).deltaFor("right_hand");
+        if(distance(braced.rotation(),recovered.rotation())<20)throw new AssertionError("Beam returned to idle before recovery");
+        for(int p=0;p<4;p++)if(GuardianMotion.appearance(p,.40f)!=p)
+            throw new AssertionError("Wrong authored atlas for form "+p);
+        if(GuardianMotion.appearance(3,.20f)!=4 || GuardianMotion.appearance(3,.10f)!=5
+                || GuardianMotion.appearance(2,.05f)!=2 || GuardianMotion.appearance(3,.1001f)!=4)
+            throw new AssertionError("Last Seal damage thresholds or earlier phase distinction lost");
+        int prev=g.faces(GuardianPose.identity(),0).size();
+        for(int tier=1;tier<=2;tier++){
+            int next=g.faces(GuardianPose.identity(),tier).size();
+            if(next>=prev)throw new AssertionError("Damaged stage did not remove authored plates");
+            prev=next;
+        }
         if(before<2||after>0.00005)throw new AssertionError("Unstable hip seam: "+before+" -> "+after);
         System.out.printf(java.util.Locale.ROOT,
             "Guardian hip across %d poses: raw %.6f -> anchored %.9f model px; SWIPE raw %.6f; SLAM raw %.6f; identical leg mesh at contact%n",

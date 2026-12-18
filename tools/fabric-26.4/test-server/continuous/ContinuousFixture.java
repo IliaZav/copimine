@@ -182,6 +182,22 @@ public final class ContinuousFixture implements DedicatedServerModInitializer {
                         "external early death opened End");
                 System.out.println("COPIMINE_CONTINUOUS external early death recovery=true noVictory=true noRewards=true EndClosed=true");
                 require(r.stop(a)==1,"could not clear external death probe");
+                require(r.boss(a,4)==1,"external final death probe preview entry");
+                startTick=now;stage=-2;return;
+            }
+            if(stage==-2){
+                require(now-startTick<1200,"external final death probe timeout");
+                var boss=r.bossMob();if(boss==null || !r.bossVulnerable(boss))return;
+                require(boss.phase()==3,"external final death probe not in Last Seal");
+                boss.setHealth(0);
+                boss.die(level.damageSources().generic());
+                require(r.phase().name().equals("RECOVERY_REQUIRED") && !r.state().defeated &&
+                        java.nio.file.Files.notExists(r.dir().resolve("rewards.log")),
+                        "external final death granted or marked victory");
+                require(java.nio.file.Files.readString(r.dir().resolve("worlds.properties")).contains("end=false"),
+                        "external final death opened End");
+                System.out.println("COPIMINE_CONTINUOUS external final death recovery=true noVictory=true noRewards=true EndClosed=true");
+                require(r.stop(a)==1,"could not clear external final death probe");
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(),"execute as WaveFixtureA run cmrift start");
                 require(r.state()!=null && r.state().official,"official command entry failed");
                 startTick=now;stage=1;return;
@@ -320,6 +336,8 @@ public final class ContinuousFixture implements DedicatedServerModInitializer {
                         move(a,root.getX()+2,root.getY(),root.getZ());
                         hit(root,a,9000);nextHit=now+4;return;
                     }
+                    require(r.state().cooldowns.getOrDefault("rootGrace",0L)>=290,
+                            "final root death did not persist at least 15s unshielded grace");
                     require(boss.hurtServer(level,level.damageSources().playerAttack(a),overpower),
                             "final lethal hit rejected after protection was removed");
                     require(r.phase().name().equals("BOSS_FINISH") && r.state().bossHealth==0 && boss.isAlive()

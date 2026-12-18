@@ -50,7 +50,7 @@ public final class RiftStructures {
     }
 
     public static final class StructureState extends EntityRenderState {
-        int hp=1, max=1;float dx,dz,bend,growth,wind;int role;
+        int hp=1, max=1;float dx,dz,bend,growth,wind;int role; float gripX,gripY,gripZ;
     }
 
     private abstract static class Base<T extends net.minecraft.world.entity.Entity>
@@ -69,6 +69,23 @@ public final class RiftStructures {
                 s.dx=arm.dx();s.dz=arm.dz();
                 float k=Math.clamp(age<24?(age-15)/9:(42-age)/18,0,1);
                 s.bend=s.role==24?k*k*(3-2*k):0;
+                s.gripX=s.gripY=s.gripZ=0;
+                if(s.role==21){
+                    float life=arm.gripAge()+partial;
+                    var direction=new net.minecraft.world.phys.Vec3(arm.dx(),0,arm.dz());
+                    if(arm.gripStage()==1){
+                        var hook=me.copimine.fabric.KaguneGrip.hook(direction,life/40);
+                        s.gripX=(float)hook.x;s.gripY=(float)hook.y+1.35f;s.gripZ=(float)hook.z;
+                        s.bend=.92f;
+                    }else if(arm.gripStage()==2){
+                        var finalTip=me.copimine.fabric.KaguneGrip.hook(direction,1);
+                        float release=Math.clamp(life/8,0,1);
+                        s.gripX=(float)(finalTip.x+direction.x*1.1*Math.sin(release*Math.PI));
+                        s.gripZ=(float)(finalTip.z+direction.z*1.1*Math.sin(release*Math.PI));
+                        s.gripY=(float)finalTip.y+1.35f+.5f*(float)Math.sin(release*Math.PI);
+                        s.growth*=1-Math.clamp((life-8)/18,0,1);s.bend=.92f;
+                    }
+                }
             }
         }
         protected static void vertex(PoseStack.Pose pose,VertexConsumer out,
@@ -221,9 +238,9 @@ public final class RiftStructures {
         public TentacleRenderer(EntityRendererProvider.Context c){super(c);}
         @Override public void submit(StructureState s,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
             float bend=s.bend;
-            float dx=s.dx*bend,dz=s.dz*bend;
+            float dx=s.role==21?s.gripX*s.growth:s.dx*bend,dz=s.role==21?s.gripZ*s.growth:s.dz*bend;
             float growth=s.growth*s.growth*(3-2*s.growth);
-            float height=(s.role==21?4.6f:(8-7.4f*bend))*growth;
+            float height=(s.role==21?(s.gripY>0?s.gripY:1.55f):(8-7.4f*bend))*growth;
             float ax=s.dx*s.wind*-.19f,az=s.dz*s.wind*-.19f;
             var cut=TENTACLE_CUT;
             var glow=TENTACLE_GLOW;

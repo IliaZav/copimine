@@ -231,12 +231,13 @@ public final class RiftMobs {
         public void owner(int entityId){form(entityId);}
     }
     public static final class Guardian extends Actor {
+        private net.minecraft.server.level.ServerPlayer acceptedAttacker;
         private static final EntityDataAccessor<Integer> PHASE=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Integer> CAST=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Long> CAST_START=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.LONG);
         private static final EntityDataAccessor<Integer> CAST_TICKS=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
         @Override public void die(net.minecraft.world.damagesource.DamageSource source){
-            if(!RiftService.get().collapse(this))super.die(source);
+            if(acceptedAttacker==null || !RiftService.get().collapse(this,acceptedAttacker))super.die(source);
         }
         public double healthScale=1;
         // Only scoped around a participant's accepted vanilla damage pipeline.
@@ -273,6 +274,8 @@ public final class RiftMobs {
             lastHurt=prior==null?0:prior.previous();
             float oldFloor=hitHealthFloor;
             hitHealthFloor=phaseFloor;
+            var previousAttacker=acceptedAttacker;
+            acceptedAttacker=p;
             try{
                 float before=getHealth();
                 boolean accepted=super.hurtServer(level,source,scaled);
@@ -281,7 +284,7 @@ public final class RiftMobs {
                     if(getHealth()<before)RiftService.get().guardianHit(this,p);
                 }
                 return accepted;
-            }finally{hitHealthFloor=oldFloor;damageCooldownTime=shared;lastHurt=old;}
+            }finally{acceptedAttacker=previousAttacker;hitHealthFloor=oldFloor;damageCooldownTime=shared;lastHurt=old;}
         }
         public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){
@@ -362,6 +365,11 @@ public final class RiftMobs {
             entityData.set(DX,(float)dx);entityData.set(DZ,(float)dz);
             entityData.set(START,level().getGameTime());pending=true;
         }
+        // The temporary grab role already owns variant and START. Reuse
+        // those fields; older Fabric clients can still decode the entity.
+        public void gripStage(int stage){form(stage);entityData.set(START,level().getGameTime());}
+        public int gripStage(){return role()==21?variant():0;}
+        public long gripAge(){return Math.max(0,elapsed());}
         public float dx(){return entityData.get(DX);}
         public float dz(){return entityData.get(DZ);}
         public long elapsed(){return level().getGameTime()-entityData.get(START);}

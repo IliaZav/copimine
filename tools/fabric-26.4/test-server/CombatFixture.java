@@ -29,7 +29,11 @@ public final class CombatFixture implements DedicatedServerModInitializer {
     final List<EmbeddedChannel> channels=new ArrayList<>();
     final List<String> stages=new ArrayList<>();
     int stage,startTick,nextBossHit,staggerStep;
-    int form;
+    int form, frameRound;
+    boolean frameLocked;
+    float frameHp;
+    net.minecraft.core.BlockPos frameWall;
+    double frameBossX,frameBossZ;
     final List<Integer> forms=new ArrayList<>();
     double x,y,z;
     @Override public void onInitializeServer(){
@@ -95,7 +99,7 @@ public final class CombatFixture implements DedicatedServerModInitializer {
                 return;
             }
             if(stage==0||stage==9)return;
-            require(server.getTickCount()-startTick<1200,"fixture exceeded lifecycle timeout: stage="+stage+" phase="+r.phase());
+            require(server.getTickCount()-startTick<1600,"fixture exceeded lifecycle timeout: stage="+stage+" phase="+r.phase());
             require(!r.phase().name().equals("RECOVERY_REQUIRED"),"event entered recovery: "+r.statusLine());
             if(stage==1 && defeat(RiftMobs.Warden.class,1,"Warden"))stage++;
             else if(stage==2 && defeat(RiftMobs.Echo.class,2,"Echo"))stage++;
@@ -178,7 +182,41 @@ public final class CombatFixture implements DedicatedServerModInitializer {
                 require(r.stop(a)==1,"event cleanup failed");
                 require(alive(RiftMobs.Guardian.class).isEmpty(),"guardian leaked after stop");
                 require(alive(RiftMobs.Tentacle.class).isEmpty(),"root leaked after stop");
+                startTick=server.getTickCount();stage=10;return;
+            }else if(stage==10){
+                a.snapTo(x+3.3,y,z,0,0);b.snapTo(x-15,y,z,0,0);
+                a.setHealth(a.getMaxHealth());b.setHealth(b.getMaxHealth());
+                require(r.boss(a,1)==1,"strike-frame preview entry");
+                frameLocked=false;stage=11;
+            }else if(stage==11){
+                var boss=r.bossMob();if(boss==null || !r.bossVulnerable(boss))return;
+                if(!frameLocked){
+                    if(boss.cast()!=8){
+                        a.snapTo(boss.getX()+3.25,boss.getY(),boss.getZ(),0,0);
+                        b.snapTo(boss.getX()-15,boss.getY(),boss.getZ(),0,0);
+                        return;
+                    }
+                    frameHp=a.getHealth();frameLocked=true;frameBossX=boss.getX();frameBossZ=boss.getZ();
+                    if(frameRound==1)a.snapTo(frameBossX-3.25,boss.getY(),frameBossZ,0,0);
+                    if(frameRound==2){
+                        frameWall=net.minecraft.core.BlockPos.containing(frameBossX+2,boss.getY(),frameBossZ);
+                        for(int i=0;i<3;i++)level.setBlockAndUpdate(frameWall.above(i),net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+                    }
+                    return;
+                }
+                float age=boss.castAge(0);
+                require(Math.hypot(boss.getX()-frameBossX,boss.getZ()-frameBossZ)<.16,"boss drifted from commitment");
+                if(age<12){require(a.getHealth()==frameHp,"physical damage before warning ends");return;}
+                if(age<17)return;
+                require((a.getHealth()<frameHp)==(frameRound==0),"physical result mismatch round="+frameRound+" hp "+frameHp+" -> "+a.getHealth());
+                if(frameWall!=null){
+                    for(int i=0;i<3;i++)level.removeBlock(frameWall.above(i),false);
+                    frameWall=null;
+                }
+                require(r.stop(a)==1,"strike frame test cleanup");
+                if(++frameRound<3){stage=10;return;}
                 stage=9;
+                System.out.println("COPIMINE_COMBAT_FIXTURE strike contact=true standHit=true rearDodge=true wallPrevents=true horizontalLock=true");
                 System.out.println("COPIMINE_COMBAT_FIXTURE PASS "+stages+" expectedKills=6 guardianForms="+forms+
                         " spectatorRejected=true attackerWindow=true staggeredWindow=true transitionInvulnerability=true rootShield=true temporaryCastCleanup=true");
                 server.halt(false);

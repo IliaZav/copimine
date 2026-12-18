@@ -29,7 +29,12 @@ public final class GuardianDirector {
         return (visible?0:60)+distance*(form==1?.36:.85)-aggro*(form==1?14:7)
             +(id.equals(focus)?-2:0);
     }
-    public void select(UUID id,long now){focus=id;review=now+Math.max(14,32-form*6);}
+    public void select(UUID id,long now){
+        focus=id;
+        // A watchable commitment. The hunt adjusts sooner than either opening
+        // or overload; stale/invisible targets are still replaced immediately.
+        review=now+switch(form){case 0->160;case 1->100;case 2->125;default->145;};
+    }
 
     public void enter(int phase,long tick,int transition){
         focus=null;review=0;pressure.clear();
@@ -42,7 +47,7 @@ public final class GuardianDirector {
         ready=now+(cast!=null && cast.skill.physical()?10-2*form:22);cast=null;
     }
     public Cast begin(long now,UUID target,double x,double y,double z,double distance,int nearby){
-        if(now<ready || cast!=null || target==null)return null;
+        if(now<ready || cast!=null || target==null || distance>48)return null;
         Skill skill;
         if(form<3 && now>=magicReady && (ranged<2 || distance>9) && (distance>5 || combo>=2)){
             int step=special++;

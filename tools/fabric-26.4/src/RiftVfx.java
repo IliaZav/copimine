@@ -31,6 +31,13 @@ public final class RiftVfx {
         }
         var next=new ArrayList<>(entries);
         next.removeIf(e->now-e.start>e.fx.ticks());
+        if(fx.label().equals("guardian_clear") && fx.ticks()==0){
+            next.removeIf(e->e.fx.label().startsWith("guardian_"));
+            entries=List.copyOf(next);return;
+        }
+        if(fx.label().equals("guardian_beam_live")){
+            next.removeIf(e->e.fx.label().equals("guardian_beam_live") || e.fx.label().equals("guardian_beam_warn"));
+        }
         if(fx.kind()==Protocol.Fx.BATTERY && fx.ticks()==0){
             next.removeIf(e->e.fx.kind()==Protocol.Fx.BATTERY && (fx.label().equals("cancel")
                     || fx.a()==e.fx.a() && fx.b()==e.fx.b() && fx.c()==e.fx.c()));
@@ -77,7 +84,16 @@ public final class RiftVfx {
         switch(f.kind()){
             case Protocol.Fx.ARC,Protocol.Fx.FRONT -> {
                 boolean front=f.kind()==Protocol.Fx.FRONT;
-                double radius=f.a()*(front?t:f.label().equals("hit")?.7+.3*t:1);
+                boolean hit=f.label().equals("hit") || f.label().equals("guardian_hit");
+                if(f.label().equals("guardian_eruption_box")){
+                    double r=f.a();
+                    beam(pose,out,cx-r,cy,cz-r,cx+r,cy,cz-r,.075,color);
+                    beam(pose,out,cx+r,cy,cz-r,cx+r,cy,cz+r,.075,color);
+                    beam(pose,out,cx+r,cy,cz+r,cx-r,cy,cz+r,.075,color);
+                    beam(pose,out,cx-r,cy,cz+r,cx-r,cy,cz-r,.075,color);
+                    break;
+                }
+                double radius=f.a()*(front?t:hit?.7+.3*t:1);
                 int n=front?64:20;
                 double half=front?Math.PI:f.c();
                 for(int i=0;i<n;i++){
@@ -85,8 +101,12 @@ public final class RiftVfx {
                     if(front && me.copimine.fabric.event.GuardianDirector.gap((a+b)*.5,f.b()))continue;
                     double y=cy+(front?.18*Math.sin(i*1.7+age*.4):0);
                     beam(pose,out,cx+radius*Math.cos(a),y,cz+radius*Math.sin(a),
-                        cx+radius*Math.cos(b),y,cz+radius*Math.sin(b),front?.23:f.label().equals("hit")?.17:.045,
+                        cx+radius*Math.cos(b),y,cz+radius*Math.sin(b),front?.23:hit?.17:.075,
                         front?0xDFAF5EFF:color);
+                }
+                if(!front && !hit && f.label().startsWith("guardian_") && half<3){
+                    for(double edge:new double[]{f.b()-half,f.b()+half})
+                        beam(pose,out,cx,cy,cz,cx+radius*Math.cos(edge),cy,cz+radius*Math.sin(edge),.045,color);
                 }
             }
             case Protocol.Fx.RING -> ring(pose,out,cx,cy,cz,(f.a()>0?f.a():12)*t,color,0.08);
@@ -95,8 +115,20 @@ public final class RiftVfx {
                 double eruption=Math.sin(Math.PI*Math.pow(t,.69));
                 pillar(pose,out,cx,cy,cz,Math.max(.35,f.a())*eruption,Math.max(2,f.b())*eruption,color);
             }
-            case Protocol.Fx.BEAM -> beam(pose,out,cx,cy,cz,
-                    f.a()-camera.x,f.b()-camera.y,f.c()-camera.z,.22+ .2*(1-t),color);
+            case Protocol.Fx.BEAM -> {
+                double ex=f.a()-camera.x,ey=f.b()-camera.y,ez=f.c()-camera.z;
+                if(f.label().equals("guardian_beam_live")){
+                    // A translucent dangerous envelope and a bright crossed core;
+                    // a single horizontal ribbon vanishes edge-on at player height.
+                    beam(pose,out,cx,cy,cz,ex,ey,ez,1.52,0x469374CF);
+                    beam(pose,out,cx,cy,cz,ex,ey,ez,.42,0xE2B798ED);
+                    beam(pose,out,cx,cy,cz,ex,ey,ez,.13,0xFFFAEEFF);
+                    verticalBeam(pose,out,cx,cy,cz,ex,ey,ez,.32,0xCDD3B0FF);
+                }else if(f.label().equals("guardian_beam_warn")){
+                    beam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
+                    verticalBeam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
+                }else beam(pose,out,cx,cy,cz,ex,ey,ez,.22+.2*(1-t),color);
+            }
             case Protocol.Fx.SWEEP -> {
                 for(int trail=0;trail<2;trail++){
                     double a=me.copimine.fabric.GuardianArc.heading(f.b(),age-trail*.75);
@@ -166,6 +198,14 @@ public final class RiftVfx {
         quad(p,out,ax,(float)y,az,tax,(float)ty,taz,tbx,(float)ty,tbz,bx,(float)y,bz,color);
         quad(p,out,bx,(float)y,bz,tbx,(float)ty,tbz,tax,(float)ty,taz,ax,(float)y,az,color);
     }
+    private static void verticalBeam(PoseStack.Pose p,VertexConsumer out,double x,double y,double z,
+                                     double tx,double ty,double tz,double half,int color){
+        quad(p,out,(float)x,(float)(y-half),(float)z,(float)tx,(float)(ty-half),(float)tz,
+                (float)tx,(float)(ty+half),(float)tz,(float)x,(float)(y+half),(float)z,color);
+        quad(p,out,(float)x,(float)(y-half),(float)z,(float)x,(float)(y+half),(float)z,
+                (float)tx,(float)(ty+half),(float)tz,(float)tx,(float)(ty-half),(float)tz,color);
+    }
+
     private static void tentacle(PoseStack.Pose p,VertexConsumer out,double x,double y,double z,
                                  double yaw,int segments,int color,double t){
         double a=Math.toRadians(yaw);

@@ -21,6 +21,34 @@ final class GuardianMotion {
         }
     }
     private static float smooth(float u){u=Math.clamp(u,0,1);return u*u*(3-2*u);}
+    private record Clip(String id,float marker,float duration){}
+    static int appearance(int phase,float hp){
+        int form=Math.clamp(phase,0,3);
+        if(form!=3)return form;
+        return hp<=.10f?5:hp<=.20f?4:3;
+    }
+    private static Clip source(int id,int duration){
+        return switch(id){
+            case 8->new Clip("MELEE_SWIPE",26,60);
+            case 2->new Clip("GROUND_SLAM",110,180.834f);
+            case 3->new Clip("SPELL_RIFT_ARROWS",5.6f,20);
+            case 4->new Clip("SPELL_ARENA_INFERNO",5.2f,20);
+            case 12->duration>100?new Clip("LAST_STAND_INTRO",74,104):new Clip("PHASE_TRANSITION",18,44);
+            case 17->new Clip("CHEST_STRIKE",40,80.834f);
+            default->null;
+        };
+    }
+    static float sourceFrame(float age,float contact,float duration,float marker,float clipDuration){
+        if(age<=contact)return marker*Math.clamp(age/Math.max(1,contact),0,1);
+        return marker+(clipDuration-marker)*Math.clamp((age-contact)/Math.max(1,duration-contact),0,1);
+    }
+    private static Point mix(Point a,Point b,float u){
+        return new Point(a.x()+(b.x()-a.x())*u,a.y()+(b.y()-a.y())*u,a.z()+(b.z()-a.z())*u);
+    }
+    private static void blend(Map<String,BoneDelta> map,String key,BoneDelta b,float u){
+        var a=map.getOrDefault(key,new BoneDelta(null,null,null));
+        map.put(key,new BoneDelta(mix(a.translation(),b.translation(),u),mix(a.rotation(),b.rotation(),u),mix(a.scale(),b.scale(),u)));
+    }
     private static void turn(Map<String,BoneDelta> map,String key,float x,float y,float z){
         var old=map.getOrDefault(key,new BoneDelta(null,null,null));
         var r=old.rotation();
@@ -49,7 +77,12 @@ final class GuardianMotion {
         });
     }
     static GuardianPose sample(int id,float age,int duration,float time,float speed){
-        if(id==me.copimine.fabric.Protocol.DEATH_CAST)return UserEndBossAnimationPlayer.sample("DYING",age);
+        age=Math.max(0,age);
+        if(id==me.copimine.fabric.Protocol.DEATH_CAST){
+            // Pace the artist's movement across the existing retained scene --
+            // settle at the end instead of freezing after the first two seconds.
+            return UserEndBossAnimationPlayer.sample("DYING",Math.min(40,age*.135f));
+        }
         if(id==0 || age>=duration)return UserEndBossAnimationPlayer.sample(speed>.05?"RUN":"IDLE_BREATH",time);
         float contact=switch(id){case 5,13,14,15->30;case 6->45;case 12->duration*.56f;case 17->46;default->50;};
         if(id!=1 || duration<100)for(var skill:skills)if(skill.id==id)contact=skill.impact;
@@ -58,6 +91,13 @@ final class GuardianMotion {
         float wind=smooth(age/(contact*.72f))*(1-smooth((age-contact*.72f)/(contact*.28f)));
         float hit=smooth((age-contact+6)/6)*(1-smooth((age-contact)/Math.max(1,duration-contact)));
         float follow=smooth((age-contact)/5)*(1-smooth((age-contact-5)/Math.max(1,duration-contact-5)));
+        if(id==1 && duration>100){
+            if(age>=contact && age<duration-30){
+                // Brace until the last damage frame, with a quiet pulse instead
+                // of easing all the way back to idle while the beam is live.
+                hit=.86f+.12f*(float)Math.sin((age-contact)*.21);
+            }else if(age>=duration-30)hit=.85f*(1-smooth((age-duration+30)/30));
+        }
         float twist=0,lean=-9*wind+14*hit,raise=0,open=0;
         switch(id){
             case 8,9->{twist=(id==8?42:-62)*(wind-hit);raise=34*wind+73*hit;open=58*wind-39*hit;}
@@ -77,6 +117,17 @@ final class GuardianMotion {
             float strength=(id==8 || id==5) && side>0?.25f:1;
             turn(map,hand,-raise*strength,side*open*strength,side*15*wind);
             turn(map,hand+"_low",(-44*wind+19*follow)*strength,side*19*hit,-side*10*follow);
+        }
+        var clip=source(id,duration);
+        if(clip!=null){
+            float frame=sourceFrame(age,contact,duration,clip.marker,clip.duration);
+            float local=frame/(float)me.copimine.protocol.BossAnimationPlayback.rate(clip.id);
+            var authored=UserEndBossAnimationPlayer.sample(clip.id,local);
+            // Keep the published planted leg mesh; authored upper body follows
+            // the exact gameplay contact marker with smooth entry and recovery.
+            float blend=.64f*smooth(age/4)*smooth((duration-age)/9);
+            for(String key:List.of("body","head","right_hand","right_hand_low","left_hand","left_hand_low"))
+                blend(map,key,authored.deltaFor(key),blend);
         }
         anchorUpperBody(map,base);
         return new GuardianPose(map);

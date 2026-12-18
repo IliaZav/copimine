@@ -175,9 +175,13 @@ public final class LastSealController {
                         stop.x,stop.y,stop.z,0xC7B3FF,next.warn,"guardian_beam_warn");
             }
         }
-        if(next.carriers.contains(null)){
-            service.bossEffect(Protocol.Fx.ARC,boss.getX(),boss.getY(),boss.getZ(),0,0,0,0,0,"guardian_clear");
-            ready.put(family,next.start+HEAVY_GAP);
+        boolean failed=next.carriers.removeIf(java.util.Objects::isNull);
+        if(failed && next.carriers.isEmpty()){
+            // Unsafe ground cannot hold the entire heavy slot forever. Rotate
+            // immediately and keep the failed family in diagnostic backoff
+            // beyond the general post-action gap.
+            cursor++;
+            ready.put(family,next.start+Math.max(HEAVY_GAP+45,family.cooldown/3));
             finish(next);return;
         }
         service.holdBoss(boss);
@@ -198,7 +202,10 @@ public final class LastSealController {
         var bounds=RiftMobs.TENTACLE.getSpawnAABB(x,y,z).setMaxY(y+1.6);
         if(!world.hasChunkAt(cell) || service.bossArena().distanceSqr(x,z)>Math.pow(service.bossArena().radius()-1,2)
                 || !world.getWorldBorder().isWithinBounds(bounds) || world.containsAnyLiquid(bounds)
-                || !world.noCollision(null,bounds) || world.noCollision(null,bounds.move(0,-.15,0)))return null;
+                // Visual anchors may deliberately overlap the target/boss.
+                // Only block collision and actual floor can veto the anchor.
+                || world.getBlockCollisions(null,bounds).iterator().hasNext()
+                || !world.getBlockCollisions(null,bounds.move(0,-.15,0)).iterator().hasNext())return null;
         var t=RiftMobs.TENTACLE.create(world,EntitySpawnReason.EVENT);
         if(t==null)return null;
         t.snapTo(x,y,z,0,0);

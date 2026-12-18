@@ -28,6 +28,11 @@ public final class RunState {
     public boolean bossDestruction10;
     public String lastSealState="";
     public final LinkedHashSet<UUID> roster=new LinkedHashSet<>();
+    /** Generation-bound legal deaths; value is the original return deadline. */
+    final Map<UUID,Long> partyDown=new LinkedHashMap<>();
+    boolean partyWiped(){
+        return official && !defeated && !roster.isEmpty() && partyDown.keySet().containsAll(roster);
+    }
     public final Set<String> deliveredCharges=new LinkedHashSet<>();
     public final LinkedHashSet<String> paid=new LinkedHashSet<>();
     public boolean official;
@@ -89,6 +94,7 @@ public final class RunState {
         p.setProperty("lastSealState",lastSealState);
         p.setProperty("official",Boolean.toString(official));
         p.setProperty("roster",roster.stream().map(UUID::toString).reduce("",(a,b)->a.isEmpty()?b:a+","+b));
+        partyDown.forEach((id,deadline)->p.setProperty("partyDown."+id,deadline.toString()));
         p.setProperty("paid",String.join(",",paid));
         p.setProperty("deliveredCharges",String.join(",",deliveredCharges));
         var tmp=Files.createTempFile(file.getParent(),"run-",".tmp");
@@ -132,6 +138,12 @@ public final class RunState {
             s.lastSealState=p.getProperty("lastSealState","");
             s.official=Boolean.parseBoolean(p.getProperty("official","false"));
             for(String id:p.getProperty("roster","").split(",")) if(!id.isBlank()) s.roster.add(UUID.fromString(id));
+            for(String key:p.stringPropertyNames())if(key.startsWith("partyDown.")){
+                var id=UUID.fromString(key.substring("partyDown.".length()));
+                long deadline=Long.parseLong(p.getProperty(key));
+                if(!s.roster.contains(id) || deadline<=0)throw new IllegalArgumentException("Invalid party death receipt");
+                s.partyDown.put(id,deadline);
+            }
             for(String id:p.getProperty("paid","").split(",")) if(!id.isBlank()) s.paid.add(id);
             for(String id:p.getProperty("deliveredCharges","").split(","))
                 if(!id.isBlank())s.deliveredCharges.add(UUID.fromString(id).toString());

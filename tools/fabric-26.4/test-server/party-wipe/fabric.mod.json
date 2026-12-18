@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_test_party_wipe",
+  "version": "1.0.0",
+  "name": "CopiMine Native Party Wipe Fixture",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.PartyWipeFixture"]},
+  "depends": {"fabricloader": ">=0.20.1", "copimine_rift": "*"}
+}

@@ -8,8 +8,9 @@ case "${2:-combat}" in
     combat) fixture="$source_dir/CombatFixture.java"; manifest="$source_dir" ;;
     siege) fixture="$source_dir/siege-terrain/SiegeTerrainFixture.java"; manifest="$source_dir/siege-terrain" ;;
     waves) fixture="$source_dir/waves/WavesFixture.java"; manifest="$source_dir/waves" ;;
+    party-wipe) fixture="$source_dir/party-wipe/PartyWipeFixture.java"; manifest="$source_dir/party-wipe" ;;
     continuous) fixture="$source_dir/continuous/ContinuousFixture.java"; manifest="$source_dir/continuous" ;;
-    *) echo "Fixture must be combat, siege, waves or continuous" >&2; exit 2 ;;
+    *) echo "Fixture must be combat, siege, waves, party-wipe or continuous" >&2; exit 2 ;;
 esac
 jarfile="copimine-${2:-combat}-fixture.jar"
 [[ "$out" != "$release" && ! -e "$out/$jarfile" ]]

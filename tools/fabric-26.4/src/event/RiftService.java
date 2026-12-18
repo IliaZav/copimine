@@ -218,9 +218,63 @@ public final class RiftService {
         sound(x,y,z,event,volume,pitch);
     }
     private final Set<UUID> deaths=new HashSet<>();
-    public boolean participant(ServerPlayer p){
-        return me.copimine.fabric.auth.AuthModule.isAuthenticated(p) && active() && phase!=EventPhase.RECOVERY_REQUIRED && p.level()==level()
+    boolean admittedInArena(ServerPlayer p){
+        return me.copimine.fabric.auth.AuthModule.isAuthenticated(p) && active()
+            && phase!=EventPhase.RECOVERY_REQUIRED && p.level()==level() && !p.isSpectator()
             && state.roster.contains(p.getUUID()) && arena.distanceSqr(p.getX(),p.getZ())<=arena.radius()*arena.radius();
+    }
+    public boolean participant(ServerPlayer p){
+        return admittedInArena(p) && (!state.official || !state.partyDown.containsKey(p.getUUID()));
+    }
+    private boolean officialCombat(){
+        if(state==null || !state.official || state.defeated || state.generation!=generation)return false;
+        return switch(phase){
+            case WAVE_1,WAVE_2,WAVE_3,WAVE_4,WAVE_5,WAVE_6,WAVE_7,BOSS_ACTIVE->true;
+            default->false;
+        };
+    }
+    private boolean reconcilePartyReturns(ServerPlayer justFell){
+        if(state.partyDown.isEmpty() || state.partyWiped())return false;
+        // A just-fallen living teammate still counts when a valid return
+        // happened in the same server tick before their death callback.
+        boolean survivor=justFell!=null && !state.partyDown.containsKey(justFell.getUUID());
+        if(!survivor)for(var id:state.roster){
+            if(state.partyDown.containsKey(id))continue;
+            var p=player(id);
+            if(p!=null && p.isAlive() && admittedInArena(p)){survivor=true;break;}
+        }
+        if(!survivor)return false;
+        long now=System.currentTimeMillis();
+        return state.partyDown.entrySet().removeIf(receipt->{
+            var p=player(receipt.getKey());
+            // A respawn/reconnect outside the arena is not a return and
+            // never grants a new deadline. No heal, forced teleport or stat reset.
+            return now<receipt.getValue() && p!=null && p.isAlive() && admittedInArena(p);
+        });
+    }
+    public void recordParticipantDeath(ServerPlayer p){
+        if(!officialCombat() || p.isAlive() || player(p.getUUID())!=p || !admittedInArena(p)
+                || state.partyDown.containsKey(p.getUUID()))return;
+        reconcilePartyReturns(p);
+        state.partyDown.put(p.getUUID(),System.currentTimeMillis()+120_000L);
+        // Keep the live phase until the normal tick/cleanup, not inside vanilla
+        // death processing. Save first so restart cannot resurrect a lost attempt.
+        save();
+    }
+    private void finishPartyWipe(){
+        if(!cleanup(true)){
+            recovery("Отряд погиб. Для завершения поражения нужно восстановить арену.");
+            return;
+        }
+        try{Files.deleteIfExists(runFile);}
+        catch(IOException failure){
+            failure.printStackTrace();
+            recovery("Отряд погиб. Не удалось завершить сохранение попытки.");
+            return;
+        }
+        phase=EventPhase.UNCONFIGURED;state=null;phaseTicks=0;waveInit=false;
+        stopMusic();broadcastReset();
+        announce("Отряд погиб. Попытка завершена поражением.");
     }
     public void recordDeath(LivingEntity e,net.minecraft.world.damagesource.DamageSource source) {
         if(!active() || e.level()!=level() || !e.entityTags().contains("copimine.gen."+generation))return;
@@ -413,6 +467,7 @@ public final class RiftService {
             return;
         }
         resumeRequested=false;
+        if(state.partyWiped()){finishPartyWipe();return;}
         if(!cleanup(true,true)){releaseArena();return;}
         phase=phaseForWave(Math.max(1,state.wave));phaseTicks=0;waveInit=false;
         journal=new BlockJournal(journalFile);
@@ -682,6 +737,8 @@ public final class RiftService {
             tick--;
             return;
         }
+        if(state.partyWiped()){finishPartyWipe();return;}
+        if(reconcilePartyReturns(null) && !save())return;
         if(!waveInit && phase==phaseForWave(state.wave) && state.waveObjectiveComplete()){
             completeWave(world);
             return;

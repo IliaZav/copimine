@@ -84,6 +84,10 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 !(w instanceof net.minecraft.server.level.ServerLevel level)||!RiftService.get().eventBlock(level,pos));
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register(
                 (entity,source)->{
+                    if(entity instanceof ServerPlayer player){
+                        RiftService.get().recordParticipantDeath(player);
+                        return;
+                    }
                     RiftService.get().waveActorDefeated(entity,source);
                     RiftService.get().recordDeath(entity,source);
                 });

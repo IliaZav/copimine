@@ -68,3 +68,20 @@ OS temporary directory, runs three ordinary boots, and verifies a won attempt
 can resume after a cold start without duplicating winners' rewards or leaving
 an altered block in an otherwise unloaded chunk. No existing game save or
 database is opened. Requires JDK 25 and the completed `build.py` cache.
+
+## Official party defeat
+
+`bash tools/fabric-26.4/test-server/run-fixture.sh party-wipe` uses normal
+Minecraft player damage, disconnect/reconnect and respawn in an isolated
+official Wave 1. It checks frozen admission, the original return deadline,
+unchanged health on return, real inventory copy, complete party defeat and a
+clean new generation. It does not award a defeat reward or unlock The End.
+The test-only mod isn't included in the release build.
+
+The native attempt records an actual death, not absence from the online
+player list. A dead participant can re-enter the configured arena within
+their original 120-second window while another admitted participant is still
+active. This does not change vanilla respawn, heal again, or invent an arena
+return teleport when no entry is configured. A full roster of outstanding
+death receipts ends the attempt without reusing the normal victory path or
+revoking rewards earned before the wipe.

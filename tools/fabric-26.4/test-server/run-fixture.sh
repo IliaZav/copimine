@@ -8,8 +8,9 @@ case "$mode" in
     combat) opt=copimine.test.runtime; marker=COPIMINE_COMBAT_FIXTURE ;;
     siege) opt=copimine.test.siege; marker=COPIMINE_SIEGE_TERRAIN ;;
     waves) opt=copimine.test.waves; marker=COPIMINE_WAVES_FIXTURE ;;
+    party-wipe) opt=copimine.test.partyWipe; marker=COPIMINE_PARTY_WIPE ;;
     continuous) opt=copimine.test.continuous; marker=COPIMINE_CONTINUOUS ;;
-    *) echo "Fixture must be combat, siege, waves or continuous" >&2; exit 2 ;;
+    *) echo "Fixture must be combat, siege, waves, party-wipe or continuous" >&2; exit 2 ;;
 esac
 # Wall-clock watchdog, independent of the test's own event-tick budget.
 limit=${COPIMINE_FIXTURE_TIMEOUT:-200}

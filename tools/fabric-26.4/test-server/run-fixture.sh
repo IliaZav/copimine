@@ -58,8 +58,9 @@ simulation-distance=5
 PROPERTIES
 cap=${COPIMINE_FIXTURE_HEAP_MB:-1200}
 [[ "$cap" =~ ^[0-9]{3,4}$ ]] && ((10#$cap>=512&&10#$cap<=1500)) || exit 2
+siege_stages=${2:-2}
 launch() {
-    COPIMINE_FEED_PORT=0 timeout "$limit" java "-D$opt=true" "${opt_extra[@]}" "-Dcopimine.test.siege.stages=${2:-2}" -Xms224m "-Xmx${cap}m" \
+    COPIMINE_FEED_PORT=0 timeout "$limit" java "-D$opt=true" "${opt_extra[@]}" "-Dcopimine.test.siege.stages=$siege_stages" -Xms224m "-Xmx${cap}m" \
         -jar fabric-server-launch.jar nogui > "$1" 2>&1 || { tail -80 "$1"; return 1; }
 }
 if [[ "$mode" == late-guardian ]]; then

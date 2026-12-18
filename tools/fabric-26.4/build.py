@@ -146,11 +146,16 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             source=(client/'resources'/rel) if (client/'resources'/rel).exists() else (original/rel)
             if not source.exists(): raise FileNotFoundError(rel)
             add(rel.as_posix(),source)
+        from siege_art import siege_assets
+        siege_textures=siege_assets(client/'resources',original)
+        for name,data in siege_textures.items(): add(name,data)
         portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
         from spell_materials import atlas as spell_materials,siege_atlas
         add('assets/copimine/textures/effect/spell_materials.png',spell_materials())
         add('assets/copimine/textures/effect/siege_spell_materials.png',siege_atlas())
+        munition_atlas='assets/copimine/textures/effect/siege_munitions.png'
+        add(munition_atlas,repo/'resourcepacks/src'/munition_atlas)
         add('assets/copimine/textures/gui/ram_hud.png',src/'assets/ram_hud.png')
         from rift_art import material
         from trip_art import skin as trip_skin
@@ -243,7 +248,8 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         for jar in meta['jars']: z.getinfo(jar['file'])
         required=['assets/copimine/sounds.json','assets/copimine/textures/effect/white.png','assets/copimine/textures/effect/spell_materials.png',
                   'assets/copimine/textures/effect/siege_spell_materials.png','assets/copimine/textures/gui/ram_hud.png',
-                  'assets/copimine/lang/ru_ru.json','assets/copimineclient/textures/entity/end_rift_user_boss.png']
+                  munition_atlas,*siege_textures,'assets/copimine/lang/ru_ru.json',
+                  'assets/copimineclient/textures/entity/end_rift_user_boss.png']
         for name in required:
             if name not in names: raise ValueError('missing '+name)
         for item_id,texture in artifact_names.items():

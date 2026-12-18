@@ -20,7 +20,8 @@ public final class SiegeSpellMesh {
             case SiegeVisualFrame.CHARGE,SiegeVisualFrame.HORN_PREP,SiegeVisualFrame.HORN_HIT,
                  SiegeVisualFrame.WALL,SiegeVisualFrame.RAM_CONTACT,SiegeVisualFrame.PLATE,SiegeVisualFrame.FORT_BREAK,
                  SiegeVisualFrame.REINFORCE,SiegeVisualFrame.RISE,SiegeVisualFrame.TREMOR,SiegeVisualFrame.ARCHER_DRAW,
-                 SiegeVisualFrame.ARCHER_RELEASE,SiegeVisualFrame.HOOF,SiegeVisualFrame.SPIDER -> true;
+                 SiegeVisualFrame.ARCHER_RELEASE,SiegeVisualFrame.HOOF,SiegeVisualFrame.SPIDER,
+                 SiegeVisualFrame.ORDNANCE_IMPACT -> true;
             default -> false;
         };
     }
@@ -50,6 +51,8 @@ public final class SiegeSpellMesh {
             case SiegeVisualFrame.FORT_BREAK -> burst(out,p,f.a(),f.b(),t,detail,color,1);
             case SiegeVisualFrame.WALL,SiegeVisualFrame.RAM_CONTACT -> burst(out,p,f.a(),f.b(),t,detail,color,2);
             case SiegeVisualFrame.SPIDER -> burst(out,p,.73,f.b(),t,1,color,2);
+            case SiegeVisualFrame.ORDNANCE_IMPACT ->
+                    ordnance(out,p,direction((int)f.b()),f.a(),f.c()>.5,t,detail,color);
             case SiegeVisualFrame.HOOF -> hoof(out,p,f.a(),f.b(),t,detail,color);
             case SiegeVisualFrame.TREMOR -> brace(out,p,f.a(),f.b(),t,detail,color);
             case SiegeVisualFrame.REINFORCE,SiegeVisualFrame.RISE -> rise(out,p,f.a(),f.b(),t,detail,color);
@@ -65,6 +68,33 @@ public final class SiegeSpellMesh {
         case 0->new Vec3(0,-1,0);case 2->new Vec3(0,0,-1);case 3->new Vec3(0,0,1);
         case 4->new Vec3(-1,0,0);case 5->new Vec3(1,0,0);default->UP;
     };}
+    private static void ordnance(Sink out,Vec3 p,Vec3 normal,double scale,boolean cannon,double t,int detail,int color){
+        var side=orthogonal(normal);var up=side.cross(normal).normalize();
+        var start=p.add(normal.scale(.055));
+        double r=scale*(.29+.76*t);
+        double alpha=221*(1-t);
+        int pieces=(cannon?7:9)+2*detail;
+        for(int i=0;i<pieces;i++){
+            double a=TAU*(i+.22)/pieces;
+            var arm=side.scale(Math.cos(a)).add(up.scale(Math.sin(a)));
+            double rise=(.26+.095*(i%3))*Math.sin(Math.PI*t)+.21;
+            var center=start.add(arm.scale(r*(.75+.16*(i%3)))).add(normal.scale(rise));
+            var axis=normal.add(arm.scale(.38+.55*t)).normalize();
+            crystal(out,center,axis,(cannon?.062:.11)*(1-.28*t),scale*(.18+.04*(i%3)),4,
+                    i%3==0?STONE:CRYSTAL,tint(i%3==0?OXIDE:color,alpha));
+            if(cannon && i%2==0){
+                var tip=center.add(axis.scale(.16+.48*t));
+                tube(out,center,tip,.037,.014,4,CURRENT,tint(IVORY,alpha*.88),true);
+            }
+            if(!cannon && i%2==0){
+                var a0=plane(start.add(normal.scale(.043)),side,up,r*.68,a);
+                var a1=plane(start.add(normal.scale(.043)),side,up,r*.68,a+.31);
+                var b0=plane(start.add(normal.scale(.085)),side,up,r,a);
+                var b1=plane(start.add(normal.scale(.085)),side,up,r,a+.31);
+                out.face(a0,b0,b1,a1,STONE,tint(color,alpha*.74));
+            }
+        }
+    }
     private static void target(Sink out,Vec3 at,Vec3 normal,double r,double t,int detail,int color){
         var u=RiftSpellGeometry.orthogonal(normal);var w=u.cross(normal).normalize();
         var base=at.add(normal.scale(.055));
@@ -88,9 +118,9 @@ public final class SiegeSpellMesh {
     }
     private static void lane(Sink out,Vec3 from,Vec3 to,double t,int detail,int color){
         var d=to.subtract(from);double length=d.horizontalDistance();
-        if(length<.16 || length>50)return;
+        if(length<.16 || length>SiegeVisualFrame.MAX_CHARGE_PATH+.001)return;
         var side=new Vec3(-d.z,0,d.x).normalize();
-        var half=side.scale(SiegeVisualFrame.CHARGE_CENTER_HALF);
+        var half=side.scale(SiegeVisualFrame.chargeHalfWidth(side));
         for(double sign:new double[]{-1,1}){
             var left=from.add(half.scale(sign));var right=to.add(half.scale(sign));
             tube(out,left,right,.060,.060,4,STONE,tint(OXIDE,209),true);

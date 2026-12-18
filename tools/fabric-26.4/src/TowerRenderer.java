@@ -10,6 +10,7 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.AABB;
 
 final class TowerRenderer extends EntityRenderer<RiftMobs.Tower,TowerRenderer.Frame> {
     static final class Frame extends EntityRenderState {
@@ -52,6 +53,13 @@ final class TowerRenderer extends EntityRenderer<RiftMobs.Tower,TowerRenderer.Fr
     }
     static synchronized void clearLaunches(){LAUNCHES.clear();}
 
+    @Override protected AABB getBoundingBoxForCulling(RiftMobs.Tower actor,float partial){
+        // The large barrel and falling masonry can be visible outside the
+        // physical hitbox. Only the render frustum gets this extra envelope.
+        var box=super.getBoundingBoxForCulling(actor,partial);
+        double extra=(actor.form()==4?2.45:.12)+(actor.collapsing()?(actor.form()==4?2.2:1.35):0);
+        return box.inflate(extra,.50,extra);
+    }
     @Override public void extractRenderState(RiftMobs.Tower actor,Frame f,float partial){
         super.extractRenderState(actor,f,partial);
         f.stage=actor.form();

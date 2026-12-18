@@ -45,7 +45,7 @@ public final class RiftVfx {
         if(fx.ticks()==0 && (fx.label().equals(SiegeVisualFrame.CLEAR_CHARGE)||fx.label().equals(SiegeVisualFrame.CLEAR_ALL))){
             boolean all=fx.label().equals(SiegeVisualFrame.CLEAR_ALL);
             next.removeIf(e->all?SiegeSpellMesh.owns(e.fx):e.fx.label().equals(SiegeVisualFrame.CHARGE));
-            if(all){fronts=List.of();exposure.clear();}
+            if(all){fronts=List.of();exposure.clear();TowerRenderer.clearLaunches();}
             entries=List.copyOf(next);return;
         }
         if(fx.label().equals("guardian_clear") && fx.ticks()==0){
@@ -60,6 +60,11 @@ public final class RiftVfx {
             entries=List.copyOf(next);return;
         }
         if(fx.ticks()<=0 || fx.ticks()>800 || !RiftSpellGeometry.effect(fx.kind()))return;
+        if(fx.kind()==Protocol.Fx.BATTERY){
+            long tower=SiegeFxIds.tower(fx.label());
+            if(tower>0 && SiegeMunitionRenderer.battery(fx,Vec3.ZERO)!=null)
+                TowerRenderer.noteLaunch(tower,fx.x(),fx.z(),now);
+        }
         if(fx.kind()==Protocol.Fx.RING && SiegeFxIds.warning(fx.label()))next.removeIf(e->SiegeFxIds.refresh(e.fx,fx));
         if(next.size()>=MAX_EFFECTS){
             int evict=-1,best=priority(fx);
@@ -77,7 +82,8 @@ public final class RiftVfx {
         String label=f.label();
         if(label.equals("guardian_beam_live") || f.kind()==Protocol.Fx.FRONT || f.kind()==Protocol.Fx.SWEEP)return 3;
         if(label.contains("warn") || f.kind()==Protocol.Fx.BATTERY || label.equals("guardian_fan_ray")
-                || label.equals("guardian_root_rise") || label.equals(SiegeVisualFrame.HORN_PREP))return 2;
+                || label.equals("guardian_root_rise") || label.equals(SiegeVisualFrame.HORN_PREP)
+                || label.equals(SiegeVisualFrame.ORDNANCE_IMPACT))return 2;
         if(f.kind()==Protocol.Fx.DEBRIS || f.kind()==Protocol.Fx.SPAWN)return 0;
         return 1;
     }
@@ -92,7 +98,9 @@ public final class RiftVfx {
         var array=new ArrayList<>(fronts);
         if(array.size()>=3)exposure.remove(array.removeFirst());array.add(f);fronts=List.copyOf(array);
     }
-    public static void clear(){entries=List.of();crown=null;fronts=List.of();exposure.clear();}
+    public static void clear(){
+        entries=List.of();crown=null;fronts=List.of();exposure.clear();TowerRenderer.clearLaunches();
+    }
 
 
     public static void register(){
@@ -113,6 +121,14 @@ public final class RiftVfx {
                         (matrix,out)->ArenaCrown.draw(matrix,out,f,now-scene.start,camera,true));
             }
             if(list.isEmpty()&&footfalls.isEmpty())return;
+            if(list.stream().anyMatch(e->liveBattery(e,now,camera))){
+                ctx.submitNodeCollector().submitCustomGeometry(pose,
+                        RenderTypes.entityCutoutCull(SiegeMunitionRenderer.ATLAS),
+                        (matrix,out)->drawBattery(list,matrix,out,now,camera,false));
+                ctx.submitNodeCollector().submitCustomGeometry(pose,
+                        RenderTypes.entityTranslucentEmissive(SiegeMunitionRenderer.ATLAS),
+                        (matrix,out)->drawBattery(list,matrix,out,now,camera,true));
+            }
             if(list.stream().anyMatch(e->EliteGeometry.supported(e.fx.label()) && now-e.start<=e.fx.ticks()))
                 ctx.submitNodeCollector().submitCustomGeometry(pose,RenderTypes.entityTranslucentEmissive(WHITE),(matrix,out)->{
                     for(var e:list){
@@ -151,6 +167,14 @@ public final class RiftVfx {
     private static boolean visible(Entry entry,double now,Vec3 camera){
         var f=entry.fx;double age=now-entry.start;
         return age>=0 && age<=f.ticks() && camera.distanceToSqr(f.x(),f.y(),f.z())<=160*160;
+    }
+    private static boolean liveBattery(Entry entry,double now,Vec3 camera){
+        return entry.fx.kind()==Protocol.Fx.BATTERY && visible(entry,now,camera);
+    }
+    private static void drawBattery(List<Entry> shots,PoseStack.Pose matrix,VertexConsumer out,
+                                    double now,Vec3 camera,boolean trail){
+        for(var entry:shots)if(liveBattery(entry,now,camera))
+            SiegeMunitionRenderer.drawBattery(matrix,out,entry.fx,now-entry.start,camera,detail(entry.fx,camera),trail);
     }
     private static int detail(Protocol.Fx fx,Vec3 camera){
         double d=camera.distanceToSqr(fx.x(),fx.y(),fx.z());return d<35*35?2:d<68*68?1:0;

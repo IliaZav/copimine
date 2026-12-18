@@ -181,7 +181,7 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 bait=spawnBait(server);
                 if(Boolean.getBoolean("copimine.test.siege.artillery")){
                     bait.setGameMode(GameType.SURVIVAL);
-                    artillery=new ArtilleryProbe(level,bait,x+.5,y+5,z+.5);
+                    artillery=new ArtilleryProbe(level,bait,x+.5,y+5,z+.5,Boolean.getBoolean("copimine.test.siege.cannon"));
                     return;
                 }
                 if(stairs)bait.snapTo(x+.5,y+6,z+9.5,0,0);

@@ -70,6 +70,12 @@ public final class SiegeMunitionMeshTest {
     public static void main(String[] args) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap(); // registry-only; no Minecraft client, server thread or level
+        for(String bridge:List.of("me.copimine.client.input.SiegeArrowGroundAccess",
+                "me.copimine.client.SiegeMunitionRenderer$ArrowFrameAccess")){
+            var access=Class.forName(bridge,false,SiegeMunitionMeshTest.class.getClassLoader());
+            check(access.isInterface()&&java.lang.reflect.Modifier.isPublic(access.getModifiers()),
+                    "Minecraft render bytecode must be able to access "+bridge+" from a different package");
+        }
         check(SiegeArrowVisual.shot(1,0)==SiegeArrowVisual.GUARD,"defender path");
         check(SiegeArrowVisual.shot(3,0)==SiegeArrowVisual.TRIPLE&&SiegeArrowVisual.shot(3,1)==SiegeArrowVisual.BOLT
                 &&SiegeArrowVisual.shot(3,2)==SiegeArrowVisual.TRIPLE,"existing symmetric triple with a denser center shape");

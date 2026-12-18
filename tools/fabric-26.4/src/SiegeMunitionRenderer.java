@@ -43,9 +43,7 @@ public final class SiegeMunitionRenderer {
         return !ownerPresent||spire||waveSixSkeleton;
     }
 
-    public static ArrowFrame extract(Arrow arrow,ArrowRenderState state,boolean grounded){
-        var style=SiegeArrowVisual.decode(arrow.getCustomName());
-        if(style==null)return null;
+    public static ArrowFrame extract(Arrow arrow,ArrowRenderState state,SiegeArrowVisual style,boolean grounded){
         state.nameTag=null;
         state.scoreText=null;
         var owner=arrow.getOwner();

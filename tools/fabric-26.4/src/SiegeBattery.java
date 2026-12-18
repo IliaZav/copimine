@@ -100,7 +100,8 @@ final class SiegeBattery {
                 var origin=tower.position().add(Math.cos(theta)*TowerMesh.MORTAR_MUZZLE_RADIUS,
                         TowerMesh.MORTAR_MUZZLE_HEIGHT,Math.sin(theta)*TowerMesh.MORTAR_MUZZLE_RADIUS);
                 if(cannon)origin=tower.position().add(Math.abs(d.x)>Math.abs(d.z)?
-                        new Vec3(Math.copySign(4.65,d.x),10.07,0):new Vec3(0,10.07,Math.copySign(4.65,d.z)));
+                        new Vec3(Math.copySign(TowerMesh.CANNON_MUZZLE_RADIUS,d.x),TowerMesh.CANNON_MUZZLE_HEIGHT,0):
+                        new Vec3(0,TowerMesh.CANNON_MUZZLE_HEIGHT,Math.copySign(TowerMesh.CANNON_MUZZLE_RADIUS,d.z)));
                 var path=new SiegeBallistics(origin,target,cannon);
                 var contact=forecast(path,tower);
                 if(contact==null)continue; // Neither a visible corridor nor a legal landing.
@@ -157,7 +158,7 @@ final class SiegeBattery {
             var v=hit.getLocation();
             var receiving=viewers(party);
             terminal(shot,receiving,v,"impact");
-            send(receiving,new Protocol.Fx(Protocol.Fx.DEBRIS,v.x,v.y+.2,v.z,0,0,0,0xF09A59,14,"rubble"));
+            send(receiving,SiegeVisualFrame.ordnance(v,hit.getDirection(),cannon));
             if(firstImpactSound){
                 level.playSound(null,v.x,v.y,v.z,SoundEvents.DEEPSLATE.breakSound().map(net.minecraft.core.Holder::value).orElse(SoundEvents.ANVIL_LAND),SoundSource.HOSTILE,.86f,cannon?.66f:.88f);
                 firstImpactSound=false;

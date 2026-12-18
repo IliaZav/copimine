@@ -11,11 +11,12 @@ case "$mode" in
     siege-visuals) opt=copimine.test.siege; marker=COPIMINE_SIEGE_VISUAL_PACKETS; opt_extra+=(-Dcopimine.test.siege.visuals=true) ;;
     siege-stairs) opt=copimine.test.siege; marker=COPIMINE_SIEGE_STAIRS; opt_extra+=(-Dcopimine.test.siege.stairs=true) ;;
     siege-artillery) opt=copimine.test.siege; marker=COPIMINE_SIEGE_ARTILLERY; opt_extra+=(-Dcopimine.test.siege.artillery=true) ;;
+    siege-cannon) opt=copimine.test.siege; marker=COPIMINE_SIEGE_CANNON; opt_extra+=(-Dcopimine.test.siege.artillery=true -Dcopimine.test.siege.cannon=true) ;;
     waves) opt=copimine.test.waves; marker=COPIMINE_WAVES_FIXTURE ;;
     party-wipe) opt=copimine.test.partyWipe; marker=COPIMINE_PARTY_WIPE ;;
     late-guardian) opt=copimine.test.lateGuardian; marker=COPIMINE_LATE_GUARDIAN ;;
     continuous) opt=copimine.test.continuous; marker=COPIMINE_CONTINUOUS ;;
-    *) echo "Fixture must be combat, siege, siege-stairs, siege-artillery, siege-visuals, waves, party-wipe, late-guardian or continuous" >&2; exit 2 ;;
+    *) echo "Fixture must be combat, siege, siege-stairs, siege-artillery, siege-cannon, siege-visuals, waves, party-wipe, late-guardian or continuous" >&2; exit 2 ;;
 esac
 # Wall-clock watchdog, independent of the test's own event-tick budget.
 limit=${COPIMINE_FIXTURE_TIMEOUT:-200}

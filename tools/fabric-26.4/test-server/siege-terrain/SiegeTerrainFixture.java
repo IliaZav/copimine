@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import me.copimine.fabric.RiftMobs;
+import me.copimine.fabric.ArtilleryProbe;
 import me.copimine.fabric.event.RiftService;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -34,6 +35,7 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
     boolean defeated;
     final boolean stairs=Boolean.getBoolean("copimine.test.siege.stairs");
     boolean forcedFault;
+    ArtilleryProbe artillery;
     Vec3 previousRam;
     ServerPlayer bait;
     ServerLevel level;
@@ -123,6 +125,10 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
         if(done || server.getTickCount()<25)return;
         try{
             if(channel!=null){Object p;while((p=channel.readOutbound())!=null)ReferenceCountUtil.release(p);}
+            if(artillery!=null){
+                if(artillery.advance()){done=true;server.halt(false);}
+                return;
+            }
             if(level==null){
                 level=server.overworld();
                 var spawn=level.getRespawnData().pos();
@@ -135,6 +141,11 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 }
                 require(r.setArenaAt(server,x+.5,y,z+.5,40)==1,"arena setup");
                 bait=spawnBait(server);
+                if(Boolean.getBoolean("copimine.test.siege.artillery")){
+                    bait.setGameMode(GameType.SURVIVAL);
+                    artillery=new ArtilleryProbe(level,bait,x+.5,y+5,z+.5);
+                    return;
+                }
                 if(stairs)bait.snapTo(x+.5,y+6,z+9.5,0,0);
                 require(r.wave(bait,6)==1,"wave entry");
                 started=server.getTickCount();

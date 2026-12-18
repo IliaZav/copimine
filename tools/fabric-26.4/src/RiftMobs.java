@@ -23,7 +23,7 @@ import net.minecraft.world.phys.Vec3;
 public final class RiftMobs {
     public static final EntityType<Tower> TOWER=type("siege_tower",Tower::new,5,11,0);
     public static final EntityType<Tower> BASTION=type("siege_bastion",Tower::new,3,3,0);
-    public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,1.95f,2.2f,180);
+    public static final EntityType<Ram> RAM=type("rift_ram",Ram::new,(float)SiegeVisualFrame.RAM_BODY_WIDTH,2.2f,180);
     public static final EntityType<Echo> ECHO=type("personal_echo",Echo::new,.6f,1.8f,80);
     public static final EntityType<Guardian> GUARDIAN=type("rift_guardian",Guardian::new,2.6f,5f,900);
     public static final EntityType<Carrier> CARRIER=type("rift_carrier",Carrier::new,.65f,2.9f,44);

@@ -22,6 +22,7 @@ final class SiegeFxIds {
         Id i=id(label);return label.equals("siege_warning") || i!=null&&i.action.equals("siege_warning");
     }
     static boolean identified(String label){return id(label)!=null;}
+    static long tower(String label){var i=id(label);return i==null?-1:i.tower;}
     static boolean cannon(String label){
         Id i=id(label);return label.equals("cannon") || i!=null&&i.action.equals("cannon");
     }

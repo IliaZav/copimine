@@ -36,3 +36,28 @@ def atlas():
     raw=b''.join(b'\0'+bytes(component for x in range(SIZE) for component in pixel(x,y)) for y in range(SIZE))
     header=struct.pack('>IIBBBBB',SIZE,SIZE,8,6,0,0,0)
     return b'\x89PNG\r\n\x1a\n'+_chunk(b'IHDR',header)+_chunk(b'IDAT',zlib.compress(raw,9))+_chunk(b'IEND',b'')
+
+
+def siege_atlas():
+    """Four chiseled material tiles for the siege-only mesh, with guarded rows."""
+    def siege_pixel(x,y):
+        row,v=divmod(y,16)
+        v=max(1,min(14,v))
+        grit=((x*43+v*91+(x^v)*121)^((x+1)*(v+3)))&15
+        if row==0: # hot rolled seam: one inset thin edge per lobe, then a short falloff
+            band=(x+v//3)%12
+            value=226 if band in (0,1,2) else 162 if band in (3,4,11) else 103
+            return min(255,value+grit),min(255,value+grit),min(255,value+grit),232
+        if row==1: # carbon steel, hammered in alternating staggered courses
+            seam=(v in (3,11)) or (x+(v//5%2)*7)%15 in (0,1)
+            value=(79 if seam else 158)+grit*4
+            return value,value,value,255
+        if row==2: # notched metal stamped along the edges; the markings live on true faces
+            notch=((x-2*v)//4)%7
+            value=(222 if notch in (0,1) else 141)+grit*2
+            return value,value,value,250
+        value=143+grit*5
+        return value,value,value,96+grit*9
+    raw=b''.join(b'\0'+bytes(component for x in range(SIZE) for component in siege_pixel(x,y)) for y in range(SIZE))
+    header=struct.pack('>IIBBBBB',SIZE,SIZE,8,6,0,0,0)
+    return b'\x89PNG\r\n\x1a\n'+_chunk(b'IHDR',header)+_chunk(b'IDAT',zlib.compress(raw,9))+_chunk(b'IEND',b'')

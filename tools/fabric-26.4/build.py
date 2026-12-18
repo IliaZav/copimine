@@ -148,8 +148,10 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             add(rel.as_posix(),source)
         portrait=original/'assets/copimineclient/textures/gui/end_rift_guardian_head_portrait.png'
         add('assets/copimineclient/textures/entity/end_rift_guardian_head_portrait.png',portrait)
-        from spell_materials import atlas as spell_materials
+        from spell_materials import atlas as spell_materials,siege_atlas
         add('assets/copimine/textures/effect/spell_materials.png',spell_materials())
+        add('assets/copimine/textures/effect/siege_spell_materials.png',siege_atlas())
+        add('assets/copimine/textures/gui/ram_hud.png',src/'assets/ram_hud.png')
         from rift_art import material
         from trip_art import skin as trip_skin
         for name in ['heart','heart_lit','seal','seal_lit']:
@@ -240,6 +242,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             for e in entries: z.getinfo(e.replace('.','/')+'.class')
         for jar in meta['jars']: z.getinfo(jar['file'])
         required=['assets/copimine/sounds.json','assets/copimine/textures/effect/white.png','assets/copimine/textures/effect/spell_materials.png',
+                  'assets/copimine/textures/effect/siege_spell_materials.png','assets/copimine/textures/gui/ram_hud.png',
                   'assets/copimine/lang/ru_ru.json','assets/copimineclient/textures/entity/end_rift_user_boss.png']
         for name in required:
             if name not in names: raise ValueError('missing '+name)

@@ -2,7 +2,6 @@ package me.copimine.client;
 
 import me.copimine.fabric.GuardianArc;
 import me.copimine.fabric.Protocol;
-import me.copimine.fabric.SiegeBallistics;
 import static me.copimine.endevent.domain.RamMovingEarthquakePolicy.*;
 import net.minecraft.world.phys.Vec3;
 
@@ -36,6 +35,9 @@ public final class RiftSpellGeometry {
         double fade=Math.min(1,(1-t)*3.2);
         int n=Math.clamp(detail,0,2), pigment=f.color()&0xffffff;
         String label=f.label();
+        if(SiegeSpellMesh.owns(f)){
+            SiegeSpellMesh.emit(f,p,end,age,n,vertices);return;
+        }
         switch(f.kind()){
             case Protocol.Fx.GEYSER -> geyser(vertices,p,r,Math.clamp(f.b(),2,32),t,n,pigment,
                     label.equals("guardian_eruption"),label.equals("guardian_fissure_live"));
@@ -51,7 +53,6 @@ public final class RiftSpellGeometry {
                 }else ring(vertices,p,f.a()>0?r:12,t,n,pigment,label);
             }
             case Protocol.Fx.BEAM -> beam(vertices,p,end,t,n,pigment,label);
-            case Protocol.Fx.BATTERY -> battery(vertices,p,end,age,n,pigment,label);
             case Protocol.Fx.SWEEP -> {
                 double turn=GuardianArc.heading(f.b(),age);
                 var q=angle(p,2.1,turn,0);var e=angle(p,r,turn,0);
@@ -123,35 +124,6 @@ public final class RiftSpellGeometry {
             tube(out,p,end,width,width,10,Material.CURRENT,tint(color,40*fade),false);
             tube(out,p,end,.13+.14*(1-t),.13,8,Material.CRYSTAL,tint(mix(color,CREAM,.32),205*fade),true);
         }
-    }
-
-    private static void battery(Sink out,Vec3 p,Vec3 target,double age,int detail,int color,String label){
-        boolean cannon=SiegeFxIds.cannon(label);
-        var flight=new SiegeBallistics(p,target,cannon);
-        var at=flight.at(age);
-        var past=flight.at(Math.max(0,age-.9));
-        var next=flight.at(Math.min(flight.duration(),age+.44));
-        var axis=next.subtract(past).normalize();
-        if(axis.lengthSqr()<1e-6)axis=target.subtract(p).normalize();
-        if(axis.lengthSqr()<1e-6)return;
-        var shell=cannon?.39:.49;
-        crystal(out,at,axis,shell,cannon?.64:.58,8,Material.STONE,tint(cannon?0xa78a73:0x9c8d82,253));
-        tube(out,at.subtract(axis.scale(.13)),at.add(axis.scale(.12)),shell*.99,shell*1.03,8,
-                Material.CRYSTAL,tint(color,192),false);
-        for(int i=1;i<=2+detail;i++){
-            var tail=flight.at(Math.max(0,age-i*.76));
-            if(tail.equals(at))continue;
-            tube(out,tail,at,.062+.024*(3-i),.06,5,Material.DUST,tint(color,125-22*i),false);
-        }
-        if(age<7){
-            double heat=1-age/7;
-            var mouth=flight.at(0);
-            tube(out,mouth,mouth.add(axis.scale(.74*heat+.03)),.23+.17*heat,.05,8,
-                    Material.CURRENT,tint(mix(color,CREAM,.45),197*heat),true);
-        }
-        // Old replays have no keyed floor warning. For the new packet the
-        // warning coordinates are the visible collision, not this curve's end.
-        if(!SiegeFxIds.identified(label))annulus(out,target.add(0,.045,0),3,.082,.065,0,TAU,22,Material.CURRENT,tint(color,154));
     }
 
     private static void geyser(Sink out,Vec3 base,double radius,double height,double t,int detail,int color,boolean square,boolean fissure){

@@ -8,6 +8,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import me.copimine.fabric.RiftMobs;
+import me.copimine.fabric.Protocol;
+import me.copimine.fabric.SiegeVisualFrame;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import me.copimine.fabric.ArtilleryProbe;
 import me.copimine.fabric.event.RiftService;
 import net.fabricmc.api.DedicatedServerModInitializer;
@@ -31,6 +34,9 @@ import net.minecraft.world.phys.Vec3;
 public final class SiegeTerrainFixture implements DedicatedServerModInitializer {
     final RiftService r=RiftService.get();
     final List<Integer> cleared=new ArrayList<>();
+    final boolean visuals=Boolean.getBoolean("copimine.test.siege.visuals");
+    final List<Protocol.Fx> cues=new ArrayList<>();
+    int fronts,exposedAt;
     final int stages=Math.clamp(Integer.getInteger("copimine.test.siege.stages",2),1,7);
     boolean defeated;
     final boolean stairs=Boolean.getBoolean("copimine.test.siege.stairs");
@@ -73,6 +79,13 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
         var connection=new Connection(PacketFlow.SERVERBOUND);
         channel=new EmbeddedChannel(connection);
         server.getPlayerList().placeNewPlayer(connection,p,cookie);
+        if(visuals){
+            p.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());
+            p.connection.handleCustomPayload(new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket(
+                    new net.fabricmc.fabric.impl.networking.RegistrationPayload(
+                            net.fabricmc.fabric.impl.networking.RegistrationPayload.REGISTER,
+                            List.of(Protocol.Fx.ID.id(),Protocol.Shock.ID.id()))));
+        }
         p.snapTo(x+.5,y+5,z+.5,0,0);
         // The fixture only drives aim. The ram, tower and enemy rules are unchanged.
         p.setGameMode(GameType.CREATIVE);
@@ -112,8 +125,32 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
         }
         throw new AssertionError("test terrain has no collision-free bait lane for tower "+tower.form());
     }
+    private void drain(){
+        if(channel==null)return;
+        Object message;
+        while((message=channel.readOutbound())!=null){
+            if(visuals && message instanceof ClientboundCustomPayloadPacket payload){
+                if(payload.payload() instanceof Protocol.Fx cue && cue.label().startsWith("siege_"))cues.add(cue);
+                if(payload.payload() instanceof Protocol.Shock f && f.tick()>=0)fronts++;
+            }
+            if(visuals && message instanceof net.minecraft.network.protocol.common.ClientboundKeepAlivePacket ka)
+                bait.connection.handleKeepAlive(new net.minecraft.network.protocol.common.ServerboundKeepAlivePacket(ka.getId()));
+            ReferenceCountUtil.release(message);
+        }
+    }
+    private long observed(String label){return cues.stream().filter(p->p.label().equals(label)).count();}
     private void complete(MinecraftServer server){
         require(r.stop(bait)==1,"wave cleanup failed");
+        if(visuals){
+            drain();
+            require(observed(SiegeVisualFrame.CHARGE)>=7 && observed(SiegeVisualFrame.PLATE)==7,"volley/plate packets drifted from all seven contacts");
+            require(observed(SiegeVisualFrame.HORN_PREP)>=1 && observed(SiegeVisualFrame.HORN_HIT)>=1,"exposed Ram missed its native horn phases");
+            require(fronts>0 && observed(SiegeVisualFrame.HOOF)==fronts,"missing actual shock or its matching hoof fracture");
+            require(observed(SiegeVisualFrame.CLEAR_ALL)>0,"leaving the encounter did not cancel its visuals");
+            require(cues.stream().filter(c->c.label().equals(SiegeVisualFrame.CHARGE)).allMatch(c->c.y()==c.b() && c.ticks()==16),"charge tell changed the committed corridor/length");
+            System.out.println("COPIMINE_SIEGE_VISUAL_PACKETS PASS charges="+observed(SiegeVisualFrame.CHARGE)+" plates="+observed(SiegeVisualFrame.PLATE)
+                    +" hoofFronts="+fronts+" exposedHorn=true cleanup=true");
+        }
         require(alive(RiftMobs.Ram.class).isEmpty()&&alive(RiftMobs.Tower.class).isEmpty(),"ram or tower leaked");
         require(level.getBlockState(new BlockPos(x+22,y+5,z)).is(Blocks.OBSIDIAN),"tower changed terrain");
         done=true;
@@ -124,7 +161,8 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
     void tick(MinecraftServer server){
         if(done || server.getTickCount()<25)return;
         try{
-            if(channel!=null){Object p;while((p=channel.readOutbound())!=null)ReferenceCountUtil.release(p);}
+            if(visuals && bait!=null)bait.doTick();
+            drain();
             if(artillery!=null){
                 if(artillery.advance()){done=true;server.halt(false);}
                 return;
@@ -151,7 +189,7 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 started=server.getTickCount();
                 return;
             }
-            require(server.getTickCount()-started<(stages>2?2700:1800),"timeout; forms="+cleared+" max ram travel="+maxTravel+" status="+r.statusLine());
+            require(server.getTickCount()-started<(visuals?3400:stages>2?2700:1800),"timeout; forms="+cleared+" max ram travel="+maxTravel+" status="+r.statusLine());
             if(forcedFault){
                 require(r.phase().name().equals("RECOVERY_REQUIRED"),"lost live tower not recognized");
                 require(alive(RiftMobs.Ram.class).isEmpty()&&alive(RiftMobs.Tower.class).isEmpty()
@@ -200,6 +238,13 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 if(stages<7)complete(server);
                 else {
                     require(ram.armour()==0,"ram remains armoured");
+                    if(visuals && observed(SiegeVisualFrame.HORN_HIT)==0){
+                        if(exposedAt==0)exposedAt=server.getTickCount();
+                        require(server.getTickCount()-exposedAt<440,"no real horn attack while the Ram is exposed");
+                        var eye=new Vec3(0,0,2.82).yRot((float)Math.toRadians(-ram.getYRot()));
+                        bait.snapTo(ram.getX()+eye.x,ram.getY(),ram.getZ()+eye.z,0,0);
+                        bait.setDeltaMovement(Vec3.ZERO);return;
+                    }
                     require(ram.hurtServer(level,level.damageSources().playerAttack(bait),9000)&&!ram.isAlive(),
                             "exposed ram cannot be defeated by an encounter participant");
                     defeated=true;

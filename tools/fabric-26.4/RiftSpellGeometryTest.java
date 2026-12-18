@@ -51,9 +51,10 @@ public final class RiftSpellGeometryTest {
                 "front covers one of its two server-safe exit gaps");
         var launch=new Protocol.Fx(Protocol.Fx.BATTERY,-3,11,0,19,0,4,0xffb76b,48,"cannon:10:2");
         var shot=new SiegeBallistics(new Vec3(launch.x(),launch.y(),launch.z()),new Vec3(launch.a(),launch.b(),launch.c()),true);
-        var battery=mesh(launch,18.75,Vec3.ZERO,2);
-        check(battery.stream().filter(f->f.material()==RiftSpellGeometry.Material.STONE).flatMap(f->f.vertices().stream())
-                .allMatch(p->p.distanceTo(shot.at(18.75))<.8),"rendered projectile strayed from the native mortar trajectory");
+        var battery=mesh(launch,2,Vec3.ZERO,2);
+        check(!battery.isEmpty()&&battery.stream().flatMap(f->f.vertices().stream())
+                .allMatch(p->p.distanceTo(shot.at(0))<1.10),"ignition moved off the real tower muzzle");
+        check(mesh(launch,18.75,Vec3.ZERO,2).isEmpty(),"the generic shell survived beside its authored projectile pass");
         var ring=mesh(fx(Protocol.Fx.RING,3,0,0,24,"siege_warning"),9,Vec3.ZERO,2);
         var wallWarning=mesh(fx(Protocol.Fx.RING,3,4,36,64,"siege_warning:10:2"),9,Vec3.ZERO,2);
         check(wallWarning.stream().flatMap(f->f.vertices().stream()).mapToDouble(v->v.y).max().orElseThrow()>2.9,
@@ -77,7 +78,7 @@ public final class RiftSpellGeometryTest {
         check(mesh(sweep,18,Vec3.ZERO,2).stream().flatMap(f->f.vertices().stream()).mapToDouble(v->v.y).distinct().count()>4,
                 "sweep is a flat strip instead of volumetric geometry");
         var materials=new HashSet<RiftSpellGeometry.Material>();
-        for(var sample:List.of(beam,launch,sweep,fx(Protocol.Fx.GEYSER,2.5,6,0,30,"guardian_eruption"),
+        for(var sample:List.of(beam,sweep,fx(Protocol.Fx.GEYSER,2.5,6,0,30,"guardian_eruption"),
                 fx(Protocol.Fx.ARC,2.15,.42,Math.PI,28,"guardian_fissure_warn"),
                 fx(Protocol.Fx.RING,6,0,0,37,"trial_burst_warning"),fx(Protocol.Fx.DEBRIS,2,0,0,30,"rubble"),
                 fx(Protocol.Fx.SPAWN,4,0,0,22,"guardian_spawn"),fx(Protocol.Fx.SLASH,2,0,0,17,"guardian_shield"))){

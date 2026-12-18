@@ -76,8 +76,7 @@ public final class SiegeEncounter implements Trample.Output {
     private void shatter(RiftMobs.Tower wall){
         if(wall.collapsing())return;
         wall.animate(true);sound(wall,SoundEvents.GENERIC_EXPLODE.value(),.9f);
-        world.sendParticles(net.minecraft.core.particles.ParticleTypes.POOF,
-                wall.getX(),wall.getY()+1,wall.getZ(),16,1,.6,1,.03);
+        cue(Protocol.Fx.DEBRIS,wall.position().add(0,.65,0),1.35,0,0,0xA27E6B,22,SiegeVisualFrame.FORT_BREAK);
     }
     private void deploySentinel(){
         if(world.getGameTime()<nextDeploy)return;
@@ -106,8 +105,8 @@ public final class SiegeEncounter implements Trample.Output {
     private double run,floor;
     private long nextCharge, nextBash, bashAt;
     private double bashHeading;
-    private static final double BASH_RADIUS=3.45,BASH_ANGLE=.94;
-    private static final int BASH_TELL=14;
+    private static final double BASH_RADIUS=SiegeVisualFrame.HORN_RADIUS,BASH_ANGLE=SiegeVisualFrame.HORN_HALF_ANGLE;
+    private static final int BASH_TELL=SiegeVisualFrame.HORN_WARN_TICKS;
     public SiegeEncounter(ServerLevel world,RiftMobs.Ram ram,ArenaConfig arena){
         this.world=world;this.ram=ram;this.arena=arena;
         ram.setNoAi(true);battery=new SiegeBattery(world,arena);
@@ -151,6 +150,8 @@ public final class SiegeEncounter implements Trample.Output {
         t.animate(false);
         if(!world.addFreshEntity(t))return false;
         tower=t;rest=54;blocked=0;deployed=false;arranged=false;
+        cue(Protocol.Fx.SPAWN,t.position().add(0,.06,0),Math.max(1.3,(t.getBbWidth()*.58)),stage*.34,stage,
+                0xD5A16B,34,SiegeVisualFrame.RISE);
         sound(t,SoundEvents.BEACON_ACTIVATE,.6f);
         return true;
     }
@@ -270,9 +271,7 @@ public final class SiegeEncounter implements Trample.Output {
         }
         if(distance<.16)return distance;
         var end=from.add(heading(yaw,distance));
-        for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
-            ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.BEAM,from.x,from.y,from.z,
-                    end.x,end.y,end.z,0xC68A59,BRACE,"trial_warning"));
+        cue(SiegeVisualFrame.charge(from,end,BRACE),party);
         return distance;
     }
     private void faceBait(Vec3 target){
@@ -315,6 +314,7 @@ public final class SiegeEncounter implements Trample.Output {
         float yaw=(float)(Math.toDegrees(Math.atan2(aim.z-shooter.getZ(),aim.x-shooter.getX()))-90);
         shooter.setYRot(yaw);shooter.setYBodyRot(yaw);shooter.setYHeadRot(yaw);
         sentinelAim=aim;sentinelRelease=now+19;
+        cue(SiegeVisualFrame.muzzle(shooter.getEyePosition(),aim.subtract(shooter.getEyePosition()),true,true,19),party);
         shooter.setAggressive(true);shooter.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
         sound(shooter,SoundEvents.CROSSBOW_LOADING_START.value(),.74f);
     }
@@ -328,6 +328,7 @@ public final class SiegeEncounter implements Trample.Output {
         var delta=target.subtract(origin);
         double flight=Math.min(24,delta.length()/speed);
         var aim=delta.add(0,.025*flight*flight,0).normalize();
+        boolean released=false;
         for(int i=0;i<count;i++){
             var arrow=new Arrow(world,shooter,new ItemStack(Items.ARROW),new ItemStack(Items.BOW)){
                 @Override protected boolean canHitEntity(Entity e){return legalArrowTarget(e)&&super.canHitEntity(e);}
@@ -342,8 +343,9 @@ public final class SiegeEncounter implements Trample.Output {
             arrow.setPos(origin);
             arrow.setDeltaMovement(aim.yRot((float)((i-count/2)*spread)).scale(speed));
             arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+ram.generation());
-            if(world.addFreshEntity(arrow))arrows.add(arrow);
+            if(world.addFreshEntity(arrow)){arrows.add(arrow);released=true;}
         }
+        if(released)cue(SiegeVisualFrame.muzzle(origin,aim,shooter instanceof RiftMobs.Harbinger,false,8),party);
         sound(shooter,SoundEvents.SKELETON_SHOOT,count>1?.83f:1.04f);
     }
     private List<ServerPlayer> priorAudience(){
@@ -362,6 +364,7 @@ public final class SiegeEncounter implements Trample.Output {
     private void clearSiegeVisuals(){
         var viewers=priorAudience();
         battery.cancel(viewers);
+        cue(SiegeVisualFrame.clear(SiegeVisualFrame.CLEAR_ALL),viewers);
         var stop=new Protocol.Shock(-1,0,0,0,false);
         for(var p:viewers)if(ServerPlayNetworking.canSend(p,Protocol.Shock.ID))
             ServerPlayNetworking.send(p,stop);
@@ -435,21 +438,21 @@ public final class SiegeEncounter implements Trample.Output {
             for(var p:party){
                 var local=p.position().subtract(ram.position());
                 double along=local.x*Math.cos(bashHeading)+local.z*Math.sin(bashHeading);
-                if(local.horizontalDistanceSqr()>BASH_RADIUS*BASH_RADIUS || Math.abs(local.y)>1.45
+                if(local.horizontalDistanceSqr()>BASH_RADIUS*BASH_RADIUS || Math.abs(local.y)>SiegeVisualFrame.HORN_MAX_HEIGHT
                         || along<local.horizontalDistance()*Math.cos(BASH_ANGLE) || !ram.hasLineOfSight(p))continue;
                 var source=ram.damageSources().mobAttack(ram);
                 if(p.hurtServer(world,source,8))p.knockback(.88,-local.x,-local.z,source,5);
             }
-            sendBash(0xECAF75,12,"hit");
-            sound(ram,SoundEvents.RAVAGER_ATTACK,.86f);
+            cue(SiegeVisualFrame.horn(ram.position(),bashHeading,true),party);
+            siegeSound(ram,RiftSounds.RAM_HORN_IMPACT,1.0f);
             return true;
         }
         if(drive==null && !battery.busy() && ram.armour()==0 && now>=nextBash && now<nextCharge && charges<2
-                && delta.horizontalDistanceSqr()<=BASH_RADIUS*BASH_RADIUS && Math.abs(delta.y)<1.45
+                && delta.horizontalDistanceSqr()<=BASH_RADIUS*BASH_RADIUS && Math.abs(delta.y)<SiegeVisualFrame.HORN_MAX_HEIGHT
                 && ram.hasLineOfSight(target)){
             bashHeading=Math.atan2(delta.z,delta.x);bashAt=now+BASH_TELL;ram.motion(2);
             turn((float)Math.toDegrees(bashHeading)-90);
-            sendBash(0xBC8B55,BASH_TELL,"trial_warning");
+            cue(SiegeVisualFrame.horn(ram.position(),bashHeading,false),party);
             sound(ram,SoundEvents.RAVAGER_AMBIENT,.62f);
             return true;
         }
@@ -461,6 +464,8 @@ public final class SiegeEncounter implements Trample.Output {
                 for(var p:party)ids.add(p.getUUID());
                 stomp=new Trample(ids);
                 ram.beginStomp(now,ids.size());
+                cue(Protocol.Fx.ARC,ram.position().add(0,.07,0),2.10,Math.toRadians(ram.getYRot())+Math.PI*.5,0,
+                        0xC99DE2,RamMotion.WINDUP,SiegeVisualFrame.TREMOR);
                 sound(ram,SoundEvents.RAVAGER_ROAR,.55f);
                 return true;
             }
@@ -484,9 +489,9 @@ public final class SiegeEncounter implements Trample.Output {
                         recoil=heading(s.yaw(),-.26);retreat=17;
                         ram.motion(4);sound(ram,SoundEvents.RAVAGER_STEP,.56f);return true;
                     }
-                    sound(ram,SoundEvents.RAVAGER_ROAR,.72f);
+                    siegeSound(ram,RiftSounds.RAM_WINDUP,1.02f);
                 }
-                case RUNNING -> {charges++;sound(ram,SoundEvents.RAVAGER_ATTACK,.8f);}
+                case RUNNING -> {charges++;cue(SiegeVisualFrame.clear(SiegeVisualFrame.CLEAR_CHARGE),priorAudience());sound(ram,SoundEvents.RAVAGER_ATTACK,.8f);}
                 case DONE -> {drive=null;ram.motion(0);focus=null;}
                 default -> {}
             }
@@ -513,6 +518,7 @@ public final class SiegeEncounter implements Trample.Output {
         if(reachable!=null && supports(step.scale(Math.max(0,wallContact-1e-5))))shatter(reachable);
         var motion=step.scale(Math.max(0,Math.min(1,first)-1e-5));
         if(!move(motion)){
+            chargeImpact(SiegeVisualFrame.WALL,step,null);
             drive.finish(Impact.WALL);
             ram.motion(4);drive=null;focus=null;rest=18;
             recoil=step.normalize().scale(-.25);retreat=12;
@@ -523,6 +529,7 @@ public final class SiegeEncounter implements Trample.Output {
         if(first>1){
             if(s.age()%4==0)sound(ram,SoundEvents.RAVAGER_STEP,.7f);
         }else if(victim!=null){
+            chargeImpact(SiegeVisualFrame.RAM_CONTACT,step,victim.position().add(0,.62,0));
             drive.finish(Impact.PLAYER);
             if(victim.hurtServer(world,ram.damageSources().mobAttack(ram),(float)CHARGE_DAMAGE)){
                 victim.addEffect(new MobEffectInstance(MobEffects.BLINDNESS,CHARGE_BLINDNESS_TICKS));
@@ -533,6 +540,7 @@ public final class SiegeEncounter implements Trample.Output {
         }else if(run<4){
             // A glancing impact cannot strip armour. Make room for a fresh charge
             // even if the bait player remains immediately behind the keep.
+            chargeImpact(SiegeVisualFrame.WALL,step,null);
             drive.finish(Impact.WALL);
             drive=null;focus=null;rest=14;ram.motion(4);
             recoil=step.normalize().scale(-.32);
@@ -541,26 +549,40 @@ public final class SiegeEncounter implements Trample.Output {
         }else if(drive.finish(Impact.TOWER)){
             battery.cancel(party);
             ram.armour(ram.armour()-1);
+            cue(Protocol.Fx.DEBRIS,ram.position().add(0,1.18,0),1.67,Math.atan2(step.z,step.x),ram.armour(),
+                    0xE8AE72,34,SiegeVisualFrame.PLATE);
+            chargeImpact(SiegeVisualFrame.FORT_BREAK,step,ram.position().add(step.normalize().scale(.96)).add(0,.54,0));
             // Back away along the known approach so another four-block charge is possible.
             recoil=step.normalize().scale(-.32);
             retreat=ram.armour()==0?0:Math.min(22,(int)(run/.32));
             bastions.forEach(this::shatter);
             if(sentinel!=null){sentinel.discard();sentinel=null;sentinelAim=null;}
             tower.animate(true);
-            sound(tower,SoundEvents.GENERIC_EXPLODE.value(),.65f);
+            siegeSound(tower,RiftSounds.RAM_PLATE_BREAK,1.04f);
             ram.motion(4);rest=40;drive=null;focus=null;
         }
         return true;
     }
-    private void sendBash(int color,int ticks,String label){
-        var at=ram.position();
-        for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
-            ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.ARC,at.x,at.y+.14,at.z,
-                    BASH_RADIUS,bashHeading,BASH_ANGLE,color,ticks,label));
+    private void siegeSound(Entity source,SoundEvent effect,float volume){
+        world.playSound(null,source.getX(),source.getY(),source.getZ(),effect,SoundSource.HOSTILE,volume,1.0f);
+    }
+    private static void cue(Protocol.Fx frame,List<ServerPlayer> viewers){
+        for(var player:viewers)if(ServerPlayNetworking.canSend(player,Protocol.Fx.ID))ServerPlayNetworking.send(player,frame);
+    }
+    private void cue(byte kind,Vec3 at,double a,double b,double c,int color,int ticks,String label){
+        cue(SiegeVisualFrame.point(kind,at,a,b,c,color,ticks,label),party);
+    }
+    private void chargeImpact(String label,Vec3 motion,Vec3 at){
+        if(at==null)at=ram.position().add(motion.normalize().scale(.92)).add(0,.55,0);
+        cue(Protocol.Fx.DEBRIS,at,label.equals(SiegeVisualFrame.FORT_BREAK)?2.0:1.04,
+                Math.atan2(motion.z,motion.x),0,0xD79561,20,label);
     }
     public void draw(Trample.Front f){
         if(!f.contact())return;
-        world.playSound(null,f.x(),floor,f.z(),SoundEvents.RAVAGER_STEP,SoundSource.HOSTILE,1.4f,f.finale()?.5f:.8f);
+        world.playSound(null,f.x(),floor,f.z(),RiftSounds.RAM_STOMP,SoundSource.HOSTILE,
+                f.finale()?1.10f:.90f,f.finale()?.93f:1.04f);
+        cue(Protocol.Fx.DEBRIS,new Vec3(f.x(),floor+.045,f.z()),f.finale()?1.38:.94,
+                Math.toRadians(ram.getYRot())+Math.PI*.5,0,f.finale()?0xEDBC80:0xBA8AD7,15,SiegeVisualFrame.HOOF);
         var shock=new Protocol.Shock(world.getGameTime(),f.x(),floor,f.z(),f.finale());
         for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Shock.ID))ServerPlayNetworking.send(p,shock);
     }

@@ -10,6 +10,7 @@ import me.copimine.fabric.SiegePlan;
 import me.copimine.fabric.RiftMobs;
 import me.copimine.fabric.RiftSounds;
 import me.copimine.fabric.SiegeEncounter;
+import me.copimine.fabric.SiegeVisualFrame;
 import me.copimine.fabric.RiftMobs.*;
 import me.copimine.fabric.world.WorldModule;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -1875,7 +1876,6 @@ public final class RiftService {
             state.ramPlate=ram.armour();
             state.progress=7-state.ramPlate;
             state.target=7;
-            fx(Protocol.Fx.DEBRIS,ram.getX(),ram.getY()+1,ram.getZ(),3,0,0,0xFFB066,40,"ram_impact");
             save();broadcastState(true);
         }
     }
@@ -1896,7 +1896,10 @@ public final class RiftService {
                     || world.containsAnyLiquid(box) || world.noCollision(null,box.move(0,-.1,0))
                     || !world.getEntities((Entity)null,box,e->e instanceof LivingEntity).isEmpty())continue;
                 var r=spawn(world,type,x,y,z);
-                if(r!=null){r.bind(generation,6,role);r.setHealth(r.getMaxHealth());guards.add(r.getUUID());placed++;}
+                if(r!=null){
+                    r.bind(generation,6,role);r.setHealth(r.getMaxHealth());guards.add(r.getUUID());placed++;
+                    fx(Protocol.Fx.SPAWN,x,y+.05,z,.95,a,role,0xBB90DB,20,SiegeVisualFrame.REINFORCE);
+                }
             }
         }
         for(var id:guards){
@@ -1913,8 +1916,11 @@ public final class RiftService {
                 if(clock%16==0)r.getNavigation().moveTo(target,1);
             }else{
                 move(r,target.getX(),target.getY(),target.getZ(),r.variant()==1?1.18:.95);
-                if(r.variant()==1 && r.onGround() && d>6 && d<36 && clock%45==0)
-                    r.setDeltaMovement(target.position().subtract(r.position()).normalize().scale(.48).add(0,.35,0));
+                if(r.variant()==1 && r.onGround() && d>6 && d<36 && clock%45==0){
+                    var motion=target.position().subtract(r.position()).normalize().scale(.48).add(0,.35,0);
+                    r.setDeltaMovement(motion);
+                    fx(Protocol.Fx.DEBRIS,r.getX(),r.getY()+.10,r.getZ(),.83,Math.atan2(motion.z,motion.x),0,0xAC86BA,13,SiegeVisualFrame.SPIDER);
+                }
             }
             if(sight && d<5 && clock%26==0)damage(target,r,4);
         }
@@ -1929,9 +1935,9 @@ public final class RiftService {
         if(ram==null)return;
         ram.bind(generation,6,0);ram.armour(Math.max(0,Math.min(7,state.ramPlate)));ram.mode(0);ramId=ram.getUUID();
         ram.setHealth(ram.getMaxHealth());
-        ram.setCustomName(Component.literal("Таран Разлома"));ram.setCustomNameVisible(true);
+        ram.setCustomName(Component.literal("Таран Разлома"));ram.setCustomNameVisible(false);
         sound(at.x,at.y,at.z,SoundEvents.RAVAGER_ROAR,1.5f,.55f);
-        fx(Protocol.Fx.SPAWN,at.x,at.y,at.z,1,0,0,0xFF6B3D,40,"ram");
+        fx(Protocol.Fx.SPAWN,ram.getX(),ram.getY()+.04,ram.getZ(),1.92,0,0,0xBA90D4,36,SiegeVisualFrame.RISE);
     }
     // ------------------------------------------------------------------ wave 7
     private void tickIntermission(ServerLevel world){

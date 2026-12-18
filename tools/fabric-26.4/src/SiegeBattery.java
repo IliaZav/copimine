@@ -109,7 +109,7 @@ final class SiegeBattery {
                 warn(shot,receiving,WINDUP);
             }
             cursor+=n;
-            if(!shots.isEmpty())level.playSound(null,tower.blockPosition(),SoundEvents.ANVIL_USE,SoundSource.HOSTILE,1.3f,cannon?.7f:1.04f);
+            if(!shots.isEmpty())level.playSound(null,tower.getX(),tower.getY()+9,tower.getZ(),cannon?RiftSounds.BATTERY_CHARGE:RiftSounds.MORTAR_CHARGE,SoundSource.HOSTILE,.96f,1.0f);
             return;
         }
         age++;
@@ -136,9 +136,10 @@ final class SiegeBattery {
                 send(receiving,new Protocol.Fx(Protocol.Fx.BATTERY,origin.x,origin.y,origin.z,target.x,target.y,target.z,
                         cannon?0xFF7028:0xFFCA78,path.duration(),label(cannon?"cannon":"stone",shot.id)));
             }
-            if(!shots.isEmpty())level.playSound(null,tower.blockPosition(),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.HOSTILE,2,cannon?.6f:.95f);
+            if(!shots.isEmpty())level.playSound(null,tower.getX(),tower.getY()+10,tower.getZ(),cannon?RiftSounds.BATTERY_FIRE:RiftSounds.MORTAR_FIRE,SoundSource.HOSTILE,1.10f,1.0f);
             return;
         }
+        boolean firstImpactSound=true;
         for(var it=shots.iterator();it.hasNext();){
             var shot=it.next();var path=shot.path;
             var b=path.at(age);
@@ -157,7 +158,10 @@ final class SiegeBattery {
             var receiving=viewers(party);
             terminal(shot,receiving,v,"impact");
             send(receiving,new Protocol.Fx(Protocol.Fx.DEBRIS,v.x,v.y+.2,v.z,0,0,0,0xF09A59,14,"rubble"));
-            level.playSound(null,v.x,v.y,v.z,SoundEvents.ANVIL_LAND,SoundSource.HOSTILE,1.3f,.6f);
+            if(firstImpactSound){
+                level.playSound(null,v.x,v.y,v.z,SoundEvents.DEEPSLATE.breakSound().map(net.minecraft.core.Holder::value).orElse(SoundEvents.ANVIL_LAND),SoundSource.HOSTILE,.86f,cannon?.66f:.88f);
+                firstImpactSound=false;
+            }
             if(hit.getDirection()!=shot.warning.face || !canDamage(shot,v,age))continue;
             // Put the LOS ray just outside the struck face, not inside a wall
             // and not silently on its opposite side. Unwarned moved impacts

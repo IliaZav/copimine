@@ -8,13 +8,14 @@ opt_extra=()
 case "$mode" in
     combat) opt=copimine.test.runtime; marker=COPIMINE_COMBAT_FIXTURE ;;
     siege) opt=copimine.test.siege; marker=COPIMINE_SIEGE_TERRAIN ;;
+    siege-visuals) opt=copimine.test.siege; marker=COPIMINE_SIEGE_VISUAL_PACKETS; opt_extra+=(-Dcopimine.test.siege.visuals=true) ;;
     siege-stairs) opt=copimine.test.siege; marker=COPIMINE_SIEGE_STAIRS; opt_extra+=(-Dcopimine.test.siege.stairs=true) ;;
     siege-artillery) opt=copimine.test.siege; marker=COPIMINE_SIEGE_ARTILLERY; opt_extra+=(-Dcopimine.test.siege.artillery=true) ;;
     waves) opt=copimine.test.waves; marker=COPIMINE_WAVES_FIXTURE ;;
     party-wipe) opt=copimine.test.partyWipe; marker=COPIMINE_PARTY_WIPE ;;
     late-guardian) opt=copimine.test.lateGuardian; marker=COPIMINE_LATE_GUARDIAN ;;
     continuous) opt=copimine.test.continuous; marker=COPIMINE_CONTINUOUS ;;
-    *) echo "Fixture must be combat, siege, siege-stairs, siege-artillery, waves, party-wipe, late-guardian or continuous" >&2; exit 2 ;;
+    *) echo "Fixture must be combat, siege, siege-stairs, siege-artillery, siege-visuals, waves, party-wipe, late-guardian or continuous" >&2; exit 2 ;;
 esac
 # Wall-clock watchdog, independent of the test's own event-tick budget.
 limit=${COPIMINE_FIXTURE_TIMEOUT:-200}
@@ -59,6 +60,7 @@ PROPERTIES
 cap=${COPIMINE_FIXTURE_HEAP_MB:-1200}
 [[ "$cap" =~ ^[0-9]{3,4}$ ]] && ((10#$cap>=512&&10#$cap<=1500)) || exit 2
 siege_stages=${2:-2}
+if [[ "$mode" == siege-visuals ]]; then siege_stages=7; fi
 launch() {
     COPIMINE_FEED_PORT=0 timeout "$limit" java "-D$opt=true" "${opt_extra[@]}" "-Dcopimine.test.siege.stages=$siege_stages" -Xms224m "-Xmx${cap}m" \
         -jar fabric-server-launch.jar nogui > "$1" 2>&1 || { tail -80 "$1"; return 1; }

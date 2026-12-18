@@ -21,6 +21,8 @@ import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.*;
 
@@ -30,12 +32,13 @@ public final class TrialFixture implements DedicatedServerModInitializer {
     final Set<TrialTelegraph.Move> mage=EnumSet.noneOf(TrialTelegraph.Move.class);
     final Set<TrialTelegraph.Move> bow=EnumSet.noneOf(TrialTelegraph.Move.class);
     final List<EmbeddedChannel> channels=new ArrayList<>();
+    final Map<BlockPos,BlockState> cover=new LinkedHashMap<>();
     final List<ServerPlayer> players=new ArrayList<>();
     ServerPlayer a,b,guest;
     ServerLevel level;
     Vec3 center;
     int start,wardenKilled,handoff;
-    boolean done,dodged,hit,echoArrow,fangsHit,beamDodged,guestDenied;
+    boolean done,dodged,hit,echoArrow,fangsHit,beamDodged,guestDenied,solidCover;
     TrialTelegraph wStrike,mStrike;
     float before,mBefore;
     @Override public void onInitializeServer(){
@@ -101,14 +104,14 @@ public final class TrialFixture implements DedicatedServerModInitializer {
             }
             if(r.phase()==me.copimine.endevent.domain.EventPhase.BOSS_ACTIVE){
                 require(handoff>0 && server.getTickCount()-handoff==800,"one 40-second handoff, no second cinematic wait");
-                require(hit&&dodged&&warden.size()==3&&guestDenied,"Warden tell, dodge, legal contact and visitor isolation");
+                require(hit&&dodged&&warden.size()==3&&guestDenied&&solidCover,"Warden tell, dodge, legal contact and visitor isolation");
                 require(echoArrow&&bow.size()==3,"Echo shot and Marksman three types");
                 require(mage.size()==4&&fangsHit&&beamDodged,"Archmage four casts and player outcomes");
                 require(r.stop(a)==1,"cleanup");
                 require(alive(RiftMobs.Archmage.class).isEmpty()&&alive(RiftMobs.Fireball.class).isEmpty(),"owned combat leaked");
                 done=true;
                 System.out.println("COPIMINE_TRIALS PASS warden="+warden+" marksman="+bow+" archmage="+mage+
-                    " thrustDodge="+dodged+" sweepContact="+hit+" echoArrowOwnerOnly="+echoArrow+" fangsContact="+fangsHit+" beamDodge="+beamDodged+" guestDenied="+guestDenied+" handoffTicks=800");
+                    " thrustDodge="+dodged+" sweepContact="+hit+" echoArrowOwnerOnly="+echoArrow+" fangsContact="+fangsHit+" beamDodge="+beamDodged+" guestDenied="+guestDenied+" solidCover="+solidCover+" handoffTicks=800");
                 server.halt(false);return;
             }
             var wardens=alive(RiftMobs.Warden.class);
@@ -123,11 +126,28 @@ public final class TrialFixture implements DedicatedServerModInitializer {
                 if(w.prepared==null && wStrike!=null){
                     if(wStrike.move()==TrialTelegraph.Move.WARDEN_THRUST) dodged=a.getHealth()==before;
                     if(wStrike.move()==TrialTelegraph.Move.WARDEN_SWEEP) hit=a.getHealth()<before;
+                    if(wStrike.move()==TrialTelegraph.Move.WARDEN_SONIC){
+                        solidCover=a.getHealth()==before;
+                        for(var block:cover.entrySet())level.setBlock(block.getKey(),block.getValue(),3);
+                        cover.clear();
+                    }
                     wStrike=null;a.setHealth(a.getMaxHealth());
                 }
                 if(w.prepared!=null){
                     var cast=w.prepared;
-                    if(warden.add(cast.move())){wStrike=cast;before=a.getHealth();}
+                    if(warden.add(cast.move())){
+                        wStrike=cast;before=a.getHealth();
+                        if(cast.move()==TrialTelegraph.Move.WARDEN_SONIC){
+                            var dir=cast.to().subtract(cast.from()).normalize();
+                            var base=BlockPos.containing(w.position().add(dir.scale(3.2)));
+                            for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)for(int y=0;y<4;y++){
+                                var block=base.offset(x,y,z);
+                                cover.put(block,level.getBlockState(block));
+                                level.setBlock(block,Blocks.OBSIDIAN.defaultBlockState(),3);
+                            }
+                            move(a,w.position().add(dir.scale(7)));
+                        }
+                    }
                     if(cast.move()==TrialTelegraph.Move.WARDEN_THRUST)move(a,w.position().add(3.2,0,0));
                     if(cast.move()==TrialTelegraph.Move.WARDEN_SWEEP)
                         move(a,w.position().add(cast.to().subtract(cast.from()).normalize().scale(2.4)));

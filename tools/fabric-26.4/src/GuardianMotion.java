@@ -7,17 +7,54 @@ import me.copimine.fabric.event.GuardianDirector;
 /** Layer authored upper-body motion over planted legs. Contact is keyed to the server clock. */
 final class GuardianMotion {
     private static final GuardianDirector.Skill[] skills=GuardianDirector.Skill.values();
+    // Tops of the two authored thighs are at Y=36; the body bind pivot is at Y=62.
+    // The geometry adapter flips source Y. Keep the centre of the seam on the
+    // same point as the planted idle legs while the combat layer twists the torso.
+    static final Point HIP_SEAM=new Point(0,-36,.75f);
+    private static final class Attachments {
+        static final ChameleonGuardianGeometry GEOMETRY=ChameleonGuardianGeometry.load();
+        static final Map<String,Point> ROOTS=Map.of(
+            "head",pivot("head"),"right_hand",pivot("right_hand"),"left_hand",pivot("left_hand"));
+        private static Point pivot(String name){
+            var p=GEOMETRY.transformedBonePivot(name);
+            return new Point(p.x(),p.y(),p.z());
+        }
+    }
     private static float smooth(float u){u=Math.clamp(u,0,1);return u*u*(3-2*u);}
     private static void turn(Map<String,BoneDelta> map,String key,float x,float y,float z){
         var old=map.getOrDefault(key,new BoneDelta(null,null,null));
         var r=old.rotation();
         map.put(key,new BoneDelta(old.translation(),new Point(r.x()+x,r.y()+y,r.z()+z),old.scale()));
     }
+    private static BoneDelta shift(BoneDelta bone,float x,float y,float z){
+        var t=bone.translation();
+        // BoneDelta uses source coordinates; the measured offset uses renderer coordinates.
+        return new BoneDelta(new Point(t.x()-x,t.y()-y,t.z()+z),bone.rotation(),bone.scale());
+    }
+    private static void anchorUpperBody(Map<String,BoneDelta> map,GuardianPose base){
+        var geo=Attachments.GEOMETRY;
+        var rest=base.deltaFor("body");
+        var rotated=map.get("body");
+        if(rest.equals(rotated))return;
+        var seam=geo.transformBodyAttachment(HIP_SEAM,rest);
+        var moved=geo.transformBodyAttachment(HIP_SEAM,rotated);
+        var anchored=shift(rotated,seam.x()-moved.x(),seam.y()-moved.y(),seam.z()-moved.z());
+        map.put("body",anchored);
+        // The Bedrock head and arms are independent roots, not children of the
+        // body. Carry their anchors along without changing their individual turns.
+        Attachments.ROOTS.forEach((name,point)->{
+            var before=geo.transformBodyAttachment(point,rest);
+            var after=geo.transformBodyAttachment(point,anchored);
+            map.put(name,shift(map.get(name),after.x()-before.x(),after.y()-before.y(),after.z()-before.z()));
+        });
+    }
     static GuardianPose sample(int id,float age,int duration,float time,float speed){
+        if(id==me.copimine.fabric.Protocol.DEATH_CAST)return UserEndBossAnimationPlayer.sample("DYING",age);
         if(id==0 || age>=duration)return UserEndBossAnimationPlayer.sample(speed>.05?"RUN":"IDLE_BREATH",time);
-        float contact=switch(id){case 5,13,14,15->30;case 6->45;case 12->duration*.56f;default->50;};
+        float contact=switch(id){case 5,13,14,15->30;case 6->45;case 12->duration*.56f;case 17->46;default->50;};
         if(id!=1 || duration<100)for(var skill:skills)if(skill.id==id)contact=skill.impact;
-        var map=new HashMap<>(UserEndBossAnimationPlayer.sample("IDLE_BREATH",time).deltas());
+        var base=UserEndBossAnimationPlayer.sample("IDLE_BREATH",time);
+        var map=new HashMap<>(base.deltas());
         float wind=smooth(age/(contact*.72f))*(1-smooth((age-contact*.72f)/(contact*.28f)));
         float hit=smooth((age-contact+6)/6)*(1-smooth((age-contact)/Math.max(1,duration-contact)));
         float follow=smooth((age-contact)/5)*(1-smooth((age-contact-5)/Math.max(1,duration-contact-5)));
@@ -30,6 +67,7 @@ final class GuardianMotion {
             case 5->{twist=34*wind-47*follow;raise=92*hit+24*wind;open=45*wind-54*hit;}
             case 6->{twist=55*wind-68*hit;open=80*(hit+wind);raise=45*hit;}
             case 12->{raise=125*wind+68*hit;open=55*hit;lean=19*wind-18*hit;}
+            case 17->{raise=70*wind+40*hit;open=22*wind+50*hit;lean=-12*wind+18*hit;twist=-18*wind+28*hit;}
             default->{raise=95*wind+55*hit;open=43*wind+68*hit;twist=15*follow;}
         }
         turn(map,"body",lean,twist,5*follow);
@@ -40,6 +78,7 @@ final class GuardianMotion {
             turn(map,hand,-raise*strength,side*open*strength,side*15*wind);
             turn(map,hand+"_low",(-44*wind+19*follow)*strength,side*19*hit,-side*10*follow);
         }
+        anchorUpperBody(map,base);
         return new GuardianPose(map);
     }
 }

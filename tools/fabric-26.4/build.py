@@ -2,7 +2,7 @@
 from pathlib import Path
 from gate_assets import rune_gate
 from hashlib import sha256, sha1
-import json, os, subprocess, tempfile, zipfile
+import json, os, re, shutil, subprocess, sys, tempfile, zipfile
 
 src = Path(__file__).resolve().parent
 repo = src.parents[1]
@@ -10,15 +10,33 @@ work = repo/'build/fabric-26.4'
 work.mkdir(parents=True,exist_ok=True)
 os.chdir(work)
 
+def jdk_tool(name):
+    exe=name+('.exe' if os.name=='nt' else '')
+    home=os.environ.get('JAVA_HOME')
+    result=str(Path(home)/'bin'/exe) if home else shutil.which(exe)
+    if not result or not Path(result).is_file():
+        raise SystemExit(f'JDK 25 with {exe} is required; set JAVA_HOME or PATH')
+    return result
+
+java,javac=jdk_tool('java'),jdk_tool('javac')
+
 def require(file, digest):
     data = Path(file).read_bytes()
     if (sha1 if len(digest)==40 else sha256)(data).hexdigest()!=digest:
         raise ValueError(file)
 
 def fetch(file,url,digest):
-    if not Path(file).exists():
-        subprocess.run(['curl','-fsSL','--retry','2',url,'-o',file],check=True)
-    require(file,digest)
+    if Path(file).is_file():
+        try:
+            require(file,digest)
+            return
+        except ValueError:
+            pass  # interrupted or corrupt cache; replace only after verification
+    with tempfile.TemporaryDirectory(dir=work) as cache_temp:
+        downloaded=Path(cache_temp)/Path(file).name
+        subprocess.run(['curl','-fsSL','--retry','2',url,'-o',str(downloaded)],check=True)
+        require(downloaded,digest)
+        downloaded.replace(file)
 
 maven='https://maven.fabricmc.net/net/fabricmc/'
 api='fabric-api-0.169.4+26.4.jar'
@@ -40,7 +58,7 @@ for name,url,digest in [
 installer='fabric-installer-1.1.2.jar'
 fetch(installer,maven+'fabric-installer/1.1.2/'+installer,'61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f')
 if not Path('fabric-server-launch.jar').exists():
-    subprocess.run(['java','-jar',installer,'server','-mcversion','26.4','-loader','0.20.1'],check=True)
+    subprocess.run([java,'-jar',installer,'server','-mcversion','26.4','-loader','0.20.1'],check=True)
 for kind,digest in [('server','61082a6d523bb729ae1e775a0c3c74bdee576c27'),('client','4c2bf9e253762186ec9d85a4583ace96caa2a82e')]:
     fetch(kind+'.jar',f'https://piston-data.mojang.com/v1/objects/{digest}/{kind}.jar',digest)
 with tempfile.TemporaryDirectory(dir=work) as tmp:
@@ -74,11 +92,11 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
         file=work/name
         file.write_text('\n'.join('"'+str(a).replace('\\','/')+'"' for a in args),encoding='utf-8')
         return '@'+name
-    compile_args=['-sourcepath',repo/'copimine-dungeon/src','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,
-                  *domain_files,*dungeon_domain,*shared,*sorted((src/'src').rglob('*.java')),src/'TrampleTest.java']
-    subprocess.run(['javac',argfile('javac.args',compile_args)],check=True)
-    subprocess.run(['java','-cp',classes,'me.copimine.fabric.TrampleTest'],check=True)
-    out=work/'CopiMine-26.4-preview.jar'
+    compile_args=['--release','25','-sourcepath',repo/'copimine-dungeon/src','-proc:none','-encoding','UTF-8','-cp',cp,'-d',classes,
+                  *domain_files,*dungeon_domain,*shared,*sorted((src/'src').rglob('*.java'))]
+    subprocess.run([javac,argfile('javac.args',compile_args)],check=True)
+    release=work/'CopiMine-26.4-preview.jar'
+    out=root/release.name  # never leave an unverified jar at the release path
     with zipfile.ZipFile(out,'w') as z:
         def add(name,path):
             data=path if isinstance(path,(bytes,bytearray)) else path.read_bytes()
@@ -132,6 +150,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             add('assets/copimineclient/textures/entity/'+name+'.png',material(name))
         for name in ['rainbow','soul','void','ash']:
             add('assets/copimineclient/textures/entity/trip_'+name+'.png',trip_skin(name))
+
         service_blocks={
             'bank_terminal':'minecraft:block/gold_block',
             'election_tribune':'minecraft:block/dark_oak_planks',
@@ -163,6 +182,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             add('assets/copimine/textures/item/'+name+'.png',material(kind,64))
             model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/'+name}}
             add('assets/copimine/models/item/'+name+'.json',json.dumps(model).encode())
+        add('assets/copimine/models/item/ar_note.json',b'{"parent":"minecraft:block/diamond_ore"}')
         artifact_names={
             'berserker_heart':'berserker_heart','night_cloak':'donation_night_cloak',
             'angel_seal':'angel_seal','eternal_totem':'eternal_totem',
@@ -203,6 +223,7 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
     with zipfile.ZipFile(out) as z:
         if z.testzip(): raise ValueError('bad archive')
         names=set(z.namelist())
+        if len(names)!=len(z.infolist()): raise ValueError('duplicate resource entries in release')
         meta=json.loads(z.read('fabric.mod.json'))
         for entries in meta['entrypoints'].values():
             for e in entries: z.getinfo(e.replace('.','/')+'.class')
@@ -217,7 +238,21 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             if model not in names: raise ValueError('missing '+model)
             if tex not in names: raise ValueError('missing '+tex)
     testcp=os.pathsep.join([str(out),cp,str(root/'test')])
-    subprocess.run(['javac','-proc:none','-cp',testcp,'-d',root/'test',src/'AssetTest.java',src/'RecipeTest.java'],check=True)
-    subprocess.run(['java','-cp',testcp,'me.copimine.fabric.narcotics.RecipeTest'],check=True)
-    subprocess.run(['java','-Djava.awt.headless=true','-cp',testcp,'me.copimine.client.AssetTest',out],check=True)
-    print(out,sha256(out.read_bytes()).hexdigest())
+    # All regression programs live beside this script; never package test classes.
+    tests=sorted(src.glob('*Test.java'))
+    test_args=['--release','25','-proc:none','-encoding','UTF-8','-cp',testcp,'-d',root/'test',*tests]
+    subprocess.run([javac,argfile('javac-tests.args',test_args)],check=True)
+    for source in tests:
+        match=re.search(r'^package ([\w.]+);',source.read_text(encoding='utf-8'),re.M)
+        if not match: raise ValueError(f'Test has no package: {source.name}')
+        main=match[1]+'.'+source.stem
+        if source.stem=='BankDatabaseTest':
+            print('SEPARATE BankDatabaseTest: requires a new disposable PostgreSQL cluster; use check_bank_fixture.py',flush=True)
+            continue
+        args=[str(out)] if source.stem=='AssetTest' else []
+        subprocess.run([java,'-Djava.awt.headless=true','-cp',testcp,main,*args],check=True)
+        print('PASS',source.stem,flush=True)
+    subprocess.run([sys.executable,'-B',src/'artifact_catalog_test.py',out],check=True)
+    digest=sha256(out.read_bytes()).hexdigest()
+    out.replace(release)
+    print(release,digest)

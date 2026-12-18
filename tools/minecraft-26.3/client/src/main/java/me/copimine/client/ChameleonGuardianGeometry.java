@@ -136,6 +136,13 @@ final class ChameleonGuardianGeometry {
         return Vertex.of(transformed);
     }
 
+    // Both the point and the result are in renderer model coordinates.
+    Point transformBodyAttachment(Point point, BoneDelta motion) {
+        var transform = applyBone(new Matrix4f(), requireBone("body"), motion);
+        var transformed = transform.transformPosition(new Vector3f(point.x(),point.y(),point.z()));
+        return new Point(transformed.x(),transformed.y(),transformed.z());
+    }
+
     Vertex transformedCubePivot(String boneName, int cubeIndex) {
         Bone bone = requireBone(boneName);
         Cube cube = requireCube(bone, cubeIndex);

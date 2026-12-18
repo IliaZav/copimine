@@ -10,7 +10,8 @@ import java.util.UUID;
 
 /** Versioned wire vocabulary. The server never trusts a client combat claim. */
 public final class Protocol implements ModInitializer {
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
+    public static final int DEATH_CAST = 16;
 
     public record Shock(long tick,double x,double y,double z,boolean finale) implements CustomPacketPayload {
         public static final Type<Shock> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","trample_v1"));

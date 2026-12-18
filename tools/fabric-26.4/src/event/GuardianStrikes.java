@@ -22,6 +22,15 @@ final class GuardianStrikes {
         if(c.skill().physical()){
             service.bossSound(origin.x,origin.y,origin.z,SoundEvents.RAVAGER_AMBIENT,1,.65f);
             arc(c.skill().impact,0xBB87FF,"wind");
+        } else if(c.skill()==CHEST){
+            var muzzle=origin.add(0,2.4,0);
+            var toward=new Vec3(c.x(),c.y(),c.z()).subtract(muzzle).normalize();
+            var end=muzzle.add(toward.scale(Math.min(64,arena.radius()*1.5)));
+            var stop=boss.level().clip(new net.minecraft.world.level.ClipContext(muzzle,end,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE,boss)).getLocation();
+            service.bossEffect(Protocol.Fx.BEAM,muzzle.x,muzzle.y,muzzle.z,stop.x,stop.y,stop.z,
+                    0x8B6FBF,c.skill().impact,"beam_warn");
         }
     }
     private void arc(int life,int tint,String label){

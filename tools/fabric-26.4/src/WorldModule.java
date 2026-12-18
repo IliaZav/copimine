@@ -21,6 +21,7 @@ import static net.minecraft.commands.Commands.*;
 public final class WorldModule implements DedicatedServerModInitializer {
     private static final Path FILE=FabricLoader.getInstance().getConfigDir().resolve("copimine/worlds.properties");
     private static volatile WorldSettings settings;
+    private static final RelocationQueue relocationQueue=new RelocationQueue();
     public static boolean locked(ServerLevel target) {
         var current=settings;
         if(target.dimension()==Level.NETHER) return current==null || !current.nether();
@@ -45,18 +46,17 @@ public final class WorldModule implements DedicatedServerModInitializer {
     }
     private static void enforce(MinecraftServer server) {
         var home=server.overworld();
-        int remaining=4;
-        for(var player:server.getPlayerList().getPlayers()) {
-            if(!player.isAlive() || player.isChangingDimension()) continue;
+        relocationQueue.process(server.getPlayerList().getPlayers(),4,player->{
+            if(!player.isAlive() || player.isChangingDimension())return false;
             if(!locked(player.level()) && (player.level()!=home ||
-                    home.getWorldBorder().isWithinBounds(player.position()))) continue;
+                    home.getWorldBorder().isWithinBounds(player.position())))return false;
             var target=player.adjustSpawnLocation(home,home.getRespawnData().pos());
             player.stopRiding();
             if(player.teleportTo(home,target.getX()+.5,target.getY(),target.getZ()+.5,
                     Set.of(),player.getYRot(),0f,true))
                 player.sendSystemMessage(Component.literal("Область закрыта. Вы возвращены на спавн."));
-            if(--remaining==0)break;
-        }
+            return true;
+        });
     }
     public static boolean netherOpen(){return settings!=null&&settings.nether();}
     public static boolean endOpen(){return settings!=null&&settings.end();}

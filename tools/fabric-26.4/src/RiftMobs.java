@@ -234,6 +234,9 @@ public final class RiftMobs {
         private static final EntityDataAccessor<Integer> CAST=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
         private static final EntityDataAccessor<Long> CAST_START=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.LONG);
         private static final EntityDataAccessor<Integer> CAST_TICKS=SynchedEntityData.defineId(Guardian.class,EntityDataSerializers.INT);
+        @Override public void die(net.minecraft.world.damagesource.DamageSource source){
+            if(!RiftService.get().collapse(this))super.die(source);
+        }
         public double healthScale=1;
         private record Window(int until,float previous){}
         private final java.util.Map<java.util.UUID,Window> windows=new java.util.HashMap<>();
@@ -242,29 +245,30 @@ public final class RiftMobs {
             if(!(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer p)
                     || !RiftService.get().participant(p))return false;
             if(!RiftService.get().bossVulnerable(this) || !p.isAlive() || p.isSpectator()
-                    || !Float.isFinite(amount) || amount<=0 || !hasLineOfSight(p))return false;
-            float scaled=(float)(amount/Math.max(1,healthScale));
-            if(phase()<3){
-                double limit=getMaxHealth()*me.copimine.endevent.domain.BossPhase.values()[phase()].lowerInclusive();
-                if(getHealth()<=limit)return false;
-                scaled=Math.min(scaled,getHealth()-Math.nextDown((float)limit));
+                    || !Float.isFinite(amount) || amount<=0
+                    || (source.getDirectEntity()==p && !hasLineOfSight(p)))return false;
+            if(RiftService.get().bossShielded(this)){
+                RiftService.get().shieldHit(this,p);
+                return false;
             }
-            // Vanilla compares consecutive hits against a single lastHurt value.
-            // Isolate both fields per attacker so a teammate cannot absorb another player's hit.
+            float scaled=(float)(amount/Math.max(1,healthScale));
+            // In 26.4 LivingEntity.hurtServer uses damageCooldownTime, not
+            // Entity.invulnerableTime. Keep the matching vanilla damage pair per attacker.
+            if(windows.size()>64)windows.values().removeIf(window->window.until()<=tickCount);
             var prior=windows.get(p.getUUID());
-            int shared=getInvulnerableTime();
+            int shared=damageCooldownTime;
             float old=lastHurt;
-            setInvulnerableTime(prior==null?0:Math.max(0,prior.until()-tickCount));
+            damageCooldownTime=prior==null?0:Math.max(0,prior.until()-tickCount);
             lastHurt=prior==null?0:prior.previous();
             try{
                 float before=getHealth();
                 boolean accepted=super.hurtServer(level,source,scaled);
                 if(accepted){
-                    windows.put(p.getUUID(),new Window(tickCount+getInvulnerableTime(),lastHurt));
+                    windows.put(p.getUUID(),new Window(tickCount+damageCooldownTime,lastHurt));
                     if(getHealth()<before)RiftService.get().guardianHit(this,p);
                 }
                 return accepted;
-            }finally{setInvulnerableTime(shared);lastHurt=old;}
+            }finally{damageCooldownTime=shared;lastHurt=old;}
         }
         public Guardian(EntityType<Guardian> type,Level level) {super(type,level);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){
@@ -323,7 +327,7 @@ public final class RiftMobs {
                 net.minecraft.world.InteractionHand hand,Vec3 hit){
             if(level().isClientSide()) return net.minecraft.world.InteractionResult.SUCCESS;
             if(player instanceof net.minecraft.server.level.ServerPlayer p){
-                int result=RiftService.get().beginChargeDelivery(p);
+                int result=RiftService.get().beginChargeDelivery(p,hand);
                 if(result==1)p.startUsingItem(hand);
                 return result==1?net.minecraft.world.InteractionResult.CONSUME:net.minecraft.world.InteractionResult.FAIL;
             }

@@ -6,7 +6,7 @@ import java.nio.file.*;
 import java.util.*;
 
 /**
- * Durable queue for rewards earned while a registered participant is offline.
+ * Durable queue for rewards earned by registered participants, online or offline.
  * Entries are keyed by the same idempotency key as the reward ledger, so a
  * duplicate award attempt cannot add a second copy to the queue.
  */
@@ -63,6 +63,13 @@ public final class PendingRewards {
         pending.put(key, new Entry(player, key, List.copyOf(stacks)));
         try { save(); }
         catch (IOException failure) { pending.remove(key); throw failure; }
+    }
+
+    /** Persist the actual items before marking this award earned, for online and offline players. */
+    boolean queueAward(RewardLedger ledger, UUID player, String key, List<Stack> stacks) throws IOException {
+        if(ledger.paid(key) || stacks.isEmpty())return false;
+        queue(player,key,stacks);
+        return ledger.commit(key);
     }
 
     public List<Entry> forPlayer(UUID player) {

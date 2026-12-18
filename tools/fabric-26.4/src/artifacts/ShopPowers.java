@@ -28,6 +28,7 @@ import net.minecraft.world.phys.*;
 import static me.copimine.fabric.artifacts.Artifacts.Ability.*;
 
 final class ShopPowers {
+    private static final int[][] LANDING_COLUMNS={{0,0},{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{-1,1},{1,-1},{1,1}};
     private static final Map<UUID,Integer> flight=new HashMap<>();
     private static final Map<UUID,GlobalPos> bells=new HashMap<>();
     static Item.Properties properties(Ability ability){
@@ -89,12 +90,13 @@ final class ShopPowers {
             }
             case BERSERK->{
                 boolean low=p.getHealth()<p.getMaxHealth()*.5f;
-                p.heal(low?6:2);buff(p,MobEffects.STRENGTH,100,low?1:0);buff(p,MobEffects.SPEED,80,0);
+                if(!low)return InteractionResult.FAIL;
+                p.heal(6);buff(p,MobEffects.STRENGTH,100,1);buff(p,MobEffects.SPEED,80,0);
                 color=ParticleTypes.CRIT;sound=SoundEvents.RAVAGER_ROAR;
             }
             case CLOAK->{
                 buff(p,MobEffects.INVISIBILITY,180,0);buff(p,MobEffects.SPEED,100,0);p.removeEffect(MobEffects.GLOWING);
-                color=ParticleTypes.REVERSE_PORTAL;
+                color=ParticleTypes.REVERSE_PORTAL;sound=SoundEvents.ENDERMAN_TELEPORT;
             }
             case ANGEL->{buff(p,MobEffects.SLOW_FALLING,300,0);buff(p,MobEffects.JUMP_BOOST,300,1);color=ParticleTypes.CLOUD;}
             case WINGS->{
@@ -146,15 +148,15 @@ final class ShopPowers {
             }
             case BOOST->{
                 if(!p.isFallFlying()||p.isPassenger())return InteractionResult.FAIL;
-                p.setDeltaMovement(p.getLookAngle().scale(1.7));p.syncVelocity=true;
-                color=ParticleTypes.FIREWORK;
+                p.setDeltaMovement(p.getDeltaMovement().scale(.35).add(p.getLookAngle().scale(1.4)));p.syncVelocity=true;
+                color=ParticleTypes.FIREWORK;sound=SoundEvents.ARROW_SHOOT;
             }
             case CLEANSE->{
                 boolean removed=false;
                 for(var e:List.of(MobEffects.POISON,MobEffects.WEAKNESS,MobEffects.SLOWNESS,MobEffects.MINING_FATIGUE))
                     removed|=p.removeEffect(e);
                 if(!removed)return InteractionResult.FAIL;
-                color=ParticleTypes.HAPPY_VILLAGER;
+                color=ParticleTypes.HAPPY_VILLAGER;sound=SoundEvents.SWEET_BERRY_BUSH_PICK_BERRIES;
             }
             case HAMMER,TIME->{
                 var targets=nearby(p,p.position(),item.ability==TIME?10:6);
@@ -163,12 +165,16 @@ final class ShopPowers {
                     buff(m,MobEffects.SLOWNESS,item.ability==TIME?80:30,3);
                     if(item.ability==HAMMER)m.push(0,.84,0);
                 }
-                color=ParticleTypes.CLOUD;sound=SoundEvents.ANVIL_LAND;
+                if(item.ability==TIME){
+                    color=ParticleTypes.ENCHANT;sound=SoundEvents.BELL_BLOCK;
+                }else{
+                    color=ParticleTypes.CLOUD;sound=SoundEvents.ANVIL_LAND;
+                }
             }
             case HELM,TANK,TREASURY->{return InteractionResult.PASS;}
             case FARM->{
                 if(ctx==null||!p.isShiftKeyDown()||!ShopTools.harvest(p,ctx.getClickedPos(),stack))return InteractionResult.PASS;
-                color=ParticleTypes.HAPPY_VILLAGER;
+                color=ParticleTypes.HAPPY_VILLAGER;sound=SoundEvents.SWEET_BERRY_BUSH_PICK_BERRIES;
             }
             case BLINK,BRIDGE,BLAST->{
                 if(!ShopTools.shoot(p,item.ability))return InteractionResult.FAIL;
@@ -184,12 +190,17 @@ final class ShopPowers {
             ||!world.getWorldBorder().isWithinBounds(pos)||world.isOutsideBuildHeight(pos))return false;
         // Only the recorded destination may request a chunk. Projectiles stay in loaded chunks.
         world.getChunkAt(pos);
-        for(int dy:new int[]{0,1,-1,2,-2,3})for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
-            var q=pos.offset(dx,dy,dz);
-            if(!world.hasChunkAt(q)||world.isOutsideBuildHeight(q.above())||DungeonModule.protectedBlock(world,q)
-                ||RiftService.get().eventBlock(world,q)||!world.getBlockState(q).isAir()
-                ||!world.getBlockState(q.above()).isAir()||!world.getBlockState(q.below()).isFaceSturdy(world,q.below(),Direction.UP)
-                ||world.getBlockState(q.below()).is(Blocks.MAGMA_BLOCK))continue;
+        for(int dy:new int[]{0,1,-1,2,-2,3})for(var column:LANDING_COLUMNS){
+            var q=pos.offset(column[0],dy,column[1]);
+            var head=q.above();var ground=q.below();
+            if(!world.hasChunkAt(q)||world.isOutsideBuildHeight(head)||world.isOutsideBuildHeight(ground)
+                ||DungeonModule.protectedBlock(world,q)||DungeonModule.protectedBlock(world,head)
+                ||RiftService.get().eventBlock(world,q)||RiftService.get().eventBlock(world,head)
+                ||!world.getBlockState(q).isAir()||!world.getBlockState(head).isAir())continue;
+            var floor=world.getBlockState(ground);
+            if(!floor.isFaceSturdy(world,ground,Direction.UP)||floor.is(Blocks.MAGMA_BLOCK)
+                ||((floor.is(Blocks.CAMPFIRE)||floor.is(Blocks.SOUL_CAMPFIRE))
+                    &&floor.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT)))continue;
             var at=Vec3.atBottomCenterOf(q);
             var box=p.getBoundingBox().move(at.subtract(p.position()));
             if(world.getWorldBorder().isWithinBounds(box)&&world.noCollision(null,box)
@@ -198,7 +209,7 @@ final class ShopPowers {
         return false;
     }
     static void hit(ServerPlayer p,LivingEntity target,ArtifactItem item,ItemStack stack){
-        if(!eligible(p)||!target.isAlive()||p.getCooldowns().isOnCooldown(stack)
+        if(!eligible(p)||target==p||!target.isAlive()||p.getCooldowns().isOnCooldown(stack)
             ||target instanceof ServerPlayer other&&!p.canHarmPlayer(other))return;
         switch(item.ability){
             case DRAGON->{buff(target,MobEffects.WEAKNESS,65,0);target.igniteForSeconds(3);}
@@ -208,7 +219,9 @@ final class ShopPowers {
             default->{return;}
         }
         cooldown(p,item);
-        p.level().sendParticles(item.ability==DRAGON?ParticleTypes.FLAME:ParticleTypes.CRIT,
+        p.level().playSound(null,target.blockPosition(),item.ability==DRAGON?SoundEvents.GENERIC_EXPLODE.value():
+            item.ability==SCYTHE?SoundEvents.AMETHYST_BLOCK_CHIME:SoundEvents.RAVAGER_ATTACK,SoundSource.PLAYERS,.38f,1.4f);
+        p.level().sendParticles(item.ability==DRAGON?ParticleTypes.FLAME:item.ability==SCYTHE?ParticleTypes.DAMAGE_INDICATOR:ParticleTypes.CRIT,
             target.getX(),target.getY()+1,target.getZ(),12,.35,.4,.35,.05);
     }
     private static void land(ServerPlayer p){
@@ -256,7 +269,11 @@ final class ShopPowers {
             return InteractionResult.PASS;
         });
         ServerPlayConnectionEvents.DISCONNECT.register((h,s)->{land(h.player);bells.remove(h.player.getUUID());});
-        ServerLifecycleEvents.SERVER_STOPPING.register(s->s.getPlayerList().getPlayers().forEach(ShopPowers::land));
+        ServerLifecycleEvents.SERVER_STOPPING.register(s->{
+            var players=s.getPlayerList();
+            if(players!=null)players.getPlayers().forEach(ShopPowers::land);
+            flight.clear();bells.clear();
+        });
         ServerTickEvents.END_SERVER_TICK.register(s->{
             if(s.getTickCount()%10!=0)return;
             for(var p:s.getPlayerList().getPlayers()){

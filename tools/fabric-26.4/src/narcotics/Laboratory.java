@@ -69,13 +69,18 @@ final class Laboratory {
                 System.out.println("COPIMINE_ALCHEMY_READY revision="+book.snapshot().revision());
             }catch(Exception e){System.err.println("Alchemy API unavailable: "+e.getClass().getSimpleName());}
         });
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server->{if(book!=null)book.close();});
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server->{
+            batches.clear();menus.clear();
+            if(book!=null){book.close();book=null;}
+        });
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%20==0)batches.entrySet().removeIf(entry->{
                 var b=entry.getValue();
-                if(b.until>=b.level.getGameTime())return false;
                 var p=server.getPlayerList().getPlayer(entry.getKey());
-                if(p!=null)p.sendSystemMessage(Component.literal("Время варки истекло"));
+                if(p==null||!p.isAlive()||p.isSpectator()||p.level()!=b.level
+                        ||!me.copimine.fabric.auth.AuthModule.isAuthenticated(p))return true;
+                if(b.until>=b.level.getGameTime())return false;
+                p.sendSystemMessage(Component.literal("Время варки истекло"));
                 return true;
             });
         });
@@ -106,7 +111,8 @@ final class Laboratory {
           .executes(c->step(c.getSource().getPlayerOrException(),net.minecraft.commands.arguments.StringArgument.getString(c,"key"),net.minecraft.commands.arguments.IntegerArgument.getInteger(c,"keypad"))))))));
     }
     private boolean valid(ServerPlayer p,Batch b){
-        return p.isAlive() && !p.isSpectator() && p.level()==b.level && b.level.getGameTime()<=b.until
+        return p.isAlive() && !p.isSpectator() && me.copimine.fabric.auth.AuthModule.isAuthenticated(p)
+            && p.level()==b.level && b.level.getGameTime()<=b.until
             && p.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(b.pos))<=25
             && isCauldron(b.level.getBlockState(b.pos))
             && hasHeat(b.level,b.pos)
@@ -138,6 +144,7 @@ final class Laboratory {
         catalog(p,"recipes");
     }
     private void catalog(ServerPlayer p,String page){
+        if(book==null)return;
         var c=book.snapshot();
         var items=new ArrayList<String>(36);
         for(int i=0;i<36;i++)items.add(ingredient(p.getInventory().getItem(i)));
@@ -150,6 +157,7 @@ final class Laboratory {
         if(p.isSpectator()||!p.isAlive()||!me.copimine.fabric.auth.AuthModule.isAuthenticated(p))return 0;
         var old=batches.get(p.getUUID());
         if(old!=null && valid(p,old)){display(p,old);return 0;}
+        if(old!=null)batches.remove(p.getUUID());
         var view=menus.remove(p.getUUID());
         if(view==null||c.revision()!=revision||view.revision!=revision){openRecipes(p);return 0;}
         if(!(p.pick(5,1,false) instanceof BlockHitResult hit) || hit.getType()!=HitResult.Type.BLOCK
@@ -175,7 +183,12 @@ final class Laboratory {
         if(batches.values().stream().anyMatch(b->b.level==p.level() && b.pos.equals(pos)&&b.until>=p.level().getGameTime())){
             p.sendSystemMessage(Component.literal("В этом котле уже идёт варка"));return 0;
         }
-        if(mix.wrongHeat()){p.sendSystemMessage(Component.literal("В котле гаснет искра. Нужен огонь душ в Незере."));return 0;}
+        if(mix.wrongHeat()){
+            p.sendSystemMessage(Component.literal(recipe.nether()
+                ?"В котле гаснет искра. Нужен огонь душ в Незере."
+                :"Эта смесь требует обычного котла, без огня душ в Незере."));
+            return 0;
+        }
         if(!p.getAbilities().instabuild){
             int bottles=0;
             for(var stack:parts.values()){
@@ -183,7 +196,8 @@ final class Laboratory {
                 stack.shrink(1);
             }
             if(bottles>0){var glass=new ItemStack(Items.GLASS_BOTTLE,bottles);
-                if(!p.getInventory().add(glass)&&!glass.isEmpty()){
+                p.getInventory().add(glass);
+                if(!glass.isEmpty()){
                     var drop=new net.minecraft.world.entity.item.ItemEntity(p.level(),p.getX(),p.getY(),p.getZ(),glass);
                     drop.setTarget(p.getUUID());p.level().addFreshEntity(drop);
                 }}
@@ -198,14 +212,40 @@ final class Laboratory {
         Panel.show(p,"labPlay",""+r.stage(),""+r.dial(),""+r.target(),""+r.energy(),""+r.stability(),
             ""+r.quality(),""+r.focus(),""+Math.max(0,b.until-b.level.getGameTime()),""+r.ideal(),b.key.toString());
     }
+    /** Preflight the complete reward before closing the batch. Main inventory only. */
+    private static boolean canReceive(ServerPlayer player,ItemStack out){
+        var inv=player.getInventory();
+        int remaining=out.getCount();
+        for(int i=0;i<36;i++){
+            var stack=inv.getItem(i);
+            if(stack.isEmpty())remaining-=out.getMaxStackSize();
+            else if(ItemStack.isSameItemSameComponents(stack,out))remaining-=Math.max(0,stack.getMaxStackSize()-stack.getCount());
+            if(remaining<=0)return true;
+        }
+        return false;
+    }
     private int step(ServerPlayer p,String key,int button){
         var b=batches.get(p.getUUID());
         if(b==null || !b.key.toString().equals(key))return 0;
-        batches.remove(p.getUUID());
-        if(!valid(p,b)){Panel.show(p,"lab","Срыв","Связь с котлом потеряна","Проверьте воду, огонь и расстояние.","");return 0;}
+        if(!valid(p,b)){
+            batches.remove(p.getUUID());
+            Panel.show(p,"lab","Срыв","Связь с котлом потеряна","Проверьте воду, огонь и расстояние.","");
+            return 0;
+        }
         var r=b.puzzle.act(switch(button){case 0->AlchemySession.Action.RUNE;
             case 1->AlchemySession.Action.PULSE;case 2->AlchemySession.Action.VENT;
             case 3->AlchemySession.Action.STABILIZE;default->throw new IllegalArgumentException();});
+        int quality=r.finalQuality();
+        int count=Math.min(b.cap,quality>=94?3:quality>=75?2:1);
+        if(r.finished()&&!b.id.isEmpty()){
+            var out=new ItemStack(NarcoticsModule.ITEMS.get(b.id),count);
+            if(!canReceive(p,out)){
+                p.sendSystemMessage(Component.literal("Освободите место в инвентаре и повторите последний шаг"));
+                return 0;
+            }
+            p.getInventory().add(out);
+        }
+        batches.remove(p.getUUID());
         boolean tuned=r.stage()>b.puzzle.stage();
         p.playSound(tuned?SoundEvents.AMETHYST_BLOCK_CHIME:SoundEvents.ANVIL_LAND,1,tuned?1.4f:.7f);
         if((r.finished()||r.failed())&&!p.getAbilities().instabuild)
@@ -216,14 +256,6 @@ final class Laboratory {
                     case 0->"Все компоненты подходят, но чего-то не хватает.";
                     case 1->"Один компонент лишний или неверный.";default->"Два компонента не подходят.";},"");
                 return 1;
-            }
-            int quality=r.finalQuality();
-            int count=Math.min(b.cap,quality>=94?3:quality>=75?2:1);
-            var out=new ItemStack(NarcoticsModule.ITEMS.get(b.id),count);
-
-            if(!p.getInventory().add(out) && !out.isEmpty()){
-                var drop=new net.minecraft.world.entity.item.ItemEntity(p.level(),p.getX(),p.getY(),p.getZ(),out);
-                drop.setTarget(p.getUUID());p.level().addFreshEntity(drop);
             }
             Panel.show(p,"lab",NarcoticsModule.nameOf(b.id),"Печати собраны • качество "+quality+"%","Получено "+count+" предмет(а)","");
         }else if(r.failed())Panel.show(p,"lab","Срыв","Резонанс потерян","Основа стабилизировалась впустую","");

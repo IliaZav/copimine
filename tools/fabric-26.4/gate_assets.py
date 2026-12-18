@@ -83,6 +83,11 @@ def rune_gate(archive):
                            'item.copimine.artifact_signal_bell':'Сигнальный колокол',
                            'item.copimine.artifact_miner_pickaxe':'Кирка старателя',
                            'item.copimine.artifact_lost_compass':'Компас потерянного',
+                           'item.copimine.ar_note':'Банковская руда AR',
+                           'block.copimine.bank_terminal':'Банковский терминал',
+                           'block.copimine.election_tribune':'Избирательная трибуна',
+                           'block.copimine.rift_ns':'Разлом',
+                           'block.copimine.rift_ew':'Разлом',
                            'item.copimine.rift_charge':'Заряд Разлома',
                            'item.copimine.rift_seal':'Печать Разлома'})
 

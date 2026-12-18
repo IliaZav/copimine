@@ -17,6 +17,15 @@ public final class RecipeTest {
             if(!RecipeBook.match(defaults,parts,false).id().equals("zhuzevo"))throw new AssertionError();
         if(!RecipeBook.match(defaults,Set.of("x","y","a","b","c"),false).id().isEmpty()
             || !RecipeBook.match(defaults,Set.of("e","d","b","c","a"),false).id().equals("chups"))throw new AssertionError();
+        var formula=Set.of("a","b","c","d","e");
+        var soul=new RecipeBook.Catalog(1,Map.of("chups",new RecipeBook.Recipe(List.copyOf(formula),60,3,true,true)));
+        for(boolean nether:new boolean[]{false,true}){
+            var regular=RecipeBook.match(defaults,formula,nether);
+            var special=RecipeBook.match(soul,formula,nether);
+            if(!regular.id().equals("chups")||regular.wrongHeat()!=nether
+                ||!special.id().equals("chups")||special.wrongHeat()==nether)
+                throw new AssertionError("wrong reaction to cauldron mode: "+nether);
+        }
         try{RecipeBook.match(defaults,Set.of("a","b"),false);throw new AssertionError();}catch(IllegalArgumentException ok){}
         try(var book=new RecipeBook(file,outputs,materials)){
             var token=UUID.randomUUID().toString();
@@ -36,6 +45,18 @@ public final class RecipeTest {
                 if(response.statusCode()!=switch(n){case 55->200;case 66->409;default->400;})throw new AssertionError(response);
             }
             if(new RecipeBook(file,outputs,materials).snapshot().recipes().get("chups").seconds()!=55)throw new AssertionError();
+            long ceiling=9_007_199_254_740_991L;
+            var maxDoc=new Gson().toJsonTree(new RecipeBook.Catalog(ceiling,defaults.recipes())).getAsJsonObject();
+            Files.writeString(file,maxDoc.toString());
+            try(var maxBook=new RecipeBook(file,outputs,materials)){
+                if(maxBook.update(maxDoc.toString()).revision()!=ceiling)throw new AssertionError("no-op at revision limit");
+                maxDoc.getAsJsonObject("recipes").getAsJsonObject("chups").addProperty("seconds",61);
+                try{maxBook.update(maxDoc.toString());throw new AssertionError("invalid revision committed");}
+                catch(java.io.IOException expected){}
+                var persisted=new RecipeBook(file,outputs,materials).snapshot();
+                if(persisted.revision()!=ceiling||persisted.recipes().get("chups").seconds()!=60)
+                    throw new AssertionError("original revision changed");
+            }
         }finally{Files.deleteIfExists(file);Files.deleteIfExists(dir);}
         for(int i=0;i<997;i++){
             var s=AlchemySession.begin(i);

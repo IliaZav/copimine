@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS cmv4_bank_audit (
     details TEXT NOT NULL DEFAULT ''
 );
 
+-- Legacy shared audit table used by the first-party Fabric economy adapter.
+-- Keeping it here makes a fresh database self-contained instead of relying on
+-- a table that only existed on the historical site installation.
+CREATE TABLE IF NOT EXISTS audit (
+    time BIGINT,
+    actor TEXT,
+    action TEXT,
+    details TEXT,
+    admin_only INTEGER
+);
+
 CREATE INDEX IF NOT EXISTS idx_cmv4_bank_audit_account_time
     ON cmv4_bank_audit (account_id, time DESC);
 CREATE INDEX IF NOT EXISTS idx_cmv4_saved_recipients_owner

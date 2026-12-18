@@ -87,7 +87,10 @@ public final class AdminModule implements DedicatedServerModInitializer {
                         double x=net.minecraft.commands.arguments.DoubleArgument.getDouble(c,"x");
                         double y=net.minecraft.commands.arguments.DoubleArgument.getDouble(c,"y");
                         double z=net.minecraft.commands.arguments.DoubleArgument.getDouble(c,"z");
-                        p.teleportTo((net.minecraft.server.level.ServerLevel)p.level(),x,y,z,Set.of(),p.getYRot(),p.getXRot(),false);
+                        if(!p.teleportTo(p.level(),x,y,z,Set.of(),p.getYRot(),p.getXRot(),false)){
+                            c.getSource().sendFailure(Component.literal("Телепорт отклонён сервером."));
+                            return 0;
+                        }
                         return 1;
                     }))))));
             root.then(literal("inventory").then(argument("player",EntityArgument.player()).executes(c->{

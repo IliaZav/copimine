@@ -16,15 +16,16 @@ import net.minecraft.world.level.Level;
  * Releasing, moving away, losing the item, death or reconnect cancels it.
  */
 public final class ChargeItem extends Item {
-    public static final int USE_TICKS=300;
+    public static final int USE_TICKS=me.copimine.fabric.event.ChargeChannel.TICKS;
     public ChargeItem(Properties properties){super(properties);}
 
-    @Override public int getUseDuration(ItemStack stack,LivingEntity entity){return USE_TICKS;}
+    @Override public int getUseDuration(ItemStack stack,LivingEntity entity){return USE_TICKS+2; // server end-tick resolves before vanilla clears the use slot
+    }
 
     @Override public InteractionResult use(Level level,Player player,InteractionHand hand){
         if(level.isClientSide())return InteractionResult.SUCCESS;
         if(player instanceof ServerPlayer serverPlayer
-                && RiftService.get().beginChargeDelivery(serverPlayer)==1){
+                && RiftService.get().beginChargeDelivery(serverPlayer,hand)==1){
             player.startUsingItem(hand);
             return InteractionResult.CONSUME;
         }

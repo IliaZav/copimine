@@ -52,7 +52,8 @@ public final class RiftClient implements ClientModInitializer {
             TripInput.reset();fronts=List.of();RiftVfx.clear();TripVisuals.clear();EventHud.reset();
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.State.ID,(f,ctx) -> {
-            if(f.generation()==0){fronts=List.of();RiftVfx.clear();TripVisuals.clear();EventHud.reset();return;}
+            // End Rift reset owns only Rift state. Trip visuals have their own packet lease.
+            if(f.generation()==0){fronts=List.of();RiftVfx.clear();EventHud.reset();return;}
             EventHud.accept(f);
         });
         ClientPlayNetworking.registerGlobalReceiver(Protocol.Fx.ID,(f,ctx) -> {

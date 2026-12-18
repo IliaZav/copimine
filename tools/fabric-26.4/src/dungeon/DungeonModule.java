@@ -63,18 +63,12 @@ public final class DungeonModule implements DedicatedServerModInitializer {
         if(amount<1||amount>256)return fail(p,"Шаг 1..256");
         var s=current(p);
         if(s.a==null||s.b==null)return fail(p,"Сначала задайте A и B");
-        var a=s.a;var b=s.b;
-        var nextA=a;var nextB=b;
-        switch(axis){
-            case "down" -> nextA=a.offset(0,-amount,0);
-            case "up" -> nextB=b.offset(0,amount,0);
-            case "west" -> nextA=a.offset(-amount,0,0);
-            case "east" -> nextB=b.offset(amount,0,0);
-            case "north" -> nextA=a.offset(0,0,-amount);
-            case "south" -> nextB=b.offset(0,0,amount);
-            default -> {return fail(p,"Оси: down up west east north south");}
-        }
-        var next=new Selection(s.dimension,nextA,nextB);
+        Cuboid expanded;
+        try {expanded=SelectionExpansion.apply(s.bounds(),axis,amount);}
+        catch(IllegalArgumentException ex){return fail(p,ex.getMessage());}
+        var next=new Selection(s.dimension,
+                new BlockPos(expanded.minX(),expanded.minY(),expanded.minZ()),
+                new BlockPos(expanded.maxX(),expanded.maxY(),expanded.maxZ()));
         selections.put(p.getUUID(),next);show(p,next.a,next.b);
         p.sendSystemMessage(Component.literal("Выделение расширено: "+axis+" "+amount));
         return 1;
@@ -130,7 +124,11 @@ public final class DungeonModule implements DedicatedServerModInitializer {
                     if(kind==Kind.ENTRY)occupied.remove(id);
                 }
                 case "open","close" -> gate(world,area,op.equals("close"));
-                case "enable","disable" -> save(layout.put(area.toggle(op.equals("enable"))));
+                case "enable","disable" -> {
+                    boolean enabled=op.equals("enable");
+                    save(layout.put(area.toggle(enabled)));
+                    if(kind==Kind.ENTRY && !enabled)occupied.remove(id);
+                }
                 default -> throw new IllegalArgumentException("Неизвестная операция");
             }
         }

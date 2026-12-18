@@ -4,7 +4,7 @@ Branch: `deepseek/fabric-native-event-overhaul`
 Base: `codex/fabric-release-review` @ `aed332b4`  
 Worktree: `D:\Desktop\Copimine\copimine-fabric-next`
 Artifact: `build/fabric-26.4/CopiMine-26.4-preview.jar`  
-SHA-256: `491ff4dc2259c33afc8b92f9a3435e10b442a35da2e68b2e781bcd20e6f7e6ce`
+SHA-256: `c851a6f489ffa591baf0ba5ec4c3481d8aa37acbac182d968a999dfb931481c7`
 
 This pass starts from the Codex integration and moves the event/boss work
 towards the native Fabric runtime. It is not a claim of native visual
@@ -74,9 +74,8 @@ Four real block + item pairs are registered in `platform.PlatformBlocks`:
 
 | Block | Opens |
 |---|---|
-| `copimine:bank_terminal` | bank panel / transfer / history / leaderboard |
+| `copimine:bank_terminal` | bank panel / transfer / history / leaderboard / AR deposit / shop |
 | `copimine:election_tribune` | election menu |
-| `copimine:admin_console` | operator panel |
 
 Alchemy has no extra service block: a normal vanilla cauldron over fire, soul
 fire, campfire, soul campfire, lava or magma becomes usable when the player

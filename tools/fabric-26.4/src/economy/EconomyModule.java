@@ -18,7 +18,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.Permissions;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
 import static net.minecraft.commands.Commands.*;
+import static me.copimine.fabric.economy.BankTransfers.*;
 
 /**
  * PostgreSQL adapter for the existing cmv4 bank schema. All SQL runs on a
@@ -28,11 +31,15 @@ import static net.minecraft.commands.Commands.*;
 public final class EconomyModule implements DedicatedServerModInitializer {
     private static final Path DIR=FabricLoader.getInstance().getConfigDir().resolve("copimine");
     private static final Path CONFIG=DIR.resolve("economy.properties");
-    private static EconomyModule INSTANCE;
+    static EconomyModule INSTANCE;
     private final ExecutorService worker=new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(128),r->{
         var t=new Thread(r,"CopiMine-Economy");t.setDaemon(true);return t;});
-    private String url,user,password;
-    private volatile boolean ready;
+    private record Database(String url,String user,String password){}
+    private volatile Database pending,verified;
+    private boolean isReady(){
+        var database=verified;
+        return database!=null && database==pending;
+    }
     private record Account(UUID id,String name) {
         static Account snapshot(ServerPlayer p){return new Account(p.getUUID(),p.getName().getString());}
     }
@@ -40,20 +47,34 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     @Override public void onInitializeServer(){
         INSTANCE=this;
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{
-            drafts.remove(handler.player.getUUID());issues.remove(handler.player.getUUID());
+            drafts.remove(handler.player.getUUID());issues.remove(handler.player.getUUID());cash.remove(handler.player.getUUID());
         });
         loadConfig();
         publish();
+        EconomyApi.start(this);
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(s->EconomyApi.close());
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%1200==0){
                 issues.values().removeIf(d->d.expires()<System.nanoTime());
                 drafts.values().removeIf(d->d.expires()<System.nanoTime());
+                cash.values().removeIf(d->d.expires()<System.nanoTime());
                 publish();
             }
         });
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(s->worker.shutdown());
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmeco").executes(c->dashboard(c.getSource(),c.getSource().getPlayerOrException()));
+            dispatcher.register(literal("cmshop").executes(c->shop(c.getSource(),c.getSource().getPlayerOrException(),false))
+                .then(literal("list").executes(c->shop(c.getSource(),c.getSource().getPlayerOrException(),false)))
+                .then(literal("claim").executes(c->shop(c.getSource(),c.getSource().getPlayerOrException(),true))
+                    .then(argument("delivery",net.minecraft.commands.arguments.StringArgument.word())
+                        .executes(c->shop(c.getSource(),c.getSource().getPlayerOrException(),true,
+                            net.minecraft.commands.arguments.StringArgument.getString(c,"delivery"))))));
+            root.then(literal("deposit").executes(c->deposit(c.getSource(),c.getSource().getPlayerOrException())));
+            root.then(literal("withdraw").then(argument("amount",net.minecraft.commands.arguments.LongArgument.longArg(1,1000000))
+                .executes(c->withdraw(c.getSource(),c.getSource().getPlayerOrException(),net.minecraft.commands.arguments.LongArgument.getLong(c,"amount")))));
+            root.then(literal("cash").then(argument("token",net.minecraft.commands.arguments.StringArgument.word())
+                .executes(c->acceptCash(c.getSource(),c.getSource().getPlayerOrException(),net.minecraft.commands.arguments.StringArgument.getString(c,"token")))));
             root.then(literal("confirm").then(argument("token",net.minecraft.commands.arguments.StringArgument.word())
                 .executes(c->confirm(c.getSource(),c.getSource().getPlayerOrException(),
                     net.minecraft.commands.arguments.StringArgument.getString(c,"token")))));
@@ -84,7 +105,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             root.then(literal("top").executes(c->top(c.getSource(),c.getSource().getPlayerOrException())));
             root.then(literal("reload").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .executes(c->{loadConfig();publish();c.getSource().sendSuccess(()->Component.literal(
-                        ready?"Экономика перезагружена":"Экономика отключена"),false);return 1;}));
+                        pending!=null?"Проверяется подключение к банку":"Экономика отключена"),false);return 1;}));
             root.then(literal("approve").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
                 .then(argument("token",net.minecraft.commands.arguments.StringArgument.word()).executes(c->
                     approve(c.getSource(),net.minecraft.commands.arguments.StringArgument.getString(c,"token")))));
@@ -127,6 +148,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     }
 
     private void loadConfig(){
+        pending=null;
+        verified=null;
         try{
             if(Files.notExists(CONFIG)){
                 Files.createDirectories(DIR);
@@ -139,18 +162,36 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             }
             var p=new Properties();
             try(var in=Files.newInputStream(CONFIG)){p.load(in);}
-            ready=Boolean.parseBoolean(p.getProperty("enabled","false"));
-            url=p.getProperty("jdbcUrl","");user=p.getProperty("user","");password=p.getProperty("password","");
-            if(ready){
-                ensureDriver();
-                worker.execute(()->{
-                    try(var c=open();var st=c.createStatement()){
-                        st.executeQuery("SELECT a.account_id,l.tx_id FROM cmv4_bank_accounts a LEFT JOIN cmv4_bank_ledger l ON l.account_id=a.account_id LIMIT 0").close();
+            if(!Boolean.parseBoolean(p.getProperty("enabled","false")))return;
+            var next=new Database(p.getProperty("jdbcUrl",""),p.getProperty("user",""),p.getProperty("password",""));
+            ensureDriver();
+            pending=next;
+            worker.execute(()->{
+                try(var c=connect(next);var st=c.createStatement()){
+                    try(var versions=st.executeQuery("SELECT count(*) FROM cmv4_schema_migrations WHERE version IN "+
+                            "('20261217_018_platform_bank_safety','20261218_019_fabric_pickup')")){
+                        if(!versions.next()||versions.getInt(1)!=2)
+                            throw new SQLException("Bank migrations 018 and 019 are required","CM004");
+                    }
+                    st.executeQuery("SELECT a.account_id,l.tx_id FROM cmv4_bank_accounts a LEFT JOIN cmv4_bank_ledger l ON l.account_id=a.account_id LIMIT 0").close();
+                    st.executeQuery("SELECT serial FROM cmv4_ar_notes LIMIT 0").close();
+                    st.executeQuery("SELECT item_id FROM artifact_items_catalog LIMIT 0").close();
+                    Delivery.queue(c,"00000000-0000-0000-0000-000000000000",false);
+                    // Do not generate or replace a local key for an unverified bank.
+                    if(pending!=next)return;
+                    ArNote.load(DIR.resolve("ar.key"));
+                    if(pending!=next)return;
+                    verified=next;
+                    if(isReady()){
                         System.out.println("COPIMINE_ECONOMY_READY");
-                    }catch(SQLException bad){ready=false;System.err.println("Bank unavailable SQLState="+bad.getSQLState());}
-                });
-            }
-        }catch(IOException e){ready=false;e.printStackTrace();}
+                        publish();
+                    }
+                }catch(SQLException|IOException bad){
+                    if(pending==next)System.err.println("Bank unavailable "+
+                            (bad instanceof SQLException sql?"SQLState="+sql.getSQLState():"AR key not readable"));
+                }
+            });
+        }catch(IOException|RejectedExecutionException e){pending=null;System.err.println("Bank configuration unavailable: "+e.getClass().getSimpleName());}
     }
     private void ensureDriver() throws IOException {
         try{Class.forName("org.postgresql.Driver");return;}catch(ClassNotFoundException ignored){}
@@ -168,24 +209,60 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             DriverManager.registerDriver(new DriverShim(driver));
         }catch(Exception e){throw new IOException("Cannot load PostgreSQL driver",e);}
     }
-    private Connection open() throws SQLException {
-        if(!ready)throw new SQLException("Экономика не настроена: config/copimine/economy.properties");
+    Connection open() throws SQLException {
+        var database=verified;
+        if(database==null || database!=pending)
+            throw new SQLException("Экономика не готова: config/copimine/economy.properties");
+        return connect(database);
+    }
+    private static Connection connect(Database database)throws SQLException{
         var options=new Properties();
-        options.setProperty("user",user);options.setProperty("password",password);
+        options.setProperty("user",database.user());options.setProperty("password",database.password());
+        options.setProperty("currentSchema","copimine");
         options.setProperty("connectTimeout","4");options.setProperty("socketTimeout","12");
         options.setProperty("options","-c lock_timeout=3000 -c statement_timeout=8000");
-        return DriverManager.getConnection(url,options);
+        return DriverManager.getConnection(database.url(),options);
     }
-    private static String account(UUID id){return "ar:"+id;}
+    static long balanceOf(UUID id)throws SQLException{
+        try(var c=INSTANCE.open()){
+            return scalar(c,"SELECT COALESCE(balance,0) FROM cmv4_bank_accounts WHERE account_id=? AND currency='AR' AND account_type='PLAYER' AND status IN ('ACTIVE','FROZEN')",account(id));
+        }
+    }
+    static List<Map<String,Object>> historyOf(UUID id,int limit)throws SQLException{
+        var out=new ArrayList<Map<String,Object>>();
+        try(var c=INSTANCE.open();var st=c.prepareStatement(
+                "SELECT tx_id,tx_type,amount,balance_after,counterparty_account_id,created_at,details "+
+                "FROM cmv4_bank_ledger WHERE account_id=? ORDER BY created_at DESC LIMIT ?")){
+            st.setString(1,account(id));st.setInt(2,Math.max(1,Math.min(limit,200)));
+            try(var rs=st.executeQuery()){
+                while(rs.next())out.add(Map.of(
+                        "txId",rs.getString(1),"type",rs.getString(2),"amount",rs.getLong(3),
+                        "balanceAfter",rs.getLong(4),"counterparty",rs.getString(5)==null?"":rs.getString(5),
+                        "createdAt",rs.getLong(6),"details",rs.getString(7)==null?"":rs.getString(7)));
+            }
+        }
+        return out;
+    }
+    static Map<String,Object> transferApi(UUID from,String fromName,UUID to,String toName,long amount,String key)throws SQLException{
+        var safe=key==null?"":key.trim();
+        if(!safe.matches("[A-Za-z0-9._:-]{8,96}"))throw new IllegalArgumentException("invalid idempotency key");
+        try(var c=INSTANCE.open()){
+            c.setAutoCommit(false);
+            var receipt=BankTransfers.execute(c,from,fromName,to,toName,amount,"api-transfer:"+safe,"api transfer");
+            c.commit();
+            INSTANCE.publish();
+            return receipt;
+        }
+    }
     /** Opens the bank from a physical bank terminal. */
     public static void openBank(ServerPlayer p){
         if(!me.copimine.fabric.auth.AuthModule.isAuthenticated(p))return;
         if(INSTANCE==null){Panel.show(p,"offline","Банк ещё не инициализирован");return;}
         INSTANCE.dashboard(p.createCommandSourceStack(),p);
     }
-    public static boolean ready(){return INSTANCE!=null&&INSTANCE.ready;}
+    public static boolean ready(){return INSTANCE!=null&&INSTANCE.isReady();}
     private void publish(){
-        if(!ready){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));
+        if(!isReady()){me.copimine.fabric.PublicFeed.publish("bank",Map.of("available",false,"currency","AR"));
             me.copimine.fabric.PublicFeed.publish("economy/leaderboard",List.of());return;}
         try{worker.execute(()->{
             try(var c=open();var stats=c.prepareStatement("SELECT count(*),coalesce(sum(amount),0) FROM cmv4_bank_transfers WHERE currency='AR' AND status='COMMITTED' AND created_at>=?")){
@@ -210,8 +287,9 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         });}catch(RejectedExecutionException ignored){}
     }
     private int dashboard(CommandSourceStack src,ServerPlayer p){
-        if(!ready){me.copimine.fabric.Panel.show(p,"offline","Банк временно недоступен");return 0;}
+        if(!isReady()){me.copimine.fabric.Panel.show(p,"offline","Банк временно недоступен");return 0;}
         var owner=Account.snapshot(p);var server=src.getServer();
+        long inventoryAr=arInInventory(p);
         async(src,()->{
             var lines=new ArrayList<String>();
             try(var c=open()){
@@ -223,11 +301,14 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                         lines.add(!rs.next()?"0 AR":rs.getLong(1)+" AR"+("ACTIVE".equals(rs.getString(2))?"":" • заморожен"));
                     }
                 }
+                lines.add("Купюры в инвентаре • "+inventoryAr+" AR");
                 try(var st=c.prepareStatement("SELECT tx_type, amount, balance_after FROM cmv4_bank_ledger WHERE account_id=? ORDER BY created_at DESC LIMIT 10")){
                     st.setString(1,account(owner.id()));
                     try(var r=st.executeQuery()){
                         while(r.next()){
                             var type=switch(r.getString(1)){
+                                case "DEPOSIT"->"Внесено  +";case "WITHDRAW"->"Снято  −";
+                                case "AR_SHOP_PURCHASE"->"Лавка  −";
                                 case "TRANSFER_IN"->"Входящий  +";case "TRANSFER_OUT"->"Исходящий  −";
                                 case "ADMIN_CREDIT"->"Начислено  +";case "ADMIN_DEBIT"->"Списано  −";
                                 default->"Операция  ";
@@ -247,16 +328,30 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         var target=Account.snapshot(player);
         async(src,()->{
             try(var c=open()){
-                long value=scalar(c,"SELECT COALESCE(balance,0) FROM cmv4_bank_accounts WHERE account_id=? AND status='ACTIVE'",
+                long value=scalar(c,"SELECT COALESCE(balance,0) FROM cmv4_bank_accounts WHERE account_id=? AND currency='AR' AND account_type='PLAYER' AND status IN ('ACTIVE','FROZEN')",
                         account(target.id()));
                 return target.name()+": "+value+" AR";
             }
         });
         return 1;
     }
+    private static long arInInventory(ServerPlayer p){
+        long total=0;
+        var seen=new HashSet<String>();
+        for(int i=0;i<p.getInventory().getContainerSize();i++){
+            var note=ArNote.read(p.getInventory().getItem(i));
+            if(note!=null && seen.add(note.serial()))total+=note.amount();
+        }
+        return total;
+    }
+    public static boolean depositHand(ServerPlayer p){
+        if(INSTANCE==null || ArNote.read(p.getMainHandItem())==null)return false;
+        INSTANCE.deposit(p.createCommandSourceStack(),p);
+        return true;
+    }
     private int pay(CommandSourceStack src,ServerPlayer sender,ServerPlayer recipient,long amount){
-        if(!ready || sender==recipient || amount<1 || amount>1_000_000_000L){
-            src.sendFailure(Component.literal(!ready?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
+        if(!isReady() || sender==recipient || amount<1 || amount>1_000_000_000L){
+            src.sendFailure(Component.literal(!isReady()?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
         }
         draft(src,sender,Account.snapshot(recipient),amount);
         return 1;
@@ -264,8 +359,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     private record Draft(Account to,long amount,String token,long expires){}
     private final Map<UUID,Draft> drafts=new HashMap<>();
     private int payName(CommandSourceStack src,ServerPlayer sender,String name,long amount){
-        if(!ready||amount<1||amount>1_000_000_000L||sender.getName().getString().equalsIgnoreCase(name)){
-            src.sendFailure(Component.literal(!ready?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
+        if(!isReady()||amount<1||amount>1_000_000_000L||sender.getName().getString().equalsIgnoreCase(name)){
+            src.sendFailure(Component.literal(!isReady()?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
         }
         var server=src.getServer();
         var online=server.getPlayerList().getPlayerByName(name);
@@ -286,8 +381,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     private int payUuid(CommandSourceStack src,ServerPlayer sender,String text,long amount){
         final UUID id;
         try{id=UUID.fromString(text);}catch(IllegalArgumentException e){src.sendFailure(Component.literal("Некорректный UUID"));return 0;}
-        if(!ready||amount<1||amount>1_000_000_000L||sender.getUUID().equals(id)){
-            src.sendFailure(Component.literal(!ready?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
+        if(!isReady()||amount<1||amount>1_000_000_000L||sender.getUUID().equals(id)){
+            src.sendFailure(Component.literal(!isReady()?"Банк недоступен":"Проверьте получателя и сумму"));return 0;
         }
         var server=src.getServer();
         try{worker.submit(()->{
@@ -314,32 +409,18 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         if(d==null || !d.token().equals(token) || System.nanoTime()>d.expires()){
             src.sendFailure(Component.literal("Запрос устарел или уже обработан"));return 0;
         }
-        drafts.remove(sender.getUUID());
         var from=Account.snapshot(sender);
         var to=d.to();long amount=d.amount();var server=src.getServer();
-        async(src,()->{
+        boolean queued=async(src,()->{
             String idem="transfer:"+d.token();
             try(var c=open()){
                 c.setAutoCommit(false);
-                String a=account(from.id()),b=account(to.id());
-                if(a.equals(b))return "Нельзя перевести самому себе";
-                boolean forward=a.compareTo(b)<0;
-                ensureAccount(c,forward?a:b,forward?from:to);
-                ensureAccount(c,forward?b:a,forward?to:from);
-                long first=lock(c,forward?a:b),second=lock(c,forward?b:a);
-                long ab=forward?first:second,bb=forward?second:first;
-                long after=Math.addExact(bb,amount);
-                if(ab<amount){c.rollback();return "Недостаточно средств: "+ab;}
-                long now=System.currentTimeMillis();
-                update(c,a,ab-amount,now);update(c,b,after,now);
-                insertLedger(c,idem+":out",a,b,from.id().toString(),
-                        "TRANSFER_OUT",amount,ab-amount,idem+":out",from.name(),"to:"+to.id(),now);
-                insertLedger(c,idem+":in",b,a,to.id().toString(),
-                        "TRANSFER_IN",amount,after,idem+":in",from.name(),"from:"+from.id(),now);
-                try(var st=c.prepareStatement("INSERT INTO cmv4_bank_transfers(tx_id,from_account_id,to_account_id,amount,currency,status,idempotency_key,created_at,actor,details) VALUES(?,?,?,?, 'AR','COMMITTED',?,?,?,?)")){
-                    st.setString(1,idem);st.setString(2,a);st.setString(3,b);
-                    st.setLong(4,amount);st.setString(5,idem);st.setLong(6,now);st.setString(7,from.name());
-                    st.setString(8,"minecraft transfer");st.executeUpdate();
+                try{
+                    BankTransfers.execute(c,from.id(),from.name(),to.id(),to.name(),amount,idem,"minecraft transfer");
+                }catch(SQLException rejected){
+                    if("CM002".equals(rejected.getSQLState()))return "Недостаточно средств";
+                    if("CM003".equals(rejected.getSQLState()))return "Счёт отправителя или получателя заморожен";
+                    throw rejected;
                 }
                 c.commit();publish();
                 me.copimine.fabric.PublicFeed.publishEvent("bank.transfer.completed",Map.of(
@@ -351,7 +432,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 return "Переведено "+amount+" AR игроку "+to.name();
             }
         });
-        return 1;
+        if(queued)drafts.remove(sender.getUUID(),d);
+        return queued?1:0;
     }
     private int freeze(CommandSourceStack src,ServerPlayer player,boolean freeze){
         if(!src.permissions().hasPermission(Permissions.COMMANDS_ADMIN))return 0;
@@ -366,16 +448,159 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                     st.setString(1,freeze?"FROZEN":"ACTIVE");st.setLong(2,System.currentTimeMillis());st.setString(3,a);
                     if(st.executeUpdate()!=1){c.rollback();return "Нет подходящего счёта или статус уже изменён";}
                 }
-                audit(c,administrator,freeze?"ACCOUNT_FROZEN":"ACCOUNT_UNFROZEN",a);
+                audit(c,administrator,freeze?"ACCOUNT_FROZEN":"ACCOUNT_UNFROZEN",a,0,a);
                 c.commit();publish();
                 return (freeze?"Счёт заблокирован: ":"Счёт разблокирован: ")+target.name();
             }
         });
         return 1;
     }
-    private static void audit(Connection c,String actor,String action,String details)throws SQLException{
-        try(var st=c.prepareStatement("INSERT INTO audit(time,actor,action,details,admin_only) VALUES(?,?,?,?,1)")){
-            st.setLong(1,System.currentTimeMillis());st.setString(2,actor);st.setString(3,action);st.setString(4,details);
+    private record Cash(String token,long value,long expires){}
+    private final Map<UUID,Cash> cash=new HashMap<>();
+    private boolean trading(ServerPlayer p){
+        return p.isAlive() && !p.isCreative() && !p.isSpectator()
+            && me.copimine.fabric.auth.AuthModule.isAuthenticated(p)
+            && !me.copimine.fabric.event.RiftService.get().participant(p);
+    }
+    private int withdraw(CommandSourceStack src,ServerPlayer p,long value){
+        if(!isReady()){src.sendFailure(Component.literal("Банк недоступен"));return 0;}
+        if(!trading(p)){src.sendFailure(Component.literal("Доступно в выживании вне боя"));return 0;}
+        var d=new Cash(UUID.randomUUID().toString(),value,System.nanoTime()+TimeUnit.SECONDS.toNanos(45));
+        cash.put(p.getUUID(),d);
+        Panel.show(p,"cash",value+" AR",d.token());
+        return 1;
+    }
+    private int acceptCash(CommandSourceStack src,ServerPlayer p,String token){
+        var d=cash.get(p.getUUID());
+        if(!trading(p)||d==null||!token.equals(d.token())||d.expires()<System.nanoTime())return 0;
+        var owner=Account.snapshot(p);
+        boolean queued=async(src,()->{
+            try(var c=open()){
+                c.setAutoCommit(false);
+                var a=account(owner.id());
+                long before=lock(c,a);
+                if(before<d.value()){c.rollback();return "Недостаточно AR";}
+                long now=System.currentTimeMillis(),after=before-d.value();
+                update(c,a,after,now);
+                try(var st=c.prepareStatement("INSERT INTO cmv4_ar_notes VALUES(?,?,?,?,'READY')")){
+                    st.setString(1,d.token());st.setString(2,owner.id().toString());
+                    st.setLong(3,d.value());st.setLong(4,now);st.executeUpdate();
+                }
+                String tx="cash:"+token;
+                insertLedger(c,tx,a,"",owner.id().toString(),"WITHDRAW",d.value(),after,tx,owner.name(),"AR",now);
+                audit(c,owner.name(),"WITHDRAW",a,-d.value(),tx);
+                c.commit();publish();
+                return "Снято "+d.value()+" AR. Получите купюру в лавке через /cmshop.";
+            }
+        });
+        if(queued)cash.remove(p.getUUID(),d);
+        return queued?1:0;
+    }
+    private int deposit(CommandSourceStack src,ServerPlayer p){
+        if(!isReady()){src.sendFailure(Component.literal("Банк недоступен"));return 0;}
+        if(!trading(p)){src.sendFailure(Component.literal("Доступно в выживании вне боя"));return 0;}
+        var note=ArNote.read(p.getMainHandItem());
+        if(note==null){src.sendFailure(Component.literal("Возьмите AR в руку. Добудьте алмазную руду с Шёлковым касанием, удерживая Shift."));return 0;}
+        var server=src.getServer();var owner=Account.snapshot(p);
+        async(src,()->{
+            try(var c=open()){
+                c.setAutoCommit(false);
+                var a=account(owner.id());
+                ensureAccount(c,a,owner);
+                long before=lock(c,a),now=System.currentTimeMillis();
+                long after=Math.addExact(before,note.amount());
+                if(!ArLedger.redeem(c,note.serial(),owner.id().toString(),note.amount(),now)){
+                    c.rollback();return "Этот номер уже погашен или ещё не выдан";
+                }
+                String tx="deposit:"+note.serial();
+                update(c,a,after,now);
+                insertLedger(c,tx,a,"",owner.id().toString(),"DEPOSIT",note.amount(),after,tx,owner.name(),"AR",now);
+                audit(c,owner.name(),"DEPOSIT",a,note.amount(),tx);
+                c.commit();publish();
+                server.execute(()->{
+                    if(server.getPlayerList().getPlayer(owner.id())!=p)return;
+                    for(int i=0;i<p.getInventory().getContainerSize();i++){
+                        var stack=p.getInventory().getItem(i);
+                        if(note.equals(ArNote.read(stack))){stack.shrink(1);break;}
+                    }
+                    p.containerMenu.broadcastChanges();
+                    dashboard(src,p);
+                });
+                return "Зачислено "+note.amount()+" AR. На счёте "+after+" AR";
+            }
+        });return 1;
+    }
+    public static int shop(CommandSourceStack src,ServerPlayer p,boolean claim){
+        return shop(src,p,claim,"");
+    }
+    public static int shop(CommandSourceStack src,ServerPlayer p,boolean claim,String delivery){
+        if(INSTANCE==null||!INSTANCE.isReady()||!INSTANCE.trading(p)){
+            src.sendFailure(Component.literal("Лавка доступна в выживании вне ивента"));return 0;
+        }
+        return INSTANCE.pickup(src,p,claim,delivery);
+    }
+    private int pickup(CommandSourceStack src,ServerPlayer p,boolean claim,String delivery){
+        var owner=Account.snapshot(p);var server=src.getServer();
+        if(claim&&p.getInventory().getFreeSlot()<0){src.sendFailure(Component.literal("Освободите слот в инвентаре"));return 0;}
+        async(src,()->{
+            try(var c=open()){
+                c.setAutoCommit(false);
+                var queue=Delivery.queue(c,owner.id().toString(),claim,delivery);
+                if(!claim){
+                    var rows=new ArrayList<String>();
+                    for(var q:queue)rows.add(q.label());
+                    if(rows.isEmpty())rows.add("Покупок к получению пока нет");
+                    server.execute(()->{if(server.getPlayerList().getPlayer(owner.id())==p && trading(p))
+                        Panel.show(p,"shop",rows.toArray(String[]::new));});
+                    return "";
+                }
+                if(queue.isEmpty()){
+                    var received=Delivery.completed(c,owner.id().toString(),delivery);
+                    if(received.isPresent()){
+                        server.execute(()->{
+                            if(server.getPlayerList().getPlayer(owner.id())==p)
+                                Panel.show(p,"pickupReceipt",received.get(),delivery);
+                        });
+                        return "Покупка уже получена • "+delivery;
+                    }
+                    return "Нет готовых посылок. Проверьте статус заказа на сайте.";
+                }
+                var order=queue.getFirst();
+                if(!order.supported())return "Неизвестный предмет. Заказ сохранён для проверки.";
+                order.reserve(c);
+                c.commit();
+                // A committed reservation cannot be claimed twice. Never auto-requeue an uncertain save.
+                var done=new CompletableFuture<Boolean>();
+                server.execute(()->{
+                    try{
+                        int slot=p.getInventory().getFreeSlot();
+                        if(server.getPlayerList().getPlayer(owner.id())!=p || slot<0 || !trading(p)){
+                            done.complete(false);return;
+                        }
+                        var item=order.stack();
+                        p.getInventory().setItem(slot,item);
+                        ((me.copimine.fabric.mixin.SavePlayer)server.getPlayerList()).copimine$save(p);
+                        if(!order.writtenTo(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.PLAYER_DATA_DIR)
+                                .resolve(owner.id()+".dat")))
+                            throw new IOException("Saved player data lacks pickup receipt");
+                        p.containerMenu.broadcastChanges();
+                        done.complete(true);
+                    }catch(Exception e){done.completeExceptionally(e);}
+                });
+                boolean ok=done.get(15,TimeUnit.SECONDS);
+                order.finish(c,ok);
+                c.commit();
+                if(ok)server.execute(()->{
+                    if(server.getPlayerList().getPlayer(owner.id())==p)
+                        Panel.show(p,"pickupReceipt",order.label(),order.receipt());
+                });
+                return ok?"Получено • "+order.label():"Слот занят или игрок вышел. Заказ возвращён в лавку.";
+            }
+        });return 1;
+    }
+    private static void audit(Connection c,String actor,String action,String account,long amount,String details)throws SQLException{
+        try(var st=c.prepareStatement("INSERT INTO cmv4_bank_audit(time,actor,action,details,account_id,amount) VALUES(?,?,?,?,?,?)")){
+            st.setLong(1,System.currentTimeMillis());st.setString(2,actor);st.setString(3,action);st.setString(4,details);st.setString(5,account);st.setLong(6,amount);
             if(st.executeUpdate()!=1)throw new SQLException("Audit unavailable");
         }
     }
@@ -397,13 +622,14 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         if(d==null||!d.token().equals(key)||d.expires()<System.nanoTime()){
             src.sendFailure(Component.literal("Запрос истёк или исполнен"));return 0;
         }
-        issues.remove(op.getUUID());
-        return issue(src,d,op.getUUID().toString());
+        int queued=issue(src,d,op.getUUID().toString());
+        if(queued==1)issues.remove(op.getUUID(),d);
+        return queued;
     }
     private int issue(CommandSourceStack src,Draft d,String administrator){
         var target=d.to();long amount=d.amount();boolean credit=amount>0;
         var server=src.getServer();
-        async(src,()->{
+        boolean queued=async(src,()->{
             try(var c=open()){
                 c.setAutoCommit(false);String a=account(target.id());
                 ensureAccount(c,a,target);
@@ -414,7 +640,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 String tx="admin:"+d.token(),action=credit?"ADMIN_CREDIT":"ADMIN_DEBIT";
                 insertLedger(c,tx,a,"",target.id().toString(),action,Math.abs(amount),after,
                         tx,administrator,"balance change "+amount,now);
-                audit(c,administrator,action,tx+" "+a+" "+before+" -> "+after);
+                audit(c,administrator,action,a,amount,tx+" "+a+" "+before+" -> "+after);
                 c.commit();publish();
                 server.execute(()->{
                     var recipient=server.getPlayerList().getPlayer(target.id());
@@ -423,7 +649,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 return (credit?"Начислено ":"Списано ")+Math.abs(amount)+" AR "+target.name();
             }
         });
-        return 1;
+        return queued?1:0;
     }
     private int history(CommandSourceStack src,ServerPlayer player){
         var target=Account.snapshot(player);
@@ -442,7 +668,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         return 1;
     }
     private int top(CommandSourceStack src,ServerPlayer player){
-        if(!ready){Panel.show(player,"offline","Банк временно недоступен");return 0;}
+        if(!isReady()){Panel.show(player,"offline","Банк временно недоступен");return 0;}
         var server=src.getServer();
         try{worker.submit(()->{
             var lines=new ArrayList<String>();
@@ -460,10 +686,10 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         });}catch(RejectedExecutionException full){src.sendFailure(Component.literal("Очередь операций занята"));}
         return 1;
     }
-    private void async(CommandSourceStack src,java.util.concurrent.Callable<String> task){
+    private boolean async(CommandSourceStack src,java.util.concurrent.Callable<String> task){
         var server=src.getServer();
-        if(src.getEntity() instanceof ServerPlayer p && !me.copimine.fabric.auth.AuthModule.isAuthenticated(p))return;
-        if(!ready){src.sendFailure(Component.literal("Экономика не подключена"));return;}
+        if(src.getEntity() instanceof ServerPlayer p && !me.copimine.fabric.auth.AuthModule.isAuthenticated(p))return false;
+        if(!isReady()){src.sendFailure(Component.literal("Экономика не подключена"));return false;}
         try{worker.submit(()->{
             String message;
             try{message=task.call();}
@@ -474,40 +700,16 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             }
             final String result=message;
             if(!result.isEmpty())server.execute(()->src.sendSuccess(()->Component.literal(result),false));
-        });}catch(RejectedExecutionException full){
+        });return true;}catch(RejectedExecutionException full){
             src.sendFailure(Component.literal("Очередь операций занята"));
+            return false;
         }
     }
-    private static void ensureAccount(Connection c,String id,Account p)throws SQLException{
-        try(var st=c.prepareStatement("INSERT INTO cmv4_bank_accounts(account_id,owner_uuid,owner_name,account_type,currency,balance,status,version,created_at,updated_at) VALUES(?,?,?,'PLAYER','AR',0,'ACTIVE',0,?,?) ON CONFLICT(account_id) DO NOTHING")){
-            long now=System.currentTimeMillis();
-            st.setString(1,id);st.setString(2,p.id().toString());st.setString(3,p.name());
-            st.setLong(4,now);st.setLong(5,now);st.executeUpdate();
-        }
+    static void ensureAccount(Connection c,String id,Account p)throws SQLException{
+        if(!id.equals(account(p.id())))throw new SQLException("Account identity mismatch");
+        ensurePlayerAccount(c,p.id(),p.name());
     }
-    private static long lock(Connection c,String id)throws SQLException{
-        try(var st=c.prepareStatement("SELECT COALESCE(balance,0) FROM cmv4_bank_accounts WHERE account_id=? AND status='ACTIVE' AND currency='AR' AND account_type='PLAYER' AND owner_uuid=? FOR UPDATE")){
-            st.setString(1,id);st.setString(2,id.substring(3));
-            try(var rs=st.executeQuery()){
-                if(!rs.next())throw new SQLException("No active player account");
-                return rs.getLong(1);
-            }
-        }
-    }
-    private static void update(Connection c,String id,long value,long now)throws SQLException{
-        try(var st=c.prepareStatement("UPDATE cmv4_bank_accounts SET balance=?,version=version+1,updated_at=? WHERE account_id=? AND currency='AR' AND account_type='PLAYER' AND status='ACTIVE'")){
-            st.setLong(1,value);st.setLong(2,now);st.setString(3,id);if(st.executeUpdate()!=1)throw new SQLException("Account update failed");
-        }
-    }
-    private static void insertLedger(Connection c,String tx,String account,String counter,String player,
-                                     String type,long amount,long after,String idem,String actor,String details,long now)throws SQLException{
-        try(var st=c.prepareStatement("INSERT INTO cmv4_bank_ledger(tx_id,account_id,counterparty_account_id,player_uuid,tx_type,amount,balance_after,idempotency_key,status,created_at,actor,details) VALUES(?,?,?,?,?,?,?,?,'COMMITTED',?,?,?)")){
-            st.setString(1,tx);st.setString(2,account);st.setString(3,counter);st.setString(4,player);
-            st.setString(5,type);st.setLong(6,amount);st.setLong(7,after);st.setString(8,idem);
-            st.setLong(9,now);st.setString(10,actor);st.setString(11,details);st.executeUpdate();
-        }
-    }
-    private static long scalar(Connection c,String sql,String value)throws SQLException{
+    static long scalar(Connection c,String sql,String value)throws SQLException{
         try(var st=c.prepareStatement(sql)){st.setString(1,value);try(var rs=st.executeQuery()){return rs.next()?rs.getLong(1):0;}}
     }
     private static final class DriverShim implements Driver {

@@ -76,6 +76,11 @@ public final class PlatformBlocks {
         @Override protected InteractionResult useItemOn(ItemStack stack,BlockState state,Level level,
                                                         BlockPos pos,Player player,InteractionHand hand,
                                                         BlockHitResult hit){
+            // Never deposit a banknote at the election tribune or from the other hand.
+            // depositHand performs authentication and validates the server-signed serial.
+            if(service==Service.BANK && hand==InteractionHand.MAIN_HAND && !level.isClientSide()
+                    && player instanceof ServerPlayer p && EconomyModule.depositHand(p))
+                return InteractionResult.CONSUME;
             return useWithoutItem(state,level,pos,player,hit);
         }
         private static void open(Service service,ServerPlayer player){

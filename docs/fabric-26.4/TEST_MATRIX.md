@@ -14,11 +14,11 @@
 | `COPIMINE_RIFT_READY 26.4` | server log | PASS |
 | `/cmrift selftest` | RCON, clean flat `eventflat` | PASS: 7 волн + 4 формы Стража |
 | `/cmrift selftest` | RCON, старый рельефный `integration` | BLOCKED на Wave 6: нет точки башни |
-| W1: 300-тиковое удержание | TrampleTest / `ChargeItem` | PASS (код и константа), клиент не проверен |
-| W5: 5–10 циклов по составу | TrampleTest `BlackFogTimingPolicy` | PASS |
+| W1: 300-тиковое удержание | `RiftService` + `ChargeItem` + `selftest` | CODE: `chargeHold` заполняется; живой клиент и полный цикл BLOCKED |
+| W5: 5 циклов, 40/50/60, warning 8s, fog 3s | `RiftService.tickWave5` + `selftest` | PASS (код/selftest), полный бой BLOCKED |
 | W3: последовательные порталы | `cmrift selftest` | PASS: на волне 3 одна сущность |
 | W4: масштаб обелисков 3–6 | `tickWave4` | сборка; состав не проверен в клиенте |
-| Boss one-shot 50%/20%/10% | `RunState` round-trip | PASS |
+| Boss one-shot 50%/20%/10% | `RunState` round-trip + `RiftMobs.Guardian` | PASS для durable flags; физические 20/10% BLOCKED |
 | Мобильная Последняя печать | `LastSealController` | сборка + selftest без игроков; бой BLOCKED |
 | Восстановление после stop/restart | RCON `stop`, restart, `cmrift status` | PASS: `RECOVERY_REQUIRED` |
 | `/cmrift resumeempty` | RCON | PASS: `WAVE_1` |
@@ -26,8 +26,13 @@
 | `/cmnarcotics list` | RCON | PASS |
 | `/cmelection status` | RCON | PASS |
 | `/cmadmin performance` | RCON | PASS |
-| `/cmblocks list` | RCON | PASS: 3 service blocks |
-| Сервисные крафты | `data/copimine/recipe` | PASS: три рецепта загружаются |
+| `/cmblocks list` | RCON | PASS: 2 service blocks (`bank_terminal`, `election_tribune`) |
+| Сервисные крафты | `data/copimine/recipe` | PASS: два рецепта загружаются |
+| AR item | JAR + registry | PASS: `copimine:ar_note` зарегистрирован |
+| Банк: deposit/withdraw | `EconomyModule` + `ArItem` | CODE; живой клиент BLOCKED |
+| Магазин `/cmshop`, `/cmartifacts claim` | `ShopModule` | CODE; покупка/выдача живым игроком BLOCKED |
+| Economy API | `127.0.0.1:25843/api/v1/economy/*` | PASS: health/balance/catalog/claims, transfer + idempotency проверены |
+| Экономика: миграция 018 | `db/migrations` | Код обновлён; на проде 018 ещё не применена |
 | `/cmmap status` + `/api/v1/map` | RCON + loopback HTTP | PASS: BlueMap 5.31, 127.0.0.1:8100 |
 | `setblock ... copimine:bank_terminal` | RCON | PASS |
 | Алхимический котёл | `UseBlockCallback` | BLOCKED: реальный клиент не проверялся |

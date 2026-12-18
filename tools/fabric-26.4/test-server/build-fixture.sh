@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source_dir=$(cd "$(dirname "$0")" && pwd)
+release=$(cd "$source_dir/../../../build/fabric-26.4" && pwd)
+: "${1:?pass a fresh empty fixture output directory}"
+out=$(realpath "$1")
+case "${2:-combat}" in
+    combat) fixture="$source_dir/CombatFixture.java"; manifest="$source_dir" ;;
+    siege) fixture="$source_dir/siege-terrain/SiegeTerrainFixture.java"; manifest="$source_dir/siege-terrain" ;;
+    *) echo "Fixture must be combat or siege" >&2; exit 2 ;;
+esac
+jarfile="copimine-${2:-combat}-fixture.jar"
+[[ "$out" != "$release" && ! -e "$out/$jarfile" ]]
+mkdir -p "$out/dependencies" "$out/classes"
+cd "$out/dependencies"
+jar xf "$release/server.jar"
+jar xf "$release/fabric-api-0.169.4+26.4.jar"
+cp=$(find META-INF "$release/libraries" -name '*.jar' -printf '%p:')
+javac -proc:none -cp "$cp$release/CopiMine-26.4-preview.jar" -d "$out/classes" "$fixture"
+jar cf "$out/$jarfile" -C "$out/classes" . -C "$manifest" fabric.mod.json

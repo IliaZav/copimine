@@ -79,6 +79,20 @@ public final class EventHud implements HudElement {
             case "OVERLOAD"->0xFFFFC857;case "LAST_SEAL"->0xFFF4F4FF;default->0xFF69E5D6;
         };
         if((s.flags()&Protocol.State.FLAG_WAVE)!=0){
+            var player=Minecraft.getInstance().player;
+            if(s.wave()==1 && player!=null && player.isUsingItem() && player.getUseItem().is(me.copimine.fabric.items.EventItems.CHARGE)){
+                int total=me.copimine.fabric.event.ChargeChannel.TICKS;
+                int t=Math.clamp(player.getTicksUsingItem(),0,total);
+                int y=h/2+27;
+                g.fill(w/2-62,y-2,w/2+62,y+6,0xc4151025);
+                for(int i=0;i<15;i++){
+                    int left=w/2-60+i*8;
+                    g.fill(left,y,left+7,y+4,0xff463658);
+                    int n=Math.clamp(t-i*20,0,20);
+                    if(n>0)g.fill(left,y,left+(7*n+19)/20,y+4,n==20?0xff96eadc:0xffe6c6ff);
+                }
+                g.centeredText(font,"Удерживайте  •  "+((total-t+19)/20)+" с",w/2,y+9,0xffeee2ff);
+            }
             String head="ВОЛНА "+s.wave()+" / 7";
             int panel=Math.min(360,w-32);
             g.fill((w-panel)/2,6,(w+panel)/2,66,0x66100A1C);

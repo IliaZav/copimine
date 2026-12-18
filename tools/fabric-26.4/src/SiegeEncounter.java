@@ -103,46 +103,40 @@ public final class SiegeEncounter implements Trample.Output {
         world.playSound(null,e.blockPosition(),sound,SoundSource.HOSTILE,1.5f,pitch);
     }
     private boolean raise(int stage){
-        double radius=Math.min(26,arena.radius()*.56);
-        for(int i=0;i<12;i++){
-            // Search the full ring. Retries rotate the sample set and move it inward.
-            double angle=stage*2.399963+(i%2==0?1:-1)*((i+1)/2)*Math.PI/6+blocked*.17;
-            double distance=radius*(1-(blocked%3)*.10);
-            var type=RiftMobs.TOWER;
-            var t=type.create(world,EntitySpawnReason.EVENT);
-            if(t==null)return false;
-            double x0=Math.floor(arena.x()+distance*Math.cos(angle))+.5;
-            double z0=Math.floor(arena.z()+distance*Math.sin(angle))+.5;
-            // Do not inherit the ram's airborne Y or its elevation on a raised spawn point.
-            double floorY=Math.floor(arena.y());
-            for(int dy:new int[]{0,1,-1,2,-2}){
-                var pos=BlockPos.containing(x0,arena.y()+dy,z0);
-                if(world.getBlockState(pos).isAir() && !world.getBlockState(pos.below()).isAir()){
-                    floorY=pos.getY();break;
-                }
-            }
-            t.snapTo(x0,floorY,z0,0,0);
+        var t=RiftMobs.TOWER.create(world,EntitySpawnReason.EVENT);
+        if(t==null)return false;
+        int arenaY=BlockPos.containing(arena.x(),arena.y(),arena.z()).getY();
+        if(!SiegePlacement.find(arena.x(),arena.z(),arena.radius(),arenaY,ram.getBlockY(),stage,blocked,site->{
+            var at=new BlockPos(site.x(),site.y(),site.z());
+            // A central support and clear feet are cheap rejections; a terrace is
+            // only accepted after validating its entire footprint below and above.
+            if(world.isOutsideBuildHeight(at.below()) || !world.hasChunkAt(at))return false;
+            if(!world.getBlockState(at.below()).isFaceSturdy(world,at.below(),net.minecraft.core.Direction.UP))
+                return false;
+            t.snapTo(site.x()+.5,site.y(),site.z()+.5,0,0);
             var b=t.getBoundingBox();
-            if(!world.getWorldBorder().isWithinBounds(b) ||
-                    !world.hasChunksAt(BlockPos.containing(b.minX,b.minY,b.minZ),BlockPos.containing(b.maxX,b.maxY,b.maxZ))
+            if(world.isOutsideBuildHeight(BlockPos.containing(b.minX,Math.nextDown(b.maxY),b.minZ)) || !world.getWorldBorder().isWithinBounds(b)
+                    || arena.distanceSqr(b.minX,b.minZ)>arena.radius()*arena.radius()
+                    || arena.distanceSqr(b.minX,b.maxZ)>arena.radius()*arena.radius()
+                    || arena.distanceSqr(b.maxX,b.minZ)>arena.radius()*arena.radius()
+                    || arena.distanceSqr(b.maxX,b.maxZ)>arena.radius()*arena.radius()
+                    || !world.hasChunksAt(BlockPos.containing(b.minX,b.minY,b.minZ),BlockPos.containing(b.maxX,b.maxY,b.maxZ))
                     || !world.noCollision(t,b) || world.containsAnyLiquid(b)
-                    || !world.getEntities(t,b,e->e instanceof LivingEntity).isEmpty())continue;
-            boolean supported=true;
-            for(double x=b.minX+.5;x<b.maxX && supported;x++)for(double z=b.minZ+.5;z<b.maxZ;z++){
-                if(world.noCollision(t,new AABB(x-.15,b.minY-.08,z-.15,x+.15,b.minY,z+.15))){
-                    supported=false;break;
-                }
+                    || !world.getEntities(t,b,e->e instanceof LivingEntity).isEmpty())return false;
+            for(double x=b.minX+.5;x<b.maxX;x++)for(double z=b.minZ+.5;z<b.maxZ;z++){
+                var support=BlockPos.containing(x,b.minY-.01,z);
+                if(!world.getBlockState(support).isFaceSturdy(world,support,net.minecraft.core.Direction.UP))
+                    return false;
             }
-            if(!supported)continue;
-            t.addTag("copimine.event");t.addTag("copimine.gen."+ram.generation());
-            t.setup(ram.generation(),stage+1);
-            t.animate(false);
-            if(!world.addFreshEntity(t))return false;
-            tower=t;rest=54;blocked=0;deployed=false;arranged=false;
-            sound(t,SoundEvents.BEACON_ACTIVATE,.6f);
             return true;
-        }
-        return false;
+        }))return false;
+        t.addTag("copimine.event");t.addTag("copimine.gen."+ram.generation());
+        t.setup(ram.generation(),stage+1);
+        t.animate(false);
+        if(!world.addFreshEntity(t))return false;
+        tower=t;rest=54;blocked=0;deployed=false;arranged=false;
+        sound(t,SoundEvents.BEACON_ACTIVATE,.6f);
+        return true;
     }
     private double contact(Entity e,Vec3 delta) {
         var b=e.getBoundingBox();
@@ -162,6 +156,17 @@ public final class SiegeEncounter implements Trample.Output {
     }
     private void turn(float yaw){
         ram.setYRot(yaw);ram.setYBodyRot(yaw);ram.setYHeadRot(yaw);
+    }
+    // Give a player holding the line in front of a tower a chance to draw the next rush.
+    private double baitScore(ServerPlayer player){
+        var v=player.position().subtract(ram.position()).multiply(1,0,1);
+        double score=v.length()+(ram.hasLineOfSight(player)?0:20);
+        if(tower!=null && v.length()>5){
+            var t=tower.position().subtract(ram.position()).multiply(1,0,1);
+            double along=t.dot(v.normalize());
+            if(along>4 && along<v.length()+12 && t.subtract(v.normalize().scale(along)).length()<4)score-=14;
+        }
+        return score;
     }
     public boolean advance(List<ServerPlayer> players) {
         party=players;
@@ -189,7 +194,7 @@ public final class SiegeEncounter implements Trample.Output {
             drive=null;stomp=null;focus=null;ram.stopStomp();ram.motion(0);return true;
         }
         var target=party.stream().filter(p->p.getUUID().equals(focus)).findFirst().orElseGet(()->
-            party.stream().min(Comparator.comparingDouble(p->p.distanceToSqr(ram))).orElseThrow());
+            party.stream().min(Comparator.comparingDouble(this::baitScore)).orElseThrow());
         focus=target.getUUID();
         var delta=target.position().subtract(ram.position());
         long now=world.getGameTime();

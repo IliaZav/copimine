@@ -15,13 +15,18 @@ public final class RunState {
     public int target;
     public double bossHealth;
     public int bossPhase;
+    public boolean defeated;
+    public final Map<String,Long> cooldowns=new HashMap<>();
     public int ramPlate=7;
+    public boolean ramDefeated;
     public int deliveries;
     public int cycles;
     public boolean bossRepelDone;
     public boolean bossDestruction20;
     public boolean bossDestruction10;
+    public String lastSealState="";
     public final LinkedHashSet<UUID> roster=new LinkedHashSet<>();
+    public final Set<String> deliveredCharges=new LinkedHashSet<>();
     public final LinkedHashSet<String> paid=new LinkedHashSet<>();
     public boolean official;
 
@@ -34,6 +39,24 @@ public final class RunState {
     public boolean active(){
         return !phase.equals("UNCONFIGURED") && !phase.equals("UNLOCKED") && !phase.equals("CLEAN");
     }
+    /** Preserve proven victory when converting an interrupted attempt to recovery. */
+    void checkpointInterruptedVictory(){
+        if("BOSS_FINISH".equals(phase) || "VICTORY_PROCESSING".equals(phase))
+            defeated=true;
+    }
+    boolean shouldResumeVictory(){return wave>=8 && defeated;}
+    boolean waveObjectiveComplete(){
+        return switch(wave){
+            case 1->deliveries>=3;
+            case 2,3->progress>=3;
+            case 4->target>=3 && target<=6 && progress>=target;
+            case 5->target>=5 && target<=10 && progress>=target;
+            case 6->ramDefeated;
+            case 7->progress>=4;
+            default->false;
+        };
+    }
+
     public void save(Path file) throws IOException {
         Files.createDirectories(file.getParent());
         var p=new Properties();
@@ -43,16 +66,21 @@ public final class RunState {
         p.setProperty("progress",Integer.toString(progress));
         p.setProperty("target",Integer.toString(target));
         p.setProperty("bossHealth",Double.toString(bossHealth));
+        p.setProperty("defeated",Boolean.toString(defeated));
+        cooldowns.forEach((key,value)->p.setProperty("seal."+key,value.toString()));
         p.setProperty("bossPhase",Integer.toString(bossPhase));
         p.setProperty("ramPlate",Integer.toString(ramPlate));
+        p.setProperty("ramDefeated",Boolean.toString(ramDefeated));
         p.setProperty("deliveries",Integer.toString(deliveries));
         p.setProperty("cycles",Integer.toString(cycles));
         p.setProperty("bossRepelDone",Boolean.toString(bossRepelDone));
         p.setProperty("bossDestruction20",Boolean.toString(bossDestruction20));
         p.setProperty("bossDestruction10",Boolean.toString(bossDestruction10));
+        p.setProperty("lastSealState",lastSealState);
         p.setProperty("official",Boolean.toString(official));
         p.setProperty("roster",roster.stream().map(UUID::toString).reduce("",(a,b)->a.isEmpty()?b:a+","+b));
         p.setProperty("paid",String.join(",",paid));
+        p.setProperty("deliveredCharges",String.join(",",deliveredCharges));
         var tmp=Files.createTempFile(file.getParent(),"run-",".tmp");
         try {
             try(var out=Files.newOutputStream(tmp)){p.store(out,"CopiMine End Rift attempt");}
@@ -71,16 +99,26 @@ public final class RunState {
             s.progress=Integer.parseInt(p.getProperty("progress","0"));
             s.target=Integer.parseInt(p.getProperty("target","0"));
             s.bossHealth=Double.parseDouble(p.getProperty("bossHealth","0"));
+            s.defeated=Boolean.parseBoolean(p.getProperty("defeated","false"));
+            for(var k:p.stringPropertyNames())if(k.startsWith("seal."))
+                s.cooldowns.put(k.substring(5),Math.clamp(Long.parseLong(p.getProperty(k)),0L,3000L));
             s.bossPhase=Integer.parseInt(p.getProperty("bossPhase","0"));
             s.ramPlate=Integer.parseInt(p.getProperty("ramPlate","7"));
+            s.ramDefeated=Boolean.parseBoolean(p.getProperty("ramDefeated","false"));
             s.deliveries=Integer.parseInt(p.getProperty("deliveries","0"));
             s.cycles=Integer.parseInt(p.getProperty("cycles","0"));
+            // Read the transitional receipt as well as native Astra checkpoints.
+            s.defeated|=Boolean.parseBoolean(p.getProperty("bossDefeated","false"));
+            s.checkpointInterruptedVictory();
             s.bossRepelDone=Boolean.parseBoolean(p.getProperty("bossRepelDone","false"));
             s.bossDestruction20=Boolean.parseBoolean(p.getProperty("bossDestruction20","false"));
             s.bossDestruction10=Boolean.parseBoolean(p.getProperty("bossDestruction10","false"));
+            s.lastSealState=p.getProperty("lastSealState","");
             s.official=Boolean.parseBoolean(p.getProperty("official","false"));
             for(String id:p.getProperty("roster","").split(",")) if(!id.isBlank()) s.roster.add(UUID.fromString(id));
             for(String id:p.getProperty("paid","").split(",")) if(!id.isBlank()) s.paid.add(id);
+            for(String id:p.getProperty("deliveredCharges","").split(","))
+                if(!id.isBlank())s.deliveredCharges.add(UUID.fromString(id).toString());
         } catch(RuntimeException e){throw new IOException("Invalid attempt state",e);}
         return s;
     }

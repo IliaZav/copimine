@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+src=$(cd "$(dirname "$0")" && pwd)
+release=$(cd "$src/../../../build/fabric-26.4" && pwd)
+mode=${1:-combat}
+case "$mode" in
+    combat) opt=copimine.test.runtime; marker=COPIMINE_COMBAT_FIXTURE ;;
+    siege) opt=copimine.test.siege; marker=COPIMINE_SIEGE_TERRAIN ;;
+    *) echo "Fixture must be combat or siege" >&2; exit 2 ;;
+esac
+out=$(mktemp -d "${TMPDIR:-/tmp}/copimine-$mode.XXXXXX")
+echo "Fixture log: $out/runtime.log"
+
+port=$(python3 - <<'PY'
+import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+)
+
+sha256sum "$release/CopiMine-26.4-preview.jar"
+bash "$src/build-fixture.sh" "$out" "$mode"
+mkdir -p "$out/server/mods"
+cp "$release/CopiMine-26.4-preview.jar" "$out/copimine-$mode-fixture.jar" "$out/server/mods/"
+ln -s "$release/libraries" "$out/server/libraries"
+ln -s "$release/server.jar" "$out/server/server.jar"
+cp "$release/fabric-server-launch.jar" "$out/server/"
+
+cd "$out/server"
+printf 'eula=true\n' > eula.txt
+cat > server.properties <<PROPERTIES
+online-mode=true
+enforce-secure-profile=true
+server-ip=127.0.0.1
+server-port=$port
+enable-status=false
+level-name=fixture-flat
+level-type=minecraft:flat
+generate-structures=false
+view-distance=5
+simulation-distance=5
+PROPERTIES
+COPIMINE_FEED_PORT=0 timeout 160 java "-D$opt=true" -Xms512m -Xmx1500m \
+    -jar fabric-server-launch.jar nogui > "$out/runtime.log" 2>&1 || {
+    tail -80 "$out/runtime.log"; exit 1;
+}
+if ! grep -q "$marker PASS" "$out/runtime.log"; then
+    tail -80 "$out/runtime.log"
+    exit 1
+fi
+grep "$marker" "$out/runtime.log"

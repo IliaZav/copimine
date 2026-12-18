@@ -62,17 +62,35 @@ public final class ServiceScreen extends Screen {
         btn(267,7,23,"×",this::onClose);
         switch(frame.page()){
             case "bank"->{
-                title="БАНК    /    "+data.getFirst();hint="Последние операции";
+                title="БАНК    /    "+data.getFirst();hint="Взнос • возьмите AR в руку";
                 text=data.size()==1?List.of("Операций пока нет"):data.subList(1,data.size());pages();
                 field(14,150,"Получатель",16,s->recipient=s);field(170,116,"Сумма AR",10,s->amount=s);
-                btn(14,153,100,"Обновить",()->send("cmeco"));
+                btn(14,153,48,"Топ",()->send("cmeco top"));
+                btn(65,153,51,"История",()->send("cmeco history"));
                 btn(120,153,166,"Проверить перевод",()->{
                     if(recipient.matches("[A-Za-z0-9_]{1,16}") && amount.matches("[1-9][0-9]{0,9}") && Long.parseLong(amount)<=1000000000L)
                         send("cmeco payname "+recipient+" "+amount);
                     else hint="Укажите ник и сумму от 1 до 1 млрд";
                 });
-                btn(14,175,100,"Топ счетов",()->send("cmeco top"));
-                btn(120,175,166,"История в чате",()->send("cmeco history"));
+                btn(14,175,85,"Внести AR",()->send("cmeco deposit"));
+                btn(103,175,88,"Снять",()->{
+                    if(amount.matches("[1-9][0-9]{0,6}") && Long.parseLong(amount)<=1000000)send("cmeco withdraw "+amount);
+                    else hint="Введите сумму от 1 до 1 млн";
+                });
+                btn(195,175,91,"Лавка",()->send("cmshop"));
+            }
+            case "cash"->{
+                title="СНЯТИЕ  /  "+data.getFirst();hint="Купюра будет ждать в лавке";
+                text=List.of("Сумма спишется со счёта.","Купюру можно передать игроку.","Погашение возможно один раз.");
+                btn(14,175,130,"Назад",()->send("cmeco"));
+                btn(150,175,136,"Снять",()->{if(data.get(1).matches("[a-f0-9-]{36}"))send("cmeco cash "+data.get(1));});
+            }
+            case "shop"->{
+                title="ЛАВКА  /  выдача";hint="Покупка на сайте • здесь только получение";
+                text=data;pages();
+                btn(14,153,131,"Банк",()->send("cmeco"));
+                btn(150,153,136,"Обновить",()->send("cmshop"));
+                btn(14,175,272,"Забрать первый предмет",()->send("cmshop claim"));
             }
             case "bankTop"->{
                 accent=0xffd9a441;title="ТОП БАЛАНСОВ";hint="Активные счета AR";
@@ -132,11 +150,16 @@ public final class ServiceScreen extends Screen {
                 text=data.subList(2,data.size()-1);
                 btn(14,153,272,"Новая смесь",()->send("cmlab"));
             }
+            case "pickupReceipt"->{
+                title="КВИТАНЦИЯ • ЛАВКА";hint="Выдача подтверждена";
+                text=List.of(data.get(0),"ID получения",data.get(1));
+                btn(14,153,272,"В лавку",()->send("cmshop"));
+            }
             default->{title="COPIMINE";hint=data.getFirst();}
         }
     }
     private boolean banking(){
-        return switch(frame.page()){case "bank","confirm","issue","receipt","bankTop"->true;default->false;};
+        return switch(frame.page()){case "bank","shop","cash","confirm","issue","receipt","pickupReceipt","bankTop"->true;default->false;};
     }
     private static final String[] MINT={
         "......ggg......","....ggwyggg....","..ggwygggyygg..","ggwyggggggyyggg",

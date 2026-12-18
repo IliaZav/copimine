@@ -2,6 +2,7 @@ package me.copimine.fabric.narcotics;
 
 import java.util.*;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -31,7 +32,11 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
     private Laboratory laboratory;
     static Laboratory laboratory(){return INSTANCE==null?null:INSTANCE.laboratory;}
     public static String hint(String id){return Laboratory.hint(id);}
-    private record Trip(int start,int length,int[] phases){}
+    private record Trip(int start,int length,int[] phases,ServerLevel level,int entityId,Set<UUID> viewers){
+        Trip(ServerPlayer player,int length,int[] phases){
+            this(player.level().getServer().getTickCount(),length,phases,player.level(),player.getId(),new HashSet<>());
+        }
+    }
     private static final Map<UUID,Trip> trips=new HashMap<>();
     public enum Narcotic { BORSHEVIK, CHUPS, DRUN, FETA, GIRION, KOLA, SBP, SOS, ZHUZEVO, ASHVEIL, SOULFIRE, VOIDTEAR }
     public static String nameOf(String id){
@@ -67,7 +72,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
                     if(i>0 && phases[i-1]==k)k=(k+1)%6;
                     phases[i]=k;
                 }
-                var trip=new Trip(user.level().getServer().getTickCount(),phases.length*80,phases);
+                var trip=new Trip(user,phases.length*80,phases);
                 trips.put(user.getUUID(),trip);surge(user,phases[0]);
                 user.getCooldowns().addCooldown(stack,trip.length+200);
                 if(!user.getAbilities().instabuild)stack.shrink(1);
@@ -87,7 +92,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
             };
             if(player instanceof net.minecraft.server.level.ServerPlayer p){
                 me.copimine.fabric.Panel.show(p,"trip",effect.name());
-                trips.put(p.getUUID(),new Trip(p.level().getServer().getTickCount(),160,null));
+                trips.put(p.getUUID(),new Trip(p,160,null));
                 sendTripVisual(p,tripMode(type),160);
             }
             player.addEffect(new MobEffectInstance(potion,effect==EndRiftAiPolicy.NarcoticEffect.INVERT?120:160,
@@ -126,10 +131,22 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
         };
     }
     private static void sendTripVisual(net.minecraft.server.level.ServerPlayer player,String mode,int ticks){
-        var packet=new me.copimine.fabric.Protocol.TripVisual(player.getId(),player.getUUID(),mode,ticks);
+        var trip=trips.get(player.getUUID());
+        if(trip==null)return;
+        var packet=new me.copimine.fabric.Protocol.TripVisual(trip.entityId,player.getUUID(),mode,ticks);
         for(var target:player.level().getServer().getPlayerList().getPlayers())
-            if(target.level()==player.level() && target.distanceToSqr(player)<=96*96 && ServerPlayNetworking.canSend(target,me.copimine.fabric.Protocol.TripVisual.ID))
+            if(target.level()==trip.level && target.distanceToSqr(player)<=96*96 && ServerPlayNetworking.canSend(target,me.copimine.fabric.Protocol.TripVisual.ID)){
                 ServerPlayNetworking.send(target,packet);
+                trip.viewers.add(target.getUUID());
+            }
+    }
+    private static void clearTrip(net.minecraft.server.MinecraftServer server,UUID owner,Trip trip){
+        var packet=new me.copimine.fabric.Protocol.TripVisual(trip.entityId,owner,"NONE",0);
+        for(var id:trip.viewers){
+            var target=server.getPlayerList().getPlayer(id);
+            if(target!=null && ServerPlayNetworking.canSend(target,me.copimine.fabric.Protocol.TripVisual.ID))
+                ServerPlayNetworking.send(target,packet);
+        }
     }
     private static void surge(ServerPlayer p,int phase){
         String mode=switch(phase){case 0->"VOID";case 1->"GIANT";case 2->"TINY";case 3->"ASH";case 4->"SOUL";default->"RAINBOW";};
@@ -170,8 +187,10 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
             var trip=entry.getValue();
             int age=server.getTickCount()-trip.start;
             var p=server.getPlayerList().getPlayer(entry.getKey());
-            if(p==null||!p.isAlive()||p.isSpectator()||age>=trip.length){
-                if(p!=null){sendTripVisual(p,"NONE",0);me.copimine.fabric.Panel.show(p,"trip","RESET");}
+            if(p==null||!p.isAlive()||p.isSpectator()||p.level()!=trip.level||p.getId()!=trip.entityId
+                    ||!me.copimine.fabric.auth.AuthModule.isAuthenticated(p)||age>=trip.length){
+                clearTrip(server,entry.getKey(),trip);
+                if(p!=null)me.copimine.fabric.Panel.show(p,"trip","RESET");
                 it.remove();continue;
             }
             if(trip.phases!=null && age>0 && age%80==0)surge(p,trip.phases[age/80]);
@@ -188,7 +207,16 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
         laboratory=new Laboratory();
         laboratory.register();
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
-                (handler,server)->trips.remove(handler.player.getUUID()));
+                (handler,server)->{
+                    var owner=handler.player.getUUID();
+                    var trip=trips.remove(owner);
+                    if(trip!=null){
+                        trip.viewers.remove(owner);
+                        clearTrip(server,owner,trip);
+                    }
+                    for(var active:trips.values())active.viewers.remove(owner);
+                });
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(server->trips.clear());
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(this::tickTrips);
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmnarcotics").requires(hasPermission(

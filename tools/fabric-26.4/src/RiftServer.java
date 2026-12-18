@@ -84,6 +84,10 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 !(w instanceof net.minecraft.server.level.ServerLevel level)||!RiftService.get().eventBlock(level,pos));
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register(
                 (entity,source)->RiftService.get().recordDeath(entity));
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,base,actual,blocked)->{
+            if(actual>0 && !blocked && entity instanceof ServerPlayer player)
+                RiftService.get().interruptChargeDelivery(player);
+        });
         net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity,source,amount)->{
             var direct=source.getDirectEntity();
             if(direct instanceof net.minecraft.world.entity.projectile.arrow.Arrow arrow
@@ -135,7 +139,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
                 .then(literal("resume").executes(c->RiftService.get().resume(c.getSource().getPlayerOrException())))
                 .then(literal("resumeempty").executes(c->{
                     int result=RiftService.get().resumeEmpty(c.getSource().getServer());
-                    c.getSource().sendSuccess(()->Component.literal(result==1?"Попытка восстановлена":"Нет восстановления"),false);
+                    c.getSource().sendSuccess(()->Component.literal(result==1?"Восстановление поставлено в очередь; см. cmrift status":"Нет доступного восстановления"),false);
                     return result;
                 }))
                 .then(literal("cleanup").executes(c->{if(RiftService.get().active() || !RiftService.get().cleanup(true))return 0;stop();
@@ -201,7 +205,7 @@ public final class RiftServer implements DedicatedServerModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             this.server=server;
             RiftService.get().attach(server);
-            System.out.println("COPIMINE_RIFT_READY 26.4 event-runtime-v3");
+            System.out.println("COPIMINE_RIFT_READY 26.4 event-runtime-v"+Protocol.VERSION);
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             stop();

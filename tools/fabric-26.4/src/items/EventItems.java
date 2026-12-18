@@ -13,6 +13,7 @@ public final class EventItems {
             new ChargeItem(new Item.Properties().stacksTo(64)
                     .setId(ResourceKey.create(Registries.ITEM,Identifier.fromNamespaceAndPath("copimine","rift_charge")))
                     .rarity(net.minecraft.world.item.Rarity.EPIC)));
+    public static final Item NOTE=item("ar_note",1);
     public static final Item SEAL=item("rift_seal",1);
     private static Item item(String name,int stack){
         var key=ResourceKey.create(Registries.ITEM,Identifier.fromNamespaceAndPath("copimine",name));

@@ -6,10 +6,10 @@ import java.util.UUID;
 public final class GuardianDirector {
     public enum Skill {
         SWIPE(8,13,28), CLEAVE(9,21,39), CRUSH(10,28,47), SHOVE(11,16,34),
-        BEAM(1,38,61), SLAM(2,30,58), FAN(3,24,51), FURNACE(4,36,82);
+        BEAM(1,38,61), SLAM(2,30,58), FAN(3,24,51), FURNACE(4,36,82), CHEST(17,46,86);
         public final int id,impact,ticks;
         Skill(int id,int impact,int ticks){this.id=id;this.impact=impact;this.ticks=ticks;}
-        public boolean physical(){return id>=8;}
+        public boolean physical(){return id>=8 && id<=11;}
     }
     public record Cast(Skill skill,UUID target,double x,double y,double z,long start){
         public int left(long tick){return skill.ticks-(int)(tick-start);}
@@ -47,9 +47,9 @@ public final class GuardianDirector {
         if(form<3 && now>=magicReady && (ranged<2 || distance>9) && (distance>5 || combo>=2)){
             int step=special++;
             skill=switch(form){
-                case 0->distance<=10?Skill.SLAM:Skill.BEAM;
-                case 1->distance>18?Skill.BEAM:step%2==1?Skill.FAN:Skill.FURNACE;
-                default->distance>12||step%2==0?Skill.FURNACE:Skill.SLAM;
+                case 0->distance<=10 && (nearby>=2 || step%2==0)?Skill.SLAM:Skill.BEAM;
+                case 1->distance>18 && step%2==0?Skill.BEAM:distance>9?Skill.CHEST:step%2==1?Skill.FAN:Skill.FURNACE;
+                default->step%3==0?Skill.FURNACE:distance>12?(step%3==1?Skill.CHEST:Skill.FAN):Skill.SLAM;
             };
             ranged++;combo=0;magicReady=now+skill.ticks+100-24*form;
         }else{

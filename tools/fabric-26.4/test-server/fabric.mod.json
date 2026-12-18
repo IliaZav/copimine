@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_test_runtime",
+  "version": "1.0.0",
+  "name": "CopiMine lifecycle fixture (test only)",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.CombatFixture"]},
+  "depends": {"fabricloader": "*", "fabric-api": "*", "minecraft": "26.4", "copimine_rift": "*"}
+}

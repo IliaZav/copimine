@@ -48,7 +48,10 @@ final class ShopTools {
             p.addEffect(new MobEffectInstance(MobEffects.HASTE,220,2,false,false));
             ShopPowers.cooldown(p,item);
         }
-        if(item.ability==WIDE && held.isCorrectToolForDrops(initial)){
+        if(item.ability==WIDE && !ore(initial) && !initial.hasBlockEntity() &&
+                (initial.is(BlockTags.BASE_STONE_OVERWORLD)||initial.is(BlockTags.BASE_STONE_NETHER)
+                 ||initial.is(Blocks.STONE)||initial.is(Blocks.COBBLESTONE)||initial.is(Blocks.COBBLED_DEEPSLATE))
+                && held.isCorrectToolForDrops(initial)){
             boolean vertical=Math.abs(p.getXRot())>52;
             boolean x=p.getDirection().getAxis()==Direction.Axis.X;
             for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
@@ -73,11 +76,17 @@ final class ShopTools {
             var origin=queue.remove();
             for(var side:Direction.values()){
                 var q=origin.relative(side);
+                if(tree&&q.getY()<pos.getY())continue;
                 if(!seen.add(q)||!w.hasChunkAt(q)||!w.getBlockState(q).is(initial.getBlock()))continue;
                 if(breakOne(p,q,held)){queue.add(q);if(++mined>=cap)break;}
             }
         }
-        if(mined>1)ShopPowers.cooldown(p,item);
+        if(mined>1){
+            ShopPowers.cooldown(p,item);
+            w.sendParticles(tree?ParticleTypes.HAPPY_VILLAGER:ParticleTypes.CRIT,pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5,
+                Math.min(8,mined),.32,.42,.32,.035);
+            w.playSound(null,pos,tree?SoundEvents.SWEET_BERRY_BUSH_PICK_BERRIES:SoundEvents.AMETHYST_BLOCK_CHIME,SoundSource.BLOCKS,.38f,1.24f);
+        }
     }
     static boolean harvest(ServerPlayer p,BlockPos pos,ItemStack held){
         if(!p.getMainHandItem().equals(held)||!ripe(p,pos))return false;
@@ -89,6 +98,7 @@ final class ShopTools {
         return n>0;
     }
     private static boolean ripe(ServerPlayer p,BlockPos cell){
+        if(!p.level().hasChunkAt(cell))return false;
         var state=p.level().getBlockState(cell);
         return state.getBlock() instanceof CropBlock crop&&crop.isMaxAge(state);
     }
@@ -99,6 +109,11 @@ final class ShopTools {
         for(int i=0;i<36;i++)if(p.getInventory().getItem(i).is(Items.ARROW)){slot=i;break;}
         if(slot<0&&!p.isCreative()){
             p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Нужна обычная стрела"));return false;
+        }
+        if(a==BRIDGE && !p.isCreative()){
+            boolean stones=false;
+            for(int i=0;i<36;i++)if(p.getInventory().getItem(i).is(Items.COBBLESTONE)){stones=true;break;}
+            if(!stones){p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Для моста нужен булыжник"));return false;}
         }
         if(!p.isCreative())p.getInventory().getItem(slot).shrink(1);
         shots.put(p.getUUID(),new Bolt(p,a));
@@ -143,7 +158,13 @@ final class ShopTools {
             }
             at=end;velocity=velocity.add(0,-.023,0);
             if(!stopped)return false;
-            if(ability==BLINK)ShopPowers.relocate(p,level,hit.getBlockPos().relative(hit.getDirection()));
+            if(ability==BLINK){
+                var landing=hit.getBlockPos().relative(hit.getDirection());
+                if(level.hasChunkAt(landing)&&ShopPowers.relocate(p,level,landing)){
+                    level.playSound(null,p.blockPosition(),SoundEvents.ENDERMAN_TELEPORT,SoundSource.PLAYERS,.65f,1.2f);
+                    level.sendParticles(ParticleTypes.PORTAL,p.getX(),p.getY()+.6,p.getZ(),12,.3,.45,.3,.1);
+                }else p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Нет места для безопасного переноса"));
+            }
             if(ability==BLAST){
                 level.sendParticles(ParticleTypes.EXPLOSION,at.x,at.y,at.z,3,.6,.35,.6,.04);
                 level.playSound(null,BlockPos.containing(at),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.PLAYERS,.8f,1.3f);
@@ -159,17 +180,23 @@ final class ShopTools {
             if(!ShopPowers.canEdit(p,pos))return false;
             if(!level.getBlockState(pos).isAir())return true;
             if(!level.getEntities((Entity)null,new AABB(pos),e->e instanceof LivingEntity).isEmpty())return false;
+            if(p.isCreative())return level.setBlock(pos,Blocks.COBBLESTONE.defaultBlockState(),3);
             for(int i=0;i<36;i++){
                 var stack=p.getInventory().getItem(i);
                 if(!stack.is(Items.COBBLESTONE))continue;
                 if(!level.setBlock(pos,Blocks.COBBLESTONE.defaultBlockState(),3))return false;
-                if(!p.isCreative())stack.shrink(1);
+                stack.shrink(1);
+                if(age%4==0)level.playSound(null,pos,SoundEvents.ANVIL_LAND,SoundSource.BLOCKS,.12f,1.6f);
                 return true;
             }
             return false;
         }
     }
     static void init(){
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.DISCONNECT.register(
+            (handler,server)->shots.remove(handler.player.getUUID()));
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(
+            server->{shots.clear();mining.clear();});
         ServerTickEvents.END_SERVER_TICK.register(server->shots.values().removeIf(Bolt::step));
         PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,block)->{
             if(!(player instanceof ServerPlayer p)||p.isCreative()||p.isShiftKeyDown()||!ShopPowers.eligible(p))return;

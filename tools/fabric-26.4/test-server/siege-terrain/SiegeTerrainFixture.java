@@ -1,0 +1,163 @@
+package me.copimine.fabric.test;
+
+import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.ReferenceCountUtil;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import me.copimine.fabric.RiftMobs;
+import me.copimine.fabric.event.RiftService;
+import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/** Separate local test mod. Placement, AI, movement and the collision path are the real ones. */
+public final class SiegeTerrainFixture implements DedicatedServerModInitializer {
+    final RiftService r=RiftService.get();
+    final List<Integer> cleared=new ArrayList<>();
+    ServerPlayer bait;
+    ServerLevel level;
+    EmbeddedChannel channel;
+    int x,y,z,started;
+    boolean done;
+    UUID arranged;
+    double maxTravel;
+    Vec3 ramOrigin;
+    @Override public void onInitializeServer(){
+        if(!Boolean.getBoolean("copimine.test.siege"))throw new IllegalStateException("test-only mod requires explicit opt-in");
+        ServerTickEvents.END_SERVER_TICK.register(this::tick);
+    }
+    static void require(boolean passed,String detail){if(!passed)throw new AssertionError(detail);}
+    private <T extends Entity> List<T> alive(Class<T> type){
+        return level.getEntitiesOfClass(type,new AABB(x-46,y-10,z-46,x+46,y+30,z+46),Entity::isAlive);
+    }
+    private void terrain(){
+        // Five-block raised plateau, lower edges, a trench and a two-block
+        // obstacle rejecting the natural first tower footprint at +22/+0.
+        for(int dx=-38;dx<=38;dx++)for(int dz=-38;dz<=38;dz++){
+            double radius=Math.hypot(dx,dz);
+            if(radius>38)continue;
+            int rise=(dx<=-26&&dz>=5&&dz<=15)?0:radius>35?2:5;
+            for(int dy=0;dy<rise;dy++)
+                level.setBlock(new BlockPos(x+dx,y+dy,z+dz),Blocks.STONE.defaultBlockState(),2);
+        }
+        level.setBlock(new BlockPos(x+22,y+5,z),Blocks.OBSIDIAN.defaultBlockState(),2);
+        level.setBlock(new BlockPos(x+22,y+6,z),Blocks.OBSIDIAN.defaultBlockState(),2);
+    }
+    private ServerPlayer spawnBait(MinecraftServer server){
+        var profile=new GameProfile(UUID.randomUUID(),"SiegeFixtureBait");
+        var cookie=CommonListenerCookie.createInitial(profile,false);
+        var p=new ServerPlayer(server,level,profile,cookie.clientInformation());
+        var connection=new Connection(PacketFlow.SERVERBOUND);
+        channel=new EmbeddedChannel(connection);
+        server.getPlayerList().placeNewPlayer(connection,p,cookie);
+        p.snapTo(x+.5,y+5,z+.5,0,0);
+        // The fixture only drives aim. The ram, tower and enemy rules are unchanged.
+        p.setGameMode(GameType.CREATIVE);
+        return p;
+    }
+    private Vec3 offset(RiftMobs.Tower t,double dx,double dz,double distance){
+        return new Vec3(t.getX()+dx*distance,t.getY(),t.getZ()+dz*distance);
+    }
+    private boolean legal(Vec3 p,AABB relative,Entity entity){
+        var b=relative.move(p);
+        return Math.hypot(p.x-x-.5,p.z-z-.5)<36 && level.noCollision(entity,b)
+                && !level.containsAnyLiquid(b)
+                && level.getBlockState(BlockPos.containing(p.x,p.y-.1,p.z))
+                .isFaceSturdy(level,BlockPos.containing(p.x,p.y-.1,p.z),Direction.UP);
+    }
+    private void arrange(RiftMobs.Ram ram,RiftMobs.Tower tower){
+        var ramBox=ram.getBoundingBox().move(ram.position().scale(-1));
+        var playerBox=bait.getBoundingBox().move(bait.position().scale(-1));
+        for(int direction=0;direction<8;direction++){
+            double angle=direction*Math.PI/4;
+            double dx=Math.cos(angle),dz=Math.sin(angle);
+            var from=offset(tower,dx,dz,10.5);
+            var beyond=offset(tower,dx,dz,-5.5);
+            if(!legal(from,ramBox,ram)||!legal(beyond,playerBox,bait))continue;
+            boolean usable=true;
+            for(double d=10;d>=4.5;d-=.4)
+                if(!legal(offset(tower,dx,dz,d),ramBox,ram)){usable=false;break;}
+            if(!usable)continue;
+            float yaw=(float)Math.toDegrees(Math.atan2(dx,-dz));
+            ram.snapTo(from.x,from.y,from.z,yaw,0);
+            ram.setDeltaMovement(Vec3.ZERO);
+            bait.snapTo(beyond.x,beyond.y,beyond.z,yaw,0);
+            bait.setDeltaMovement(Vec3.ZERO);
+            ramOrigin=from;
+            arranged=tower.getUUID();
+            return;
+        }
+        throw new AssertionError("test terrain has no collision-free bait lane for tower "+tower.form());
+    }
+    void tick(MinecraftServer server){
+        if(done || server.getTickCount()<25)return;
+        try{
+            if(channel!=null){Object p;while((p=channel.readOutbound())!=null)ReferenceCountUtil.release(p);}
+            if(level==null){
+                level=server.overworld();
+                var spawn=level.getRespawnData().pos();
+                x=spawn.getX();z=spawn.getZ();
+                y=level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z);
+                terrain();
+                require(r.setArenaAt(server,x+.5,y,z+.5,40)==1,"arena setup");
+                bait=spawnBait(server);
+                require(r.wave(bait,6)==1,"wave entry");
+                started=server.getTickCount();
+                return;
+            }
+            require(server.getTickCount()-started<1800,"timeout; forms="+cleared+" max ram travel="+maxTravel+" status="+r.statusLine());
+            require(!r.phase().name().equals("RECOVERY_REQUIRED"),"event recovery "+r.statusLine());
+            var ram=alive(RiftMobs.Ram.class).stream().findFirst().orElse(null);
+            if(ram==null)return;
+            var tower=alive(RiftMobs.Tower.class).stream().filter(t->t.form()<7&&!t.collapsing())
+                    .max(Comparator.comparingInt(RiftMobs.Tower::form)).orElse(null);
+            if(ramOrigin!=null)maxTravel=Math.max(maxTravel,ram.position().distanceTo(ramOrigin));
+            int broken=7-ram.armour();
+            if(broken>cleared.size()){
+                require(broken==cleared.size()+1,"skipped armour stage");
+                require(alive(RiftMobs.Tower.class).stream().anyMatch(t->t.form()==broken-1&&t.collapsing()),
+                        "armour removed without actual corresponding tower collapse");
+                require(maxTravel>=4,"not a real ram run-up");
+                cleared.add(broken);
+                System.out.println("COPIMINE_SIEGE_TERRAIN COLLISION stage="+broken+" travel="+maxTravel);
+                maxTravel=0;ramOrigin=null;
+            }
+            if(cleared.size()>=2){
+                require(r.stop(bait)==1,"wave cleanup failed");
+                require(alive(RiftMobs.Ram.class).isEmpty()&&alive(RiftMobs.Tower.class).isEmpty(),"ram or tower leaked");
+                require(level.getBlockState(new BlockPos(x+22,y+5,z)).is(Blocks.OBSIDIAN),"tower changed terrain");
+                done=true;
+                System.out.println("COPIMINE_SIEGE_TERRAIN PASS two real charges, terrainIntact=true stages="+cleared);
+                server.halt(false);
+                return;
+            }
+            if(tower!=null&&!tower.getUUID().equals(arranged)){
+                require(tower.getY()==y+5,"tower not on the raised terrace");
+                require(!tower.getBoundingBox().contains(x+22.5,y+5.5,z+.5),"tower accepted blocked first position");
+                System.out.println("COPIMINE_SIEGE_TERRAIN SPAWN stage="+tower.form()+" at="+tower.position()+" terraceRise=5");
+                arrange(ram,tower);
+            }
+        }catch(Throwable failure){
+            done=true;
+            System.err.println("COPIMINE_SIEGE_TERRAIN FAILED forms="+cleared);
+            failure.printStackTrace();
+            server.halt(false);
+        }
+    }
+}

@@ -1,6 +1,7 @@
 package me.copimine.fabric.artifacts;
 
 import java.util.*;
+import me.copimine.fabric.economy.EconomyModule;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.minecraft.core.Registry;
@@ -39,21 +40,59 @@ public final class Artifacts implements DedicatedServerModInitializer {
                     Identifier.fromNamespaceAndPath("copimine","artifact_"+id))));
             this.id=id;this.label=label;this.ability=ability;this.seconds=seconds;this.hint=hint;
         }
+        public String label(){return label;}
         public String id(){return id;}
         public Ability ability(){return ability;}
         @Override public Component getName(ItemStack stack){return Component.literal(label);}
         @Override public void appendHoverText(ItemStack stack,TooltipContext context,net.minecraft.world.item.component.TooltipDisplay display,
                 java.util.function.Consumer<Component> output,TooltipFlag flag){
             output.accept(Component.literal(hint).withStyle(net.minecraft.ChatFormatting.AQUA));
-            if(seconds>0)output.accept(Component.literal("Перезарядка   "+seconds+" с").withStyle(net.minecraft.ChatFormatting.GOLD));
+            String action=switch(ability){
+                case HELM,TANK,TREASURY->"Наденьте • срабатывает автоматически";
+                case BELT,SCYTHE,DRAGON,DUTY->"Атака в ближнем бою";
+                case VEIN,WIDE,FOREST,DIG,PROSPECT->"Добыча • Shift отключает эффект";
+                case TOTEM->"Держите в основной руке";
+                case REPAIR->"ПКМ • инструмент в другой руке";
+                case FARM->"Shift + ПКМ по зрелой культуре";
+                case BRIDGE->"ПКМ • стрела и булыжник";
+                case BLAST,BLINK->"ПКМ • одна обычная стрела";
+                case BOOST->"ПКМ в полёте на элитрах";
+                default->"ПКМ для применения";
+            };
+            output.accept(Component.literal(action).withStyle(net.minecraft.ChatFormatting.GRAY));
+            if(seconds>0 && ability!=Ability.HELM)output.accept(Component.literal("Перезарядка   "+seconds+" с").withStyle(net.minecraft.ChatFormatting.GOLD));
+        }
+        private boolean passive(){
+            return switch(ability){
+                case BELT,SCYTHE,DRAGON,DUTY,VEIN,WIDE,FOREST,DIG,PROSPECT,TOTEM,HELM,TANK,TREASURY->true;
+                default->false;
+            };
         }
         @Override public InteractionResult use(Level level,Player player,InteractionHand hand){
-            if(ability==Ability.HELM||ability==Ability.TANK||ability==Ability.TREASURY)return super.use(level,player,hand);
+            if(passive()||ability==Ability.FARM||ability==Ability.TORCH)return super.use(level,player,hand);
             if(level.isClientSide())return InteractionResult.SUCCESS;
             if(!(player instanceof ServerPlayer p))return InteractionResult.PASS;
             return ShopPowers.use(p,this,hand,null);
         }
         @Override public InteractionResult useOn(net.minecraft.world.item.context.UseOnContext ctx){
+            // Use the ordinary tool action on the actual held stack (including its wear).
+            Item tool=switch(ability){
+                case FARM->ctx.isSecondaryUseActive()?null:Items.NETHERITE_HOE;
+                case DIG->Items.NETHERITE_SHOVEL;
+                case FOREST,BELT->Items.NETHERITE_AXE;
+                default->null;
+            };
+            if(tool!=null){
+                if(ctx.getPlayer() instanceof ServerPlayer p&&!ShopPowers.canEdit(p,ctx.getClickedPos()))
+                    return InteractionResult.FAIL;
+                return tool.useOn(ctx);
+            }
+            if(passive())return super.useOn(ctx);
+            var clicked=ctx.getLevel().getBlockState(ctx.getClickedPos());
+            if(ability==Ability.BELL&&!ctx.isSecondaryUseActive()
+                    &&clicked.getBlock() instanceof net.minecraft.world.level.block.ChestBlock)return InteractionResult.PASS;
+            if(ability==Ability.FARM&&!(clicked.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop
+                    &&crop.isMaxAge(clicked)))return InteractionResult.PASS;
             if(ctx.getLevel().isClientSide())return InteractionResult.SUCCESS;
             if(!(ctx.getPlayer() instanceof ServerPlayer p))return InteractionResult.PASS;
             return ShopPowers.use(p,this,ctx.getHand(),ctx);
@@ -126,16 +165,22 @@ public final class Artifacts implements DedicatedServerModInitializer {
         });
         var artifacts=new ArrayList<Map<String,Object>>();
         ITEMS.forEach((id,item)->artifacts.add(Map.of("id",id,"name",displayName(id),
-                "ability",item.ability().name())));
+                "ability",item.ability().name(),"hint",item.hint,"cooldownSeconds",item.seconds)));
         me.copimine.fabric.PublicFeed.publish("artifacts",artifacts);
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
-            var root=literal("cmartifacts").requires(hasPermission(
-                    new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));
-            root.then(literal("list").executes(c->{
+            var root=literal("cmartifacts");
+            root.then(literal("claim").executes(c->EconomyModule.shop(
+                    c.getSource(),c.getSource().getPlayerOrException(),true))
+                .then(argument("delivery",net.minecraft.commands.arguments.StringArgument.string()).executes(c->
+                    EconomyModule.shop(c.getSource(),c.getSource().getPlayerOrException(),true,
+                        net.minecraft.commands.arguments.StringArgument.getString(c,"delivery")))));
+            root.then(literal("list").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN))).executes(c->{
                 c.getSource().sendSuccess(()->Component.literal("Артефакты: "+String.join(", ",ITEMS.keySet())),false);
                 return ITEMS.size();
             }));
-            root.then(literal("give").then(argument("player",net.minecraft.commands.arguments.EntityArgument.player())
+            root.then(literal("give").requires(hasPermission(
+                    new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
+                .then(argument("player",net.minecraft.commands.arguments.EntityArgument.player())
                 .then(argument("id",net.minecraft.commands.arguments.StringArgument.word())
                     .executes(c->{
                         var p=net.minecraft.commands.arguments.EntityArgument.getPlayer(c,"player");
@@ -147,9 +192,14 @@ public final class Artifacts implements DedicatedServerModInitializer {
                         }
                         var stack=new ItemStack(item);
                         stack.set(DataComponents.CUSTOM_NAME,Component.literal(displayName(id)));
-                        if(!p.getInventory().add(stack)){
+                        p.getInventory().add(stack);
+                        if(!stack.isEmpty()){
                             var drop=new net.minecraft.world.entity.item.ItemEntity(p.level(),p.getX(),p.getY()+.5,p.getZ(),stack);
-                            p.level().addFreshEntity(drop);
+                            drop.setTarget(p.getUUID());
+                            if(!p.level().addFreshEntity(drop)){
+                                c.getSource().sendFailure(Component.literal("Не удалось выдать артефакт: освободите место в инвентаре"));
+                                return 0;
+                            }
                         }
                         return 1;
                     }))));

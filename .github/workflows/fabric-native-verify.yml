@@ -1,0 +1,53 @@
+name: Fabric 26.4 native release checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tools/fabric-26.4/**'
+      - 'tools/minecraft-26.3/**'
+      - 'copimine-*/src/**'
+      - 'CopiMineClient/src/main/resources/**'
+      - 'db/migrations/**'
+      - 'resourcepacks/**'
+      - '.github/workflows/fabric-native-verify.yml'
+  push:
+    paths:
+      - 'tools/fabric-26.4/**'
+      - 'tools/minecraft-26.3/**'
+      - 'copimine-*/src/**'
+      - 'CopiMineClient/src/main/resources/**'
+      - 'db/migrations/**'
+      - 'resourcepacks/**'
+      - '.github/workflows/fabric-native-verify.yml'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      bank-fixture:
+        image: postgres:16
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:55439:5432
+        options: >-
+          --health-cmd "pg_isready -U runner -d postgres"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Native gameplay, persistence, economy and resource tests
+        run: python3 tools/fabric-26.4/build.py
+      - name: Record verified artifact digest
+        run: sha256sum build/fabric-26.4/CopiMine-26.4-preview.jar
+      - name: Migrations, receipt ownership, frozen accounts on disposable PostgreSQL
+        run: python3 tools/fabric-26.4/check_bank_fixture.py --disposable-port 55439

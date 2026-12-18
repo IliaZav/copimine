@@ -16,6 +16,7 @@ final class RecipeBook implements AutoCloseable {
     record Recipe(List<String> ingredients,int seconds,int yieldLimit,boolean nether,boolean enabled){}
     record Catalog(long revision, Map<String,Recipe> recipes){}
     static final String PATH="/api/v1/admin/alchemy/recipes";
+    private static final long MAX_REVISION=9_007_199_254_740_991L;
     private static final Gson JSON=new Gson();
     private final Path file;
     private final Set<String> outputs,materials;
@@ -39,7 +40,7 @@ final class RecipeBook implements AutoCloseable {
             int extra=0;
             for(var key:input)if(!r.ingredients.contains(key))extra++;
             if(extra==0 && input.size()==r.ingredients.size())
-                return new Result(e.getKey(),0,r.nether&&!nether);
+                return new Result(e.getKey(),0,r.nether!=nether);
             fewest=Math.min(fewest,extra);
         }
         return new Result(fewest>=3?"zhuzevo":"",fewest,false);
@@ -57,7 +58,7 @@ final class RecipeBook implements AutoCloseable {
     private Catalog decode(String body){
         var root=JsonParser.parseString(body).getAsJsonObject();
         require(root.size()==2);
-        long version=number(root,"revision",1,9007199254740991L);
+        long version=number(root,"revision",1,MAX_REVISION);
         var recipes=root.getAsJsonObject("recipes");
         require(recipes.keySet().equals(outputs));
         var map=new TreeMap<String,Recipe>();
@@ -82,6 +83,7 @@ final class RecipeBook implements AutoCloseable {
         Catalog input=decode(body);
         if(input.revision!=current.revision)return null;
         if(input.recipes.equals(current.recipes))return current;
+        if(input.revision==MAX_REVISION)throw new IOException("Alchemy revision limit reached");
         var next=new Catalog(Math.incrementExact(input.revision),input.recipes);
         Files.createDirectories(file.getParent());
         var tmp=Files.createTempFile(file.getParent(),"alchemy-",".tmp");

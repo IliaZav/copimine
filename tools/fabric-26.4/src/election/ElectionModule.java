@@ -36,15 +36,17 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     private final LinkedHashSet<UUID> secondRound=new LinkedHashSet<>();
     private final LinkedHashMap<UUID,String> names=new LinkedHashMap<>();
     private final List<History> history=new ArrayList<>();
+    private Properties committed;
     public record History(int cycle,String president,long endedAt){}
 
     @Override public void onInitializeServer(){
         INSTANCE=this;
-        load();
+        try{committed=ElectionStore.read(FILE);restore(committed);}
+        catch(IOException e){throw new IllegalStateException("Cannot read election state",e);}
         publish();
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{
             if(server.getTickCount()%200==0 && phase==Phase.PRESIDENT && System.currentTimeMillis()>=termEnd){
-                clearCycle();save();
+                clearCycle();commit(null);
             }
         });
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
@@ -131,7 +133,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         var p=player(src);if(p==null)return 0;
         if(applications.containsKey(p.getUUID())){src.sendFailure(Component.literal("Заявка уже подана"));return 0;}
         if(program==null||program.isBlank()||program.length()>800){src.sendFailure(Component.literal("Программа 1..800 символов"));return 0;}
-        applications.put(p.getUUID(),program);names.put(p.getUUID(),p.getName().getString());save();
+        applications.put(p.getUUID(),program);names.put(p.getUUID(),p.getName().getString());if(!commit(src))return 0;
         src.sendSuccess(()->Component.literal("Заявка принята. Ожидайте рассмотрения."),false);
         return 1;
     }
@@ -143,7 +145,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         if(program==null||program.isBlank()||program.length()>800){
             src.sendFailure(Component.literal("Программа 1..800 символов"));return 0;
         }
-        candidates.put(p.getUUID(),program);save();
+        candidates.put(p.getUUID(),program);if(!commit(src))return 0;
         src.sendSuccess(()->Component.literal("Программа обновлена."),false);return 1;
     }
     private int withdraw(CommandSourceStack src){
@@ -154,7 +156,8 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         if(applications.remove(p.getUUID())==null&&candidates.remove(p.getUUID())==null){
             src.sendFailure(Component.literal("Вы не участвуете"));return 0;
         }
-        save();src.sendSuccess(()->Component.literal("Участие отменено."),false);return 1;
+        if(!commit(src))return 0;
+        src.sendSuccess(()->Component.literal("Участие отменено."),false);return 1;
     }
     private int review(CommandSourceStack src,UUID id,boolean approve){
         if(phase!=Phase.REVIEW){src.sendFailure(Component.literal("Сейчас не этап рассмотрения"));return 0;}
@@ -162,7 +165,8 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         if(program==null){src.sendFailure(Component.literal("Заявка не найдена"));return 0;}
         if(approve){candidates.put(id,program);rejected.remove(id);}
         else rejected.add(id);
-        save();src.sendSuccess(()->Component.literal(approve?"Кандидат допущен":"Заявка отклонена"),false);
+        if(!commit(src))return 0;
+        src.sendSuccess(()->Component.literal(approve?"Кандидат допущен":"Заявка отклонена"),false);
         return 1;
     }
     private int vote(CommandSourceStack src,UUID candidate){
@@ -177,7 +181,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         if(candidate.equals(p.getUUID())){src.sendFailure(Component.literal("Нельзя голосовать за себя"));return 0;}
         if(votes.containsKey(p.getUUID())){src.sendFailure(Component.literal("Голос уже учтён"));return 0;}
         names.put(p.getUUID(),p.getName().getString());
-        votes.put(p.getUUID(),candidate);save();
+        votes.put(p.getUUID(),candidate);if(!commit(src))return 0;
         src.sendSuccess(()->Component.literal("Голос учтён."),false);
         return 1;
     }
@@ -188,19 +192,20 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         var counts=new LinkedHashMap<UUID,Integer>();
         for(var v:votes.values())counts.merge(v,1,Integer::sum);
         if(counts.isEmpty()){
+            clearCycle();if(!commit(src))return 0;
             src.sendSuccess(()->Component.literal("Голосов нет. Выборы отменены."),false);
-            clearCycle();save();return 1;
+            return 1;
         }
         var result=Ballot.count(votes.values(),wasSecond);
         var winner=result.winner();
         if(winner==null){
             secondRound.clear();secondRound.addAll(result.finalists());round++;
-            phase=Phase.SECOND_ROUND;votes.clear();save();
+            phase=Phase.SECOND_ROUND;votes.clear();if(!commit(src))return 0;
             src.sendSuccess(()->Component.literal("Назначен тур "+round+" • кандидатов "+secondRound.size()),false);
             return 1;
         }
         president=winner;presidentName=name(winner);termEnd=System.currentTimeMillis()+14L*24*3600*1000;
-        phase=Phase.PRESIDENT;save();
+        phase=Phase.PRESIDENT;if(!commit(src))return 0;
         me.copimine.fabric.PublicFeed.publishEvent("election.finished",Map.of(
                 "cycle",cycle,"round",round,"president",presidentName,"termEnd",termEnd));
         me.copimine.fabric.PublicFeed.publishEvent("president.changed",Map.of(
@@ -228,7 +233,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         if(!allowed){src.sendFailure(Component.literal("Недопустимый этап или остались заявки"));return 0;}
         if(next==Phase.VOTING&&candidates.isEmpty()){src.sendFailure(Component.literal("Нет кандидатов"));return 0;}
         phase=next;votes.clear();if(next!=Phase.SECOND_ROUND)secondRound.clear();
-        save();
+        if(!commit(src))return 0;
         me.copimine.fabric.PublicFeed.publishEvent("election."+switch(next){
             case APPLICATIONS->"opened";case VOTING->"voting.started";default->"stage.changed";},Map.of(
                 "cycle",cycle,"round",round,"phase",next.name()));
@@ -242,7 +247,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         votes.clear();secondRound.clear();
     }
     private int reset(CommandSourceStack src){
-        clearCycle();save();
+        clearCycle();if(!commit(src))return 0;
         src.sendSuccess(()->Component.literal("Выборы сброшены. Цикл "+cycle),false);return 1;
     }
     private ServerPlayer player(CommandSourceStack src){
@@ -252,39 +257,42 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     private String name(UUID id){
         return names.getOrDefault(id,id.toString());
     }
-    private void save(){
+    private boolean commit(CommandSourceStack src){
+        var next=snapshot();
         try{
-            Files.createDirectories(FILE.getParent());
-            var p=new Properties();
-            p.setProperty("round",""+round);
-            rejected.forEach(id->p.setProperty("reject."+id,"true"));
-            p.setProperty("phase",phase.name());p.setProperty("cycle",Integer.toString(cycle));
-            p.setProperty("termEnd",Long.toString(termEnd));
-            p.setProperty("president",president==null?"":president.toString());
-            p.setProperty("presidentName",presidentName);
-            for(var e:applications.entrySet())p.setProperty("app."+e.getKey(),e.getValue());
-            for(var e:candidates.entrySet())p.setProperty("cand."+e.getKey(),e.getValue());
-            for(var e:votes.entrySet())p.setProperty("vote."+e.getKey(),e.getValue().toString());
-            for(var e:names.entrySet())p.setProperty("name."+e.getKey(),e.getValue());
-            p.setProperty("second",String.join(",",secondRound.stream().map(UUID::toString).toList()));
-            var h=history.stream().map(x->x.cycle()+"|"+x.president()+"|"+x.endedAt())
-                    .reduce("",(a,b)->a.isEmpty()?b:a+";"+b);
-            p.setProperty("history",h);
-            var tmp=Files.createTempFile(FILE.getParent(),"election-",".tmp");
-            try(var out=Files.newOutputStream(tmp)){p.store(out,"CopiMine election preview");}
-            Files.move(tmp,FILE,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            ElectionStore.write(FILE,next);
         }catch(IOException e){
-            applications.clear();candidates.clear();votes.clear();names.clear();rejected.clear();secondRound.clear();
-            phase=Phase.IDLE;cycle=1;president=null;presidentName="";termEnd=0;round=1;
-            load();throw new IllegalStateException("Election not committed",e);
+            restore(committed);
+            if(src!=null)src.sendFailure(Component.literal("Изменения не сохранены. Состояние выборов не изменилось."));
+            System.err.println("Election state not committed: "+e.getClass().getSimpleName());
+            return false;
         }
+        committed=next;
         publish();
+        return true;
     }
-    private void load(){
-        if(Files.notExists(FILE))return;
+    private Properties snapshot(){
+        var p=new Properties();
+        p.setProperty("round",""+round);
+        rejected.forEach(id->p.setProperty("reject."+id,"true"));
+        p.setProperty("phase",phase.name());p.setProperty("cycle",Integer.toString(cycle));
+        p.setProperty("termEnd",Long.toString(termEnd));
+        p.setProperty("president",president==null?"":president.toString());
+        p.setProperty("presidentName",presidentName);
+        for(var e:applications.entrySet())p.setProperty("app."+e.getKey(),e.getValue());
+        for(var e:candidates.entrySet())p.setProperty("cand."+e.getKey(),e.getValue());
+        for(var e:votes.entrySet())p.setProperty("vote."+e.getKey(),e.getValue().toString());
+        for(var e:names.entrySet())p.setProperty("name."+e.getKey(),e.getValue());
+        p.setProperty("second",String.join(",",secondRound.stream().map(UUID::toString).toList()));
+        var h=history.stream().map(x->x.cycle()+"|"+x.president()+"|"+x.endedAt())
+                .reduce("",(a,b)->a.isEmpty()?b:a+";"+b);
+        p.setProperty("history",h);
+        return p;
+    }
+    private void restore(Properties p){
+        applications.clear();candidates.clear();votes.clear();names.clear();
+        rejected.clear();secondRound.clear();history.clear();president=null;
         try{
-            var p=new Properties();
-            try(var in=Files.newInputStream(FILE)){p.load(in);}
             phase=Phase.valueOf(p.getProperty("phase","IDLE"));
             round=Integer.parseInt(p.getProperty("round",phase==Phase.SECOND_ROUND?"2":"1"));
             cycle=Integer.parseInt(p.getProperty("cycle","1"));

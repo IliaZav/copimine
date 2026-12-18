@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_test_siege",
+  "version": "1.0.0",
+  "name": "CopiMine siege terrain fixture (test only)",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.SiegeTerrainFixture"]},
+  "depends": {"fabricloader": "*", "fabric-api": "*", "minecraft": "26.4", "copimine_rift": "*"}
+}

@@ -148,7 +148,8 @@ public final class LastSealController {
             }
             case RING_WAVES->{
                 next.warn=30;next.active=LastSealClock.RING_PERIOD*LastSealClock.RING_COUNT;next.recover=20;
-                next.root=new Vec3(service.bossArena().x(),service.bossArena().y(),service.bossArena().z());
+                double cx=service.bossArena().x(),cz=service.bossArena().z();
+                next.root=new Vec3(cx,service.bossGround(cx,cz),cz);
                 next.nextWave=next.start+next.warn;next.wave=0;
                 service.bossEffect(Protocol.Fx.RING,next.root.x,next.root.y,next.root.z,6,0,0,0x9B5EFF,30,"guardian_ring_warn");
             }
@@ -359,7 +360,9 @@ public final class LastSealController {
         for(var p:service.bossPlayers()){
             double d=Math.hypot(p.getX()-c.root.x,p.getZ()-c.root.z);
             if(GuardianDirector.gap(Math.atan2(p.getZ()-c.root.z,p.getX()-c.root.x),c.wave*1.08))continue;
-            if(d>=radius-service.bossArena().radius()/(double)LastSealClock.RING_PERIOD-.45 && d<=radius+.45 && Math.abs(p.getY()-c.root.y)<1.1){
+            if(d>=radius-service.bossArena().radius()/(double)LastSealClock.RING_PERIOD-.45 && d<=radius+.45){
+                double feet=p.getY()-service.bossGround(p.getX(),p.getZ());
+                if(feet<-.2 || feet>=1.1)continue;
                 if(!c.hit.contains(p.getUUID())
                         && service.bossClear(service.bossMob(),c.root.add(0,.5,0),p.position().add(0,.5,0))
                         && service.bossDamage(p,service.bossMob(),9)){

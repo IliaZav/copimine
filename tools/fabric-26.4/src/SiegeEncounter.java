@@ -342,6 +342,8 @@ public final class SiegeEncounter implements Trample.Output {
             arrow.pickup=net.minecraft.world.entity.projectile.arrow.AbstractArrow.Pickup.DISALLOWED;
             arrow.setPos(origin);
             arrow.setDeltaMovement(aim.yRot((float)((i-count/2)*spread)).scale(speed));
+            var appearance=SiegeArrowVisual.shot(count,i);
+            if(appearance!=null)appearance.mark(arrow);
             arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+ram.generation());
             if(world.addFreshEntity(arrow)){arrows.add(arrow);released=true;}
         }

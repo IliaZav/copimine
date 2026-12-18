@@ -196,19 +196,24 @@ public final class DungeonModule implements DedicatedServerModInitializer {
         });
         PlayerBlockBreakEvents.BEFORE.register((world,p,pos,state,block)-> state.getBlock()!=RuneGate.PANEL &&
                 !layout.protectedAt(key(world),pos.getX(),pos.getY(),pos.getZ()));
-        BlockEvents.USE_ITEM_ON.register((stack,state,world,pos,p,hand,hit)->{
-            if(p instanceof ServerPlayer sp && stack.getItem() instanceof net.minecraft.world.item.BlockItem
-                    && layout.protectedAt(key(world),pos.getX(),pos.getY(),pos.getZ())
-                    && !sp.permissions().hasPermission(Permissions.COMMANDS_ADMIN)){
-                sp.sendSystemMessage(Component.literal("Эта территория защищена данжем."));
-                return net.minecraft.world.InteractionResult.FAIL;
-            }
-            // BlockEvents is FIRST_NON_NULL. PASS overrides the block's own
-            // handler; null delegates to the default (unlike UseBlockCallback).
-            return null;
-        });
         AttackBlockCallback.EVENT.register((p,w,h,pos,d)->click(p,h,pos,true));
-        UseBlockCallback.EVENT.register((p,w,h,hit)->click(p,h,hit.getBlockPos(),false));
+        UseBlockCallback.EVENT.register((p,w,h,hit)->{
+            if(w instanceof ServerLevel level && p instanceof ServerPlayer sp
+                    && me.copimine.fabric.auth.AuthModule.isAuthenticated(sp)
+                    && sp.getItemInHand(h).getItem() instanceof BlockItem
+                    && !sp.permissions().hasPermission(Permissions.COMMANDS_ADMIN)){
+                var clicked=hit.getBlockPos();
+                var target=new net.minecraft.world.item.context.BlockPlaceContext(
+                        new net.minecraft.world.item.context.UseOnContext(sp,h,hit)).getClickedPos();
+                // Cancel the whole use action before vanilla falls back from the
+                // block's interaction to the held item's placement action.
+                if(protectedBlock(level,clicked)||protectedBlock(level,target)){
+                    sp.sendSystemMessage(Component.literal("Эта территория защищена данжем."));
+                    return InteractionResult.FAIL;
+                }
+            }
+            return click(p,h,hit.getBlockPos(),false);
+        });
         CommandRegistrationCallback.EVENT.register((dispatcher,registry,environment)->{
             var root=literal("cmdungeon").requires(hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)));
             root.then(literal("editor").executes(c->{

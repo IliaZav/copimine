@@ -15,8 +15,10 @@ record Delivery(String owner,String id,String purchase,String serial,String item
     static List<Delivery> queue(Connection c,String owner,boolean lock,String delivery)throws SQLException{
         var rows=new ArrayList<Delivery>();
         boolean any=delivery.isEmpty();
-        if(any)try(var st=c.prepareStatement("SELECT serial,amount FROM cmv4_ar_notes WHERE holder=? AND status='READY' ORDER BY issued_at,serial LIMIT 10"+(lock?" FOR UPDATE":""))){
+        try(var st=c.prepareStatement("SELECT serial,amount FROM cmv4_ar_notes WHERE holder=? AND status='READY'"
+                +(any?"":" AND serial=?")+" ORDER BY issued_at,serial LIMIT 10"+(lock?" FOR UPDATE":""))){
             st.setString(1,owner);
+            if(!any)st.setString(2,delivery);
             try(var r=st.executeQuery()){while(r.next())rows.add(new Delivery(owner,"","",r.getString(1),"",r.getLong(2)));}
         }
         try(var st=c.prepareStatement("""

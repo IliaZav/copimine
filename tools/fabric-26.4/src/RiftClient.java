@@ -33,6 +33,8 @@ public final class RiftClient implements ClientModInitializer {
         me.copimine.client.NativeRenderers.register();
         me.copimine.fabric.dungeon.BuilderOverlay.register();
         RiftVfx.register();
+        ClientPlayNetworking.registerGlobalReceiver(Panel.Menu.ID,(menu,ctx)->
+            Minecraft.getInstance().gui.setScreen(new ServiceScreen(menu.panel(),true)));
         ClientPlayNetworking.registerGlobalReceiver(Panel.ID,(panel,ctx)->{
             if(panel.page().equals("trip")){TripInput.start(panel.lines().getFirst());return;}
             if(panel.page().equals("recipesChanged")){

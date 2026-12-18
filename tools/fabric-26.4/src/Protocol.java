@@ -118,6 +118,7 @@ public final class Protocol implements ModInitializer {
         me.copimine.fabric.narcotics.NarcoticsModule.registerItems();
         me.copimine.fabric.artifacts.Artifacts.registerItems();
         PayloadTypeRegistry.clientboundPlay().register(Panel.ID,CustomPacketPayload.codec(Panel::write,Panel::new));
+        PayloadTypeRegistry.clientboundPlay().register(Panel.Menu.ID,CustomPacketPayload.codec(Panel.Menu::write,Panel.Menu::new));
         RiftSounds.register();
         me.copimine.fabric.items.EventItems.register();
         me.copimine.fabric.platform.PlatformBlocks.register();

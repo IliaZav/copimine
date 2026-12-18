@@ -17,7 +17,24 @@ public record Panel(String page,List<String> lines) implements CustomPacketPaylo
     }
     void write(RegistryFriendlyByteBuf b){b.writeUtf(page,32);b.writeVarInt(lines.size());lines.forEach(s->b.writeUtf(s,1024));}
     public Type<Panel> type(){return ID;}
+    /** Additive capability; older 0.12.3 clients retain their original screens and text. */
+    public record Menu(Panel panel) implements CustomPacketPayload {
+        public static final Type<Menu> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","service_menu_v1"));
+        Menu(RegistryFriendlyByteBuf b){this(new Panel(b));}
+        void write(RegistryFriendlyByteBuf b){panel.write(b);}
+        public Type<Menu> type(){return ID;}
+    }
+    public static boolean menu(ServerPlayer p,String page,String... lines){
+        if(!ServerPlayNetworking.canSend(p,Menu.ID))return false;
+        ServerPlayNetworking.send(p,new Menu(new Panel(page,List.of(lines))));
+        return true;
+    }
     public static void show(ServerPlayer p,String page,String... lines){
+        switch(page){
+            case "bank","bankTop","cash","confirm","issue","receipt","pickupReceipt" -> {
+                if(menu(p,page,lines))return;
+            }
+        }
         if(ServerPlayNetworking.canSend(p,ID))ServerPlayNetworking.send(p,new Panel(page,List.of(lines)));
     }
 }

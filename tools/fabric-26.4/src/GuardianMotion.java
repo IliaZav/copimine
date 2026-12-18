@@ -33,6 +33,7 @@ final class GuardianMotion {
             case 2->new Clip("GROUND_SLAM",110,180.834f);
             case 3->new Clip("SPELL_RIFT_ARROWS",5.6f,20);
             case 4->new Clip("SPELL_ARENA_INFERNO",5.2f,20);
+            case 18->new Clip("HURT",7,20);
             case 12->duration>100?new Clip("LAST_STAND_INTRO",74,104):new Clip("PHASE_TRANSITION",18,44);
             case 17->new Clip("CHEST_STRIKE",40,80.834f);
             default->null;
@@ -130,7 +131,7 @@ final class GuardianMotion {
         age=Math.max(0,age);
         if(id==me.copimine.fabric.Protocol.DEATH_CAST)return death(age);
         if(id==0 || age>=duration)return UserEndBossAnimationPlayer.sample(speed>.05?"RUN":"IDLE_BREATH",time);
-        float contact=switch(id){case 5,13,14,15->30;case 6->45;case 12->duration*.56f;case 17->46;default->50;};
+        float contact=switch(id){case 5,13,14,15->30;case 6->45;case 12->duration*.56f;case 17->46;case 18->9;default->50;};
         if(id!=1 || duration<100)for(var skill:skills)if(skill.id==id)contact=skill.impact;
         var base=UserEndBossAnimationPlayer.sample("IDLE_BREATH",time);
         var map=new HashMap<>(base.deltas());
@@ -153,6 +154,7 @@ final class GuardianMotion {
             case 5->{twist=34*wind-47*follow;raise=92*hit+24*wind;open=45*wind-54*hit;}
             case 6->{twist=55*wind-68*hit;open=80*(hit+wind);raise=45*hit;}
             case 12->{raise=125*wind+68*hit;open=55*hit;lean=19*wind-18*hit;}
+            case 18->{raise=28+16*wind;open=18*wind;lean=25*(1-smooth(age/duration));twist=0;}
             case 17->{raise=70*wind+40*hit;open=22*wind+50*hit;lean=-12*wind+18*hit;twist=-18*wind+28*hit;}
             default->{raise=95*wind+55*hit;open=43*wind+68*hit;twist=15*follow;}
         }

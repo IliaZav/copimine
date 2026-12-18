@@ -14,12 +14,14 @@ final class GuardianStrikes {
     private double angle,range,half;
     private java.util.List<Vec3> shots=java.util.List.of();
     private ArenaConfig arena;
+    private java.util.List<LateGuardianGeometry.Vent> vents=java.util.List.of();
     private final java.util.Set<java.util.UUID> furnaceWaveHit=new java.util.HashSet<>();
     GuardianStrikes(RiftService service){this.service=service;}
     void lock(Guardian boss,GuardianDirector.Cast c,ArenaConfig arena){
         this.arena=arena;
         shots=java.util.List.of();
         furnaceWaveHit.clear();
+        vents=java.util.List.of();
         origin=boss.position();
         angle=Math.atan2(c.z()-origin.z,c.x()-origin.x);
         range=c.skill()==CRUSH?6:5.4;
@@ -50,6 +52,9 @@ final class GuardianStrikes {
                 service.bossEffect(Protocol.Fx.BEAM,muzzle.x,muzzle.y,muzzle.z,stop.x,stop.y,stop.z,
                         fan?0xCDB2EA:0xF9B8A0,c.skill().impact,fan?"guardian_fan_ray":"guardian_shot_warn");
             }
+        } else if(c.skill()==FURNACE && boss.phase()==2){
+            vents=LateGuardianGeometry.fissure(new Vec3(c.x(),c.y()-1,c.z()),angle,arena,
+                    (x,z)->service.bossHazardFloor(x,z,c.y()-1));
         } else if(c.skill()==SLAM){
             service.bossEffect(Protocol.Fx.ARC,origin.x,origin.y+.12,origin.z,14,angle,Math.PI,
                     0xF5BA72,c.skill().impact,"guardian_slam_warn");
@@ -68,25 +73,22 @@ final class GuardianStrikes {
     void resolve(Guardian boss,GuardianDirector.Cast c,long now){
         int age=(int)(now-c.start());
         if(c.skill()==FURNACE){
-            boolean forge=boss.phase()==2;
-            int count=forge?10:9;
-            if(age==c.skill().impact || (forge?age==c.skill().impact+14:(age>c.skill().impact && (age-c.skill().impact)%4==0)))
-                furnaceWaveHit.clear();
+            if(boss.phase()==2){fissure(boss,c,age);return;}
+            int count=9;
+            if(age>=c.skill().impact && (age-c.skill().impact)%4==0)furnaceWaveHit.clear();
             for(int i=0;i<count;i++){
-                int due=c.skill().impact+(forge?i%2*14:i*4);
+                int due=c.skill().impact+i*4;
                 if(age!=due && age!=due-22)continue;
-                double a=angle+i*Math.PI*2/count;
-                double r=arena.radius()*(i%2==0?.42:.76);
-                double x=forge?arena.x()+Math.cos(a)*r:origin.x+Math.cos(angle)*(3+i*3.4);
-                double z=forge?arena.z()+Math.sin(a)*r:origin.z+Math.sin(angle)*(3+i*3.4);
+                double x=origin.x+Math.cos(angle)*(3+i*3.4);
+                double z=origin.z+Math.sin(angle)*(3+i*3.4);
                 if(arena.distanceSqr(x,z)>Math.pow(arena.radius()-1,2))continue;
                 double y=service.bossGround(x,z);
                 if(age<due){
                     service.bossEffect(Protocol.Fx.RING,x,y+.12,z,2.4,0,0,0xFFA34A,22,"guardian_furnace_warn");
                     continue;
                 }
-                service.bossEffect(Protocol.Fx.GEYSER,x,y,z,2.4,forge?11:8,0,0xFF6326,23,"fissure");
-                if(!forge || i<2)service.bossSound(x,y,z,SoundEvents.GENERIC_EXPLODE.value(),1,.72f);
+                service.bossEffect(Protocol.Fx.GEYSER,x,y,z,2.4,8,0,0xFF6326,23,"fissure");
+                service.bossSound(x,y,z,SoundEvents.GENERIC_EXPLODE.value(),1,.72f);
                 for(var p:service.bossPlayers())if(Math.hypot(p.getX()-x,p.getZ()-z)<=2.4 &&
                         p.getY()>=y-1 && p.getY()<y+7 && !furnaceWaveHit.contains(p.getUUID())
                         && service.bossClear(boss,new Vec3(x,y+.3,z),p.position().add(0,.35,0)) && service.bossDamage(p,boss,10)){
@@ -109,4 +111,33 @@ final class GuardianStrikes {
             }
         }
     }
+    private void fissure(Guardian mob,GuardianDirector.Cast c,int age){
+        if(age==c.skill().impact || age==c.skill().impact+LateGuardianGeometry.FISSURE_SECOND)furnaceWaveHit.clear();
+        boolean announced=false;
+        for(var vent:vents){
+            var v=vent.base();
+            int release=c.skill().impact+vent.delay();
+            if(age==release-LateGuardianGeometry.FISSURE_WARNING){
+                service.bossEffect(Protocol.Fx.ARC,v.x,v.y+.035,v.z,LateGuardianGeometry.VENT_RADIUS,
+                    angle,Math.PI,0xF5A254,LateGuardianGeometry.FISSURE_WARNING,"guardian_fissure_warn");
+                if(!announced)service.bossSound(v.x,v.y,v.z,SoundEvents.AMETHYST_BLOCK_CHIME,1.3f,.62f);
+                announced=true;
+            }
+            if(age!=release)continue;
+            double floor=service.bossHazardFloor(v.x,v.z,v.y);
+            if(!Double.isFinite(floor) || Math.abs(floor-v.y)>.25)continue;
+            service.bossEffect(Protocol.Fx.GEYSER,v.x,v.y,v.z,LateGuardianGeometry.VENT_RADIUS,
+                    LateGuardianGeometry.VENT_HEIGHT,0,0xF87539,20,"guardian_fissure_live");
+            if(!announced)service.bossSound(v.x,v.y,v.z,SoundEvents.GENERIC_EXPLODE.value(),1.15f,.76f);
+            announced=true;
+            for(var p:service.bossPlayers())if(!furnaceWaveHit.contains(p.getUUID())
+                    && LateGuardianGeometry.insideVent(p.position(),v)
+                    && service.bossClear(mob,v.add(0,.35,0),p.position().add(0,.35,0))
+                    && service.bossDamage(p,mob,10)){
+                furnaceWaveHit.add(p.getUUID());
+                p.push(0,.49,0);p.syncVelocity=true;
+            }
+        }
+    }
+
 }

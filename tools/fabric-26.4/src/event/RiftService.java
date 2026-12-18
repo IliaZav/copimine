@@ -68,7 +68,10 @@ public final class RiftService {
     public void shutdown(){
         if(diagnostic!=null)diagnostic.close();
         diagnostic=null;
-        try{cleanup(true);}finally{releaseArena();}
+        try{
+            if(phase==EventPhase.BOSS_ACTIVE && state!=null)save();
+            cleanup(true);
+        }finally{releaseArena();}
     }
     private long nextBroadcast;
     private RewardLedger ledger;
@@ -196,6 +199,19 @@ public final class RiftService {
         var world=level();
         return world==null?arena.y():ground(world,x,z,arena.y());
     }
+    double bossHazardFloor(double x,double z,double near){
+        var world=level();var mob=bossEntity();
+        if(world==null || mob==null || !world.hasChunkAt(BlockPos.containing(x,near,z)))return Double.NaN;
+        var hit=world.clip(new net.minecraft.world.level.ClipContext(new Vec3(x,near+1.15,z),new Vec3(x,near-2.65,z),
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,mob));
+        if(hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS || hit.getDirection()!=net.minecraft.core.Direction.UP)
+            return Double.NaN;
+        double y=hit.getLocation().y;
+        var mouth=new AABB(x-.25,y+.025,z-.25,x+.25,y+1.3,z+.25);
+        if(!world.getWorldBorder().isWithinBounds(mouth) || world.containsAnyLiquid(mouth)
+                || world.getBlockCollisions(null,mouth).iterator().hasNext())return Double.NaN;
+        return y;
+    }
     public List<ServerPlayer> bossPlayers(){
         var result=new ArrayList<ServerPlayer>();
         for(var id:rosterPlayers()){
@@ -280,15 +296,18 @@ public final class RiftService {
     public void recordDeath(LivingEntity e,net.minecraft.world.damagesource.DamageSource source) {
         if(!active() || e.level()!=level() || !e.entityTags().contains("copimine.gen."+generation))return;
         UUID id=e.getUUID();
-        if(e instanceof Tentacle root && guards.remove(id)){
+        if(e instanceof Tentacle root && phase==EventPhase.BOSS_ACTIVE && root.role()==24 && guards.remove(id)){
             nextRoot=Math.max(tick+ROOT_GRACE_TICKS,nextRoot);
-            if(bossEntity()!=null && !bossShielded(bossEntity())){
+            var boss=bossEntity();
+            if(boss!=null && !bossShielded(boss)){
                 rootGraceUntil=Math.max(rootGraceUntil,tick+ROOT_GRACE_TICKS);
-                fx(Protocol.Fx.RING,bossEntity().getX(),bossEntity().getY()+.1,bossEntity().getZ(),
-                        4,0,0,0xF5CA79,26,"shield_release");
-                sound(bossEntity().getX(),bossEntity().getY(),bossEntity().getZ(),SoundEvents.AMETHYST_BLOCK_CHIME,1.25f,1.4f);
-                save();
+                pendingRoot=null;lashReady=tick;
+                lastSeal.opening();
+                fx(Protocol.Fx.ARC,boss.getX(),boss.getY()+.1,boss.getZ(),
+                        4,0,Math.PI,0xF5CA79,46,"guardian_root_opening");
+                sound(boss.getX(),boss.getY(),boss.getZ(),SoundEvents.AMETHYST_BLOCK_CHIME,1.35f,1.4f);
             }else sound(root.getX(),root.getY(),root.getZ(),SoundEvents.AMETHYST_BLOCK_CHIME,1,.6f);
+            checkpointSeal();
         }
         if(phase==EventPhase.BOSS_ACTIVE && id.equals(bossId)){
             // Only collapse() during an accepted participant hit can commit victory.
@@ -362,7 +381,13 @@ public final class RiftService {
             state.bossHealth=bossEntity().getHealth();
             state.cooldowns.put("transition",(long)director.transition(tick));
             state.cooldowns.put("rootGrace",Math.max(0,rootGraceUntil-tick));
+            state.cooldowns.put("nextRoot",Math.max(0,nextRoot-tick));
             state.lastSealState=lastSeal.snapshot();
+            state.liveRoots.clear();
+            var world=level();
+            for(var id:guards)if(world.getEntity(id) instanceof Tentacle t && t.isAlive() && t.role()==24)
+                state.liveRoots.add(new RunState.LiveRoot(t.getX(),t.getY(),t.getZ(),t.getHealth(),t.variant(),
+                     LastSealClock.ticks(Math.max(t.nextStrike,t.pending?tick+48:0)-tick)));
         }
         try{state.save(runFile);return true;}catch(IOException e){
             phase=EventPhase.RECOVERY_REQUIRED;
@@ -941,7 +966,7 @@ public final class RiftService {
         }else if(Files.exists(journalFile))return false;
         arch=null;
         if(!testing && !keepLease)releaseArena();
-        lastSeal.cleanup();
+        pendingRoot=null;lastSeal.cleanup();
         if(waveFiveFog)sendFog(false,0,0);
         waveFiveFog=false;
         nextBroadcast=0;
@@ -2474,7 +2499,7 @@ public final class RiftService {
     private void beginBoss(int forcedPhase){beginBoss(forcedPhase,false);}
     private void beginBoss(int forcedPhase,boolean handoffShown){
         var world=level();if(world==null)return;
-        state.cooldowns.clear();state.lastSealState="";state.defeated=false;
+        state.cooldowns.clear();state.lastSealState="";state.liveRoots.clear();state.defeated=false;
         state.bossHealth=0;state.bossPhase=Math.clamp(forcedPhase-1,0,3);
         state.bossDestruction20=state.bossDestruction10=state.bossRepelDone=false;
         state.wave=8;state.progress=0;state.target=1;
@@ -2508,7 +2533,7 @@ public final class RiftService {
         boss.phase(spawnBossPreviewPhase-1);
         if(!state.official && boss.phase()>0 && boss.getHealth()==boss.getMaxHealth())
             boss.setHealth(Math.nextDown((float)(boss.getMaxHealth()*BossPhase.values()[boss.phase()-1].lowerInclusive())));
-        lastHitFrame=Long.MIN_VALUE;nextRoot=tick+20;lashReady=0;rootGraceUntil=tick;rootSlot=0;
+        lastHitFrame=Long.MIN_VALUE;nextRoot=tick+20;lashReady=0;rootGraceUntil=tick;rootSlot=0;pendingRoot=null;
         boss.setCustomName(Component.literal("Страж Разлома"));boss.setCustomNameVisible(false);
         bossId=boss.getUUID();
         if(boss.phase()>=2)startCrown(world);
@@ -2519,7 +2544,13 @@ public final class RiftService {
         if(boss.phase()==3){
             if(state.lastSealState.isBlank())lastSeal.restore(state.cooldowns);
             else lastSeal.restore(state.lastSealState);
-            rootGraceUntil=tick+state.cooldowns.getOrDefault("rootGrace",0L);
+            rootGraceUntil=tick+LastSealClock.ticks(state.cooldowns.getOrDefault("rootGrace",0L));
+            nextRoot=Math.max(nextRoot,tick+LastSealClock.ticks(state.cooldowns.getOrDefault("nextRoot",0L)));
+            if(!restoreRoots(world)){
+                haltGuardianHazards();
+                recovery("Не удалось восстановить живой корень на его сохранённом месте.");
+                return;
+            }
             if(gap>0)boss.cast(12,gap);
         }
 
@@ -2535,6 +2566,9 @@ public final class RiftService {
     // merely the interval until a different already-queued root appears.
     private long rootGraceUntil;
     private static final long ROOT_GRACE_TICKS=300;
+    private static final int ROOT_WARNING=32, ROOT_STAGGER=48;
+    private record RootWarning(Vec3 point,long release) {}
+    private RootWarning pendingRoot;
     private int rootSlot;
     private ServerPlayer selectTarget(Guardian boss){
         var id=director.focus();
@@ -2565,9 +2599,22 @@ public final class RiftService {
         }
         move(boss,aim.x,aim.y,aim.z,.96+boss.phase()*.105);
     }
-    /** Living roots guard occupied sectors. They never respawn immediately after a kill. */
+    /** A root never materializes from an invisible timer or within the earned opening. */
     private void tendRoots(ServerLevel world){
-        if(tick<Math.max(nextRoot,rootGraceUntil))return;
+        if(tick<rootGraceUntil)return;
+        if(pendingRoot!=null){
+            if(tick<pendingRoot.release())return;
+            var at=pendingRoot.point();pendingRoot=null;
+            if(legalRoot(world,at,true) && spawnRoot(world,at,rootSlot%3,64,45)){
+                nextRoot=tick+130;
+                sound(at.x,at.y,at.z,SoundEvents.WARDEN_AMBIENT,.95f,.6f);
+                checkpointSeal();
+                return;
+            }
+            nextRoot=tick+24;
+            return;
+        }
+        if(tick<nextRoot || lastSeal.active())return;
         nextRoot=tick+24;
         var party=bossPlayers();
         if(party.isEmpty())return;
@@ -2576,26 +2623,53 @@ public final class RiftService {
         var target=party.get(rootSlot%party.size());
         double direction=Math.atan2(target.getZ()-arena.z(),target.getX()-arena.x());
         double radius=Math.clamp(Math.sqrt(arena.distanceSqr(target.getX(),target.getZ()))+6,7,Math.max(7,arena.radius()*.78));
-        plantRoot(world,direction,radius);
-    }
-    private void plantRoot(ServerLevel world,double direction,double radius){
         for(int i=0;i<12;i++){
             double a=direction+((i+1)/2)*(i%2==0?1:-1)*Math.PI/6;
             double x=arena.x()+radius*Math.cos(a),z=arena.z()+radius*Math.sin(a);
-            double y=ground(world,x,z,arena.y());
-            var box=RiftMobs.TENTACLE.getSpawnAABB(x,y,z);
-            if(!world.noCollision(null,box)||world.containsAnyLiquid(box)||world.noCollision(null,box.move(0,-.1,0))
-              ||!world.getEntities((Entity)null,box.inflate(2),e->e instanceof LivingEntity).isEmpty())continue;
-            var arm=spawn(world,RiftMobs.TENTACLE,x,y,z);
-            if(arm==null)continue;
-            arm.bind(generation,24,rootSlot++%3);arm.setHealth(arm.getMaxHealth());arm.setNoAi(true);
-            arm.nextStrike=tick+45;guards.add(arm.getUUID());nextRoot=tick+130;
-            sound(x,y,z,SoundEvents.WARDEN_AMBIENT,.8f,.55f);
+            double y=bossHazardFloor(x,z,ground(world,x,z,arena.y()));
+            if(!Double.isFinite(y))continue;
+            var at=new Vec3(x,y,z);
+            if(!legalRoot(world,at,true))continue;
+            pendingRoot=new RootWarning(at,tick+ROOT_WARNING);
+            nextRoot=tick+ROOT_WARNING;
+            fx(Protocol.Fx.ARC,x,y+.05,z,1.65,0,Math.PI,0xC994EE,ROOT_WARNING,"guardian_root_rise");
+            sound(x,y,z,SoundEvents.AMETHYST_BLOCK_CHIME,1.15f,.52f);
             return;
         }
     }
+    private boolean legalRoot(ServerLevel world,Vec3 at,boolean checkPlayers){
+        var box=new AABB(at.x-.8,at.y,at.z-.8,at.x+.8,at.y+4.2,at.z+.8);
+        double surface=bossHazardFloor(at.x,at.z,at.y);
+        return arena.distanceSqr(at.x,at.z) < Math.pow(arena.radius()-1,2)
+             && Double.isFinite(surface)&&Math.abs(surface-at.y)<.26
+             && !world.getBlockCollisions(null,box).iterator().hasNext()&&!world.containsAnyLiquid(box)
+             && world.getWorldBorder().isWithinBounds(box)
+             && (!checkPlayers || world.getEntities((Entity)null,box.inflate(1.35),e->e instanceof LivingEntity).isEmpty());
+    }
+    private boolean spawnRoot(ServerLevel world,Vec3 at,int variant,float hp,long delay){
+        var root=spawn(world,RiftMobs.TENTACLE,at.x,at.y,at.z);
+        if(root==null)return false;
+        root.bind(generation,24,variant);root.setHealth(Math.min(hp,root.getMaxHealth()));root.setNoAi(true);
+        root.nextStrike=tick+Math.max(24,delay);
+        guards.add(root.getUUID());rootSlot++;
+        return true;
+    }
+    private boolean restoreRoots(ServerLevel world){
+        for(var saved:state.liveRoots){
+            var at=new Vec3(saved.x(),saved.y(),saved.z());
+            if(!legalRoot(world,at,false) || !spawnRoot(world,at,saved.variant(),saved.hp(),saved.delay()))return false;
+        }
+        return true;
+    }
+    private void plantRoot(ServerLevel world,double a,double r){
+        // Diagnostic selftest only. Production roots always go through tendRoots.
+        double x=arena.x()+r*Math.cos(a),z=arena.z()+r*Math.sin(a);
+        double y=bossHazardFloor(x,z,ground(world,x,z,arena.y()));
+        if(Double.isFinite(y) && legalRoot(world,new Vec3(x,y,z),true))
+            spawnRoot(world,new Vec3(x,y,z),rootSlot%3,64,45);
+    }
     private void haltGuardianHazards(){
-        lastSeal.cleanup();
+        pendingRoot=null;lastSeal.cleanup();
         rings.clear();
         var world=level();
         if(world!=null){
@@ -2639,7 +2713,7 @@ public final class RiftService {
                 bossTransition=240;
                 lastSeal.cleanup();
                 nextRoot=tick+bossTransition;
-                rootGraceUntil=tick;
+                rootGraceUntil=tick;pendingRoot=null;
                 fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),12,0,0,0xFFFFFF,240,"last_seal_reveal");
             } else bossTransition=80;
             if(boss.phase()>=2 && !raiseVault(world,boss.phase(),bossTransition))return;
@@ -2668,7 +2742,16 @@ public final class RiftService {
         }
         if(boss.phase()==3){
             if(tick%20==0)applyBossDestruction(world,boss);
-            if(!lastSeal.active())tendRoots(world);
+            if(phase!=EventPhase.BOSS_ACTIVE)return;
+            tendRoots(world);
+            if(phase!=EventPhase.BOSS_ACTIVE)return;
+            long recovery=rootGraceUntil-tick-(ROOT_GRACE_TICKS-ROOT_STAGGER);
+            if(recovery>0 && !lastSeal.active() && director.active()==null){
+                holdBoss(boss);
+                if(boss.cast()!=18)boss.cast(18,(int)recovery);
+                return;
+            }
+            if(boss.cast()==18)boss.cast(0,0);
         }
         var cast=director.active();
         if(cast!=null){
@@ -2682,7 +2765,8 @@ public final class RiftService {
             castBossAbility(world,boss,cast);
             return;
         }
-        if(boss.phase()==3 && (lastSeal.active()||tick>=lashReady-28) && lastSeal.tick(world,boss))return;
+        if(boss.phase()==3 && (lastSeal.active() || (tick>=lashReady-28 && pendingRoot==null
+                && rootGraceUntil-tick<=ROOT_GRACE_TICKS-108)) && lastSeal.tick(world,boss))return;
         var target=selectTarget(boss);
         if(target==null){move(boss,arena.x(),arena.y(),arena.z(),.1);return;}
         face(boss,target.getX(),target.getZ());
@@ -2976,7 +3060,7 @@ public final class RiftService {
     }
     public boolean canSever(Tentacle arm,ServerPlayer p){
         return (activeArm(arm)||lastSeal.gripping(arm)) && participant(p) && p.isAlive() && !p.isSpectator()
-            && arm.hasLineOfSight(p) && phase==EventPhase.BOSS_ACTIVE;
+            && bossClear(arm,arm.position().add(0,1.0,0),p.getEyePosition()) && phase==EventPhase.BOSS_ACTIVE;
     }
     private void tickArm(Tentacle arm){
         if(arm.role()!=24 || !activeArm(arm))return;
@@ -3004,13 +3088,13 @@ public final class RiftService {
             if(p==null || arm.distanceToSqr(p)>144 || !arm.hasLineOfSight(p))return;
             arm.setTarget(p);
             var aim=p.position().add(p.getDeltaMovement().multiply(4,0,4)).subtract(arm.position());
-            lashReady=tick+58;
             var line=new Vec3(aim.x,0,aim.z).normalize().scale(12);
             var from=arm.position().add(0,.65,0);
             line=arm.level().clip(new net.minecraft.world.level.ClipContext(from,from.add(line),
                 net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,arm))
                 .getLocation().subtract(from);
             if(line.horizontalDistanceSqr()<1)return;
+            lashReady=tick+58;
             arm.prime(line.x,line.z);arm.nextStrike=tick+116+arm.variant()*3;
             fx(Protocol.Fx.BEAM,from.x,from.y,from.z,from.x+line.x,from.y,from.z+line.z,0xAA70D2,24,"guardian_root_lash_warning");
             sound(arm.getX(),arm.getY(),arm.getZ(),SoundEvents.WARDEN_AMBIENT,.8f,1.3f);

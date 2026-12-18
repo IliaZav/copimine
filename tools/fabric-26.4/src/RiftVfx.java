@@ -35,8 +35,10 @@ public final class RiftVfx {
             next.removeIf(e->e.fx.label().startsWith("guardian_"));
             entries=List.copyOf(next);return;
         }
+        if(fx.label().equals("guardian_seal_beam_warn"))
+            next.removeIf(e->e.fx.label().equals("guardian_seal_beam_warn"));
         if(fx.label().equals("guardian_beam_live")){
-            next.removeIf(e->e.fx.label().equals("guardian_beam_live") || e.fx.label().equals("guardian_beam_warn"));
+            next.removeIf(e->e.fx.label().equals("guardian_beam_live") || e.fx.label().equals("guardian_seal_beam_warn"));
         }
         if(fx.kind()==Protocol.Fx.BATTERY && fx.ticks()==0){
             next.removeIf(e->e.fx.kind()==Protocol.Fx.BATTERY && (fx.label().equals("cancel")
@@ -86,6 +88,19 @@ public final class RiftVfx {
             case Protocol.Fx.ARC,Protocol.Fx.FRONT -> {
                 boolean front=f.kind()==Protocol.Fx.FRONT;
                 boolean hit=f.label().equals("hit") || f.label().equals("guardian_hit");
+                if(f.label().equals("guardian_fissure_warn")){
+                    // The dangerous footprint is fixed from the first warning
+                    // frame. Jagged fault lines brighten inward; the edge does not move.
+                    ring(pose,out,cx,cy,cz,f.a(),color,.045+.023*t);
+                    for(int i=0;i<4;i++){
+                        double a=f.b()+i*Math.PI/2+.24;
+                        double x=Math.cos(a),z=Math.sin(a);
+                        beam(pose,out,cx,cy,cz,cx+x*f.a()*.54-z*.19,cy+.015,cz+z*f.a()*.54+x*.19,.043,color);
+                        beam(pose,out,cx+x*f.a()*.54-z*.19,cy+.015,cz+z*f.a()*.54+x*.19,
+                             cx+x*f.a()*.96,cy,cz+z*f.a()*.96,.062+.023*t,color);
+                    }
+                    break;
+                }
                 if(f.label().equals("guardian_eruption_box")){
                     double r=f.a();
                     beam(pose,out,cx-r,cy,cz-r,cx+r,cy,cz-r,.075,color);
@@ -125,7 +140,9 @@ public final class RiftVfx {
             }
             case Protocol.Fx.SPAWN -> ring(pose,out,cx,cy+.05,cz,3+4*t,color,0.07);
             case Protocol.Fx.GEYSER -> {
-                double eruption=Math.sin(Math.PI*Math.pow(t,.69));
+                boolean fissure=f.label().equals("guardian_fissure_live");
+                double eruption=fissure?1-t*t:Math.sin(Math.PI*Math.pow(t,.69));
+                if(fissure)ring(pose,out,cx,cy+.04,cz,f.a(),color,.10*(1-t));
                 pillar(pose,out,cx,cy,cz,Math.max(.35,f.a())*eruption,Math.max(2,f.b())*eruption,color);
             }
             case Protocol.Fx.BEAM -> {
@@ -136,7 +153,7 @@ public final class RiftVfx {
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.42,0xE2B798ED);
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.13,0xFFFAEEFF);
                     verticalBeam(pose,out,cx,cy,cz,ex,ey,ez,.32,0xCDD3B0FF);
-                }else if(f.label().equals("guardian_beam_warn")){
+                }else if(f.label().equals("guardian_beam_warn") || f.label().equals("guardian_seal_beam_warn")){
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
                     verticalBeam(pose,out,cx,cy,cz,ex,ey,ez,.10,color);
                 }else if(f.label().equals("guardian_fan_ray") || f.label().equals("guardian_shot_warn")){

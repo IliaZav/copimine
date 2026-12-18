@@ -27,6 +27,22 @@ public final class RunState {
     public boolean bossDestruction20;
     public boolean bossDestruction10;
     public String lastSealState="";
+    /** Finite native shield actors. Warnings/lash contacts are not replayed. */
+    record LiveRoot(double x,double y,double z,float hp,int variant,long delay) {
+        LiveRoot {
+            if(!Double.isFinite(x)||!Double.isFinite(y)||!Double.isFinite(z)||!Float.isFinite(hp)
+                ||hp<=0||hp>64||variant<0||variant>=3||delay<0||delay>6000)
+                throw new IllegalArgumentException("Invalid Last Seal root receipt");
+        }
+        String encode(){return x+","+y+","+z+","+hp+","+variant+","+delay;}
+        static LiveRoot decode(String entry){
+            var v=entry.split(",",-1);
+            if(v.length!=6)throw new IllegalArgumentException("Invalid Last Seal root receipt");
+            return new LiveRoot(Double.parseDouble(v[0]),Double.parseDouble(v[1]),Double.parseDouble(v[2]),
+                    Float.parseFloat(v[3]),Integer.parseInt(v[4]),Long.parseLong(v[5]));
+        }
+    }
+    final List<LiveRoot> liveRoots=new ArrayList<>();
     public final LinkedHashSet<UUID> roster=new LinkedHashSet<>();
     /** Generation-bound legal deaths; value is the original return deadline. */
     final Map<UUID,Long> partyDown=new LinkedHashMap<>();
@@ -92,6 +108,7 @@ public final class RunState {
         p.setProperty("bossDestruction20",Boolean.toString(bossDestruction20));
         p.setProperty("bossDestruction10",Boolean.toString(bossDestruction10));
         p.setProperty("lastSealState",lastSealState);
+        for(int i=0;i<liveRoots.size();i++)p.setProperty("nativeRoot."+i,liveRoots.get(i).encode());
         p.setProperty("official",Boolean.toString(official));
         p.setProperty("roster",roster.stream().map(UUID::toString).reduce("",(a,b)->a.isEmpty()?b:a+","+b));
         partyDown.forEach((id,deadline)->p.setProperty("partyDown."+id,deadline.toString()));
@@ -136,6 +153,10 @@ public final class RunState {
             s.bossDestruction20=Boolean.parseBoolean(p.getProperty("bossDestruction20","false"));
             s.bossDestruction10=Boolean.parseBoolean(p.getProperty("bossDestruction10","false"));
             s.lastSealState=p.getProperty("lastSealState","");
+            for(int i=0;i<4;i++){
+                String root=p.getProperty("nativeRoot."+i);
+                if(root!=null)s.liveRoots.add(LiveRoot.decode(root));
+            }
             s.official=Boolean.parseBoolean(p.getProperty("official","false"));
             for(String id:p.getProperty("roster","").split(",")) if(!id.isBlank()) s.roster.add(UUID.fromString(id));
             for(String key:p.stringPropertyNames())if(key.startsWith("partyDown.")){

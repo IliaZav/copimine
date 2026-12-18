@@ -403,7 +403,22 @@ public final class RiftMobs {
         private static final EntityDataAccessor<Float> DZ=SynchedEntityData.defineId(Tentacle.class,EntityDataSerializers.FLOAT);
         public long nextStrike;
         public boolean pending;
-        @Override public boolean isPickable(){return isAlive() && (role()==24 || role()==21);}
+        // Strike the exposed lower stalk instead of an eight-block ghost box
+        // after the long decorative part whips away. Same role fields on both peers.
+        public static double vulnerableHeight(int role){return role==24?3.15:role==21?1.55:0;}
+        @Override public boolean isPickable(){return isAlive() &&
+                (role()==24 || role()==21 && (gripStage()<=1 || gripStage()==3));}
+        @Override protected EntityDimensions getDefaultDimensions(Pose pose){
+            return switch(role()){
+                case 24 -> EntityDimensions.scalable(1.6f,3.15f).withEyeHeight(1.25f);
+                case 21 -> EntityDimensions.scalable(1.5f,1.55f).withEyeHeight(.85f);
+                default -> super.getDefaultDimensions(pose);
+            };
+        }
+        @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key){
+            super.onSyncedDataUpdated(key);
+            if(key.equals(Actor.ROLE))refreshDimensions();
+        }
         public Tentacle(EntityType<Tentacle> t,Level l){super(t,l);setNoGravity(true);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder data){
             super.defineSynchedData(data);data.define(START,-100L);data.define(DX,0f);data.define(DZ,0f);

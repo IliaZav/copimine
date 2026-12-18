@@ -90,17 +90,27 @@ public final class RiftStructures {
                 if(s.role==21){
                     float life=arm.gripAge()+partial;
                     var direction=new net.minecraft.world.phys.Vec3(arm.dx(),0,arm.dz());
-                    if(arm.gripStage()==1){
-                        var hook=me.copimine.fabric.KaguneGrip.hook(direction,life/40);
-                        s.gripX=(float)hook.x;s.gripY=(float)hook.y+1.35f;s.gripZ=(float)hook.z;
+                    var finalTip=me.copimine.fabric.KaguneGrip.hook(direction,1);
+                    if(arm.gripStage()==1 || arm.gripStage()==3){
+                        var hook=arm.gripStage()==3?finalTip:me.copimine.fabric.KaguneGrip.hook(direction,life/32);
+                        float coil=arm.gripStage()==3?Math.clamp(life/8,0,1):0;
+                        s.gripX=(float)(hook.x-direction.x*.48*coil);
+                        s.gripY=(float)hook.y+1.35f+.28f*coil;
+                        s.gripZ=(float)(hook.z-direction.z*.48*coil);
                         s.bend=.92f;
-                    }else if(arm.gripStage()==2){
-                        var finalTip=me.copimine.fabric.KaguneGrip.hook(direction,1);
-                        float release=Math.clamp(life/8,0,1);
-                        s.gripX=(float)(finalTip.x+direction.x*1.1*Math.sin(release*Math.PI));
-                        s.gripZ=(float)(finalTip.z+direction.z*1.1*Math.sin(release*Math.PI));
-                        s.gripY=(float)finalTip.y+1.35f+.5f*(float)Math.sin(release*Math.PI);
-                        s.growth*=1-Math.clamp((life-8)/18,0,1);s.bend=.92f;
+                    }else if(arm.gripStage()==4){
+                        float release=Math.clamp(life/7,0,1);
+                        double extension=-.48+2.0*Math.sin(release*Math.PI/2);
+                        s.gripX=(float)(finalTip.x+direction.x*extension);
+                        s.gripZ=(float)(finalTip.z+direction.z*extension);
+                        s.gripY=(float)finalTip.y+1.35f+.28f*(1-release);
+                        s.growth*=1-Math.clamp((life-7)/19,0,1);s.bend=.92f;
+                    }else if(arm.gripStage()==2 || arm.gripStage()==5){
+                        s.growth*=1-Math.clamp(life/16,0,1);
+                        if(arm.gripStage()==2){
+                            s.gripX=(float)finalTip.x;s.gripY=(float)finalTip.y+1.35f;s.gripZ=(float)finalTip.z;
+                            s.bend=.92f;
+                        }
                     }
                 }
             }
@@ -285,7 +295,7 @@ public final class RiftStructures {
                 float x=dx+ax,z=dz+az;
                 tubeSegment(m,b,r,.04f,height-.12f,height+.65f,x,z,x,z,0xffefd6ff);
                 if(s.role==24 || s.role==21)for(int i=1;i<=3;i++){
-                    float y=height*i*.06f;
+                    float y=Math.min(height, (float)RiftMobs.Tentacle.vulnerableHeight(s.role))*i*.22f;
                     float u=y/Math.max(.01f,height);
                     float px=dx*u+ax*u*u+flex(u,t,bend),pz=dz*u+az*u*u-flex(u,t,bend);
                     tubeSegment(m,b,.81f,.81f,y,y+.09f,px,pz,px,pz,s.wind>.2?0xffffa976:0xffd49aff);

@@ -21,10 +21,12 @@ final class SiegeDrive {
         if(phase==Phase.BRACING && age==BRACE) { phase=Phase.RUNNING; age=0; }
         if(phase==Phase.AIMING && Math.hypot(dx,dz)>.01)
             yaw+=(float)Math.clamp(Math.IEEEremainder(gaitYaw(dx,dz)-yaw,360),-7,7);
-        double speed=phase==Phase.RUNNING?Math.min(.94,.19+.072*age):0;
+        double speed=phase==Phase.RUNNING?speedAt(age):0;
         double a=Math.toRadians(yaw);
         return new Step(phase,yaw,-Math.sin(a)*speed,Math.cos(a)*speed,age++);
     }
+    static double speedAt(int age){return Math.min(.94,.19+.072*age);}
+    boolean tracking(){return phase==Phase.AIMING;}
     boolean finish(Impact impact) {
         if(phase!=Phase.RUNNING || result!=null) return false;
         result=impact;

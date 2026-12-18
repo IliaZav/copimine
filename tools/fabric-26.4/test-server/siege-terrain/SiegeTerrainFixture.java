@@ -32,6 +32,9 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
     final List<Integer> cleared=new ArrayList<>();
     final int stages=Math.clamp(Integer.getInteger("copimine.test.siege.stages",2),1,7);
     boolean defeated;
+    final boolean stairs=Boolean.getBoolean("copimine.test.siege.stairs");
+    boolean forcedFault;
+    Vec3 previousRam;
     ServerPlayer bait;
     ServerLevel level;
     EmbeddedChannel channel;
@@ -126,13 +129,28 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
                 x=spawn.getX();z=spawn.getZ();
                 y=level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z);
                 terrain();
+                if(stairs){
+                    for(int dx=-5;dx<=5;dx++)for(int dz=8;dz<=19;dz++)
+                        level.setBlock(new BlockPos(x+dx,y+5,z+dz),Blocks.STONE.defaultBlockState(),2);
+                }
                 require(r.setArenaAt(server,x+.5,y,z+.5,40)==1,"arena setup");
                 bait=spawnBait(server);
+                if(stairs)bait.snapTo(x+.5,y+6,z+9.5,0,0);
                 require(r.wave(bait,6)==1,"wave entry");
                 started=server.getTickCount();
                 return;
             }
             require(server.getTickCount()-started<(stages>2?2700:1800),"timeout; forms="+cleared+" max ram travel="+maxTravel+" status="+r.statusLine());
+            if(forcedFault){
+                require(r.phase().name().equals("RECOVERY_REQUIRED"),"lost live tower not recognized");
+                require(alive(RiftMobs.Ram.class).isEmpty()&&alive(RiftMobs.Tower.class).isEmpty()
+                    &&alive(RiftMobs.Harbinger.class).isEmpty(),"owned native siege actors leaked in recovery");
+                require(level.getBlockState(new BlockPos(x,y+5,z+19)).is(Blocks.STONE),"step damaged");
+                require(r.stop(bait)==1,"formal cleanup after failure");
+                done=true;
+                System.out.println("COPIMINE_SIEGE_STAIRS PASS climbWithoutTeleport=true forwardClimb=true immediateRecoveryCleanup=true");
+                server.halt(false);return;
+            }
             require(!r.phase().name().equals("RECOVERY_REQUIRED"),"event recovery "+r.statusLine());
             if(defeated){
                 if(!r.phase().name().equals("INTERMISSION_6"))return;
@@ -143,6 +161,19 @@ public final class SiegeTerrainFixture implements DedicatedServerModInitializer 
             if(ram==null)return;
             var tower=alive(RiftMobs.Tower.class).stream().filter(t->t.form()<7&&!t.collapsing())
                     .max(Comparator.comparingInt(RiftMobs.Tower::form)).orElse(null);
+            if(stairs){
+                require(server.getTickCount()-started<560,"natural stair approach did not climb; ram="+ram.position());
+                if(ram.getY()>y+5.88 && previousRam!=null){
+                    var step=ram.position().subtract(previousRam).multiply(1,0,1);
+                    double yaw=Math.toRadians(ram.getYRot());
+                    require(step.length()<.23 && step.dot(new Vec3(-Math.sin(yaw),0,Math.cos(yaw)))>.145,
+                        "stair transition was not a real forward walk: "+step);
+                    require(tower!=null&&ram.armour()==7,"stairs altered the tower progression");
+                    tower.discard();forcedFault=true;
+                }
+                previousRam=ram.position();
+                return;
+            }
             if(ramOrigin!=null)maxTravel=Math.max(maxTravel,ram.position().distanceTo(ramOrigin));
             int broken=7-ram.armour();
             if(broken>cleared.size()){

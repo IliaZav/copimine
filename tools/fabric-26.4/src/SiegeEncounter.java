@@ -9,6 +9,10 @@ import net.minecraft.sounds.*;
 import net.minecraft.world.effect.*;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.phys.*;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import static me.copimine.endevent.domain.RiftRamPolicy.*;
 import static me.copimine.fabric.SiegeDrive.*;
 
@@ -32,7 +36,13 @@ public final class SiegeEncounter implements Trample.Output {
         if(ram.armour()==0)return "Броня разбита • добейте тарана";
         return SiegePlan.values()[7-ram.armour()].title+" • направьте таран в башню";
     }
-    private boolean arranged;
+    private boolean arranged,closed;
+    private Vec3 towerLane=Vec3.ZERO;
+    private final List<Arrow> arrows=new ArrayList<>(32);
+    private final Set<UUID> audience=new HashSet<>();
+    private float walkingYaw;
+    private long walkWaypointUntil;
+    private int turnSide=1;
     private void fortify(){
         bastions.removeIf(b->{
             if(!b.collapsing() && b.progress(0)>.4 && b.progress(0)<.58
@@ -42,7 +52,7 @@ public final class SiegeEncounter implements Trample.Output {
         });
         if(arranged || tower==null || tower.collapsing() || tower.progress(0)<.35f)return;
         arranged=true;
-        var path=tower.position().subtract(ram.position()).multiply(1,0,1);
+        var path=towerLane.lengthSqr()>0?towerLane:tower.position().subtract(ram.position()).multiply(1,0,1);
         double heading=Math.atan2(path.z,path.x);
         // Keep the entire bait lane open, including the exit behind the tower.
         for(int i=0;i<14 && bastions.size()<8;i++){
@@ -50,7 +60,7 @@ public final class SiegeEncounter implements Trample.Output {
             double radius=arena.radius()*(i%2==0?.41:.78);
             double x=Math.floor(arena.x()+Math.cos(a)*radius)+.5;
             double z=Math.floor(arena.z()+Math.sin(a)*radius)+.5;
-            if(Math.abs((x-ram.getX())*Math.sin(heading)-(z-ram.getZ())*Math.cos(heading))<5)continue;
+            if(Math.abs((x-tower.getX())*Math.sin(heading)-(z-tower.getZ())*Math.cos(heading))<5)continue;
             var wall=RiftMobs.BASTION.create(world,EntitySpawnReason.EVENT);
             if(wall==null)continue;
             wall.snapTo(x,tower.getY(),z,0,0);
@@ -100,7 +110,7 @@ public final class SiegeEncounter implements Trample.Output {
     private static final int BASH_TELL=14;
     public SiegeEncounter(ServerLevel world,RiftMobs.Ram ram,ArenaConfig arena){
         this.world=world;this.ram=ram;this.arena=arena;
-        ram.setNoAi(true);battery=new SiegeBattery(world);
+        ram.setNoAi(true);battery=new SiegeBattery(world,arena);
     }
     private void sound(Entity e,SoundEvent sound,float pitch){
         world.playSound(null,e.blockPosition(),sound,SoundSource.HOSTILE,1.5f,pitch);
@@ -131,6 +141,9 @@ public final class SiegeEncounter implements Trample.Output {
                 if(!world.getBlockState(support).isFaceSturdy(world,support,net.minecraft.core.Direction.UP))
                     return false;
             }
+            var route=inspectLane(t.position());
+            if(route==null)return false;
+            towerLane=route;
             return true;
         }))return false;
         t.addTag("copimine.event");t.addTag("copimine.gen."+ram.generation());
@@ -141,44 +154,130 @@ public final class SiegeEncounter implements Trample.Output {
         sound(t,SoundEvents.BEACON_ACTIVATE,.6f);
         return true;
     }
-    private double contact(Entity e,Vec3 delta) {
-        var b=e.getBoundingBox();
-        var r=ram.getBoundingBox();
-        if(r.maxY<=b.minY || r.minY>=b.maxY)return Double.POSITIVE_INFINITY;
+    /** A supported lure lane and a sideways player exit, not an AI target. */
+    private Vec3 inspectLane(Vec3 site){
+        var ramBox=ram.getBoundingBox().move(ram.position().scale(-1));
+        for(int i=0;i<8;i++){
+            double angle=i*Math.PI/4;
+            var radial=new Vec3(Math.cos(angle),0,Math.sin(angle));
+            var end=site.add(radial.scale(3.55));
+            var start=site.add(radial.scale(9.2));
+            if(!clear(ramBox.move(start).expandTowards(end.subtract(start))))continue;
+            boolean flat=true;
+            for(double d=3.55;d<=9.3;d+=.65){
+                if(!supported(ramBox.move(site.add(radial.scale(d))),true)){flat=false;break;}
+            }
+            if(!flat)continue;
+            var side=new Vec3(-radial.z,0,radial.x);
+            var bait=site.add(radial.scale(-4.75));
+            var p=new AABB(bait.x-.3,bait.y,bait.z-.3,bait.x+.3,bait.y+1.8,bait.z+.3);
+            if(!clear(p)||!supported(p,true))continue;
+            for(int sign:new int[]{1,-1}){
+                var escape=side.scale(sign*2.7);
+                if(!clear(p.expandTowards(escape)))continue;
+                boolean footing=true;
+                for(int step=1;step<=6;step++){
+                    if(!supported(p.move(escape.scale(step/6.0)),true)){footing=false;break;}
+                }
+                if(footing)return radial;
+            }
+        }
+        return null;
+    }
+    private double contact(Entity e,Vec3 delta){return contact(ram.getBoundingBox(),e.getBoundingBox(),delta);}
+    private static double contact(AABB r,AABB b,Vec3 delta){
+        if(r.maxY<=b.minY||r.minY>=b.maxY)return Double.POSITIVE_INFINITY;
         return sweep(delta.x,delta.z,b.minX-r.maxX,b.minZ-r.maxZ,b.maxX-r.minX,b.maxZ-r.minZ);
     }
-    private boolean supports(Vec3 step){
-        var box=ram.getBoundingBox();
-        var next=box.move(step);
-        var path=box.expandTowards(step);
+    private boolean clear(AABB path){
         double limit=Math.pow(arena.radius(),2);
-        return arena.distanceSqr(next.minX,next.minZ)<=limit && arena.distanceSqr(next.minX,next.maxZ)<=limit
-            && arena.distanceSqr(next.maxX,next.minZ)<=limit && arena.distanceSqr(next.maxX,next.maxZ)<=limit
+        return arena.distanceSqr(path.minX,path.minZ)<=limit && arena.distanceSqr(path.minX,path.maxZ)<=limit
+            && arena.distanceSqr(path.maxX,path.minZ)<=limit && arena.distanceSqr(path.maxX,path.maxZ)<=limit
             && world.hasChunksAt(BlockPos.containing(path.minX,path.minY,path.minZ),BlockPos.containing(path.maxX,path.maxY,path.maxZ))
-            && world.getWorldBorder().isWithinBounds(path) && world.noCollision(ram,path) && !world.containsAnyLiquid(path)
-            && !world.noCollision(null,next.move(0,-.09,0));
+            && world.getWorldBorder().isWithinBounds(path) && world.noCollision(ram,path) && !world.containsAnyLiquid(path);
     }
+    private boolean supported(AABB next,boolean centre){
+        var floor=next.move(0,-.09,0);
+        if(world.noCollision(null,floor))return false;
+        if(!centre)return true;
+        var pos=next.getCenter();
+        return !world.noCollision(null,new AABB(pos.x-.12,next.minY-.09,pos.z-.12,pos.x+.12,next.minY,pos.z+.12));
+    }
+    private boolean supports(AABB box,Vec3 step){
+        return clear(box.expandTowards(step)) && supported(box.move(step),true);
+    }
+    private boolean supports(Vec3 step){return supports(ram.getBoundingBox(),step);}
     private boolean move(Vec3 step) {
         var next=ram.position().add(step);
         if(!supports(step))return false;
         ram.move(MoverType.SELF,step);
         return ram.position().distanceToSqr(next)<1e-8;
     }
-    private void warnCharge(float yaw){
-        var from=ram.position().add(0,.35,0);
+    private int walkingRise(Vec3 stride){
+        var box=ram.getBoundingBox();
+        if(supports(box,stride))return 0;
+        var up=new Vec3(0,1,0);
+        // Use the ordinary block collider for headroom/ledge/landing, no teleport.
+        if(clear(box.expandTowards(up)) && clear(box.move(up).expandTowards(stride))
+                && supported(box.move(up).move(stride),false))return 1;
+        if(clear(box.expandTowards(stride)) && clear(box.move(stride).expandTowards(up.scale(-1)))
+                && supported(box.move(stride).move(up.scale(-1)),true))return -1;
+        return Integer.MIN_VALUE;
+    }
+    private static Vec3 heading(float yaw,double speed){
         double a=Math.toRadians(yaw);
-        var direction=new Vec3(-Math.sin(a),0,Math.cos(a));
-        double length=0;
-        for(int i=1;i<=19;i++){
-            // Sample the whole width; do not warn through cliffs or a door-sized gap.
-            if(!supports(direction.scale(i)))break;
-            length=i;
+        return new Vec3(-Math.sin(a)*speed,0,Math.cos(a)*speed);
+    }
+    private void walk(Vec3 toward,long now){
+        float direct=(float)(Math.toDegrees(Math.atan2(toward.z,toward.x))-90);
+        if(now>=walkWaypointUntil){
+            float aim=direct;
+            for(int offset:new int[]{0,30*turnSide,-30*turnSide,60*turnSide,-60*turnSide,95*turnSide,-95*turnSide}){
+                float probe=direct+offset;
+                if(walkingRise(heading(probe,.22))!=Integer.MIN_VALUE){
+                    aim=probe;
+                    if(offset!=0){walkingYaw=aim;walkWaypointUntil=now+12;turnSide=offset>0?1:-1;}
+                    break;
+                }
+            }
+            if(walkWaypointUntil<=now)walkingYaw=aim;
         }
-        if(length==0)return;
-        var end=from.add(direction.scale(length));
+        float old=ram.getYRot();
+        float error=(float)Math.IEEEremainder(walkingYaw-old,360);
+        float yaw=old+Math.clamp(error,-7f,7f);
+        turn(yaw);
+        // Turn in place rather than visibly crab-walking across the chosen heading.
+        if(Math.abs(error)>34)return;
+        var step=heading(yaw,.20);
+        int rise=walkingRise(step);
+        if(rise==Integer.MIN_VALUE){walkWaypointUntil=0;return;}
+        if(rise>0)ram.move(MoverType.SELF,new Vec3(0,rise,0));
+        ram.move(MoverType.SELF,step);
+        if(rise<0)ram.move(MoverType.SELF,new Vec3(0,rise,0));
+    }
+    private double warnCharge(float yaw){
+        var from=ram.position().add(0,.35,0);
+        var box=ram.getBoundingBox();
+        double distance=0;
+        double scale=chargeSpeed(7-ram.armour())/.94;
+        for(int age=0;age<RUN;age++){
+            var step=heading(yaw,speedAt(age)*scale);
+            double clip=tower!=null&&!tower.collapsing()?contact(box,tower.getBoundingBox(),step):Double.POSITIVE_INFINITY;
+            if(clip<=1)step=step.scale(Math.max(0,clip-1e-5));
+            if(!supports(box,step))break;
+            box=box.move(step);distance+=step.length();
+            if(clip<=1)break;
+        }
+        if(distance<.16)return distance;
+        var end=from.add(heading(yaw,distance));
         for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Fx.ID))
             ServerPlayNetworking.send(p,new Protocol.Fx(Protocol.Fx.BEAM,from.x,from.y,from.z,
                     end.x,end.y,end.z,0xC68A59,BRACE,"trial_warning"));
+        return distance;
+    }
+    private void faceBait(Vec3 target){
+        var aim=RamMotion.march(ram.getYRot(),target.x,target.z,-1,5);
+        turn(aim.yaw());
     }
     private void turn(float yaw){
         ram.setYRot(yaw);ram.setYBodyRot(yaw);ram.setYHeadRot(yaw);
@@ -194,13 +293,97 @@ public final class SiegeEncounter implements Trample.Output {
         }
         return score;
     }
+    private Vec3 sentinelAim;
+    private long sentinelRelease;
+    public void tickSentinel(RiftMobs.Harbinger shooter,ServerPlayer target){
+        long now=world.getGameTime();
+        if(sentinelAim!=null){
+            if(target==null){
+                sentinelAim=null;shooter.stopUsingItem();shooter.setAggressive(false);shooter.nextShot=now+23;
+                return;
+            }
+            if(now<sentinelRelease)return;
+            var aim=sentinelAim;sentinelAim=null;
+            boolean fan=shooter.mode++%2==0;
+            shooter.stopUsingItem();shooter.setAggressive(false);
+            shooter.nextShot=now+(fan?62:86);
+            shot(shooter,aim,fan?5:3,fan?.095:.035,2.1);
+            return;
+        }
+        if(drive!=null || stomp!=null || now<shooter.nextShot || target==null || !shooter.hasLineOfSight(target))return;
+        var aim=target.position().add(0,1,0);
+        float yaw=(float)(Math.toDegrees(Math.atan2(aim.z-shooter.getZ(),aim.x-shooter.getX()))-90);
+        shooter.setYRot(yaw);shooter.setYBodyRot(yaw);shooter.setYHeadRot(yaw);
+        sentinelAim=aim;sentinelRelease=now+19;
+        shooter.setAggressive(true);shooter.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
+        sound(shooter,SoundEvents.CROSSBOW_LOADING_START.value(),.74f);
+    }
+    private boolean legalArrowTarget(Entity entity){
+        return !closed && entity instanceof ServerPlayer p && p.isAlive() && !p.isSpectator()
+            && p.level()==world && arena.distanceSqr(p.getX(),p.getZ())<=arena.radius()*arena.radius() && party.contains(p);
+    }
+    public void shot(Mob shooter,Vec3 target,int count,double spread,double speed){
+        if(closed||!shooter.isAlive()||arrows.size()+count>32)return;
+        var origin=shooter.getEyePosition();
+        var delta=target.subtract(origin);
+        double flight=Math.min(24,delta.length()/speed);
+        var aim=delta.add(0,.025*flight*flight,0).normalize();
+        for(int i=0;i<count;i++){
+            var arrow=new Arrow(world,shooter,new ItemStack(Items.ARROW),new ItemStack(Items.BOW)){
+                @Override protected boolean canHitEntity(Entity e){return legalArrowTarget(e)&&super.canHitEntity(e);}
+                @Override public boolean shouldBeSaved(){return false;}
+                @Override public void tick(){
+                    if(closed||tickCount>82||!shooter.isAlive()
+                            || arena.distanceSqr(getX(),getZ())>arena.radius()*arena.radius())discard();
+                    else super.tick();
+                }
+            };
+            arrow.pickup=net.minecraft.world.entity.projectile.arrow.AbstractArrow.Pickup.DISALLOWED;
+            arrow.setPos(origin);
+            arrow.setDeltaMovement(aim.yRot((float)((i-count/2)*spread)).scale(speed));
+            arrow.addTag("copimine.event");arrow.addTag("copimine.gen."+ram.generation());
+            if(world.addFreshEntity(arrow))arrows.add(arrow);
+        }
+        sound(shooter,SoundEvents.SKELETON_SHOOT,count>1?.83f:1.04f);
+    }
+    private List<ServerPlayer> priorAudience(){
+        return world.players().stream().filter(p->audience.contains(p.getUUID())).toList();
+    }
+    public void end(){
+        if(closed)return;
+        closed=true;battery.cancel(priorAudience());party=List.of();audience.clear();
+        stopMotions();
+        if(tower!=null)tower.discard();
+        if(sentinel!=null)sentinel.discard();
+        for(var wall:bastions)wall.discard();
+        for(var arrow:arrows)arrow.discard();
+        bastions.clear();arrows.clear();ram.discard();
+    }
+    private void stopMotions(){
+        drive=null;stomp=null;focus=null;bashAt=0;walkWaypointUntil=0;
+        sentinelAim=null;
+        if(sentinel!=null){sentinel.stopUsingItem();sentinel.setAggressive(false);}
+        ram.stopStomp();ram.motion(0);
+    }
     public boolean advance(List<ServerPlayer> players) {
+        if(closed)return false;
         party=players;
+        arrows.removeIf(Entity::isRemoved);
+        if(party.isEmpty()){
+            battery.cancel(priorAudience());audience.clear();
+            for(var arrow:arrows)arrow.discard();
+            arrows.clear();stopMotions();return true;
+        }
+        for(var p:party)audience.add(p.getUUID());
         if(tower!=null && !tower.isAlive())return false;
         if(tower!=null && !tower.collapsing() && tower.form()==5 && tower.progress(0)>=1 && sentinel==null)
             deploySentinel();
         fortify();
-        battery.tick(tower,party);
+        long now=world.getGameTime();
+        // An armed volley always resolves. Do not start a fresh one under a
+        // committed charge, stomp, or on the tick the ram can reserve either.
+        boolean ramReady=rest==0 && retreat==0 && now>=nextCharge;
+        battery.tick(tower,party,drive==null && stomp==null && bashAt==0 && !ramReady);
         if(rest>0){rest--;if(rest==0 && drive==null && stomp==null)ram.motion(0);return true;}
         if(retreat>0){
             ram.motion(0);
@@ -216,14 +399,16 @@ public final class SiegeEncounter implements Trample.Output {
             if(!raise(7-ram.armour())){rest=19;return ++blocked<15;}
             return true;
         }
-        if(party.isEmpty()){
-            drive=null;stomp=null;focus=null;bashAt=0;ram.stopStomp();ram.motion(0);return true;
+        var target=party.stream().filter(p->p.getUUID().equals(focus)).findFirst().orElse(null);
+        if(target==null){
+            if(drive!=null && drive.tracking()){
+                drive=null;focus=null;rest=12;nextCharge=now+24;ram.motion(0);
+                return true;
+            }
+            target=party.stream().min(Comparator.comparingDouble(this::baitScore)).orElseThrow();
         }
-        var target=party.stream().filter(p->p.getUUID().equals(focus)).findFirst().orElseGet(()->
-            party.stream().min(Comparator.comparingDouble(this::baitScore)).orElseThrow());
         focus=target.getUUID();
         var delta=target.position().subtract(ram.position());
-        long now=world.getGameTime();
         if(stomp!=null){
             float elapsed=ram.stompTime(0);
             if(elapsed<RamMotion.WINDUP)return true;
@@ -252,7 +437,7 @@ public final class SiegeEncounter implements Trample.Output {
             sound(ram,SoundEvents.RAVAGER_ATTACK,.86f);
             return true;
         }
-        if(drive==null && ram.armour()==0 && now>=nextBash && now<nextCharge && charges<2
+        if(drive==null && !battery.busy() && ram.armour()==0 && now>=nextBash && now<nextCharge && charges<2
                 && delta.horizontalDistanceSqr()<=BASH_RADIUS*BASH_RADIUS && Math.abs(delta.y)<1.45
                 && ram.hasLineOfSight(target)){
             bashHeading=Math.atan2(delta.z,delta.x);bashAt=now+BASH_TELL;ram.motion(2);
@@ -262,6 +447,7 @@ public final class SiegeEncounter implements Trample.Output {
             return true;
         }
         if(drive==null){
+            if(battery.busy() || sentinelAim!=null)return true;
             if(charges>=2){
                 charges=0;floor=ram.getY();
                 Set<UUID> ids=new HashSet<>();
@@ -272,18 +458,11 @@ public final class SiegeEncounter implements Trample.Output {
                 return true;
             }
             if(now<nextCharge){
-                var walk=RamMotion.march(ram.getYRot(),delta.x,delta.z,-1,5);
-                turn(walk.yaw());
-                if(delta.horizontalDistanceSqr()>100){
-                    var stride=new Vec3(walk.dx(),0,walk.dz());
-                    if(!move(stride)){
-                        var side=new Vec3(-stride.z,0,stride.x);
-                        if(!move(side))move(side.scale(-1));
-                    }
-                }
+                if(delta.horizontalDistanceSqr()>100 || (Math.abs(delta.y)>.65 && delta.horizontalDistanceSqr()>5))walk(delta,now);
+                else faceBait(delta);
                 return true;
             }
-            drive=new SiegeDrive(ram.getYRot());run=0;charges++;
+            drive=new SiegeDrive(ram.getYRot());run=0;
             nextCharge=now+CHARGE_COOLDOWN_TICKS;
         }
         var s=drive.advance(delta.x,delta.z);
@@ -292,15 +471,22 @@ public final class SiegeEncounter implements Trample.Output {
             ram.motion(s.phase().ordinal()+1);
             switch(s.phase()){
                 case AIMING -> sound(ram,SoundEvents.RAVAGER_AMBIENT,.8f);
-                case BRACING -> {sound(ram,SoundEvents.RAVAGER_ROAR,.72f);warnCharge(s.yaw());}
-                case RUNNING -> sound(ram,SoundEvents.RAVAGER_ATTACK,.8f);
+                case BRACING -> {
+                    if(warnCharge(s.yaw())<.16){
+                        drive=null;focus=null;rest=10;nextCharge=now+44;
+                        recoil=heading(s.yaw(),-.26);retreat=17;
+                        ram.motion(4);sound(ram,SoundEvents.RAVAGER_STEP,.56f);return true;
+                    }
+                    sound(ram,SoundEvents.RAVAGER_ROAR,.72f);
+                }
+                case RUNNING -> {charges++;sound(ram,SoundEvents.RAVAGER_ATTACK,.8f);}
                 case DONE -> {drive=null;ram.motion(0);focus=null;}
                 default -> {}
             }
         }
         if(s.phase()!=Phase.RUNNING)return true;
         var step=new Vec3(s.dx(),0,s.dz()).scale(chargeSpeed(7-ram.armour())/.94);
-        double first=tower==null?Double.POSITIVE_INFINITY:contact(tower,step);
+        double first=tower==null||tower.collapsing()?Double.POSITIVE_INFINITY:contact(tower,step);
         ServerPlayer victim=null;
         for(var p:party){
             double t=contact(p,step);
@@ -321,7 +507,8 @@ public final class SiegeEncounter implements Trample.Output {
         var motion=step.scale(Math.max(0,Math.min(1,first)-1e-5));
         if(!move(motion)){
             drive.finish(Impact.WALL);
-            ram.motion(4);
+            ram.motion(4);drive=null;focus=null;rest=18;
+            recoil=step.normalize().scale(-.25);retreat=12;
             sound(ram,SoundEvents.ANVIL_LAND,.75f);
             return true;
         }
@@ -351,7 +538,7 @@ public final class SiegeEncounter implements Trample.Output {
             recoil=step.normalize().scale(-.32);
             retreat=ram.armour()==0?0:Math.min(22,(int)(run/.32));
             bastions.forEach(this::shatter);
-            if(sentinel!=null){sentinel.discard();sentinel=null;}
+            if(sentinel!=null){sentinel.discard();sentinel=null;sentinelAim=null;}
             tower.animate(true);
             sound(tower,SoundEvents.GENERIC_EXPLODE.value(),.65f);
             ram.motion(4);rest=40;drive=null;focus=null;
@@ -370,7 +557,15 @@ public final class SiegeEncounter implements Trample.Output {
         var shock=new Protocol.Shock(world.getGameTime(),f.x(),floor,f.z(),f.finale());
         for(var p:party)if(ServerPlayNetworking.canSend(p,Protocol.Shock.ID))ServerPlayNetworking.send(p,shock);
     }
-    public void hit(UUID id,double amount){
+    public void hit(UUID id,double amount){applyStomp(id,amount);}
+    public void hit(UUID id,double amount,double x,double z){
+        for(var p:party)if(p.getUUID().equals(id) && world.clip(new ClipContext(
+                new Vec3(x,floor+.14,z),p.position().add(0,.24,0),
+                ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,ram)).getType()==HitResult.Type.MISS){
+            applyStomp(id,amount);return;
+        }
+    }
+    private void applyStomp(UUID id,double amount){
         for(var p:party)if(p.getUUID().equals(id) && p.hurtServer(world,ram.damageSources().mobAttack(ram),(float)amount))
             p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,40));
     }

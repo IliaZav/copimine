@@ -75,9 +75,21 @@ public final class RiftRenderers {
         }
         public Identifier getTextureLocation(SkeletonRenderState s){return tex("end_rift_wave7_marksman");}
     }
-    static final class HarbingerRenderer extends MobRenderer<RiftMobs.Harbinger,SkeletonRenderState,SkeletonModel<SkeletonRenderState>> {
-        HarbingerRenderer(EntityRendererProvider.Context c){super(c,new SkeletonModel<>(c.bakeLayer(ModelLayers.SKELETON)),2f);}
+    static final class HarbingerRenderer extends HumanoidMobRenderer<RiftMobs.Harbinger,SkeletonRenderState,SkeletonModel<SkeletonRenderState>> {
+        HarbingerRenderer(EntityRendererProvider.Context c){
+            super(c,new SkeletonModel<>(c.bakeLayer(ModelLayers.SKELETON)),.72f);
+            addLayer(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer<>(this));
+        }
         public SkeletonRenderState createRenderState(){return new SkeletonRenderState();}
+        @Override public void extractRenderState(RiftMobs.Harbinger actor,SkeletonRenderState s,float partial){
+            super.extractRenderState(actor,s,partial);
+            s.isAggressive=actor.isAggressive();
+            s.isHoldingBow=actor.getMainHandItem().is(net.minecraft.world.item.Items.BOW);
+        }
+        @Override protected HumanoidModel.ArmPose getArmPose(RiftMobs.Harbinger actor,net.minecraft.world.entity.HumanoidArm arm){
+            if(actor.isUsingItem() && actor.getMainArm()==arm)return HumanoidModel.ArmPose.BOW_AND_ARROW;
+            return super.getArmPose(actor,arm);
+        }
         public Identifier getTextureLocation(SkeletonRenderState s){return tex("end_rift_spire_harbinger");}
     }
     static final class ArchmageState extends HumanoidRenderState {

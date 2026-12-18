@@ -293,7 +293,9 @@ public final class RiftService {
             // Only collapse() during an accepted participant hit can commit victory.
             recovery("Страж исчез вне подтверждённого боя. Победа не засчитана; доступно восстановление.");
         }else if(phase==EventPhase.WAVE_6 && id.equals(ramId) && state.ramPlate==0){
-            if(deaths.add(id)){state.ramDefeated=true;save();}
+            if(source.getEntity() instanceof ServerPlayer p && p.isAlive() && !p.isSpectator() && participant(p)){
+                if(deaths.add(id)){state.ramDefeated=true;save();}
+            }else recovery("Таран погиб вне подтверждённого боя; осада не засчитана.");
         }else if(phase==EventPhase.WAVE_7 && trials.contains(id)){
             if(source.getEntity() instanceof ServerPlayer p && p.isAlive() && !p.isSpectator() && participant(p))deaths.add(id);
             else recovery("Участник испытания выбыл не от удара игрока. Победа не засчитана.");
@@ -301,6 +303,7 @@ public final class RiftService {
     }
     private void recovery(String reason){
         if(phase==EventPhase.BOSS_ACTIVE)haltGuardianHazards();
+        if(phase==EventPhase.WAVE_6)haltWaveSix();
         retireSeals();
         releaseArena();
         phase=EventPhase.RECOVERY_REQUIRED;
@@ -898,6 +901,7 @@ public final class RiftService {
         chargeHold.clear();
     }
     private void cleanupWave(ServerLevel world){
+        haltWaveSix();
         clearCharges();
         for(var e:eventEntities(world)) {
             if(e instanceof Guardian) continue;
@@ -923,6 +927,7 @@ public final class RiftService {
     }
     public boolean cleanup(boolean includingBoss){return cleanup(includingBoss,false);}
     private boolean cleanup(boolean includingBoss,boolean keepLease){
+        haltWaveSix();
         retireSeals();clearCharges();
         var world=level();
         if(world!=null){
@@ -1801,6 +1806,13 @@ public final class RiftService {
     }
 
     // ------------------------------------------------------------------ wave 6
+    private void haltWaveSix(){
+        if(siege==null)return;
+        siege.end();siege=null;
+        if(level()!=null)for(var id:guards){
+            if(level().getEntity(id) instanceof Riftling mob && mob.role()==6)mob.discard();
+        }
+    }
     private void tickWave6(ServerLevel world){
         if(!waveInit){
             waveInit=true;
@@ -1817,7 +1829,7 @@ public final class RiftService {
             return;
         }
         if(!siege.advance(rosterPlayers().stream().map(this::player).toList())){
-            recovery("Нет свободной опоры для башни или потерян объект осады");return;
+            recovery("Нет безопасной опоры и полосы для башни либо потерян объект осады");return;
         }
         tickGarrison(world);
         if(state.ramPlate!=ram.armour()){
@@ -1857,7 +1869,7 @@ public final class RiftService {
             boolean sight=r.hasLineOfSight(target);
             if(r.variant()==2 && d<360 && sight){
                 face(r,target.getX(),target.getZ());
-                if(clock%76==0)volley(r,target,1,0,1.35);
+                if(clock%76==0)siege.shot(r,target.position().add(0,1,0),1,0,1.35);
             }else if(!sight || r.horizontalCollision){
                 if(clock%16==0)r.getNavigation().moveTo(target,1);
             }else{
@@ -2864,14 +2876,7 @@ public final class RiftService {
     }
     public void tickHarbinger(Harbinger h){
         if(phase!=EventPhase.WAVE_6 || siege==null || !siege.owns(h) || !h.isAlive())return;
-        var world=(ServerLevel)h.level();
-        var p=nearest(world,h.getX(),h.getY(),h.getZ());
-        if(p==null)return;
-        face(h,p.getX(),p.getZ());
-        if(world.getGameTime()<h.nextShot || !h.hasLineOfSight(p))return;
-        boolean fan=h.mode++%2==0;
-        h.nextShot=world.getGameTime()+(fan?54:72);
-        volley(h,p,fan?5:3,fan?.095:.035,2.1);
+        siege.tickSentinel(h,nearest((ServerLevel)h.level(),h.getX(),h.getY(),h.getZ()));
     }
     private void volley(Mob shooter,ServerPlayer target,int count,double spread,double speed){
         var world=(ServerLevel)shooter.level();

@@ -10,6 +10,7 @@ final class Trample {
     interface Output {
         void draw(Front front);
         void hit(UUID target, double damage);
+        default void hit(UUID target,double damage,double x,double z){hit(target,damage);}
     }
     private final Set<UUID> roster;
     private final int beats;
@@ -53,7 +54,7 @@ final class Trample {
                 }
                 resolved.get(i).add(p.id);
                 if (frontHits(Math.max(prev,d),p.height,p.grounded,prev,radius,false))
-                    out.hit(p.id,damageFor(i,beats));
+                    out.hit(p.id,damageFor(i,beats),ox[i],oz[i]);
             }
         }
         previous.clear();

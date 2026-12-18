@@ -40,7 +40,8 @@ public final class RiftVfx {
         }
         if(fx.kind()==Protocol.Fx.BATTERY && fx.ticks()==0){
             next.removeIf(e->e.fx.kind()==Protocol.Fx.BATTERY && (fx.label().equals("cancel")
-                    || fx.a()==e.fx.a() && fx.b()==e.fx.b() && fx.c()==e.fx.c()));
+                    || fx.a()==e.fx.a() && fx.b()==e.fx.b() && fx.c()==e.fx.c())
+                    || fx.label().equals("cancel") && e.fx.label().equals("siege_warning"));
             entries=List.copyOf(next);return;
         }
         if(next.size()>=MAX_EFFECTS)next.removeFirst();
@@ -110,7 +111,7 @@ public final class RiftVfx {
                 }
             }
             case Protocol.Fx.RING -> {
-                boolean warning=f.label().equals("trial_warning");
+                boolean warning=f.label().equals("trial_warning") || f.label().equals("siege_warning");
                 double radius=(f.a()>0?f.a():12)*(warning?1:t);
                 ring(pose,out,cx,cy,cz,radius,color,warning?.069+.026*Math.sin(age*.65):.08);
             }

@@ -82,7 +82,12 @@ public final class PartyWipeFixture implements DedicatedServerModInitializer {
         return false;
     }
     private ServerPlayer respawn(MinecraftServer s,ServerPlayer p,double dx){
-        var newPlayer=s.getPlayerList().respawn(p,false,Entity.RemovalReason.KILLED);
+        // A direct PlayerList replacement omits the listener's waiting-for-
+        // respawn transition. Use the same command packet as the real client.
+        p.connection.handleClientCommand(new net.minecraft.network.protocol.game.ServerboundClientCommandPacket(
+                net.minecraft.network.protocol.game.ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+        var newPlayer=s.getPlayerList().getPlayer(p.getUUID());
+        must(newPlayer!=null && newPlayer!=p && newPlayer.isAlive(),"client respawn did not replace the old actor");
         clientReady(newPlayer,playerPipes.get(p.getUUID()));
         place(newPlayer,dx);
         return newPlayer;

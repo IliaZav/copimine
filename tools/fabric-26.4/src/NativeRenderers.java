@@ -117,7 +117,9 @@ public final class NativeRenderers {
         }
         public void submit(FormState s,PoseStack matrices,SubmitNodeCollector out,CameraRenderState camera) {
             super.submit(s,matrices,out,camera);
-            var pose=GuardianMotion.sample(s.cast,s.castAge,s.duration,s.ageInTicks,s.walkAnimationSpeed);
+            var pose=(s.cast==0||s.castAge>=s.duration)&&s.walkAnimationSpeed<=.05f
+                    ? GuardianMotion.stance(s.phase,s.ageInTicks)
+                    : GuardianMotion.sample(s.cast,s.castAge,s.duration,s.ageInTicks,s.walkAnimationSpeed);
             matrices.pushPose();
             matrices.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(180-s.bodyRot)));
             matrices.scale(-1,-1,1);

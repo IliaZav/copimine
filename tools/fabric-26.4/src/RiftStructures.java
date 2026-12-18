@@ -50,7 +50,7 @@ public final class RiftStructures {
     }
 
     public static final class StructureState extends EntityRenderState {
-        int hp=1, max=1;float dx,dz,bend,growth,wind;int role; float gripX,gripY,gripZ;
+        int hp=1, max=1;float dx,dz,bend,growth,wind;int role; float gripX,gripY,gripZ,spellHeight;
     }
 
     private abstract static class Base<T extends net.minecraft.world.entity.Entity>
@@ -69,7 +69,24 @@ public final class RiftStructures {
                 s.dx=arm.dx();s.dz=arm.dz();
                 float k=Math.clamp(age<24?(age-15)/9:(42-age)/18,0,1);
                 s.bend=s.role==24?k*k*(3-2*k):0;
-                s.gripX=s.gripY=s.gripZ=0;
+                s.gripX=s.gripY=s.gripZ=s.spellHeight=0;
+                if(s.role==20){
+                    var shape=(float)me.copimine.fabric.GuardianArc.shape(age);
+                    double a=me.copimine.fabric.GuardianArc.heading(0,age-me.copimine.fabric.GuardianArc.WARNING);
+                    double reach=Math.max(2.1,s.dx);
+                    s.dx=(float)(Math.cos(a)*reach);
+                    s.dz=(float)(Math.sin(a)*reach);
+                    s.bend=shape;s.spellHeight=6.4f-5.73f*shape;
+                    s.growth*=1-Math.clamp((age-89)/20,0,1);
+                }
+                if(s.role==22||s.role==23){
+                    float strike=Math.clamp((age-29)/7,0,1);
+                    s.growth=Math.clamp(age/21,0,1)*(1-Math.clamp((age-40)/18,0,1));
+                    s.spellHeight=(s.role==22?3.2f:2.1f)+(s.role==22?3.6f:2.8f)*strike;
+                    double a=arm.variant()*2.39996323;
+                    s.dx=(float)Math.cos(a)*1.3f;s.dz=(float)Math.sin(a)*1.3f;
+                    s.bend=.43f*(1-strike);
+                }
                 if(s.role==21){
                     float life=arm.gripAge()+partial;
                     var direction=new net.minecraft.world.phys.Vec3(arm.dx(),0,arm.dz());
@@ -240,7 +257,7 @@ public final class RiftStructures {
             float bend=s.bend;
             float dx=s.role==21?s.gripX*s.growth:s.dx*bend,dz=s.role==21?s.gripZ*s.growth:s.dz*bend;
             float growth=s.growth*s.growth*(3-2*s.growth);
-            float height=(s.role==21?(s.gripY>0?s.gripY:1.55f):(8-7.4f*bend))*growth;
+            float height=(s.role==21?(s.gripY>0?s.gripY:1.55f):s.spellHeight>0?s.spellHeight:(8-7.4f*bend))*growth;
             float ax=s.dx*s.wind*-.19f,az=s.dz*s.wind*-.19f;
             var cut=TENTACLE_CUT;
             var glow=TENTACLE_GLOW;

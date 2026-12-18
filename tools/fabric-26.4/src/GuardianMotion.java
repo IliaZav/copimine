@@ -76,6 +76,31 @@ final class GuardianMotion {
             map.put(name,shift(map.get(name),after.x()-before.x(),after.y()-before.y(),after.z()-before.z()));
         });
     }
+    static GuardianPose stance(int phase,float time){
+        var base=UserEndBossAnimationPlayer.sample("IDLE_BREATH",time);
+        if(phase<=0)return base;
+        var map=new HashMap<>(base.deltas());
+        float breath=(float)Math.sin(time*.12f);
+        switch(phase){
+            case 1->{
+                turn(map,"body",4,11,0);turn(map,"head",-6,-9,-3);
+                turn(map,"right_hand",-17,12,8);turn(map,"left_hand",12,-8,-28);
+                turn(map,"right_hand_low",-22,0,11);
+            }
+            case 2->{
+                turn(map,"body",-5,0,breath*1.6f);turn(map,"head",8,0,0);
+                turn(map,"right_hand",-28,10,26);turn(map,"left_hand",-29,-10,-26);
+                turn(map,"right_hand_low",-31,10,3);turn(map,"left_hand_low",-31,-10,-3);
+            }
+            default->{
+                turn(map,"body",13+breath*2,0,0);turn(map,"head",-8,0,0);
+                turn(map,"right_hand",8,9,38);turn(map,"left_hand",8,-9,-38);
+                turn(map,"right_hand_low",18,11,-4);turn(map,"left_hand_low",18,-11,4);
+            }
+        }
+        anchorUpperBody(map,base);
+        return new GuardianPose(map);
+    }
     static GuardianPose sample(int id,float age,int duration,float time,float speed){
         age=Math.max(0,age);
         if(id==me.copimine.fabric.Protocol.DEATH_CAST){

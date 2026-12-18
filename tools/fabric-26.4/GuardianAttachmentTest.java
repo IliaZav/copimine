@@ -43,6 +43,15 @@ public final class GuardianAttachmentTest {
         var braced=GuardianMotion.sample(1,386,480,0,0).deltaFor("right_hand");
         var recovered=GuardianMotion.sample(1,480,480,0,0).deltaFor("right_hand");
         if(distance(braced.rotation(),recovered.rotation())<20)throw new AssertionError("Beam returned to idle before recovery");
+        var calm=GuardianMotion.stance(0,7);
+        var stance=new java.util.HashSet<ChameleonGuardianGeometry.BoneDelta>();
+        for(int phase=0;phase<4;phase++){
+            var frame=GuardianMotion.stance(phase,7);
+            stance.add(frame.deltaFor("right_hand"));
+            for(var name:lower)if(!frame.deltaFor(name).equals(calm.deltaFor(name)))
+                throw new AssertionError("Phase stance moved planted "+name);
+        }
+        if(stance.size()!=4)throw new AssertionError("Phase stances are not distinct");
         for(int p=0;p<4;p++)if(GuardianMotion.appearance(p,.40f)!=p)
             throw new AssertionError("Wrong authored atlas for form "+p);
         if(GuardianMotion.appearance(3,.20f)!=4 || GuardianMotion.appearance(3,.10f)!=5

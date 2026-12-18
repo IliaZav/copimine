@@ -29,6 +29,15 @@ class PreviewMesh {
       g.faces(pose,0,(x,y,z,u,v,nx,ny,nz)->
         System.out.println(x+" "+y+" "+z+" "+u+" "+v+" "+nx+" "+ny+" "+nz));
     }
+    int[] phase={0,1,2,3,3,3};
+    float[] health={1,.69f,.49f,.29f,.19f,.09f};
+    for(int i=0;i<6;i++){
+      int stage=GuardianMotion.appearance(phase[i],health[i]);
+      System.out.println("pose "+(100+stage));
+      var pose=GuardianMotion.stance(phase[i],7);
+      g.faces(pose,Math.max(0,stage-3),(x,y,z,u,v,nx,ny,nz)->
+        System.out.println(x+" "+y+" "+z+" "+u+" "+v+" "+nx+" "+ny+" "+nz));
+    }
   }
 }
 '''
@@ -177,6 +186,28 @@ def hero(a,z,meshes,ident):
     c.save(a.out/"guardian-poses.png",optimize=True)
 
 
+def forms(a,z,meshes,ident):
+    labels=("Пробуждение","Разлом","Перегрузка","Последняя печать","Броня треснула","Броня разрушена")
+    hints=("100–70% HP","70–50% HP","50–30% HP","30–0% HP","20% HP · та же фаза","10% HP · та же фаза")
+    c=Image.new("RGBA",(1100,970),BG)
+    text(c,39,26,"COPIMINE / СТРАЖ РАЗЛОМА",18,MINT,MONO)
+    text(c,39,60,"Четыре формы и следы боя",36,WHITE,HEAD)
+    text(c,40,113,"Один ракурс и масштаб. Атласы и геометрия активного Fabric-мода.",18,DIM)
+    scale=min(293/max(np.ptp(meshes[100+i][:,:,:3],axis=(0,1)).max() for i in range(6)),6)
+    for i,(label,hint) in enumerate(zip(labels,hints)):
+        x=38+(i%3)*348
+        y=155+(i//3)*375
+        card(c,(x,y,x+326,y+351))
+        suffix="" if i==0 else f"_stage{i}"
+        atlas=np.asarray(img(z,f"assets/copimineclient/textures/entity/end_rift_user_boss{suffix}.png"))
+        pic=view(meshes[100+i],atlas,34,11,(316,287),scale)
+        c.alpha_composite(pic,(x+5,y+5))
+        text(c,x+17,y+289,label,19,WHITE,HEAD)
+        text(c,x+17,y+319,hint,15,DIM)
+    text(c,40,925,f"JAR {ident}  •  офлайн-рендер без Minecraft-света, шейдеров и частиц",15,DIM,MONO)
+    c.save(a.out/"guardian-forms.png",optimize=True)
+
+
 def icon(z,key):
     artwork=json.loads(z.read(f"assets/copimine/models/item/{key}.json"))
     name=artwork["textures"]["layer0"].split(":",1)[1]
@@ -252,10 +283,12 @@ def main():
     meshes=get_meshes(a)
     with ZipFile(a.jar) as z, ZipFile(a.vanilla) as van:
         hero(a,z,meshes,ident)
+        forms(a,z,meshes,ident)
         sheet(a,z,van,ident)
     print(f"Preview JAR SHA-256={hashlib.sha256(a.jar.read_bytes()).hexdigest()}")
     print("Runtime mesh faces:",{k:len(v) for k,v in meshes.items()})
     print(a.out/"guardian-poses.png")
+    print(a.out/"guardian-forms.png")
     print(a.out/"artifacts-and-wave1.png")
 
 

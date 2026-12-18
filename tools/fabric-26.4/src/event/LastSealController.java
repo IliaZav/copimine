@@ -113,10 +113,11 @@ public final class LastSealController {
         var next=new Cast();
         next.family=family;next.start=service.bossTick();next.target=target.getUUID();
         switch(family){
-            case SWEEP360->{next.warn=45;next.active=me.copimine.fabric.GuardianArc.TICKS;next.recover=20;
+            case SWEEP360->{next.warn=me.copimine.fabric.GuardianArc.WARNING;next.active=me.copimine.fabric.GuardianArc.TICKS;
+                next.recover=me.copimine.fabric.GuardianArc.RECOVERY;
                 next.root=boss.position();
                 next.carriers.add(carrier(world,next.root.x,service.bossGround(next.root.x,next.root.z),
-                        next.root.z,20,0,0,0));
+                        next.root.z,20,0,Math.min(18,service.bossArena().radius()*.65),0));
                 service.bossSound(next.root.x,next.root.y,next.root.z,SoundEvents.RAVAGER_ROAR,1.5f,.55f);
                 service.bossEffect(Protocol.Fx.ARC,next.root.x,next.root.y+.1,next.root.z,
                         Math.min(18,service.bossArena().radius()*.65),0,Math.PI,0x9B5EFF,next.warn,"guardian_sweep_warn");

@@ -31,6 +31,11 @@ public final class GuardianCombatTest {
         verify(!GuardianDirector.inArc(7,0,0,6,.5),"outside reach");
         verify(GuardianDirector.gap(Math.PI,0) && !GuardianDirector.gap(Math.PI/2,0),"visible gaps appear on opposite exits");
 
+        verify(me.copimine.fabric.GuardianArc.shape(0)==0 &&
+                me.copimine.fabric.GuardianArc.shape(me.copimine.fabric.GuardianArc.WARNING)==1 &&
+                me.copimine.fabric.GuardianArc.shape(me.copimine.fabric.GuardianArc.WARNING+me.copimine.fabric.GuardianArc.TICKS/2)==1 &&
+                me.copimine.fabric.GuardianArc.shape(me.copimine.fabric.GuardianArc.WARNING+me.copimine.fabric.GuardianArc.TICKS+
+                        me.copimine.fabric.GuardianArc.RECOVERY)==0,"whole sweep model mirrors gameplay phase");
         int warning=LastSealClock.BEAM_WARN, live=LastSealClock.BEAM_ACTIVE, recovery=LastSealClock.BEAM_RECOVER;
         verify(live==20*20,"20 second beam");
         verify(LastSealClock.moment(warning-1,warning,live,recovery)==LastSealClock.Moment.WARNING,"cannot damage during warning");

@@ -203,7 +203,9 @@ public final class DungeonModule implements DedicatedServerModInitializer {
                 sp.sendSystemMessage(Component.literal("Эта территория защищена данжем."));
                 return net.minecraft.world.InteractionResult.FAIL;
             }
-            return net.minecraft.world.InteractionResult.PASS;
+            // BlockEvents is FIRST_NON_NULL. PASS overrides the block's own
+            // handler; null delegates to the default (unlike UseBlockCallback).
+            return null;
         });
         AttackBlockCallback.EVENT.register((p,w,h,pos,d)->click(p,h,pos,true));
         UseBlockCallback.EVENT.register((p,w,h,hit)->click(p,h,hit.getBlockPos(),false));

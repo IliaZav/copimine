@@ -23,7 +23,6 @@ import net.minecraft.world.item.*;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.*;
 
 public final class TrialFixture implements DedicatedServerModInitializer {
@@ -114,7 +113,14 @@ public final class TrialFixture implements DedicatedServerModInitializer {
             }
             if(level==null){
                 level=server.overworld();BlockPos pos=level.getRespawnData().pos();
-                center=new Vec3(pos.getX()+.5,level.getHeight(Heightmap.Types.MOTION_BLOCKING,pos.getX(),pos.getZ()),pos.getZ()+.5);
+                // Isolate scripted multi-player terrain from the engine's first-generation
+                // flat/spawn normalization, which can settle N/S chunks at different Y.
+                center=new Vec3(pos.getX()+.5,80,pos.getZ()+.5);
+                for(int x=-43;x<=43;x++)for(int z=-43;z<=43;z++){
+                    var floor=BlockPos.containing(center.add(x,-1,z));
+                    level.getChunkAt(floor);
+                    level.setBlock(floor,Blocks.SMOOTH_STONE.defaultBlockState(),2);
+                }
                 a=create(server,"TrialsFixtureA",center.add(0,0,6));
                 b=create(server,"TrialsFixtureB",center.add(-10,0,-12));
                 a.setItemSlot(EquipmentSlot.MAINHAND,new ItemStack(Items.BOW));

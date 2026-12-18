@@ -4,6 +4,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.client.model.monster.ravager.RavagerModel;
 
@@ -27,41 +28,54 @@ public final class RiftRamArmorGeometry {
     }
 
     public static LayerDefinition layer() {
-        // The extra UV islands sit between native faces on the 128x128 atlas.
-        return RavagerModel.createBodyLayer().apply(mesh -> {
-            PartDefinition root = mesh.getRoot();
+        // Preserve the original atlas for the legacy 26.3 client.
+        return RavagerModel.createBodyLayer().apply(mesh->decorate(mesh,false));
+    }
+
+    /** Active Fabric: original base coordinates plus dedicated, non-overlapping forge UV islands. */
+    public static LayerDefinition forgeLayer(){
+        var nativeMesh=new MeshDefinition[1];
+        RavagerModel.createBodyLayer().apply(mesh->{nativeMesh[0]=mesh;return mesh;});
+        return LayerDefinition.create(decorate(nativeMesh[0],true),256,256);
+    }
+    private static CubeListBuilder material(boolean forge,int x,int y,int fx,int fy){
+        return CubeListBuilder.create().texOffs(forge?fx:x,forge?fy:y);
+    }
+
+    private static MeshDefinition decorate(MeshDefinition mesh,boolean forge){
+        PartDefinition root = mesh.getRoot();
             PartDefinition body = root.getChild("body");
             PartDefinition brow = root.getChild("neck").getChild("head").addOrReplaceChild("rift_visor",
-                    CubeListBuilder.create().texOffs(62,114).addBox(-5.5F,-3,-1,11,5,2),
+                    material(forge,62,114,0,132).addBox(-5.5F,-3,-1,11,5,2),
                     PartPose.offset(0,-16,-14.5F));
-            brow.addOrReplaceChild("keystone", CubeListBuilder.create().texOffs(96,52)
+            brow.addOrReplaceChild("keystone", material(forge,96,52,32,132)
                     .addBox(-1.5F,-5,-1,3,7,2), PartPose.offsetAndRotation(0,0,-1.5F,-.19F,0,0));
             for (int side : new int[]{-1,1}) {
                 brow.addOrReplaceChild(side<0 ? "west_fin":"east_fin",
-                        CubeListBuilder.create().texOffs(110,48).mirror(side>0)
+                        material(forge,110,48,48,132).mirror(side>0)
                                 .addBox(-1,-7,-1.5F,2,8,3),
                         PartPose.offsetAndRotation(side*4.4F,-1,0,-.52F,0,side*.4F));
             }
             for (int side : new int[]{-1, 1}) {
                 int index = side < 0 ? 0 : 1;
                 PartDefinition pauldron = body.addOrReplaceChild(PLATES[index],
-                        CubeListBuilder.create().texOffs(62, 104).mirror(side > 0)
+                        material(forge,62,104,0,148).mirror(side > 0)
                                 .addBox(-1.5F, -6.5F, -5, 3, 13, 10),
                         PartPose.offsetAndRotation(side * 7.7F, -4.5F, 5.6F,
                                 -.11F, -side * .26F, side * .17F));
                 pauldron.addOrReplaceChild("forged_ridge",
-                        CubeListBuilder.create().texOffs(88, 104)
+                        material(forge,88,104,32,148)
                                 .addBox(-1, -6.5F, -1, 2, 13, 2),
                         PartPose.offsetAndRotation(side * 1.7F, 0, 3.9F,
                                 .12F, 0, side * .05F));
                 for (int rivet = 0; rivet < 3; rivet++) {
                 pauldron.addOrReplaceChild("clasp_" + rivet,
-                        CubeListBuilder.create().texOffs(88, 104).addBox(-1, -1, -1, 2, 2, 2),
+                        material(forge,88,104,48,148).addBox(-1, -1, -1, 2, 2, 2),
                         PartPose.offsetAndRotation(side * 1.52F, -4F + rivet * 4F, -2.72F,
                                 .78F, 0, side * .17F));
             }
             pauldron.addOrReplaceChild("forward_flange",
-                        CubeListBuilder.create().texOffs(110, 48)
+                        material(forge,110,48,64,148)
                                 .addBox(-1.5F, -1, -3, 3, 6, 6),
                         PartPose.offsetAndRotation(side * .5F, -6.5F, .6F,
                                 -.25F, side * .18F, side * .31F));
@@ -69,17 +83,17 @@ public final class RiftRamArmorGeometry {
             // The body cube is rotated 90 degrees around X. Its local +Z is
             // up in the world and local +Y follows the spine toward the tail.
             PartDefinition keel = body.addOrReplaceChild(PLATES[2],
-                    CubeListBuilder.create().texOffs(96, 104)
+                    material(forge,96,104,0,176)
                             .addBox(-5.5F, -6, -1, 11, 12, 2),
                     PartPose.offsetAndRotation(0, -2.5F, 13.4F, .03F, 0, 0));
             for (int side : new int[]{-1, 1}) {
                 keel.addOrReplaceChild(side < 0 ? "right_slope" : "left_slope",
-                        CubeListBuilder.create().texOffs(96, 104)
+                        material(forge,96,104,32,176)
                                 .addBox(-1.5F, -6, -1, 3, 12, 2),
                         PartPose.offsetAndRotation(side * 5.2F, .4F, -.45F,
                                 0, side * .45F, 0));
             }
-            keel.addOrReplaceChild("back_spur", CubeListBuilder.create().texOffs(110, 48)
+            keel.addOrReplaceChild("back_spur", material(forge,110,48,48,176)
                             .addBox(-1.5F, -2, -1.5F, 3, 6, 3),
                     PartPose.offsetAndRotation(0, 4.7F, 1.5F, .57F, 0, 0));
 
@@ -88,18 +102,28 @@ public final class RiftRamArmorGeometry {
                 int side = i % 2 == 1 ? -1 : 1;
                 PartDefinition leg = root.getChild(JOINTS[i]);
                 PartDefinition plate = leg.addOrReplaceChild(PLATES[i],
-                        CubeListBuilder.create().texOffs(92, 48).mirror(side > 0)
+                        material(forge,92,48,0,200).mirror(side > 0)
                                 .addBox(-1.5F, 0, -3, 3, front ? 11 : 9, 6),
                         PartPose.offsetAndRotation(side * 3.5F, front ? 7 : 12,
                                 front ? -1.5F : 1.3F, front ? -.12F : .24F, 0, side * .07F));
                 plate.addOrReplaceChild("lapped_scale",
-                        CubeListBuilder.create().texOffs(110, 48).mirror(side > 0)
+                        material(forge,110,48,24,200).mirror(side > 0)
                                 .addBox(-1, 0, -2.5F, 2, 6, 5),
                         PartPose.offsetAndRotation(side * 1.15F, front ? 4.7F : 2,
                                 front ? -.4F : .65F, .03F, side * .23F, -side * .11F));
             }
+            if(forge){
+                for(int side:new int[]{-1,1}){
+                    var hornName=side<0?"ram_right_crown_tooth":"ram_left_crown_tooth";
+                    var bits=material(true,0,0,72,176).addBox(-1,-4,-1,2,5,2);
+                    brow.addOrReplaceChild(hornName,bits,
+                            PartPose.offsetAndRotation(side*5.25F,-3.8F,-.5F,-.36F,0,side*.28F));
+                }
+                keel.addOrReplaceChild("ram_crown_bar",
+                        material(true,0,0,88,176).addBox(-3,-.6F,-4,6,2,8),
+                        PartPose.offset(0,-7.2F,-.5F));
+            }
             return mesh;
-        });
     }
 
     public static void applyStage(ModelPart root, int stage) {

@@ -9,7 +9,7 @@ final class SiegeModel extends RavagerModel {
         float elapsed;
         int plates,beats,motion;
     }
-    SiegeModel(){super(RiftRamArmorGeometry.layer().bakeRoot());}
+    SiegeModel(){super(RiftRamArmorGeometry.forgeLayer().bakeRoot());}
     @Override public void setupAnim(RavagerRenderState input) {
         super.setupAnim(input);
         if(!(input instanceof Frame state))return;

@@ -36,20 +36,32 @@ public final class RiftRenderers {
         public EndermanRenderState createRenderState(){return new EndermanRenderState();}
         public Identifier getTextureLocation(EndermanRenderState s){return tex("end_rift_enderman");}
     }
-    static final class EndermanRiftRenderer extends MobRenderer<RiftMobs.Riftling,EndermanRenderState,EndermanModel<EndermanRenderState>> {
+    static final class SiegeEndermanState extends EndermanRenderState { boolean siege; }
+    static final class SiegeSkeletonState extends SkeletonRenderState { boolean siege; }
+    static final class SiegeSpiderState extends LivingEntityRenderState { boolean siege; }
+    static final class EndermanRiftRenderer extends MobRenderer<RiftMobs.Riftling,SiegeEndermanState,EndermanModel<SiegeEndermanState>> {
         EndermanRiftRenderer(EntityRendererProvider.Context c){super(c,new EndermanModel<>(c.bakeLayer(ModelLayers.ENDERMAN)),.8f);}
-        public EndermanRenderState createRenderState(){return new EndermanRenderState();}
-        public Identifier getTextureLocation(EndermanRenderState s){return tex("end_rift_enderman");}
+        public SiegeEndermanState createRenderState(){return new SiegeEndermanState();}
+        @Override public void extractRenderState(RiftMobs.Riftling actor,SiegeEndermanState s,float partial){
+            super.extractRenderState(actor,s,partial);s.siege=actor.role()==6;
+        }
+        public Identifier getTextureLocation(SiegeEndermanState s){return tex(s.siege?"siege_garrison_blade":"end_rift_enderman");}
     }
     static final class SpiderRiftRenderer extends MobRenderer<RiftMobs.Riftling,LivingEntityRenderState,net.minecraft.client.model.monster.spider.SpiderModel> {
         SpiderRiftRenderer(EntityRendererProvider.Context c){super(c,new net.minecraft.client.model.monster.spider.SpiderModel(c.bakeLayer(ModelLayers.SPIDER)),.7f);}
-        public LivingEntityRenderState createRenderState(){return new LivingEntityRenderState();}
-        public Identifier getTextureLocation(LivingEntityRenderState s){return tex("end_rift_spider");}
+        public LivingEntityRenderState createRenderState(){return new SiegeSpiderState();}
+        @Override public void extractRenderState(RiftMobs.Riftling actor,LivingEntityRenderState s,float partial){
+            super.extractRenderState(actor,s,partial);((SiegeSpiderState)s).siege=actor.role()==6;
+        }
+        public Identifier getTextureLocation(LivingEntityRenderState s){return tex(s instanceof SiegeSpiderState f && f.siege?"siege_garrison_spider":"end_rift_spider");}
     }
-    static final class SkeletonRiftRenderer extends MobRenderer<RiftMobs.Riftling,SkeletonRenderState,SkeletonModel<SkeletonRenderState>> {
+    static final class SkeletonRiftRenderer extends MobRenderer<RiftMobs.Riftling,SiegeSkeletonState,SkeletonModel<SiegeSkeletonState>> {
         SkeletonRiftRenderer(EntityRendererProvider.Context c){super(c,new SkeletonModel<>(c.bakeLayer(ModelLayers.SKELETON)),.6f);}
-        public SkeletonRenderState createRenderState(){return new SkeletonRenderState();}
-        public Identifier getTextureLocation(SkeletonRenderState s){return tex("end_rift_skeleton");}
+        public SiegeSkeletonState createRenderState(){return new SiegeSkeletonState();}
+        @Override public void extractRenderState(RiftMobs.Riftling actor,SiegeSkeletonState s,float partial){
+            super.extractRenderState(actor,s,partial);s.siege=actor.role()==6;
+        }
+        public Identifier getTextureLocation(SiegeSkeletonState s){return tex(s.siege?"siege_garrison_bow":"end_rift_skeleton");}
     }
     static final class WardenRiftRenderer extends MobRenderer<RiftMobs.Warden,WardenRenderState,WardenModel> {
         WardenRiftRenderer(EntityRendererProvider.Context c){super(c,new WardenModel(c.bakeLayer(ModelLayers.WARDEN)),1.6f);}
@@ -95,7 +107,7 @@ public final class RiftRenderers {
             if(actor.isUsingItem() && actor.getMainArm()==arm)return HumanoidModel.ArmPose.BOW_AND_ARROW;
             return super.getArmPose(actor,arm);
         }
-        public Identifier getTextureLocation(SkeletonRenderState s){return tex("end_rift_spire_harbinger");}
+        public Identifier getTextureLocation(SkeletonRenderState s){return tex("siege_garrison_spire");}
     }
     static final class ArchmageState extends HumanoidRenderState {
         int spell;

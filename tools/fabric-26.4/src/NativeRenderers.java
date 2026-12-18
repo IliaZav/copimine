@@ -49,6 +49,8 @@ public final class NativeRenderers {
         return Identifier.fromNamespaceAndPath("copimineclient","textures/entity/"+id+".png");
     }
     static final class RamRenderer extends MobRenderer<RiftMobs.Ram,RavagerRenderState,RavagerModel> {
+        private static final Identifier[] FORGE=java.util.stream.IntStream.rangeClosed(0,7)
+                .mapToObj(i->skin("siege_ram_"+i)).toArray(Identifier[]::new);
         RamRenderer(EntityRendererProvider.Context c) {
             super(c,new SiegeModel(),1);
         }
@@ -61,7 +63,9 @@ public final class NativeRenderers {
             frame.beats=actor.beats();
             frame.elapsed=actor.stompTime(partial);
         }
-        public Identifier getTextureLocation(RavagerRenderState s){return skin("end_rift_ram_siege");}
+        public Identifier getTextureLocation(RavagerRenderState s){
+            return FORGE[s instanceof SiegeModel.Frame f?Math.clamp(f.plates,0,7):0];
+        }
     }
     static class EchoState extends HumanoidRenderState {
         Identifier skin;

@@ -31,11 +31,11 @@ public final class TrialFixture implements DedicatedServerModInitializer {
     final Set<TrialTelegraph.Move> bow=EnumSet.noneOf(TrialTelegraph.Move.class);
     final List<EmbeddedChannel> channels=new ArrayList<>();
     final List<ServerPlayer> players=new ArrayList<>();
-    ServerPlayer a,b;
+    ServerPlayer a,b,guest;
     ServerLevel level;
     Vec3 center;
     int start,wardenKilled,handoff;
-    boolean done,dodged,hit,echoArrow,fangsHit,beamDodged;
+    boolean done,dodged,hit,echoArrow,fangsHit,beamDodged,guestDenied;
     TrialTelegraph wStrike,mStrike;
     float before,mBefore;
     @Override public void onInitializeServer(){
@@ -83,6 +83,7 @@ public final class TrialFixture implements DedicatedServerModInitializer {
                 a.setItemSlot(EquipmentSlot.MAINHAND,new ItemStack(Items.BOW));
                 require(r.setArenaAt(server,center.x,center.y,center.z,38)==1,"arena");
                 require(r.wave(a,7)==1,"wave launch");
+                guest=create(server,"TrialsFixtureGuest",center.add(31,0,9));
                 start=server.getTickCount();
                 return;
             }
@@ -100,19 +101,25 @@ public final class TrialFixture implements DedicatedServerModInitializer {
             }
             if(r.phase()==me.copimine.endevent.domain.EventPhase.BOSS_ACTIVE){
                 require(handoff>0 && server.getTickCount()-handoff==800,"one 40-second handoff, no second cinematic wait");
-                require(hit&&dodged&&warden.size()==3,"Warden visible tell, dodge and legal contact");
+                require(hit&&dodged&&warden.size()==3&&guestDenied,"Warden tell, dodge, legal contact and visitor isolation");
                 require(echoArrow&&bow.size()==3,"Echo shot and Marksman three types");
                 require(mage.size()==4&&fangsHit&&beamDodged,"Archmage four casts and player outcomes");
                 require(r.stop(a)==1,"cleanup");
                 require(alive(RiftMobs.Archmage.class).isEmpty()&&alive(RiftMobs.Fireball.class).isEmpty(),"owned combat leaked");
                 done=true;
                 System.out.println("COPIMINE_TRIALS PASS warden="+warden+" marksman="+bow+" archmage="+mage+
-                    " thrustDodge="+dodged+" sweepContact="+hit+" echoArrowOwnerOnly="+echoArrow+" fangsContact="+fangsHit+" beamDodge="+beamDodged+" handoffTicks=800");
+                    " thrustDodge="+dodged+" sweepContact="+hit+" echoArrowOwnerOnly="+echoArrow+" fangsContact="+fangsHit+" beamDodge="+beamDodged+" guestDenied="+guestDenied+" handoffTicks=800");
                 server.halt(false);return;
             }
             var wardens=alive(RiftMobs.Warden.class);
             if(!wardens.isEmpty()){
                 var w=wardens.getFirst();
+                if(!guestDenied){
+                    float raw=w.getHealth();
+                    require(!w.hurtServer(level,level.damageSources().playerAttack(guest),25)&&raw==w.getHealth(),
+                        "late visitor damaged active Warden");
+                    guestDenied=true;
+                }
                 if(w.prepared==null && wStrike!=null){
                     if(wStrike.move()==TrialTelegraph.Move.WARDEN_THRUST) dodged=a.getHealth()==before;
                     if(wStrike.move()==TrialTelegraph.Move.WARDEN_SWEEP) hit=a.getHealth()<before;

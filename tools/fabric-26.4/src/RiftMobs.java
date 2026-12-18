@@ -136,6 +136,10 @@ public final class RiftMobs {
                 }
             }else super.handleEntityEvent(event);
         }
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
+                net.minecraft.world.damagesource.DamageSource source,float amount){
+            return RiftService.get().trialHurtAllowed(this,source) && super.hurtServer(level,source,amount);
+        }
         public Warden(EntityType<Warden> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){
             super.tick();
@@ -155,6 +159,10 @@ public final class RiftMobs {
         public long nextShot; public int shots; public boolean defender; public me.copimine.fabric.event.TrialTelegraph prepared;
         // A rendered trial weapon is not player farm loot.
         @Override protected void dropEquipment(net.minecraft.server.level.ServerLevel level){}
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
+                net.minecraft.world.damagesource.DamageSource source,float amount){
+            return RiftService.get().trialHurtAllowed(this,source) && super.hurtServer(level,source,amount);
+        }
         public Marksman(EntityType<Marksman> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickMarksman(this);}
         @Override protected void defineSynchedData(SynchedEntityData.Builder d){super.defineSynchedData(d);}
@@ -168,6 +176,10 @@ public final class RiftMobs {
         @Override public void handleEntityEvent(byte event){
             if(event>=FANGS && event<=BEAM){visualCast=event;visualStart=tickCount;}
             else super.handleEntityEvent(event);
+        }
+        @Override public boolean hurtServer(net.minecraft.server.level.ServerLevel level,
+                net.minecraft.world.damagesource.DamageSource source,float amount){
+            return RiftService.get().trialHurtAllowed(this,source) && super.hurtServer(level,source,amount);
         }
         public Archmage(EntityType<Archmage> t,Level l){super(t,l);setPersistenceRequired();}
         @Override public void tick(){super.tick();if(!level().isClientSide())RiftService.get().tickArchmage(this);}

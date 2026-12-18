@@ -2770,6 +2770,11 @@ public final class RiftService {
             sound(arm.getX(),arm.getY(),arm.getZ(),SoundEvents.WARDEN_AMBIENT,.8f,1.3f);
         }
     }
+    public boolean trialHurtAllowed(Mob mob,net.minecraft.world.damagesource.DamageSource source){
+        if(!mob.entityTags().contains("copimine.event"))return true;
+        return trialActive(mob) && source.getEntity() instanceof ServerPlayer player && !player.isSpectator()
+            && player.isAlive() && participant(player);
+    }
     public boolean trialArrowAllowed(Arrow arrow,ServerPlayer player,boolean echo){
         if(!player.isAlive() || player.isSpectator() || !participant(player)
                 || !arrow.entityTags().contains("copimine.gen."+generation)

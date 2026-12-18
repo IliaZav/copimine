@@ -58,7 +58,7 @@ public final class ElectionModule implements DedicatedServerModInitializer {
                 .executes(c->{
                     String key=net.minecraft.commands.arguments.StringArgument.getString(c,"key");
                     for(UUID id:candidates.keySet())if(key.equals(ballotKey(id)))return vote(c.getSource(),id);
-                    c.getSource().sendFailure(Component.literal("Бюллетень устарел"));return 0;
+                    return electionFeedback(c.getSource(),"Бюллетень устарел. Проверьте текущий тур.",false);
                 })));
             root.then(literal("status").executes(c->status(c.getSource())));
             root.then(literal("apply").then(argument("program",net.minecraft.commands.arguments.MessageArgument.message())
@@ -98,6 +98,10 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     }
     private int menu(CommandSourceStack src,int index){
         var p=player(src);if(p==null)return 0;
+        showMenu(p,index,"",true);
+        return 1;
+    }
+    private void showMenu(ServerPlayer p,int index,String feedback,boolean legacy){
         var list=eligible();
         int i=Math.min(index,Math.max(0,list.size()-1));
         UUID id=list.isEmpty()?null:list.get(i);
@@ -108,10 +112,23 @@ public final class ElectionModule implements DedicatedServerModInitializer {
             case CAMPAIGN->"Кампания";case DEBATES->"Дебаты";case VOTING,SECOND_ROUND->"Голосование";case COUNTING->"Подсчёт";
             case PRESIDENT->"Президент • "+presidentName;
         };
-        me.copimine.fabric.Panel.show(p,"vote",stage+"  /  тур "+round+"  /  голосов "+votes.size(),
+        var playerId=p.getUUID();
+        String status=votes.containsKey(playerId)?"Ваш голос принят":applications.containsKey(playerId)
+            ?"Ваша заявка на рассмотрении":rejected.contains(playerId)?"Ваша заявка отклонена":"";
+        String mode=phase==Phase.APPLICATIONS&&!applications.containsKey(playerId)?"apply":
+            phase==Phase.CAMPAIGN&&candidates.containsKey(playerId)?"edit":"browse";
+        var fields=new String[]{stage+"  /  тур "+round+"  /  голосов "+votes.size(),
             ""+i,""+list.size(),id==null?"Нет кандидатов":name(id),id==null?"":candidates.get(id),
-            canVote?ballotKey(id):"",votes.containsKey(p.getUUID())?"Ваш голос принят":"",phase.name());
-        return 1;
+            canVote?ballotKey(id):"",status,phase.name(),mode,
+            mode.equals("edit")?candidates.get(playerId):"",feedback};
+        if(!me.copimine.fabric.Panel.menu(p,"vote",fields)&&legacy)
+            me.copimine.fabric.Panel.show(p,"vote",Arrays.copyOf(fields,8));
+    }
+    private int electionFeedback(CommandSourceStack src,String message,boolean success){
+        if(src.getEntity() instanceof ServerPlayer p)showMenu(p,0,message,false);
+        if(success)src.sendSuccess(()->Component.literal(message),false);
+        else src.sendFailure(Component.literal(message));
+        return success?1:0;
     }
     private void publish(){
         var results=new HashMap<UUID,Integer>();
@@ -129,23 +146,22 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         return 1;
     }
     private int apply(CommandSourceStack src,String program){
-        if(phase!=Phase.APPLICATIONS){src.sendFailure(Component.literal("Приём заявок закрыт"));return 0;}
+        if(phase!=Phase.APPLICATIONS){return electionFeedback(src,"Приём заявок закрыт",false);}
         var p=player(src);if(p==null)return 0;
-        if(applications.containsKey(p.getUUID())){src.sendFailure(Component.literal("Заявка уже подана"));return 0;}
-        if(program==null||program.isBlank()||program.length()>800){src.sendFailure(Component.literal("Программа 1..800 символов"));return 0;}
-        applications.put(p.getUUID(),program);names.put(p.getUUID(),p.getName().getString());if(!commit(src))return 0;
-        src.sendSuccess(()->Component.literal("Заявка принята. Ожидайте рассмотрения."),false);
-        return 1;
+        if(applications.containsKey(p.getUUID())){return electionFeedback(src,"Заявка уже подана",false);}
+        if(program==null||program.isBlank()||program.length()>800){return electionFeedback(src,"Программа 1..800 символов",false);}
+        applications.put(p.getUUID(),program);names.put(p.getUUID(),p.getName().getString());if(!commit(src))return electionFeedback(src,"Не удалось сохранить. Состояние не изменилось.",false);
+        return electionFeedback(src,"Заявка принята. Ожидайте рассмотрения.",true);
     }
     private int editProgram(CommandSourceStack src,String program){
-        if(phase!=Phase.CAMPAIGN){src.sendFailure(Component.literal("Программу можно менять только в кампании"));return 0;}
+        if(phase!=Phase.CAMPAIGN){return electionFeedback(src,"Программу можно менять только в кампании",false);}
         var p=player(src);if(p==null||!candidates.containsKey(p.getUUID())){
-            src.sendFailure(Component.literal("Вы не зарегистрированный кандидат"));return 0;
+            return electionFeedback(src,"Вы не зарегистрированный кандидат",false);
         }
         if(program==null||program.isBlank()||program.length()>800){
-            src.sendFailure(Component.literal("Программа 1..800 символов"));return 0;
+            return electionFeedback(src,"Программа 1..800 символов",false);
         }
-        candidates.put(p.getUUID(),program);if(!commit(src))return 0;
+        candidates.put(p.getUUID(),program);if(!commit(src))return electionFeedback(src,"Не удалось сохранить. Состояние не изменилось.",false);
         src.sendSuccess(()->Component.literal("Программа обновлена."),false);return 1;
     }
     private int withdraw(CommandSourceStack src){
@@ -171,19 +187,18 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     }
     private int vote(CommandSourceStack src,UUID candidate){
         if(phase!=Phase.VOTING&&phase!=Phase.SECOND_ROUND){
-            src.sendFailure(Component.literal("Голосование не открыто"));return 0;
+            return electionFeedback(src,"Голосование не открыто",false);
         }
         var p=player(src);if(p==null)return 0;
         if(!secondRound.isEmpty()&&!secondRound.contains(candidate)){
-            src.sendFailure(Component.literal("Кандидат не прошёл в текущий тур"));return 0;
+            return electionFeedback(src,"Кандидат не прошёл в текущий тур",false);
         }
-        if(!candidates.containsKey(candidate)){src.sendFailure(Component.literal("Этот игрок не кандидат"));return 0;}
-        if(candidate.equals(p.getUUID())){src.sendFailure(Component.literal("Нельзя голосовать за себя"));return 0;}
-        if(votes.containsKey(p.getUUID())){src.sendFailure(Component.literal("Голос уже учтён"));return 0;}
+        if(!candidates.containsKey(candidate)){return electionFeedback(src,"Этот игрок не кандидат",false);}
+        if(candidate.equals(p.getUUID())){return electionFeedback(src,"Нельзя голосовать за себя",false);}
+        if(votes.containsKey(p.getUUID())){return electionFeedback(src,"Голос уже учтён",false);}
         names.put(p.getUUID(),p.getName().getString());
-        votes.put(p.getUUID(),candidate);if(!commit(src))return 0;
-        src.sendSuccess(()->Component.literal("Голос учтён."),false);
-        return 1;
+        votes.put(p.getUUID(),candidate);if(!commit(src))return electionFeedback(src,"Не удалось сохранить. Голос не учтён.",false);
+        return electionFeedback(src,"Голос учтён.",true);
     }
     private int close(CommandSourceStack src){
         boolean wasSecond=phase==Phase.SECOND_ROUND;

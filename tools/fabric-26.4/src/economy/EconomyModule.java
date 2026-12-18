@@ -303,13 +303,10 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                     }
                 }
                 lines.add("Купюры в инвентаре • "+inventoryAr+" AR");
-                lines.addAll(historyLines(c,owner.id(),10));
+                lines.addAll(historyLines(c,owner.id(),10,false));
                 c.commit();
             }
-            push(src,p,()->{
-                var rows=lines.toArray(String[]::new);
-                if(!Panel.menu(p,"bank",rows))Panel.show(p,"bank",rows);
-            });
+            push(src,p,()->Panel.show(p,"bank",lines.toArray(String[]::new)));
             return "";
         },"bank");return 1;
     }
@@ -415,8 +412,10 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 me.copimine.fabric.PublicFeed.publishEvent("bank.transfer.completed",Map.of(
                         "from",from.id().toString(),"to",to.id().toString(),"amount",amount,"currency","AR"));
                 server.execute(()->{
-                    if(server.getPlayerList().getPlayer(from.id())==sender)
-                        me.copimine.fabric.Panel.show(sender,"receipt",idem,to.name(),""+amount);
+                    if(server.getPlayerList().getPlayer(from.id())==sender){
+                        Panel.show(sender,"receipt",idem,to.name(),""+amount);
+                        src.sendSuccess(()->Component.literal("Переведено "+amount+" AR игроку "+to.name()),false);
+                    }
                 });
                 return "";
             }
@@ -452,8 +451,8 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             && !me.copimine.fabric.event.RiftService.get().participant(p);
     }
     private int withdraw(CommandSourceStack src,ServerPlayer p,long value){
-        if(!isReady()){src.sendFailure(Component.literal("Банк недоступен"));return 0;}
-        if(!trading(p)){src.sendFailure(Component.literal("Доступно в выживании вне боя"));return 0;}
+        if(!isReady())return uiFailure(src,"bank","Банк недоступен");
+        if(!trading(p))return uiFailure(src,"bank","Доступно в выживании вне боя");
         var d=new Cash(UUID.randomUUID().toString(),value,System.nanoTime()+TimeUnit.SECONDS.toNanos(45));
         cash.put(p.getUUID(),d);
         Panel.show(p,"cash",value+" AR",d.token());
@@ -487,10 +486,10 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         return queued?1:0;
     }
     private int deposit(CommandSourceStack src,ServerPlayer p){
-        if(!isReady()){src.sendFailure(Component.literal("Банк недоступен"));return 0;}
-        if(!trading(p)){src.sendFailure(Component.literal("Доступно в выживании вне боя"));return 0;}
+        if(!isReady())return uiFailure(src,"bank","Банк недоступен");
+        if(!trading(p))return uiFailure(src,"bank","Доступно в выживании вне боя");
         var note=ArNote.read(p.getMainHandItem());
-        if(note==null){src.sendFailure(Component.literal("Возьмите AR в руку. Добудьте алмазную руду с Шёлковым касанием, удерживая Shift."));return 0;}
+        if(note==null)return uiFailure(src,"bank","Возьмите купюру в основную руку. Добыча AR: алмазная руда, Шёлковое касание и Shift.");
         var server=src.getServer();var owner=Account.snapshot(p);
         async(src,()->{
             try(var c=open()){
@@ -553,6 +552,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                         server.execute(()->{
                             if(server.getPlayerList().getPlayer(owner.id())==p)
                                 Panel.show(p,"pickupReceipt",received.get(),delivery);
+                            src.sendSuccess(()->Component.literal("Покупка уже получена • "+delivery),false);
                         });
                         return ""; // keep the specific receipt open
                     }
@@ -584,8 +584,10 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 order.finish(c,ok);
                 c.commit();
                 if(ok)server.execute(()->{
-                    if(server.getPlayerList().getPlayer(owner.id())==p)
+                    if(server.getPlayerList().getPlayer(owner.id())==p){
                         Panel.show(p,"pickupReceipt",order.label(),order.receipt());
+                        src.sendSuccess(()->Component.literal("Получено • "+order.label()),false);
+                    }
                 });
                 return ok?"":"Слот занят или игрок вышел. Заказ возвращён в лавку.";
             }
@@ -613,7 +615,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
         if(!src.permissions().hasPermission(Permissions.COMMANDS_ADMIN)||!(src.getEntity() instanceof ServerPlayer op))return 0;
         var d=issues.get(op.getUUID());
         if(d==null||!d.token().equals(key)||d.expires()<System.nanoTime()){
-            src.sendFailure(Component.literal("Запрос истёк или исполнен"));return 0;
+            return uiFailure(src,"admin","Запрос истёк или исполнен");
         }
         int queued=issue(src,d,op.getUUID().toString());
         if(queued==1)issues.remove(op.getUUID(),d);
@@ -641,16 +643,17 @@ public final class EconomyModule implements DedicatedServerModInitializer {
                 });
                 return (credit?"Начислено ":"Списано ")+Math.abs(amount)+" AR "+target.name();
             }
-        });
+        },"admin");
         return queued?1:0;
     }
-    private static List<String> historyLines(Connection c,UUID id,int limit)throws SQLException{
+    private static List<String> historyLines(Connection c,UUID id,int limit,boolean legacy)throws SQLException{
         var lines=new ArrayList<String>();
         try(var st=c.prepareStatement("SELECT tx_type, amount, balance_after FROM cmv4_bank_ledger "
                 +"WHERE account_id=? ORDER BY created_at DESC,tx_id DESC LIMIT ?")){
             st.setString(1,account(id));st.setInt(2,limit);
             try(var r=st.executeQuery()){
                 while(r.next()){
+                    if(legacy){lines.add(r.getString(1)+" "+r.getLong(2)+" → "+r.getLong(3));continue;}
                     var type=switch(r.getString(1)){
                         case "DEPOSIT"->"Взнос  +";case "WITHDRAW"->"Снятие  −";
                         case "AR_SHOP_PURCHASE"->"Покупка  −";
@@ -666,9 +669,10 @@ public final class EconomyModule implements DedicatedServerModInitializer {
     }
     private int history(CommandSourceStack src,ServerPlayer player){
         var target=Account.snapshot(player);
+        boolean modern=net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(player,Panel.Menu.ID);
         return async(src,()->{
             List<String> rows;
-            try(var c=open()){rows=historyLines(c,target.id(),24);}
+            try(var c=open()){rows=historyLines(c,target.id(),modern?24:10,!modern);}
             push(src,player,()->{
                 if(!Panel.menu(player,"bankHistory",rows.toArray(String[]::new)))
                     src.sendSuccess(()->Component.literal(rows.isEmpty()?"История пуста":"История:\n"+String.join("\n",rows)),false);
@@ -692,7 +696,7 @@ public final class EconomyModule implements DedicatedServerModInitializer {
             }catch(SQLException e){lines.add("База временно недоступна");}
             server.execute(()->{if(server.getPlayerList().getPlayer(player.getUUID())==player)
                 Panel.show(player,"bankTop",lines.toArray(String[]::new));});
-        });}catch(RejectedExecutionException full){src.sendFailure(Component.literal("Очередь операций занята"));}
+        });}catch(RejectedExecutionException full){uiFailure(src,"bank","Очередь операций занята");}
         return 1;
     }
     private static void push(CommandSourceStack src,ServerPlayer p,Runnable action){

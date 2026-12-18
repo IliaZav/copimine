@@ -25,6 +25,7 @@ public final class ServiceScreen extends Screen {
     public ServiceScreen(Panel f){this(f,false);}
     public ServiceScreen(Panel f,boolean modern){
         super(Component.literal("CopiMine • игровые службы"));page=f.page();data=f.lines();this.modern=modern;
+        if(page.equals("vote"))program=row(9);
     }
     private String row(int i){return i<data.size()?data.get(i):"";}
     private String fit(String s,int width){
@@ -68,7 +69,11 @@ public final class ServiceScreen extends Screen {
         btn(258,133,26,"›",()->changePage(1)).active=(listPage+1)*PER_PAGE<count();
     }
     private void changePage(int delta){
-        if(!busy){listPage=ServiceUi.pageIndex(listPage,delta,count(),PER_PAGE);rebuildWidgets();}
+        if(!busy){
+            listPage=ServiceUi.pageIndex(listPage,delta,count(),PER_PAGE);
+            if(page.equals("orders"))chosen="";
+            rebuildWidgets();
+        }
     }
     private void nav(String left,String right,Runnable a,Runnable b){
         btn(13,187,133,left,a);btn(154,187,133,right,b);
@@ -121,7 +126,7 @@ public final class ServiceScreen extends Screen {
                 confirmation("Подтвердить","cmeco cash ",row(1));
             }
             case "orders"->{
-                set("Лавка посёлка","ВЫДАЧА ПОКУПОК И КУПЮР","Покупки оформляются на сайте. Здесь только выдача.");
+                set("Лавка посёлка","ВЫДАЧА ПОКУПОК И КУПЮР",chosen.isEmpty()?"Покупки оформляются на сайте. Здесь только выдача.":hint);
                 orders=data.stream().map(ServiceUi.Order::decode).toList();
                 if(orders.stream().noneMatch(o->o.id().equals(chosen)&&o.available()))chosen="";
                 for(int i=0;i<PER_PAGE&&listPage*PER_PAGE+i<orders.size();i++){
@@ -171,16 +176,23 @@ public final class ServiceScreen extends Screen {
             }
             case "serviceNotice"->{
                 accent=GOLD;set("Ответ службы","БАНК И ЛАВКА","Если результат не ясен, проверьте историю перед повтором.");
-                wrap(row(1));nav("В банк","В лавку",()->send("cmeco"),()->send("cmshop"));
+                wrap(row(1));
+                if(row(0).equals("admin"))nav("В админку","Закрыть",()->send("cmadmin gui"),this::onClose);
+                else nav("В банк","В лавку",()->send("cmeco"),()->send("cmshop"));
             }
             case "vote"->{
                 accent=0xffd0adfa;
                 int i=nonnegative(row(1)),n=nonnegative(row(2));
                 set(n>0?row(3):"Выборы посёлка",row(0)+(n>0?"  •  "+(i+1)+" / "+n:""),
                     row(6).isBlank()?(n>0?"Листайте кандидатов по карточкам.":"Список кандидатов пока пуст."):row(6));
+                if(!row(10).isBlank())hint=row(10);
                 if(!row(4).isBlank())wrap(row(4).replaceAll("[\\p{Cntrl}§]"," "));
-                if("APPLICATIONS".equals(row(7))||"CAMPAIGN".equals(row(7))){
-                    boolean apply="APPLICATIONS".equals(row(7));
+                String mode=modern?row(8):switch(row(7)){case "APPLICATIONS"->"apply";case "CAMPAIGN"->"edit";default->"browse";};
+                if("edit".equals(mode)&&program.length()>210){
+                    hint="Длинную программу правьте через /cmelection program.";
+                    btn(13,187,274,"Обновить",()->send("cmelection menu "+i));
+                }else if("apply".equals(mode)||"edit".equals(mode)){
+                    boolean apply="apply".equals(mode);
                     field(13,274,"Ваша программа",210,program,s->program=s);
                     btn(13,187,274,apply?"Подать заявку":"Сохранить программу",()->{
                         if(!program.isBlank())send("cmelection "+(apply?"apply ":"program ")+program);
@@ -226,7 +238,7 @@ public final class ServiceScreen extends Screen {
                 g.text(font,fit(text.get(listPage*PER_PAGE+i),260),x+17,t+4,PAPER);
             }
         }
-        if(count()==0)g.text(font,page.equals("orders")?"Нечего забирать.":page.equals("bankHistory")?"Операций пока нет.":"Нет данных для этого раздела.",
+        if(count()==0)g.text(font,page.equals("orders")?"Нечего забирать.":page.equals("bankHistory")?"Операций пока нет.":page.equals("vote")?"Нет опубликованной программы.":"Нет данных для этого раздела.",
                 x+17,y+57,MUTED);
         if(count()>PER_PAGE)g.text(font,(listPage+1)+"/"+((count()-1)/PER_PAGE+1),x+224,y+139,MUTED);
         if(expiring!=null)g.text(font,secondsRemaining()==0?"Срок истёк":secondsRemaining()+" с до истечения",x+17,y+139,secondsRemaining()==0?WARN:GOLD);

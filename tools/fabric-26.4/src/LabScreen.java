@@ -22,14 +22,24 @@ final class LabScreen extends Screen {
     }
     boolean selecting(){return choose;}
     private void send(String command){
-        if(sent||minecraft.getConnection()==null)return;
+        if(sent||expired()||minecraft.getConnection()==null)return;
         sent=true;
         minecraft.getConnection().sendCommand(command);
         if(choose)onClose();
     }
     private void pick(int slot){
         if(!slots.remove(slot)&&slots.size()<6)slots.add(slot);
-        start.active=slots.size()>=3;
+        start.active=validSelection();
+    }
+    private boolean validSelection(){
+        return minecraft.player!=null&& slots.size()>=3 && slots.stream().allMatch(s->!minecraft.player.getInventory().getItem(s).isEmpty());
+    }
+    private final List<Button> sealActions=new ArrayList<>();
+    private boolean expired(){return !choose&&(System.nanoTime()-opened)/1_000_000L>=n(7)*50L;}
+    @Override public void tick(){
+        super.tick();
+        if(choose&&start!=null)start.active=!sent&&validSelection();
+        if(expired()||sent)sealActions.forEach(b->b.active=false);
     }
     private final class Cell extends Button {
         private final int slot;
@@ -49,14 +59,15 @@ final class LabScreen extends Screen {
         }
     }
     @Override protected void init(){
-        x=(width-302)/2;y=(height-212)/2;
+        x=(width-302)/2;y=(height-212)/2;sealActions.clear();
         if(choose){
             for(int i=0;i<36;i++)addRenderableWidget(new Cell(x+12+i%9*23,y+66+i/9*23+(i>=27?4:0),(i+9)%36));
             start=addRenderableWidget(Button.builder(Component.literal("Начать варку"),b->{
+                if(!validSelection())return;
                 String list=String.join("_",slots.stream().map(String::valueOf).toList());
                 send("cmlab start "+list+" "+data.getFirst());
             }).bounds(x+12,y+180,202,21).build());
-            start.active=slots.size()>=3;
+            start.active=validSelection();
             addRenderableWidget(Button.builder(Component.literal("Сброс"),b->{slots.clear();start.active=false;})
                 .bounds(x+221,y+180,69,21).build());
         }else for(int i=0;i<4;i++){
@@ -64,7 +75,7 @@ final class LabScreen extends Screen {
             var b=Button.builder(Component.literal(List.of("+1","+3","Сброс","Стаб.").get(i)),ignored->
                 send("cmlab step "+data.getLast()+" "+action)).bounds(x+11+71*i,y+161,67,20).build();
             b.setTooltip(Tooltip.create(Component.literal(List.of("Шаг, +4 тепла","Рывок, +12 тепла","−24 тепла, −3 устойчивости","−9 тепла, +18 устойчивости").get(i))));
-            addRenderableWidget(b);
+            addRenderableWidget(b);sealActions.add(b);b.active=!expired()&&!sent;
         }
     }
     private int n(int i){return Integer.parseInt(data.get(i));}
@@ -72,11 +83,11 @@ final class LabScreen extends Screen {
         g.text(font,label,x+148,y+top,0xffded8ed);
         g.text(font,value+"%",x+262,y+top,color);
         g.fill(x+148,y+top+11,x+289,y+top+16,0xff0a0813);
-        g.fill(x+148,y+top+11,x+148+141*value/100,y+top+16,color);
+        g.fill(x+148,y+top+11,x+148+141*Math.clamp(value,0,100)/100,y+top+16,color);
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g){
-        g.fill(x-2,y-2,x+304,y+214,0xff765542);g.fill(x,y,x+302,y+212,0xff171426);
-        g.fill(x+2,y+2,x+300,y+24,0xff332541);
+        g.fill(x-2,y-2,x+304,y+214,0xff765542);g.fill(x,y,x+302,y+212,0xff1d201b);
+        g.fill(x+2,y+2,x+300,y+24,0xff302d22);
         g.text(font,choose?"ЛАБОРАТОРИЯ    /    СМЕСЬ":"ЛАБОРАТОРИЯ    /    ПЕЧАТЬ "+(n(0)+1)+" из 4",x+12,y+9,0xffffd689);
         if(choose){
             g.text(font,"Выберите 3–6 разных ингредиентов.",x+12,y+32,0xffe6dcef);

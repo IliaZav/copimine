@@ -12,6 +12,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import zipfile
+import uuid
 
 
 def port():
@@ -27,6 +28,7 @@ def main():
     parser.add_argument("--jar", type=Path, help="Defaults to the built copimine release JAR")
     parser.add_argument("--expect-terminal-blocked", action="store_true", help="Negative control: record blocked click and open the same UI via /cmeco")
     parser.add_argument("--guard-only", action="store_true", help="Run only authenticated Survival placement and lever controls")
+    parser.add_argument("--modern-menu", action="store_true", help="Negotiate the additive game menu and verify selection of a non-first ready AR note")
     args = parser.parse_args()
     pg_bin, site = args.pg_bin.resolve(), args.site_tree.resolve()
     if (site / ".env").exists():
@@ -204,11 +206,20 @@ simulation-distance=5
                 properties = {"owner": owner["minecraft_uuid"], "other": other["minecraft_uuid"],
                               "purchase": bought["purchaseId"], "delivery": bought["deliveryId"],
                               "serial": bought["uniqueItemId"]}
+                if args.modern_menu:
+                    properties["firstNote"], properties["secondNote"] = str(uuid.uuid4()), str(uuid.uuid4())
+                    with pg_site.auth_conn() as db:
+                        for i, key in enumerate(("firstNote", "secondNote")):
+                            db.execute("INSERT INTO cmv4_ar_notes VALUES(%s,%s,%s,%s,'READY')",
+                                       (properties[key], owner["minecraft_uuid"], 7+i, 1+i))
+                        db.commit()
+
                 log = out / "runtime.log"
                 with log.open("wb") as stream:
                     subprocess.run([jdk / "java", "-Xmx1500m", "-Dcopimine.test.shop=true",
                                     f"-Dfixture.expectTerminalBlocked={str(args.expect_terminal_blocked).lower()}",
                                     f"-Dfixture.guardOnly={str(args.guard_only).lower()}",
+                                    f"-Dfixture.modernMenu={str(args.modern_menu).lower()}",
                                     *[f"-Dfixture.{k}={v}" for k, v in properties.items()],
                                     "-jar", "fabric-server-launch.jar", "nogui"],
                                    cwd=server, env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=160, check=True)
@@ -224,6 +235,14 @@ simulation-distance=5
                 for line in result.splitlines():
                     if "COPIMINE_SHOP_FIXTURE" in line:print(line)
                 verify(pg_site, owner, other, bought, marker.group(1), marker.group(2), web, session, cart)
+                if args.modern_menu:
+                    assert "COPIMINE_SHOP_FIXTURE MODERN_PASS" in result
+                    with pg_site.auth_conn() as db:
+                        states = db.execute("SELECT status FROM cmv4_ar_notes WHERE serial IN (%s,%s) ORDER BY issued_at",
+                                            (properties["firstNote"], properties["secondNote"])).fetchall()
+                        assert [row["status"] for row in states] == ["READY", "PRINTED"], states
+                    print("PHYSICAL_SHOP_MODERN_SQL PASS only the explicitly selected second note delivered")
+
             finally:
                 gen.close()
     finally:

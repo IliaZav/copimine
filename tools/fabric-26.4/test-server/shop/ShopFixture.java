@@ -54,6 +54,7 @@ public final class ShopFixture implements DedicatedServerModInitializer {
     Mock owner,other;
     int stage,start,action;
     boolean realTerminal=true;
+    final boolean modern=Boolean.getBoolean("fixture.modernMenu");
     String delivery,purchase,serial,noteSerial,transferToken;
     ItemEntity noteEntity;
     BlockPos minePosition;
@@ -104,7 +105,8 @@ public final class ShopFixture implements DedicatedServerModInitializer {
         int y=level.getHeight(Heightmap.Types.MOTION_BLOCKING,pivot.getX(),pivot.getZ());
         player.snapTo(pivot.getX()+.5+dx,y,pivot.getZ()+.5,0,0);
         player.setGameMode(GameType.SURVIVAL);
-        var registration=new RegistrationPayload(RegistrationPayload.REGISTER,List.of(Panel.ID.id()));
+        var registration=new RegistrationPayload(RegistrationPayload.REGISTER,modern
+                ?List.of(Panel.ID.id(),Panel.Menu.ID.id()):List.of(Panel.ID.id()));
         player.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(registration));
         return player;
     }
@@ -266,8 +268,10 @@ public final class ShopFixture implements DedicatedServerModInitializer {
                 var mock=i==0?owner:other;
                 Object out;
                 while((out=channels.get(i).readOutbound())!=null){
-                    if(mock!=null&&out instanceof ClientboundCustomPayloadPacket payload&&payload.payload() instanceof Panel page)
-                        mock.panels.add(page);
+                    if(mock!=null&&out instanceof ClientboundCustomPayloadPacket payload){
+                        if(payload.payload() instanceof Panel page)mock.panels.add(page);
+                        if(payload.payload() instanceof Panel.Menu menu)mock.panels.add(menu.panel());
+                    }
                     ReferenceCountUtil.release(out);
                 }
             }
@@ -290,8 +294,15 @@ public final class ShopFixture implements DedicatedServerModInitializer {
                 stage=1;
                 return;
             }
-            require(server.getTickCount()-start<500,"timeout stage="+stage+" owner="+owner.messages+" other="+other.messages+" panels="+owner.panels+" / "+other.panels);
-            if(stage==1 && other.heard("Нет готовых посылок")){
+            require(server.getTickCount()-start<700,"timeout stage="+stage+" owner="+owner.messages+" other="+other.messages+" panels="+owner.panels+" / "+other.panels);
+            if(stage==1 && other.heard("Нет готовых посылок") && owner.panel(modern?"orders":"shop")!=null){
+                if(modern){
+                    var data=owner.panel("orders").lines().stream().map(me.copimine.fabric.ServiceUi.Order::decode).toList();
+                    require(data.size()==3&&data.stream().anyMatch(o->o.id().equals(delivery)&&o.available()),"new menu lacks real receipt");
+                    require(data.stream().anyMatch(o->o.id().equals(prop("firstNote"))&&o.available()),"first ready note missing");
+                    require(data.stream().anyMatch(o->o.id().equals(prop("secondNote"))&&o.available()),"second ready note missing");
+                    require(other.panel("orders")==null && other.panel("serviceNotice")!=null,"wrong owner got a queue instead of an explanation");
+                }
                 require(pickaxes(other).isEmpty()&&pickaxes(owner).isEmpty(),"list or wrong owner issued a physical item");
                 command(server,owner,"cmshop claim "+delivery);stage=2;
             }else if(stage==2 && owner.heard("Получено •")){
@@ -356,22 +367,50 @@ public final class ShopFixture implements DedicatedServerModInitializer {
                 terminal(owner);terminal(other);
                 stage=10;
             }else if(stage==10 && owner.bank("460 AR") && other.bank("1 AR")
-                    && owner.contains("TRANSFER_OUT 1 → 460") && other.contains("TRANSFER_IN 1 → 1")){
+                    && (modern?history(owner,"Исходящий  −1   →   460 AR")&&history(other,"Входящий  +1   →   1 AR"):
+                        owner.contains("TRANSFER_OUT 1 → 460") && other.contains("TRANSFER_IN 1 → 1"))){
                 require(owner.repeats("Переведено 1 AR игроку ")==1,"repeat confirmation sent another success");
                 require(owner.heard("Запрос устарел или уже обработан") && other.heard("Запрос устарел или уже обработан"),
                         "duplicate or foreign confirmation was not explicitly rejected");
                 System.out.println("COPIMINE_SHOP_FIXTURE UI_BANK_READY physicalTerminal="+realTerminal+
                         " confirmPacket=true repeatRejected=true twoHistories=true");
-                blockControls(owner);
-                System.out.println("COPIMINE_SHOP_FIXTURE PASS commandPickup=true realSavedNbt=true oreMint=true depositHand=true " +
-                        "physicalTerminal="+realTerminal+" confirmPacket=true repeatRejected=true twoHistories=true noteSerial="+noteSerial+
-                        " transferToken="+transferToken);
-                stage=9;server.halt(false);
+                if(!modern){done(server);return;}
+                owner.panels.removeIf(p->p.page().equals("orders")||p.page().equals("pickupReceipt"));
+                press(owner,"cmshop");
+                stage=11;
+            }else if(stage==11 && owner.panel("orders")!=null){
+                var data=owner.panel("orders").lines().stream().map(me.copimine.fabric.ServiceUi.Order::decode).toList();
+                require(data.size()==2&&data.getFirst().id().equals(prop("firstNote")),"fixture must select a non-first row");
+                press(owner,"cmshop claim "+data.getLast().id());
+                stage=12;
+            }else if(stage==12 && owner.panel("pickupReceipt")!=null){
+                require(owner.panel("pickupReceipt").lines().get(1).equals(prop("secondNote")),"not the selected receipt");
+                var notes=inventory(owner).stream().filter(i->i.is(EventItems.NOTE)).toList();
+                require(notes.size()==1,"selected row did not produce exactly one note");
+                var tag=notes.getFirst().get(DataComponents.CUSTOM_DATA).copyTag();
+                require(tag.getLongOr("amount",0)==8&&tag.getStringOr("serial","").equals(prop("secondNote")),"wrong physical note");
+                press(other,"cmshop");
+                stage=13;
+            }else if(stage==13&&other.panel("orders")!=null){
+                require(other.panel("orders").lines().isEmpty(),"empty queue not represented as an empty list");
+                System.out.println("COPIMINE_SHOP_FIXTURE MODERN_PASS exactNonFirst=true empty=true unsupportedOwnerNotice=true histories=true");
+                done(server);
             }
         }catch(Throwable failure){
             System.err.println("COPIMINE_SHOP_FIXTURE FAIL stage="+stage);
             failure.printStackTrace();
             stage=9;server.halt(false);
         }
+    }
+    private static boolean history(Mock player,String row){
+        var history=player.panel("bankHistory");
+        return history!=null&&history.lines().contains(row);
+    }
+    private void done(MinecraftServer server){
+        blockControls(owner);
+        System.out.println("COPIMINE_SHOP_FIXTURE PASS commandPickup=true realSavedNbt=true oreMint=true depositHand=true " +
+                "physicalTerminal="+realTerminal+" confirmPacket=true repeatRejected=true twoHistories=true noteSerial="+noteSerial+
+                " transferToken="+transferToken);
+        stage=9;server.halt(false);
     }
 }

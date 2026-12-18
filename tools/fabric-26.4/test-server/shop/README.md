@@ -21,3 +21,10 @@ with Shift, collects the dropped signed AR note, deposits it through the
 live banking module, and validates final receipts and a site transfer.
 The fixture also clicks an actual banking block with an empty hand and with the signed note, and verifies a single network-confirmed transfer, both history panels, the standard lever, and allowed versus protected placements. The embedded player is not a GUI client and won't render the shop panel.
 The generated test mod must not be put on any production server.
+
+To verify the additive native GUI packet, repeat with `--modern-menu`. The real
+server must show the exact receipt next to its item label, reject a foreign claim
+with an actionable notice, send both players their own history, and deliver the
+second of two selectable ready AR notes to the actual inventory while the first
+stays READY in PostgreSQL. The other player gets a genuinely empty queue.
+Repeat without the flag to check legacy packet and chat compatibility.

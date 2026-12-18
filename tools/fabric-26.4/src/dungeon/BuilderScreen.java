@@ -66,9 +66,19 @@ final class BuilderScreen extends Screen {
         remove.active=exists && !(gate() && enabled());
         toggle.active=show.active=exists;
     }
+    private void changeKind(int step){
+        tab=Math.floorMod(tab+step,KEYS.length);
+        refresh();
+    }
+    private void commandMain(String text){
+        var connection=minecraft.getConnection();
+        if(connection!=null){onClose();connection.sendCommand(text);}
+    }
     @Override protected void init(){
         x=(width-300)/2;y=(height-210)/2;
-        type=button(8,25,284,"Тип: "+LABELS[tab],()->{tab=(tab+1)%KEYS.length;refresh();});
+        button(8,27,24,"‹",()->changeKind(-1));
+        type=button(37,27,226,"Тип: "+LABELS[tab],()->changeKind(1));
+        button(268,27,24,"›",()->changeKind(1));
         button(8,50,24,"<",()->cycle(-1));
         button(268,50,24,">",()->cycle(1));
         id=addRenderableWidget(new EditBox(font,x+37,y+50,226,18,Component.literal("Имя области")));
@@ -82,14 +92,17 @@ final class BuilderScreen extends Screen {
         show=button(152,138,140,"Выделить",()->action("show"));
         toggle=button(8,160,140,"",()->action(gate()?(enabled()?"open":"close"):(enabled()?"disable":"enable")));
         remove=button(152,160,140,"Удалить",()->action("remove"));
+        button(220,185,72,"В админку",()->commandMain("cmadmin gui"));
         id.setResponder(value->{lastName=value;refresh();});
         refresh();
     }
     private String point(BlockPos p){return p==null?"—":p.toShortString();}
     @Override public void extractRenderState(GuiGraphicsExtractor g){
-        g.fill(x,y,x+300,y+210,0xf3101120);
-        g.fill(x+8,y+21,x+292,y+23,0xff69e5d6);
-        g.text(font,"ДАНЖ  /  "+LABELS[tab],x+9,y+8,0xffdafaff);
+        g.fill(x,y,x+300,y+210,0xff1d201b);
+        g.fill(x+1,y+1,x+299,y+24,0xff302d22);
+        g.fill(x+8,y+22,x+292,y+23,0xffefc579);
+        g.text(font,"Редактор данжа",x+9,y+8,0xffffefd3);
+        g.fill(x+8,y+71,x+292,y+110,0xff2e3027);
         String status=matching().isEmpty()?"Новая область":gate()?(enabled()?"Цель: закрыть":"Цель: открыть"):(enabled()?"Включено":"Выключено");
         g.text(font,status,x+290-font.width(status),y+8,0xff81dddf);
         var a=frame.selection().a();var b=frame.selection().b();
@@ -99,8 +112,8 @@ final class BuilderScreen extends Screen {
             String size=(Math.abs(a.getX()-b.getX())+1)+" × "+(Math.abs(a.getY()-b.getY())+1)+" × "+(Math.abs(a.getZ()-b.getZ())+1);
             g.text(font,size,x+10,y+99,0xffe6eaff);
         }
-        g.text(font,hint(),x+10,y+186,0xffbad4ed);
-        g.text(font,"Стержень ифрита   •   ЛКМ A   /   ПКМ B",x+10,y+198,0xff96a6bd);
+        g.text(font,font.plainSubstrByWidth(hint(),204),x+10,y+185,0xffe6d9bb);
+        g.text(font,"Жезл • ЛКМ: A / ПКМ: B",x+10,y+198,0xffbab8a6);
         super.extractRenderState(g);
     }
     @Override public boolean isPauseScreen(){return false;}

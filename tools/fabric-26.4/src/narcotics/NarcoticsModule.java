@@ -1,6 +1,7 @@
 package me.copimine.fabric.narcotics;
 
 import java.util.*;
+import net.minecraft.server.level.ServerPlayer;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
@@ -28,8 +29,19 @@ import static net.minecraft.commands.Commands.*;
 public final class NarcoticsModule implements DedicatedServerModInitializer {
     private static NarcoticsModule INSTANCE;
     private Laboratory laboratory;
-    private static final Map<UUID,Long> trips=new HashMap<>();
+    static Laboratory laboratory(){return INSTANCE==null?null:INSTANCE.laboratory;}
+    public static String hint(String id){return Laboratory.hint(id);}
+    private record Trip(int start,int length,int[] phases){}
+    private static final Map<UUID,Trip> trips=new HashMap<>();
     public enum Narcotic { BORSHEVIK, CHUPS, DRUN, FETA, GIRION, KOLA, SBP, SOS, ZHUZEVO, ASHVEIL, SOULFIRE, VOIDTEAR }
+    public static String nameOf(String id){
+        return switch(id){
+            case "feta"->"Фета";case "kola"->"Кола";case "girion"->"Гирион";case "sos"->"СОС";
+            case "sbp"->"СБП";case "drun"->"Друн";case "chups"->"Чупс";case "borshevik"->"Борщевик";
+            case "ashveil"->"Пепельная вуаль";case "soulfire"->"Огонь душ";case "voidtear"->"Слеза пустоты";
+            default->"Жужево";
+        };
+    }
     public static final Map<String,DrugItem> ITEMS=new LinkedHashMap<>();
     public static final class DrugItem extends Item {
         private final String id; private final Narcotic type;
@@ -38,12 +50,29 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
                     Identifier.fromNamespaceAndPath("copimine","narcotic_"+id))));
             this.id=id;this.type=type;
         }
+        @Override public Component getName(ItemStack stack){return Component.literal(nameOf(id));}
         public String id(){return id;}
         public Narcotic type(){return type;}
         @Override public InteractionResult use(Level level,Player player,InteractionHand hand){
             if(level.isClientSide())return InteractionResult.SUCCESS;
             var stack=player.getItemInHand(hand);
             if(player.getCooldowns().isOnCooldown(stack))return InteractionResult.FAIL;
+            if(!(player instanceof ServerPlayer user)||!user.isAlive()||user.isSpectator()
+                ||!me.copimine.fabric.auth.AuthModule.isAuthenticated(user)||trips.containsKey(user.getUUID()))return InteractionResult.FAIL;
+            if(type==Narcotic.ZHUZEVO){
+                int[] phases=new int[3+user.getRandom().nextInt(3)];
+                for(int i=0;i<phases.length;i++){
+                    int k=user.getRandom().nextInt(6);
+                    if(i==0 && k==5)k=0;
+                    if(i>0 && phases[i-1]==k)k=(k+1)%6;
+                    phases[i]=k;
+                }
+                var trip=new Trip(user.level().getServer().getTickCount(),phases.length*80,phases);
+                trips.put(user.getUUID(),trip);surge(user,phases[0]);
+                user.getCooldowns().addCooldown(stack,trip.length+200);
+                if(!user.getAbilities().instabuild)stack.shrink(1);
+                return InteractionResult.CONSUME;
+            }
             var effect=EndRiftAiPolicy.randomNarcoticEffect(type.ordinal());
             var potion=switch(effect){
                 case DESATURATE->MobEffects.DARKNESS;
@@ -58,7 +87,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
             };
             if(player instanceof net.minecraft.server.level.ServerPlayer p){
                 me.copimine.fabric.Panel.show(p,"trip",effect.name());
-                trips.put(p.getUUID(),p.level().getGameTime()+160);
+                trips.put(p.getUUID(),new Trip(p.level().getServer().getTickCount(),160,null));
                 sendTripVisual(p,tripMode(type),160);
             }
             player.addEffect(new MobEffectInstance(potion,effect==EndRiftAiPolicy.NarcoticEffect.INVERT?120:160,
@@ -99,36 +128,58 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
     private static void sendTripVisual(net.minecraft.server.level.ServerPlayer player,String mode,int ticks){
         var packet=new me.copimine.fabric.Protocol.TripVisual(player.getId(),player.getUUID(),mode,ticks);
         for(var target:player.level().getServer().getPlayerList().getPlayers())
-            if(ServerPlayNetworking.canSend(target,me.copimine.fabric.Protocol.TripVisual.ID))
+            if(target.level()==player.level() && target.distanceToSqr(player)<=96*96 && ServerPlayNetworking.canSend(target,me.copimine.fabric.Protocol.TripVisual.ID))
                 ServerPlayNetworking.send(target,packet);
     }
+    private static void surge(ServerPlayer p,int phase){
+        String mode=switch(phase){case 0->"VOID";case 1->"GIANT";case 2->"TINY";case 3->"ASH";case 4->"SOUL";default->"RAINBOW";};
+        sendTripVisual(p,mode,80);
+        me.copimine.fabric.Panel.show(p,"trip",phase==2?"MIRROR":"RESET");
+        switch(phase){
+            case 0->{
+                p.addEffect(new MobEffectInstance(MobEffects.DARKNESS,60,0,false,false));
+                p.addEffect(new MobEffectInstance(MobEffects.WEAKNESS,75,1,false,false));
+            }
+            case 1->{
+                p.addEffect(new MobEffectInstance(MobEffects.SLOWNESS,76,2,false,false));
+                p.addEffect(new MobEffectInstance(MobEffects.STRENGTH,64,0,false,false));
+            }
+            case 2->p.addEffect(new MobEffectInstance(MobEffects.SPEED,58,1,false,false));
+            case 3->{
+                p.addEffect(new MobEffectInstance(MobEffects.POISON,70,0,false,false));
+                p.addEffect(new MobEffectInstance(MobEffects.HUNGER,75,1,false,false));
+            }
+            case 4->{
+                p.addEffect(new MobEffectInstance(MobEffects.LEVITATION,16,0,false,false));
+                p.addEffect(new MobEffectInstance(MobEffects.GLOWING,72,0,false,false));
+            }
+            default->p.addEffect(new MobEffectInstance(MobEffects.REGENERATION,60,0,false,false));
+        }
+        var sound=switch(phase%3){
+            case 0->net.minecraft.sounds.SoundEvents.WARDEN_AMBIENT;
+            case 1->net.minecraft.sounds.SoundEvents.PHANTOM_AMBIENT;
+            default->net.minecraft.sounds.SoundEvents.ENDERMAN_AMBIENT;
+        };
+        p.level().playSound(null,p.blockPosition(),sound,net.minecraft.sounds.SoundSource.AMBIENT,
+                .45f,.55f+p.getRandom().nextFloat()*.7f);
+    }
     private void tickTrips(net.minecraft.server.MinecraftServer server){
-        if(trips.isEmpty())return;
-        long now=server.getTickCount();
         var it=trips.entrySet().iterator();
         while(it.hasNext()){
             var entry=it.next();
+            var trip=entry.getValue();
+            int age=server.getTickCount()-trip.start;
             var p=server.getPlayerList().getPlayer(entry.getKey());
-            if(p==null||!p.isAlive()||p.isSpectator()||now>entry.getValue()){
+            if(p==null||!p.isAlive()||p.isSpectator()||age>=trip.length){
+                if(p!=null){sendTripVisual(p,"NONE",0);me.copimine.fabric.Panel.show(p,"trip","RESET");}
                 it.remove();continue;
             }
-            if(now%20!=0)continue;
-            p.addEffect(new MobEffectInstance(MobEffects.NAUSEA,50,0,false,false));
-            p.level().sendParticles(net.minecraft.core.particles.ParticleTypes.PORTAL,
-                    p.getX(),p.getY()+1,p.getZ(),8,.8,.8,.8,.02);
-            if(now%40==0)p.addEffect(new MobEffectInstance(MobEffects.DARKNESS,30,0,false,false));
-            if(now%60==0)p.addEffect(new MobEffectInstance(MobEffects.LEVITATION,5,0,false,false));
-            if(now%30==0){
-                var sound=switch((int)(now/30)%3){
-                    case 0->net.minecraft.sounds.SoundEvents.WARDEN_AMBIENT;
-                    case 1->net.minecraft.sounds.SoundEvents.PHANTOM_AMBIENT;
-                    default->net.minecraft.sounds.SoundEvents.ENDERMAN_AMBIENT;
-                };
-                p.level().playSound(null,p.blockPosition(),sound,net.minecraft.sounds.SoundSource.AMBIENT,
-                        .45f,.55f+java.util.concurrent.ThreadLocalRandom.current().nextFloat()*.7f);
-            }
+            if(trip.phases!=null && age>0 && age%80==0)surge(p,trip.phases[age/80]);
+            if(age%16==0)p.level().sendParticles(net.minecraft.core.particles.ParticleTypes.PORTAL,
+                    p.getX(),p.getY()+1,p.getZ(),6,.45,.6,.45,.025);
         }
     }
+
     public static void registerItems(){
         for(var n:Narcotic.values())register(n.name().toLowerCase(Locale.ROOT),n);
     }
@@ -152,7 +203,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
                     var item=ITEMS.get(net.minecraft.commands.arguments.StringArgument.getString(c,"id"));
                     if(item==null){c.getSource().sendFailure(Component.literal("Неизвестное вещество"));return 0;}
                     var stack=new ItemStack(item,4);
-                    stack.set(DataComponents.CUSTOM_NAME,Component.literal(item.id()));
+
                     if(!p.getInventory().add(stack))p.level().addFreshEntity(
                             new net.minecraft.world.entity.item.ItemEntity(p.level(),p.getX(),p.getY(),p.getZ(),stack));
                     return 1;

@@ -13,8 +13,6 @@ public final class ServiceScreen extends Screen {
     private String title="",hint="",recipient="",amount="",program="";
     private List<String> text=List.of();
     private boolean armed;
-    private int choice;
-    boolean catalog(){return frame.page().equals("recipes");}
     public ServiceScreen(Panel f){super(Component.literal("CopiMine"));frame=f;data=f.lines();}
     private void send(String command){
         var c=minecraft.getConnection();if(c==null)return;
@@ -132,27 +130,7 @@ public final class ServiceScreen extends Screen {
             case "lab"->{
                 accent=0xfff0ac62;title="АЛХИМИЯ   /   "+data.get(0);hint=data.get(1);
                 text=data.subList(2,data.size()-1);
-                String key=data.getLast();
-                if(key.matches("[0-9a-f-]{36}")){
-                    for(int i=0;i<4;i++){int j=i;btn(14+68*i,153,64,List.of("+1"," +3","Остудить","Стаб.").get(i),
-                        ()->send("cmlab step "+key+" "+j));}
-                }else btn(14,153,272,"К рецептам",()->send("cmlab"));
-            }
-            case "recipes"->{
-                accent=0xfff0ac62;title="АЛХИМИЯ    /    "+data.getFirst();
-                if(data.size()==1){hint="Рецепты временно отключены";break;}
-                choice=Math.clamp(choice,0,data.size()-2);
-                for(int i=0;i<data.size()-1;i++){
-                    int slot=i;
-                    var id=data.get(i+1).split(" ")[0];
-                    btn(12+92*(i%3),51+21*(i/3),89,(i==choice?"• ":"")+id,()->{choice=slot;rebuildWidgets();});
-                }
-                var r=data.get(choice+1).split(" ");
-                String material=Component.translatable("item.minecraft."+r[1]).getString();
-                if(material.startsWith("item.minecraft."))material=Component.translatable("block.minecraft."+r[1]).getString();
-                hint=r[2]+" × "+material+"   +   "+r[3]+" × аметист";
-                text=List.of((r[6].equals("true")?"Ад • огонь душ":"Котёл над огнём")+"   /   "+r[4]+" с   /   до "+r[5]+" шт.");
-                btn(12,169,276,"Начать варку",()->send("cmlab start "+r[0]+" "+data.getFirst()));
+                btn(14,153,272,"Новая смесь",()->send("cmlab"));
             }
             default->{title="COPIMINE";hint=data.getFirst();}
         }
@@ -199,9 +177,7 @@ public final class ServiceScreen extends Screen {
         g.text(font,font.plainSubstrByWidth(title,bank?208:246),x+(bank?51:14),y+(bank?9:13),accent);
         g.text(font,font.plainSubstrByWidth(hint,bank?214:270),x+(bank?51:14),y+(bank?27:34),0xffc7d2e3);
         for(int i=0;i<5 && i+offset<text.size();i++)
-            g.text(font,font.plainSubstrByWidth(text.get(i+offset),bank?232:242),x+(bank?26:17),y+(catalog()?144:57)+i*12,0xffe6f0ff);
-        if(frame.page().equals("lab")&&data.getLast().length()==36)
-            g.text(font,"Не перегревайте котёл. Сброс −24, стаб. −9",x+14,y+130,0xffefba84);
+            g.text(font,font.plainSubstrByWidth(text.get(i+offset),bank?232:242),x+(bank?26:17),y+57+i*12,0xffe6f0ff);
         super.extractRenderState(g);
     }
     @Override public boolean isPauseScreen(){return false;}

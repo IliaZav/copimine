@@ -1,0 +1,181 @@
+package me.copimine.fabric.artifacts;
+
+import java.util.*;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.minecraft.core.*;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.*;
+import net.minecraft.sounds.*;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.effect.*;
+import net.minecraft.world.item.*;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.*;
+import me.copimine.fabric.artifacts.Artifacts.*;
+import static me.copimine.fabric.artifacts.Artifacts.Ability.*;
+
+final class ShopTools {
+    private static final Set<UUID> mining=new HashSet<>();
+    private static final Map<UUID,Bolt> shots=new HashMap<>();
+    private static boolean ore(BlockState state){
+        var id=BuiltInRegistries.BLOCK.getKey(state.getBlock());
+        return id.getNamespace().equals("minecraft")&&id.getPath().endsWith("_ore");
+    }
+    private static boolean breakOne(ServerPlayer p,BlockPos pos,ItemStack held){
+        if(p.getMainHandItem()!=held || held.isEmpty() || held.getDamageValue()>=held.getMaxDamage()-1
+          || p.distanceToSqr(Vec3.atCenterOf(pos))>49 || !ShopPowers.canEdit(p,pos))return false;
+        var state=p.level().getBlockState(pos);
+        return !state.hasBlockEntity()&&state.getDestroySpeed(p.level(),pos)>=0 && p.gameMode.destroyBlock(pos);
+    }
+    private static void spread(ServerPlayer p,BlockPos pos,BlockState initial,ArtifactItem item,ItemStack held){
+        var w=p.level();
+        if(item.ability==DIG){
+            if((initial.is(Blocks.SAND)||initial.is(Blocks.GRAVEL)) && p.getRandom().nextInt(160)==0){
+                var drop=new ItemEntity(w,pos.getX()+.5,pos.getY()+.5,pos.getZ()+.5,new ItemStack(p.getRandom().nextBoolean()?Items.RAW_GOLD:Items.RAW_IRON));
+                drop.setTarget(p.getUUID());w.addFreshEntity(drop);
+                w.sendParticles(ParticleTypes.HAPPY_VILLAGER,pos.getX(),pos.getY()+.5,pos.getZ(),6,.3,.2,.3,.01);
+            }
+            return;
+        }
+        if(item.ability==PROSPECT && ore(initial)){
+            p.addEffect(new MobEffectInstance(MobEffects.HASTE,220,2,false,false));
+            ShopPowers.cooldown(p,item);
+        }
+        if(item.ability==WIDE && held.isCorrectToolForDrops(initial)){
+            boolean vertical=Math.abs(p.getXRot())>52;
+            boolean x=p.getDirection().getAxis()==Direction.Axis.X;
+            for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+                if(i==0 && j==0)continue;
+                var cell=vertical?pos.offset(i,0,j):pos.offset(x?0:i,j,x?i:0);
+                if(!w.hasChunkAt(cell))continue;
+                var state=w.getBlockState(cell);
+                if(state.is(initial.getBlock())&&held.isCorrectToolForDrops(state))breakOne(p,cell,held);
+            }
+        }
+        boolean tree=item.ability==FOREST&&initial.is(BlockTags.LOGS);
+        if(!tree && !(item.ability==VEIN&&ore(initial)))return;
+        if(tree){
+            boolean leaves=false;
+            for(int y=1;y<=8;y++)if(w.getBlockState(pos.above(y)).is(BlockTags.LEAVES)){leaves=true;break;}
+            if(!leaves)return;
+        }
+        var seen=new HashSet<BlockPos>();seen.add(pos);
+        var queue=new ArrayDeque<BlockPos>();queue.add(pos);
+        int mined=1,cap=tree?8:12;
+        while(!queue.isEmpty()&&mined<cap){
+            var origin=queue.remove();
+            for(var side:Direction.values()){
+                var q=origin.relative(side);
+                if(!seen.add(q)||!w.hasChunkAt(q)||!w.getBlockState(q).is(initial.getBlock()))continue;
+                if(breakOne(p,q,held)){queue.add(q);if(++mined>=cap)break;}
+            }
+        }
+        if(mined>1)ShopPowers.cooldown(p,item);
+    }
+    static boolean harvest(ServerPlayer p,BlockPos pos,ItemStack held){
+        if(!p.getMainHandItem().equals(held)||!ripe(p,pos))return false;
+        int n=0;
+        for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
+            var q=pos.offset(x,0,z);
+            if(ripe(p,q)&&breakOne(p,q,held))n++;
+        }
+        return n>0;
+    }
+    private static boolean ripe(ServerPlayer p,BlockPos cell){
+        var state=p.level().getBlockState(cell);
+        return state.getBlock() instanceof CropBlock crop&&crop.isMaxAge(state);
+    }
+    static boolean shoot(ServerPlayer p,Ability a){
+        if(shots.containsKey(p.getUUID())||p.isPassenger()||!p.mayBuild()
+            ||me.copimine.fabric.event.RiftService.get().participant(p))return false;
+        int slot=-1;
+        for(int i=0;i<36;i++)if(p.getInventory().getItem(i).is(Items.ARROW)){slot=i;break;}
+        if(slot<0&&!p.isCreative()){
+            p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Нужна обычная стрела"));return false;
+        }
+        if(!p.isCreative())p.getInventory().getItem(slot).shrink(1);
+        shots.put(p.getUUID(),new Bolt(p,a));
+        p.level().playSound(null,p.blockPosition(),SoundEvents.ARROW_SHOOT,SoundSource.PLAYERS,.8f,1);
+        return true;
+    }
+    /** Server swept projectiles. Terrain is never deleted by explosive shots. */
+    private static final class Bolt {
+        final ServerPlayer p;
+        final Ability ability;
+        final ServerLevel level;
+        final int floor;
+        Vec3 at,velocity;
+        int age;
+        Bolt(ServerPlayer player,Ability a){
+            p=player;level=p.level();ability=a;floor=p.blockPosition().getY()-1;
+            at=p.getEyePosition();velocity=p.getLookAngle().scale(1.65);
+        }
+        boolean step(){
+            if(!ShopPowers.eligible(p)||p.level()!=level||p.isRemoved()||++age>30
+                ||me.copimine.fabric.event.RiftService.get().participant(p))return true;
+            Vec3 to=at.add(velocity);
+            if(!level.hasChunkAt(BlockPos.containing(to))||!level.getWorldBorder().isWithinBounds(to))return true;
+            var hit=level.clip(new ClipContext(at,to,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
+            Vec3 end=hit.getLocation();
+            boolean stopped=hit.getType()!=HitResult.Type.MISS;
+            if(ability==BLAST){
+                for(var m:level.getEntitiesOfClass(Monster.class,new AABB(at,end).inflate(.35))){
+                    var cut=m.getBoundingBox().inflate(.25).clip(at,end);
+                    if(cut.isPresent()){end=cut.get();stopped=true;}
+                }
+            }
+            for(int i=0;i<4;i++){
+                var spot=at.lerp(end,(i+1)/4.0);
+                level.sendParticles(ability==BLINK?ParticleTypes.REVERSE_PORTAL:ability==BLAST?ParticleTypes.FLAME:ParticleTypes.CRIT,
+                    spot.x,spot.y,spot.z,1,0,0,0,0);
+                if(ability==BRIDGE){
+                    var q=BlockPos.containing(spot.x,floor,spot.z);
+                    if(p.distanceToSqr(Vec3.atCenterOf(q))>18*18)return true;
+                    if(!bridge(q))return true;
+                }
+            }
+            at=end;velocity=velocity.add(0,-.023,0);
+            if(!stopped)return false;
+            if(ability==BLINK)ShopPowers.relocate(p,level,hit.getBlockPos().relative(hit.getDirection()));
+            if(ability==BLAST){
+                level.sendParticles(ParticleTypes.EXPLOSION,at.x,at.y,at.z,3,.6,.35,.6,.04);
+                level.playSound(null,BlockPos.containing(at),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.PLAYERS,.8f,1.3f);
+                for(var m:level.getEntitiesOfClass(Monster.class,new AABB(at,at).inflate(4))){
+                    if(!m.isAlive()||m.distanceToSqr(at)>16)continue;
+                    var ray=level.clip(new ClipContext(at,m.getEyePosition(),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
+                    if(ray.getType()==HitResult.Type.MISS)m.hurtServer(level,p.damageSources().playerAttack(p),10);
+                }
+            }
+            return true;
+        }
+        boolean bridge(BlockPos pos){
+            if(!ShopPowers.canEdit(p,pos))return false;
+            if(!level.getBlockState(pos).isAir())return true;
+            if(!level.getEntities((Entity)null,new AABB(pos),e->e instanceof LivingEntity).isEmpty())return false;
+            for(int i=0;i<36;i++){
+                var stack=p.getInventory().getItem(i);
+                if(!stack.is(Items.COBBLESTONE))continue;
+                if(!level.setBlock(pos,Blocks.COBBLESTONE.defaultBlockState(),3))return false;
+                if(!p.isCreative())stack.shrink(1);
+                return true;
+            }
+            return false;
+        }
+    }
+    static void init(){
+        ServerTickEvents.END_SERVER_TICK.register(server->shots.values().removeIf(Bolt::step));
+        PlayerBlockBreakEvents.AFTER.register((world,player,pos,state,block)->{
+            if(!(player instanceof ServerPlayer p)||p.isCreative()||p.isShiftKeyDown()||!ShopPowers.eligible(p))return;
+            var stack=p.getMainHandItem();
+            if(!(stack.getItem() instanceof ArtifactItem item)||p.getCooldowns().isOnCooldown(stack)||!mining.add(p.getUUID()))return;
+            try{spread(p,pos,state,item,stack);}finally{mining.remove(p.getUUID());}
+        });
+    }
+}

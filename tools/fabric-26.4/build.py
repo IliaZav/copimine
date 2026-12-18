@@ -168,28 +168,29 @@ with tempfile.TemporaryDirectory(dir=work) as tmp:
             'angel_seal':'angel_seal','eternal_totem':'eternal_totem',
             'signal_bell':'signal_bell','miner_pickaxe':'copimine_miner_pickaxe',
             'lost_compass':'gde_moy_lut_blyat_compass'}
+        catalog=json.loads((repo/'resourcepacks/item_texture_sources.json').read_text(encoding='utf8'))
+        aliases={'angel_wings':'angel_seal','combat_crossbow':'teleport_bow'}
+        for row in catalog['items']:
+            if row['catalog'] in ('AR','DONATION'):
+                key=row['id']
+                artifact_names[key]='recipe_note' if key.startswith('narcotic_recipe_') else aliases.get(key,key)
         artifact_root=repo/'resourcepacks/src/assets/copimine/textures/item/artifacts'
         for item_id,texture in artifact_names.items():
             source=artifact_root/(texture+'.png')
             if source.exists():
-                add('assets/copimine/textures/item/artifacts/'+texture+'.png',source)
+                path='assets/copimine/textures/item/artifacts/'+texture+'.png'
+                if path not in z.namelist():
+                    add(path,source)
+                    if source.with_suffix('.png.mcmeta').exists():add(path+'.mcmeta',source.with_suffix('.png.mcmeta'))
                 model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/artifacts/'+texture}}
                 add('assets/copimine/models/item/artifact_'+item_id+'.json',
                     json.dumps(model,ensure_ascii=False).encode())
             else:
-                print('SKIP missing artifact item texture',source)
-        narcotic_root=repo/'resourcepacks/src/assets/copimine/textures/item/narcotics'
+                raise FileNotFoundError(source)
+        from lab_art import icon
         for name in ['borshevik','chups','drun','feta','girion','kola','sbp','sos','zhuzevo',
                      'ashveil','soulfire','voidtear']:
-            source=narcotic_root/(name+'.png')
-            if source.exists():
-                add('assets/copimine/textures/item/narcotics/'+name+'.png',source)
-            elif name in ('ashveil','soulfire','voidtear'):
-                generated='seal_lit' if name=='soulfire' else 'seal' if name=='voidtear' else 'heart_lit'
-                add('assets/copimine/textures/item/narcotics/'+name+'.png',material(generated,64))
-            else:
-                print('SKIP missing narcotic texture',source)
-                continue
+            add('assets/copimine/textures/item/narcotics/'+name+'.png',icon(name))
             model={'parent':'minecraft:item/generated','textures':{'layer0':'copimine:item/narcotics/'+name}}
             add('assets/copimine/models/item/narcotic_'+name+'.json',
                 json.dumps(model,ensure_ascii=False).encode())

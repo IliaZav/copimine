@@ -7,9 +7,9 @@ public final class TripInput {
     public static void reset(){end=0;owner=null;}
     public static void start(String type){
         reset();
-        if(!type.equals("INVERT") && !type.equals("CHAOS"))return;
+        if(!type.equals("INVERT") && !type.equals("CHAOS") && !type.equals("MIRROR"))return;
         owner=Minecraft.getInstance().player;
-        end=System.nanoTime()+6_000_000_000L;
+        end=System.nanoTime()+(type.equals("MIRROR")?3_000_000_000L:6_000_000_000L);
     }
     public static boolean active(){
         var game=Minecraft.getInstance();

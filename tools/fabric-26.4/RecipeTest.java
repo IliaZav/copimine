@@ -9,8 +9,16 @@ public final class RecipeTest {
     public static void main(String[] args)throws Exception{
         var dir=Files.createTempDirectory("recipe-test-");
         var file=dir.resolve("alchemy.json");
-        var defaults=Map.of("chups",new RecipeBook.Recipe("sugar",2,1,60,3,false,true));
-        try(var book=new RecipeBook(file,defaults)){
+        var materials=Set.of("x","y","z","a","b","c","d","e");
+        var outputs=Set.of("chups");
+        var defaults=new RecipeBook.Catalog(1,Map.of("chups",new RecipeBook.Recipe(List.of("a","b","c","d","e"),60,3,false,true)));
+        Files.writeString(file,new Gson().toJson(defaults));
+        for(var parts:List.of(Set.of("x","y","z"),Set.of("a","b","x","y","z")))
+            if(!RecipeBook.match(defaults,parts,false).id().equals("zhuzevo"))throw new AssertionError();
+        if(!RecipeBook.match(defaults,Set.of("x","y","a","b","c"),false).id().isEmpty()
+            || !RecipeBook.match(defaults,Set.of("e","d","b","c","a"),false).id().equals("chups"))throw new AssertionError();
+        try{RecipeBook.match(defaults,Set.of("a","b"),false);throw new AssertionError();}catch(IllegalArgumentException ok){}
+        try(var book=new RecipeBook(file,outputs,materials)){
             var token=UUID.randomUUID().toString();
             book.start(0,token,c->{});
             var uri=URI.create("http://127.0.0.1:"+book.port()+RecipeBook.PATH);
@@ -22,12 +30,12 @@ public final class RecipeTest {
             var result=client.send(req.GET().build(),body);
             var doc=JsonParser.parseString(result.body()).getAsJsonObject();
             var recipe=doc.getAsJsonObject("recipes").getAsJsonObject("chups");
-            for(int n:new int[]{0,17,5,6}){
-                recipe.addProperty("cost",n);
+            for(int n:new int[]{0,181,55,66}){
+                recipe.addProperty("seconds",n);
                 var response=client.send(req.PUT(HttpRequest.BodyPublishers.ofString(doc.toString())).build(),body);
-                if(response.statusCode()!=switch(n){case 5->200;case 6->409;default->400;})throw new AssertionError(response);
+                if(response.statusCode()!=switch(n){case 55->200;case 66->409;default->400;})throw new AssertionError(response);
             }
-            if(new RecipeBook(file,defaults).snapshot().recipes().get("chups").cost()!=5)throw new AssertionError();
+            if(new RecipeBook(file,outputs,materials).snapshot().recipes().get("chups").seconds()!=55)throw new AssertionError();
         }finally{Files.deleteIfExists(file);Files.deleteIfExists(dir);}
         for(int i=0;i<997;i++){
             var s=AlchemySession.begin(i);

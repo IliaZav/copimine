@@ -27,79 +27,103 @@ import static net.minecraft.commands.Commands.*;
  * authoritative through the player's ItemCooldowns.
  */
 public final class Artifacts implements DedicatedServerModInitializer {
-    public enum Ability { BERSERK, CLOAK, ANGEL, TOTEM, BELL, MINER, COMPASS }
+    public enum Ability { ANGEL, BELL, BELT, BERSERK, BLAST, BLINK, BOOST, BRIDGE, CLEANSE, CLOAK, COMPASS, DIG, DRAGON, DUTY, FARM, FOREST, GRAVE, HAMMER, HELM, HOME, MINER, NOTE, PROSPECT, REPAIR, SCYTHE, SHIFT, TANK, TIME, TORCH, TOTEM, TREASURY, VEIN, WIDE, WINGS }
     public static final Map<String,ArtifactItem> ITEMS=new LinkedHashMap<>();
 
     public static final class ArtifactItem extends Item {
-        private final String id;
-        private final Ability ability;
-        public ArtifactItem(String id,Ability ability,Properties properties){
-            super(properties.stacksTo(1).rarity(Rarity.RARE).setId(ResourceKey.create(Registries.ITEM,
+        final String id,label,hint;
+        final Ability ability;
+        final int seconds;
+        ArtifactItem(String id,String label,Ability ability,int seconds,String hint){
+            super(ShopPowers.properties(ability).stacksTo(1).rarity(Rarity.RARE).setId(ResourceKey.create(Registries.ITEM,
                     Identifier.fromNamespaceAndPath("copimine","artifact_"+id))));
-            this.id=id;this.ability=ability;
+            this.id=id;this.label=label;this.ability=ability;this.seconds=seconds;this.hint=hint;
         }
         public String id(){return id;}
         public Ability ability(){return ability;}
-        @Override public InteractionResult use(Level level,Player player,InteractionHand hand){
-            if(level.isClientSide())return InteractionResult.SUCCESS;
-            var stack=player.getItemInHand(hand);
-            if(player.getCooldowns().isOnCooldown(stack))return InteractionResult.FAIL;
-            if(!(player instanceof ServerPlayer p))return InteractionResult.PASS;
-            switch(ability){
-                case BERSERK -> {
-                    p.setHealth(Math.min(p.getMaxHealth(),p.getHealth()+6));
-                    p.addEffect(new MobEffectInstance(MobEffects.STRENGTH,100,1,false,true));
-                    p.addEffect(new MobEffectInstance(MobEffects.SPEED,80,0,false,true));
-                }
-                case CLOAK -> {
-                    p.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY,180,0,false,false));
-                    p.addEffect(new MobEffectInstance(MobEffects.SPEED,100,0,false,true));
-                    p.removeEffect(MobEffects.GLOWING);
-                }
-                case ANGEL -> {
-                    p.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING,300,0,false,true));
-                    p.addEffect(new MobEffectInstance(MobEffects.JUMP_BOOST,300,1,false,true));
-                }
-                case TOTEM -> p.addEffect(new MobEffectInstance(MobEffects.ABSORPTION,240,2,false,true));
-                case BELL -> {
-                    for(var e:p.level().getEntities((net.minecraft.world.entity.Entity)null,
-                            p.getBoundingBox().inflate(24),e->e instanceof net.minecraft.world.entity.Mob)){
-                        if(e instanceof net.minecraft.world.entity.LivingEntity l)
-                            l.addEffect(new MobEffectInstance(MobEffects.GLOWING,160,0,false,false));
-                    }
-                    p.level().playSound(null,p.blockPosition(),SoundEvents.BELL_BLOCK,SoundSource.PLAYERS,1.2f,1);
-                }
-                case MINER -> {
-                    p.addEffect(new MobEffectInstance(MobEffects.HASTE,240,1,false,true));
-                    p.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,400,0,false,false));
-                }
-                case COMPASS -> {
-                    p.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION,300,0,false,false));
-                }
-            }
-            p.getCooldowns().addCooldown(stack,cooldown());
-            return InteractionResult.CONSUME;
+        @Override public Component getName(ItemStack stack){return Component.literal(label);}
+        @Override public void appendHoverText(ItemStack stack,TooltipContext context,net.minecraft.world.item.component.TooltipDisplay display,
+                java.util.function.Consumer<Component> output,TooltipFlag flag){
+            output.accept(Component.literal(hint).withStyle(net.minecraft.ChatFormatting.AQUA));
+            if(seconds>0)output.accept(Component.literal("Перезарядка   "+seconds+" с").withStyle(net.minecraft.ChatFormatting.GOLD));
         }
-        private int cooldown(){return switch(ability){case BERSERK->300;case CLOAK->400;case ANGEL->500;
-            case TOTEM->600;case BELL->300;case MINER->300;case COMPASS->200;};}
+        @Override public InteractionResult use(Level level,Player player,InteractionHand hand){
+            if(ability==Ability.HELM||ability==Ability.TANK||ability==Ability.TREASURY)return super.use(level,player,hand);
+            if(level.isClientSide())return InteractionResult.SUCCESS;
+            if(!(player instanceof ServerPlayer p))return InteractionResult.PASS;
+            return ShopPowers.use(p,this,hand,null);
+        }
+        @Override public InteractionResult useOn(net.minecraft.world.item.context.UseOnContext ctx){
+            if(ctx.getLevel().isClientSide())return InteractionResult.SUCCESS;
+            if(!(ctx.getPlayer() instanceof ServerPlayer p))return InteractionResult.PASS;
+            return ShopPowers.use(p,this,ctx.getHand(),ctx);
+        }
+        @Override public void hurtEnemy(ItemStack stack,net.minecraft.world.entity.LivingEntity target,net.minecraft.world.entity.LivingEntity attacker){
+            super.hurtEnemy(stack,target,attacker);
+            if(attacker instanceof ServerPlayer p)ShopPowers.hit(p,target,this,stack);
+        }
     }
 
-    private static void register(String id,Ability ability){
+    private static void register(String id,String label,Ability ability,int seconds,String hint){
         var key=ResourceKey.create(Registries.ITEM,Identifier.fromNamespaceAndPath("copimine","artifact_"+id));
-        var item=new ArtifactItem(id,ability,new Item.Properties());
-        Registry.register(BuiltInRegistries.ITEM,key,item);
-        ITEMS.put(id,item);
+        var item=new ArtifactItem(id,label,ability,seconds,hint);
+        Registry.register(BuiltInRegistries.ITEM,key,item);ITEMS.put(id,item);
     }
     public static void registerItems(){
-        register("berserker_heart",Ability.BERSERK);
-        register("night_cloak",Ability.CLOAK);
-        register("angel_seal",Ability.ANGEL);
-        register("eternal_totem",Ability.TOTEM);
-        register("signal_bell",Ability.BELL);
-        register("miner_pickaxe",Ability.MINER);
-        register("lost_compass",Ability.COMPASS);
+        register("batin_remen_sudnogo_dnya","Батин ремень Судного дня",Ability.BELT,16,"Удар отбрасывает и замедляет врага");
+        register("nu_ty_i_nakopal_blyat_pickaxe","Ну ты и накопал, блять",Ability.PROSPECT,35,"Ускоряет добычу после руды");
+        register("kosa_nalogovoy_inspekcii","Коса налоговой инспекции",Ability.SCYTHE,20,"Высасывает здоровье в ближнем бою");
+        register("kaska_prorab_huev","Каска прораба",Ability.HELM,18,"Ночное зрение под землёй");
+        register("mne_pohuy_ya_v_tanke_vest","Я в танке",Ability.TANK,28,"Защитная стойка при получении урона");
+        register("pohuy_na_debaffy_amulet","Амулет против дебаффов",Ability.CLEANSE,38,"Снимает отравление, слабость и замедление");
+        register("vremya_platit_nalogi_clock","Время платить налоги",Ability.TIME,55,"Замедляет монстров вокруг на 4 секунды");
+        register("gde_moy_lut_blyat_compass","Где мой лут?",Ability.COMPASS,10,"Показывает путь к ближайшему дропу");
+        register("zhilorez_pickaxe","Жилорез",Ability.VEIN,5,"Разрабатывает до 12 блоков жилы");
+        register("donation_night_cloak","Плащ ночи",Ability.CLOAK,20,"Скрывает и ускоряет на короткое время");
+        register("berserker_heart","Сердце берсерка",Ability.BERSERK,15,"Сила и лечение при низком здоровье");
+        register("night_cloak","Плащ ночи",Ability.CLOAK,20,"Скрывает и ускоряет на короткое время");
+        register("angel_seal","Печать ангела",Ability.ANGEL,25,"Прыжок и плавное падение");
+        register("miner_pickaxe","Кирка старателя",Ability.MINER,15,"Спешка и ночное зрение");
+        register("lost_compass","Компас потерянного",Ability.COMPASS,10,"Показывает путь к ближайшему дропу");
+        register("zmei_gorynych","Змей Горыныч",Ability.DRAGON,12,"Огненный удар ослабляет противника");
+        register("repair_kit","Ремкомплект",Ability.REPAIR,1,"Чинит обычный предмет в другой руке");
+        register("return_stone","Камень возвращения",Ability.HOME,300,"Возвращает к точке возрождения");
+        register("gravedigger_contract","Контракт могильщика",Ability.GRAVE,10,"Расходуется при возврате к месту гибели");
+        register("signal_bell","Сигнальный колокол",Ability.BELL,15,"Сканирует монстров. Shift по сундуку для дозора");
+        register("angel_wings","Крылья ангела",Ability.WINGS,300,"Полёт на 15 секунд с мягкой посадкой");
+        register("infinite_torch","Бесконечный факел",Ability.TORCH,1,"Установка на твёрдой поверхности");
+        register("combat_crossbow","Лук телепортации",Ability.BLINK,200,"Стрела переноса к безопасной точке");
+        register("cobblestone_trail_bow","Лук блоков",Ability.BRIDGE,15,"Мост из булыжника в инвентаре");
+        register("explosive_crossbow","Взрывной арбалет",Ability.BLAST,30,"Взрыв по монстрам без разрушения карты");
+        register("narcotic_recipe_feta","Обрывок из книги рецептов • feta",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("narcotic_recipe_kola","Обрывок из книги рецептов • kola",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("narcotic_recipe_girion","Обрывок из книги рецептов • girion",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("narcotic_recipe_sbp","Обрывок из книги рецептов • sbp",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("narcotic_recipe_sos","Обрывок из книги рецептов • sos",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("narcotic_recipe_drun","Обрывок из книги рецептов • drun",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("narcotic_recipe_chups","Обрывок из книги рецептов • chups",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("narcotic_recipe_borshevik","Обрывок из книги рецептов • borshevik",Ability.NOTE,2,"Одна подсказка к старой формуле");
+        register("smena_bez_perekura_pickaxe","Кирка «Смена без перекура»",Ability.SHIFT,420,"Спешка II на 3 минуты");
+        register("lesnoy_bespredel_axe","Топор «Лесной беспредел»",Ability.FOREST,45,"Рубит до 8 связанных брёвен с листвой");
+        register("kopatel_transhey_shovel","Лопата «Копатель траншей»",Ability.DIG,0,"Редкая находка в песке и гравии");
+        register("fermer_bez_sna_hoe","Мотыга «Фермер без сна»",Ability.FARM,20,"Сбор спелых культур на грядке 5×5");
+        register("dezhurniy_argument_sword","Меч «Дежурный аргумент»",Ability.DUTY,30,"Удар замедляет и ослабляет цель");
+        register("vechniy_razgon_firework","Фейерверк «Вечный разгон II»",Ability.BOOST,3,"Разгон в полёте на элитрах");
+        register("eternal_totem","Тотем бессмертия — бесконечный",Ability.TOTEM,120,"В основной руке спасает от смерти");
+        register("treasurer_chestplate","Нагрудник Казначея",Ability.TREASURY,28,"Щит при получении урона");
+        register("copimine_miner_pickaxe","Кирка CopiMine Miner",Ability.WIDE,0,"Проход 3×3 в камне. Shift для одного блока");
+        register("craftsman_hammer","Молот Ветра",Ability.HAMMER,300,"Ударная волна подбрасывает монстров");
     }
     @Override public void onInitializeServer(){
+        ShopPowers.init();
+        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register(server->{
+            for(var item:ITEMS.values()){
+                var stack=new ItemStack(item);
+                if(stack.isEmpty()||stack.getMaxStackSize()!=1||stack.getHoverName().getString().isBlank())
+                    throw new IllegalStateException("Invalid shop item "+item.id);
+            }
+            System.out.println("COPIMINE_ARTIFACTS_READY count="+ITEMS.size());
+        });
         var artifacts=new ArrayList<Map<String,Object>>();
         ITEMS.forEach((id,item)->artifacts.add(Map.of("id",id,"name",displayName(id),
                 "ability",item.ability().name())));
@@ -132,16 +156,5 @@ public final class Artifacts implements DedicatedServerModInitializer {
             dispatcher.register(root);
         });
     }
-    private static String displayName(String id){
-        return switch(id){
-            case "berserker_heart"->"Сердце берсерка";
-            case "night_cloak"->"Плащ ночи";
-            case "angel_seal"->"Печать ангела";
-            case "eternal_totem"->"Вечный тотем";
-            case "signal_bell"->"Сигнальный колокол";
-            case "miner_pickaxe"->"Кирка старателя";
-            case "lost_compass"->"Компас потерянного";
-            default->id;
-        };
-    }
+    private static String displayName(String id){return ITEMS.get(id).label;}
 }

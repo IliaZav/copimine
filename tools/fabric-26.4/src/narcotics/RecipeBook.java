@@ -13,20 +13,36 @@ import java.util.function.Consumer;
 
 /** Dedicated site backend route. One durable revision for all worlds. */
 final class RecipeBook implements AutoCloseable {
-    record Recipe(String material,int cost,int shards,int seconds,int yieldLimit,boolean nether,boolean enabled){}
+    record Recipe(List<String> ingredients,int seconds,int yieldLimit,boolean nether,boolean enabled){}
     record Catalog(long revision, Map<String,Recipe> recipes){}
     static final String PATH="/api/v1/admin/alchemy/recipes";
     private static final Gson JSON=new Gson();
     private final Path file;
-    private final Map<String,Recipe> defaults;
+    private final Set<String> outputs,materials;
     private volatile Catalog current;
     private HttpServer server;
     private ExecutorService pool;
 
-    RecipeBook(Path file,Map<String,Recipe> defaults)throws IOException {
+    RecipeBook(Path file,Set<String> outputs,Set<String> materials)throws IOException {
         this.file=file;
-        this.defaults=Map.copyOf(defaults);
-        current=Files.exists(file)?decode(Files.readString(file)):new Catalog(1,this.defaults);
+        this.outputs=Set.copyOf(outputs);
+        this.materials=Set.copyOf(materials);
+        current=decode(Files.readString(file));
+    }
+    record Result(String id,int errors,boolean wrongHeat){}
+    static Result match(Catalog catalog,Set<String> input,boolean nether){
+        require(input.size()>=3 && input.size()<=6);
+        int fewest=input.size();
+        for(var e:catalog.recipes.entrySet()){
+            var r=e.getValue();
+            if(!r.enabled)continue;
+            int extra=0;
+            for(var key:input)if(!r.ingredients.contains(key))extra++;
+            if(extra==0 && input.size()==r.ingredients.size())
+                return new Result(e.getKey(),0,r.nether&&!nether);
+            fewest=Math.min(fewest,extra);
+        }
+        return new Result(fewest>=3?"zhuzevo":"",fewest,false);
     }
     Catalog snapshot(){return current;}
     private static void require(boolean valid){if(!valid)throw new IllegalArgumentException();}
@@ -43,13 +59,20 @@ final class RecipeBook implements AutoCloseable {
         require(root.size()==2);
         long version=number(root,"revision",1,9007199254740991L);
         var recipes=root.getAsJsonObject("recipes");
-        require(recipes.keySet().equals(defaults.keySet()));
+        require(recipes.keySet().equals(outputs));
         var map=new TreeMap<String,Recipe>();
+        var unique=new HashSet<Set<String>>();
         for(String id:recipes.keySet()){
             var r=recipes.getAsJsonObject(id);
-            String mat=r.getAsJsonPrimitive("material").getAsString();
-            require(r.size()==7 && defaults.values().stream().anyMatch(d->d.material.equals(mat)));
-            map.put(id,new Recipe(mat,(int)number(r,"cost",1,16),(int)number(r,"shards",1,8),
+            var keys=new TreeSet<String>();
+            var parts=r.getAsJsonArray("ingredients");
+            require(r.size()==5 && parts.size()>=3 && parts.size()<=6);
+            for(var part:parts){
+                require(part.isJsonPrimitive() && part.getAsJsonPrimitive().isString()
+                    && materials.contains(part.getAsString()) && keys.add(part.getAsString()));
+            }
+            require(unique.add(keys));
+            map.put(id,new Recipe(List.copyOf(keys),
                 (int)number(r,"seconds",20,180),(int)number(r,"yieldLimit",1,3),
                 flag(r,"nether"),flag(r,"enabled")));
         }

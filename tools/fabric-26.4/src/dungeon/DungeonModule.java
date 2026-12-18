@@ -37,6 +37,10 @@ public final class DungeonModule implements DedicatedServerModInitializer {
     private final Map<String,GateMotion> movement=new LinkedHashMap<>();
     private final Set<String> occupied=new HashSet<>();
     private DungeonLayout layout;
+    private static DungeonModule current;
+    public static boolean protectedBlock(ServerLevel level,net.minecraft.core.BlockPos pos){
+        return current==null||current.layout==null||current.layout.protectedAt(key(level),pos.getX(),pos.getY(),pos.getZ());
+    }
     private static String key(Level w){return w.dimension().identifier().toString();}
     private void save(DungeonLayout next) {
         try {next.save(FILE);layout=next;}
@@ -184,6 +188,7 @@ public final class DungeonModule implements DedicatedServerModInitializer {
         }
     }
     public void onInitializeServer(){
+        current=this;
         try {layout=DungeonLayout.load(FILE);}
         catch(IOException e){throw new UncheckedIOException(e);}
         for(var a:layout.all())if(a.kind()==Kind.GATE)movement.put(a.name(),new GateMotion(a));

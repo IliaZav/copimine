@@ -36,9 +36,12 @@ public final class RiftClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Panel.ID,(panel,ctx)->{
             if(panel.page().equals("trip")){TripInput.start(panel.lines().getFirst());return;}
             if(panel.page().equals("recipesChanged")){
-                if(Minecraft.getInstance().gui.screen() instanceof ServiceScreen s && s.catalog())
-                    Minecraft.getInstance().gui.setScreen(new ServiceScreen(new Panel("recipes",panel.lines())));
+                if(Minecraft.getInstance().gui.screen() instanceof LabScreen s && s.selecting())
+                    Minecraft.getInstance().gui.setScreen(new LabScreen(new Panel("recipes",panel.lines())));
                 return;
+            }
+            if(panel.page().equals("recipes")||panel.page().equals("labPlay")){
+                Minecraft.getInstance().gui.setScreen(new LabScreen(panel));return;
             }
             Minecraft.getInstance().gui.setScreen(new ServiceScreen(panel));
         });

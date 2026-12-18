@@ -1252,7 +1252,7 @@ public final class RiftService {
         drop.addTag("copimine.event");
         if(!level().addFreshEntity(drop))return;
         issuedCharges.add(carrier.getUUID().toString());
-        particles(carrier.getX(),carrier.getY()+1,carrier.getZ(),14);
+        fx(Protocol.Fx.DEBRIS,drop.getX(),drop.getY(),drop.getZ(),0,0,0,0xBB82EA,21,"elite_carrier_drop");
         sound(carrier.getX(),carrier.getY(),carrier.getZ(),SoundEvents.ENDERMAN_DEATH,1,.7f);
     }
     private String chargeOrigin(ItemStack stack){
@@ -1397,6 +1397,7 @@ public final class RiftService {
                         if(r.variant()==1 && r.onGround() && distance>6 && distance<49 && clock%45==0){
                             var leap=target.position().subtract(r.position()).normalize().scale(.53);
                             r.setDeltaMovement(leap.x,.38,leap.z);
+                            fx(Protocol.Fx.DEBRIS,r.getX(),r.getY()+.20,r.getZ(),leap.x,0,leap.z,0xA276CE,12,"elite_hunt_leap");
                         }
                     }
                     if(r.distanceToSqr(target)<5 && r.hasLineOfSight(target) && (tick+r.getId())%20==0)damage(target,r,4);
@@ -1473,6 +1474,8 @@ public final class RiftService {
                 recovery("У второго портала пропал хранитель. Закрытие не засчитано.");return;
             }
             if(portal.progress>=100 && portalElite==null){
+                if(!arch.closing())fx(Protocol.Fx.SPAWN,portal.getX(),portal.getY(),portal.getZ(),
+                        arch.alongX?1:0,1,0,0xB986F4,50,"elite_portal_close");
                 try{if(!arch.close(world,journal))continue;}
                 catch(IllegalStateException failure){recovery("Не удалось закрыть арку");return;}
                 if(!restoreArena(world))return;
@@ -1489,8 +1492,8 @@ public final class RiftService {
                 if(p!=null&&p.isAlive()&&!p.isSpectator()&&p.level()==world&&p.distanceToSqr(portal.getX(),portal.getY(),portal.getZ())<12){
                     if(occupied)break;
                     occupied=true;portal.progress=Math.min(100,portal.progress+1);
-                    if(portal.progress%50==0 && (portal.progress<100 || portalElite==null))fx(Protocol.Fx.RING,portal.getX(),portal.getY()+1,portal.getZ(),
-                            portal.progress/100.0,0,0,0xBF7DFF,14,"portal");
+                    if(portal.progress%50==0 && (portal.progress<100 || portalElite==null))fx(Protocol.Fx.SPAWN,portal.getX(),portal.getY(),portal.getZ(),
+                            arch.alongX?1:0,portal.progress/100.0,0,0xBF7DFF,14,"elite_portal_pulse");
                 }
             }
             if(!occupied&&portal.progress>0)portal.progress=Math.max(0,portal.progress-2);
@@ -1544,8 +1547,9 @@ public final class RiftService {
             var scale=elite.getAttribute(Attributes.SCALE);
             if(scale!=null)scale.setBaseValue(1.48);
             guards.add(elite.getUUID());portalElite=elite.getUUID();
+            fx(Protocol.Fx.SPAWN,elite.getX(),elite.getY(),elite.getZ(),0,0,0,0xCE91F8,27,"elite_portal_guard");
         }
-        fx(Protocol.Fx.SPAWN,at.x,at.y,at.z,1,0,0,0xBF7DFF,40,"portal");
+        fx(Protocol.Fx.SPAWN,at.x,at.y,at.z,arch.alongX?1:0,1,0,0xBF7DFF,40,"elite_portal_open");
     }
 
     // ------------------------------------------------------------------ wave 4
@@ -1575,7 +1579,7 @@ public final class RiftService {
                 if(committed==0 && nearest(world,ob.getX(),ob.getY(),ob.getZ())!=null){
                     obeliskTell.put(id,tick+16);
                     sound(ob.getX(),ob.getY(),ob.getZ(),SoundEvents.BLAZE_AMBIENT,.65f,.7f);
-                    world.sendParticles(ParticleTypes.SMALL_FLAME,ob.getX(),ob.getY()+2,ob.getZ(),12,.26,.30,.26,.008);
+                    fx(Protocol.Fx.SPAWN,ob.getX(),ob.getY()+2,ob.getZ(),0,0,0,0xFFBB66,16,"elite_obelisk_charge");
                 }else if(committed>0 && tick>=committed){
                     obeliskTell.remove(id);ob.nextFire=tick+52+ob.index*7;
                     var target=nearest(world,ob.getX(),ob.getY(),ob.getZ());
@@ -1593,7 +1597,7 @@ public final class RiftService {
 
             if(ob.hp()<=0){
                 obelisks.remove(id);obeliskTell.remove(id);ob.discard();state.progress++;
-                fx(Protocol.Fx.DEBRIS,ob.getX(),ob.getY()+2,ob.getZ(),3,0,0,0xFFBB66,50,"obelisk");
+                fx(Protocol.Fx.DEBRIS,ob.getX(),ob.getY()+2,ob.getZ(),0,0,0,0xFFBB66,38,"elite_obelisk_break");
                 sound(ob.getX(),ob.getY(),ob.getZ(),SoundEvents.ARMOR_STAND_BREAK,1.4f,.8f);
                 if(state.progress>=waveFourTarget){completeWave(world);return;}
                 if(save())broadcastState(true);
@@ -1615,7 +1619,7 @@ public final class RiftService {
                 state.obeliskHealth[ob.index]=remaining;
                 if(!save()){state.obeliskHealth[ob.index]=ob.hp();return;}
                 ob.hp(remaining);
-                fx(Protocol.Fx.DEBRIS,ob.getX(),ob.getY()+2,ob.getZ(),1,0,0,0xF5BA8B,14,"reflect");
+                fx(Protocol.Fx.DEBRIS,ob.getX(),ob.getY()+2,ob.getZ(),0,0,0,0xF5BA8B,14,"elite_obelisk_reflect");
                 sound(ob.getX(),ob.getY(),ob.getZ(),SoundEvents.AMETHYST_BLOCK_CHIME,1f,1.55f-.3f*remaining);
             }
             return;
@@ -1658,15 +1662,18 @@ public final class RiftService {
         if(fb.straight){
             if(fb.entityTags().contains("copimine.trial_spear")){
                 if(tick-fb.birth>45){fb.discard();return;}
-                ServerPlayer target=null;double least=Double.POSITIVE_INFINITY;
+                ServerPlayer target=null;Vec3 struckAt=null;double least=Double.POSITIVE_INFINITY;
                 for(var id:rosterPlayers()){
                     var p=player(id);var box=p.getBoundingBox().inflate(.27);
                     var hit=box.contains(previous)?Optional.of(previous):box.clip(previous,next);
                     if(hit.isPresent() && hit.get().distanceToSqr(previous)<least){
-                        target=p;least=hit.get().distanceToSqr(previous);
+                        target=p;struckAt=hit.get();least=hit.get().distanceToSqr(previous);
                     }
                 }
-                if(target!=null){damage(target,fb,8);fb.discard();}
+                if(target!=null){
+                    damage(target,fb,8);fb.discard();
+                    fx(Protocol.Fx.DEBRIS,struckAt.x,struckAt.y,struckAt.z,0,0,0,0xF5AD86,12,"elite_spear_impact");
+                }
             }else for(var id:rosterPlayers()){
                 var p=player(id);
                 if(p.getBoundingBox().inflate(.32).contains(next) || p.getBoundingBox().inflate(.32).clip(previous,next).isPresent()){damage(p,fb,8);fb.discard();break;}
@@ -1692,7 +1699,7 @@ public final class RiftService {
         fb.birth=tick;
         fb.reflected=true;
         fb.reflectedTo(fb.owner());
-        fx(Protocol.Fx.SLASH,fb.getX(),fb.getY(),fb.getZ(),1,0,0,0xFFFFFF,8,"deflect");
+        fx(Protocol.Fx.DEBRIS,fb.getX(),fb.getY(),fb.getZ(),0,0,0,0xFFEDB1,12,"elite_obelisk_reflect");
         sound(fb.getX(),fb.getY(),fb.getZ(),SoundEvents.SHIELD_BLOCK.value(),1,1.4f);
         return true;
     }
@@ -1714,7 +1721,7 @@ public final class RiftService {
                 if(waveFiveTicks<=0){
                     if(!findFogShelter(world)){recovery("В пределах арены нет безопасного укрытия. Туман не запущен.");return;}
                     waveFiveStage=1;waveFiveTicks=W5_WARNING_SECONDS*20;waveFiveFog=false;
-                    markFogShelter(world);
+                    markFogShelter();
                     announce("Туман поднимается. Укрытие отмечено зелёным светом.");
                     sound(arena.x(),arena.y(),arena.z(),SoundEvents.WARDEN_AMBIENT,1,.45f);
                 }
@@ -1756,7 +1763,7 @@ public final class RiftService {
                 }
             }
         }
-        if((waveFiveStage==1||waveFiveFog) && tick%12==0)markFogShelter(world);
+        if((waveFiveStage==1||waveFiveFog) && tick%12==0)markFogShelter();
         if(waveFiveFog)return;
         for(var id:new ArrayList<>(guards)){
             var e=world.getEntity(id);
@@ -1828,12 +1835,8 @@ public final class RiftService {
         return zone!=null&&zone.contains(player.getX(),player.getY(),player.getZ());
     }
 
-    private void markFogShelter(ServerLevel world){
-        for(int corner=0;corner<4;corner++){
-            double x=safeX+(corner%2==0?-safeHalf:safeHalf),z=safeZ+(corner<2?-safeHalf:safeHalf);
-            world.sendParticles(ParticleTypes.HAPPY_VILLAGER,x,safeY+.7,z,5,.06,.65,.06,0);
-        }
-        fx(Protocol.Fx.BEAM,safeX,safeY+.05,safeZ,safeX,safeY+4.4,safeZ,0x65E3A0,12,"shelter");
+    private void markFogShelter(){
+        fx(Protocol.Fx.SPAWN,safeX,safeY,safeZ,safeHalf,0,0,0x65E3A0,12,"elite_fog_shelter");
     }
 
     private void sendFog(boolean active,int ticks,int cycle){
@@ -2129,8 +2132,12 @@ public final class RiftService {
         freezeTrial(mob,to);
         if(beam){
             var end=clipTrial((ServerLevel)mob.level(),mob,from,to);
-            fx(Protocol.Fx.BEAM,from.x,from.y,from.z,end.x,end.y,end.z,color,ticks,"trial_warning");
-        }else fx(Protocol.Fx.RING,to.x,to.y-.9,to.z,1.35,0,0,color,ticks,"trial_warning");
+            String label=switch(move){
+                case FANGS->"elite_fangs_warn";case SPEARS->"elite_spears_warn";default->"trial_warning";
+            };
+            fx(Protocol.Fx.BEAM,from.x,from.y,from.z,end.x,end.y,end.z,color,ticks,label);
+        }else fx(Protocol.Fx.RING,to.x,to.y-.9,to.z,1.35,0,0,color,ticks,
+                move==TrialTelegraph.Move.STEP?"elite_step_warn":"trial_warning");
         sound(from.x,from.y,from.z,cue,.95f,pitch);
         return new TrialTelegraph(move,from,to,tick+ticks);
     }
@@ -2400,11 +2407,8 @@ public final class RiftService {
                     // The lane is locked, clipped and rendered before the bite. Only
                     // near-ground players are eligible; visual teeth deal no damage.
                     var end=clipTrial(world,a,cast.from(),cast.to());
-                    var ray=end.subtract(cast.from());
-                    for(double d=.8;d<ray.length();d+=1.15){
-                        var loc=cast.from().add(ray.normalize().scale(d));
-                        world.sendParticles(net.minecraft.core.particles.ParticleTypes.SWEEP_ATTACK,loc.x,loc.y-.48,loc.z,1,0,0,0,0);
-                    }
+                    var origin=cast.from();
+                    fx(Protocol.Fx.BEAM,origin.x,origin.y,origin.z,end.x,end.y,end.z,0xE2A899,15,"elite_fangs_hit");
                     for(var id:rosterPlayers()){
                         var p=player(id);
                         if(a.hasLineOfSight(p) && Math.abs(p.getY()-(cast.from().y-1.1))<.8
@@ -2422,6 +2426,8 @@ public final class RiftService {
                         if(fb!=null){
                             fb.fire(a.getId(),0,0);fb.birth=tick;fb.addTag("copimine.trial_spear");
                             fb.straight=true;fb.setDeltaMovement(dir.scale(.61));
+                            var near=from.add(dir.scale(1.35));
+                            fx(Protocol.Fx.BEAM,from.x,from.y,from.z,near.x,near.y,near.z,0xF2B883,9,"elite_spear_launch");
                         }
                     }
                     sound(a.getX(),a.getY(),a.getZ(),SoundEvents.EVOKER_CAST_SPELL,1.2f,1.18f);
@@ -2429,9 +2435,9 @@ public final class RiftService {
                 case STEP->{
                     var pos=cast.to();
                     if(!stepTrial(world,a,pos))return;
-                    fx(Protocol.Fx.DEBRIS,a.getX(),a.getY()+1,a.getZ(),0,0,0,0xB06CFF,16,"vanish");
+                    fx(Protocol.Fx.SPAWN,a.getX(),a.getY(),a.getZ(),0,0,0,0xB06CFF,16,"elite_step_out");
                     a.snapTo(pos.x,pos.y,pos.z,a.getYRot(),0);a.setDeltaMovement(Vec3.ZERO);
-                    fx(Protocol.Fx.SPAWN,pos.x,pos.y,pos.z,1,0,0,0xB06CFF,20,"blink");
+                    fx(Protocol.Fx.SPAWN,pos.x,pos.y,pos.z,0,0,0,0xB06CFF,20,"elite_step_in");
                     sound(pos.x,pos.y,pos.z,SoundEvents.ENDERMAN_TELEPORT,1.0f,.9f);
                 }
                 case BEAM->{
@@ -2490,6 +2496,7 @@ public final class RiftService {
             move(s,p.getX(),p.getY(),p.getZ(),1.1);
             if(s.distanceToSqr(p)<5 && tick>=s.nextHit && s.hasLineOfSight(p)){
                 damage(p,s,3);s.nextHit=tick+30;
+                fx(Protocol.Fx.DEBRIS,p.getX(),p.getY()+.78,p.getZ(),0,0,0,0x7967B9,12,"elite_shade_contact");
                 sound(s.getX(),s.getY(),s.getZ(),SoundEvents.PHANTOM_AMBIENT,.5f,.65f);
             }
         }

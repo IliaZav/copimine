@@ -5,7 +5,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.LivingEntity;
 import me.copimine.fabric.platform.PlatformBlocks;
 
@@ -15,8 +14,10 @@ final class RiftArch {
     private final List<Cell> cells=new ArrayList<>();
     private int closing;
     final BlockPos base;
+    final boolean alongX;
     RiftArch(BlockPos base,boolean alongX){
         this.base=base;
+        this.alongX=alongX;
         for(int y=0;y<=9;y++){
             int side=y<6?4:Math.max(0,10-y);
             for(int i=-side;i<=side;i++){
@@ -46,10 +47,10 @@ final class RiftArch {
             throw new java.io.IOException("Blocked arch");
         journal.save();
     }
+    boolean closing(){return closing>0;}
     boolean close(ServerLevel world,BlockJournal journal){
         if(closing%2==0)for(var c:cells)if(c.peel==closing/2){
             journal.peel(world,c.pos);
-            world.sendParticles(ParticleTypes.REVERSE_PORTAL,c.pos.getX()+.5,c.pos.getY()+.5,c.pos.getZ()+.5,2,.22,.25,.22,.03);
         }
         return ++closing>=50;
     }

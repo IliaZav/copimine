@@ -13,12 +13,11 @@ python tools/fabric-26.4/test-server/shop/run_shop.py \
 ```
 
 This creates a fresh localhost-only PostgreSQL cluster with synthetic
-users, minimal SQL grants and migrations 001/002/018/019. It makes a real
-site checkout, then uses a test-only companion mod to execute the real
+users, minimal SQL grants and migrations 001/002/018/019. It uses the actual FastAPI checkout route and GameAdapter with a synthetic signed-in test identity, then uses a test-only companion mod to execute the real
 Minecraft shop commands as an online embedded ServerPlayer. It validates
 only one physical miner pickaxe in vanilla playerdata after a replay and
 a wrong-owner attempt. The test drives a Silk Touch diamond-ore break
 with Shift, collects the dropped signed AR note, deposits it through the
 live banking module, and validates final receipts and a site transfer.
-The embedded player is not a GUI client and won't render the shop panel.
+The fixture also clicks an actual banking block with an empty hand and with the signed note, and verifies a single network-confirmed transfer, both history panels, the standard lever, and allowed versus protected placements. The embedded player is not a GUI client and won't render the shop panel.
 The generated test mod must not be put on any production server.

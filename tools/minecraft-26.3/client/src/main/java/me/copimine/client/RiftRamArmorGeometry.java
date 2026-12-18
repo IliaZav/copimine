@@ -118,10 +118,29 @@ public final class RiftRamArmorGeometry {
                     var bits=material(true,0,0,72,176).addBox(-1,-4,-1,2,5,2);
                     brow.addOrReplaceChild(hornName,bits,
                             PartPose.offsetAndRotation(side*5.25F,-3.8F,-.5F,-.36F,0,side*.28F));
+                    int shoulder=side<0?0:1;
+                    body.getChild(PLATES[shoulder]).addOrReplaceChild("forge_saddle_fin",
+                            material(true,0,0,128,176).addBox(-1,-5,-1.5F,2,6,3),
+                            PartPose.offsetAndRotation(side*.82F,-5.7F,2.4F,-.46F,0,side*.18F));
                 }
                 keel.addOrReplaceChild("ram_crown_bar",
                         material(true,0,0,88,176).addBox(-3,-.6F,-4,6,2,8),
                         PartPose.offset(0,-7.2F,-.5F));
+                // Exposed metal fittings sit INSIDE the silhouette of the matching
+                // removable plate. They reveal actual physical losses, no screens or decal text.
+                for(int i=0;i<PLATES.length;i++){
+                    var joint=root.getChild(JOINTS[i]);
+                    float inner=REST_X[i]*.90F;
+                    var fit=i<2?material(true,0,0,0,230).addBox(-1,-3,-3,2,6,6):
+                            i==2?material(true,0,0,20,230).addBox(-4,-3,-1,8,6,2):
+                            material(true,0,0,44,230).addBox(-1,3,-3,2,3,6);
+                    var opening=joint.addOrReplaceChild("forge_open_"+i,fit,
+                            PartPose.offsetAndRotation(inner,REST_Y[i],REST_Z[i]-(i==2?.4F:0),
+                                    REST_X_ROT[i],REST_Y_ROT[i],REST_Z_ROT[i]));
+                    if(i>=3)opening.addOrReplaceChild("scar_rim",
+                            material(true,0,0,64,230).addBox(-1,.4F,-3,2,1,6),
+                            PartPose.offset(0,3.8F,0));
+                }
             }
             return mesh;
     }
@@ -134,6 +153,7 @@ public final class RiftRamArmorGeometry {
             if (joint.hasChild(PLATES[i])) {
                 joint.getChild(PLATES[i]).visible = stage >= 0 && i >= stage;
             }
+            if(joint.hasChild("forge_open_"+i))joint.getChild("forge_open_"+i).visible=stage>i;
         }
     }
 

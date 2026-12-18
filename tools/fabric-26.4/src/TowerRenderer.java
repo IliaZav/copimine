@@ -60,7 +60,8 @@ final class TowerRenderer extends EntityRenderer<RiftMobs.Tower,TowerRenderer.Fr
         takeKicks(actor,f,partial);
     }
     @Override public void submit(Frame f,PoseStack pose,SubmitNodeCollector out,CameraRenderState camera){
-        var pieces=TowerMesh.model(f.stage);
+        int stage=f.stage;
+        var pieces=TowerMesh.model(stage);
         float progress=f.progress;
         boolean collapse=f.collapse;
         int light=f.lightCoords;
@@ -68,7 +69,7 @@ final class TowerRenderer extends EntityRenderer<RiftMobs.Tower,TowerRenderer.Fr
         out.submitCustomGeometry(pose,RenderTypes.entityCutout(STONE),(m,b)->{
             int i=0;
             for(var box:pieces){
-                var piece=TowerPose.piece(box,f.stage,i++,progress,collapse,kicks[box.joint()]);
+                var piece=TowerPose.piece(box,stage,i++,progress,collapse,kicks[box.joint()]);
                 float y=piece.y(),h=box.h()*piece.verticalScale();
                 if(y+h<=0)continue;
                 for(var face:FACES){

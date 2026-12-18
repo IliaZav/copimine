@@ -97,7 +97,10 @@ RAM_ISLANDS = (
     (0,148,3,13,10,"plate"), (32,148,2,13,2,"trim"), (48,148,2,2,2,"clasp"),
     (64,148,3,6,6,"main"), (0,176,11,12,2,"plate"), (32,176,3,12,2,"main"),
     (48,176,3,6,3,"trim"), (72,176,2,5,2,"trim"), (88,176,6,2,8,"main"),
+    (128,176,2,6,3,"trim"),
     (0,200,3,11,6,"plate"), (24,200,2,6,5,"main"),
+    (0,230,2,6,6,"socket"), (20,230,8,6,2,"socket"),
+    (44,230,2,3,6,"socket"), (64,230,2,1,6,"trim"),
 )
 
 
@@ -110,7 +113,8 @@ def net_faces(u,v,w,h,d):
 
 
 def forge_face(im,x,y,w,h,style,stage,i):
-    br = {"main":(56,54,60), "trim":(138,93,55), "clasp":(163,117,75), "plate":(51,48,54)}[style]
+    br = {"main":(65,62,69), "trim":(148,100,58), "clasp":(163,117,75),
+          "plate":(73,67,71), "socket":(110,75,56)}[style]
     local=Image.new("RGBA",(w,h),br+(255,))
     dr=ImageDraw.Draw(local)
     for yy in range(h):
@@ -131,6 +135,10 @@ def forge_face(im,x,y,w,h,style,stage,i):
             dr.line(pts,fill=(32,28,30,255),width=1)
             if stage>=5:
                 dr.point((min(w-2,x0+1),y0),fill=(160,103,54,255))
+    if style=="socket" and min(w,h)>=3:
+        dr.rectangle((1,1,w-2,h-2),outline=(170,110,66,255))
+        if min(w,h)>=5:
+            dr.rectangle((2,2,w-3,h-3),fill=(43,42,49,255))
     im.paste(local,(x,y))
 
 

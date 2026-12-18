@@ -129,7 +129,7 @@ public final class TowerMesh {
         for(int side=0;side<4;side++){
             face(b,side,0,2.15,2.42,3.8,1.37,.16,CHISEL,FIXED);
             face(b,side,0,5.15,2.42,2.9,1.48,.16,GRATE,FIXED);
-            face(b,side,0,9.02,2.40,2.62,1.54,.48,RIB,FIXED);
+            face(b,side,0,9.02,2.25,2.62,1.54,.48,RIB,FIXED);
             int joint=SOUTH+side;
             // Rectangular open bore, not a painted bright rectangle. Centre
             // (out=4.65, y=10.07) remains the physical server muzzle.
@@ -169,7 +169,7 @@ public final class TowerMesh {
         for(int side=0;side<4;side++){
             face(b,side,0,1.05,2.35,3.62,2.27,.29,RIB,FIXED);
             face(b,side,0,3.57,2.27,2.27,4.8,.33,SCALE,FIXED);
-            face(b,side,0,4.67,2.46,.74,2.45,.11,BRONZE,FIXED);
+            face(b,side,0,4.67,2.44,.74,2.45,.11,BRONZE,FIXED);
             face(b,side,0,5.43,2.44,2.09,.92,.11,BRONZE,FIXED);
             for(double off:new double[]{-1.53,1.53})
                 face(b,side,off,8.04,2.30,.54,1.48,.34,BRASS,FIXED);

@@ -9,8 +9,9 @@ public final class TowerPose {
         float seed=(order*37%29)/29f;
         float delay=collapse?.25f*(1-b.y()/height)+.09f*seed:
                 .27f*(b.y()/height)+.08f*seed;
-        float p=Math.clamp((progress-delay)/(1-delay),0f,1f);
+        float p=progress>=1?1:Math.clamp((progress-delay)/(1-delay),0f,1f);
         float sink=collapse?b.y()-(b.y()+b.h())*p*p:b.y()-height*(1-p)*(1-p);
+        if(collapse&&p==1)sink=-b.h(); // terminal frame must submit no residual slivers
         float drift=collapse?p*p*.46f:0;
         float x=b.x()*(1+drift),z=b.z()*(1+drift);
         if(!collapse){

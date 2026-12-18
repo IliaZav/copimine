@@ -351,13 +351,20 @@ public final class SiegeEncounter implements Trample.Output {
     }
     public void end(){
         if(closed)return;
-        closed=true;battery.cancel(priorAudience());party=List.of();audience.clear();
+        closed=true;clearSiegeVisuals();party=List.of();audience.clear();
         stopMotions();
         if(tower!=null)tower.discard();
         if(sentinel!=null)sentinel.discard();
         for(var wall:bastions)wall.discard();
         for(var arrow:arrows)arrow.discard();
         bastions.clear();arrows.clear();ram.discard();
+    }
+    private void clearSiegeVisuals(){
+        var viewers=priorAudience();
+        battery.cancel(viewers);
+        var stop=new Protocol.Shock(-1,0,0,0,false);
+        for(var p:viewers)if(ServerPlayNetworking.canSend(p,Protocol.Shock.ID))
+            ServerPlayNetworking.send(p,stop);
     }
     private void stopMotions(){
         drive=null;stomp=null;focus=null;bashAt=0;walkWaypointUntil=0;
@@ -370,7 +377,7 @@ public final class SiegeEncounter implements Trample.Output {
         party=players;
         arrows.removeIf(Entity::isRemoved);
         if(party.isEmpty()){
-            battery.cancel(priorAudience());audience.clear();
+            clearSiegeVisuals();audience.clear();
             for(var arrow:arrows)arrow.discard();
             arrows.clear();stopMotions();return true;
         }

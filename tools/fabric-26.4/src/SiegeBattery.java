@@ -97,7 +97,8 @@ final class SiegeBattery {
                 if(arena.distanceSqr(target.x,target.z)>Math.pow(arena.radius()-2,2))continue;
                 var d=target.subtract(tower.position());
                 if(d.horizontalDistanceSqr()<(cannon?36:12))continue;
-                var origin=tower.position().add(Math.cos(theta),11.1,Math.sin(theta));
+                var origin=tower.position().add(Math.cos(theta)*TowerMesh.MORTAR_MUZZLE_RADIUS,
+                        TowerMesh.MORTAR_MUZZLE_HEIGHT,Math.sin(theta)*TowerMesh.MORTAR_MUZZLE_RADIUS);
                 if(cannon)origin=tower.position().add(Math.abs(d.x)>Math.abs(d.z)?
                         new Vec3(Math.copySign(4.65,d.x),10.07,0):new Vec3(0,10.07,Math.copySign(4.65,d.z)));
                 var path=new SiegeBallistics(origin,target,cannon);
@@ -157,13 +158,14 @@ final class SiegeBattery {
             terminal(shot,receiving,v,"impact");
             send(receiving,new Protocol.Fx(Protocol.Fx.DEBRIS,v.x,v.y+.2,v.z,0,0,0,0xF09A59,14,"rubble"));
             level.playSound(null,v.x,v.y,v.z,SoundEvents.ANVIL_LAND,SoundSource.HOSTILE,1.3f,.6f);
-            if(!canDamage(shot,v,age))continue;
+            if(hit.getDirection()!=shot.warning.face || !canDamage(shot,v,age))continue;
             // Put the LOS ray just outside the struck face, not inside a wall
             // and not silently on its opposite side. Unwarned moved impacts
             // still make debris, but aren't an invisible damage zone.
             var face=hit.getDirection();
             var surface=v.add(face.getStepX()*.04,face.getStepY()*.04,face.getStepZ()*.04);
-            for(var p:party)if(p.distanceToSqr(v)<9 && !struck.contains(p.getUUID())
+            for(var p:party)if(p.distanceToSqr(v)<9 && p.distanceToSqr(shot.warning.pos)<9
+                    && !struck.contains(p.getUUID())
                     && trace(surface,p.getEyePosition(),tower).getType()==HitResult.Type.MISS
                     && p.hurtServer(level,level.damageSources().fallingBlock(tower),cannon?9f:6f))struck.add(p.getUUID());
         }

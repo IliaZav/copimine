@@ -6,6 +6,7 @@ import java.util.List;
 /** Immutable local-space masonry. Each tier can move as a unit during a collapse. */
 public final class TowerMesh {
     public record Box(float x,float y,float z,float w,float h,float d,int tile) {}
+    static final double MORTAR_MUZZLE_RADIUS=1, MORTAR_MUZZLE_HEIGHT=11.1;
     private static final List<List<Box>> MODELS=java.util.stream.IntStream.range(0,7).mapToObj(TowerMesh::build).toList();
     private static final List<Box> BASTION=List.of(
         new Box(0,0,0,3,.48f,3,1),new Box(0,.48f,0,2.7f,1.52f,2.7f,0),
@@ -53,6 +54,20 @@ public final class TowerMesh {
                 for(float q:new float[]{.42f,1.31f,1.95f})
                     panel(boxes,side,0,9.39f,half+q,1.38f,1.38f,.25f,2);
                 panel(boxes,side,0,9.65f,half+2.09f,.84f,.84f,.06f,3);
+            }
+        }
+        if(stage==3){
+            // Open loading bowl under the radial server muzzle. Leave the firing
+            // bore unobstructed; all pieces fit the existing tower's 5×11 box.
+            boxes.add(new Box(0,10,0,3.28f,.22f,3.28f,1));
+            float rim=(float)MORTAR_MUZZLE_RADIUS+.38f;
+            for(int sign:new int[]{-1,1}){
+                boxes.add(new Box(sign*rim,10.22f,0,.4f,.55f,2.38f,0));
+                boxes.add(new Box(0,10.22f,sign*rim,2.38f,.55f,.4f,0));
+                boxes.add(new Box(sign*rim,10.76f,0,.5f,.19f,2.50f,2));
+                boxes.add(new Box(0,10.76f,sign*rim,2.50f,.19f,.5f,2));
+                for(int side:new int[]{-1,1})
+                    boxes.add(new Box(sign*1.14f,10.22f,side*1.14f,.55f,.69f,.55f,1));
             }
         }
         return List.copyOf(boxes);

@@ -342,5 +342,77 @@
         "stream": false
       }
     ]
+  },
+  "end_rift/abilities/w6_ram_windup": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_ram_windup",
+        "stream": false,
+        "attenuation_distance": 29
+      }
+    ]
+  },
+  "end_rift/abilities/w6_ram_horn_impact": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_ram_horn_impact",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "end_rift/abilities/w6_ram_stomp": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_ram_stomp",
+        "stream": false,
+        "attenuation_distance": 33
+      }
+    ]
+  },
+  "end_rift/abilities/w6_mortar_charge": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_mortar_charge",
+        "stream": false,
+        "attenuation_distance": 31
+      }
+    ]
+  },
+  "end_rift/abilities/w6_mortar_fire": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_mortar_fire",
+        "stream": false,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "end_rift/abilities/w6_battery_charge": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_battery_charge",
+        "stream": false,
+        "attenuation_distance": 30
+      }
+    ]
+  },
+  "end_rift/abilities/w6_battery_fire": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_battery_fire",
+        "stream": false,
+        "attenuation_distance": 30
+      }
+    ]
+  },
+  "end_rift/abilities/w6_ram_plate_break": {
+    "sounds": [
+      {
+        "name": "copimine:end_rift/abilities/w6_ram_plate_break",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
   }
 }

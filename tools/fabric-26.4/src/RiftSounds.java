@@ -5,7 +5,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 
-/** Original streamed score. Every track is independent and stoppable. */
+/** Independent streamed score and native positional combat one-shots. */
 public final class RiftSounds {
     public static final SoundEvent WAVE_1=event("wave_1");
     public static final SoundEvent WAVE_2=event("wave_2");
@@ -28,6 +28,20 @@ public final class RiftSounds {
     public static final SoundEvent BOSS_FINISH=event("boss_finish");
     public static final SoundEvent VICTORY=event("victory");
     public static final SoundEvent RITUAL_WAIT=event("ritual_wait");
+
+    public static final SoundEvent RAM_WINDUP=siege("ram_windup",29);
+    public static final SoundEvent RAM_HORN_IMPACT=siege("ram_horn_impact",24);
+    public static final SoundEvent RAM_STOMP=siege("ram_stomp",33);
+    public static final SoundEvent MORTAR_CHARGE=siege("mortar_charge",31);
+    public static final SoundEvent MORTAR_FIRE=siege("mortar_fire",32);
+    public static final SoundEvent BATTERY_CHARGE=siege("battery_charge",30);
+    public static final SoundEvent BATTERY_FIRE=siege("battery_fire",30);
+    public static final SoundEvent RAM_PLATE_BREAK=siege("ram_plate_break",24);
+
+    private static SoundEvent siege(String cue,float radius){
+        var id=Identifier.fromNamespaceAndPath("copimine","end_rift/abilities/w6_"+cue);
+        return Registry.register(BuiltInRegistries.SOUND_EVENT,id,SoundEvent.createFixedRangeEvent(id,radius));
+    }
 
     private static SoundEvent event(String name){
         var id=Identifier.fromNamespaceAndPath("copimine","end_rift/"+name);

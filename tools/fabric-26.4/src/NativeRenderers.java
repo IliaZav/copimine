@@ -112,7 +112,7 @@ public final class NativeRenderers {
         public Identifier getTextureLocation(EchoState s){return s.skin;}
         protected int getModelTint(EchoState state){return 0xffc7bed4;}
     }
-    static final class FormState extends LivingEntityRenderState { int phase; int cast; float castAge; int duration; int appearance; }
+    static final class FormState extends LivingEntityRenderState { int phase; int cast; float castAge,hurtRemaining; int duration; int appearance; }
     static final class GuardianRenderer extends EntityRenderer<RiftMobs.Guardian,FormState> {
         private static final Identifier[] ATLAS={
             skin("end_rift_user_boss"),skin("end_rift_user_boss_stage1"),skin("end_rift_user_boss_stage2"),
@@ -126,13 +126,18 @@ public final class NativeRenderers {
             s.duration=actor.castTicks();s.cast=actor.cast();s.castAge=actor.castAge(partial);
             s.appearance=GuardianMotion.appearance(s.phase,actor.getHealth()/Math.max(1,actor.getMaxHealth()));
             s.bodyRot=actor.getYRot();
+            s.hurtRemaining=Math.max(0,actor.hurtTime-partial);
             s.walkAnimationSpeed=actor.walkAnimation.speed(partial);
         }
         public void submit(FormState s,PoseStack matrices,SubmitNodeCollector out,CameraRenderState camera) {
             super.submit(s,matrices,out,camera);
-            var pose=(s.cast==0||s.castAge>=s.duration)&&s.walkAnimationSpeed<=.05f
+            boolean uncommitted=s.cast==0||s.castAge>=s.duration;
+            var frame=uncommitted&&s.walkAnimationSpeed<=.05f
                     ? GuardianMotion.stance(s.phase,s.ageInTicks)
                     : GuardianMotion.sample(s.cast,s.castAge,s.duration,s.ageInTicks,s.walkAnimationSpeed);
+            var pose=uncommitted?GuardianMotion.hurt(frame,s.hurtRemaining):frame;
+            int overlay=s.cast!=me.copimine.fabric.Protocol.DEATH_CAST && s.hurtRemaining>4
+                    ? OverlayTexture.pack(0,OverlayTexture.v(true)):OverlayTexture.NO_OVERLAY;
             matrices.pushPose();
             matrices.mulPose(new org.joml.Matrix4f().rotation(Axis.YP.rotationDegrees(180-s.bodyRot)));
             matrices.scale(-1,-1,1);
@@ -141,7 +146,7 @@ public final class NativeRenderers {
             out.submitCustomGeometry(matrices,RenderTypes.entityCutout(ATLAS[s.appearance]),(m,b)->
                 ChameleonGuardianGeometry.load().faces(pose,Math.max(0,s.appearance-3),(x,y,z,u,v,nx,ny,nz)->b
                     .addVertex(m,x/16,y/16+EndRiftBossWorldScalePolicy.modelOriginCorrectionY(),z/16)
-                    .setColor(-1).setUv(u/128,v/128).setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setColor(-1).setUv(u/128,v/128).setOverlay(overlay)
                     .setLight(light).setNormal(m,nx,ny,nz)));
             matrices.popPose();
         }

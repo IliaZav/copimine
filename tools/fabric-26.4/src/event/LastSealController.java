@@ -150,7 +150,7 @@ public final class LastSealController {
                 next.warn=30;next.active=LastSealClock.RING_PERIOD*LastSealClock.RING_COUNT;next.recover=20;
                 next.root=new Vec3(service.bossArena().x(),service.bossArena().y(),service.bossArena().z());
                 next.nextWave=next.start+next.warn;next.wave=0;
-                service.bossEffect(Protocol.Fx.RING,next.root.x,next.root.y,next.root.z,6,0,0,0x9B5EFF,30,"ring_warn");
+                service.bossEffect(Protocol.Fx.RING,next.root.x,next.root.y,next.root.z,6,0,0,0x9B5EFF,30,"guardian_ring_warn");
             }
             case SCATTER->{
                 next.warn=30;next.active=10;next.recover=20;
@@ -248,7 +248,7 @@ public final class LastSealController {
             if(elapsed<c.warn+c.active){
                 while(c.wave<LastSealClock.RING_COUNT && now>=c.nextWave){
                     c.nextWave+=LastSealClock.RING_PERIOD;c.wave++;c.waveStart=now;c.hit.clear();
-                    service.bossEffect(Protocol.Fx.FRONT,c.root.x,c.root.y+.4,c.root.z,service.bossArena().radius(),c.wave*1.08,0,0x9B5EFF,LastSealClock.RING_PERIOD,"ring_wave");
+                    service.bossEffect(Protocol.Fx.FRONT,c.root.x,c.root.y+.4,c.root.z,service.bossArena().radius(),c.wave*1.08,0,0x9B5EFF,LastSealClock.RING_PERIOD,"guardian_ring_wave");
                     service.bossSound(c.root.x,c.root.y,c.root.z,SoundEvents.WARDEN_SONIC_CHARGE,1.2f,.55f);
                 }
                 tickRingWave(world,c,now);
@@ -301,7 +301,7 @@ public final class LastSealController {
         double reach=Math.min(18,service.bossArena().radius()*.65);
         if(age==1){
             service.bossSound(c.root.x,c.root.y,c.root.z,SoundEvents.RAVAGER_ATTACK,1.5f,.65f);
-            service.bossEffect(Protocol.Fx.SWEEP,c.root.x,c.root.y+.7,c.root.z,reach,0,0,0x9B5EFF,c.active,"sweep");
+            service.bossEffect(Protocol.Fx.SWEEP,c.root.x,c.root.y+.7,c.root.z,reach,0,0,0x9B5EFF,c.active,"guardian_sweep");
         }
         var boss=service.bossMob();
         for(var p:service.bossPlayers()){
@@ -317,7 +317,7 @@ public final class LastSealController {
 
     private void eruption(Cast c){
         service.bossSound(c.root.x,c.root.y,c.root.z,SoundEvents.WARDEN_SONIC_BOOM,1.4f,.65f);
-        service.bossEffect(Protocol.Fx.GEYSER,c.root.x,c.root.y,c.root.z,2.5,6,0,0xD36BFF,30,"eruption");
+        service.bossEffect(Protocol.Fx.GEYSER,c.root.x,c.root.y,c.root.z,2.5,6,0,0xD36BFF,30,"guardian_eruption");
         for(var p:service.bossPlayers()){
             if(Math.abs(p.getX()-c.root.x)<=2.5 && Math.abs(p.getZ()-c.root.z)<=2.5 && Math.abs(p.getY()-c.root.y)<3
                     && service.bossClear(service.bossMob(),c.root.add(0,.45,0),p.position().add(0,.45,0))

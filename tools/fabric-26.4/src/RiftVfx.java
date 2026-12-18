@@ -122,8 +122,8 @@ public final class RiftVfx {
             case Protocol.Fx.BEAM -> {
                 double ex=f.a()-camera.x,ey=f.b()-camera.y,ez=f.c()-camera.z;
                 if(f.label().equals("guardian_beam_live")){
-                    // A translucent dangerous envelope and a bright crossed core.
-                    beam(pose,out,cx,cy,cz,ex,ey,ez,1.52,0x469374CF);
+                    // Crossed core plus an envelope matched to the actual hit radius.
+                    beam(pose,out,cx,cy,cz,ex,ey,ez,1.70,0x469374CF);
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.42,0xE2B798ED);
                     beam(pose,out,cx,cy,cz,ex,ey,ez,.13,0xFFFAEEFF);
                     verticalBeam(pose,out,cx,cy,cz,ex,ey,ez,.32,0xCDD3B0FF);

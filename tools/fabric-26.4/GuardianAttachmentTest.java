@@ -43,6 +43,11 @@ public final class GuardianAttachmentTest {
         var braced=GuardianMotion.sample(1,386,480,0,0).deltaFor("right_hand");
         var recovered=GuardianMotion.sample(1,480,480,0,0).deltaFor("right_hand");
         if(distance(braced.rotation(),recovered.rotation())<20)throw new AssertionError("Beam returned to idle before recovery");
+        for(float edge:new float[]{100,200,300,340}){
+            var beforeEdge=GuardianMotion.sample(16,edge-.01f,400,0,0).deltaFor("body");
+            var afterEdge=GuardianMotion.sample(16,edge+.01f,400,0,0).deltaFor("body");
+            if(distance(beforeEdge.rotation(),afterEdge.rotation())>.4)throw new AssertionError("Death scene snaps at "+edge);
+        }
         var calm=GuardianMotion.stance(0,7);
         var stance=new java.util.HashSet<ChameleonGuardianGeometry.BoneDelta>();
         for(int phase=0;phase<4;phase++){

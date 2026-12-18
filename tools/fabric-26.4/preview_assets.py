@@ -21,11 +21,10 @@ class PreviewMesh {
     var g=ChameleonGuardianGeometry.load();
     int[][] states={{0,0,120,7},{Skill.SWIPE.id,9,Skill.SWIPE.ticks,9},
       {Skill.SLAM.id,Skill.SLAM.impact,Skill.SLAM.ticks,Skill.SLAM.impact},
-      {16,38,400,38}};
+      {16,340,400,340}};
     for(var s:states){
       System.out.println("pose "+s[0]);
-      var pose=s[0]==16 ? UserEndBossAnimationPlayer.sample("DYING",s[1]) :
-          GuardianMotion.sample(s[0],s[1],s[2],s[3],0);
+      var pose=GuardianMotion.sample(s[0],s[1],s[2],s[3],0);
       g.faces(pose,0,(x,y,z,u,v,nx,ny,nz)->
         System.out.println(x+" "+y+" "+z+" "+u+" "+v+" "+nx+" "+ny+" "+nz));
     }
@@ -163,7 +162,7 @@ def hero(a,z,meshes,ident):
         (0,36,13,"Ракурс ¾","Та же поза · кадр 7"),
         (8,32,14,"Замах","SWIPE · тик 9"),
         (2,-31,15,"Удар по земле","SLAM · тик контакта"),
-        (16,24,17,"Гибель","Клип DYING · тик 38"),
+        (16,24,17,"Гибель","Финал сцены · тик 340"),
     ]
     c=Image.new("RGBA",(1668,626),BG)
     text(c,40,28,"COPIMINE / END RIFT",18,MINT,MONO)

@@ -101,13 +101,34 @@ final class GuardianMotion {
         anchorUpperBody(map,base);
         return new GuardianPose(map);
     }
+    private static GuardianPose connect(GuardianPose from,GuardianPose to,float progress){
+        var bones=new HashMap<>(from.deltas());
+        var names=new HashSet<>(from.deltas().keySet());names.addAll(to.deltas().keySet());
+        for(var name:names)blend(bones,name,to.deltaFor(name),progress);
+        return new GuardianPose(bones);
+    }
+    private static GuardianPose death(float age){
+        if(age<100)return UserEndBossAnimationPlayer.sample("DEATH_STAGGER",age*.6f);
+        if(age<200)return connect(UserEndBossAnimationPlayer.sample("DEATH_STAGGER",60),
+                UserEndBossAnimationPlayer.sample("DEATH_KNEEL",(age-100)*.8f),smooth((age-100)/18));
+        if(age<300)return connect(UserEndBossAnimationPlayer.sample("DEATH_KNEEL",80),
+                UserEndBossAnimationPlayer.sample("DEATH_SHATTER",(age-200)*.6f),smooth((age-200)/18));
+        return connect(UserEndBossAnimationPlayer.sample("DEATH_SHATTER",60),
+                UserEndBossAnimationPlayer.sample("DYING",Math.min(age-300,40)),smooth((age-300)/13));
+    }
+    static GuardianPose hurt(GuardianPose base,float remaining){
+        if(remaining<=0)return base;
+        var hit=UserEndBossAnimationPlayer.sample("HURT",(10-Math.clamp(remaining,0,10))*2);
+        var map=new HashMap<>(base.deltas());
+        float strength=.68f*smooth(remaining/7);
+        for(String key:List.of("body","head","right_hand","right_hand_low","left_hand","left_hand_low"))
+            blend(map,key,hit.deltaFor(key),strength);
+        anchorUpperBody(map,base);
+        return new GuardianPose(map);
+    }
     static GuardianPose sample(int id,float age,int duration,float time,float speed){
         age=Math.max(0,age);
-        if(id==me.copimine.fabric.Protocol.DEATH_CAST){
-            // Pace the artist's movement across the existing retained scene --
-            // settle at the end instead of freezing after the first two seconds.
-            return UserEndBossAnimationPlayer.sample("DYING",Math.min(40,age*.135f));
-        }
+        if(id==me.copimine.fabric.Protocol.DEATH_CAST)return death(age);
         if(id==0 || age>=duration)return UserEndBossAnimationPlayer.sample(speed>.05?"RUN":"IDLE_BREATH",time);
         float contact=switch(id){case 5,13,14,15->30;case 6->45;case 12->duration*.56f;case 17->46;default->50;};
         if(id!=1 || duration<100)for(var skill:skills)if(skill.id==id)contact=skill.impact;

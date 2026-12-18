@@ -2775,7 +2775,7 @@ public final class RiftService {
                 .getLocation().subtract(from);
             if(line.horizontalDistanceSqr()<1)return;
             arm.prime(line.x,line.z);arm.nextStrike=tick+116+arm.variant()*3;
-            fx(Protocol.Fx.BEAM,from.x,from.y,from.z,from.x+line.x,from.y,from.z+line.z,0xAA70D2,24,"root_lash_warning");
+            fx(Protocol.Fx.BEAM,from.x,from.y,from.z,from.x+line.x,from.y,from.z+line.z,0xAA70D2,24,"guardian_root_lash_warning");
             sound(arm.getX(),arm.getY(),arm.getZ(),SoundEvents.WARDEN_AMBIENT,.8f,1.3f);
         }
     }

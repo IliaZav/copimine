@@ -1711,9 +1711,20 @@ public final class RiftService {
         return available>=Math.max(1,state.roster.size());
     }
 
+    public record FogShelter(double x,double y,double z,double half){
+        public boolean contains(double px,double py,double pz){
+            return Math.abs(px-x)<=half&&Math.abs(pz-z)<=half&&py>=y-.60&&py<=y+2.35;
+        }
+    }
+
+    /** The currently marked safe volume (warning + live hazard), never a client prediction. */
+    public FogShelter fogShelter(){
+        return phase==EventPhase.WAVE_5 && (waveFiveStage==1||waveFiveFog)?new FogShelter(safeX,safeY,safeZ,safeHalf):null;
+    }
+
     private boolean inFogShelter(ServerPlayer player){
-        return Math.abs(player.getX()-safeX)<=safeHalf&&Math.abs(player.getZ()-safeZ)<=safeHalf
-                &&player.getY()>=safeY-.60&&player.getY()<=safeY+2.35;
+        var zone=fogShelter();
+        return zone!=null&&zone.contains(player.getX(),player.getY(),player.getZ());
     }
 
     private void markFogShelter(ServerLevel world){

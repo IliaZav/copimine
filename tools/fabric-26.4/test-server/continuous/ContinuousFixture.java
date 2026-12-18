@@ -257,11 +257,9 @@ public final class ContinuousFixture implements DedicatedServerModInitializer {
                 }
                 case "WAVE_5"->{
                     removeAdds();
-                    int cycle=r.state().progress;
-                    int side=me.copimine.endevent.domain.BlackFogSafeZonePolicy.sideForCycleAndPlayers(cycle,2);
-                    double safeHalf=Math.max(Math.sqrt(2)*.65,side/2.0);
-                    double radius=cycle==0?0:Math.max(0,Math.min(10,40-safeHalf*1.42-2));
-                    move(b,radius*Math.cos(cycle*2.4),radius*Math.sin(cycle*2.4));
+                    var marked=r.fogShelter();
+                    if(marked!=null)
+                        b.snapTo(marked.x(),marked.y()+.08,marked.z(),0,0);
                     move(a,16,0);
                     if(a.hasEffect(MobEffects.WITHER))sawWither=true;
                 }

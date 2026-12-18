@@ -188,7 +188,14 @@ public final class WavesFixture implements DedicatedServerModInitializer {
                 }
                 case 5->{
                     for(var mob:alive(RiftMobs.Riftling.class))hit(mob,a,9000);
-                    require(!b.hasEffect(MobEffects.WITHER),"sheltered player received Wither");
+                    var marked=r.fogShelter();
+                    if(marked!=null){
+                        move(b,marked.x(),marked.y()+.08,marked.z());
+                        require(marked.contains(b.getX(),b.getY(),b.getZ())
+                                && !marked.contains(b.getX(),marked.y()+3,b.getZ()),
+                                "safe floor and elevated outsider were not distinct");
+                        require(!b.hasEffect(MobEffects.WITHER),"player on the marked walkable floor received Wither");
+                    }
                     if(a.hasEffect(MobEffects.WITHER)){
                         require(a.getEffect(MobEffects.WITHER).getAmplifier()==1,"wrong Wither level for two players");
                         require(a.hasEffect(MobEffects.SLOWNESS),"exposed player missing Slowness");

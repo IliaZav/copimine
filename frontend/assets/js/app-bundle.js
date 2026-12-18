@@ -4196,13 +4196,56 @@ const inheritedAccount=R.account;
 const accountNav=[['overview','Обзор','user'],['bank','Банк','transfer'],['orders','Покупки','package'],['elections','Выборы','vote'],['treasury','Казна','bank'],['support','Обращения','chat']];
 accountTabs=tab=>A.tabs('account',accountNav,tab);M.accountTabs=accountTabs;
 A.nudge=()=>Q.hint?`<div class="v7-email-nudge"><div class="v7-connection-icon">${icon('mail')}</div><div><strong>Добавь почту на всякий случай</strong><p>Ещё один способ вернуть доступ, если с входом через VK возникнут проблемы.</p></div>${M.link('Привязать почту','#settings/connections','arrow-right','small')}${M.iconBtn('x','Закрыть','v7-dismiss-hint')}</div>`:'';
-function profileSummary(){const p=M.me(),orders=s().orders.filter(x=>x.playerId===p.id||x.player===p.name),wallet=A.wallet,balance=wallet?.balance??p.AR,linked=p.gameLinkVerified||p.linked;
- return `<section class="v71-account-cover"><img class="v71-cover-scene" src="${M.asset('assets/img/world.webp')}" alt=""><div class="v71-account-intro"><div class="v71-status"><i></i>Твой аккаунт</div><h1>${A.publicPlayer(p)}</h1><p>${linked?'Игровой аккаунт привязан':'Привяжи Minecraft для игровых сервисов'}</p><div class="actions">${M.link('Сменить скин','#settings/profile?section=skin','edit','small')}${M.link('Настройки','#settings/security','settings','small')}${M.btn('Скопировать ник','v71-copy-name','copy','small ghost')}</div></div><img class="v71-account-skin" src="${M.asset(p.skin?.front||'assets/skins/steve-front.png')}" alt="Скин персонажа"></section>
- ${accountTabs('overview')}${A.nudge()}<div class="v71-account-grid"><div><section class="v71-balances"><article class="v71-balance-main"><div class="v71-balance-caption">${icon('bank')}Игровой баланс ${A.help('АР — игровая валюта. CM — донатный баланс. Это разные счета.')}</div><strong class="v71-balance-number${p.gameLinkVerified&&A.wallet?'':' is-empty'}">${p.gameLinkVerified&&A.wallet?`${Number(balance).toLocaleString('ru-RU')} <small>АР</small>`:'—'}</strong><p>${p.gameLinkVerified&&A.wallet?'Для торговли и расчётов с игроками.':'Привяжи Minecraft, чтобы видеть игровой баланс.'}</p><div class="actions">${M.link('Перевести АР','#account/bank?tab=transfer','send','primary')}${M.link('История','#account/bank?tab=history','history','ghost')}</div></article><article class="v71-balance-cm"><div class="v71-balance-caption">${icon('heart')}Донатный баланс</div><strong class="v71-balance-number${p.CM==null?' is-empty':''}">${p.CM==null?'—':`${Number(p.CM).toLocaleString('ru-RU')} <small>CM</small>`}</strong><p>Для покупок в донат-магазине.</p>${M.link('Пополнить','#donate','plus','small')}</article></section>
- <section class="v71-section"><div class="v71-section-heading"><h2>Последние покупки</h2>${M.link('Все покупки','#account/orders','arrow-right','ghost small')}</div>${orders.length?M.orderRows(orders.slice(0,4)):M.empty('Покупок пока нет','Выбери предмет в магазине. Здесь появится история заказов.','bag')}</section>
- <section class="v71-section"><div class="v71-section-heading"><h2>Последние переводы</h2>${M.link('Вся история','#account/bank?tab=history','arrow-right','ghost small')}</div>${A.transferRows?A.transferRows((wallet?.transfers||[]).slice(0,3),true):'<p class="hint">Загружаем историю переводов.</p>'}</section></div>
- <aside class="v71-account-aside"><section><div class="v71-section-heading"><h3>Minecraft</h3>${icon('gamepad')}</div><div class="v71-linked-player">${W.head(p,40)}<div><strong>${E(p.name)}</strong><small>${linked?'Привязанный аккаунт':'Не привязан'}</small></div>${icon(linked?'check-circle':'link')}</div>${M.btn('Управлять привязкой','v7-game-link','link','ghost small')}</section>
- <section><h3>Игровые дела</h3><a href="#account/elections">${icon('vote')}<span>Выборы<small>Кандидаты и заявки</small></span>${icon('chevron-right')}</a><a href="#account/treasury">${icon('bank')}<span>Казна<small>Публичные доходы и расходы</small></span>${icon('chevron-right')}</a><a href="#account/support">${icon('chat')}<span>Написать в поддержку<small>Вопрос, жалоба или покупка</small></span>${icon('chevron-right')}</a></section><section class="v71-privacy-summary"><h3>${icon('shield')}Доступ под контролем</h3><p>Проверь способы восстановления и активные устройства в настройках.</p>${M.link('Безопасность','#settings/security','arrow-right','ghost small')}</section></aside></div>`;
+function profileSummary(){
+ const p=M.me(),linked=p.gameLinkVerified===true,wallet=linked?A.wallet:null;
+ const bankPhase=linked?(A.walletState?.()||(wallet?'ready':'loading')):'unlinked';
+ const nick=linked?p.minecraftName||p.minecraft_name||p.name:'';
+ const profileName=p.displayName||p.name;
+ const skin=M.asset(p.skin?.front||'assets/skins/steve-front.png');
+ const ar=Number.isSafeInteger(wallet?.balance)&&wallet.balance>=0?wallet.balance:null;
+ const cm=typeof p.CM==='number'&&Number.isFinite(p.CM)&&p.CM>=0?p.CM:null;
+ const cash=n=>n.toLocaleString('ru-RU');
+ const quiet=bankPhase==='error'?'Игровой банк недоступен.':bankPhase==='unlinked'?'Привяжи ник, чтобы увидеть баланс.':'Проверяем баланс в Minecraft.';
+ const side=linked
+   ? `<div class="cm-player-nick"><span class="cm-status-dot is-ready" aria-hidden="true"></span><span>Связано с Minecraft · <strong>${E(nick)}</strong></span>${M.btn('Скопировать ник','v71-copy-name','copy','ghost small')}</div>`
+   : `<div class="cm-player-nick"><span class="cm-status-dot" aria-hidden="true"></span><span>Minecraft пока не привязан</span>${M.link('Привязать Minecraft','#account/link','link','primary small')}</div>`;
+ const banking=ar!==null
+    ? M.link('Перевести АР','#account/bank?tab=transfer','send','primary small')+M.link('Все операции','#account/bank?tab=history','history','ghost small')
+    : bankPhase==='error'?M.btn('Повторить запрос','cm-bank-reload','refresh','small'):bankPhase==='unlinked'?M.link('Привязать Minecraft','#account/link','link','small'):'';
+ const transfers=ar!==null&&A.transferRows
+   ? A.transferRows((wallet.transfers||[]).slice(0,3),true)
+   : '<p class="cm-player-note">'+E(quiet)+'</p>';
+ return `<section class="v71-account-cover cm-player-desk" aria-label="Профиль CopiMine">
+  <img class="v71-cover-scene" src="${M.asset('assets/img/world.webp')}" alt="">
+  <div class="v71-account-intro"><h1>${E(profileName)}</h1>${side}<div class="actions">
+  ${linked?M.link('Сменить скин','#settings/profile?section=skin','edit','small'):''}
+  ${M.link('Настройки профиля','#settings/profile','settings','ghost small')}
+  </div></div><img class="v71-account-skin" src="${skin}" alt="Скин ${E(nick||profileName)}"></section>
+  ${accountTabs('overview')}${A.nudge()}
+  <div class="cm-player-overview">
+   <div class="cm-player-main">
+    <section class="cm-player-ledger" aria-labelledby="cm-player-bank">
+     <header><h2 id="cm-player-bank">Банк</h2>${linked&&ar!==null?M.link('Открыть банк','#account/bank','arrow-up-right','ghost small'):''}</header>
+     <div class="cm-player-accounts">
+      <div class="cm-player-account"><span>Игровой счёт</span><strong>${ar===null?'—':cash(ar)+' <small>АР</small>'}</strong>${ar===null?'<p role="status">'+E(quiet)+'</p>':''}</div>
+      <div class="cm-player-account cm-player-cm"><span>Донатный счёт</span><strong>${cm===null?'—':cash(cm)+' <small>CM</small>'}</strong><p>Используется в отдельной лавке.</p></div>
+     </div>
+     ${banking?'<div class="actions cm-player-bank-actions">'+banking+'</div>':''}
+    </section>
+    <section class="cm-player-journal" aria-labelledby="cm-player-journal">
+     <header><h2 id="cm-player-journal">Последние переводы</h2>${ar!==null?M.link('История','#account/bank?tab=history','arrow-right','ghost small'):''}</header>
+     ${transfers}
+    </section>
+   </div>
+   <aside class="cm-player-sidebar" aria-label="Игровые действия">
+    ${A.pickupSummary?.(p)||''}
+    <section class="cm-player-links"><h2>Сервер</h2>
+      <a href="#account/elections">${icon('vote')} Выборы ${icon('chevron-right')}</a>
+      <a href="#account/treasury">${icon('bank')} Казна ${icon('chevron-right')}</a>
+      <a href="#account/support">${icon('chat')} Поддержка ${icon('chevron-right')}</a>
+    </section>
+   </aside>
+  </div>`;
 }
 R.account=(tab='overview')=>{if(tab==='donations'||tab==='payments'||tab==='orders')tab='bank';
  if(!M.me())return R.auth('login');
@@ -4212,7 +4255,24 @@ R.account=(tab='overview')=>{if(tab==='donations'||tab==='payments'||tab==='orde
  const label=accountNav.find(x=>x[0]===tab)?.[1]||'Личный кабинет';
  return A.heading(label,'',M.link('Настройки','#settings/profile','settings','ghost'))+accountTabs(tab)+A.nudge()+`<div class="v71-account-content">${A.clean(inheritedAccount(tab))}</div>`;
 };
-H['v71-copy-name']=async()=>{await M.copyText(M.me().name);M.toast('Ник скопирован');};
+A.copyPrivateLabel=async(value)=>{
+ const text=String(value||'');
+ if(!text)return false;
+ try{await navigator.clipboard.writeText(text);return true;}catch{}
+ const current=document.activeElement,field=document.createElement('textarea');
+ field.value=text;field.setAttribute('readonly','');field.style.position='fixed';field.style.left='-10000px';
+ const container=document.querySelector('dialog[open]')||document.body;
+ container.append(field);field.select();
+ try{return document.execCommand('copy')===true;}catch{return false;}
+ finally{field.remove();current?.focus?.({preventScroll:true});}
+};
+H['v71-copy-name']=async()=>{
+ const p=M.me();
+ if(p?.gameLinkVerified!==true)return;
+ const nick=p.minecraftName||p.minecraft_name||p.name;
+ const copied=await A.copyPrivateLabel(nick);
+ M.toast(copied?'Игровой ник скопирован':'Не удалось скопировать. Ник указан в профиле.');
+};
 const inheritedSettings=R.settings;
 const settingsSections=[['profile','Профиль','user'],['security','Безопасность','shield'],['sessions','Устройства','monitor'],['notifications','Уведомления','bell'],['privacy','Приватность','eye'],['interface','Интерфейс','sliders']];
 const pref=()=>s().reviewPersonal||(s().reviewPersonal={});
@@ -4357,6 +4417,11 @@ const M=CM,A=CM71,Q=CMReview,W=CM5,V=CMV4,E=M.esc,H=M.handlers,F=M.forms,s=()=>M
 const historyFilterKey=()=>`copimine.transfer.filter.v1.${M.me()?.id||'guest'}`;
 const savedHistoryFilter=()=>{try{return ['all','in','out'].includes(sessionStorage.getItem(historyFilterKey()))?sessionStorage.getItem(historyFilterKey()):'all';}catch{return 'all';}};
 let walletOwner='',loading=false,error='',draft={to:'',amount:'',note:''},pending=null,filter=savedHistoryFilter();
+let historyPeriod='all',historyQuery='',walletUpdated=0,sending=null;
+const pendingKeys=new Map();
+const ranges=[['week','7 дней'],['month','30 дней'],['all','Все даты']];
+A.walletState=()=>loading?'loading':A.wallet?'ready':error?'error':'loading';
+const hasModal=()=>Boolean(document.querySelector('#modal[open]'));
 A.wallet=null;
 // Уведомления живут отдельно от игрового счёта: они нужны и без привязки Minecraft.
 A.notices={items:[],unread:0};
@@ -4388,6 +4453,7 @@ function resetWalletOwner(){
  if(id!==walletOwner){
   walletOwner=id;A.wallet=null;A.notices={items:[],unread:0};noticesAt=0;loading=false;error='';
   draft={to:'',amount:'',note:''};pending=null;filter=savedHistoryFilter();
+  pendingKeys.clear();sending=null;walletUpdated=0;historyPeriod='all';historyQuery='';bankPeriod='week';
  }
  return id;
 }
@@ -4399,10 +4465,10 @@ A.refreshWallet=async(force=false)=>{
   const result=Q.offline?offlineView(id):await Q.request('economy');
   if(walletOwner===id&&M.me()?.id===id){
    if(!Number.isSafeInteger(result?.balance)||result.balance<0)throw Error('Банк не смог подтвердить остаток.');
-   A.wallet=result;p.AR=result.balance;error='';
+   A.wallet=result;p.AR=result.balance;error='';walletUpdated=Date.now();
   }
  }catch(e){if(walletOwner===id&&M.me()?.id===id){A.wallet=null;error=e.message||'Банк временно недоступен.';}}
- finally{if(walletOwner===id&&M.me()?.id===id){loading=false;if(['account','settings'].includes(M.UI.page))M.render();}}
+ finally{if(walletOwner===id&&M.me()?.id===id){loading=false;if(['account','settings'].includes(M.UI.page)&&!hasModal())M.render();}}
 };
 H['cm-bank-reload']=()=>{error='';const task=A.refreshWallet(true);M.render();return task;};
 A.updateBadge=()=>{const n=A.unreadCount(),old=document.querySelector('.v71-notification-button');if(old){old.querySelector('b')?.remove();if(n){const b=document.createElement('b');b.textContent=String(n);old.append(b);old.setAttribute('aria-label','Уведомления: '+n+' непрочитанных');}else old.setAttribute('aria-label','Уведомления');}tabsBadge(n);};
@@ -4431,20 +4497,44 @@ function selectedRecipient(){return (A.wallet?.recipients||[]).find(p=>p.id===dr
 function summary(){const p=selectedRecipient();return `<span class="label">Получатель</span><div class="v71-recipient-summary">${p?W.head(player(p.id),52):`<span class="v71-placeholder-avatar">${icon('user')}</span>`}<div><strong>${p?E(p.name):'Выбери игрока'}</strong><small>${p?'Получатель увидит твой ник':'Начни с ника в форме слева'}</small></div></div><dl class="v71-transfer-totals"><div><dt>Доступно</dt><dd>${number(A.wallet?.balance??M.me()?.AR)} АР</dd></div>${feeRows(Number(draft.amount)||0,previewQuote(Number(draft.amount)||0).fee,feePercent())}<div class="v71-total"><dt>Получит игрок</dt><dd id="v71-summary-amount">${number(Number(draft.amount)||0)} АР</dd></div></dl>`;}
 // Банк: слева разделы, справа круговая диаграмма. Счета AR и донат видны
 // сразу, таблица отвечает «что и когда», детали открываются по клику.
-function bankTab(){return (M.UI?.params?.get('tab'))||'overview';}
+function bankTab(){
+ const tab=M.UI?.params?.get('tab');
+ return ['overview','transfer','history'].includes(tab)?tab:
+  ['transfers','history'].includes(M.UI.tab)?'history':M.UI.tab==='transfer'?'transfer':'overview';
+}
 // Иконка есть только у АР: донат переводят счётом, а не предметом, и в
 // переводе он не участвует вовсе.
 function currencyIcon(kind){
  if(kind!=='ar')return '';
  return '<img class="money-icon" src="'+M.asset('assets/img/currency/ar-ore.png')+'" alt="" width="14" height="14" loading="lazy">';
 }
-function periodRows(){
- const rows=A.wallet?.transfers||[];
- if(!bankPeriod)return rows;
- const days=bankPeriod==='week'?7:bankPeriod==='month'?30:0;
- if(!days)return rows;
+const timeOf=t=>Number(t.at||(t.created||0)*1000);
+function periodRows(period=bankPeriod){
+ const rows=Array.isArray(A.wallet?.transfers)?A.wallet.transfers.slice():[];
+ const days=period==='week'?7:period==='month'?30:0;
  const edge=Date.now()-days*86400000;
- return rows.filter(t=>Number(t.at||t.created*1000)>=edge);
+ return (days?rows.filter(t=>timeOf(t)>=edge):rows).sort((a,b)=>timeOf(b)-timeOf(a));
+}
+function normalizeQuery(value){return String(value||'').normalize('NFKC').trim().toLocaleLowerCase('ru');}
+function historyRows(){
+ const q=normalizeQuery(historyQuery);
+ return periodRows(historyPeriod).filter(t=>(filter==='all'||(filter==='in'?t.incoming:!t.incoming))
+  &&(!q||[t.note,t.fromName,t.toName,t.id].some(value=>normalizeQuery(value).includes(q))));
+}
+function historyCount(rows){
+ return rows.length?('Показано '+rows.length):'Нет операций по этим условиям.';
+}
+function paintHistory(){
+ const list=document.getElementById('v71-history-rows'),count=document.getElementById('cm-history-count');
+ if(!list||!count)return;
+ const rows=historyRows();
+ list.innerHTML=rows.length?A.transferRows(rows):
+  '<p class="bank-empty">Нет подходящих операций. Попробуй другие даты или убери поиск.</p>';
+ count.textContent=historyCount(rows);
+ const clear=document.querySelector('[data-action="cm-history-clear"]');
+ if(clear)clear.disabled=historyPeriod==='all'&&filter==='all'&&!historyQuery;
+ const download=document.querySelector('[data-action="v71-export-transfers"]');
+ if(download)download.disabled=rows.length===0;
 }
 function totals(rows){let inc=0,out=0;for(const t of rows){const n=Number(t.amount||0);if(t.incoming)inc+=n;else out+=n;}return{incoming:inc,outgoing:out,net:inc-out};}
 function opTitle(t){return t.note||(t.incoming?'Входящий перевод':'Исходящий перевод');}
@@ -4460,12 +4550,12 @@ function opRow(t){
  const inc=!!t.incoming,who=inc?t.fromName:t.toName;
  return '<tr class="op">'
   +'<td><div class="bank-what"><img src="'+E(opIcon(t))+'" alt="" loading="lazy"><div><button class="cm-bank-op-link" type="button" data-action="bank-op" data-id="'+E(t.id)+'">'+E(opTitle(t))+'</button><small>'+E(who||'—')+' · '+M.date(t.at||t.created*1000,true)+'</small></div></div></td>'
-  +'<td class="bank-amt '+(inc?'in':'out')+'">'+number(t.amount)+' <small>'+currencyIcon('ar')+'АР</small></td></tr>';
+  +'<td class="bank-amt '+(inc?'in':'out')+'">'+(inc?'+':'−')+number(t.amount)+' <small>'+currencyIcon('ar')+'АР</small></td></tr>';
 }
 A.transferRows=(rows,small=false)=>rows.length
  ?'<table class="bank-table"><thead><tr><th>За что</th><th class="right">Сумма</th></tr></thead><tbody>'+rows.map(opRow).join('')+'</tbody></table>'
  :'<p class="bank-empty">Операций нет</p>';
-function history(){const rows=periodRows().filter(t=>filter==='all'||(filter==='in'?t.incoming:!t.incoming));return A.transferRows(rows);}
+
 
 // Донат показывается только там, где им можно распорядиться. На вкладке
 // перевода его нет: донат не переводится, и число вводило людей в заблуждение.
@@ -4488,7 +4578,7 @@ function recipientSelect(){
   +'<div class="bank-pick-list" id="bank-recipient-list">'
   +'<label class="bank-pick-search">'+icon('search')+'<input id="bank-pick-query" aria-label="Найти игрока" placeholder="Найти игрока" autocomplete="off"></label>'
   +(list.length?list.map(p=>'<button type="button" data-action="bank-pick" data-id="'+E(p.id)+'"><img src="'+E(skinHead(p))+'" alt="" loading="lazy"><span>'+E(p.displayName||p.name)+'</span>'+(p.online?'<small>В сети</small>':'')+'</button>').join(''):'<p class="hint">Нет привязанных получателей</p>')
-  +'</div></div>';
+  +'<p class="hint cm-recipient-empty" role="status" hidden>По этому нику никого нет.</p></div></div>';
 }
 function summaryBox(){
  const p=selectedRecipient(),amt=Number(draft.amount)||0,q=previewQuote(amt);
@@ -4500,7 +4590,7 @@ function overviewTab(){
  return '<section class="bank-card bank-overview-journal"><div class="bank-card-head"><h2>Операции</h2>'
   +'<div class="bank-filters" role="group" aria-label="Период">'+periods.map(([k,l])=>'<button type="button" data-action="bank-period" data-key="'+k+'" aria-pressed="'+(bankPeriod===k)+'" class="'+(bankPeriod===k?'active':'')+'">'+l+'</button>').join('')+'</div></div>'
   +(visible.length?'<p class="bank-period-totals"><span>Входящие <strong>'+number(sum.incoming)+' АР</strong></span><span>Исходящие <strong>'+number(sum.outgoing)+' АР</strong></span></p>':'')
-  +A.transferRows(rows)+'</section>';
+  +A.transferRows(rows)+(visible.length?'<div class="cm-bank-journal-foot">'+M.link('Вся история','#account/bank?tab=history','arrow-right','ghost small')+'</div>':'')+'</section>';
 }
 function transferTab(){
  return '<div class="bank-split"><div class="bank-main"><section class="bank-card"><h2>Новый перевод</h2><form data-form="v71-transfer" id="v71-transfer-form" class="bank-form">'
@@ -4514,26 +4604,67 @@ function transferTab(){
   +'<aside class="bank-side"><section class="bank-card" id="v71-transfer-summary"><h2>Что получится</h2>'+summaryBox()+'</section></aside></div>';
 }
 function historyTab(){
- return '<div class="bank-split"><div class="bank-main"><section class="bank-card"><div class="bank-card-head"><h2>История</h2>'+M.btn('Экспорт','v71-export-transfers','download','small ghost')+'</div>'
-  +'<div class="bank-filters" role="group">'+[['all','Все'],['in','Приход'],['out','Расход']].map(([k,l])=>'<button type="button" data-action="v71-history-filter" data-key="'+k+'" aria-pressed="'+(filter===k)+'" class="'+(filter===k?'active':'')+'">'+l+'</button>').join('')+'</div>'
-  +'<div id="v71-history-rows">'+history()+'</div></section></div><aside class="bank-side"></aside></div>';
+ const rows=historyRows();
+ return '<section class="bank-card cm-bank-history"><div class="bank-card-head"><h2>История переводов</h2>'
+  +M.btn('Скачать выборку','v71-export-transfers','download','small ghost',rows.length?'':'disabled')+'</div>'
+  +'<div class="cm-bank-history-controls"><label>Поиск по истории<input id="cm-history-search" type="search" maxlength="64" placeholder="Игрок, комментарий или номер" value="'+E(historyQuery)+'" autocomplete="off"></label>'
+  +'<label>Период<select id="cm-history-period">'+[ranges[2],ranges[1],ranges[0]].map(([k,label])=>'<option value="'+k+'" '+(historyPeriod===k?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'
+  +'<div class="cm-bank-history-tools"><div class="bank-filters" role="group" aria-label="Направление перевода">'+[['all','Все'],['in','Приход'],['out','Расход']].map(([k,l])=>'<button type="button" data-action="v71-history-filter" data-key="'+k+'" aria-pressed="'+(filter===k)+'" class="'+(filter===k?'active':'')+'">'+l+'</button>').join('')+'</div>'
+  +M.btn('Сбросить','cm-history-clear','refresh','small ghost',(historyPeriod==='all'&&filter==='all'&&!historyQuery)?'disabled':'')+'</div>'
+  +'<p id="cm-history-count" class="cm-player-note" role="status">'+E(historyCount(rows))+'</p>'
+  +'<div id="v71-history-rows">'+(rows.length?A.transferRows(rows):'<p class="bank-empty">Нет подходящих операций. Попробуй другие даты или убери поиск.</p>')+'</div></section>';
 }
 A.transferPage=()=>{
  resetWalletOwner();
  const tab=bankTab();
  const body=!A.wallet?'<section class="panel cm-bank-status" role="status"><h2>'+(error?'Игровой банк недоступен':'Запрашиваем игровой банк')+'</h2><p>'+E(error||'Проверяем баланс и историю в Minecraft. Подождите немного.')+'</p>'+(error?M.btn('Повторить','cm-bank-reload','refresh','small'):'')+'</section>':tab==='transfer'?transferTab():tab==='history'?historyTab():overviewTab();
- return A.heading('Банк','Движение денег на счетах.','<div class="actions cm-bank-head-actions">'+M.link('В кабинет','#account','arrow-left','ghost small')+M.btn('Обновить баланс','cm-bank-reload','refresh','ghost small',loading?'disabled':'')+M.btn('PIN банка','cm-bank-pin','key','ghost small')+'</div>')
+ return A.heading('Банк',A.wallet&&walletUpdated?'Остаток получен в '+new Date(walletUpdated).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Баланс АР, переводы и история.','<div class="actions cm-bank-head-actions">'+M.link('В кабинет','#account','arrow-left','ghost small')+M.btn('Обновить баланс','cm-bank-reload','refresh','ghost small',loading?'disabled':'')+M.btn('PIN банка','cm-bank-pin','key','ghost small')+'</div>')
  +M.accountTabs('bank')
- +'<div class="bank-switch">'+[['overview','Обзор'],['transfer','Перевод'],['history','История']].map(([k,l])=>'<a href="#account/bank?tab='+k+'" class="'+(tab===k?'on':'')+'">'+l+'</a>').join('')+'</div>'
+ +'<nav class="bank-switch" aria-label="Разделы банка">'+[['overview','Обзор'],['transfer','Перевод'],['history','История']].map(([k,l])=>'<a href="#account/bank?tab='+k+'" class="'+(tab===k?'on':'')+'" '+(tab===k?'aria-current="page"':'')+'>'+l+'</a>').join('')+'</nav>'
  +(A.wallet?accounts():'')+body;
 };
 // Выбор получателя из списка с головами.
 // Период меняет и таблицу, и круг: это одно и то же окно времени.
 H['bank-period']=b=>{bankPeriod=b.dataset.key||'week';M.render();};
-H['bank-pick-toggle']=b=>{
- const open=document.getElementById('bank-pick')?.classList.toggle('open');
- b.setAttribute('aria-expanded',String(!!open));if(open)document.getElementById('bank-pick-query')?.focus();
-};
+function setPicker(open,restore=false){
+ const pick=document.getElementById('bank-pick'),button=pick?.querySelector('.bank-pick-btn');
+ if(!pick||!button)return;
+ pick.classList.toggle('open',open);button.setAttribute('aria-expanded',String(open));
+ if(open)document.getElementById('bank-pick-query')?.focus({preventScroll:true});
+ else if(restore)button.focus({preventScroll:true});
+}
+H['bank-pick-toggle']=()=>setPicker(!document.getElementById('bank-pick')?.classList.contains('open'));
+document.addEventListener('click',event=>{
+ const pick=document.getElementById('bank-pick');
+ if(pick?.classList.contains('open')&&!pick.contains(event.target))setPicker(false);
+});
+document.addEventListener('keydown',event=>{
+ const pick=event.target?.closest?.('#bank-pick');
+ if(!pick)return;
+ const open=pick.classList.contains('open');
+ if(event.key==='Escape'&&open){event.preventDefault();setPicker(false,true);return;}
+ if(event.key==='ArrowDown'&&!open&&event.target.matches('.bank-pick-btn')){
+  event.preventDefault();setPicker(true);return;
+ }
+ if(!open||!['ArrowDown','ArrowUp','Home','End','Enter'].includes(event.key))return;
+ const query=pick.querySelector('#bank-pick-query'),choices=[...pick.querySelectorAll('.bank-pick-list button:not([hidden])')];
+ if(!choices.length)return;
+ if(event.target===query){
+  if(event.key==='Enter'||event.key==='ArrowDown'||event.key==='ArrowUp'){
+   event.preventDefault();
+   const item=event.key==='ArrowUp'?choices.at(-1):choices[0];
+   if(event.key==='Enter')item.click();else item.focus();
+  }
+  return;
+ }
+ const current=choices.indexOf(event.target);
+ if(current<0||event.key==='Enter')return;
+ event.preventDefault();
+ if(event.key==='ArrowUp'&&current===0){query?.focus();return;}
+ const index=event.key==='Home'?0:event.key==='End'?choices.length-1:
+   Math.max(0,Math.min(choices.length-1,current+(event.key==='ArrowDown'?1:-1)));
+ choices[index]?.focus();
+});
 H['bank-pick']=b=>{
   if(!A.wallet?.recipients?.some(p=>p.id===b.dataset.id))return;
   draft.to=b.dataset.id;
@@ -4545,6 +4676,7 @@ H['bank-pick']=b=>{
       const recipient=selectedRecipient(),pl=player(draft.to);
       btn.setAttribute('aria-expanded','false');btn.setAttribute('aria-label','Получатель: '+(recipient?.displayName||recipient?.name||''));
       btn.focus({preventScroll:true});
+      btn.setAttribute('aria-label','Получатель: '+(recipient?.displayName||recipient?.name||''));
       btn.innerHTML='<img src="'+E(skinHead(pl))+'" alt=""><span>'+E(recipient?.displayName||recipient?.name||'')+'</span>'+icon('chevron-down','bank-pick-caret');
     }
   }
@@ -4564,46 +4696,98 @@ H['bank-op']=b=>{
     +'<dl class="bank-op-rows">'
     +'<div><dt>Направление</dt><dd>'+(inc?'Зачисление':'Списание')+'</dd></div>'
     +'<div><dt>'+(inc?'От кого':'Кому')+'</dt><dd>'+E(who||'—')+'</dd></div>'
-    +'<div><dt>Когда</dt><dd>'+new Date(at).toLocaleString('ru-RU',{day:'2-digit',month:'long',hour:'2-digit',minute:'2-digit'})+'</dd></div>'
+    +'<div><dt>Когда</dt><dd>'+new Date(at).toLocaleString('ru-RU',{day:'2-digit',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+'</dd></div>'
     +'<div><dt>Сумма</dt><dd>'+number(t.amount)+' АР</dd></div>'
     +(t.fee?('<div><dt>Комиссия</dt><dd>'+number(t.fee)+' АР</dd></div>'):'<div><dt>Комиссия</dt><dd>Нет</dd></div>')
     +'<div><dt>Номер</dt><dd class="mono">'+E(t.id||'—')+'</dd></div>'
-    +'</dl>');
+    +'</dl><div class="v71-dialog-actions">'+(t.id?M.btn('Скопировать номер','cm-copy-operation','copy','ghost small','data-id="'+E(t.id)+'"'):'')+'</div>');
+};
+H['cm-copy-operation']=async b=>{
+ const row=(A.wallet?.transfers||[]).find(t=>String(t.id)===b.dataset.id);
+ if(!row)return;
+ const copied=await A.copyPrivateLabel(row.id);
+ M.toast(copied?'Номер операции скопирован':'Не удалось скопировать. Номер виден в деталях.');
 };
 H['v71-select-recipient']=b=>{draft.to=b.dataset.id;clearTransferError();document.querySelectorAll('.v71-recipient').forEach(n=>{n.classList.toggle('selected',n.dataset.id===draft.to);n.setAttribute('aria-pressed',String(n.dataset.id===draft.to));n.querySelector(':scope>svg:last-child').outerHTML=icon(n.dataset.id===draft.to?'check-circle':'plus');});document.getElementById('v71-transfer-summary').innerHTML=summary();document.getElementById('v71-transfer-amount')?.focus({preventScroll:true});};
 H['v71-amount']=b=>{draft.amount=b.dataset.amount;const input=document.getElementById('v71-transfer-amount');input.value=draft.amount;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus({preventScroll:true});};
-H['v71-history-filter']=b=>{filter=b.dataset.key;try{sessionStorage.setItem(historyFilterKey(),filter);}catch{}document.querySelectorAll('[data-action="v71-history-filter"]').forEach(n=>{n.classList.toggle('active',n.dataset.key===filter);n.setAttribute('aria-pressed',String(n.dataset.key===filter));});document.getElementById('v71-history-rows').innerHTML=history();};
-F['v71-transfer']=(form,data)=>{const p=selectedRecipient(),raw=String(data.get('amount')||'').replace(/\s/g,''),amount=Number(raw);if(!p)throw Error('Сначала выбери получателя.');if(!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount<1||amount>1000000)throw Error('Введи целое количество АР от 1 до 1 000 000.');const quoted=feeQuote(amount);if(quoted.total>(A.wallet?.balance??M.me()?.AR))throw Error('Недостаточно АР. Уменьши сумму.');draft={to:p.id,amount:String(amount),note:String(data.get('note')||'').trim()};pending={...draft,amount,key:uid(),expectedFee:quoted.fee};
+function setHistoryFilter(value){
+ filter=['all','in','out'].includes(value)?value:'all';
+ try{sessionStorage.setItem(historyFilterKey(),filter);}catch{}
+ document.querySelectorAll('[data-action="v71-history-filter"]').forEach(n=>{
+  const active=n.dataset.key===filter;n.classList.toggle('active',active);n.setAttribute('aria-pressed',String(active));
+ });
+ paintHistory();
+}
+H['v71-history-filter']=b=>setHistoryFilter(b.dataset.key);
+H['cm-history-clear']=()=>{
+ historyPeriod='all';historyQuery='';
+ const query=document.getElementById('cm-history-search'),period=document.getElementById('cm-history-period');
+ if(query)query.value='';if(period)period.value='all';
+ setHistoryFilter('all');query?.focus({preventScroll:true});
+};
+F['v71-transfer']=(form,data)=>{const p=selectedRecipient(),raw=String(data.get('amount')||'').replace(/\s/g,''),amount=Number(raw);if(!p)throw Error('Сначала выбери получателя.');if(!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount<1||amount>1000000)throw Error('Введи целое количество АР от 1 до 1 000 000.');const quoted=feeQuote(amount);if(quoted.total>(A.wallet?.balance??M.me()?.AR))throw Error('Недостаточно АР. Уменьши сумму.');draft={to:p.id,amount:String(amount),note:String(data.get('note')||'').trim()};const identity=JSON.stringify([draft.to,amount,draft.note,quoted.fee]),prior=pendingKeys.get(identity);
+ if(sending?.owner===resetWalletOwner())throw Error('Перевод уже проверяется. Подожди ответ банка.');
+ pending={...draft,amount,key:prior?.key||uid(),expectedFee:quoted.fee,identity};
  M.openModal('Подтверди перевод',`<div class="v71-confirm-identity">${W.head(player(p.id),56)}<div><small>Получатель</small><strong>${E(p.name)}</strong><span>${E(player(p.id)?.name||p.name)}</span></div></div><div class="v71-confirm-amount">${number(amount)} <span>АР</span></div>${draft.note?`<blockquote class="v71-transfer-comment">${E(draft.note)}</blockquote>`:''}<dl class="v71-transfer-totals">${feeRows(amount,quoted.fee,quoted.percent)}<div><dt>Останется на счёте</dt><dd>${number((A.wallet?.balance??M.me()?.AR)-quoted.total)} АР</dd></div></dl><p class="v71-inline-info">${icon('shield')}Проверь данные. Отменить перевод нельзя.</p><label class="field">PIN игрового банка<input id="production-bank-pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required></label><div class="form-error" id="v71-send-error" role="alert"></div><div class="v71-dialog-actions">${M.btn('Назад','close','','ghost')}${M.btn('Отправить '+number(amount)+' АР','v71-send','send','primary')}</div>`,'v71-transfer-dialog');
 };
 H['v71-send']=async b=>{
  const owner=resetWalletOwner();
- if(!owner||!pending||!A.wallet||b.disabled)return;
+ if(!owner||!pending||!A.wallet||b.disabled||sending?.owner===owner)return;
  const pin=document.getElementById('production-bank-pin');
  const alert=document.getElementById('v71-send-error');
  if(!pin||!pin.reportValidity())return;
  b.disabled=true;b.classList.add('is-loading');b.setAttribute('aria-busy','true');
- const data={...pending,pin:pin.value};
+ const {identity,...operation}=pending;
+ const data={...operation,pin:pin.value};
+ const reservation={owner,key:operation.key};
+ sending=reservation;
+ pendingKeys.set(identity,reservation);
+ while(pendingKeys.size>12)pendingKeys.delete(pendingKeys.keys().next().value);
  const recipient=selectedRecipient();
  try{
   const receipt=(await Q.request('transfer',data)).transfer;
-  if(M.me()?.id!==owner||walletOwner!==owner)return;
+  if(M.me()?.id!==owner||walletOwner!==owner||sending!==reservation)return;
+  if(!receipt?.id)throw Error('Банк не вернул номер операции. Можно повторить подтверждение с теми же данными.');
   pin.value='';
-  pending=null;draft={to:'',amount:'',note:''};
-  try{A.wallet=await Q.request('economy');}
-  catch(e){A.wallet=null;error='Перевод принят, но новый баланс не удалось загрузить. Нажмите «Повторить».';}
-  if(M.me()?.id!==owner||walletOwner!==owner)return;
-  if(A.wallet)M.me().AR=A.wallet.balance;
-  M.render();M.openModal('Перевод выполнен',`<div class="v71-transfer-success"><div class="v71-success-mark">${icon('check')}</div><h2>${number(data.amount)} АР</h2><p>Отправлено <strong>${E(recipient?.name||receipt?.toName||data.to)}</strong></p><small>Номер операции: ${E(receipt?.id||'проверь историю')}</small></div>`);
+  pendingKeys.delete(identity);pending=null;draft={to:'',amount:'',note:''};
+  let refreshed=null;
+  try{
+   const next=await Q.request('economy');
+   if(!Number.isSafeInteger(next?.balance)||next.balance<0)throw Error('Неверный остаток');
+   refreshed=next;
+  }catch{}
+  if(M.me()?.id!==owner||walletOwner!==owner||sending!==reservation)return;
+  A.wallet=refreshed;
+  error=refreshed?'':'Перевод принят, но баланс пока не обновился. Нажми «Повторить».';
+  if(refreshed){M.me().AR=refreshed.balance;walletUpdated=Date.now();}
+  if(pin.isConnected&&M.UI.page==='account'&&bankTab()==='transfer'){
+   M.render();
+   M.openModal('Перевод выполнен','<div class="v71-transfer-success"><div class="v71-success-mark">'+icon('check')+
+     '</div><h2>'+number(data.amount)+' АР</h2><p>Отправлено <strong>'+E(recipient?.name||receipt?.toName||data.to)+
+     '</strong></p><small>Номер операции: '+E(receipt.id)+'</small></div>');
+  }else{
+   if(!hasModal()&&M.UI.page==='account')M.render();
+   M.toast('Перевод выполнен. Квитанция в истории банка.');
+  }
  }catch(err){
+  if(M.me()?.id!==owner||sending!==reservation)return;
   if(alert?.isConnected)alert.textContent=err.message;
-  if(pin.isConnected)pin.value='';
+  if(pin.isConnected){pin.value='';pin.focus({preventScroll:true});}
   b.disabled=false;b.classList.remove('is-loading');b.setAttribute('aria-busy','false');
+ }finally{
+  if(sending===reservation)sending=null;
  }
 };
 H['v71-transfer-detail']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;M.openModal('Детали перевода',`<div class="v71-transfer-success"><span class="v71-transaction-icon ${t.incoming?'incoming':''}">${icon(t.incoming?'arrow-down-left':'arrow-up-right')}</span><h2>${t.incoming?'+':'-'}${number(t.amount)} АР</h2><p>${t.incoming?'Входящий перевод':'Исходящий перевод'}</p></div><dl class="v71-transfer-totals">${t.incoming?'':feeRows(t.amount,t.fee||0,t.fee_percent||0)}<div><dt>Отправитель</dt><dd>${E(t.fromName)}</dd></div><div><dt>Получатель</dt><dd>${E(t.toName)}</dd></div><div><dt>Дата</dt><dd>${M.date(t.at||t.created*1000)}</dd></div><div><dt>Квитанция</dt><dd><code>${E(t.id)}</code></dd></div><div><dt>Статус</dt><dd class="green">Выполнен</dd></div></dl>${t.note?`<blockquote class="v71-transfer-comment">${E(t.note)}</blockquote>`:''}<div class="v71-dialog-actions">${M.btn('Закрыть','close','','ghost')}${M.btn(t.incoming?'Ответный перевод':'Повторить перевод','v71-repeat-transfer','transfer','primary',`data-id="${E(t.id)}"`)}</div>`,'v71-transfer-dialog');};
 H['v71-repeat-transfer']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;draft={to:t.incoming?t.sender:t.recipient,amount:String(t.amount),note:''};M.closeModal();M.navTo('account/bank?tab=transfer');M.render();document.getElementById('v71-transfer-amount')?.focus();};
-H['v71-export-transfers']=()=>M.downloadFile('CopiMine-transfers.json',JSON.stringify({review_only:true,transfers:A.wallet?.transfers||[]},null,2));
+H['v71-export-transfers']=()=>{
+ if(!M.me()||walletOwner!==M.me().id||!A.wallet)return;
+ const rows=historyRows();
+ if(!rows.length)return;
+ const transfers=rows.map(t=>({id:t.id,at:timeOf(t),incoming:!!t.incoming,amount:t.amount,fee:t.fee||0,from:t.fromName,to:t.toName,note:t.note||''}));
+ M.downloadFile('CopiMine-AR-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({currency:'AR',period:historyPeriod,direction:filter,transfers},null,2));
+ M.toast('Выборка операций скачана.');
+};
 // Список уведомлений в окне «Уведомления». Каждая строка ведёт туда, куда
 // указывает href: переводы — в историю, ответы и системные записи — в свой раздел.
 function notificationRows(){
@@ -4639,18 +4823,25 @@ V.after.push((page,tab)=>{
   e.target.setAttribute('aria-invalid',String(Boolean(raw)&&(quoted.invalid||quoted.total>(A.wallet?.balance??M.me()?.AR))));
  });
  document.getElementById('v71-transfer-note')?.addEventListener('input',e=>{draft.note=e.target.value;});
- // Поиск по списку получателей фильтрует кнопки, не перерисовывая поле.
- document.getElementById('bank-pick-query')?.addEventListener('input',e=>{
-  const q=e.target.value.trim().toLowerCase();
-  document.querySelectorAll('#bank-pick .bank-pick-list button').forEach(b=>{
-   b.style.display=(b.textContent||'').toLowerCase().includes(q)?'':'none';
-  });
+ document.getElementById('cm-history-search')?.addEventListener('input',event=>{historyQuery=event.target.value;paintHistory();});
+ document.getElementById('cm-history-period')?.addEventListener('change',event=>{
+  const next=event.target.value;historyPeriod=ranges.some(([k])=>k===next)?next:'all';paintHistory();
+ });
+ document.getElementById('bank-pick-query')?.addEventListener('input',event=>{
+  const q=normalizeQuery(event.target.value);
+  const items=[...document.querySelectorAll('#bank-pick .bank-pick-list button')];
+  for(const item of items){
+   const p=(A.wallet?.recipients||[]).find(row=>row.id===item.dataset.id);
+   item.hidden=!q||!p?false:![p.name,p.displayName,player(p.id)?.name].some(value=>normalizeQuery(value).includes(q));
+  }
+  const empty=document.querySelector('.cm-recipient-empty');
+  if(empty)empty.hidden=!items.length||items.some(item=>!item.hidden);
  });
 });
 let openedTransferRoute='';
-V.after.push((page,tab)=>{const id=M.UI.params.get('transfer');if(page==='account'&&tab==='transfers'&&id&&A.wallet?.transfers&&openedTransferRoute!==id){const transfer=A.wallet.transfers.find(row=>row.id===id);if(transfer){openedTransferRoute=id;setTimeout(()=>H['v71-transfer-detail']?.({dataset:{id}}),0);}}if(!id)openedTransferRoute='';});
+V.after.push((page,tab)=>{const id=M.UI.params.get('transfer');if(page==='account'&&['transfers','bank','history'].includes(tab)&&bankTab()==='history'&&id&&A.wallet?.transfers&&openedTransferRoute!==id){const transfer=A.wallet.transfers.find(row=>row.id===id);if(transfer){openedTransferRoute=id;setTimeout(()=>{if(M.UI.page==='account'&&M.UI.params.get('transfer')===id)H['bank-op']?.({dataset:{id}});},0);}}if(!id)openedTransferRoute='';});
 // Refresh on return to the tab, not constant polling of the game server.
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&M.me()){void A.refreshWallet(true);void A.refreshNotices(true);}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&M.me()){if(!hasModal()&&!sending)void A.refreshWallet(true);void A.refreshNotices(true);}});
 })();
 
 /* assets/js/admin-v71.js *//* Restored navigation from admin-web/frontend/assets/js/cabinet-runtime.js.
@@ -4684,22 +4875,39 @@ const groups=[['Проект',['overview','statistics']],['Игроки',['playe
 const legacyRoutes={performance:'statistics',inventories:'players',investigations:'moderation',anticheat:'moderation',whitelist:'players',bank:'finance',elections:'world',laws:'world',points:'world',recipes:'shop',logs:'audit',sources:'system',jobs:'system',backups:'system',maintenance:'system'};
 A.adminEntries=entries;
 function badge(id){const n=id==='requests'?s().tickets.filter(t=>t.status==='open').length:id==='finance'?s().orders.filter(o=>o.status==='queued').length:0;return n?`<small class="v71-nav-count">${n}</small>`:'';}
-function nav(tab){return `<a class="v71-admin-brand" href="#home" aria-label="CopiMine — на главную страницу сайта" title="На главную CopiMine"><img src="${M.asset('assets/img/logo.webp')}" width="152" height="34" alt="CopiMine" decoding="async"><span>Управление</span></a><nav class="v71-admin-nav" aria-label="Разделы управления">${groups.map(([name,ids],index)=>{const folded=!!s().preferences?.navFolded?.[index]&&!ids.includes(tab);return `<section class="v71-nav-group ${folded?'folded':''}"><button class="v71-nav-caption" type="button" data-action="v71-nav-group" data-id="${index}" aria-expanded="${!folded}"><span>${name}</span>${icon('chevron-down')}</button><div>${ids.map(id=>{const row=entries.find(e=>e[0]===id);return `<a href="#admin/${id}" class="${tab===id?'active':''}" ${tab===id?'aria-current="page"':''} title="${E(row[1])}">${icon(row[3])}<span>${row[1]}</span>${badge(id)}</a>`;}).join('')}</div></section>`;}).join('')}</nav><div class="v71-admin-user">${W.head(M.me(),32)}<div><strong>${A.publicPlayer(M.me())}</strong><small>Серверный аккаунт</small></div><a href="#account" title="Личный кабинет" aria-label="Личный кабинет">${icon('user')}</a><button type="button" class="v71-exit-icon" data-action="logout" title="Выйти" aria-label="Выйти">${icon('log-out')}</button></div>`;}
+function nav(tab){return `<a class="v71-admin-brand" href="#home" aria-label="CopiMine — на главную страницу сайта" title="На главную CopiMine"><img src="${M.asset('assets/img/logo.webp')}" width="152" height="34" alt="CopiMine" decoding="async"><span>Управление</span></a><nav class="v71-admin-nav" aria-label="Разделы управления">${groups.map(([name,ids],index)=>{const folded=!!s().preferences?.navFolded?.[index]&&!ids.includes(tab);return `<section class="v71-nav-group ${folded?'folded':''}"><button class="v71-nav-caption" type="button" data-action="v71-nav-group" data-id="${index}" aria-expanded="${!folded}"><span>${name}</span>${icon('chevron-down')}</button><div>${ids.map(id=>{const row=entries.find(e=>e[0]===id);return `<a href="#admin/${id}${id==='players'?'?sub=list':''}" class="${tab===id?'active':''}" ${tab===id?'aria-current="page"':''} title="${E(row[1])}">${icon(row[3])}<span>${row[1]}</span>${badge(id)}</a>`;}).join('')}</div></section>`;}).join('')}</nav><div class="v71-admin-user">${W.head(M.me(),32)}<div><strong>${A.publicPlayer(M.me())}</strong><small>Серверный аккаунт</small></div><a href="#account" title="Личный кабинет" aria-label="Личный кабинет">${icon('user')}</a><button type="button" class="v71-exit-icon" data-action="logout" title="Выйти" aria-label="Выйти">${icon('log-out')}</button></div>`;}
 function legacy(key,sub){return A.clean(V.legacyAdminContent(key,sub));}
 function operations(key,sub){return A.clean(CMOperations.render(key,sub));}
 function prior(key){return A.clean(priorAdmin(key),'#view');}
 function subtabs(key,items,selected){return `<nav class="v71-tabs" aria-label="Подразделы">${items.map(([id,label])=>`<a href="#admin/${key}?sub=${id}" class="${id===selected?'active':''}">${label}</a>`).join('')}</nav>`;}
 const PAGE_SIZE=50;
 const BULK_IDS=['kick','ban','unban','freeze','unfreeze','heal','feed','kill','gamemode'];
-let playerSelection=new Set();
+let playerSelection=new Set(),selectionOwner=null;
+const playerCollator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
+const normalize=value=>String(value??'').normalize('NFKC').toLowerCase().replaceAll('ё','е').trim();
+const blocked=p=>p.webBlocked===true||p.status==='banned'||p.enabled===false;
+const linked=p=>p.gameLinkVerified===true||p.linked===true;
+const playerName=p=>p.displayName||p.name||p.minecraftName||p.id;
+const playerFields=p=>[p.name,p.displayName,p.minecraftName,p.minecraftUuid,p.id,p.role,...(Array.isArray(p.aliases)?p.aliases:[])].map(normalize).filter(Boolean);
+const profileHref=p=>'#admin/players?player='+encodeURIComponent(p.id)+'&sub=profile';
 function playerList(query='',scope='all'){
- let rows=s().players.filter(p=>[p.name,p.displayName,p.minecraftName,p.minecraftUuid,p.id,p.role,...(p.aliases||[])].join(' ').toLowerCase().includes(query.toLowerCase()));
- if(scope==='blocked')rows=rows.filter(p=>p.webBlocked||p.status==='banned');if(scope==='team')rows=rows.filter(p=>CM6Domain.roleLevel(p.role)>=10);
- return rows;
+ const text=normalize(query),variants=[text,normalize(X.search.keyboard(text))].filter(Boolean);
+ const result=[];
+ for(const p of s().players){
+  if(scope==='blocked'&&!blocked(p)||scope==='team'&&CM6Domain.roleLevel(p.role)<10||scope==='unlinked'&&linked(p))continue;
+  const fields=playerFields(p);
+  const score=variants.reduce((best,q)=>{
+   const words=q.split(/\s+/);
+   if(!words.every(token=>fields.some(f=>f.includes(token))))return best;
+   return Math.min(best,fields.includes(q)?0:fields.some(f=>f.startsWith(q))?1:2);
+  },text?Infinity:0);
+  if(Number.isFinite(score))result.push({p,score});
+ }
+ return result.sort((a,b)=>a.score-b.score||playerCollator.compare(playerName(a.p),playerName(b.p))||playerCollator.compare(a.p.id,b.p.id)).map(row=>row.p);
 }
-/* База игроков растёт, а DOM — нет: видна ровно одна страница строк. */
 function playerWindow(){
- const query=document.getElementById('v71-player-search')?.value||'',scope=document.getElementById('v71-player-scope')?.value||'all';
+ const query=document.getElementById('v71-player-search')?.value??X.board.get('playerQuery')??'',
+  scope=document.getElementById('v71-player-scope')?.value??X.board.get('playerScope')??'all';
  const all=playerList(query,scope),pages=Math.max(1,Math.ceil(all.length/PAGE_SIZE));
  const page=Math.min(Math.max(Number(X.board.get('playerPage'))||0,0),pages-1);
  return {all,page,pages,rows:all.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE)};
@@ -4711,17 +4919,52 @@ function bulkBar(){
 }
 function playerRows(){
  const {all,page,pages,rows}=playerWindow();
- if(!all.length)return M.empty('Ничего не найдено','Попробуй другой ник или ID.','search');
+ if(!all.length)return M.empty('Ничего не найдено','Попробуй другой ник, ID или фильтр.','search');
+ const selection=X.actions.some(a=>BULK_IDS.includes(a.id));
  const allChecked=rows.every(p=>playerSelection.has(p.id));
- return V.table(['<input type="checkbox" data-player-select-all aria-label="Выбрать всех на странице"'+(allChecked?' checked':'')+'>','Игрок','Аккаунт Minecraft','Игровой баланс','Донатный баланс','Статус',''],rows.map(p=>['<input type="checkbox" data-player-select="'+E(p.id)+'" aria-label="Выбрать '+E(p.name)+'"'+(playerSelection.has(p.id)?' checked':'')+'>',`<a href="#admin/players?player=${E(p.id)}" class="v71-player-link">${W.head(p,36)}<span><strong>${E(p.displayName||p.name)}</strong><small>${E(p.minecraftName||p.name)}</small></span></a>`,M.pill(p.gameLinkVerified||p.linked?'Привязан':'Не привязан',p.gameLinkVerified||p.linked?'green':''),`<strong class="numeric">${p.AR==null?'—':Number(p.AR).toLocaleString('ru-RU')} АР</strong>`,`<span class="numeric">${p.CM==null?'—':Number(p.CM).toLocaleString('ru-RU')} CM</span>`,M.pill(p.webBlocked||p.status==='banned'?'Заблокирован':'Активен',p.webBlocked||p.status==='banned'?'danger':'green'),M.link('Открыть',`#admin/players?player=${E(p.id)}`,'arrow-up-right','small ghost')]))
-  +`<div class="table-toolbar mt"><p class="hint">${all.length?page*PAGE_SIZE+1:0}–${page*PAGE_SIZE+rows.length} из ${all.length}</p><span class="spacer"></span>${M.btn('Назад','v71-player-prev','arrow-left','small',page<=0?'disabled':'')}${M.btn('Дальше','v71-player-next','arrow-right','small',page>=pages-1?'disabled':'')}</div>`;
+ const columns=['Игрок','Minecraft','Баланс','Доступ',''].map(label=>'<span>'+label+'</span>').join('');
+ const selectionHeader='<label class="rd-directory-select"><input type="checkbox" data-player-select-all aria-label="Выбрать всех на странице"'+(allChecked?' checked':'')+'><span aria-hidden="true">Выбрать страницу</span></label>';
+ const state=(kind,text)=>'<span class="rd-status" data-state="'+kind+'">'+text+'</span>';
+ const money=(value,unit)=>value!=null&&Number.isFinite(Number(value))?Number(value).toLocaleString('ru-RU')+' '+unit:'—';
+ return '<div class="rd-directory-table'+(selection?' has-selection':'')+'"><div class="rd-directory-head">'+(selection?selectionHeader:'')+columns+'</div><ul aria-label="Найденные игроки">'+rows.map(p=>{
+  const name=playerName(p),mc=p.minecraftName||'',display=E(name);
+  return '<li class="rd-directory-row">'+(selection?'<label class="rd-directory-select"><input type="checkbox" data-player-select="'+E(p.id)+'" aria-label="Выбрать '+display+'"'+(playerSelection.has(p.id)?' checked':'')+'></label>':'')
+   +'<a href="'+E(profileHref(p))+'" class="v71-player-link">'+W.head(p,36)+'<span><strong>'+display+'</strong><small>'+E(p.name&&p.name!==name?'@'+p.name:p.role||'Игрок')+'</small></span></a>'
+   +'<span class="rd-player-linkstate">'+state(linked(p)?'ok':'unknown',linked(p)?'Привязан':'Не привязан')+(mc?'<small>'+E(mc)+'</small>':'')+'</span>'
+   +'<span class="rd-player-balances" aria-label="Баланс"><strong>'+money(p.AR,'АР')+'</strong><small>'+money(p.CM,'CM')+'</small></span>'
+   +'<span class="rd-player-access">'+state(blocked(p)?'bad':'ok',blocked(p)?'Ограничен':'Активен')+'</span>'
+   +'<a class="rd-player-open btn ghost small" aria-label="Открыть профиль: '+display+'" href="'+E(profileHref(p))+'">'+icon('arrow-right')+'<span>Открыть</span></a></li>';
+ }).join('')+'</ul></div>'
+  +'<div class="rd-directory-pagination"><span>'+ (page*PAGE_SIZE+1)+'–'+(page*PAGE_SIZE+rows.length)+' из '+all.length+'</span>'
+  +M.btn('Назад','v71-player-prev','arrow-left','small',page<=0?'disabled':'')
+  +M.btn('Дальше','v71-player-next','arrow-right','small',page>=pages-1?'disabled':'')+'</div>';
 }
 function paintPlayers(resetPage=false){
  if(resetPage)X.board.set('playerPage',0);
- const host=document.getElementById('v71-player-rows');if(host)host.innerHTML=playerRows();
- const count=document.getElementById('v71-bulk-count');if(count)count.textContent='Выбрано: '+playerSelection.size;
+ const host=document.getElementById('v71-player-rows');
+ if(host)host.innerHTML=playerRows();
+ const count=document.getElementById('v71-player-count');
+ if(count)count.textContent='Найдено: '+playerWindow().all.length+' из '+s().players.length;
+ const bulkCount=document.getElementById('v71-bulk-count');
+ if(bulkCount)bulkCount.textContent='Выбрано: '+playerSelection.size;
 }
-function players(){const q=X.board.get('playerQuery')||'',scope=X.board.get('playerScope')||'all';return `<div class="v71-player-directory"><div class="v71-directory-controls"><label class="input-wrap">${icon('search')}<input id="v71-player-search" type="search" value="${E(q)}" placeholder="Ник, игровой ник или ID" aria-label="Поиск игроков"></label><select id="v71-player-scope" aria-label="Фильтр аккаунтов"><option value="all"${scope==='all'?' selected':''}>Все аккаунты</option><option value="team"${scope==='team'?' selected':''}>Команда</option><option value="blocked"${scope==='blocked'?' selected':''}>Заблокирован</option></select><span class="hint">Аккаунтов: ${playerList(q,scope).length}</span></div>${bulkBar()}<div id="v71-player-rows">${playerRows()}</div><div class="v71-inline-info">${icon('info')}Открой игрока: покупки, инвентари, наказания и действия — в его карточке.</div></div>`;}
+function players(){
+ const owner=M.me()?.id||null;if(owner!==selectionOwner){playerSelection.clear();selectionOwner=owner;}
+ const q=X.board.get('playerQuery')||'',scope=X.board.get('playerScope')||'all';
+ return '<div class="v71-player-directory rd-player-directory"><div class="rd-directory-controls">'
+  +'<label class="rd-directory-search" for="v71-player-search"><span>Поиск</span><input id="v71-player-search" type="search" value="'+E(q)+'" placeholder="Ник, имя, UUID или ID" autocomplete="off"></label>'
+  +M.btn('Сбросить','rd-player-clear','refresh','ghost small')
+  +'<label class="rd-directory-filter" for="v71-player-scope"><span>Доступ</span><select id="v71-player-scope">'
+  +[['all','Все аккаунты'],['team','Команда'],['blocked','С ограничениями'],['unlinked','Без привязки']].map(([value,label])=>'<option value="'+value+'"'+(scope===value?' selected':'')+'>'+label+'</option>').join('')
+  +'</select></label><p class="rd-directory-count" id="v71-player-count" aria-live="polite">Найдено: '+playerList(q,scope).length+' из '+s().players.length+'</p></div>'
+  +'<div id="v71-player-rows">'+playerRows()+'</div>'+bulkBar()+'</div>';
+}
+H['rd-player-clear']=()=>{
+ const search=document.getElementById('v71-player-search'),scope=document.getElementById('v71-player-scope');
+ if(!search||!scope)return;
+ search.value='';scope.value='all';X.board.set('playerQuery',null);X.board.set('playerScope',null);
+ playerSelection.clear();paintPlayers(true);search.focus();
+};
 H['v71-player-prev']=()=>{X.board.set('playerPage',Math.max((Number(X.board.get('playerPage'))||0)-1,0));paintPlayers();};
 H['v71-player-next']=()=>{X.board.set('playerPage',(Number(X.board.get('playerPage'))||0)+1);paintPlayers();};
 H['v71-bulk-run']=async()=>{
@@ -4781,7 +5024,7 @@ function results(query){
  const groups=[
  ['Разделы',sections.slice(0,q?10:8).map(e=>[e[1],e[2],'#admin/'+e[0],e[3]])],
  ['Игроки',people.slice(0,4).map(p=>[p.name,p.id,'#admin/players?player='+encodeURIComponent(p.id),'user'])],
- ['Действия',actions.slice(0,6).map(a=>[a.label,'Для игрока: '+target.name,'#admin/players?sub=actions&player='+encodeURIComponent(target.id)+'&find='+encodeURIComponent(a.label),a.icon||'sliders'])],
+ ['Действия',target?actions.slice(0,6).map(a=>[a.label,'Для игрока: '+target.name,'#admin/players?sub=actions&player='+encodeURIComponent(target.id)+'&find='+encodeURIComponent(a.label),a.icon||'sliders']):[]],
  ['Предметы',q?items.slice(0,6).map(p=>[p.name,p.id,'#admin/shop?sub=catalog&focus='+encodeURIComponent(p.id),'bag']):[]],
  ['Заказы',orders.slice(0,4).map(o=>[o.id,o.player+' / '+o.name,'#admin/finance?sub=orders&focus='+encodeURIComponent(o.id),'bag'])]
  ];
@@ -4791,9 +5034,13 @@ H['admin-search']=H['admin-command']=()=>{if(!X.canAdmin())return;M.openModal('�
 document.addEventListener('keydown',e=>{if(!document.querySelector('#v71-command-query'))return;const nodes=[...document.querySelectorAll('.v71-search-results a')];if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const i=nodes.indexOf(document.activeElement);nodes[(i+(e.key==='ArrowDown'?1:-1)+nodes.length)%nodes.length]?.focus();}if(e.key==='Enter'&&document.activeElement.id==='v71-command-query'&&nodes[0]){e.preventDefault();nodes[0].click();}});
 V.after.push((page,tab)=>{
  if(page!=='admin')return;
+ if(!document.getElementById('rd-admin-css')){
+  const link=document.createElement('link');link.id='rd-admin-css';link.rel='stylesheet';
+  link.href=M.asset('assets/restored-dark-admin.css');document.head.append(link);
+ }
  const searchInput=document.getElementById('v71-player-search'),scopeSelect=document.getElementById('v71-player-scope'),rowsHost=document.getElementById('v71-player-rows');
- searchInput?.addEventListener('input',()=>{X.board?.set('playerQuery',searchInput.value||null);paintPlayers(true);});
- scopeSelect?.addEventListener('change',()=>{X.board?.set('playerScope',scopeSelect.value==='all'?null:scopeSelect.value);paintPlayers(true);});
+ searchInput?.addEventListener('input',()=>{X.board?.set('playerQuery',searchInput.value||null);playerSelection.clear();paintPlayers(true);});
+ scopeSelect?.addEventListener('change',()=>{X.board?.set('playerScope',scopeSelect.value==='all'?null:scopeSelect.value);playerSelection.clear();paintPlayers(true);});
  rowsHost?.addEventListener('change',e=>{
   const pageBox=e.target.closest('[data-player-select-all]'),box=e.target.closest('[data-player-select]');
   if(pageBox){playerWindow().rows.forEach(p=>pageBox.checked?playerSelection.add(p.id):playerSelection.delete(p.id));paintPlayers();}
@@ -6300,7 +6547,6 @@ H['production-inventory-refresh']=async b=>{
 H['v6-inventory-refresh']=H['production-inventory-refresh'];
 const originalInventory=window.CM73?.inventory;
 
-const beforeAdminOverview=W.adminExtensions.overview;
 function metric(label,value){return '<section class="panel"><span class="label">'+label+'</span><strong class="production-metric">'+E(value)+'</strong></section>';}
 P.refreshHealth=async()=>{
  const owner=M.me()?.id;
@@ -6308,61 +6554,88 @@ P.refreshHealth=async()=>{
  if(owner!==M.me()?.id)return;
  if(capabilities.status==='fulfilled'){
   P.capabilities=capabilities.value;
-  CM6.applyActionRegistry?.(P.capabilities.actions||[]);
+  X.applyActionRegistry?.(P.capabilities.actions||[]);
  }else{
   P.capabilities={actions:[],inventoryView:false,inventoryMutation:false,unsupportedReason:'Список действий недоступен.'};
-  CM6.applyActionRegistry?.([]);
+  X.applyActionRegistry?.([]);
  }
- if(health.status==='rejected')throw health.reason;
- P.health=health.value;
+ const checkedAt=Date.now();
+ if(health.status==='rejected'){
+  P.health={error:true,checkedAt};
+  return;
+ }
+ P.health={...health.value,checkedAt,actionCheck:capabilities.status==='fulfilled'};
 };
 
-function gameStatus(game,health=P.health){
- if(health?.error)return 'Нет доступа к проверке';
- if(!health)return 'Проверяется';
- if(game.ready)return 'Подключён';
- if(game.online&&game.adapter)return 'Не все плагины готовы';
- if(game.online)return 'Игровой мост не отвечает';
- return 'Игровой сервер не отвечает';
+function healthState(game,h=P.health){
+ if(h?.error)return ['bad','Проверка недоступна'];
+ if(!h)return ['unknown','Проверяем'];
+ if(game.ready)return ['ok','Подключён'];
+ if(game.online)return ['warn','Игровой мост не готов'];
+ return ['bad','Нет связи с Minecraft'];
+}
+function stateLabel(state,label){return '<span class="rd-status" data-state="'+state+'">'+E(label)+'</span>';}
+function databaseStatus(h){
+ if(h?.error||!h)return ['unknown','Не проверена'];
+ if(h.database==='postgresql')return ['ok','PostgreSQL'];
+ if(h.database==='sqlite-test')return ['warn','Тестовая база'];
+ return ['unknown','Нет данных'];
+}
+function capability(value){
+ return value===true||value?.ready===true?['ok','Готово']:value===false||value?.ready===false?['warn','Недоступно']:['unknown','Не проверено'];
+}
+function healthBar(active,game){
+ const h=P.health;
+ return '<section class="rd-admin-status" aria-label="Состояние служб"><div class="rd-admin-status-line">'
+  +'<strong>Minecraft</strong>'+stateLabel(...healthState(game))
+  +'<span class="rd-admin-online">'+(h&&!h.error&&Number.isInteger(game.players)?'Игроков: '+game.players:'Онлайн не проверен')+'</span>'
+  +'<span class="rd-admin-db">База: '+stateLabel(...databaseStatus(h))+'</span>'
+  +'<span class="rd-admin-stamp">'+(h?.checkedAt?'Проверено '+E(new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(h.checkedAt)):'Проверяем подключения')+'</span>'
+  +button('Проверить','production-health','refresh','ghost small')+'</div>'
+  +'<nav aria-label="Диагностика">'+[['overview','Сводка'],['system','Интеграции'],['monitor','Мониторинг и ошибки']].map(([id,label])=>
+    '<a href="#admin/'+id+'"'+(active===id?' aria-current="page"':'')+'>'+label+'</a>').join('')+'</nav>'
+  +(h?.error?'<p role="status" class="rd-admin-warning">Не удалось проверить подключения. Это не подтверждает остановку сервера. Повтори проверку.</p>':'')
+  +(h?.actionCheck===false?'<p role="status" class="rd-admin-warning">Список разрешённых действий не получен. Игровые действия недоступны до следующей проверки.</p>':'')
+  +'</section>';
 }
 function integrationPanel(game){
- if(!game?.platform)return '';
  const known=[['Привязка Minecraft',game.linkReady],['Игровой банк',game.bank],['Скины',game.gameSkinSync],
   ['Карта',game.map],['Просмотр инвентаря',game.inventoryView]];
- const badge=value=>value===true||value?.ready===true?['ok','Подключено']:value===false||value?.ready===false?['offline','Недоступно']:['unknown','Не проверено'];
- const event=game.event?.active?'Волна '+(game.event.wave??'—')+', '+(game.event.phase||'идёт'):'Ивент не запущен';
- return '<section class="panel cm-admin-integrations"><div class="panel-head"><div><h2>Интеграции Fabric</h2><p class="hint">Сборка: '+E(game.build||game.version||'не указана')+'</p></div>'+button('Проверить','production-health','refresh','ghost small')+'</div><ul>'
-  +known.map(([label,value])=>{const [state,text]=badge(value);return '<li><span>'+label+'</span><strong data-state="'+state+'">'+text+'</strong></li>';}).join('')
-  +'<li><span>Разлом</span><strong>'+E(game.online?event:'Состояние недоступно')+'</strong></li></ul></section>';
+ const event=game.event?.active===true?['warn','Волна '+(game.event.wave??'—')+', '+(game.event.phase||'идёт')]
+  :game.event?.active===false?['ok','Не запущен']:['unknown','Не проверен'];
+ return '<section class="rd-admin-table" aria-labelledby="rd-integrations-heading"><div class="rd-admin-table-title"><h2 id="rd-integrations-heading">Интеграции Fabric</h2>'
+  +'<small>Сборка: '+E(game.build||'не проверена')+'</small></div><dl>'
+  +known.map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+stateLabel(...capability(value))+'</dd></div>').join('')
+  +'<div><dt>Разлом</dt><dd>'+stateLabel(...event)+'</dd></div></dl></section>';
 }
-function databaseStatus(health){
- if(health?.error)return 'Нет доступа к проверке';
- if(!health)return 'Проверяется';
- if(health.database==='postgresql')return 'Работает · PostgreSQL';
- if(health.database==='sqlite-test')return 'Тестовая база';
- return 'Нет данных';
+function needs(){
+ const st=M.state;
+ return [
+  ['Обращения',(st.tickets||[]).filter(t=>!['closed','resolved'].includes(t.status)).length,'#admin/requests','Ждут ответа','chat'],
+  ['Выдача заказов',(st.orders||[]).filter(o=>['queued','pending','awaiting_delivery'].includes(o.status)).length,'#admin/finance?sub=orders','Ожидают выдачи','package'],
+  ['Черновики',(st.pages||[]).filter(p=>p.publishedRevision!==p.revision).length,'#admin/content','Не опубликованы','file']
+ ].sort((a,b)=>Number(b[1]>0)-Number(a[1]>0));
 }
-// Что требует решения: обращения, выдача, черновики. Входы в журнал сюда не попадают.
-const needs=()=>{const st=M.state,open=(st.tickets||[]).filter(t=>!['closed','resolved'].includes(t.status)),queue=(st.orders||[]).filter(o=>['queued','pending','awaiting_delivery'].includes(o.status)),drafts=(st.pages||[]).filter(p=>p.publishedRevision!==p.revision);return {open,queue,drafts};};
-const attention=(label,count,href,text,ic)=>'<a class="v71-attention" href="'+href+'">'+icon(ic)+'<div><span class="label">'+label+'</span><strong>'+count+'</strong><small>'+text+'</small></div>'+icon('chevron-right')+'</a>';
 W.adminExtensions.overview=()=>{
- const game=P.health?.game||M.state.game||{},{open,queue,drafts}=needs();
+ const game=P.health&&!P.health.error?P.health.game||{}:{};
  const recent=(M.state.audit||[]).filter(r=>r.action!=='auth.login').slice(0,10);
- return '<div class="v6-server-summary">'+metric('Игровой сервер',gameStatus(game))+metric('Онлайн',game.players??'—')+metric('База сайта',databaseStatus(P.health))+'</div>'+integrationPanel(game)
-  +'<section class="panel mt"><div class="panel-head"><h2>Требует внимания</h2></div><div class="v71-attention-grid">'
-  +attention('Обращения',open.length,'#admin/requests',open.length?'Ждут ответа':'Всё разобрано','chat')
-  +attention('Выдача заказов',queue.length,'#admin/finance?sub=orders',queue.length?'В очереди':'Очередь пуста','package')
-  +attention('Черновики',drafts.length,'#admin/content',drafts.length?'Не опубликованы':'Всё опубликовано','file')
-  +'</div></section>'
-  +(W.adminExtensions.dashboardAnalytics?W.adminExtensions.dashboardAnalytics():'')
+ return healthBar('overview',game)
+  +'<section class="rd-admin-table" aria-labelledby="rd-queue-heading"><div class="rd-admin-table-title"><h2 id="rd-queue-heading">Рабочая очередь</h2><small>Пустые очереди ниже активных</small></div><ul class="rd-admin-queue">'
+  +needs().map(([label,count,href,action,ic])=>'<li><a href="'+href+'">'+icon(ic)+'<strong>'+label+'</strong>'+stateLabel(count?'warn':'unknown',count?count+' · '+action:'Нет задач')+icon('chevron-right')+'</a></li>').join('')
+  +'</ul></section>'+integrationPanel(game)
   +'<section class="panel mt"><div class="panel-head"><h2>Последние действия</h2>'+M.link('Журнал','#admin/audit','arrow-right','ghost small')+'</div>'+(recent.length?V.table(['Время','Действие','Кто','Объект'],recent.map(r=>[M.date(r.at,true),E(r.action),E(r.actor),E(r.target||'—')])):M.empty('Записей пока нет','Здесь появятся подтверждённые действия.','history'))+'</section>'
-  +'<section class="panel mt"><h2>Управление</h2><div class="v6-actions-grid mt">'+[['players','Игроки и инвентари'],['shop','Каталог'],['world','Карта и расписание'],['requests','Обращения'],['moderation','Наказания'],['audit','Журнал действий'],['system','Подключения и аккаунты']].map(([id,text])=>M.link(text,'#admin/'+id,'arrow-right','')).join('')+'</div></section>';
+  +(W.adminExtensions.dashboardAnalytics?W.adminExtensions.dashboardAnalytics():'');
 };
 W.adminExtensions.system=()=>{
- const h=P.health,g=h?.game||{};
- return '<section class="panel"><h2>Подключения</h2>'+V.table(['Сервис','Состояние'],[['База сайта',E(databaseStatus(h))],['Minecraft',E(gameStatus(g,h))],['Сервис платежей',h?.payments?.configured?'Настроен':'Не подтверждён' ]])+'<div class="actions mt">'+button('Проверить подключения','production-health','refresh','ghost small')+'</div></section>'+integrationPanel(g)+(X.can('accounts.manage')?'<section class="panel mt"><h2>Аккаунты сайта</h2><p class="hint">Создай аккаунт или измени роль и доступ. Все изменения записываются в журнал.</p>'+button('Создать аккаунт','production-account-new','plus','primary mt')+V.table(['Аккаунт','Роль','Доступ',''],M.state.players.filter(p=>!p.gameOnly).map(p=>[E(p.displayName||p.name),E(p.serverRole||p.role),p.enabled?'Открыт':'Закрыт',p.id!==M.me()?.id?button('Изменить','production-account-edit','edit','small').replace('data-action="production-account-edit"','data-action="production-account-edit" data-id="'+E(p.id)+'"'):'Текущий аккаунт']))+'</section>':'')+(X.serverActionsPanel?X.serverActionsPanel():'');
+ const h=P.health,g=h&&!h.error?h.game||{}:{};
+ return healthBar('system',g)+integrationPanel(g)
+  +'<section class="rd-admin-table"><div class="rd-admin-table-title"><h2>Службы сайта</h2></div><dl><div><dt>База сайта</dt><dd>'+stateLabel(...databaseStatus(h))+'</dd></div><div><dt>Сервис платежей</dt><dd>'+stateLabel(...capability(h?.payments?.configured))+'</dd></div></dl></section>'
+  +(X.can('accounts.manage')?'<section class="panel mt"><h2>Аккаунты сайта</h2><p class="hint">Создай аккаунт или измени роль и доступ. Все изменения записываются в журнал.</p>'+button('Создать аккаунт','production-account-new','plus','primary mt')+V.table(['Аккаунт','Роль','Доступ',''],M.state.players.filter(p=>!p.gameOnly).map(p=>[E(p.displayName||p.name),E(p.serverRole||p.role),p.enabled?'Открыт':'Закрыт',p.id!==M.me()?.id?button('Изменить','production-account-edit','edit','small').replace('data-action="production-account-edit"','data-action="production-account-edit" data-id="'+E(p.id)+'"'):'Текущий аккаунт']))+'</section>':'')+(X.serverActionsPanel?X.serverActionsPanel():'');
 };
-H['production-health']=async b=>{if(b)b.disabled=true;try{await P.refreshHealth();}catch(e){P.health={error:e.message};M.toast(e.message,true);}finally{M.render();}};
+H['production-health']=async b=>{
+ if(b)b.disabled=true;
+ try{await P.refreshHealth();}finally{M.render();}
+};
 H['production-account-new']=()=>M.openModal('Создать аккаунт','<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Обрати внимание</strong><p>Аккаунт получит доступ сразу после создания с выбранной ролью. Пароль передайте лично: сменить его владелец сможет только через восстановление доступа.</p></div></div><form data-form="production-account">'+field('Логин','name','','text','required pattern="[A-Za-z0-9_]{3,32}"')+field('Временный пароль','password','','password','required minlength="10" autocomplete="new-password"')+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],'player')+field('Причина','reason','','text','required minlength="3"')+V.actions('Создать аккаунт')+'</form>');
 F['production-account']=async(f,d)=>{await X.request('/admin/accounts',{method:'POST',body:Object.fromEntries(d)});await Q.reload();M.closeModal();M.toast('Аккаунт создан.');};
 H['production-account-edit']=b=>{const p=M.state.players.find(x=>x.id===b.dataset.id);if(!p)return;M.openModal('Доступ: '+E(p.name),'<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Изменение доступа</strong><p>Новая роль и закрытие доступа применяются сразу, а все сеансы этого аккаунта завершаются — человеку придётся войти заново. Роль «Администратор» даёт доступ почти ко всей админке.</p></div></div><form data-form="production-account-edit"><input type="hidden" name="id" value="'+E(p.id)+'">'+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],p.serverRole||p.role)+'<label class="check-row"><input type="checkbox" name="enabled" '+(p.enabled?'checked':'')+'>Доступ к сайту открыт</label>'+field('Причина','reason','','text','required minlength="3"')+field('Введите имя «'+E(p.name)+'» для подтверждения','confirmName','','text','required autocomplete="off" spellcheck="false" placeholder="'+E(p.name)+'"')+V.actions('Сохранить доступ')+'</form>');};
@@ -6398,16 +6671,35 @@ async function refreshShopAccount(){
    arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':error.message;
   }
  }finally{
-  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner&&['account','shop','cart'].includes(M.UI.page))M.render();}
+  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner&&(M.UI.page==='account'&&orderTab(M.UI.tab)||['shop','cart'].includes(M.UI.page))&&!document.querySelector('#modal[open]'))M.render();}
  }
 }
 H['production-ar-refresh']=refreshShopAccount;
+CM71.pickupSummary=p=>{
+ if(p?.gameLinkVerified!==true)return '';
+ resetShopOwner(p.id);
+ const pending=(arWallet.data?.orders||[]).filter(row=>row.claimable===true).length;
+ const link=M.link(pending?'Открыть заказы':'Мои покупки','#account/orders','arrow-right','small ghost');
+ const state=arWallet.error
+    ?'<p role="status">Заказы не загрузились.</p>'+button('Повторить','production-ar-refresh','refresh','ghost small')
+    :!arWallet.data?'<p role="status">Проверяем выдачу.</p>'
+     :pending?'<strong class="cm-player-pickup-count">'+pending+'</strong><p>Можно забрать в Minecraft. Открой <code>/cmshop</code>.</p>'
+     :'<p>Сейчас нечего забирать.</p>';
+ return '<section class="cm-player-links cm-player-pickup"><h2>Выдача в игре</h2>'+state+
+   '<div class="actions">'+link+(pending?button('Копировать /cmshop','cm-copy-pickup-command','copy','ghost small'):'')+'</div></section>';
+};
+H['cm-copy-pickup-command']=async()=>{
+ const p=M.me();
+ if(!p||p.id!==arWallet.owner||!(arWallet.data?.orders||[]).some(row=>row.claimable===true))return;
+ const copied=await CM71.copyPrivateLabel('/cmshop');
+ M.toast(copied?'Команда /cmshop скопирована':'Не удалось скопировать. Введи /cmshop в игре.');
+};
 const previousAccount=M.renderers.account, previousShop=M.renderers.shop, previousCart=M.renderers.cart;
 const orderTab=tab=>['orders',''].includes(tab||'')||tab==='overview'||tab==='profile';
 M.renderers.account=tab=>{
  const owner=M.me()?.id||null;
  resetShopOwner(owner);
- if(!owner||!orderTab(tab))return previousAccount(tab);
+ if(!owner||tab!=='orders')return previousAccount(tab);
  const model=arWallet.data, pending=(model?.orders||[]).filter(row=>row.claimable).length;
  const rows=(model?.orders||[]).map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
   (x.claimable?'<span class="cm-pickup-ready">Забрать в Minecraft</span>':E(pickupLabels[x.deliveryStatus]||pickupLabels[x.status]||'Уточняется')),
@@ -6418,9 +6710,8 @@ M.renderers.account=tab=>{
   +(model?'<p class="hint">'+(pending?'<strong>Готово к выдаче: '+pending+'</strong>. ':'')+'Зайди в Minecraft под привязанным ником, открой <code>/cmshop</code> и выбери заказ. Предмет останется в списке, если инвентарь заполнен.</p>'
     +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Заказов за АР ещё нет.</p>'):'')
   +M.link('В лавку','#shop','arrow-right','small')+'</section>';
- if(tab==='orders')return '<header class="page-head"><div><h1>Покупки</h1><p>Заказы и получение предметов в Minecraft.</p></div></header>'+M.accountTabs('orders')+panel
+ return '<header class="page-head"><div><h1>Покупки</h1><p>Заказы и получение предметов в Minecraft.</p></div></header>'+M.accountTabs('orders')+panel
   +'<section class="panel mt cm-shop-ledger"><p>Пополнения CM и прежние операции хранятся отдельно в разделе доната.</p>'+M.link('Донат','#donate','arrow-right','ghost small')+'</section>';
- return previousAccount(tab)+panel;
 };
 function shopGuide(){
  const owner=M.me()?.id||null;resetShopOwner(owner);
@@ -6521,7 +6812,7 @@ function spark(points){
 P.refreshMonitor=async()=>{P.monitor=await X.request('/admin/monitor');};
 P.refreshReleases=async()=>{P.releases=await X.request('/admin/releases');};
 
-W.adminExtensions.monitor=()=>'<div id="v6-monitor-body">'+monitorBody()+'</div>';
+W.adminExtensions.monitor=()=>healthBar('monitor',P.health&&!P.health.error?P.health.game||{}:{})+'<div id="v6-monitor-body">'+monitorBody()+'</div>';
 
 function monitorBody(){
  if(!can('server.monitor'))return M.empty('Нужны права администратора','Мониторинг доступен администраторам и владельцу.','lock');
@@ -6678,7 +6969,7 @@ V.after.push((page,tab)=>{
  // Каждая из этих загрузок заканчивается M.render(), поэтому повторный запрос
  // запускается только когда данных ещё нет — иначе страница рендерится по кругу.
  const owner=M.me()?.id||null;if(owner!==P.healthOwner){P.healthOwner=owner;P.health=null;P.capabilities=null;P.monitor=null;P.releases=null;}
- if(page==='admin'&&!P.health&&!P.loading){P.loading=true;P.refreshHealth().then(()=>M.render()).catch(e=>{P.health={error:e.message};}).finally(()=>P.loading=false);}
+ if(page==='admin'&&!P.health&&!P.loading){P.loading=true;P.refreshHealth().catch(()=>{P.health={error:true,checkedAt:Date.now()};}).finally(()=>{P.loading=false;M.render();});}
  if(page==='admin'&&tab==='monitor'&&!P.monitor&&!P.monitorLoad){P.monitorLoad=true;P.refreshMonitor().then(()=>{if(!paintMonitor())M.render();}).catch(e=>{P.monitor={sample:null,history:[],error:e.message};M.render();}).finally(()=>P.monitorLoad=false);}
  if(page==='admin'&&tab==='monitor')P.monitorLive();else P.monitorStop();
  if(page==='admin'&&tab==='releases'&&!P.releases&&!P.releasesLoad){P.releasesLoad=true;P.refreshReleases().then(()=>M.render()).catch(e=>{P.releases={error:e.message,installed:{},staging:[],releases:[]};}).finally(()=>P.releasesLoad=false);}

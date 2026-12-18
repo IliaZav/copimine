@@ -56,13 +56,56 @@ const inheritedAccount=R.account;
 const accountNav=[['overview','Обзор','user'],['bank','Банк','transfer'],['orders','Покупки','package'],['elections','Выборы','vote'],['treasury','Казна','bank'],['support','Обращения','chat']];
 accountTabs=tab=>A.tabs('account',accountNav,tab);M.accountTabs=accountTabs;
 A.nudge=()=>Q.hint?`<div class="v7-email-nudge"><div class="v7-connection-icon">${icon('mail')}</div><div><strong>Добавь почту на всякий случай</strong><p>Ещё один способ вернуть доступ, если с входом через VK возникнут проблемы.</p></div>${M.link('Привязать почту','#settings/connections','arrow-right','small')}${M.iconBtn('x','Закрыть','v7-dismiss-hint')}</div>`:'';
-function profileSummary(){const p=M.me(),orders=s().orders.filter(x=>x.playerId===p.id||x.player===p.name),wallet=A.wallet,balance=wallet?.balance??p.AR,linked=p.gameLinkVerified||p.linked;
- return `<section class="v71-account-cover"><img class="v71-cover-scene" src="${M.asset('assets/img/world.webp')}" alt=""><div class="v71-account-intro"><div class="v71-status"><i></i>Твой аккаунт</div><h1>${A.publicPlayer(p)}</h1><p>${linked?'Игровой аккаунт привязан':'Привяжи Minecraft для игровых сервисов'}</p><div class="actions">${M.link('Сменить скин','#settings/profile?section=skin','edit','small')}${M.link('Настройки','#settings/security','settings','small')}${M.btn('Скопировать ник','v71-copy-name','copy','small ghost')}</div></div><img class="v71-account-skin" src="${M.asset(p.skin?.front||'assets/skins/steve-front.png')}" alt="Скин персонажа"></section>
- ${accountTabs('overview')}${A.nudge()}<div class="v71-account-grid"><div><section class="v71-balances"><article class="v71-balance-main"><div class="v71-balance-caption">${icon('bank')}Игровой баланс ${A.help('АР — игровая валюта. CM — донатный баланс. Это разные счета.')}</div><strong class="v71-balance-number${p.gameLinkVerified&&A.wallet?'':' is-empty'}">${p.gameLinkVerified&&A.wallet?`${Number(balance).toLocaleString('ru-RU')} <small>АР</small>`:'—'}</strong><p>${p.gameLinkVerified&&A.wallet?'Для торговли и расчётов с игроками.':'Привяжи Minecraft, чтобы видеть игровой баланс.'}</p><div class="actions">${M.link('Перевести АР','#account/bank?tab=transfer','send','primary')}${M.link('История','#account/bank?tab=history','history','ghost')}</div></article><article class="v71-balance-cm"><div class="v71-balance-caption">${icon('heart')}Донатный баланс</div><strong class="v71-balance-number${p.CM==null?' is-empty':''}">${p.CM==null?'—':`${Number(p.CM).toLocaleString('ru-RU')} <small>CM</small>`}</strong><p>Для покупок в донат-магазине.</p>${M.link('Пополнить','#donate','plus','small')}</article></section>
- <section class="v71-section"><div class="v71-section-heading"><h2>Последние покупки</h2>${M.link('Все покупки','#account/orders','arrow-right','ghost small')}</div>${orders.length?M.orderRows(orders.slice(0,4)):M.empty('Покупок пока нет','Выбери предмет в магазине. Здесь появится история заказов.','bag')}</section>
- <section class="v71-section"><div class="v71-section-heading"><h2>Последние переводы</h2>${M.link('Вся история','#account/bank?tab=history','arrow-right','ghost small')}</div>${A.transferRows?A.transferRows((wallet?.transfers||[]).slice(0,3),true):'<p class="hint">Загружаем историю переводов.</p>'}</section></div>
- <aside class="v71-account-aside"><section><div class="v71-section-heading"><h3>Minecraft</h3>${icon('gamepad')}</div><div class="v71-linked-player">${W.head(p,40)}<div><strong>${E(p.name)}</strong><small>${linked?'Привязанный аккаунт':'Не привязан'}</small></div>${icon(linked?'check-circle':'link')}</div>${M.btn('Управлять привязкой','v7-game-link','link','ghost small')}</section>
- <section><h3>Игровые дела</h3><a href="#account/elections">${icon('vote')}<span>Выборы<small>Кандидаты и заявки</small></span>${icon('chevron-right')}</a><a href="#account/treasury">${icon('bank')}<span>Казна<small>Публичные доходы и расходы</small></span>${icon('chevron-right')}</a><a href="#account/support">${icon('chat')}<span>Написать в поддержку<small>Вопрос, жалоба или покупка</small></span>${icon('chevron-right')}</a></section><section class="v71-privacy-summary"><h3>${icon('shield')}Доступ под контролем</h3><p>Проверь способы восстановления и активные устройства в настройках.</p>${M.link('Безопасность','#settings/security','arrow-right','ghost small')}</section></aside></div>`;
+function profileSummary(){
+ const p=M.me(),linked=p.gameLinkVerified===true,wallet=linked?A.wallet:null;
+ const bankPhase=linked?(A.walletState?.()||(wallet?'ready':'loading')):'unlinked';
+ const nick=linked?p.minecraftName||p.minecraft_name||p.name:'';
+ const profileName=p.displayName||p.name;
+ const skin=M.asset(p.skin?.front||'assets/skins/steve-front.png');
+ const ar=Number.isSafeInteger(wallet?.balance)&&wallet.balance>=0?wallet.balance:null;
+ const cm=typeof p.CM==='number'&&Number.isFinite(p.CM)&&p.CM>=0?p.CM:null;
+ const cash=n=>n.toLocaleString('ru-RU');
+ const quiet=bankPhase==='error'?'Игровой банк недоступен.':bankPhase==='unlinked'?'Привяжи ник, чтобы увидеть баланс.':'Проверяем баланс в Minecraft.';
+ const side=linked
+   ? `<div class="cm-player-nick"><span class="cm-status-dot is-ready" aria-hidden="true"></span><span>Связано с Minecraft · <strong>${E(nick)}</strong></span>${M.btn('Скопировать ник','v71-copy-name','copy','ghost small')}</div>`
+   : `<div class="cm-player-nick"><span class="cm-status-dot" aria-hidden="true"></span><span>Minecraft пока не привязан</span>${M.link('Привязать Minecraft','#account/link','link','primary small')}</div>`;
+ const banking=ar!==null
+    ? M.link('Перевести АР','#account/bank?tab=transfer','send','primary small')+M.link('Все операции','#account/bank?tab=history','history','ghost small')
+    : bankPhase==='error'?M.btn('Повторить запрос','cm-bank-reload','refresh','small'):bankPhase==='unlinked'?M.link('Привязать Minecraft','#account/link','link','small'):'';
+ const transfers=ar!==null&&A.transferRows
+   ? A.transferRows((wallet.transfers||[]).slice(0,3),true)
+   : '<p class="cm-player-note">'+E(quiet)+'</p>';
+ return `<section class="v71-account-cover cm-player-desk" aria-label="Профиль CopiMine">
+  <img class="v71-cover-scene" src="${M.asset('assets/img/world.webp')}" alt="">
+  <div class="v71-account-intro"><h1>${E(profileName)}</h1>${side}<div class="actions">
+  ${linked?M.link('Сменить скин','#settings/profile?section=skin','edit','small'):''}
+  ${M.link('Настройки профиля','#settings/profile','settings','ghost small')}
+  </div></div><img class="v71-account-skin" src="${skin}" alt="Скин ${E(nick||profileName)}"></section>
+  ${accountTabs('overview')}${A.nudge()}
+  <div class="cm-player-overview">
+   <div class="cm-player-main">
+    <section class="cm-player-ledger" aria-labelledby="cm-player-bank">
+     <header><h2 id="cm-player-bank">Банк</h2>${linked&&ar!==null?M.link('Открыть банк','#account/bank','arrow-up-right','ghost small'):''}</header>
+     <div class="cm-player-accounts">
+      <div class="cm-player-account"><span>Игровой счёт</span><strong>${ar===null?'—':cash(ar)+' <small>АР</small>'}</strong>${ar===null?'<p role="status">'+E(quiet)+'</p>':''}</div>
+      <div class="cm-player-account cm-player-cm"><span>Донатный счёт</span><strong>${cm===null?'—':cash(cm)+' <small>CM</small>'}</strong><p>Используется в отдельной лавке.</p></div>
+     </div>
+     ${banking?'<div class="actions cm-player-bank-actions">'+banking+'</div>':''}
+    </section>
+    <section class="cm-player-journal" aria-labelledby="cm-player-journal">
+     <header><h2 id="cm-player-journal">Последние переводы</h2>${ar!==null?M.link('История','#account/bank?tab=history','arrow-right','ghost small'):''}</header>
+     ${transfers}
+    </section>
+   </div>
+   <aside class="cm-player-sidebar" aria-label="Игровые действия">
+    ${A.pickupSummary?.(p)||''}
+    <section class="cm-player-links"><h2>Сервер</h2>
+      <a href="#account/elections">${icon('vote')} Выборы ${icon('chevron-right')}</a>
+      <a href="#account/treasury">${icon('bank')} Казна ${icon('chevron-right')}</a>
+      <a href="#account/support">${icon('chat')} Поддержка ${icon('chevron-right')}</a>
+    </section>
+   </aside>
+  </div>`;
 }
 R.account=(tab='overview')=>{if(tab==='donations'||tab==='payments'||tab==='orders')tab='bank';
  if(!M.me())return R.auth('login');
@@ -72,7 +115,24 @@ R.account=(tab='overview')=>{if(tab==='donations'||tab==='payments'||tab==='orde
  const label=accountNav.find(x=>x[0]===tab)?.[1]||'Личный кабинет';
  return A.heading(label,'',M.link('Настройки','#settings/profile','settings','ghost'))+accountTabs(tab)+A.nudge()+`<div class="v71-account-content">${A.clean(inheritedAccount(tab))}</div>`;
 };
-H['v71-copy-name']=async()=>{await M.copyText(M.me().name);M.toast('Ник скопирован');};
+A.copyPrivateLabel=async(value)=>{
+ const text=String(value||'');
+ if(!text)return false;
+ try{await navigator.clipboard.writeText(text);return true;}catch{}
+ const current=document.activeElement,field=document.createElement('textarea');
+ field.value=text;field.setAttribute('readonly','');field.style.position='fixed';field.style.left='-10000px';
+ const container=document.querySelector('dialog[open]')||document.body;
+ container.append(field);field.select();
+ try{return document.execCommand('copy')===true;}catch{return false;}
+ finally{field.remove();current?.focus?.({preventScroll:true});}
+};
+H['v71-copy-name']=async()=>{
+ const p=M.me();
+ if(p?.gameLinkVerified!==true)return;
+ const nick=p.minecraftName||p.minecraft_name||p.name;
+ const copied=await A.copyPrivateLabel(nick);
+ M.toast(copied?'Игровой ник скопирован':'Не удалось скопировать. Ник указан в профиле.');
+};
 const inheritedSettings=R.settings;
 const settingsSections=[['profile','Профиль','user'],['security','Безопасность','shield'],['sessions','Устройства','monitor'],['notifications','Уведомления','bell'],['privacy','Приватность','eye'],['interface','Интерфейс','sliders']];
 const pref=()=>s().reviewPersonal||(s().reviewPersonal={});

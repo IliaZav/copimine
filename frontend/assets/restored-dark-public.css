@@ -1,0 +1,38 @@
+/* The existing public pages keep the original CopiMine shell, palette and effects.
+   Only styles for the newer install link, AR guide and keyboard affordances live here. */
+body[data-surface=home] :where(.cm-react-hero,.cm72-gallery,.cm-lightbox) :is(a,button):focus-visible,
+body[data-surface=home] .cm72-gallery:focus-visible,
+.cm-install-body a:focus-visible{outline:2px solid #65be97;outline-offset:4px}
+.cm-lightbox :is(button,a):focus-visible{outline:2px solid #65be97;outline-offset:4px}
+
+body[data-surface=shop] .cm-shop-ledger,
+body[data-surface=cart] .cm-shop-ledger{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-block:0 20px;padding:12px 0;border-block:1px solid var(--line);color:var(--text)}
+body[data-surface=shop] .cm-shop-ledger p,
+body[data-surface=cart] .cm-shop-ledger p{margin:0;flex:1 1 32ch}
+body[data-surface=shop] .cm-shop-ledger a,
+body[data-surface=cart] .cm-shop-ledger a{white-space:nowrap}
+body[data-surface=home] .product-image img[src^="/assets/craft/"],
+body[data-surface=shop] .product-image img[src^="/assets/craft/"],
+body[data-surface=cart] .product-detail img[src^="/assets/craft/"]{image-rendering:pixelated}
+
+/* Static install route: no scripts or API calls needed for the published archive. */
+.cm-install-body{margin:0;background:#20282b;color:#e9f1ed;color-scheme:dark;font:16px/1.6 system-ui,sans-serif}
+.cm-install-body *{box-sizing:border-box}
+.cm-install-nav,.cm-install{width:min(900px,calc(100% - 36px));margin-inline:auto}
+.cm-install-nav{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 0;border-bottom:1px solid #46524e}
+.cm-install-nav img{display:block;width:min(35vw,135px);height:auto}
+.cm-install-nav nav,.cm-install footer{display:flex;gap:18px;flex-wrap:wrap}
+.cm-install a,.cm-install-nav a{color:#8ed8b2;text-underline-offset:4px}
+.cm-install{padding:34px 0 54px}
+.cm-install h1{font-size:clamp(32px,5.6vw,50px);line-height:1.12;letter-spacing:-.03em;margin:9px 0 15px}
+.cm-install>p:not(.cm-world-eyebrow){color:#c3d0c8;max-width:60ch;margin-bottom:20px}
+.cm-install .cm-world-eyebrow{font-size:13px;color:#c3d0c8;margin:0}
+.cm-install .cm-install-zip{display:inline-flex;align-items:center;min-height:44px;background:#67bd94;color:#0b2419;font-weight:700;padding:7px 14px;border-radius:6px;text-decoration:none;margin:0 12px 8px 0}
+.cm-install .cm-install-zip:hover{background:#86d3ac}
+.cm-install-manifest{display:inline-block;padding:7px 0}
+.cm-install-steps{counter-reset:cm-install;list-style:none;padding:0;margin:24px 0 20px}
+.cm-install-steps li{counter-increment:cm-install;display:grid;grid-template-columns:22px minmax(0,1fr);gap:12px;border-top:1px solid #46524e;padding:15px 0}
+.cm-install-steps li:before{content:counter(cm-install) ".";color:#8ed8b2;font-weight:700}
+.cm-install-steps h2{line-height:1.2;font-size:1.12rem;margin:0 0 5px}
+.cm-install-steps p{color:#c3d0c8;margin:0;max-width:64ch}
+.cm-install-steps code{color:#8ed8b2}

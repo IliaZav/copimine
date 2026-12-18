@@ -10,8 +10,9 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.COPIMINE_PLAYWRIGHT||'playwright');
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../frontend');
+const root=process.env.COPIMINE_RUNTIME_ROOT||path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../frontend');
 const media=process.env.COPIMINE_ASSET_ROOT||root;
+const canonical=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../frontend');
 const evidence=process.env.COPIMINE_EVIDENCE||path.resolve('tmp-site-evidence');
 const onePng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAK0lEQVR4nO3BAQ0AAADCoPdPbQ8HFAAAAAAAAAAAAAAAAAAAAADwbgBAAAFFZHWSAAAAAElFTkSuQmCC','base64');
 const skinPng=process.env.COPIMINE_FIXTURE_SKIN?await readFile(process.env.COPIMINE_FIXTURE_SKIN):onePng;
@@ -23,7 +24,8 @@ const csp="default-src 'self'; script-src 'self' "+hashes.join(' ')+"; style-src
 const product={id:'return_stone',name:'Камень возвращения',description:'Возвращает к точке возрождения.',category:'Инструменты',price:40,currency:'AR',enabled:true,visibility:'public',image:'assets/custom/return_stone.png',limit:3,maxQuantity:1,sourceType:'AR_SHOP'};
 const principal=(name,role='player')=>({id:'cpm-test-'+name.toLowerCase(),name,username:name,display_name:name,displayName:name,role,enabled:true,minecraftName:name,minecraftUuid:'fake-'+name,gameLinkVerified:true,permissions:role==='owner'?['players.view','settings.manage','accounts.manage','release.manage']:[]});
 const player=principal('Builder'),other=principal('Friend'),admin=principal('Operator','owner');
-let AR=500, orders=[],transferred=[],skin=null,pinSet=false,unavailable=false,inventoryReads=0;
+const oldTransfer={id:'tx-old',at:Date.now()-50*86400000,amount:6,note:'Фонари прошлой осенью',fromName:other.name,toName:player.name,incoming:true};
+let AR=500, orders=[],transferred=[oldTransfer],skin=null,pinSet=false,unavailable=false,inventoryReads=0,transferCalls=0,expectedKey='',storedTransfer=null;
 const inputs=[];
 const fixture=(url,method,body,user)=>{
  const denied=(code,message,status=403)=>[status,{error:{code,message}}];
@@ -60,10 +62,18 @@ const fixture=(url,method,body,user)=>{
  }
  if(url==='/api/v7/transfer'){
   assert.equal(body.to,other.id);assert.equal(body.pin,'3715');assert.equal(body.amount,7);assert.equal(body.note,'Факелы');
+  transferCalls++;
+  assert.match(body.key,/^[A-Za-z0-9._:-]+$/);
+  if(storedTransfer){
+   assert.equal(body.key,expectedKey,'Retry must retain its first transaction idempotency key');
+   return [200,{transfer:storedTransfer}];
+  }
+  expectedKey=body.key;
   AR-=body.amount;
   const row={...body,id:'tx-outgoing-1',at:Date.now(),fromName:player.name,toName:other.name,incoming:false};delete row.pin;
-  transferred=[{id:'tx-incoming-1',at:Date.now()+1000,amount:2,note:'Старый приход',fromName:other.name,toName:player.name,incoming:true},row];
-  return [200,{transfer:row}];
+  storedTransfer=row;
+  transferred=[oldTransfer,{id:'tx-incoming-1',at:Date.now()+1000,amount:2,note:'Свежий приход',fromName:other.name,toName:player.name,incoming:true},row];
+  return denied('temporary','Банк не смог вернуть квитанцию.',503);
  }
  if(url==='/api/v7/shop/orders')return user?[200,{balance:AR,walletStatus:'ACTIVE',orders}]:denied('unauthenticated','Войди',401);
  if(url==='/api/v7/shop/ar/checkout'){
@@ -107,12 +117,12 @@ const server=createServer(async(req,res)=>{
   if(!file||['auth','shop','account','cart','map','admin','donate','settings'].includes(file))file='index.html';
   if(!/^[a-zA-Z0-9._/-]+$/.test(file)||file.split('/').includes('..'))return res.writeHead(404).end();
   let bytes=null;
-  for(const candidate of [path.join(root,file),path.join(media,file)]){
+  for(const candidate of [path.join(root,file),path.join(canonical,file),path.join(media,file)]){
    bytes=await readFile(candidate).catch(()=>null);if(bytes)break;
   }
   if(!bytes&&file.endsWith('.avif'))bytes=await readFile(path.join(media,'assets/photos/copimine-spawn-day-1440.avif')).catch(()=>null);
   if(!bytes&&file.startsWith('assets/skins/')&&file.endsWith('.png'))bytes=skinPng;
-  if(!bytes&&file==='assets/img/world.webp')bytes=await readFile(path.join(media,'assets/photos/copimine-spawn-day.webp')).catch(()=>null);
+  if(!bytes&&['assets/img/world.webp','assets/photos/copimine-night.webp'].includes(file))bytes=await readFile(path.join(media,'assets/photos/copimine-spawn-day.webp')).catch(()=>null);
   if(!bytes)return res.writeHead(404).end();
   res.writeHead(200,{'content-type':mime[path.extname(file)]||'application/octet-stream','content-security-policy':csp,'cache-control':'no-store'});res.end(bytes);
  }catch(e){console.error(e);res.writeHead(500).end();}
@@ -125,6 +135,15 @@ const context=async(width,height)=>{const c=await browser.newContext({viewport:{
 const open=async(c,route)=>{const p=await c.newPage();p.on('pageerror',e=>errors.push(e.stack||String(e)));p.on('response',r=>{if(r.status()>=400&&['script','stylesheet'].includes(r.request().resourceType()))errors.push(r.status()+' '+r.url());});await p.goto(origin+route,{waitUntil:'domcontentloaded'});return p;};
 const snap=async(p,id)=>{await p.screenshot({path:path.join(evidence,id+'.png'),animations:'disabled'});};
 const noOverflow=async p=>{const width=await p.evaluate(()=>document.documentElement.scrollWidth);assert.ok(width<=p.viewportSize().width+1,`horizontal overflow: ${width} vs ${p.viewportSize().width}`);};
+const skinFits=async(p)=>{
+ const cover=p.locator('.cm-player-desk');
+ await cover.locator('.cm72-cube:not(.cm72-overlay)').last().waitFor({state:'attached'});
+ assert.ok(await cover.evaluate(node=>{
+  const box=node.getBoundingClientRect();const cubes=[...node.querySelectorAll('.cm72-cube:not(.cm72-overlay)')].map(part=>part.getBoundingClientRect());
+  return cubes.length===6&&cubes.every(cube=>cube.top>=box.top+2&&cube.bottom<=box.bottom-8);
+ }),`the whole skin should fit in the player desk at ${p.viewportSize().width}px`);
+ const coverScene=cover.locator('.v71-cover-scene');await coverScene.evaluate(img=>img.decode());
+};
 const readable=async(locator,pseudo=null)=>{
  const ratio=await locator.evaluate((node,pseudo)=>{
   const rgb=color=>[...color.matchAll(/[\d.]+/g)].map(m=>Number(m[0]));
@@ -154,50 +173,84 @@ async function login(c,who){
 try{
  const guest=await context(1440,940);
  const first=await open(guest,'/');
- await first.getByRole('heading',{name:'CopiMine',exact:true}).waitFor();await first.getByText('Дорога от спавна',{exact:true}).waitFor();
+ await first.locator('.cm-react-hero h1').waitFor();
+ assert.equal(await first.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
  await first.getByRole('button',{name:'Только необходимые'}).click({timeout:3000}).catch(()=>{});
  await noOverflow(first);await snap(first,'home-desktop');
- const photo=first.getByRole('button',{name:'Открыть снимок: Спавн'});await photo.focus();await photo.press('Enter');
- await first.getByRole('dialog',{name:/Просмотр скриншота/}).waitFor();
- await first.keyboard.press('Escape');await first.getByRole('dialog',{name:/Просмотр скриншота/}).waitFor({state:'hidden'});
- assert.ok(await photo.evaluate(node=>document.activeElement===node));
- await first.getByRole('link',{name:'Как зайти'}).click();await first.getByRole('heading',{name:'Как зайти на CopiMine'}).waitFor();
+ await first.getByRole('link',{name:'Начать играть',exact:true}).first().click();await first.getByRole('heading',{name:'Как зайти на CopiMine'}).waitFor();
  assert.equal(await first.getByRole('link',{name:'Скачать актуальную сборку ZIP'}).getAttribute('href'),'/downloads/copimine-mods.zip');
  await noOverflow(first);await snap(first,'install');
  const phone=await context(390,844);
  const mobile=await open(phone,'/');
- await mobile.getByRole('heading',{name:'CopiMine',exact:true}).waitFor();await noOverflow(mobile);
+ await mobile.locator('.cm-react-hero h1').waitFor();await noOverflow(mobile);
  await mobile.getByRole('button',{name:'Только необходимые'}).click({timeout:3000}).catch(()=>{});
  await snap(mobile,'home-phone');
  await mobile.goto(origin+'/#auth/login');await mobile.getByRole('heading',{name:'Вход в CopiMine'}).waitFor();
  await noOverflow(mobile);await readable(mobile.getByLabel('Логин сайта',{exact:true}),'::placeholder');await snap(mobile,'login-phone');
  const small=await context(320,700),narrow=await open(small,'/');
- await narrow.getByRole('heading',{name:'CopiMine',exact:true}).waitFor();await noOverflow(narrow);
+ await narrow.locator('.cm-react-hero h1').waitFor();await noOverflow(narrow);
  await narrow.goto(origin+'/#auth/login');await narrow.getByRole('heading',{name:'Вход в CopiMine'}).waitFor();await noOverflow(narrow);
- const p=await login(guest,player.name);await snap(p,'cabinet');
+ const p=await login(guest,player.name);
+ await p.getByRole('heading',{name:'Выдача в игре',exact:true}).waitFor();
+ await p.getByText('Сейчас нечего забирать.',{exact:true}).waitFor();
+ await readable(p.locator('.cm-player-account>span').first());await skinFits(p);await snap(p,'cabinet');
+ await guest.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+ await p.getByRole('button',{name:'Скопировать ник',exact:true}).first().click();
+ await p.waitForFunction(()=>navigator.clipboard.readText().then(s=>s==='Builder'));
  await p.goto(origin+'/#account/bank');
- await p.getByText('500 АР',{exact:true}).waitFor();await readable(p.locator('.cm74-footer-bottom span').first());await snap(p,'bank');
- const pMobile=await login(phone,player.name); await pMobile.goto(origin+'/#account/bank');
+ await p.getByText('500 АР',{exact:true}).waitFor();await readable(p.locator('.bank-acc-lbl').first());await snap(p,'bank');
+ const pMobile=await login(phone,player.name); await skinFits(pMobile);await noOverflow(pMobile);await snap(pMobile,'cabinet-phone');
+ const pNarrow=await login(small,player.name);await skinFits(pNarrow);await noOverflow(pNarrow);
+ await pMobile.goto(origin+'/#account/bank');
  await pMobile.getByText('500 АР',{exact:true}).waitFor();await noOverflow(pMobile);await snap(pMobile,'bank-phone');
  await p.getByRole('button',{name:'PIN банка'}).click();
  await p.locator('input[name=pin]').fill('3715');await p.locator('input[name=again]').fill('3715');
  await p.getByRole('button',{name:'Сохранить PIN'}).click();
  await p.waitForFunction(()=>!document.querySelector('dialog[open]'));assert.ok(pinSet);
  await p.goto(origin+'/#account/bank?tab=transfer');
- await p.getByRole('button',{name:'Выбери игрока'}).click();
+ const picker=p.getByRole('button',{name:'Выбери игрока'});
+ await picker.focus();await picker.press('ArrowDown');
+ await p.getByLabel('Найти игрока').fill('ник-которого-нет');
+ await p.getByText('По этому нику никого нет.').waitFor();
+ await p.keyboard.press('Escape');
+ assert.equal(await picker.evaluate(el=>document.activeElement===el),true);
+ await picker.press('ArrowDown');
  assert.equal(await p.getByText('Unlinked',{exact:true}).count(),0);
- await p.getByRole('button',{name:'Friend',exact:true}).click();
+ await p.getByLabel('Найти игрока').fill('Friend');
+ await p.getByLabel('Найти игрока').press('Enter');
+ await p.getByRole('button',{name:'Получатель: Friend'}).waitFor();
  await p.locator('#v71-transfer-amount').fill('7');await p.locator('#v71-transfer-note').fill('Факелы');
  await p.getByRole('button',{name:'Продолжить'}).click();
  await p.locator('#production-bank-pin').fill('3715');
  await p.locator('[data-action=v71-send]').click();
- await p.getByRole('heading',{name:'Перевод выполнен'}).waitFor();
+ await p.getByRole('alert').getByText('Банк не смог вернуть квитанцию.').waitFor();
  assert.equal(AR,493);
+ await p.getByRole('button',{name:'Назад',exact:true}).click();
+ await p.getByRole('button',{name:'Продолжить'}).click();
+ await p.locator('#production-bank-pin').fill('3715');
+ await p.locator('[data-action=v71-send]').click();
+ await p.getByRole('heading',{name:'Перевод выполнен'}).waitFor();
+ assert.equal(AR,493);assert.equal(transferCalls,2);
  await p.goto(origin+'/#account/bank?tab=history');
- await p.getByRole('button',{name:'Расход',exact:true}).click();
+ await p.getByRole('button',{name:'Фонари прошлой осенью',exact:true}).waitFor();
+ await p.locator('#cm-history-period').selectOption('week');
+ assert.equal(await p.getByRole('button',{name:'Фонари прошлой осенью',exact:true}).count(),0);
+ await p.getByLabel('Поиск по истории').fill('Факелы');
+ await p.getByRole('button',{name:'Факелы',exact:true}).waitFor();
+ assert.equal(await p.getByRole('button',{name:'Свежий приход',exact:true}).count(),0);
+ const downloadEvent=p.waitForEvent('download');
+ await p.getByRole('button',{name:'Скачать выборку'}).click();
+ const saved=JSON.parse(await readFile(await (await downloadEvent).path(),'utf8'));
+ assert.equal(saved.currency,'AR');assert.deepEqual(saved.transfers.map(row=>row.id),['tx-outgoing-1']);
  await p.getByRole('button',{name:'Факелы',exact:true}).click();
  await p.getByText('tx-outgoing-1').waitFor();
- assert.equal(await p.getByText('tx-incoming-1').count(),0);
+ await p.getByRole('button',{name:'Скопировать номер',exact:true}).click();
+ await p.waitForFunction(()=>navigator.clipboard.readText().then(s=>s==='tx-outgoing-1'));
+ await snap(p,'transfer-receipt');
+ await p.keyboard.press('Escape');
+ await p.getByRole('button',{name:'Сбросить',exact:true}).click();
+ await p.getByRole('button',{name:'Фонари прошлой осенью',exact:true}).waitFor();
+ await snap(p,'bank-history');
  await p.goto(origin+'/#shop');
  await p.locator('.cm-shop-ledger').waitFor();await p.locator('img[src="/assets/craft/return_stone.png"]').first().waitFor();
  await readable(p.getByRole('heading',{name:'Магазин',exact:true}));await readable(p.getByRole('button',{name:'Камень возвращения',exact:true}));
@@ -211,6 +264,11 @@ try{
  await p.getByRole('heading',{name:'Покупки за АР'}).waitFor();
  await p.getByText('Забрать в Minecraft',{exact:true}).waitFor();assert.equal(AR,453);
  await readable(p.locator('.cm-order-panel thead th').first());await snap(p,'pickup');
+ await p.goto(origin+'/#account');
+ await p.locator('.cm-player-pickup-count').getByText('1',{exact:true}).waitFor();
+ await p.getByRole('button',{name:'Копировать /cmshop',exact:true}).click();
+ await p.waitForFunction(()=>navigator.clipboard.readText().then(s=>s==='/cmshop'));
+ await snap(p,'cabinet-pickup');
  await p.goto(origin+'/#settings/profile?section=skin');
  await p.getByRole('heading',{name:'Скин Minecraft'}).waitFor();
  await p.locator('input[name=texture]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:skinPng});
@@ -227,6 +285,7 @@ try{
  await staff.getByRole('heading',{name:'Интеграции Fabric'}).waitFor();
  const consent=staff.locator('#v6-cookie-banner');await consent.waitFor();
  await readable(consent.getByRole('heading'));await readable(consent.locator('p').first());
+ await staff.waitForFunction(()=>Boolean(document.getElementById('rd-admin-css')?.sheet));
  await readable(staff.locator('#cm73-search-input'),'::placeholder');await snap(staff,'admin-consent');
  await staff.getByRole('button',{name:'Только необходимые'}).click();await snap(staff,'admin');
  await staff.goto(origin+'/#admin/releases');await staff.getByRole('heading',{name:'Сборка Fabric'}).waitFor();
@@ -243,6 +302,6 @@ try{
  await p.goto(origin+'/#account/bank');await p.getByRole('button',{name:'Обновить баланс'}).click();await p.getByRole('heading',{name:'Игровой банк недоступен'}).waitFor();
  assert.equal(await p.locator('.bank-acc-sum').count(),0);
  assert.deepEqual(errors,[]);
- console.log('PASS: responsive homepage/login/bank, keyboard gallery, 4.5:1 tested contrast, PIN setup, authorized recipient, transfer and stable history, AR shop+pickup, PNG skin/preset/reset, admin + read-only inventory, outage shows no fake balance. Synthetic data only.');
+ console.log('PASS: original dark shell and responsive account, keyboard recipient, 4.5:1 tested contrast, PIN, same-key retry without second debit, complete available history, filtered receipt export/copy, AR pickup shortcut, PNG/preset/reset, protected read-only admin, outage without fake balance. Synthetic data only.');
 }catch(e){console.error('UI errors:',errors);console.error('requests:',inputs.slice(-35));for(const c of browser.contexts())for(const p of c.pages())await p.locator('body').innerText({timeout:3000}).then(s=>console.error('View:',s.slice(0,800))).catch(()=>{});throw e;}
 finally{await browser.close();await new Promise(ok=>server.close(ok));}

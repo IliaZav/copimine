@@ -29,22 +29,39 @@ const groups=[['Проект',['overview','statistics']],['Игроки',['playe
 const legacyRoutes={performance:'statistics',inventories:'players',investigations:'moderation',anticheat:'moderation',whitelist:'players',bank:'finance',elections:'world',laws:'world',points:'world',recipes:'shop',logs:'audit',sources:'system',jobs:'system',backups:'system',maintenance:'system'};
 A.adminEntries=entries;
 function badge(id){const n=id==='requests'?s().tickets.filter(t=>t.status==='open').length:id==='finance'?s().orders.filter(o=>o.status==='queued').length:0;return n?`<small class="v71-nav-count">${n}</small>`:'';}
-function nav(tab){return `<a class="v71-admin-brand" href="#home" aria-label="CopiMine — на главную страницу сайта" title="На главную CopiMine"><img src="${M.asset('assets/img/logo.webp')}" width="152" height="34" alt="CopiMine" decoding="async"><span>Управление</span></a><nav class="v71-admin-nav" aria-label="Разделы управления">${groups.map(([name,ids],index)=>{const folded=!!s().preferences?.navFolded?.[index]&&!ids.includes(tab);return `<section class="v71-nav-group ${folded?'folded':''}"><button class="v71-nav-caption" type="button" data-action="v71-nav-group" data-id="${index}" aria-expanded="${!folded}"><span>${name}</span>${icon('chevron-down')}</button><div>${ids.map(id=>{const row=entries.find(e=>e[0]===id);return `<a href="#admin/${id}" class="${tab===id?'active':''}" ${tab===id?'aria-current="page"':''} title="${E(row[1])}">${icon(row[3])}<span>${row[1]}</span>${badge(id)}</a>`;}).join('')}</div></section>`;}).join('')}</nav><div class="v71-admin-user">${W.head(M.me(),32)}<div><strong>${A.publicPlayer(M.me())}</strong><small>Серверный аккаунт</small></div><a href="#account" title="Личный кабинет" aria-label="Личный кабинет">${icon('user')}</a><button type="button" class="v71-exit-icon" data-action="logout" title="Выйти" aria-label="Выйти">${icon('log-out')}</button></div>`;}
+function nav(tab){return `<a class="v71-admin-brand" href="#home" aria-label="CopiMine — на главную страницу сайта" title="На главную CopiMine"><img src="${M.asset('assets/img/logo.webp')}" width="152" height="34" alt="CopiMine" decoding="async"><span>Управление</span></a><nav class="v71-admin-nav" aria-label="Разделы управления">${groups.map(([name,ids],index)=>{const folded=!!s().preferences?.navFolded?.[index]&&!ids.includes(tab);return `<section class="v71-nav-group ${folded?'folded':''}"><button class="v71-nav-caption" type="button" data-action="v71-nav-group" data-id="${index}" aria-expanded="${!folded}"><span>${name}</span>${icon('chevron-down')}</button><div>${ids.map(id=>{const row=entries.find(e=>e[0]===id);return `<a href="#admin/${id}${id==='players'?'?sub=list':''}" class="${tab===id?'active':''}" ${tab===id?'aria-current="page"':''} title="${E(row[1])}">${icon(row[3])}<span>${row[1]}</span>${badge(id)}</a>`;}).join('')}</div></section>`;}).join('')}</nav><div class="v71-admin-user">${W.head(M.me(),32)}<div><strong>${A.publicPlayer(M.me())}</strong><small>Серверный аккаунт</small></div><a href="#account" title="Личный кабинет" aria-label="Личный кабинет">${icon('user')}</a><button type="button" class="v71-exit-icon" data-action="logout" title="Выйти" aria-label="Выйти">${icon('log-out')}</button></div>`;}
 function legacy(key,sub){return A.clean(V.legacyAdminContent(key,sub));}
 function operations(key,sub){return A.clean(CMOperations.render(key,sub));}
 function prior(key){return A.clean(priorAdmin(key),'#view');}
 function subtabs(key,items,selected){return `<nav class="v71-tabs" aria-label="Подразделы">${items.map(([id,label])=>`<a href="#admin/${key}?sub=${id}" class="${id===selected?'active':''}">${label}</a>`).join('')}</nav>`;}
 const PAGE_SIZE=50;
 const BULK_IDS=['kick','ban','unban','freeze','unfreeze','heal','feed','kill','gamemode'];
-let playerSelection=new Set();
+let playerSelection=new Set(),selectionOwner=null;
+const playerCollator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
+const normalize=value=>String(value??'').normalize('NFKC').toLowerCase().replaceAll('ё','е').trim();
+const blocked=p=>p.webBlocked===true||p.status==='banned'||p.enabled===false;
+const linked=p=>p.gameLinkVerified===true||p.linked===true;
+const playerName=p=>p.displayName||p.name||p.minecraftName||p.id;
+const playerFields=p=>[p.name,p.displayName,p.minecraftName,p.minecraftUuid,p.id,p.role,...(Array.isArray(p.aliases)?p.aliases:[])].map(normalize).filter(Boolean);
+const profileHref=p=>'#admin/players?player='+encodeURIComponent(p.id)+'&sub=profile';
 function playerList(query='',scope='all'){
- let rows=s().players.filter(p=>[p.name,p.displayName,p.minecraftName,p.minecraftUuid,p.id,p.role,...(p.aliases||[])].join(' ').toLowerCase().includes(query.toLowerCase()));
- if(scope==='blocked')rows=rows.filter(p=>p.webBlocked||p.status==='banned');if(scope==='team')rows=rows.filter(p=>CM6Domain.roleLevel(p.role)>=10);
- return rows;
+ const text=normalize(query),variants=[text,normalize(X.search.keyboard(text))].filter(Boolean);
+ const result=[];
+ for(const p of s().players){
+  if(scope==='blocked'&&!blocked(p)||scope==='team'&&CM6Domain.roleLevel(p.role)<10||scope==='unlinked'&&linked(p))continue;
+  const fields=playerFields(p);
+  const score=variants.reduce((best,q)=>{
+   const words=q.split(/\s+/);
+   if(!words.every(token=>fields.some(f=>f.includes(token))))return best;
+   return Math.min(best,fields.includes(q)?0:fields.some(f=>f.startsWith(q))?1:2);
+  },text?Infinity:0);
+  if(Number.isFinite(score))result.push({p,score});
+ }
+ return result.sort((a,b)=>a.score-b.score||playerCollator.compare(playerName(a.p),playerName(b.p))||playerCollator.compare(a.p.id,b.p.id)).map(row=>row.p);
 }
-/* База игроков растёт, а DOM — нет: видна ровно одна страница строк. */
 function playerWindow(){
- const query=document.getElementById('v71-player-search')?.value||'',scope=document.getElementById('v71-player-scope')?.value||'all';
+ const query=document.getElementById('v71-player-search')?.value??X.board.get('playerQuery')??'',
+  scope=document.getElementById('v71-player-scope')?.value??X.board.get('playerScope')??'all';
  const all=playerList(query,scope),pages=Math.max(1,Math.ceil(all.length/PAGE_SIZE));
  const page=Math.min(Math.max(Number(X.board.get('playerPage'))||0,0),pages-1);
  return {all,page,pages,rows:all.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE)};
@@ -56,17 +73,52 @@ function bulkBar(){
 }
 function playerRows(){
  const {all,page,pages,rows}=playerWindow();
- if(!all.length)return M.empty('Ничего не найдено','Попробуй другой ник или ID.','search');
+ if(!all.length)return M.empty('Ничего не найдено','Попробуй другой ник, ID или фильтр.','search');
+ const selection=X.actions.some(a=>BULK_IDS.includes(a.id));
  const allChecked=rows.every(p=>playerSelection.has(p.id));
- return V.table(['<input type="checkbox" data-player-select-all aria-label="Выбрать всех на странице"'+(allChecked?' checked':'')+'>','Игрок','Аккаунт Minecraft','Игровой баланс','Донатный баланс','Статус',''],rows.map(p=>['<input type="checkbox" data-player-select="'+E(p.id)+'" aria-label="Выбрать '+E(p.name)+'"'+(playerSelection.has(p.id)?' checked':'')+'>',`<a href="#admin/players?player=${E(p.id)}" class="v71-player-link">${W.head(p,36)}<span><strong>${E(p.displayName||p.name)}</strong><small>${E(p.minecraftName||p.name)}</small></span></a>`,M.pill(p.gameLinkVerified||p.linked?'Привязан':'Не привязан',p.gameLinkVerified||p.linked?'green':''),`<strong class="numeric">${p.AR==null?'—':Number(p.AR).toLocaleString('ru-RU')} АР</strong>`,`<span class="numeric">${p.CM==null?'—':Number(p.CM).toLocaleString('ru-RU')} CM</span>`,M.pill(p.webBlocked||p.status==='banned'?'Заблокирован':'Активен',p.webBlocked||p.status==='banned'?'danger':'green'),M.link('Открыть',`#admin/players?player=${E(p.id)}`,'arrow-up-right','small ghost')]))
-  +`<div class="table-toolbar mt"><p class="hint">${all.length?page*PAGE_SIZE+1:0}–${page*PAGE_SIZE+rows.length} из ${all.length}</p><span class="spacer"></span>${M.btn('Назад','v71-player-prev','arrow-left','small',page<=0?'disabled':'')}${M.btn('Дальше','v71-player-next','arrow-right','small',page>=pages-1?'disabled':'')}</div>`;
+ const columns=['Игрок','Minecraft','Баланс','Доступ',''].map(label=>'<span>'+label+'</span>').join('');
+ const selectionHeader='<label class="rd-directory-select"><input type="checkbox" data-player-select-all aria-label="Выбрать всех на странице"'+(allChecked?' checked':'')+'><span aria-hidden="true">Выбрать страницу</span></label>';
+ const state=(kind,text)=>'<span class="rd-status" data-state="'+kind+'">'+text+'</span>';
+ const money=(value,unit)=>value!=null&&Number.isFinite(Number(value))?Number(value).toLocaleString('ru-RU')+' '+unit:'—';
+ return '<div class="rd-directory-table'+(selection?' has-selection':'')+'"><div class="rd-directory-head">'+(selection?selectionHeader:'')+columns+'</div><ul aria-label="Найденные игроки">'+rows.map(p=>{
+  const name=playerName(p),mc=p.minecraftName||'',display=E(name);
+  return '<li class="rd-directory-row">'+(selection?'<label class="rd-directory-select"><input type="checkbox" data-player-select="'+E(p.id)+'" aria-label="Выбрать '+display+'"'+(playerSelection.has(p.id)?' checked':'')+'></label>':'')
+   +'<a href="'+E(profileHref(p))+'" class="v71-player-link">'+W.head(p,36)+'<span><strong>'+display+'</strong><small>'+E(p.name&&p.name!==name?'@'+p.name:p.role||'Игрок')+'</small></span></a>'
+   +'<span class="rd-player-linkstate">'+state(linked(p)?'ok':'unknown',linked(p)?'Привязан':'Не привязан')+(mc?'<small>'+E(mc)+'</small>':'')+'</span>'
+   +'<span class="rd-player-balances" aria-label="Баланс"><strong>'+money(p.AR,'АР')+'</strong><small>'+money(p.CM,'CM')+'</small></span>'
+   +'<span class="rd-player-access">'+state(blocked(p)?'bad':'ok',blocked(p)?'Ограничен':'Активен')+'</span>'
+   +'<a class="rd-player-open btn ghost small" aria-label="Открыть профиль: '+display+'" href="'+E(profileHref(p))+'">'+icon('arrow-right')+'<span>Открыть</span></a></li>';
+ }).join('')+'</ul></div>'
+  +'<div class="rd-directory-pagination"><span>'+ (page*PAGE_SIZE+1)+'–'+(page*PAGE_SIZE+rows.length)+' из '+all.length+'</span>'
+  +M.btn('Назад','v71-player-prev','arrow-left','small',page<=0?'disabled':'')
+  +M.btn('Дальше','v71-player-next','arrow-right','small',page>=pages-1?'disabled':'')+'</div>';
 }
 function paintPlayers(resetPage=false){
  if(resetPage)X.board.set('playerPage',0);
- const host=document.getElementById('v71-player-rows');if(host)host.innerHTML=playerRows();
- const count=document.getElementById('v71-bulk-count');if(count)count.textContent='Выбрано: '+playerSelection.size;
+ const host=document.getElementById('v71-player-rows');
+ if(host)host.innerHTML=playerRows();
+ const count=document.getElementById('v71-player-count');
+ if(count)count.textContent='Найдено: '+playerWindow().all.length+' из '+s().players.length;
+ const bulkCount=document.getElementById('v71-bulk-count');
+ if(bulkCount)bulkCount.textContent='Выбрано: '+playerSelection.size;
 }
-function players(){const q=X.board.get('playerQuery')||'',scope=X.board.get('playerScope')||'all';return `<div class="v71-player-directory"><div class="v71-directory-controls"><label class="input-wrap">${icon('search')}<input id="v71-player-search" type="search" value="${E(q)}" placeholder="Ник, игровой ник или ID" aria-label="Поиск игроков"></label><select id="v71-player-scope" aria-label="Фильтр аккаунтов"><option value="all"${scope==='all'?' selected':''}>Все аккаунты</option><option value="team"${scope==='team'?' selected':''}>Команда</option><option value="blocked"${scope==='blocked'?' selected':''}>Заблокирован</option></select><span class="hint">Аккаунтов: ${playerList(q,scope).length}</span></div>${bulkBar()}<div id="v71-player-rows">${playerRows()}</div><div class="v71-inline-info">${icon('info')}Открой игрока: покупки, инвентари, наказания и действия — в его карточке.</div></div>`;}
+function players(){
+ const owner=M.me()?.id||null;if(owner!==selectionOwner){playerSelection.clear();selectionOwner=owner;}
+ const q=X.board.get('playerQuery')||'',scope=X.board.get('playerScope')||'all';
+ return '<div class="v71-player-directory rd-player-directory"><div class="rd-directory-controls">'
+  +'<label class="rd-directory-search" for="v71-player-search"><span>Поиск</span><input id="v71-player-search" type="search" value="'+E(q)+'" placeholder="Ник, имя, UUID или ID" autocomplete="off"></label>'
+  +M.btn('Сбросить','rd-player-clear','refresh','ghost small')
+  +'<label class="rd-directory-filter" for="v71-player-scope"><span>Доступ</span><select id="v71-player-scope">'
+  +[['all','Все аккаунты'],['team','Команда'],['blocked','С ограничениями'],['unlinked','Без привязки']].map(([value,label])=>'<option value="'+value+'"'+(scope===value?' selected':'')+'>'+label+'</option>').join('')
+  +'</select></label><p class="rd-directory-count" id="v71-player-count" aria-live="polite">Найдено: '+playerList(q,scope).length+' из '+s().players.length+'</p></div>'
+  +'<div id="v71-player-rows">'+playerRows()+'</div>'+bulkBar()+'</div>';
+}
+H['rd-player-clear']=()=>{
+ const search=document.getElementById('v71-player-search'),scope=document.getElementById('v71-player-scope');
+ if(!search||!scope)return;
+ search.value='';scope.value='all';X.board.set('playerQuery',null);X.board.set('playerScope',null);
+ playerSelection.clear();paintPlayers(true);search.focus();
+};
 H['v71-player-prev']=()=>{X.board.set('playerPage',Math.max((Number(X.board.get('playerPage'))||0)-1,0));paintPlayers();};
 H['v71-player-next']=()=>{X.board.set('playerPage',(Number(X.board.get('playerPage'))||0)+1);paintPlayers();};
 H['v71-bulk-run']=async()=>{
@@ -126,7 +178,7 @@ function results(query){
  const groups=[
  ['Разделы',sections.slice(0,q?10:8).map(e=>[e[1],e[2],'#admin/'+e[0],e[3]])],
  ['Игроки',people.slice(0,4).map(p=>[p.name,p.id,'#admin/players?player='+encodeURIComponent(p.id),'user'])],
- ['Действия',actions.slice(0,6).map(a=>[a.label,'Для игрока: '+target.name,'#admin/players?sub=actions&player='+encodeURIComponent(target.id)+'&find='+encodeURIComponent(a.label),a.icon||'sliders'])],
+ ['Действия',target?actions.slice(0,6).map(a=>[a.label,'Для игрока: '+target.name,'#admin/players?sub=actions&player='+encodeURIComponent(target.id)+'&find='+encodeURIComponent(a.label),a.icon||'sliders']):[]],
  ['Предметы',q?items.slice(0,6).map(p=>[p.name,p.id,'#admin/shop?sub=catalog&focus='+encodeURIComponent(p.id),'bag']):[]],
  ['Заказы',orders.slice(0,4).map(o=>[o.id,o.player+' / '+o.name,'#admin/finance?sub=orders&focus='+encodeURIComponent(o.id),'bag'])]
  ];
@@ -136,9 +188,13 @@ H['admin-search']=H['admin-command']=()=>{if(!X.canAdmin())return;M.openModal('�
 document.addEventListener('keydown',e=>{if(!document.querySelector('#v71-command-query'))return;const nodes=[...document.querySelectorAll('.v71-search-results a')];if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();const i=nodes.indexOf(document.activeElement);nodes[(i+(e.key==='ArrowDown'?1:-1)+nodes.length)%nodes.length]?.focus();}if(e.key==='Enter'&&document.activeElement.id==='v71-command-query'&&nodes[0]){e.preventDefault();nodes[0].click();}});
 V.after.push((page,tab)=>{
  if(page!=='admin')return;
+ if(!document.getElementById('rd-admin-css')){
+  const link=document.createElement('link');link.id='rd-admin-css';link.rel='stylesheet';
+  link.href=M.asset('assets/restored-dark-admin.css');document.head.append(link);
+ }
  const searchInput=document.getElementById('v71-player-search'),scopeSelect=document.getElementById('v71-player-scope'),rowsHost=document.getElementById('v71-player-rows');
- searchInput?.addEventListener('input',()=>{X.board?.set('playerQuery',searchInput.value||null);paintPlayers(true);});
- scopeSelect?.addEventListener('change',()=>{X.board?.set('playerScope',scopeSelect.value==='all'?null:scopeSelect.value);paintPlayers(true);});
+ searchInput?.addEventListener('input',()=>{X.board?.set('playerQuery',searchInput.value||null);playerSelection.clear();paintPlayers(true);});
+ scopeSelect?.addEventListener('change',()=>{X.board?.set('playerScope',scopeSelect.value==='all'?null:scopeSelect.value);playerSelection.clear();paintPlayers(true);});
  rowsHost?.addEventListener('change',e=>{
   const pageBox=e.target.closest('[data-player-select-all]'),box=e.target.closest('[data-player-select]');
   if(pageBox){playerWindow().rows.forEach(p=>pageBox.checked?playerSelection.add(p.id):playerSelection.delete(p.id));paintPlayers();}

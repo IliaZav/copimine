@@ -1,0 +1,80 @@
+/* Player utilities in the original CopiMine dark shell. Keep profile imagery
+   and mineral/green tokens, not the global light Atlas presentation. */
+body[data-surface=account] :is(.cm-player-overview,.bank-card,.bank-accounts),
+body[data-surface=settings] #cm72-skin-settings{
+  --cm-desk-rule:#344147;--cm-desk-sheet:#182126;--cm-desk-copy:#e1e9e9;--cm-desk-muted:#aab8bc;
+}
+#app .cm-player-desk{min-height:230px!important;margin-block:24px 12px;border-color:#37454b}
+#app .cm-player-desk .v71-account-intro{padding:32px 38px;max-width:min(100%,65%);min-width:0}
+#app .cm-player-desk .v71-account-intro h1{margin:0 0 11px;font-size:clamp(28px,4.7vw,50px);line-height:1.04;overflow-wrap:anywhere}
+.cm-player-nick{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 16px;color:#cfdddf}
+.cm-player-nick .btn{min-height:32px}.cm-status-dot{width:7px;height:7px;border-radius:50%;background:#a5afb3;flex:0 0 7px}.cm-status-dot.is-ready{background:var(--green)}
+.cm-player-overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(255px,300px);gap:24px;margin-top:8px;color:var(--cm-desk-copy)}
+.cm-player-overview>*{min-width:0}.cm-player-main{display:grid;gap:24px}
+.cm-player-ledger,.cm-player-journal,.cm-player-links{border:1px solid var(--cm-desk-rule);border-radius:11px;background:var(--cm-desk-sheet);padding:22px;min-width:0}
+.cm-player-overview h2{color:var(--cm-desk-copy);font-size:20px;line-height:1.2;margin:0}
+.cm-player-ledger>header,.cm-player-journal>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.cm-player-accounts{display:grid;grid-template-columns:1.15fr 1fr;border-block:1px solid var(--cm-desk-rule);gap:16px}
+.cm-player-account{padding:15px 0;display:grid;align-content:start;gap:5px;min-width:0}
+.cm-player-account+.cm-player-account{border-left:1px solid var(--cm-desk-rule);padding-left:16px}
+.cm-player-account>span,.cm-player-account p,.cm-player-note,.cm-player-links p{color:var(--cm-desk-muted);font-size:13px;margin:0}
+.cm-player-account>strong{font-variant-numeric:tabular-nums;font-size:clamp(25px,4vw,36px);line-height:1.05;overflow-wrap:anywhere}
+.cm-player-account>strong>small{font-size:.46em;color:var(--cm-desk-muted)}.cm-player-cm>strong{font-size:clamp(22px,3vw,30px)}
+.cm-player-bank-actions,.cm-player-pickup .actions{margin-top:14px;flex-wrap:wrap}
+.cm-player-sidebar{display:grid;gap:16px;align-content:start}.cm-player-links h2{margin-bottom:10px;font-size:17px}
+.cm-player-links>a{min-height:44px;display:grid;grid-template-columns:18px minmax(0,1fr) 15px;align-items:center;gap:9px;color:var(--cm-desk-copy);border-top:1px solid var(--cm-desk-rule)}
+.cm-player-links>a:hover{color:var(--green)}.cm-player-links>a svg{width:16px;height:16px}
+.cm-player-pickup-count{display:block;color:var(--green);font-size:32px;line-height:1.3;font-variant-numeric:tabular-nums}
+.cm-player-journal table{width:100%;table-layout:fixed}
+.cm-player-journal table th:last-child,.cm-bank-history table th:last-child{width:7.2rem}
+.cm-player-journal table td:first-child,.cm-bank-history table td:first-child{overflow-wrap:anywhere}
+.cm-player-journal .bank-amt,.cm-bank-history .bank-amt{font-variant-numeric:tabular-nums}
+.cm-player-journal .bank-empty,.cm-bank-history .bank-empty,.bank-overview-journal .bank-empty{color:var(--cm-desk-muted)}
+.cm-bank-journal-foot{padding-top:12px;border-top:1px solid var(--cm-desk-rule)}
+.cm-bank-history-controls{display:grid;grid-template-columns:minmax(190px,1fr) minmax(140px,auto);gap:12px;margin-bottom:13px}
+.cm-bank-history-controls label{display:grid;gap:5px;color:var(--cm-desk-copy);font-size:13px}
+.cm-bank-history-controls :is(input,select){width:100%;min-width:0}
+#cm-history-search::placeholder,#bank-pick-query::placeholder{color:#a1afb4!important}
+.cm-bank-history-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.cm-bank-history .cm-player-note{padding:6px 0 10px}
+#app .cm-bank-history :is(th, .bank-filters button),#app .bank-overview-journal th{color:#b6c4c8}
+#app .cm-bank-history .bank-filters button.active{color:var(--green)}
+.cm-bank-history [disabled]{opacity:.55}
+#app .bank-pick-list button[hidden],#app .cm-recipient-empty[hidden]{display:none!important}
+#app .bank-pick-list button{min-height:44px}
+body[data-surface=settings] #cm72-skin-settings :is(.cm72-skin-stage,input[type=file],select){background-color:#172126;color:#dce7e8}
+@media(max-width:850px){.cm-player-overview{grid-template-columns:minmax(0,1fr) minmax(210px,250px);gap:14px}}
+@media(max-width:700px){
+ #app .cm-player-desk{min-height:210px!important}
+ #app .cm-player-desk .v71-account-intro{padding:26px 18px!important;max-width:70%!important}
+ .cm-player-overview{grid-template-columns:minmax(0,1fr)}
+ .cm-player-ledger,.cm-player-journal,.cm-player-links{padding:15px}
+ .cm-player-main{gap:14px}
+ .cm-player-nick{align-items:flex-start}
+ .cm-bank-history-controls{grid-template-columns:1fr}
+ .cm-bank-history table th:last-child,.cm-player-journal table th:last-child{width:6.25rem}
+ .cm-bank-history :is(th,td),.cm-player-journal :is(th,td){padding-inline:7px!important}
+}
+@media(max-width:380px){
+ .cm-player-accounts{gap:10px}.cm-player-account+.cm-player-account{padding-left:10px}
+ #app .cm-player-desk .v71-account-intro{max-width:74%!important}
+}
+@media(prefers-reduced-motion:reduce){
+ .cm-player-overview :is(button,a),.cm-player-desk :is(button,a){animation:none!important;transition:none!important}
+}
+/* One contrast repair to the old sign-in fields, without reskinning auth. */
+body[data-surface=auth] #app input::placeholder{color:#9eabb0!important;opacity:1}
+body[data-surface=account] .bank-acc-lbl{color:#aab8bc}
+body[data-surface=shop] #app #shop-search::placeholder{color:#a1afb4!important;opacity:1}
+/* The old skin rig used a 246px stage. Fit the full figure in the shorter desk. */
+#app .cm-player-desk .cm72-account-avatar{bottom:9px}
+#app .cm-player-desk .cm72-skin-view{height:218px}
+#app .cm-player-desk .cm72-skin-model{top:-9px;scale:.84}
+#app .cm-player-desk .cm72-skin-shadow{bottom:13px}
+#app .cm-player-desk .cm72-skin-instruction{bottom:1px}
+@media(max-width:700px){
+ #app .cm-player-desk .cm72-account-avatar{bottom:8px}
+ #app .cm-player-desk .cm72-skin-view{height:188px}
+ #app .cm-player-desk .cm72-skin-model{top:-20px;scale:.71}
+}
+@media(max-width:380px){#app .cm-player-desk .cm72-skin-model{top:-22px;scale:.68}}

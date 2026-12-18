@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type Dr
 import { createRoot, type Root } from "react-dom/client";
 import { createPortal } from "react-dom";
 import type { AnalyticsModel } from "./charts";
-import type { GallerySlide } from "./coverflow-gallery";
+import { CoverflowGallery, type GallerySlide } from "./coverflow-gallery";
 
 type LegacyRouteModel = {
   page: string;
@@ -48,52 +48,62 @@ const iconMarkup = (name: string, className = "") => {
   return <span className={className} aria-hidden="true" dangerouslySetInnerHTML={{ __html: html }} />;
 };
 
-function ServerMasthead() {
-  const config = window.CM?.state?.config || {};
+function ServerHero() {
+  const model = window.CM?.state || {};
+  const config = model.config || {};
+  const heroRef = useRef<HTMLElement | null>(null);
+  const photos = [
+    { id: "spawn-day", src: "assets/photos/copimine-spawn-day.webp", position: "50% 52%" },
+    { id: "sunset-house", src: "assets/photos/copimine-sunset-house.webp", position: "50% 55%" },
+    { id: "riverside-house", src: "assets/photos/copimine-riverside-house.webp", position: "50% 60%" },
+    { id: "water-house", src: "assets/photos/copimine-water-house.webp", position: "50% 58%" },
+    { id: "night", src: "assets/photos/copimine-night.webp", position: "50% 55%" },
+  ];
+  const lines = String(config.headline || "CopiMine —\nMinecraft-сервер.").split(/\r?\n/);
+  const first = lines.shift()?.trim() || "CopiMine";
+  const second = lines.join(" ").trim();
   const address = config.serverIp || "copimine.ru";
-  const picture = "assets/photos/copimine-spawn-day";
+
+  useLayoutEffect(() => window.CMSiteMotion?.heroAtmosphere?.(heroRef.current), []);
+
   return (
-    <section className="cm-atlas" aria-labelledby="world-hero-title">
-      <div className="cm-atlas-masthead">
-        <div>
-          <h1 id="world-hero-title">CopiMine</h1>
-          <p>Сервер Minecraft Java с общим миром и торговлей.</p>
-        </div>
-        <div className="cm-atlas-join">
-          <button className="cm-atlas-address" type="button" data-action="copy-ip" aria-label={"Скопировать адрес сервера " + address}>
-            <code>{address}</code>{iconMarkup("copy")}
-          </button>
-          <a className="btn primary" href="/download.html">Как зайти</a>
+    <section ref={heroRef} className="cm72-hero cm-react-hero">
+      <div className="cm72-hero-frames" aria-hidden="true">
+        <div className="cm72-hero-camera">
+          {photos.map((photo, index) => <picture key={photo.id}>
+            {/* AVIF вдвое легче webp при том же виде; webp остаётся запасным. */}
+            <source
+              type="image/avif"
+              srcSet={[800, 1440].map(w => `${window.CM.asset(photo.src.replace(/\.webp$/, `-${w}.avif`))} ${w}w`).join(", ")}
+              sizes="100vw"
+            />
+            <img
+              className="cm72-hero-photo"
+              data-hero-frame=""
+              data-active={index === 0 ? "true" : "false"}
+              src={window.CM.asset(photo.src)}
+              style={{ objectPosition: photo.position }}
+              alt=""
+              loading={index === 0 ? "eager" : "lazy"}
+              decoding="async"
+              fetchPriority={index === 0 ? "high" : "auto"}
+            />
+          </picture>)}
         </div>
       </div>
-      <figure className="cm-atlas-photo">
-        <picture>
-          <source type="image/avif" srcSet={window.CM.asset(picture + "-800.avif") + " 800w, " + window.CM.asset(picture + "-1440.avif") + " 1440w"} sizes="(max-width: 760px) 100vw, 1160px" />
-          <img src={window.CM.asset(picture + ".webp")} alt="Террасы, дороги и деревянные дома вокруг спавна на CopiMine" width={1440} height={810} fetchPriority="high" />
-        </picture>
-        <figcaption><span>Дорога от спавна</span><a href="#map">Открыть карту {iconMarkup("arrow-up-right")}</a></figcaption>
-      </figure>
+      <div className="cm72-hero-content">
+        <h1 className="cm-react-hero-title">
+          {first}{second && <><br /><span>{second}</span></>}
+        </h1>
+        <div className="cm-react-hero-actions">
+          <a className="btn primary cm72-start" href="/download.html">Начать играть {iconMarkup("arrow-right")}</a>
+          <a className="btn ghost" href="#map">{iconMarkup("map")}Посмотреть карту</a>
+        </div>
+        <button className="cm72-address" type="button" data-action="copy-ip" aria-label={"Скопировать адрес сервера " + address}>
+          <span>{address}</span>{iconMarkup("copy")}
+        </button>
+      </div>
     </section>
-  );
-}
-
-function WorldDirectory() {
-  return (
-    <div className="cm-atlas-notes">
-      <nav className="cm-atlas-directory" aria-label="Где что найти">
-        <h2>Где что найти</h2>
-        <dl>
-          <div><dt><a href="#map">Карта мира</a></dt><dd>Спавн и опубликованные измерения.</dd></div>
-          <div><dt><a href="#shop">Лавка</a></dt><dd>Предметы за АР; выдача в игре через <code>/cmshop</code>.</dd></div>
-          <div><dt><a href="#account/bank">Банк</a></dt><dd>Остаток, переводы и история.</dd></div>
-          <div><dt><a href="#account/link">Мой профиль</a></dt><dd>Привязка ника и смена скина.</dd></div>
-        </dl>
-      </nav>
-      <aside className="cm-atlas-rift" aria-labelledby="atlas-rift-title">
-        <h2 id="atlas-rift-title">Разлом</h2>
-        <p>Командный ивент: семь волн на арене, затем бой со Стражем. Победа открывает Энд.</p>
-      </aside>
-    </div>
   );
 }
 
@@ -147,6 +157,35 @@ function GalleryLightbox({ slides, index, onClose, onStep }: {
   );
 }
 
+function ProductCard({ product }: { product: any }) {
+  const M = window.CM;
+  return (
+    <article className="product reveal">
+      <div className="product-image">
+        <span className="tag">{product.category}</span>
+        <img src={M.artifactArt?.(product) || M.asset(product.image)} alt={product.name} width={86} height={86} loading="lazy" />
+        <button className="icon-btn" type="button" data-action="product" data-id={product.id} aria-label={"Подробнее: " + product.name}>{iconMarkup("arrow-up-right")}</button>
+      </div>
+      <div className="product-body">
+        <h3><button type="button" data-action="product" data-id={product.id}>{product.name}</button></h3>
+        <p>{product.description}</p>
+        <div className="product-bottom"><span className="price">{Number(product.price).toLocaleString("ru-RU")} <small>{product.currency}</small></span><button className="btn" type="button" data-action="add-cart" data-id={product.id}>{iconMarkup("plus")}В корзину</button></div>
+      </div>
+    </article>
+  );
+}
+
+function MapPreview() {
+  return (
+    <a href="#map" className="cm72-map-image cm72-map-preview" aria-label="Открыть карту миров CopiMine">
+      <img src={window.CM.asset("assets/img/map-world.webp")} alt="" loading="lazy" decoding="async" />
+      <div className="cm72-map-preview-content">
+        <div className="cm72-map-preview-brand"><img src={window.CM.asset("assets/img/brands/bluemap.webp")} alt="BlueMap" loading="lazy" /><strong>Карта миров</strong></div>
+        <span className="cm72-map-preview-link">Открыть {iconMarkup("arrow-up-right")}</span>
+      </div>
+    </a>
+  );
+}
 
 function getGallery(): GallerySlide[] {
   return (window.CM?.state?.gallery || [])
@@ -158,9 +197,11 @@ function HomePage() {
   const M = window.CM;
   const state = M.state;
   const gallery = getGallery();
+  const items = ["return_stone", "infinite_torch", "pohuy_na_debaffy_amulet", "gde_moy_lut_blyat_compass"]
+    .map((id) => M.item(id))
+    .filter((product: any) => product?.enabled);
   const faq = (state.faq || []).filter((entry: any) => entry.published);
   const [lightbox, setLightbox] = useState<number | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const stepLightbox = (delta: number) => setLightbox((current) => {
     if (current === null || !gallery.length) return null;
     return (current + delta + gallery.length) % gallery.length;
@@ -168,23 +209,18 @@ function HomePage() {
 
   return (
     <>
-      <ServerMasthead />
-      <WorldDirectory />
-      {gallery.length > 0 && <section className="cm-atlas-gallery" aria-labelledby="atlas-gallery-title">
-        <div className="cm-atlas-section-heading">
-          <h2 id="atlas-gallery-title">Снимки с сервера</h2>
-          {gallery.length > 3 && <button className="btn ghost small" type="button" aria-expanded={showAll} aria-controls="atlas-photo-index" onClick={() => setShowAll((v) => !v)}>{showAll ? "Показать меньше" : "Все снимки"}</button>}
-        </div>
-        <ul id="atlas-photo-index">{gallery.slice(0, showAll ? gallery.length : 3).map((slide, i) => <li key={slide.id || slide.src}>
-          <button type="button" onClick={() => setLightbox(i)} aria-label={"Открыть снимок: " + slide.title}>
-            <img src={M.asset(slide.src)} alt={slide.alt || ""} loading="lazy" decoding="async" />
-            <span>{slide.title}</span>
-          </button>
-        </li>)}</ul>
-      </section>}
+      <ServerHero />
+      <CoverflowGallery slides={gallery} startIndex={window.CM72?.galleryIndex || 0} asset={M.asset} onOpen={(_, index) => setLightbox(index)} />
       {lightbox !== null && gallery[lightbox] && <GalleryLightbox slides={gallery} index={lightbox} onClose={() => setLightbox(null)} onStep={stepLightbox} />}
-      {faq.length > 0 && <section className="cm72-faq cm-atlas-faq">
-        <div><h2>Частые вопросы</h2><a className="text-link" href="#faq">Все вопросы {iconMarkup("arrow-right")}</a></div>
+      <section className="cm72-shop-section cm72-reveal cm-react-shop-section">
+        <div className="cm72-section-heading"><div><h2>Магазин</h2></div><a className="text-link" href="#shop">Весь каталог {iconMarkup("arrow-right")}</a></div>
+        <div className="product-grid four">{items.map((product: any) => <ProductCard key={product.id} product={product} />)}</div>
+      </section>
+      <section className="cm72-map-section cm72-reveal cm-react-map-section">
+        <MapPreview />
+      </section>
+      {faq.length > 0 && <section className="cm72-faq cm72-reveal">
+        <div><h2>FAQ</h2><a className="text-link" href="#faq">Все вопросы {iconMarkup("arrow-right")}</a></div>
         <div className="faq-list">{faq.map((entry: any) => <details key={entry.id || entry.question} name="cm72-faq"><summary>{entry.question}{iconMarkup("plus")}</summary><p>{entry.answer}</p></details>)}</div>
       </section>}
     </>

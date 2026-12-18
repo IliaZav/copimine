@@ -474,7 +474,7 @@ public final class LastSealController {
     private void releaseHeld(Cast c){
         if(c.heldPlayer==null)return;
         var p=service.bossPlayer(c.heldPlayer);
-        if(p!=null && service.bossParticipant(p) && p.isAlive()){
+        if(p!=null && p.level()==service.bossWorld() && p.isAlive()){
             p.setDeltaMovement(0,Math.min(0,p.getDeltaMovement().y),0);p.resetFallDistance();p.syncVelocity=true;
         }
         c.held=false;c.heldPlayer=null;

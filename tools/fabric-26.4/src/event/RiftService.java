@@ -246,6 +246,7 @@ public final class RiftService {
         }
     }
     private void recovery(String reason){
+        if(phase==EventPhase.BOSS_ACTIVE)haltGuardianHazards();
         retireSeals();
         releaseArena();
         phase=EventPhase.RECOVERY_REQUIRED;
@@ -294,7 +295,7 @@ public final class RiftService {
         return null;
     }
     void checkpointSeal(){
-        if(phase==EventPhase.BOSS_ACTIVE && state!=null && state.bossPhase==3)save();
+        if(phase==EventPhase.BOSS_ACTIVE && state!=null && state.bossPhase==3 && !save())haltGuardianHazards();
     }
     private boolean save(){
         if(state==null) return false;
@@ -2385,11 +2386,19 @@ public final class RiftService {
             return;
         }
     }
+    private void haltGuardianHazards(){
+        lastSeal.cleanup();
+        rings.clear();
+        var world=level();
+        if(world!=null){
+            for(var entity:eventEntities(world))
+                if(entity instanceof Tentacle || entity instanceof Fireball)entity.discard();
+        }
+        if(arena!=null)fx(Protocol.Fx.ARC,arena.x(),arena.y(),arena.z(),0,0,0,0,0,"guardian_clear");
+    }
     private void tickBoss(ServerLevel world){
         var boss=bossEntity();
         if(boss==null){
-            lastSeal.cleanup();
-            rings.clear();
             recovery("Страж недоступен без подтверждённого последнего удара");
             return;
         }
@@ -2620,19 +2629,17 @@ public final class RiftService {
         if(phase==EventPhase.BOSS_FINISH)return;
         state.defeated=true;
         phase=EventPhase.BOSS_FINISH;phaseTicks=400;
-        if(!save()){lastSeal.cleanup();rings.clear();return;}
+        if(!save()){haltGuardianHazards();return;}
         var boss=bossEntity();
         if(boss!=null){boss.getNavigation().stop();boss.setNoAi(true);boss.setPermanentlyInvulnerable(true);
             boss.setDeltaMovement(Vec3.ZERO);}
         director.enter(0,tick,0);
-        lastSeal.cleanup();rings.clear();
-        fx(Protocol.Fx.ARC,arena.x(),arena.y(),arena.z(),0,0,0,0,0,"guardian_clear");
+        haltGuardianHazards();
         if(boss!=null)boss.cast(me.copimine.fabric.Protocol.DEATH_CAST,400);
         playMusic(RiftSounds.BOSS_FINISH);
         fx(Protocol.Fx.CINEMATIC,arena.x(),arena.y()+2,arena.z(),14,0,0,0xFFFFFF,400,"guardian_death");
         fx(Protocol.Fx.SHAKE,boss==null?arena.x():boss.getX(),boss==null?arena.y():boss.getY(),
                 boss==null?arena.z():boss.getZ(),1,0,0,0xFFFFFF,80,"guardian_death");
-        for(var e:eventEntities(world))if(e instanceof Tentacle || e instanceof Fireball)e.discard();
         announce("Страж Разлома повержен. Последняя Печать гаснет.");
         save();broadcastState(true);
     }

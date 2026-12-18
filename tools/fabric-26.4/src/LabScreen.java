@@ -15,6 +15,8 @@ final class LabScreen extends Screen {
     private final long opened=System.nanoTime();
     private int x,y;
     private boolean sent;
+    private long sentAt;
+    private Button refresh;
     private Button start;
     LabScreen(Panel p){
         super(Component.literal("Лаборатория"));
@@ -23,7 +25,7 @@ final class LabScreen extends Screen {
     boolean selecting(){return choose;}
     private void send(String command){
         if(sent||expired()||minecraft.getConnection()==null)return;
-        sent=true;
+        sent=true;sentAt=System.nanoTime();
         minecraft.getConnection().sendCommand(command);
         if(choose)onClose();
     }
@@ -32,7 +34,16 @@ final class LabScreen extends Screen {
         start.active=validSelection();
     }
     private boolean validSelection(){
-        return minecraft.player!=null&& slots.size()>=3 && slots.stream().allMatch(s->!minecraft.player.getInventory().getItem(s).isEmpty());
+        if(minecraft.player==null||slots.size()<3)return false;
+        var ingredients=new ArrayList<net.minecraft.world.item.ItemStack>();
+        for(int slot:slots){
+            var stack=minecraft.player.getInventory().getItem(slot);
+            if(stack.isEmpty()||stack.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME)
+                    ||ingredients.stream().anyMatch(old->net.minecraft.world.item.ItemStack.isSameItemSameComponents(old,stack)))
+                return false;
+            ingredients.add(stack);
+        }
+        return true;
     }
     private final List<Button> sealActions=new ArrayList<>();
     private boolean expired(){return !choose&&(System.nanoTime()-opened)/1_000_000L>=n(7)*50L;}
@@ -40,6 +51,7 @@ final class LabScreen extends Screen {
         super.tick();
         if(choose&&start!=null)start.active=!sent&&validSelection();
         if(expired()||sent)sealActions.forEach(b->b.active=false);
+        if(refresh!=null)refresh.active=expired()||(sent&&System.nanoTime()-sentAt>=2_000_000_000L);
     }
     private final class Cell extends Button {
         private final int slot;
@@ -59,7 +71,7 @@ final class LabScreen extends Screen {
         }
     }
     @Override protected void init(){
-        x=(width-302)/2;y=(height-212)/2;sealActions.clear();
+        x=(width-302)/2;y=(height-212)/2;sealActions.clear();refresh=null;
         if(choose){
             for(int i=0;i<36;i++)addRenderableWidget(new Cell(x+12+i%9*23,y+66+i/9*23+(i>=27?4:0),(i+9)%36));
             start=addRenderableWidget(Button.builder(Component.literal("Начать варку"),b->{
@@ -70,12 +82,18 @@ final class LabScreen extends Screen {
             start.active=validSelection();
             addRenderableWidget(Button.builder(Component.literal("Сброс"),b->{slots.clear();start.active=false;})
                 .bounds(x+221,y+180,69,21).build());
-        }else for(int i=0;i<4;i++){
+        }else {for(int i=0;i<4;i++){
             int action=i;
             var b=Button.builder(Component.literal(List.of("+1","+3","Сброс","Стаб.").get(i)),ignored->
                 send("cmlab step "+data.getLast()+" "+action)).bounds(x+11+71*i,y+161,67,20).build();
             b.setTooltip(Tooltip.create(Component.literal(List.of("Шаг, +4 тепла","Рывок, +12 тепла","−24 тепла, −3 устойчивости","−9 тепла, +18 устойчивости").get(i))));
             addRenderableWidget(b);sealActions.add(b);b.active=!expired()&&!sent;
+        }
+            refresh=addRenderableWidget(Button.builder(Component.literal("Обновить"),b->{
+                var connection=minecraft.getConnection();
+                if(connection!=null){onClose();connection.sendCommand("cmlab");}
+            }).bounds(x+211,y+184,77,18).build());
+            refresh.active=expired()||(sent&&System.nanoTime()-sentAt>=2_000_000_000L);
         }
     }
     private int n(int i){return Integer.parseInt(data.get(i));}
@@ -99,6 +117,7 @@ final class LabScreen extends Screen {
             }
             for(int slot:slots){g.item(minecraft.player.getInventory().getItem(slot),x+234+k%2*28,y+75+k/2*28);k++;}
             g.text(font,"В котле "+k,x+228,y+157,0xff7fe4c8);
+            if(k>=3&&!validSelection())g.text(font,"Нужны разные обычные ингредиенты.",x+12,y+204,0xfff39e82);
         }else{
             long ms=(System.nanoTime()-opened)/1000000;
             long left=Math.max(0,(n(7)*50L-ms+999)/1000);
@@ -126,7 +145,8 @@ final class LabScreen extends Screen {
             bar(g,"Устойчивость",n(4),77,0xff67e4c4);
             bar(g,"Качество",n(5),102,0xffc48bff);
             g.text(font,"Запас ходов   "+n(6),x+148,y+130,0xfff7d29d);
-            g.text(font,"Бонус качества при "+(n(8)-10)+"–"+(n(8)+10)+"°   •   100° предел",x+14,y+189,0xffffce8c);
+            g.text(font,sent?"Печать отправлена":expired()?"Проверьте время варки":"Бонус при "+(n(8)-10)+"–"+(n(8)+10)+"°  •  предел 100°",
+                    x+14,y+189,0xffffce8c);
         }
         super.extractRenderState(g);
     }

@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import me.copimine.fabric.Panel;
+import me.copimine.fabric.Protocol;
+import me.copimine.fabric.dungeon.EditorFrame;
 import me.copimine.fabric.dungeon.DungeonLayout;
 import me.copimine.fabric.dungeon.DungeonModule;
 import me.copimine.fabric.dungeon.RuneGate;
@@ -18,6 +21,10 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.common.custom.RegistrationPayload;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
 import net.minecraft.server.MinecraftServer;
@@ -37,11 +44,13 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
     static final Path DUNGEON=Path.of("config/copimine/dungeon.layout");
     static final String GFINAL="GATE qa_simple_gate";
     boolean reload;
+    final boolean modern=Boolean.getBoolean("fixture.modernServiceMenus");
     int stage,start;
     ServerPlayer a,b,c;
     ServerLevel level;
     final List<EmbeddedChannel> channels=new ArrayList<>();
     final List<List<String>> feedback=new ArrayList<>();
+    final List<List<CustomPacketPayload>> frames=new ArrayList<>();
     BlockPos first,last;
     @Override public void onInitializeServer(){
         if(!Boolean.getBoolean("copimine.test.modules"))throw new IllegalStateException("test-only");
@@ -55,8 +64,11 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
         var p=new ServerPlayer(server,level,profile,cookie.clientInformation());
         var connection=new Connection(PacketFlow.SERVERBOUND);
         var channel=new EmbeddedChannel(connection);
-        channels.add(channel);feedback.add(new ArrayList<>());
+        channels.add(channel);feedback.add(new ArrayList<>());frames.add(new ArrayList<>());
         server.getPlayerList().placeNewPlayer(connection,p,cookie);
+        if(modern)p.connection.handleCustomPayload(new ServerboundCustomPayloadPacket(
+            new RegistrationPayload(RegistrationPayload.REGISTER,List.of(
+                Panel.ID.id(),Panel.Menu.ID.id(),Protocol.AdminFrame.ID.id(),Protocol.WorldFrame.ID.id(),EditorFrame.ID.id()))));
         return p;
     }
     void drain(){
@@ -64,9 +76,19 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
             Object msg;
             while((msg=channels.get(i).readOutbound())!=null){
                 if(msg instanceof ClientboundSystemChatPacket chat)feedback.get(i).add(chat.content().getString());
+                if(msg instanceof ClientboundCustomPayloadPacket frame)frames.get(i).add(frame.payload());
                 ReferenceCountUtil.release(msg);
             }
         }
+    }
+    <T extends CustomPacketPayload> T frame(int player,Class<T> cls){
+        drain();
+        return frames.get(player).stream().filter(cls::isInstance).map(cls::cast).reduce((a,b)->b).orElse(null);
+    }
+    List<String> electionFrame(int player){
+        Panel.Menu latest=frame(player,Panel.Menu.class);
+        check(latest!=null&&latest.panel().page().equals("vote"),"missing native election frame");
+        return latest.panel().lines();
     }
     boolean said(int player,String msg){drain();return feedback.get(player).stream().anyMatch(x->x.contains(msg));}
     void cmd(ServerPlayer p,String text){p.connection.handleChatCommand(new ServerboundChatCommandPacket(text));drain();}
@@ -90,14 +112,24 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
     }
     void electionRun(MinecraftServer s)throws Exception{
         admin(s,"cmelection admin open");phase("APPLICATIONS");
+        if(modern){cmd(a,"cmelection menu");check(electionFrame(0).get(8).equals("apply"),"eligible application missing");}
         cmd(a,"cmelection apply Improve the roads");
         cmd(b,"cmelection apply Improve the depot");
         check(said(0,"Заявка принята")&&said(1,"Заявка принята"),"candidate application rejected");
+        if(modern){
+            var submitted=electionFrame(0);
+            check(submitted.get(8).equals("browse")&&submitted.get(6).contains("на рассмотрении"),"applicant did not get live confirmation");
+        }
         cmd(c,"cmelection admin review");phase("APPLICATIONS");
         admin(s,"cmelection admin review");phase("REVIEW");
         admin(s,"cmelection admin approve "+a.getName().getString());
         admin(s,"cmelection admin approve "+b.getName().getString());
         admin(s,"cmelection admin campaign");phase("CAMPAIGN");
+        if(modern){
+            cmd(c,"cmelection menu");check(electionFrame(2).get(8).equals("browse"),"unregistered player offered editing");
+            cmd(a,"cmelection menu");check(electionFrame(0).get(8).equals("edit")&&electionFrame(0).get(9).equals("Improve the roads"),
+                "candidate did not get own real program");
+        }
         cmd(a,"cmelection program Better roads for all");check(said(0,"Программа обновлена"),"campaign edit failed");
         admin(s,"cmelection admin debates");phase("DEBATES");
         cmd(c,"cmelection vote "+a.getName().getString());
@@ -115,6 +147,8 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
         vote(a,B);vote(b,A);vote(c,A);vote(c,B);
         check(said(2,"Голос уже учтён"),"second-round duplicate not denied");
         check(A.toString().equals(election().getProperty("vote."+C)),"repeat changed ballot");
+        if(modern)check(electionFrame(2).get(6).equals("Ваш голос принят")&&electionFrame(2).get(5).isEmpty(),
+            "voted account still receives a ballot");
         admin(s,"cmelection admin close");elected();
         cmd(c,"cmelection results");
         check(said(2,"голосов 3"),"client command results count");
@@ -123,6 +157,19 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
     void operator(MinecraftServer s){
         s.getPlayerList().op(new NameAndId(c.getGameProfile()),Optional.empty(),Optional.empty());
         check(c.permissions().hasPermission(Permissions.COMMANDS_ADMIN),"operator permissions not applied");
+    }
+    void adminWorldScreens(){
+        cmd(a,"cmadmin gui");check(frame(0,Protocol.AdminFrame.class)==null,"non-operator received admin menu");
+        cmd(c,"cmadmin gui");
+        var admin=frame(2,Protocol.AdminFrame.class);check(admin!=null&&admin.online()==3,"admin did not receive actual status");
+        cmd(c,"cmworld nether open");
+        cmd(c,"cmworld gui");
+        var world=frame(2,Protocol.WorldFrame.class);
+        check(world!=null&&world.nether()&&world.radius()>0,"world frame did not reflect the committed setting");
+        cmd(c,"cmworld nether close confirm");
+        cmd(c,"cmworld gui");
+        check(!frame(2,Protocol.WorldFrame.class).nether(),"closed world not reflected");
+        System.out.println("COPIMINE_NATIVE_ADMIN_UI PASS authorized status, real world open + close, native state frames");
     }
     DungeonLayout.Area gate()throws Exception{return DungeonLayout.load(DUNGEON).find(DungeonLayout.Kind.GATE,G);}
     void snap(ServerPlayer p,BlockPos x){p.snapTo(x.getX()+.5,x.getY(),x.getZ()+.5,0,0);}
@@ -141,6 +188,11 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
         cmd(c,"cmdungeon gate set "+G);check(said(2,GFINAL+" • set"),"set command not acknowledged");
         var file=gate();check(file!=null&&!file.enabled()&&file.box().sizeX()==3&&file.box().sizeY()==3&&file.box().sizeZ()==1,"unexpected file coordinates");
         cmd(c,"cmdungeon gate show "+G);check(said(2,GFINAL+" • show"),"show command did not read gate");
+        if(modern){
+            cmd(c,"cmdungeon editor");
+            var editor=frame(2,EditorFrame.class);
+            check(editor!=null&&editor.names().contains("GATE."+G+":0")&&editor.boxes().size()==1,"editor did not receive named gate plus geometry");
+        }
         cmd(c,"cmdungeon gate close "+G);check(said(2,GFINAL+" • close"),"close command not acknowledged");
     }
     boolean gateBlocks(boolean closed){
@@ -162,7 +214,7 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
                 c=join(server,C,"DungeonTester");
                 if(!reload){
                     electionRun(server);
-                    operator(server);createGate();stage=1;
+                    operator(server);if(modern)adminWorldScreens();createGate();stage=1;
                 }else{
                     elected();
                     cmd(c,"cmelection results");check(said(2,"голосов 3"),"results not restored");

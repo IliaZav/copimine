@@ -62,7 +62,7 @@ run() {
       -u COPIMINE_FEED_TOKEN -u COPIMINE_PRIVATE_TOKEN \
       -u COPIMINE_ECONOMY_TOKEN -u COPIMINE_ALCHEMY_TOKEN \
       COPIMINE_FEED_PORT=0 timeout 100s "${java_bin}java" \
-      "-Djava.io.tmpdir=$TMPDIR" -Dcopimine.test.modules=true "$@" \
+      "-Djava.io.tmpdir=$TMPDIR" -Dcopimine.test.modules=true "-Dfixture.modernServiceMenus=${MODERN_SERVICE_MENUS:-false}" "$@" \
       -Xms384m -Xmx1000m -jar fabric-server-launch.jar nogui > "$out/$mode.log" 2>&1; then
     tail -60 "$out/$mode.log" >&2
     return 1
@@ -75,5 +75,8 @@ run() {
 run run
 grep -F 'COPIMINE_ELECTION_USER_FIXTURE PASS' "$out/run.log"
 grep -F 'COPIMINE_DUNGEON_USER_FIXTURE PASS' "$out/run.log"
+if [[ ${MODERN_SERVICE_MENUS:-false} == true ]]; then
+  grep -F 'COPIMINE_NATIVE_ADMIN_UI PASS' "$out/run.log"
+fi
 run reload -Dcopimine.test.modules.reload=true
 grep -F 'COPIMINE_MODULES_RELOAD PASS' "$out/reload.log"

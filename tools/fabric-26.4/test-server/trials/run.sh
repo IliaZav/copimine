@@ -11,7 +11,7 @@ jbin=${JAVA_HOME:+$JAVA_HOME/bin/}
 root=${COPIMINE_QA_DIR:-${TMPDIR:-/tmp}}
 out=$(mktemp -d "$root/copimine-trial.XXXXXX")
 mkdir -p "$out/dependencies" "$out/classes" "$out/server/mods" "$out/jtmp"
-export JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=3 -XX:-UsePerfData -Djava.io.tmpdir=$out/jtmp"
+export JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -XX:+UseSerialGC -XX:-UsePerfData -Djava.io.tmpdir=$out/jtmp"
 echo "EVIDENCE $out/runtime.log"
 (
   cd "$out/dependencies"
@@ -53,7 +53,7 @@ PROPERTIES
 start_fixture(){
     local logfile=$1
     shift
-    env -u COPIMINE_WEBHOOK_URL -u COPIMINE_FEED_TOKEN -u COPIMINE_PRIVATE_TOKEN -u COPIMINE_SITE_BRIDGE_TOKEN       COPIMINE_FEED_PORT=0 timeout 210 "${jbin}java"       -Dcopimine.test.trials=true -Dcopimine.test.trials.expanded=true "$@" -Xms384m -Xmx1000m       -jar fabric-server-launch.jar nogui > "$logfile" 2>&1 || { tail -100 "$logfile"; return 1; }
+    env -u COPIMINE_WEBHOOK_URL -u COPIMINE_FEED_TOKEN -u COPIMINE_PRIVATE_TOKEN -u COPIMINE_SITE_BRIDGE_TOKEN       COPIMINE_FEED_PORT=0 timeout 210 "${jbin}java"       -Dcopimine.test.trials=true -Dcopimine.test.trials.expanded=true "$@" -Xms224m -Xmx640m       -jar fabric-server-launch.jar nogui > "$logfile" 2>&1 || { tail -100 "$logfile"; return 1; }
 }
 if [[ ${1:-trials} == recovery ]]; then
     mkdir -p config/copimine

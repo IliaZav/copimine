@@ -34,6 +34,13 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LayeredCauldronBlock;
+import net.minecraft.world.phys.BlockHitResult;
 
 public final class ModulesFixture implements DedicatedServerModInitializer {
     static final UUID A=UUID.fromString("6b650f21-501d-4c7f-89f3-dd9100226a31");
@@ -171,6 +178,57 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
         check(!frame(2,Protocol.WorldFrame.class).nether(),"closed world not reflected");
         System.out.println("COPIMINE_NATIVE_ADMIN_UI PASS authorized status, real world open + close, native state frames");
     }
+    Panel labFrame(String page){
+        drain();
+        return frames.get(2).stream().filter(Panel.class::isInstance).map(Panel.class::cast)
+            .filter(p->p.page().equals(page)).reduce((a,b)->b).orElse(null);
+    }
+    void physicalAlchemy(){
+        var spawn=level.getRespawnData().pos();
+        int y=level.getHeight(Heightmap.Types.MOTION_BLOCKING,spawn.getX(),spawn.getZ())+4;
+        var pos=new BlockPos(spawn.getX()+12,y,spawn.getZ()+4);
+        level.getChunkAt(pos);
+        level.setBlock(pos.below(),Blocks.MAGMA_BLOCK.defaultBlockState(),3);
+        level.setBlock(pos,Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,3),3);
+        c.snapTo(pos.getX()-1.5,pos.getY(),pos.getZ()+.5,-90,26);
+        var inv=c.getInventory();
+        inv.setItem(1,new ItemStack(Items.STICK,2));
+        inv.setItem(2,new ItemStack(Items.SAND,2));
+        inv.setItem(3,new ItemStack(Items.COBBLESTONE,2));
+        var ray=c.pick(5,1,false);
+        check(ray instanceof BlockHitResult hit&&hit.getBlockPos().equals(pos),"fixture ray missed the actual cauldron");
+        c.gameMode.useItemOn(c,level,ItemStack.EMPTY,InteractionHand.MAIN_HAND,(BlockHitResult)ray);
+        var recipes=labFrame("recipes");
+        check(recipes!=null&&recipes.lines().equals(List.of("1")),"real cauldron did not open fixture catalog");
+        cmd(c,"cmlab start 1_2_3 "+recipes.lines().getFirst());
+        check(inv.getItem(1).getCount()==1&&inv.getItem(2).getCount()==1&&inv.getItem(3).getCount()==1,
+            "ingredient consumption differs from the native screen");
+        int seen=-1;
+        for(int i=0;i<32&&labFrame("lab")==null;i++){
+            var puzzle=labFrame("labPlay");
+            check(puzzle!=null&&puzzle.lines().size()==10,"missing real rune state");
+            var data=puzzle.lines();
+            int stage=Integer.parseInt(data.get(0));
+            check(stage>=seen&&stage<4,"unexpected rune stage");
+            seen=stage;
+            int dial=Integer.parseInt(data.get(1)),target=Integer.parseInt(data.get(2));
+            int delta=Math.floorMod(target-dial,7);
+            int action=Integer.parseInt(data.get(3))>88?2:delta>=3||delta==0?1:0;
+            cmd(c,"cmlab step "+data.getLast()+" "+action);
+        }
+        var result=labFrame("lab");
+        check(result!=null&&result.lines().get(1).contains("Печати собраны"),"native brew was not completed");
+        int count=0;
+        for(int slot=0;slot<36;slot++){
+            var item=inv.getItem(slot);
+            if(!item.isEmpty()&&BuiltInRegistries.ITEM.getKey(item.getItem()).getPath().equals("narcotic_borshevik"))count+=item.getCount();
+        }
+        check(count>=1&&count<=3,"real brew output missing");
+        check(level.getBlockState(pos).is(Blocks.CAULDRON),"completed cauldron was not drained");
+        level.setBlock(pos,Blocks.AIR.defaultBlockState(),3);
+        level.setBlock(pos.below(),Blocks.AIR.defaultBlockState(),3);
+        System.out.println("COPIMINE_NATIVE_ALCHEMY_UI PASS real cauldron click, exact inventory, four runes, receipt and item");
+    }
     DungeonLayout.Area gate()throws Exception{return DungeonLayout.load(DUNGEON).find(DungeonLayout.Kind.GATE,G);}
     void snap(ServerPlayer p,BlockPos x){p.snapTo(x.getX()+.5,x.getY(),x.getZ()+.5,0,0);}
     void loadArea(){
@@ -214,7 +272,7 @@ public final class ModulesFixture implements DedicatedServerModInitializer {
                 c=join(server,C,"DungeonTester");
                 if(!reload){
                     electionRun(server);
-                    operator(server);if(modern)adminWorldScreens();createGate();stage=1;
+                    operator(server);if(modern){adminWorldScreens();physicalAlchemy();}createGate();stage=1;
                 }else{
                     elected();
                     cmd(c,"cmelection results");check(said(2,"голосов 3"),"results not restored");

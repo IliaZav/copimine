@@ -55,6 +55,20 @@ view-distance=4
 simulation-distance=4
 PROPERTIES
 
+if [[ ${MODERN_SERVICE_MENUS:-false} == true ]]; then
+  # Synthetic cookbook for local QA only. Never read or package the private production formulas.
+  mkdir -p config/copimine
+  python3 -B - <<'PYCOOK' > config/copimine/alchemy.json
+from itertools import combinations
+import json
+names = "borshevik chups drun feta girion kola sbp sos ashveil soulfire voidtear".split()
+materials = "stick sand cobblestone dirt gravel wheat paper string leather coal charcoal flint".split()
+print(json.dumps({"revision":1,"recipes":{
+    name:{"ingredients":list(selected),"seconds":60,"yieldLimit":3,"nether":name in names[-3:],"enabled":True}
+    for name,selected in zip(names,combinations(materials,3))}}))
+PYCOOK
+fi
+
 run() {
   local mode=$1
   shift
@@ -77,6 +91,7 @@ grep -F 'COPIMINE_ELECTION_USER_FIXTURE PASS' "$out/run.log"
 grep -F 'COPIMINE_DUNGEON_USER_FIXTURE PASS' "$out/run.log"
 if [[ ${MODERN_SERVICE_MENUS:-false} == true ]]; then
   grep -F 'COPIMINE_NATIVE_ADMIN_UI PASS' "$out/run.log"
+  grep -F 'COPIMINE_NATIVE_ALCHEMY_UI PASS' "$out/run.log"
 fi
 run reload -Dcopimine.test.modules.reload=true
 grep -F 'COPIMINE_MODULES_RELOAD PASS' "$out/reload.log"

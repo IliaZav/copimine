@@ -1652,8 +1652,6 @@ public final class RiftService {
             fb.discard();return;
         }
         fb.setPos(next);
-        if(!fb.getDeltaMovement().equals(Vec3.ZERO)&&tick%3==0)
-            world.sendParticles(fb.reflected?ParticleTypes.SOUL_FIRE_FLAME:ParticleTypes.FLAME,fb.getX(),fb.getY(),fb.getZ(),2,.2,.2,.2,.01);
         if(phase==EventPhase.WAVE_4){waveFourHit(fb,previous,next);return;}
         if((phase==EventPhase.WAVE_7 || fb.entityTags().contains("copimine.trial_spear"))
                 && (!(world.getEntity(fb.owner()) instanceof Archmage mage) || !trialActive(mage))){

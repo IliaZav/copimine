@@ -4,14 +4,17 @@ set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
 release=$(cd "$src/../../../build/fabric-26.4" && pwd)
 mode=${1:-combat}
+opt_extra=()
 case "$mode" in
     combat) opt=copimine.test.runtime; marker=COPIMINE_COMBAT_FIXTURE ;;
     siege) opt=copimine.test.siege; marker=COPIMINE_SIEGE_TERRAIN ;;
+    siege-stairs) opt=copimine.test.siege; marker=COPIMINE_SIEGE_STAIRS; opt_extra+=(-Dcopimine.test.siege.stairs=true) ;;
+    siege-artillery) opt=copimine.test.siege; marker=COPIMINE_SIEGE_ARTILLERY; opt_extra+=(-Dcopimine.test.siege.artillery=true) ;;
     waves) opt=copimine.test.waves; marker=COPIMINE_WAVES_FIXTURE ;;
     party-wipe) opt=copimine.test.partyWipe; marker=COPIMINE_PARTY_WIPE ;;
     late-guardian) opt=copimine.test.lateGuardian; marker=COPIMINE_LATE_GUARDIAN ;;
     continuous) opt=copimine.test.continuous; marker=COPIMINE_CONTINUOUS ;;
-    *) echo "Fixture must be combat, siege, waves, party-wipe, late-guardian or continuous" >&2; exit 2 ;;
+    *) echo "Fixture must be combat, siege, siege-stairs, siege-artillery, waves, party-wipe, late-guardian or continuous" >&2; exit 2 ;;
 esac
 # Wall-clock watchdog, independent of the test's own event-tick budget.
 limit=${COPIMINE_FIXTURE_TIMEOUT:-200}
@@ -46,14 +49,17 @@ enforce-secure-profile=true
 server-ip=127.0.0.1
 server-port=$port
 enable-status=false
+pause-when-empty-seconds=0
 level-name=fixture-flat
 level-type=minecraft:flat
 generate-structures=false
 view-distance=5
 simulation-distance=5
 PROPERTIES
+cap=${COPIMINE_FIXTURE_HEAP_MB:-1200}
+[[ "$cap" =~ ^[0-9]{3,4}$ ]] && ((10#$cap>=512&&10#$cap<=1500)) || exit 2
 launch() {
-    COPIMINE_FEED_PORT=0 timeout "$limit" java "-D$opt=true" "-Dcopimine.test.siege.stages=${2:-2}" -Xms512m -Xmx1500m \
+    COPIMINE_FEED_PORT=0 timeout "$limit" java "-D$opt=true" "${opt_extra[@]}" "-Dcopimine.test.siege.stages=${2:-2}" -Xms224m "-Xmx${cap}m" \
         -jar fabric-server-launch.jar nogui > "$1" 2>&1 || { tail -80 "$1"; return 1; }
 }
 if [[ "$mode" == late-guardian ]]; then

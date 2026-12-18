@@ -3,6 +3,7 @@ package me.copimine.client;
 import me.copimine.fabric.GuardianArc;
 import me.copimine.fabric.Protocol;
 import me.copimine.fabric.SiegeBallistics;
+import static me.copimine.endevent.domain.RamMovingEarthquakePolicy.*;
 import net.minecraft.world.phys.Vec3;
 
 /** World-space spell meshes. The server already supplies the committed frame, geometry and lifetime. */
@@ -40,7 +41,15 @@ public final class RiftSpellGeometry {
                     label.equals("guardian_eruption"),label.equals("guardian_fissure_live"));
             case Protocol.Fx.ARC -> arc(vertices,f,p,r,t,n,pigment);
             case Protocol.Fx.FRONT -> front(vertices,p,r,age,f.ticks(),f.b(),n,pigment);
-            case Protocol.Fx.RING -> ring(vertices,p,f.a()>0?r:12,t,n,pigment,label);
+            case Protocol.Fx.RING -> {
+                if(SiegeFxIds.warning(label) && SiegeFxIds.identified(label) && f.b()!=1){
+                    var face=switch((int)f.b()){
+                        case 0->new Vec3(0,-1,0);case 2->new Vec3(0,0,-1);case 3->new Vec3(0,0,1);
+                        case 4->new Vec3(-1,0,0);case 5->new Vec3(1,0,0);default->UP;
+                    };
+                    ring(surface(vertices,p.add(face.scale(.065)),face),Vec3.ZERO,r,t,n,pigment,label);
+                }else ring(vertices,p,f.a()>0?r:12,t,n,pigment,label);
+            }
             case Protocol.Fx.BEAM -> beam(vertices,p,end,t,n,pigment,label);
             case Protocol.Fx.BATTERY -> battery(vertices,p,end,age,n,pigment,label);
             case Protocol.Fx.SWEEP -> {
@@ -117,7 +126,7 @@ public final class RiftSpellGeometry {
     }
 
     private static void battery(Sink out,Vec3 p,Vec3 target,double age,int detail,int color,String label){
-        boolean cannon=label.equals("cannon");
+        boolean cannon=SiegeFxIds.cannon(label);
         var flight=new SiegeBallistics(p,target,cannon);
         var at=flight.at(age);
         var past=flight.at(Math.max(0,age-.9));
@@ -134,9 +143,15 @@ public final class RiftSpellGeometry {
             if(tail.equals(at))continue;
             tube(out,tail,at,.062+.024*(3-i),.06,5,Material.DUST,tint(color,125-22*i),false);
         }
-        // Same landing footprint as server splash (3 blocks); an interrupted
-        // flight is removed by the existing BATTERY cancellation packet.
-        annulus(out,target.add(0,.045,0),3,.082,.065,0,TAU,22,Material.CURRENT,tint(color,154));
+        if(age<7){
+            double heat=1-age/7;
+            var mouth=flight.at(0);
+            tube(out,mouth,mouth.add(axis.scale(.74*heat+.03)),.23+.17*heat,.05,8,
+                    Material.CURRENT,tint(mix(color,CREAM,.45),197*heat),true);
+        }
+        // Old replays have no keyed floor warning. For the new packet the
+        // warning coordinates are the visible collision, not this curve's end.
+        if(!SiegeFxIds.identified(label))annulus(out,target.add(0,.045,0),3,.082,.065,0,TAU,22,Material.CURRENT,tint(color,154));
     }
 
     private static void geyser(Sink out,Vec3 base,double radius,double height,double t,int detail,int color,boolean square,boolean fissure){
@@ -209,7 +224,8 @@ public final class RiftSpellGeometry {
     }
 
     private static void ring(Sink out,Vec3 p,double radius,double t,int detail,int color,String label){
-        boolean fixed=label.endsWith("warn") || label.endsWith("warning");
+        boolean siege=SiegeFxIds.warning(label);
+        boolean fixed=siege || label.endsWith("warn") || label.endsWith("warning");
         boolean burst=label.equals("trial_burst_contact");
         double fade=Math.min(1,(1-t)*3.6);
         double r=fixed?radius:Math.max(.14,radius*t);
@@ -218,8 +234,8 @@ public final class RiftSpellGeometry {
         if(label.equals("slam"))r=Math.max(.16,r-.30);
         annulus(out,p,r,half,burst?.36*(1-t)+.03:.11,0,TAU,24+8*detail,
                 fixed?Material.CRYSTAL:Material.CURRENT,tint(color,fixed?138+65*t:163*fade));
-        if(label.equals("siege_warning") || label.equals("trial_burst_warning")){
-            int count=label.equals("siege_warning")?4:6;
+        if(siege || label.equals("trial_burst_warning")){
+            int count=siege?4:6;
             for(int i=0;i<count;i++){
                 var at=angle(p,r,TAU*i/count,.06+.33*t);
                 crystal(out,at,UP,.065,.132+.19*t,4,Material.CRYSTAL,tint(color,152+42*t));
@@ -252,6 +268,30 @@ public final class RiftSpellGeometry {
             crystal(out,at,normal,(stone?.14:.09)+i*.012,(stone?.55:.32)*(1-.28*t),
                     stone?6:5,stone?Material.STONE:Material.CRYSTAL,tint(color,(stone?193:170)*fade));
         }
+    }
+
+    private static Sink surface(Sink out,Vec3 base,Vec3 normal){
+        var u=orthogonal(normal);var w=u.cross(normal).normalize();
+        return (a,b,c,d,m,color)->out.face(world(base,u,normal,w,a),world(base,u,normal,w,b),
+                world(base,u,normal,w,c),world(base,u,normal,w,d),m,color);
+    }
+    private static Vec3 world(Vec3 base,Vec3 x,Vec3 y,Vec3 z,Vec3 value){
+        return base.add(x.scale(value.x)).add(y.scale(value.y)).add(z.scale(value.z));
+    }
+
+    public static void trample(Protocol.Shock f,double age,Vec3 camera,int lod,Sink out){
+        if(age<0 || age>=BEAT_FRONT_TICKS || !finite(f.x(),f.y(),f.z(),age,camera.x,camera.y,camera.z))return;
+        double step=FRONT_MAX_RADIUS/BEAT_FRONT_TICKS;
+        double edge=Math.min(FRONT_MAX_RADIUS,(age+1)*step),behind=Math.max(0,edge-step);
+        double fade=Math.min(1,(BEAT_FRONT_TICKS-age)/4);
+        var p=new Vec3(f.x(),f.y()+.055,f.z()).subtract(camera);
+        int color=f.finale()?0xE5A967:0xBE8FD9;
+        int segments=36+8*Math.clamp(lod,0,2);
+        annulus(out,p,(edge+behind)*.5,(edge-behind)*.5,f.finale()?.34:.21,0,TAU,segments,
+                Material.CRYSTAL,tint(color,208*fade));
+        // A shorter, non-damaging dust wake behind the shared leading edge.
+        if(behind>.65)annulus(out,p,behind-.25,.25,.11,0,TAU,segments,
+                Material.DUST,tint(color,87*fade));
     }
 
     private static void boxBorder(Sink out,Vec3 p,double radius,double width,double height,Material m,int color){

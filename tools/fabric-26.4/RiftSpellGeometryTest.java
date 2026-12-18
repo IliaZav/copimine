@@ -49,12 +49,29 @@ public final class RiftSpellGeometryTest {
         var front=mesh(fx(Protocol.Fx.FRONT,32,.41,0,36,"guardian_ring_wave"),12,Vec3.ZERO,2);
         check(front.stream().flatMap(f->f.vertices().stream()).allMatch(p->Math.abs(Math.IEEEremainder(Math.atan2(p.z,p.x)-.41,Math.PI))>=.38-1e-7),
                 "front covers one of its two server-safe exit gaps");
-        var launch=new Protocol.Fx(Protocol.Fx.BATTERY,-3,11,0,19,0,4,0xffb76b,48,"cannon");
+        var launch=new Protocol.Fx(Protocol.Fx.BATTERY,-3,11,0,19,0,4,0xffb76b,48,"cannon:10:2");
         var shot=new SiegeBallistics(new Vec3(launch.x(),launch.y(),launch.z()),new Vec3(launch.a(),launch.b(),launch.c()),true);
         var battery=mesh(launch,18.75,Vec3.ZERO,2);
         check(battery.stream().filter(f->f.material()==RiftSpellGeometry.Material.STONE).flatMap(f->f.vertices().stream())
                 .allMatch(p->p.distanceTo(shot.at(18.75))<.8),"rendered projectile strayed from the native mortar trajectory");
         var ring=mesh(fx(Protocol.Fx.RING,3,0,0,24,"siege_warning"),9,Vec3.ZERO,2);
+        var wallWarning=mesh(fx(Protocol.Fx.RING,3,4,36,64,"siege_warning:10:2"),9,Vec3.ZERO,2);
+        check(wallWarning.stream().flatMap(f->f.vertices().stream()).mapToDouble(v->v.y).max().orElseThrow()>2.9,
+                "clipped mortar warning does not mark its actual wall face");
+        var shellA=fx(Protocol.Fx.BATTERY,9,0,2,48,"cannon:10:2");
+        var shellB=fx(Protocol.Fx.BATTERY,9,0,2,48,"cannon:10:3");
+        var warningA=fx(Protocol.Fx.RING,3,1,48,72,"siege_warning:10:2");
+        var movedWarningA=fx(Protocol.Fx.RING,3,4,12,12,"siege_warning:10:2");
+        var impact=fx(Protocol.Fx.BATTERY,9,0,2,0,"impact:10:2");
+        check(SiegeFxIds.terminal(shellA,impact)&&SiegeFxIds.terminal(warningA,impact)&&!SiegeFxIds.terminal(shellB,impact),
+                "one impacting shell must not remove another identical target");
+        check(SiegeFxIds.refresh(warningA,movedWarningA)&&!SiegeFxIds.refresh(shellA,movedWarningA),"terrain refresh replaces only its keyed warning");
+        check(SiegeFxIds.terminal(shellB,fx(Protocol.Fx.BATTERY,0,0,0,0,"cancel:10"))
+                && !SiegeFxIds.terminal(shellB,fx(Protocol.Fx.BATTERY,0,0,0,0,"cancel:11")),"tower scoped cancellation");
+        var stomp=new ArrayList<Vec3>();
+        RiftSpellGeometry.trample(new Protocol.Shock(100,0,0,0,true),18,Vec3.ZERO,2,(a,b,c,d,m,color)->stomp.addAll(List.of(a,b,c,d)));
+        check(!stomp.isEmpty()&&Math.abs(stomp.stream().mapToDouble(Vec3::horizontalDistance).max().orElseThrow()-26*19/36.0)<1e-6,
+                "hoof shock mesh does not follow the real leading hit radius");
         check(ring.stream().anyMatch(f->f.b.subtract(f.a).cross(f.c.subtract(f.a)).y>.0001),"landing zone faces downward from the player's view");
         var sweep=fx(Protocol.Fx.SWEEP,12,1,0,44,"guardian_sweep");
         check(mesh(sweep,18,Vec3.ZERO,2).stream().flatMap(f->f.vertices().stream()).mapToDouble(v->v.y).distinct().count()>4,

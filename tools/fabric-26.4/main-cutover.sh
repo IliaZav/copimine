@@ -16,6 +16,7 @@ expected_sql=20bb517dd75b4a3d3ffb2b726e705e9811abc0bfdff69b564e360088ff27e3f8
 src=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 scan="$src/legacy_ar_audit.py"
 admission="$src/main-admission-guard.sh"
+witness="$src/main-save-witness.py"
 usage() {
   printf '%s\n' 'Usage: main-cutover.sh check|apply CANDIDATE.jar EXPECTED_SHA MIGRATION_019.sql' \
    'Required for apply (explicit out-of-band confirmations): COPIMINE_APPROVE_CUTOVER=server-rpgrp/25565' \
@@ -88,7 +89,7 @@ want=$3
 migration=$(realpath -- "$4")
 [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die 'invalid candidate checksum'
 [[ "$candidate" != "$root/"* && "$migration" != "$root/"* ]] || die 'input must be staged outside live root'
-test -f "$candidate" -a -f "$migration" -a -f "$scan" || die 'missing staged input'
+test -f "$candidate" -a -f "$migration" -a -f "$scan" -a -f "$witness" || die 'missing staged input'
 test "$(sha "$candidate")" = "$want" || die 'candidate checksum differs'
 test "$(sha "$migration")" = "$expected_sql" || die '019 checksum differs'
 python3 - "$candidate" <<'PY'
@@ -140,6 +141,15 @@ installed=0
 db_applied=0
 site_paused=0
 new_started=0
+witness_pid=
+clear_witness(){
+  if [[ -n "$witness_pid" ]]; then
+    # Only the child witness created by this script; never signals the game.
+    kill -TERM "$witness_pid" 2>/dev/null || true
+    wait "$witness_pid" 2>/dev/null || true
+    witness_pid=
+  fi
+}
 restore_cold_runtime(){
   guard_remaining 300 || return 1
   test "$(stat -c %d "$root/..")" = "$(stat -c %d "$out")" || return 1
@@ -198,6 +208,7 @@ rollback(){
   local rc=$? service
   (( rc )) || return 0
   set +e
+  clear_witness
   printf 'CUTOVER_FAILED rc=%s backup=%s sql019_committed=%s\n' "$rc" "$out" "$db_applied" >&2
   rollback_game || printf 'BASELINE_GAME_RESTART_REQUIRES_OPERATOR\n' >&2
   # Old site remains compatible with additive 019, so it may be resumed even if
@@ -222,14 +233,42 @@ test "$(sql_read -c "SELECT count(*) FROM copimine.artifact_pending_deliveries W
 test "$(slcount)" = 0 || die 'a player appeared before stop'
 test "$(external_sessions)" = 0 || die 'some external TCP sessions remain before stop'
 guard_remaining 1100 || die 'admission guard no longer verified before stop'
-when=$(date -u '+%F %T UTC')
+# Empty pause alone calls save with flush=false. A textual "Saving worlds"
+# line is emitted BEFORE disk flushes, and Java's concurrent logger shutdown
+# can suppress it altogether. Witness the owned lock's explicit final release
+# and close from the actual original Server thread after vanilla's save path,
+# plus preservation/rotation of the original level.dat, before the next boot.
+old_pid=$(systemctl show "$unit" -p MainPID --value)
+old_inv=$(systemctl show "$unit" -p InvocationID --value)
+[[ "$old_pid" =~ ^[1-9][0-9]+$ && "$old_inv" =~ ^[a-f0-9]{32}$ ]] || die 'no original process identity'
+pause_seen(){
+  journalctl -q "_SYSTEMD_INVOCATION_ID=$old_inv" --no-pager -o cat | awk '
+    /Server empty for [0-9]+ seconds, pausing/ {paused=1}
+    /joined the game|logged in with entity id|[Rr]esuming|[Uu]npausing/ {paused=0}
+    END{exit !paused}'
+}
+pause_seen || die 'original empty-server pause not positively observed'
+python3 -I "$witness" --pid "$old_pid" --world "$world" --unit "$unit" --invocation "$old_inv" \
+  --timeout 120 --ready-file "$out/save-witness.armed" --proof-file "$out/save-witness.proof" \
+  >"$out/save-witness.log" 2>&1 &
+witness_pid=$!
+for i in {1..100}; do
+  [[ ! -s "$out/save-witness.armed" ]] || break
+  kill -0 "$witness_pid" 2>/dev/null || die 'native save witness could not be armed'
+  sleep .1
+done
+grep -Eq "^WITNESS_ARMED pid=${old_pid} tid=[0-9]+ fd=[0-9]+ invocation=${old_inv}$" "$out/save-witness.armed" || die 'native save witness not armed'
+test "$(systemctl show "$unit" -p MainPID --value)" = "$old_pid" || die 'original pid changed'
+test "$(systemctl show "$unit" -p InvocationID --value)" = "$old_inv" || die 'original invocation changed'
+test "$(slcount)" = 0 && test "$(external_sessions)" = 0 && pause_seen || die 'idle admission changed before stop'
 stopped=1
 systemctl stop "$unit"
 test "$(systemctl show "$unit" -p MainPID --value)" = 0 || die 'Java still running'
 test -z "$(ss -H -ltn 'sport = :25565')" || die 'game port still listening'
-if ! journalctl -u "$unit" --since "$when" --no-pager -o cat | awk '/Saving worlds/ {seen=1} END{exit !seen}'; then
-   die 'graceful game save not confirmed'
-fi
+if wait "$witness_pid"; then witness_pid=; else witness_pid=; die 'terminal native save/close not positively witnessed'; fi
+grep -Fqx "WITNESS_PASS pid=$old_pid invocation=$old_inv flush_lock_and_level_rotation=verified" \
+  "$out/save-witness.proof" || die 'no complete proof from this exact process'
+printf 'VERIFIED_NATIVE_SAVE_AND_CLOSE invocation=%s\n' "$old_inv"
 # Require one filesystem for an atomic directory restore. Avoid skipping a
 # silently nested mount. Save the whole stopped tree rather than overwriting
 # selected directories after a new mod has modified world data.
@@ -239,6 +278,32 @@ fi
 tar --acls --xattrs --numeric-owner --one-file-system -C "$root" -cf "$out/runtime.tar" -- .
 tar -tf "$out/runtime.tar" >/dev/null
 sha "$out/runtime.tar" > "$out/runtime.tar.sha256"
+# Full restore rehearsal on the same filesystem, before altering either source.
+# The unique TemporaryDirectory contains the extracted copy, never the active root.
+python3 -I - "$out" "$root" "$expected_old" <<'PY_VERIFY_COLD'
+import hashlib, os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+out, root = map(Path, sys.argv[1:3])
+archive = out / "runtime.tar"
+def run(args): subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
+def compare(folder): run(["tar","--compare","--acls","--xattrs","--numeric-owner",
+                           "--directory",str(folder),"--file",str(archive)])
+compare(root)
+# Keep room for the post-start backup and a separate real rollback extraction.
+if shutil.disk_usage(out).free < archive.stat().st_size + 512 * 1024**2:
+    raise SystemExit("insufficient free space for independent restore verification")
+with tempfile.TemporaryDirectory(prefix="restored-check.", dir=out) as name:
+    restored = Path(name)
+    run(["tar","--extract","--acls","--xattrs","--numeric-owner","--same-owner",
+         "--same-permissions","--directory",str(restored),"--file",str(archive)])
+    with (restored/"mods"/"CopiMine.jar").open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != sys.argv[3]:
+            raise SystemExit("restored original JAR differs")
+    if not (restored/"CopiMine"/"level.dat").is_file():
+        raise SystemExit("restored world metadata missing")
+    compare(restored)
+print("COLD_ARCHIVE_MATCHES_SOURCE_AND_RESTORED_TREE")
+PY_VERIFY_COLD
 # Save the unit and external configuration as opaque private files. Do not source,
 # print or template them. No site directory or environment files are modified.
 install -m 0600 -- /etc/systemd/system/copimine-fabric-test.service "$out/unit.service"

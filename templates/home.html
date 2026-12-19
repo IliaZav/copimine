@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block content %}
+{% if maintenance.enabled %}<div class="frame notice-wrap"><p class="notice" role="status">{{ maintenance.message or 'Покупки на сайте временно приостановлены.' }}</p></div>{% endif %}
+<section class="hero frame">
+  <img class="hero-art" src="/static/media/copimine-rift-hero.webp" alt="Страж и щупальца на арене Разлома CopiMine" width="1006" height="578" fetchpriority="high">
+  <div class="hero-content">
+    <p class="overline"><span class="overline-notch" aria-hidden="true"></span>Minecraft Java <span class="sep">/</span> Fabric</p>
+    <h1>Заходи<br>в наш мир<span class="mint">.</span></h1>
+    <p class="hero-copy">Общий мир, свои города и большие вылазки.<br class="wide-break"> Строй, торгуй и возвращайся к своим.</p>
+    <div class="hero-actions"><a class="button primary" href="/play">Как зайти <span class="arrow" aria-hidden="true">↗</span></a><a class="button outline" href="/map">Смотреть карту <span aria-hidden="true">→</span></a></div>
+  </div>
+  <span class="art-caption">Кадр из игры <span>·</span> Разлом Края</span>
+</section>
+<section class="frame field-strip" aria-label="Параметры подключения" data-poll-public>
+ <div><span class="label">Адрес сервера</span><button type="button" class="copy mono" data-copy="{{ config.game_address }}">{{ config.game_address }} <span aria-hidden="true">⧉</span></button></div>
+ <div><span class="label">Состояние</span><strong data-status-word class="{{ 'is-up' if state.online else 'is-down' }}"><i class="indicator"></i>{{ 'Сервер в сети' if state.online else 'Нет ответа' }}</strong></div>
+ <div><span class="label">Игроки</span><strong class="mono" data-players>{{ state.players ~ ' / ' ~ state.maxPlayers if state.online else '—' }}</strong></div>
+ <div><span class="label">Клиент</span><strong class="mono" data-game-version>{{ state.version or 'Minecraft Java' }}</strong></div>
+</section>
+<section class="frame home-links">
+<div class="directory">
+ <div class="section-title"><p class="overline">Справочник</p><h2>По серверу</h2></div>
+ <a href="/shop"><span class="index">01</span><span><strong>Лавка</strong><small>Игровые предметы за АР</small></span><i class="arrow" aria-hidden="true">↗</i></a>
+ <a href="/account/bank"><span class="index">02</span><span><strong>Банк</strong><small>Баланс, история и переводы</small></span><i class="arrow" aria-hidden="true">↗</i></a>
+ <a href="/rules"><span class="index">03</span><span><strong>Правила</strong><small>Что важно знать перед игрой</small></span><i class="arrow" aria-hidden="true">↗</i></a>
+</div>
+<aside class="arena-feature"><img src="/static/media/copimine-arena-wide.webp" alt="Арена последней печати в CopiMine" width="1010" height="578" loading="lazy"><div><p class="overline">Кадр из игры</p><h2>Разлом Края</h2><p>Командный ивент CopiMine. Узнай, идёт ли он сейчас.</p><a class="text-link" href="/status">Состояние ивента <span class="arrow" aria-hidden="true">↗</span></a></div></aside>
+</section>
+{% endblock %}

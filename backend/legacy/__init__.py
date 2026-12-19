@@ -1,1 +1,0 @@
-"""CopiMine admin backend package."""

@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="frame inner-page text-page"><a class="breadcrumb" href="/">CopiMine <span>/</span> {{ title }}</a><h1>{{ title }}</h1>
+{% if section=='play' %}
+<p class="lede">Вам нужна Minecraft Java с Fabric. Адрес добавляется в обычном списке серверов.</p>
+<ol class="instruction-list">
+<li><div><h2>Проверьте версию</h2><p>{% if state.online %}Сейчас сервер работает на <b>Minecraft {{ state.version }} / Fabric{% if state.build %} · CopiMine {{ state.build }}{% endif %}</b>.{% else %}Сайт пока не видит текущую версию сервера.{% endif %}</p>
+{% if config.client_url %}<a class="button primary" href="{{ config.client_url }}">Скачать сборку <span aria-hidden="true">↓</span></a>{% if config.client_sha256 %}<details><summary>Проверить SHA-256</summary><code class="break">{{ config.client_sha256 }}</code></details>{% endif %}{% else %}<p class="muted">Ссылка на сборку пока не подключена.</p>{% endif %}</div></li>
+<li><div><h2>Добавьте сервер</h2><p>Сетевая игра → Добавить сервер. Скопируйте адрес:</p><button class="button outline mono copy" data-copy="{{ config.game_address }}" type="button">{{ config.game_address }} ⧉</button></div></li>
+<li><div><h2>Свяжите аккаунты</h2><p>После входа в Minecraft создайте аккаунт сайта и подтвердите игровой ник кодом из чата. Это откроет банк, лавку и загрузку скина.</p><a class="text-link" href="/account/connect">Перейти к привязке <span class="arrow" aria-hidden="true">↗</span></a></div></li>
+</ol>
+{% elif section=='map' %}
+<p class="lede">Интерактивная игровая карта открывается отдельно.</p>
+{% if state.map and config.map_url %}<a class="button primary" href="{{ config.map_url }}">Открыть карту <span class="arrow" aria-hidden="true">↗</span></a>{% else %}<p class="quiet-box">Карта сейчас недоступна. Ниже — кадр арены, не игровой радар.</p>{% endif %}
+<figure class="document-image"><img src="/static/media/copimine-arena-wide.webp" alt="Арена последней печати в CopiMine" width="1010" height="578"><figcaption>Арена последней печати · кадр из игры</figcaption></figure>
+{% elif section=='status' %}
+<div class="status-document" data-poll-public><dl><div><dt>Игровой сервер</dt><dd data-status-word class="{{ 'is-up' if state.online else 'is-down' }}"><i class="indicator"></i>{{ 'Сервер в сети' if state.online else 'Нет ответа' }}</dd></div><div><dt>В игре</dt><dd data-players>{{ state.players ~ ' / ' ~ state.maxPlayers if state.online else '—' }}</dd></div><div><dt>Версия клиента</dt><dd data-game-version>{{ state.version or '—' }}</dd></div><div><dt>Разлом Края</dt><dd data-event>{{ ('Волна ' ~ state.event.wave if state.event.active and state.event.wave else 'Идёт') if state.event.active else ('Не идёт' if state.online else 'Нет данных') }}</dd></div><div><dt>Банковский API</dt><dd data-bank-state>{{ 'Доступен' if state.bank else ('Не готов' if state.online else 'Нет данных') }}</dd></div><div><dt>Онлайн-карта</dt><dd data-map-state>{{ 'Доступна' if state.map else ('Не готова' if state.online else 'Нет данных') }}</dd></div></dl><p class="muted">Нет ответа означает, что сайт не получил свежие данные. Это не обязательно остановка самого сервера.</p></div>
+{% elif section=='rules' %}
+<p class="lede">Коротко о том, что помогает всем спокойно играть вместе.</p>
+<div class="prose"><h2>Уважайте игроков и их постройки</h2><p>Не разрушайте чужие постройки, не забирайте чужое и не мешайте человеку играть. В чате не преследуйте игроков и не публикуйте их личные данные.</p><h2>Играйте честно</h2><p>Не используйте читы и ошибки игры, чтобы получить преимущество. Если нашли ошибку, сообщите команде сервера и не распространяйте способ её повторить.</p><h2>Не делитесь кодами</h2><p>Пароли, коды привязки и банковский PIN нужны только вам. Команда сервера не должна их запрашивать.</p></div>
+{% else %}
+<p class="lede">Какие данные нужны сайту CopiMine.</p>
+<div class="prose"><h2>Аккаунт</h2><p>Для входа и восстановления используются логин, почта, защищённая запись пароля, сессии и подтверждение почты. Почта не показывается публично.</p><h2>Связь с игрой</h2><p>Для банка и выдачи нужны подтверждённые имя и UUID Minecraft. Игровой банк хранит операции и выдачу; загруженный скин использует сервер Minecraft.</p><h2>Как обратиться</h2><p>По вопросам об аккаунте обратитесь к администрации CopiMine. Не отправляйте пароль, коды или PIN.</p></div>
+{% endif %}</section>
+{% endblock %}

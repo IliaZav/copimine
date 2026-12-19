@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="description" content="CopiMine. Мир Minecraft Java: как зайти, игровая лавка, карта и личный кабинет."><title>{{ title }} · CopiMine</title><link rel="icon" href="/static/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/site.css"><script defer src="/static/site.js"></script></head>
+<body><a class="skip" href="#main">К содержанию</a>
+<header class="site-header"><div class="frame header-inner">
+<a class="brand" href="/" aria-label="CopiMine, главная"><img src="/static/mark.svg" alt="" width="31" height="31">Copi<span>Mine</span></a>
+<nav class="main-nav" aria-label="Основное меню"><a href="/play"{% if section=='play' %} aria-current="page"{% endif %}>Как зайти</a><a href="/map"{% if section=='map' %} aria-current="page"{% endif %}>Карта</a><a href="/shop"{% if section=='shop' %} aria-current="page"{% endif %}>Лавка</a><a href="/rules"{% if section=='rules' %} aria-current="page"{% endif %}>Правила</a></nav>
+<div class="account-nav">{% if operator %}<a class="operator-link" href="/admin"{% if section=='admin' %} aria-current="page"{% endif %}>Управление</a>{% endif %}<a class="header-login" href="{% if user %}/account{% else %}/login{% endif %}">{% if user %}Кабинет{% else %}Войти{% endif %} <span class="arrow" aria-hidden="true">↗</span></a></div>
+</div></header>
+<main id="main">
+{% if notice %}<div class="frame notice-wrap"><p class="notice" role="status">{{ notice }}</p></div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+<footer class="site-footer"><div class="frame footer-inner"><a class="brand" href="/"><img src="/static/mark.svg" alt="" width="24" height="24">Copi<span>Mine</span></a><p>Minecraft Java · Независимый сервер</p><nav aria-label="Сведения"><a href="/status">Статус</a><a href="/rules">Правила</a><a href="/privacy">Данные</a></nav></div></footer>
+</body></html>

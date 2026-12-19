@@ -1,0 +1,32 @@
+[Unit]
+Description=CopiMine Black web application (loopback only)
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=copimine-black
+Group=copimine-black
+WorkingDirectory=/opt/copimine-black/current
+EnvironmentFile=/etc/copimine-black/web.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/copimine-black/current/.venv/bin/python -m uvicorn web.app:create_app --factory --host 127.0.0.1 --port 25847 --proxy-headers --forwarded-allow-ips=127.0.0.1 --no-access-log --no-server-header --limit-concurrency 120 --timeout-keep-alive 5
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

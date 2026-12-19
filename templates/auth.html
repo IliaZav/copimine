@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="frame auth-wrap"><div class="auth-main"><a class="breadcrumb" href="/">CopiMine <span>/</span> Аккаунт</a><h1>{{ title }}</h1>
+{% if page=='login' %}
+<p>Войдите по логину сайта или почте.</p>
+<form class="stack" action="/action/login" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Логин или почта<input name="login" required autocomplete="username" maxlength="254"></label><label>Пароль<input name="password" type="password" required autocomplete="current-password" maxlength="256"></label><details><summary>Код второго фактора</summary><label>Код приложения или резервный код<input name="totp" autocomplete="one-time-code" maxlength="17"></label></details><label class="toggle"><input type="checkbox" name="remember" value="1"> Оставаться в системе на этом устройстве</label><button class="button primary" type="submit">Войти <span class="arrow" aria-hidden="true">↗</span></button></form>
+<p class="auth-foot"><a class="text-link" href="/register">Создать аккаунт</a><a href="/recover">Забыли пароль?</a></p>
+{% elif page=='register' or page=='recover' %}
+<p>{% if page=='register' %}Подтвердите почту, а Minecraft привяжите уже в кабинете.{% else %}Если аккаунт зарегистрирован, мы отправим код на почту.{% endif %}</p>
+<form class="stack" action="/action/{{ 'register' if page=='register' else 'reset' }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if page=='register' %}<label>Логин сайта<input name="name" required autocomplete="username" maxlength="32" minlength="3" pattern="[A-Za-z0-9_]{3,32}"></label>{% endif %}
+<label>Почта<input name="email" type="email" required autocomplete="email" maxlength="254"></label><label>{{ 'Пароль' if page=='register' else 'Новый пароль' }}<input name="password" type="password" required autocomplete="new-password" minlength="10" maxlength="256"><small>От 10 символов</small></label>
+{% if page=='register' %}<label class="toggle"><input type="checkbox" name="consent" value="1" required><span>Принимаю <a href="/rules">правила</a> и условия <a href="/privacy">обработки данных</a>.</span></label>{% endif %}
+<button type="submit" class="button primary">Получить код <span class="arrow" aria-hidden="true">↗</span></button></form><p class="auth-foot"><a class="text-link" href="/login">Вернуться ко входу</a></p>
+{% else %}
+<p>Введите шестизначный код из письма. Он действует десять минут.</p>
+<form class="stack" action="/action/confirm" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="challenge" value="{{ challenge.id }}"><label>Код из письма<input name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>{% if challenge.purpose=='reset' %}<details><summary>Код второго фактора</summary><label>Код приложения или резервный код<input name="totp" maxlength="17"></label></details>{% endif %}<button class="button primary" type="submit">Подтвердить</button></form>
+<form class="resend" action="/action/resend" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="challenge" value="{{ challenge.id }}"><input type="hidden" name="purpose" value="{{ challenge.purpose }}"><button class="text-button" type="submit">Отправить новый код</button><small>Повтор доступен через минуту.</small></form>
+{% endif %}</div>
+<aside class="auth-aside"><p class="overline">Справка</p><h2>Аккаунт сайта и Minecraft</h2><p>Это два разных входа. Игровое имя подтверждается кодом из чата CopiMine уже после регистрации на сайте.</p><a href="/play" class="text-link">Инструкция по входу <span class="arrow" aria-hidden="true">↗</span></a></aside></section>
+{% endblock %}

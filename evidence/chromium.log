@@ -1,0 +1,2 @@
+BROWSER_VISUAL_PASS chromium=158.0.8127.0 desktop=1440 mobile=390 mobile_bank_and_admin=true routes=true authenticated=true web_block_and_revoked_session=true png_upload_preview=true live_offline_recovery=true no_page_errors=true
+WEB_SMOKE_PASS isolated_db_actual_http_actual_smtp_typed_fake_not_prod=true sha256=9411e92b3c6f885f5ee14e192d1324d7b0b1b11b3fdd511f0588ae573727f431

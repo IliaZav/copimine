@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "me.copimine.fabric.event.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "SealCollapsePacingMixin",
+    "SealVaultPreflightMixin",
+    "SealVaultRibCellsMixin",
+    "SealDirectorPresentationRoofMixin",
+    "SealDirectorRoofSweepMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

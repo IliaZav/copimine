@@ -1,0 +1,10 @@
+{
+  "version": "0.14.7+26.4",
+  "minecraft": "26.4",
+  "fabricLoader": "0.20.1",
+  "jdk": "25.0.1",
+  "base": {"file": "CopiMine-0.14.6+26.4.jar", "sha256": "54428400a23e517804e04cc7ac53fc70dc575b42fa4b480e30a3e469f0baa309"},
+  "mod": {"file": "CopiMine-0.14.7+26.4.jar", "bytes": 38742230, "sha256": "f60af84c4573a679472269482a5311e5b4151f9f55a97102d764611857df9851"},
+  "clientZip": {"file": "copimine-fabric-0.14.7-mc26.4-f60af84c4573.zip", "bytes": 38742607, "sha256": "4fbf87a7546aeaae816d7b99306f27ef853f08ae3df60bc257de4bee941f5af7"},
+  "sourceLayers": {"shoulderTentacles": 20, "phaseIvClientScene": 14, "trueCeilingSpan": 2, "guardianEarlyForms": 9}
+}

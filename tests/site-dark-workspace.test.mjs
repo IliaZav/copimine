@@ -266,8 +266,10 @@ try{
  await readable(p.locator('.cm-order-panel thead th').first());await snap(p,'pickup');
  await p.goto(origin+'/#account');
  await p.locator('.cm-player-pickup-count').getByText('1',{exact:true}).waitFor();
- await p.getByRole('button',{name:'Копировать /cmshop',exact:true}).click();
- await p.waitForFunction(()=>navigator.clipboard.readText().then(s=>s==='/cmshop'));
+ const pickupNotice=p.locator('.cm-player-pickup');
+ assert.match(await pickupNotice.innerText(),/прилавок лавки → «Выдача»/);
+ assert.equal(await pickupNotice.getByRole('button',{name:'Копировать /cmshop',exact:true}).count(),0);
+ await pickupNotice.getByRole('link',{name:'Открыть заказы',exact:true}).waitFor();
  await snap(p,'cabinet-pickup');
  await p.goto(origin+'/#settings/profile?section=skin');
  await p.getByRole('heading',{name:'Скин Minecraft'}).waitFor();

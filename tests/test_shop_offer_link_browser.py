@@ -70,7 +70,11 @@ def test_native_offer_link_and_manual_details(tmp_path, monkeypatch, viewport):
         panel.wait_for(timeout=14000)
         assert panel.locator(".cm-ar-product-layout").count()==1
         panel.get_by_text("24 AR",exact=True).wait_for()
-        panel.get_by_text("/cmshop",exact=True).wait_for()
+        pickup=panel.locator(".cm-ar-product-pickup")
+        api.expect(pickup).to_contain_text("прилавок лавки → «Выдача»")
+        api.expect(pickup).to_contain_text("Prism Launcher")
+        api.expect(pickup).not_to_contain_text("/cmshop")
+        api.expect(page.locator(".cm-shop-ledger")).to_contain_text("банковский терминал")
         assert panel.get_by_role("button",name="В корзину",exact=True).is_visible()
         assert "catalog_item" not in urlsplit(page.url).query
         dimensions=panel.bounding_box()

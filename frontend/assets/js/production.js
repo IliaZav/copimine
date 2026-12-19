@@ -252,16 +252,10 @@ CM71.pickupSummary=p=>{
  const state=arWallet.error
     ?'<p role="status">Заказы не загрузились.</p>'+button('Повторить','production-ar-refresh','refresh','ghost small')
     :!arWallet.data?'<p role="status">Проверяем выдачу.</p>'
-     :pending?'<strong class="cm-player-pickup-count">'+pending+'</strong><p>Можно забрать в Minecraft. Открой <code>/cmshop</code>.</p>'
+     :pending?'<strong class="cm-player-pickup-count">'+pending+'</strong><p>В Minecraft: прилавок лавки → «Выдача».</p>'
      :'<p>Сейчас нечего забирать.</p>';
  return '<section class="cm-player-links cm-player-pickup"><h2>Выдача в игре</h2>'+state+
-   '<div class="actions">'+link+(pending?button('Копировать /cmshop','cm-copy-pickup-command','copy','ghost small'):'')+'</div></section>';
-};
-H['cm-copy-pickup-command']=async()=>{
- const p=M.me();
- if(!p||shopScope(p)!==arWallet.scope||!(arWallet.data?.orders||[]).some(row=>row.claimable===true))return;
- const copied=await CM71.copyPrivateLabel('/cmshop');
- M.toast(copied?'Команда /cmshop скопирована':'Не удалось скопировать. Введи /cmshop в игре.');
+   '<div class="actions">'+link+'</div></section>';
 };
 const previousAccount=M.renderers.account, previousShop=M.renderers.shop, previousCart=M.renderers.cart;
 M.renderers.account=tab=>{
@@ -275,7 +269,8 @@ M.renderers.account=tab=>{
  const panel='<section id="cm-order-panel" class="panel cm-order-panel" aria-label="Заказы за АР"><div class="panel-head"><h2>'+(tab==='orders'?'Покупки за АР':'Получение покупок')+'</h2>'
   +button('Обновить','production-ar-refresh','refresh','ghost small')+'</div>'
   +'<div role="status">'+(arWallet.error?'<p>'+E(arWallet.error)+'</p>':!scope?'<p>Привяжи Minecraft в настройках, чтобы увидеть баланс и покупки.</p>':model?'<span class="label">Доступно в банке</span><div class="cm-order-balance">'+E(currencyLabel(model.balance))+'</div>'+(model.walletStatus&&model.walletStatus!=='ACTIVE'?'<p>Операции по счёту ограничены.</p>':''):'<p>Запрашиваем игровой баланс…</p>')+'</div>'
-  +(model?'<p class="hint">'+(pending?'<strong>Готово к выдаче: '+pending+'</strong>. ':'')+'Зайди в Minecraft под привязанным ником, открой <code>/cmshop</code> и выбери заказ. Предмет останется в списке, если инвентарь заполнен.</p>'
+  +(model?'<p class="hint">'+(pending?'<strong>Готово к выдаче: '+pending+'</strong>. ':'')+'Войди в Minecraft под привязанным ником. Прилавок лавки → «Выдача»: выбери заказ. Если инвентарь заполнен, заказ останется в списке.</p>'
+     +'<p class="hint">Не открывается меню? Обнови сборку CopiMine в Prism Launcher.</p>'
     +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Заказов за АР ещё нет.</p>'):'')
   +M.link('В лавку','#shop','arrow-right','small')+'</section>';
  return '<header class="page-head"><div><h1>Покупки</h1><p>Заказы и получение предметов в Minecraft.</p></div></header>'+M.accountTabs('orders')+panel
@@ -283,7 +278,7 @@ M.renderers.account=tab=>{
 };
 function shopGuide(){
  const owner=M.me()?.id||null;
- return '<aside class="cm-shop-ledger" aria-label="Как работает покупка"><p><strong>АР</strong> списываются с игрового счёта. Предметы за АР выдаются через <code>/cmshop</code>. <strong>CM</strong> — отдельный баланс.</p>'
+ return '<aside class="cm-shop-ledger" aria-label="Как работает покупка"><p><strong>АР</strong> списываются с игрового счёта. В игре баланс показывает банковский терминал. Получение заказа: прилавок лавки → «Выдача». <strong>CM</strong> — отдельный баланс.</p>'
   +M.link(owner?'Мои покупки':'Войти','#'+(owner?'account/orders':'auth/login'),'arrow-right','ghost small')+'</aside>';
 }
 M.renderers.shop=(...args)=>shopGuide()+previousShop(...args);
@@ -329,7 +324,7 @@ H['checkout']=()=>{
  const isAr=currencies.has('AR');
  const contents=JSON.stringify(items.map(x=>[x.id,x.qty]).sort());
  M.openModal('Подтвердить покупку','<p>Подтверди списание: <strong>'+E(isAr?currencyLabel(total):total+' CM')
-  +'</strong>. '+(isAr?'Получение в Minecraft: <code>/cmshop</code>.':'Получите предметы в игре.')
+  +'</strong>. '+(isAr?'Получение в Minecraft: прилавок лавки → «Выдача».':'Получите предметы в игре.')
   +'</p><form data-form="production-checkout" data-total="'+total+'" data-contents="'+E(contents)+'">'
   +field('PIN игрового банка','pin','','password','required pattern="[0-9]{4,8}" inputmode="numeric" autocomplete="off"')+V.actions('Купить')+'</form>');
 };

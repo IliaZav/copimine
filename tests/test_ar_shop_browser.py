@@ -71,12 +71,18 @@ def test_ar_pickup_buyer_view(tmp_path, monkeypatch):
             page.goto("http://testserver/#account/orders")
             section=page.get_by_role("region",name="Заказы за АР")
             section.get_by_text("500 AR",exact=True).wait_for(timeout=12000)
+            playwright.expect(section).to_contain_text("Прилавок лавки → «Выдача»")
+            playwright.expect(section).to_contain_text("Prism Launcher")
+            playwright.expect(section).not_to_contain_text("/cmshop")
             # Exercise the actual browser checkout form/route using only a synthetic cart.
             page.evaluate("""() => {
                 if (!CM.state.catalog.some(item=>item.id==='test-item')) CM.state.catalog.push({id:'test-item',name:'Тестовая кирка',currency:'AR',price:80});
                 CM.state.cart=[{id:'test-item',qty:1}];
                 CM.handlers.checkout();
             }""")
+            checkout=page.get_by_role("dialog").filter(has=page.locator('form[data-form="production-checkout"]'))
+            playwright.expect(checkout).to_contain_text("прилавок лавки → «Выдача»")
+            playwright.expect(checkout).not_to_contain_text("/cmshop")
             page.locator('form[data-form="production-checkout"] input[name="pin"]').fill("1234")
             page.locator('form[data-form="production-checkout"]').get_by_role("button",name="Купить").click()
             section.get_by_text("420 AR",exact=True).wait_for(timeout=12000)

@@ -85,7 +85,7 @@ function showArOffer(p){
   +(p.ownerBound?'<div><dt>Привязка</dt><dd>К владельцу</dd></div>':'')+'</dl></div></div>'
   +(p.video?'<div class="cm-product-video">'+videoEmbed(p.video)+'</div>':'')
   +'<section class="cm-ar-product-pickup" aria-label="Как получить предмет"><strong>Выдача в игре</strong>'
-  +'<p>Проверь заказ в корзине и оплати его на сайте. Затем в Minecraft открой <code>/cmshop</code> → «Выдача».</p></section>'
+  +'<p>Оплати заказ на сайте. В Minecraft: прилавок лавки → «Выдача».</p><p>Меню не открывается? Обнови сборку CopiMine в Prism Launcher.</p></section>'
   +'<div class="cm-ar-product-actions">'+X.cartControl(p.id)
   +'<button type="button" class="cm-ar-offer-link" data-action="ar-offer-copy" data-id="'+E(p.id)+'">Копировать ссылку</button>'
   +'<span class="cm-ar-offer-status" role="status" aria-live="polite"></span></div></div>';

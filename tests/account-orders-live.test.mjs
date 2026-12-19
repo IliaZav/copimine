@@ -75,3 +75,17 @@ test('same site account relink clears orders and discards a late response from t
  assert.doesNotMatch(s.show(),/current-profile-item/);
  assert.equal(s.requests.length,2,'never fetch another profile after unlink');
 });
+
+
+test('player collection copy routes through the physical counter and terminal',async()=>{
+ const s=setup();s.render();
+ s.requests[0].resolve(reply(payload('item',true)));await s.flush();
+ const summary=s.CM71.pickupSummary(s.M.me());
+ const orders=s.show();
+ const shop=s.M.renderers.shop();
+ assert.match(summary,/прилавок лавки → «Выдача»/);
+ assert.match(orders,/Прилавок лавки → «Выдача»/);
+ assert.match(orders,/Prism Launcher/);
+ assert.match(shop,/банковский терминал/);
+ for(const message of [summary,orders,shop]) assert.doesNotMatch(message,/\/cm(?:shop|eco)\b/);
+});

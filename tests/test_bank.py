@@ -217,3 +217,10 @@ def test_online_game_identity_is_a_read_only_fallback(pg,monkeypatch):
     monkeypatch.setattr(bank,"native",lambda _cfg,path:{"onlinePlayers":[{"name":"Beta","uuid":B}]} if path=="status" else unready())
     assert bank.transfer(cfg,A_USER,"Beta",1,PIN,"native-online-fixture")["ok"]
     assert [body for method,body,_ in calls if method=="transfer"][-1]["toUuid"]==B
+
+
+def test_plain_catalog_uses_game_metadata_without_legacy_markup():
+    assert bank.item_text("&6Змей Горыныч") == "Змей Горыныч"
+    assert bank.item_text("§7Урон &#add6deпосле &x&1&2&3&4&5&6критического удара") == "Урон после критического удара"
+    assert bank.item_text("Камень & руда") == "Камень & руда"
+    assert bank.item_text("&Zне код") == "&Zне код"

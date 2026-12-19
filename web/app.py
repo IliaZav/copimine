@@ -36,6 +36,13 @@ def item_icon(item):
     cell=_ITEM_ART.get(ident) or _ITEM_BASE.get(material)
     return f' ix{cell[0]} iy{cell[1]}' if cell is not None else ''
 JINJA.globals['item_icon']=item_icon
+_ITEM_CATEGORY={'TOOL':'Инструменты','TOOLS':'Инструменты','WEAPON':'Оружие','WEAPONS':'Оружие',
+    'ARMOR':'Броня','EQUIPMENT':'Снаряжение','GEAR':'Снаряжение','UTILITY':'Полезное','CONSUMABLE':'Расходники',
+    'CONSUMABLES':'Расходники','ALCHEMY':'Алхимия','ARTIFACT':'Артефакты','ARTIFACTS':'Артефакты','RP':'Ролевые предметы',
+    'COMBAT':'Сражения','SPECIAL':'Особые предметы','MISC':'Разное','OTHER':'Разное','TRAVEL':'Путешествия',
+    'DEFENSE':'Защита','DEFENCE':'Защита','MINING':'Добыча','MOBILITY':'Передвижение'}
+JINJA.filters['item_category']=lambda value:_ITEM_CATEGORY.get(str(value).upper(),'Предметы' if not value else bank.item_text(str(value),48))
+
 TABS={'overview':'Обзор','bank':'Банк','orders':'Заказы','skin':'Скин','connect':'Привязка'}
 NOTICES={'linked':'Minecraft привязан. Банк и скин доступны в кабинете.','link-sent':'Код отправлен в игровой чат. Он действует пять минут.',
          'skin-saved':'Скин записан. Игровой клиент подхватит изменение при следующей синхронизации, если она доступна.',
@@ -127,7 +134,7 @@ def create_app(cfg=None):
                 db.execute('SELECT token_hash FROM cm_site_sessions LIMIT 0')
                 db.execute('SELECT id FROM cm_site_mail_outbox LIMIT 0')
         except psycopg.Error:ready=False
-        return JSONResponse({'ok':ready,'status':'ok' if ready else 'unavailable','storage':'postgresql','production':not cfg.insecure,'edition':'black','version':'9.0.0'},200 if ready else 503)
+        return JSONResponse({'ok':ready,'status':'ok' if ready else 'unavailable','storage':'postgresql','production':not cfg.insecure,'edition':'black','version':'9.0.1'},200 if ready else 503)
     @app.get('/api/status')
     def api_status(r:Request):return presence()
     @app.get('/shop')

@@ -211,6 +211,14 @@ def _lore(raw):
     if not isinstance(value,list):return ""
     return _text(" ".join(_text(x,90) for x in value[:5]),300)
 
+# Item names/lore in the game database carry Minecraft section and ampersand colors.
+# Strip their presentation metadata from plain website text, never from item IDs or prices.
+_GAME_INK=re.compile(r"[§&](?:x(?:[§&][0-9a-f]){6}|#[0-9a-f]{6}|[0-9a-fk-or])",re.I)
+
+def item_text(value,limit=220):
+    return _text(_GAME_INK.sub('',value),limit) if isinstance(value,str) else ''
+
+
 def catalog(cfg):
     _ready(cfg)
     prices=_native_catalog(cfg)
@@ -225,7 +233,7 @@ def catalog(cfg):
         if not row or row.get("enabled") is not True or row.get("price_ar")!=price:
             fail(503,"Каталог и игровой банк ещё синхронизируются.")
         if price==0 or _text(row["category"]).upper()=="RP":continue
-        out.append({"id":item,"name":_text(row["display_name"]) or item,"description":_lore(row["lore_json"]),
+        out.append({"id":item,"name":item_text(row["display_name"],150) or item,"description":item_text(_lore(row["lore_json"]),400),
                     "price":price,"category":_text(row["category"],48),"material":_text(row["material"],80)})
     return out
 

@@ -10,7 +10,7 @@
 <h2>Обзор</h2>
 <div class="account-pairs"><div><span class="label">Игровой баланс</span><strong>{{ wallet.balance|ar if wallet else '—' }}{% if wallet %} <span>АР</span>{% endif %}</strong><a class="text-link" href="/account/bank">Открыть банк</a></div><div><span class="label">Игровой профиль</span><strong class="name-field">{{ user.minecraft_name or 'Не привязан' }}</strong><a class="text-link" href="/account/{{ 'skin' if linked else 'connect' }}">{{ 'Открыть скин' if linked else 'Привязать Minecraft' }}</a></div></div>
 {% elif tab=='bank' %}
-<h2>Банк АР</h2><p>Физические АР можно передавать в игре. Одна добытая АР даёт одну АР на счёте.{% if config.ar_bank_label %} Терминал: {{ config.ar_bank_label }}.{% endif %}</p>
+<h2>Банк АР</h2><p>Физические АР можно передавать в игре. За 1 добытый АР зачисляется 1 АР.{% if config.ar_bank_label %} Терминал: {{ config.ar_bank_label }}.{% endif %}</p>
 {% if wallet %}
 <div class="balance-line"><span>На счёте</span><strong><img src="/static/media/diamond_ore.png" alt="" width="24" height="24">{{ wallet.balance|ar }} <span>АР</span></strong><small>{{ 'Активен' if wallet.status=='ACTIVE' else ('Заморожен' if wallet.status=='FROZEN' else wallet.status) }}</small></div>
 <div class="bank-panels">

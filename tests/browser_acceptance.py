@@ -25,7 +25,7 @@ def visual(origin,dsn,secret,cfg,sink,native):
             p.on('console',lambda m:errors.append(m.text) if m.type=='error' and 'Failed to load resource' not in m.text else None)
             return p
         d,m,a=page(desktop),page(mobile),page(ops)
-        health=d.request.get(origin+'/api/health');assert health.ok and health.json()=={'ok':True,'status':'ok','storage':'postgresql','production':False,'edition':'black','version':'9.0.0'}
+        health=d.request.get(origin+'/api/health');assert health.ok and health.json()=={'ok':True,'status':'ok','storage':'postgresql','production':False,'edition':'black','version':'9.0.1'}
         def visit(p,path,cap=None):
             r=p.goto(origin+path,wait_until='networkidle');assert r.status==200,(path,r.status)
             assert p.evaluate('(width) => document.documentElement.scrollWidth <= width+1',p.viewport_size['width']),(path,'overflow',p.viewport_size)

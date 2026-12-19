@@ -277,3 +277,5 @@ tr:last-child td{border-bottom:0}
  .dashboard .dash-head{margin-bottom:13px;padding-bottom:13px}
  .dashboard .dash-head .account-caption{line-height:1.35}
 }
+
+.shop-page h1{font-size:clamp(34px,6vw,65px);line-height:1.04}

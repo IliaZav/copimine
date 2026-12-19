@@ -1,0 +1,16 @@
+{
+  "base": "09ace174ac0ec9e268a3f6fd80e872c5f1491bbba2cceefa769f68ffbfdc2574",
+  "originalSha256": "4ea8cc5a0734fe490ac419cb98aeeb74f797566a72f0d96eb61a6f58be39173e",
+  "candidateSha256": "525e91ada62cb372b8520bfd5dffd30c7e73a286328653c24bb85405e59a4d22",
+  "onlyChanged": [
+    "fabric.mod.json#depends.copimine_rift"
+  ],
+  "frozenCodeEntries": {
+    "me/copimine/defense/GroundStrideReview$Observation.class": "eac3fdc95f2e22bbabcfaf5e4ba122ae568bef9bc74a863ac29bf3a7735182fb",
+    "me/copimine/defense/GroundStrideReview.class": "6f0458afbcf268e5d6a7bf45e14c1801671445492275db550da42f1389714c57",
+    "me/copimine/defense/MovementAuditModule$Session.class": "8e82a55f4b7d7e132f4f6e5b0c3c03f016c21d071f3454094afc80ccdc7e186f",
+    "me/copimine/defense/MovementAuditModule.class": "38f656807c09f46fa5ef9b16c6fd089784526b15ce094ca4d106334b5450d58e",
+    "me/copimine/defense/mixin/MovementGraceMixin.class": "a73ae58f236b219887d4248e0e5c1fd7df2c23efafeea4af2ca31a5942c6a70f",
+    "copimine.movement-audit.server.mixins.json": "bc42f672b636af6b294581a731f1dbb0934dedaf59ede65d6e1eed8f35673c03"
+  }
+}

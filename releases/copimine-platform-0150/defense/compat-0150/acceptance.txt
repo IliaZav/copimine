@@ -1,0 +1,5 @@
+- Mod 'CopiMine Defense Review' (copimine_defense_observe) 0.1.0 requires version 0.14.9+26.4 of mod 'CopiMine' (copimine_rift), but only the wrong version is present: 0.15.0+26.4!
+Mixing MovementGraceMixin from copimine.movement-audit.server.mixins.json into net.minecraft.server.network.ServerGamePacketListenerImpl
+COPIMINE_MOVEMENT_AUDIT_FABRIC_LINK_PASS
+COPIMINE_DEFENSE_BENIGN_WORLD_PASS observe=true branch=accepted_positions nativeTeleportGrace=true ordinaryPotion=true noSanctions=true
+Saving worlds

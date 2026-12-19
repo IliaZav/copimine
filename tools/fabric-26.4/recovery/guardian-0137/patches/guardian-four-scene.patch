@@ -1,0 +1,481 @@
+diff --git a/tools/fabric-26.4/SealVictoryTest.java b/tools/fabric-26.4/SealVictoryTest.java
+--- a/tools/fabric-26.4/SealVictoryTest.java
++++ b/tools/fabric-26.4/SealVictoryTest.java
+@@ -2,14 +2,22 @@
+ 
+ import me.copimine.fabric.SealVictoryFrame;
+ import me.copimine.fabric.SealVictoryTimeline;
++import me.copimine.fabric.SealSceneFractureFrame;
++import net.minecraft.world.phys.AABB;
+ import net.minecraft.world.phys.Vec3;
++import java.util.ArrayList;
+ 
+ public final class SealVictoryTest {
++    private static final long START = 42_000_123L;
+     private static void require(boolean passed,String what){if(!passed)throw new AssertionError(what);}
+     private static SealVictoryFrame frame(boolean compact){
+         return new SealVictoryFrame(12,5,2200,0,SealVictoryFrame.ACTIVE,39189804,14,9,65,-13,30,3,-7,84,26,compact);
+     }
+     public static void main(String[] args){
++        continuity();
++        fractureCoverage();
++        fragmentSweep();
++        fragmentMotion();
+         var f=frame(false);
+         require(SealVictoryTimeline.cue(91.99)==SealVictoryTimeline.Cue.FALL,"premature contact");
+         require(SealVictoryTimeline.cue(92)==SealVictoryTimeline.Cue.IMPACT,"impact tick");
+@@ -70,4 +78,93 @@
+         System.out.printf(java.util.Locale.ROOT,"SEAL_VICTORY_PASS %d connected poses, waist drift %.9f px, contact %.5f, %d mesh faces (peak %d); floor/no-void, roof and 70-tick quiet%n",
+                 samples,maximum,minContact,total,max);
+     }
++    private static void fragmentMotion() {
++        Vec3 start = new Vec3(20.5, 85.5, 20.5);
++        // An event-owned lintel leaves a real lip below it. A fragment cannot first
++        // travel up into the original sealed ceiling when released under this lip.
++        Vec3 end = new Vec3(23.5, 84.4, 20.5);
++        var f = SealArenaRevealMesh.fragment(start, new Vec3(16, 85, 16), end, 2, 131L, true);
++        Vec3 previous = start;
++        for (double t = .25; t <= 34; t += .25) {
++            Vec3 now = SealArenaRevealMesh.fragmentAt(f, t);
++            if (now.y > previous.y + 1e-8 || now.y < end.y - 1e-8) {
++                throw new AssertionError("Fragment left its downward corridor at age " + t
++                        + ": " + previous.y + " -> " + now.y);
++            }
++            previous = now;
++        }
++        if (previous.distanceToSqr(end) > 1e-12) throw new AssertionError("Fragment did not settle");
++        System.out.println("SEAL_FRAGMENT_DOWNWARD_PASS");
++    }
++    private static void fragmentSweep() {
++        Vec3 start = new Vec3(20.5, 85.5, 20.5);
++        Vec3 end = new Vec3(26.5, 72.6, 20.7);
++        var f = SealArenaRevealMesh.fragment(start, new Vec3(16, 65, 16), end, new Vec3(.5,1.5,.5), 1, 773L, true);
++        int[] queries = {0};
++        if (!SealArenaRevealMesh.clearFlight(f, box -> { queries[0]++; return true; }))
++            throw new AssertionError("dry open path rejected");
++        if (queries[0] < 2 || queries[0] > 45)
++            throw new AssertionError("unexpected path validation budget: "+queries[0]);
++        var glassPane = new AABB(23.125, 70, 19.5, 23.139, 86.9, 21.5);
++        if (SealArenaRevealMesh.clearFlight(f, box -> !box.intersects(glassPane)))
++            throw new AssertionError("plate passed through narrow geometry between probe samples");
++        var oneBlockAboveCenter = new AABB(22.5, 85.1, 20.0, 22.52, 86.8, 21.0);
++        if (SealArenaRevealMesh.clearFlight(f, box -> !box.intersects(oneBlockAboveCenter)))
++            throw new AssertionError("plate used point collision instead of actual dimensions");
++        double above = SealArenaRevealMesh.restClearance(f);
++        if (!(above > .35 && above < 2))
++            throw new AssertionError("bad contact clearance: "+above);
++        var set = SealArenaRevealMesh.fragment(start, new Vec3(16,65,16),
++                new Vec3(end.x,72+above,end.z), new Vec3(.5,1.5,.5), 1,773L, true);
++        var floor = new AABB(18,70,17,29,72,23);
++        if (!SealArenaRevealMesh.clearFlight(set, box -> !box.intersects(floor)))
++            throw new AssertionError("real resting masonry should settle above the floor");
++        System.out.printf(java.util.Locale.ROOT,"SEAL_FRAGMENT_SWEEP_PASS %d probes, clearance %.3f b%n",queries[0],above);
++    }
++    private static void fractureCoverage() {
++        var anchors = new ArrayList<SealSceneFractureFrame.Anchor>();
++        for (int i = 0; i < 16; i++) {
++            double a = i * Math.PI / 8;
++            anchors.add(new SealSceneFractureFrame.Anchor(
++                    (int)Math.round(20*Math.cos(a)), 74, (int)Math.round(20*Math.sin(a)), 1));
++        }
++        var actual = SealArenaRevealRenderer.representatives(anchors, new Vec3(.5, 65, .5));
++        if (actual.size() != 8 || !anchors.containsAll(actual))
++            throw new AssertionError("bounded coverage must select only real block anchors");
++        double[] a = actual.stream().mapToDouble(p -> Math.atan2(p.z(), p.x())).sorted().toArray();
++        for (int i = 0; i < a.length; i++) {
++            double gap = ((i+1 == a.length) ? a[0]+2*Math.PI : a[i+1]) - a[i];
++            if (gap > Math.PI/3)
++                throw new AssertionError("Rift ignored a large occupied sector: "+gap+"; "+java.util.Arrays.toString(a));
++        }
++        System.out.println("SEAL_FRACTURE_ALL_SECTORS_PASS");
++    }
++    private static void continuity() {
++        double clock=SealVictoryRenderer.localClock(START,.25f);
++        require(clock-START==.25,"long-lived level lost quarter-tick precision");
++        require(SealVictoryRenderer.localClock(START+1,.25f)-clock==1,
++                "long-lived level lost whole tick precision");
++        require(SealVictoryRenderer.predict(90,START,START+9.75)<92,
++                "lagging presentation predicted the impact before its server cue");
++        require(SealVictoryRenderer.predict(300,START,START+60)==310,
++                "missing receipts allowed unbounded scene prediction");
++        require(SealVictoryRenderer.predict(330,START,START+4.25)>=330,
++                "quiet cut transition reversed");
++        var f=new SealVictoryFrame(12,5,START,0,SealVictoryFrame.ACTIVE,39189804,14,9,65,-13,30,3,-7,84,26,false);
++        var open=SealVictoryMesh.closureAperture(240);
++        var half=SealVictoryMesh.closureAperture(274);
++        var sealed=SealVictoryMesh.closureAperture(330);
++        require(open.along()==1&&open.across()==1&&open.depth()==1,"closure started before the close cue");
++        require(half.across()<half.along()*.8&&half.across()>0,"long seam didn't stitch from its edges");
++        require(sealed.along()==0&&sealed.across()==0&&sealed.depth()==0,"roof failed to disappear by the quiet section");
++        double lastScale=1;
++        for(int age=240;age<331;age++){
++            double scale=SealVictoryMesh.closureAperture(age).across();
++            require(scale<=lastScale,"neck opened again while closing");
++            lastScale=scale;
++        }
++        var joined=SealVictoryTimeline.imprint(f,291);
++        require(joined.distanceTo(new Vec3(f.fractureX(),f.ceilingY()-.52,f.fractureZ()))<1e-8,"imprint doesn't reach its roof");
++        System.out.println("SEAL_VICTORY_CONTINUITY_PASS");
++    }
+ }
+diff --git a/tools/fabric-26.4/src/SealArenaRevealMesh.java b/tools/fabric-26.4/src/SealArenaRevealMesh.java
+--- a/tools/fabric-26.4/src/SealArenaRevealMesh.java
++++ b/tools/fabric-26.4/src/SealArenaRevealMesh.java
+@@ -1,5 +1,7 @@
+ package me.copimine.client;
+ 
++import java.util.function.Predicate;
++import net.minecraft.world.phys.AABB;
+ import net.minecraft.world.phys.Vec3;
+ 
+ /** Bounded, true world geometry for the arena reveal. Packet anchors, not guesses, own origins. */
+@@ -63,32 +65,67 @@
+         double h=t*(2-t);
+         Vec3 ground=piece.landing;
+         return new Vec3(piece.anchor.x+(ground.x-piece.anchor.x)*h,
+-                piece.anchor.y+(ground.y-piece.anchor.y)*t*t+Math.sin(Math.PI*t)*.95,
++                piece.anchor.y+(ground.y-piece.anchor.y)*t*t,
+                 piece.anchor.z+(ground.z-piece.anchor.z)*h);
+     }
+     private static double fallTime(Fragment piece){
+         return Math.clamp(13+Math.abs(piece.anchor.y-piece.landing.y)*.71,13,28);
+     }
+-    static void fragment(Sink mesh,Fragment f,double fallAge,int detail){
+-        if(fallAge>48)return;
+-        double time=fallTime(f);
+-        double t=sat(Math.max(0,fallAge)/time), tumbled=ease(t);
+-        double vanish=f.grounded?1-ease((fallAge-time-9)/13):1-ease((fallAge-time*.63)/(time*.37));
+-        if(vanish<.02)return;
+-        var point=fragmentAt(f,fallAge);
+-        double size=(.82+rand(f.seed,23)*.13)*vanish;
++    private record Pose(Vec3 point,Vec3 u,Vec3 up,Vec3 v,double x,double y,double z) {}
++
++    private static Pose pose(Fragment f,double fallAge,double fade) {
++        double tumbled=ease(fallAge/fallTime(f));
++        double size=(.82+rand(f.seed,23)*.13)*fade;
+         double roll=(rand(f.seed,14)-.5)*11*tumbled;
+         double yaw=rand(f.seed,15)*2.1*tumbled;
+         var u=new Vec3(Math.cos(yaw),Math.sin(roll)*.79,Math.sin(yaw)).normalize();
+         var v=new Vec3(-u.z,0,u.x).normalize();
+-        var w=v.cross(u);
++        return new Pose(fragmentAt(f,fallAge),u,v.cross(u),v,
++                f.half.x*size,f.half.y*size*(.96-.19*tumbled),f.half.z*size*.93);
++    }
++
++    private static AABB hull(Fragment f,double time) {
++        var p=pose(f,time,1);
++        var corners=slabCorners(p.point,p.u,p.up,p.v,p.x,p.y,p.z,f.seed);
++        var box=new AABB(corners[0],corners[0]);
++        for (int i=1;i<corners.length;i++) box=box.minmax(new AABB(corners[i],corners[i]));
++        return box;
++    }
++
++    static double restClearance(Fragment f) {
++        // Retain a small visible gap against voxel contact, without sinking a
++        // tall tilted lintel into the floor at the end of the animation.
++        return f.landing.y-hull(f,fallTime(f)).minY+.065;
++    }
++
++    static boolean clearFlight(Fragment f,Predicate<AABB> empty) {
++        double time=fallTime(f);
++        int steps=Math.clamp((int)Math.ceil((f.anchor.distanceTo(f.landing)+f.half.length()*2.2)/.78),8,42);
++        AABB previous=hull(f,0);
++        for(int i=1;i<=steps;i++){
++            AABB now=hull(f,time*i/steps), middle=hull(f,time*(i-.5)/steps);
++            // Union both endpoints and the signed mid-pose: even a thin pane
++            // between probes is not skipped. The result is conservative.
++            if(!empty.test(previous.minmax(now).minmax(middle).inflate(.018)))return false;
++            previous=now;
++        }
++        return true;
++    }
++
++    static void fragment(Sink mesh,Fragment f,double fallAge,int detail){
++        if(fallAge>48)return;
++        double time=fallTime(f);
++        double t=sat(Math.max(0,fallAge)/time);
++        double vanish=f.grounded?1-ease((fallAge-time-9)/13):1-ease((fallAge-time*.63)/(time*.37));
++        if(vanish<.02)return;
++        var p=pose(f,fallAge,vanish);
+         int material=f.material==2?METAL:f.material==1?STONE:BLACK;
+-        slab(mesh,point,u,w,v,f.half.x*size,f.half.y*size*(.96-.19*tumbled),f.half.z*size*.93,material,0xffd7cedb,f.seed);
++        slab(mesh,p.point,p.u,p.up,p.v,p.x,p.y,p.z,material,0xffc7bdc8,f.seed);
+         if(detail>0&&fallAge>1&&t<.84){
+-            var spark=point.add(0,f.half.y*size*.71+Math.sin(t*Math.PI)*.14,0);
++            var spark=p.point.add(0,p.y*.71+Math.sin(t*Math.PI)*.14,0);
+             var bias=f.outer.scale(-(.34+.22*t));
+-            ray(mesh,spark,spark.add(bias).add(0,.39,0),size*.095,.025,GLINT,
+-                    rgba(157,171,255,140*(1-t)),3);
++            ray(mesh,spark,spark.add(bias).add(0,.39,0),p.x*.16,.025,GLINT,
++                    rgba(157,171,226,122*(1-t)),3);
+         }
+     }
+     static void ruin(Sink mesh,Ruin r,double appear,int detail){
+@@ -153,7 +190,17 @@
+     }
+     private static void slab(Sink mesh,Vec3 center,Vec3 u,Vec3 w,Vec3 v,double x,double y,double z,
+                              int material,int tint,long seed){
+-        Vec3[] p=new Vec3[8];
++        Vec3[] p=slabCorners(center,u,w,v,x,y,z,seed);
++        for(int i=0;i<4;i++){
++            int j=(i+1)%4;
++            mesh.face(p[i],p[j],p[j+4],p[i+4],material,tint,false);
++        }
++        mesh.face(p[7],p[6],p[5],p[4],material==BLACK?CUT:material,tint,false);
++        mesh.face(p[0],p[1],p[2],p[3],material,tint,false);
++    }
++    private static Vec3[] slabCorners(Vec3 center,Vec3 u,Vec3 w,Vec3 v,
++                                      double x,double y,double z,long seed){
++        var p=new Vec3[8];
+         double shape=(rand(seed,4)-.5)*x*.38;
+         for(int i=0;i<8;i++){
+             double a=(i==0||i==3||i==4||i==7)?-x:x;
+@@ -162,12 +209,7 @@
+             if(i>=4){a=a*.86+shape; b=b*.91;}
+             p[i]=center.add(u.scale(a)).add(w.scale(h)).add(v.scale(b));
+         }
+-        for(int i=0;i<4;i++){
+-            int j=(i+1)%4;
+-            mesh.face(p[i],p[j],p[j+4],p[i+4],material,tint,false);
+-        }
+-        mesh.face(p[7],p[6],p[5],p[4],material==BLACK?CUT:material,tint,false);
+-        mesh.face(p[0],p[1],p[2],p[3],material,tint,false);
++        return p;
+     }
+     private static void ray(Sink mesh,Vec3 a,Vec3 b,double w0,double w1,int mat,int tint,int sides){
+         Vec3 dir=b.subtract(a).normalize();
+diff --git a/tools/fabric-26.4/src/SealArenaRevealRenderer.java b/tools/fabric-26.4/src/SealArenaRevealRenderer.java
+--- a/tools/fabric-26.4/src/SealArenaRevealRenderer.java
++++ b/tools/fabric-26.4/src/SealArenaRevealRenderer.java
+@@ -19,6 +19,7 @@
+ import net.minecraft.core.Direction;
+ import net.minecraft.resources.Identifier;
+ import net.minecraft.world.level.ClipContext;
++import net.minecraft.world.phys.AABB;
+ import net.minecraft.world.phys.HitResult;
+ import net.minecraft.world.phys.Vec3;
+ import net.minecraft.world.phys.shapes.CollisionContext;
+@@ -47,7 +48,7 @@
+             var level=Minecraft.getInstance().level;
+             if(!world(level)||scene==null)return;
+             var current=scene;
+-            double local=ctx.levelState().gameTime+ctx.levelState().worldPartialTicks;
++            double local=SealVictoryRenderer.localClock(ctx.levelState().gameTime,ctx.levelState().worldPartialTicks);
+             if(local-current.received>55)return;
+             var camera=ctx.levelState().cameraRenderState.pos;
+             var solids=new ArrayList<Face>(900);
+@@ -169,28 +170,54 @@
+         for(var a:valid)if(!samples.contains(a))samples.add(a);
+         var pieces=new ArrayList<SealArenaRevealMesh.Fragment>(n);
+         var used=new HashSet<SealSceneFractureFrame.Anchor>();
++        int tested=0;
+         for(var a:samples){
+-            if(pieces.size()>=n)break;
++            if(pieces.size()>=n||tested>=MAX_PLATES*2)break;
+             if(used.contains(a))continue;
++            tested++;
+             var plate=plate(a,valid,used);
+-            Vec3 from=plate.center;
+-            long seed=seed(scene.f.seed(),a);
+-            Vec3 target=SealArenaRevealMesh.destination(from,center,seed);
+-            // Do not simulate a plate through a surviving wall. This is a clipping
+-            // read on the client, not a local fake-block edit or falling entity.
+-            var obstruction=clipIfReady(level,from,target);
+-            if(obstruction!=null&&obstruction.getType()==HitResult.Type.BLOCK)
+-                target=from.lerp(obstruction.getLocation(),.80);
++            SealArenaRevealMesh.Fragment piece=plannedPiece(level,plate,center,a.material(),seed(scene.f.seed(),a));
++            if(piece!=null)pieces.add(piece);
++        }
++        bursts.removeIf(b->local-b.received>SealArenaRevealMesh.MAX_BATCH_TICKS);
++        if(bursts.size()>=MAX_BATCHES)bursts.removeFirst();
++        bursts.add(new Burst(f.tick(),key,local,source,representatives.stream().map(SealArenaRevealRenderer::anchor).toList(),List.copyOf(pieces)));
++    }
++
++    private static SealArenaRevealMesh.Fragment plannedPiece(ClientLevel level,Plate plate,
++                                                               Vec3 center,int material,long seed){
++        Vec3 from=plate.center;
++        Vec3 desired=SealArenaRevealMesh.destination(from,center,seed);
++        // Prefer the normal outward throw. A narrow stair, deck or surviving
++        // wall can allow a shorter trajectory; unknown chunks never admit it.
++        for(double reach:new double[]{1,.6,.25}){
++            Vec3 target=from.lerp(desired,reach);
+             Vec3 floor=surface(level,target,Math.min(level.getMaxY()-.1,from.y+.05),
+                     Math.max(level.getMinY()+.05,Math.max(center.y-3,from.y-28)));
+             double below=Math.max(level.getMinY()+.10,Math.max(center.y-2,from.y-19));
+-            Vec3 rest=floor==null?new Vec3(target.x,Math.min(from.y,below),target.z):
+-                    new Vec3(target.x,Math.min(from.y,floor.y+Math.min(.62,.44+plate.half.y*.10)),target.z);
+-            pieces.add(SealArenaRevealMesh.fragment(from,center,rest,plate.half,a.material(),seed,floor!=null));
+-        }
+-        bursts.removeIf(b->local-b.received>SealArenaRevealMesh.MAX_BATCH_TICKS);
+-        if(bursts.size()>=MAX_BATCHES)bursts.removeFirst();
+-        bursts.add(new Burst(f.tick(),key,local,source,representatives.stream().map(SealArenaRevealRenderer::anchor).toList(),List.copyOf(pieces)));
++            Vec3 rest=new Vec3(target.x,Math.min(from.y,floor==null?below:floor.y),target.z);
++            if(floor!=null){
++                var probe=SealArenaRevealMesh.fragment(from,center,rest,plate.half,material,seed,true);
++                rest=rest.add(0,SealArenaRevealMesh.restClearance(probe),0);
++                if(rest.y>from.y)continue;
++            }
++            var piece=SealArenaRevealMesh.fragment(from,center,rest,plate.half,material,seed,floor!=null);
++            if(SealArenaRevealMesh.clearFlight(piece,box->empty(level,box)))return piece;
++        }
++        // Never paint a slab flying out of solid terrain or an unloaded room.
++        // The known anchor still receives its collapse cue.
++        return null;
++    }
++
++    private static boolean empty(ClientLevel level,AABB box){
++        if(box.minY<level.getMinY()||box.maxY>=level.getMaxY())return false;
++        int y=(int)Math.floor(box.minY);
++        for(int sx=(int)Math.floor(box.minX)>>4;sx<=(int)Math.floor(box.maxX)>>4;sx++){
++            for(int sz=(int)Math.floor(box.minZ)>>4;sz<=(int)Math.floor(box.maxZ)>>4;sz++){
++                if(!level.hasChunkAt(new BlockPos(sx<<4,y,sz<<4)))return false;
++            }
++        }
++        return !level.getBlockCollisions(null,box).iterator().hasNext();
+     }
+ 
+     static Plate plate(SealSceneFractureFrame.Anchor a,List<SealSceneFractureFrame.Anchor> cells,
+@@ -223,8 +250,29 @@
+             int sector=Math.floorMod((int)Math.round(theta*8/Math.PI),16);
+             if(group[sector]==null||c.y()>group[sector].y())group[sector]=c;
+         }
+-        var result=new ArrayList<SealSceneFractureFrame.Anchor>(8);
+-        for(var a:group)if(a!=null&&result.size()<MAX_PLATES)result.add(a);
++        var sectors=new ArrayList<Integer>(MAX_PLATES);
++        // Farthest-sector sampling: honour real anchors and place a silhouette
++        // around the full ring, rather than starving the back half of the ruin.
++        while(sectors.size()<MAX_PLATES){
++            int best=-1, spread=-1;
++            for(int i=0;i<group.length;i++){
++                if(group[i]==null||sectors.contains(i))continue;
++                int gap=group.length;
++                for(int chosen:sectors){
++                    int diff=Math.abs(chosen-i);
++                    gap=Math.min(gap,Math.min(diff,group.length-diff));
++                }
++                if(gap>spread||(gap==spread&&group[i].y()>group[best].y())){
++                    spread=gap;
++                    best=i;
++                }
++            }
++            if(best<0)break;
++            sectors.add(best);
++        }
++        sectors.sort(Integer::compare);
++        var result=new ArrayList<SealSceneFractureFrame.Anchor>(sectors.size());
++        for(int sector:sectors)result.add(group[sector]);
+         return List.copyOf(result);
+     }
+     private static Vec3 anchor(SealSceneFractureFrame.Anchor a){return new Vec3(a.x()+.5,a.y()+.5,a.z()+.5);}
+diff --git a/tools/fabric-26.4/src/SealVictoryMesh.java b/tools/fabric-26.4/src/SealVictoryMesh.java
+--- a/tools/fabric-26.4/src/SealVictoryMesh.java
++++ b/tools/fabric-26.4/src/SealVictoryMesh.java
+@@ -100,23 +100,43 @@
+     }
+     private static Vec3 inPlane(Vec3 a,Vec3 b,double t,double radius){return a.scale(radius*Math.cos(t)).add(b.scale(radius*Math.sin(t)));}
+ 
+-    /** Tiny points on distinct roof depth layers gutter out at the sewn-up scar. Never a vertical light column. */
++    record Aperture(double along,double across,double depth) {}
++
++    static Aperture closureAperture(double age){
++        if(!Double.isFinite(age))return new Aperture(0,0,0);
++        // First pinch two edges into a slit, then shorten the slit. Retain the
++        // original timing of the 240th-tick close and 330th-tick clear.
++        double along=SealVictoryTimeline.aperture(age);
++        double across=along*(1-.80*ease((age-240)/54));
++        double depth=Math.sqrt(along)*(1-.53*ease((age-251)/67));
++        return new Aperture(along,across,depth);
++    }
++
++    /** Brief glints move inward along the two lips as the imprint reaches the original cut. */
+     private static void closure(Sink sink,SealVictoryFrame f,double age,int lod){
+-        double strength=ease((age-234)/17)*(1-ease((age-283)/47));
++        double strength=ease((age-239)/14)*(1-ease((age-305)/24));
+         if(strength<=.005)return;
+-        int n=lod>=2?29:lod==1?18:10;
+-        double half=Math.min(9.8,f.radius()*.39)*SealVictoryTimeline.aperture(age);
+-        var pivot=new Vec3(f.fractureX(),f.ceilingY()-.15,f.fractureZ());
+-        Vec3 across=yaw(SealSceneMesh.apertureAngle(f.seed()));
+-        Vec3 depth=new Vec3(-across.z,0,across.x);
++        var aperture=closureAperture(age);
++        int n=lod>=2?17:lod==1?12:7;
++        double half=Math.min(48,f.radius()*.73);
++        double width=Math.min(2.28,Math.max(.7,f.radius()*.056));
++        var roof=new Vec3(f.fractureX(),f.ceilingY(),f.fractureZ());
++        Vec3 along=yaw(SealSceneMesh.apertureAngle(f.seed()));
++        Vec3 across=new Vec3(-along.z,0,along.x);
+         for(int i=0;i<n;i++){
+-            int k=1700+i*13;double t=(i+1d)/(n+1);
+-            double width=.032+.045*r(f.seed(),k);
+-            double pulse=.52+.48*Math.pow(Math.sin(age*.20+i*1.18),2);
+-            var p=pivot.add(across.scale(half*(2*t-1))).add(depth.scale((r(f.seed(),k+1)-.5)*half*.14))
+-                    .add(0,-.12-r(f.seed(),k+2)*.34,0);
+-            var a=p.add(across.scale(-width));var b=p.add(depth.scale(width));var c=p.add(across.scale(width));var d=p.add(depth.scale(-width));
+-            sink.face(a,b,c,d,EDGE,tint(i%4==0?0xffdaae:0xc2a5fb,strength*pulse),true);
++            int k=1700+i*13;
++            double offset=.91*(2*(i+.22+.47*r(f.seed(),k))/(double)n-1);
++            double distance=Math.abs(offset);
++            double side=i%2==0?1:-1;
++            double stitch=ease((age-(251+34*distance+3*r(f.seed(),k+1)))/27);
++            double cross=width*.66*Math.sin(Math.PI*(offset*.5+.5))*(1-.84*stitch);
++            var p=roof.add(along.scale(half*offset*aperture.along())).add(across.scale(side*cross*aperture.across()))
++                    .add(0,-(.21+.41*r(f.seed(),k+2)+.18*stitch)*aperture.depth(),0);
++            double size=(.037+.06*r(f.seed(),k+3))*(.50+.50*aperture.depth());
++            double weight=(.55+.45*Math.sin(stitch*Math.PI))*strength;
++            var a=p.add(along.scale(-size*1.6));var b=p.add(across.scale(size));
++            var c=p.add(along.scale(size*1.6));var d=p.add(across.scale(-size));
++            sink.face(a,b,c,d,EDGE,tint(i%5==0?0xd4bea1:0xa8a4c6,weight),true);
+         }
+     }
+ 
+diff --git a/tools/fabric-26.4/src/SealVictoryRenderer.java b/tools/fabric-26.4/src/SealVictoryRenderer.java
+--- a/tools/fabric-26.4/src/SealVictoryRenderer.java
++++ b/tools/fabric-26.4/src/SealVictoryRenderer.java
+@@ -29,7 +29,7 @@
+ public final class SealVictoryRenderer {
+     private static final Identifier ATLAS=Identifier.fromNamespaceAndPath("copimine","textures/entity/seal_scene.png");
+     private record Entry(SealVictoryFrame frame,long received,double age,HashMap<Long,Double> floors) {
+-        double clock(double local){return age+Math.max(0,local-received);}
++        double clock(double local){return predict(age,received,local);}
+     }
+     private record Face(Vec3 a,Vec3 b,Vec3 c,Vec3 d,Vec3 n,int tile,int tint){}
+     private record Mesh(long id,long tick,int detail,List<Face> matte,List<Face> light){}
+@@ -46,7 +46,7 @@
+             var level=Minecraft.getInstance().level;
+             if(!world(level)||entry==null)return;
+             var scene=entry;
+-            double local=ctx.levelState().gameTime+ctx.levelState().worldPartialTicks;
++            double local=localClock(ctx.levelState().gameTime,ctx.levelState().worldPartialTicks);
+             double age=scene.clock(local);
+             if(age<Cue.IMPACT.start||age>=Cue.QUIET.start)return;
+             var eye=ctx.levelState().cameraRenderState.pos;
+@@ -77,6 +77,20 @@
+             }
+         });
+     }
++    static double localClock(long wholeTick,float partial){
++        // Widen first: adding a float to long after months of uptime drops
++        // both partial ticks and entire ground-impact ticks.
++        return (double)wholeTick+(Float.isFinite(partial)?Math.clamp((double)partial,0,1):0);
++    }
++    static double predict(double receivedAge,long receivedTick,double local){
++        if(receivedAge>=TICKS)return TICKS;
++        double age=Math.max(0,receivedAge);
++        double frameAge=Math.max(0,local-receivedTick);
++        // Receipts arrive every 10 ticks and on every cue. Never preplay an
++        // impact or closure that the server has not advanced to yet.
++        return Math.min(age+Math.min(10,frameAge),Math.nextDown((double)cue(age).end));
++    }
++
+     static boolean accepts(SealVictoryFrame f,long generation,long id,long tick,boolean ended){
+         if(f.generation()!=generation)return f.generation()>generation;
+         if(f.sceneId()!=id)return f.sceneId()>id;
+@@ -104,7 +118,7 @@
+     static Body capture(RiftMobs.Guardian actor,float partial){
+         if(!(actor.level() instanceof ClientLevel level)||!world(level)||entry==null
+                 ||actor.getId()!=entry.frame.bossId()||actor.role()!=8)return null;
+-        double age=entry.clock(level.getGameTime()+partial);
++        double age=entry.clock(localClock(level.getGameTime(),partial));
+         if(age>=TICKS)return null;
+         return body(entry.frame,age,floor(level,entry,entry.frame.bodyX(),entry.frame.bodyZ()));
+     }

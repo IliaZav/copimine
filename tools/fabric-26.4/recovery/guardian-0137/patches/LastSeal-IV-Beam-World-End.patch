@@ -1,0 +1,89 @@
+diff --git a/tools/fabric-26.4/src/event/LastSealController.java b/tools/fabric-26.4/src/event/LastSealController.java
+--- a/tools/fabric-26.4/src/event/LastSealController.java
++++ b/tools/fabric-26.4/src/event/LastSealController.java
+@@ -54,7 +54,7 @@
+         final Set<UUID> hit=new HashSet<>();
+         final Map<UUID,Long> beamHits=new HashMap<>();
+         boolean held,beamStarted,contact,miss,thrown;
+-        Vec3 warningEnd,warningFrom;
++        Vec3 warningEnd,warningFrom,beamAnchor;
+         double ringAxis,beamYaw,beamReach;
+         UUID airbornePlayer;
+         long airborneStart,airborneUntil;
+@@ -232,8 +232,9 @@
+                 if(facing.horizontalDistanceSqr()<2.25){return retry(next);}
+                 next.beamYaw=Math.atan2(-facing.x,facing.z);
+                 var release=GuardianChestSocket.beam(next.root,next.beamYaw,next.warn,boss.tickCount+next.warn);
++                next.beamAnchor=release;
+                 next.direction=aim.subtract(release).normalize();
+-                next.beamReach=release.distanceTo(beamEnd(world,boss,release,next.direction,64));
++                next.beamReach=beamEnd(world,boss,release,next.direction,64).subtract(release).dot(next.direction);
+                 if(next.beamReach<4.5)return retry(next);
+             }
+         }
+@@ -575,7 +576,7 @@
+     }
+     private void tickBeam(ServerLevel world,RiftMobs.Guardian boss,Cast c){
+         var origin=beamOrigin(boss,c);
+-        var stop=beamEnd(world,boss,origin,c.direction,c.beamReach);
++        var stop=beamStop(world,boss,c,origin);
+         long now=service.bossTick();
+         for(var p:service.bossPlayers()){
+             var sample=p.position().add(0,1,0);
+@@ -601,14 +602,20 @@
+ 
+     private void beamWarning(ServerLevel world,RiftMobs.Guardian boss,Cast c,int remaining){
+         var origin=beamOrigin(boss,c);
+-        var stop=beamEnd(world,boss,origin,c.direction,c.beamReach);
++        var stop=beamStop(world,boss,c,origin);
+         // Once warned, a further wall may shorten the ray; removing one
+         // never opens a previously unannounced line during this cast.
+-        c.beamReach=LastSealTerrain.beamLimit(c.beamReach,origin.distanceTo(stop));
++        c.beamReach=LastSealTerrain.beamLimit(c.beamReach,stop.subtract(c.beamAnchor).dot(c.direction));
+         if(c.warningEnd!=null && c.warningEnd.distanceToSqr(stop)<.0006
+                 && c.warningFrom.distanceToSqr(origin)<.0006)return;
+         c.warningFrom=origin;c.warningEnd=stop;
+         spell(Protocol.Fx.BEAM,origin,stop.x,stop.y,stop.z,0xC7B3FF,remaining,"guardian_seal_beam_warn");
++    }
++
++    private Vec3 beamStop(ServerLevel world,RiftMobs.Guardian boss,Cast c,Vec3 currentSocket){
++        double advance=currentSocket.subtract(c.beamAnchor).dot(c.direction);
++        double reach=LastSealTerrain.beamFromOrigin(c.beamReach,advance);
++        return beamEnd(world,boss,currentSocket,c.direction,reach);
+     }
+ 
+     private Vec3 beamEnd(ServerLevel world,RiftMobs.Guardian boss,Vec3 origin,Vec3 direction,double reach){
+diff --git a/tools/fabric-26.4/src/event/LastSealTerrain.java b/tools/fabric-26.4/src/event/LastSealTerrain.java
+--- a/tools/fabric-26.4/src/event/LastSealTerrain.java
++++ b/tools/fabric-26.4/src/event/LastSealTerrain.java
+@@ -75,6 +75,12 @@
+             ? Math.max(0, Math.min(announced, clippedNow)) : 0;
+     }
+ 
++    /** Convert a fixed warned world plane into a length from this animated socket sample. */
++    static double beamFromOrigin(double warnedPlane, double forwardSocketShift) {
++        return Double.isFinite(warnedPlane) && Double.isFinite(forwardSocketShift)
++                ? Math.clamp(warnedPlane-forwardSocketShift,0,64) : 0;
++    }
++
+     /** Picks the longest safe outward throw; the straighter/lower fallback never goes through a wall. */
+     static ThrowPlan bestThrow(Vec3 start, AABB body, Vec3 outward, ThrowSpace space) {
+         if (outward.horizontalDistanceSqr() < 0.001) return null;
+diff --git a/tools/fabric-26.4/LastSealTerrainContractTest.java b/tools/fabric-26.4/LastSealTerrainContractTest.java
+--- a/tools/fabric-26.4/LastSealTerrainContractTest.java
++++ b/tools/fabric-26.4/LastSealTerrainContractTest.java
+@@ -71,6 +71,14 @@
+             "new cover shortens the original warned path");
+         require(LastSealTerrain.beamLimit(13, Double.NaN) == 0,
+             "invalid terrain cannot become a damaging beam");
++        require(LastSealTerrain.beamFromOrigin(13,1.5)==11.5,
++            "a 1.5m forward animation cannot advance the warned world endpoint");
++        require(LastSealTerrain.beamFromOrigin(13,-1.5)==14.5,
++            "a backwards animation still ends at the original world projection");
++        require(LastSealTerrain.beamFromOrigin(LastSealTerrain.beamLimit(13,5),1.5)==3.5,
++            "cover shortens the warning plane even while the socket moves");
++        require(LastSealTerrain.beamFromOrigin(5,6)==0 && LastSealTerrain.beamFromOrigin(13,Double.NaN)==0,
++            "a frame past the plane, or indeterminate geometry, cannot damage");
+         System.out.println("LAST_SEAL_TERRAIN_CONTRACT_PASS");
+     }
+ }

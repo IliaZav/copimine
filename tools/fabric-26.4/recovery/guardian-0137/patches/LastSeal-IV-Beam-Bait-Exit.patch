@@ -1,0 +1,45 @@
+diff --git a/tools/fabric-26.4/src/event/LastSealController.java b/tools/fabric-26.4/src/event/LastSealController.java
+--- a/tools/fabric-26.4/src/event/LastSealController.java
++++ b/tools/fabric-26.4/src/event/LastSealController.java
+@@ -401,12 +401,16 @@
+         }
+         service.holdBoss(boss);
+         if(c.family==Family.BEAM){
+-            var target=service.bossPlayer(c.target);
+-            if(target==null || target.level()!=world || !target.isAlive() || target.isSpectator()
+-                    || !service.bossParticipant(target)){
+-                if(!c.contact)outcome(c,false,c.root);
+-                finish(c);
+-                return;
++            // The bait owns the warning, not the released world-space ray.
++            // Never hand the active aim to another player after a departure.
++            if(!c.beamStarted){
++                var target=service.bossPlayer(c.target);
++                if(target==null || target.level()!=world || !target.isAlive() || target.isSpectator()
++                        || !service.bossParticipant(target)){
++                    if(!c.contact)outcome(c,false,c.root);
++                    finish(c);
++                    return;
++                }
+             }
+             float yaw=(float)Math.toDegrees(c.beamYaw);
+             boss.setYRot(yaw);boss.setYHeadRot(yaw);boss.setYBodyRot(yaw);
+@@ -575,10 +579,17 @@
+         }
+     }
+     private void tickBeam(ServerLevel world,RiftMobs.Guardian boss,Cast c){
++        var present=service.bossPlayers();
++        if(present.isEmpty()){
++            // Official wipes are handled by RiftService. A completely empty
++            // arena after disconnects also must not retain an abandoned beam.
++            finish(c);
++            return;
++        }
+         var origin=beamOrigin(boss,c);
+         var stop=beamStop(world,boss,c,origin);
+         long now=service.bossTick();
+-        for(var p:service.bossPlayers()){
++        for(var p:present){
+             var sample=p.position().add(0,1,0);
+             if(!SealSpellShape.beamContact(origin,stop,sample))continue;
+             long last=c.beamHits.getOrDefault(p.getUUID(),-1_000_000L);

@@ -1,0 +1,26 @@
+--- a/tools/fabric-26.4/src/event/GuardianStrikes.java
++++ b/tools/fabric-26.4/src/event/GuardianStrikes.java
+@@ -41,17 +41,21 @@
+                     0x9E81F4,c.skill().impact,"guardian_beam_warn");
+         } else if(c.skill()==CHEST || c.skill()==FAN){
+             var fan=c.skill()==FAN;
+-            shots=GuardianProjectilePattern.lock(c.skill(),muzzle,new Vec3(c.x(),c.y(),c.z()));
++            var velocities=GuardianProjectilePattern.lock(c.skill(),muzzle,new Vec3(c.x(),c.y(),c.z()));
++            var warned=new java.util.ArrayList<Vec3>(velocities.size());
+             var center=new Vec3(arena.x(),arena.y(),arena.z());
+-            for(var velocity:shots){
++            for(var velocity:velocities){
+                 var end=GuardianProjectilePattern.edge(muzzle,velocity,center,arena.radius()+2);
+                 var stop=boss.level().clip(new net.minecraft.world.level.ClipContext(muzzle,end,
+                         net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                         net.minecraft.world.level.ClipContext.Fluid.NONE,boss)).getLocation();
+                 if(stop.distanceToSqr(muzzle)<=.09)continue;
++                warned.add(velocity);
+                 service.bossEffect(Protocol.Fx.BEAM,muzzle.x,muzzle.y,muzzle.z,stop.x,stop.y,stop.z,
+                         fan?0xCDB2EA:0xF9B8A0,c.skill().impact,fan?"guardian_fan_ray":"guardian_shot_warn");
+             }
++            // The release loop consumes the same Vec3 list as before, but only for shown rays.
++            shots=java.util.List.copyOf(warned);
+         } else if(c.skill()==FURNACE && boss.phase()==2){
+             vents=LateGuardianGeometry.fissure(new Vec3(c.x(),c.y()-1,c.z()),angle,arena,
+                     (x,z)->service.bossHazardFloor(x,z,c.y()-1));

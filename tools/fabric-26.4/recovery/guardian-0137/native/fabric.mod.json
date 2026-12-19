@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_guardian_four_forms_fixture",
+  "version": "1.0.0",
+  "name": "CopiMine Guardian four forms isolated replay",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.GuardianFourFormsReplay"]},
+  "depends": {"fabricloader": ">=0.20.1", "fabric-api": "*", "copimine_rift": "*", "minecraft": "26.4"}
+}

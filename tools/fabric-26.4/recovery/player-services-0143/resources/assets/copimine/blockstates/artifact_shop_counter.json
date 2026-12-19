@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "copimine:block/artifact_shop_counter"
+    }
+  }
+}

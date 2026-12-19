@@ -1,0 +1,451 @@
+{
+  "base": "37c3eb37148a3ab8f38235df56d4cf09f01bb3a31f9c23be2c186e5091209140",
+  "jar": "a846d269e9d9c56a6adab863bc478eddc1004a925f4aecdd041346c4650f6e74",
+  "changes": [
+    {
+      "name": "assets/copimine/lang/ru_ru.json",
+      "old": "cbb9e0a37924810df2b0b26f17de14e08c1f27684a6218bed08f203b1ff81a28",
+      "new": "369f8c1903aa57b8cfd35fdf264b101c252e3276bd372b0db183d661ff734a11"
+    },
+    {
+      "name": "fabric.mod.json",
+      "old": "0368a1abfafb1b437e9ccf9e6afe22828f0efe0fbacec25dff92bdbe1613262f",
+      "new": "a6e93f6bb669a6acba29942cc8bc7289caec121a42725dd30a553f84dbd625f8"
+    },
+    {
+      "name": "me/copimine/client/AdminScreen$Pending.class",
+      "old": "208b280f345a3010e732df9215c739c1bbc257dd3e89d233c43b65f694f77bf9",
+      "new": "97b1460fbc2cbaa61ccbd8b4f1397a885a7c0644264b884511a65ae32a97d018"
+    },
+    {
+      "name": "me/copimine/client/AdminScreen.class",
+      "old": "1b527df92e2475559b0eee1c1e6c5eb045cf467f2c8ef59379398130b8a45bd1",
+      "new": "91bdd45dba98abbdbb36c1d6b65da0cf2446e4f78335f7121a02a690871761c5"
+    },
+    {
+      "name": "me/copimine/client/WorldScreen.class",
+      "old": "9d24b9a10c7f014b1b44d59df361a975acee2f1b3348ae1af45ddf6345ba11da",
+      "new": "a38c057ecb25eda4d3049c48d88f4b5f133b043ccd0d21de576b868e5c1c14db"
+    },
+    {
+      "name": "me/copimine/fabric/LabScreen$Cell.class",
+      "old": "754c76c611bd9c288f43fbd03f2919f2ae100e79824e9e7ecb277e90aa4d684b",
+      "new": "5f757cd0f45784fae8c68057bb176325d6c313a68e355c0cf4a47b7a5727c546"
+    },
+    {
+      "name": "me/copimine/fabric/LabScreen.class",
+      "old": "408a6d645d1b4136a5bf32c103347d2fdfa90384de9a6e7b03686f6644dc17ac",
+      "new": "7a11623aa3a4f4cca46c4cafa7e2af499a7c6efebf54fb095ee0d93570abcc8c"
+    },
+    {
+      "name": "me/copimine/fabric/Panel.class",
+      "old": "688db87e6632463133d5197e61e8525235d6609fbe705fb778471c261c2c1939",
+      "new": "31dd786b2fb8434b405894b2bda42cf44602c914cf3e2910a8a0fdbef4c3ba84"
+    },
+    {
+      "name": "me/copimine/fabric/ServiceScreen$TimberButton.class",
+      "old": "1ed73e7df1845a4113e4899fd305c79337ab4ef89e19678911c52fbc42e1a4ef",
+      "new": "f2efb91a0001e59ca661733c59032bf76ed98d4e92d9f85b9ad85fe7f3069447"
+    },
+    {
+      "name": "me/copimine/fabric/ServiceScreen.class",
+      "old": "376adb25eb20e0d808746d1f99f021e112c838ccd74d5e5dfdf20a5fcf57b605",
+      "new": "1691eb978b10ae6f4e1b73f7ca3cdfd9eeb5873e00fe3cd29115ac2a382a6ace"
+    },
+    {
+      "name": "me/copimine/fabric/admin/AdminModule.class",
+      "old": "88a05575bc651d7e4e7879f190e146608a62d7a4574a914f0294f117b15bca15",
+      "new": "c8f7a51e7df5a43edc614c673a5b654a8e2ab41c708861961d0d7615f16174eb"
+    },
+    {
+      "name": "me/copimine/fabric/artifacts/Artifacts.class",
+      "old": "03e9c5559304838f1d47ce6e8ffd05edf056bd4cc3115afeb4cf3ae16bc8ca47",
+      "new": "25dacfc08c37cecd335d9ce9480e6e7f032e21b867ffdd2a05364ccd7100a9b3"
+    },
+    {
+      "name": "me/copimine/fabric/dungeon/BuilderScreen.class",
+      "old": "24a0f7e77dcae3b79d20f431d6f238a310b1a2a0fa6a2b5f77722896eccb8cb0",
+      "new": "ba8a03e8f24cac0be534eb86086ed7046d1a72434bda56f7d2867720945c3020"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule$Account.class",
+      "old": "ad9f42074dfe29281fcc67ef7d0201f8a86c88bbd2c5ebae87bfaf69ef771beb",
+      "new": "6c59e7ad96ecab4e848378209162de8a6026a74220f3de2dfddb66a9c2d04192"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule$Cash.class",
+      "old": "b3a79771456010da0cd51e58ae0b4c4d286b95f7818a12c06c6b7931f7cee7a0",
+      "new": "851dc0940e570fecf618ff2ca8239e8b98a6c8b42d59699297b02e3dbf423a27"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule$Database.class",
+      "old": "02bde47864f40365450fd6d8035397ce7e2d867ddfd90d767846ea76041a485b",
+      "new": "c5477338ca9467e599782dc89b18e1487379efdf15c2352702b9a6aa09063c58"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule$Draft.class",
+      "old": "f0c67435edda9b1fab1e6cec1a544b47f187f05ba07b2a59fa296a1e3bbbf0e8",
+      "new": "7a992220858d2309622e5344b388e9cd003939485204dd1dcce40c0e7e004364"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule$DriverShim.class",
+      "old": "b2633b6a4e1d3913419b56d0654afab6df9544364aee2741516a99ecb3fe30ad",
+      "new": "b44e55fa48bec3ac447e20f25142cb74f0cd1855df1cd86327dde7dc1f8424dc"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule.class",
+      "old": "dfb378adaa29a6606d2cf7e1274bce2fcf80400dd177839e60595275e40293c8",
+      "new": "263f41796345a43676785eb50299279220ac522f61b4261ec610a692ba6a16c2"
+    },
+    {
+      "name": "me/copimine/fabric/election/ElectionModule$History.class",
+      "old": "1d8dfc477e6fcba1dc2ffb93f37db19efa770163f865edbcd7d104b21ed05b43",
+      "new": "4e615f944c5b15b9c623459e15231107e41ad665457a0dd46c45f6beb7561136"
+    },
+    {
+      "name": "me/copimine/fabric/election/ElectionModule$Phase.class",
+      "old": "7c94fde83e80730ab51daf8294df01b65305b477217e6d921b9193d7c2c4aa3c",
+      "new": "81c3d68928592a64a136b9277c9da1ce29186b1bbe387d26d97c7a9396429fd2"
+    },
+    {
+      "name": "me/copimine/fabric/election/ElectionModule.class",
+      "old": "4763c181c9c476e4589ffe01de319fa87672523f8e844915532f8827de7df51b",
+      "new": "daa61ac38f52b8d15358959ca018cf4762ee3999288c62fa0c90d9e284c175da"
+    },
+    {
+      "name": "me/copimine/fabric/narcotics/Laboratory$Batch.class",
+      "old": "26f28c1b4c582485dc99002f7d3671506ec88c37b7b201260ffb166d05373914",
+      "new": "68df81ac4cfcac753032afe8d4f545190648e74dd7417c37dcd3abd46bf6c338"
+    },
+    {
+      "name": "me/copimine/fabric/narcotics/Laboratory$View.class",
+      "old": "ded9a58ce31373415e1f5a011932788f35ef5c719ff416b29b18b7ee01abaf98",
+      "new": "8dacdeb866cdccbbede43e8b8965b61c56c8e446759ee04415bff53ffcd291bf"
+    },
+    {
+      "name": "me/copimine/fabric/narcotics/Laboratory.class",
+      "old": "655eb95baef031c5c52e9e7b08b0c3174cf4e0f76fca2928406cd96e730a1e81",
+      "new": "9f4c1fe86ca5cc4c11dc010a28c63f5790ed53c9608bdf0eff47d556ad08c024"
+    },
+    {
+      "name": "me/copimine/fabric/platform/MapModule.class",
+      "old": "575109ded4443d0adbc6bf627b68cc82a3c66d66c32ee75725a6432c1af77d28",
+      "new": "9f0a6416f38e56445c4230cab0fcd4e5e3c868f177416667446856bcd1406925"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlatformBlocks$Service.class",
+      "old": "4b303b75c95d235e198f1ce005c256ba982b50cd37a45fa5c6f253165c16b41c",
+      "new": "54d3a2bbb8dd5e090b5871eb5be570ac49c1b380712950386b5ffe78e1b66b24"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlatformBlocks$ServiceBlock.class",
+      "old": "95b7a5f245e3805a3ad2302cd3c7c2088da75916007bbfffdcd0ccf7e68812cf",
+      "new": "5fb1b7c0c548639fbd59afac6ee60f5da4dbe9f0e5365ed74cbbae534f32d4ef"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlatformBlocks.class",
+      "old": "336dfcfe704e2c047a8e1ce7813aa35030854d278da4795806dc18cb85d3c9dd",
+      "new": "97940fbe164d17304000a074c0f5e0d567a6287d132840e301351c710288bf22"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlatformServicesModule.class",
+      "old": "461852671e4e77d57f459e1c577947963981358bb25897bb4a67bdb930c29b18",
+      "new": "8ff1568c195143e7faa7b1bec62cb27774c498d465d0c38887b51ced40ab6889"
+    },
+    {
+      "name": "me/copimine/fabric/platform/ServiceBlocksModule.class",
+      "old": "77f23523ccca097f10917c9d107cb3d1e2894b646d6d7638fc2f6f14bf008f86",
+      "new": "288a538353b0a52c1c4e392d68d63667c5b817ebec261e77db1dbe4d0d7e8348"
+    },
+    {
+      "name": "me/copimine/fabric/platform/SitModule.class",
+      "old": "f6478327f7371c61ac2bae4242aacaf137b9a7c271051df22a252ae3e64efae5",
+      "new": "2b8c38e0872a4e58c86cabe25e59153b0a1369d0d46d0b4e5a092c3a366885c7"
+    },
+    {
+      "name": "me/copimine/client/AdminScreen$AdminButton.class",
+      "old": "0fa87aac452fc62f4155792a6cf934e7043cc1ad83f72b73e3b770202dc5703b",
+      "new": "9158867df5407fea2e7c2a6b23bb4558ea323a07b0994dc734fafd885c1b3563"
+    },
+    {
+      "name": "me/copimine/client/AdminScreen$Tone.class",
+      "old": "fa62813a82eb824c4e4f0e022a611aac534ec193adf0f38f27fdf18273313698",
+      "new": "17308da7078dc4639f8353ab630f949246ae4944965c6014b77aa38e704e4539"
+    },
+    {
+      "name": "me/copimine/fabric/ServiceScreen$1.class",
+      "old": "af5af3a78980425a163346ed43aa734c28c63354bc146e682d2ffa40e88311f6",
+      "new": "edee87bde92cbb9ff13ee65ce7b1f2d47992434967680db8150a2e99cb1e4aa3"
+    },
+    {
+      "name": "me/copimine/fabric/ServiceScreen$InventoryRow.class",
+      "old": "39ee9d2ec0bf5033b1f96b8e4be3db948e017ffb1840cf954c8c0843989455ee",
+      "new": "00153dc71f1b61eb1b3ebd7aa19fd9a325b5e84cdb9939c427b11f1fc8b44617"
+    }
+  ],
+  "additions": [
+    {
+      "name": "assets/copimine/blockstates/artifact_shop_counter.json",
+      "sha256": "e6b98c4a0e0948a469b72e3d4dd1ba532c5ed0ceddf60925a16239211f6d8af6"
+    },
+    {
+      "name": "assets/copimine/items/artifact_shop_counter.json",
+      "sha256": "cd70b224e0d98bbd577188e0801e0678b4397b83cb9ebea9e4569ab3e0f54a16"
+    },
+    {
+      "name": "assets/copimine/lang/en_us.json",
+      "sha256": "c51ea2b137490b4b67cd5faae43c51f12416e68b97f1381b67ad28a78a6329c6"
+    },
+    {
+      "name": "assets/copimine/models/block/artifact_shop_counter.json",
+      "sha256": "e4c5cf35f15e7885e500378cea07d4ae6403b2d3e29e6ba558d028aafe56061e"
+    },
+    {
+      "name": "assets/copimine/models/item/artifact_shop_counter.json",
+      "sha256": "9c5093850f5dd87e496cbb754ff8e4e49897455ccc112c548142666cf2a8b3a4"
+    },
+    {
+      "name": "assets/copimine/textures/block/artifact_shop_counter_bottom.png",
+      "sha256": "de415a2b6d7548200a8cc9fd1e51c39a2846e6170fae72106dc05a506da3ee0a"
+    },
+    {
+      "name": "assets/copimine/textures/block/artifact_shop_counter_side.png",
+      "sha256": "293680e75229bbb44cf456826680f3bfbdb46783c2d2b0051585dc2750d4e9f5"
+    },
+    {
+      "name": "assets/copimine/textures/block/artifact_shop_counter_top.png",
+      "sha256": "bfb8e0a88904fa646dfa3ad5277ad3dd26109a36398d03f9a06a9db505b679e7"
+    },
+    {
+      "name": "copimine.player-hub.client.mixins.json",
+      "sha256": "c6100d3d1250e55697b90961ce1da8981958f5c2b666acfd911b66958c80c6f1"
+    },
+    {
+      "name": "copimine.player-hub.server.mixins.json",
+      "sha256": "f4f6fd79c10a786a5f8fc1097cf814cf371e2e0017f0981de5e12d912e6e6415"
+    },
+    {
+      "name": "me/copimine/client/AdminScreen$Gate.class",
+      "sha256": "d4ab20fc4887bf3d7f9e1896a57daba8825798a685dc7e6d34a1fd24630b7e86"
+    },
+    {
+      "name": "me/copimine/client/OperatorRoster$Entry.class",
+      "sha256": "4e6b971adf0d7bfc5129229989a726c41f1a9c3b35da70eeaeafecc5d7785cef"
+    },
+    {
+      "name": "me/copimine/client/OperatorRoster.class",
+      "sha256": "89d070637ffc9f6314c45ecde0da57acd070499a31a516ae3947756b85110629"
+    },
+    {
+      "name": "me/copimine/client/OperatorStatusClient.class",
+      "sha256": "80aa9f62c99984ecee5eca4b89861ab4a9284848727a587f835e95dec2604116"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Action.class",
+      "sha256": "b9b54c985c2a3565ba1a8c95c4c7ee7d9a567b08371163c10126fe82941d79a2"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Amount.class",
+      "sha256": "2ecfb8daf9a792fd96bdaae339024eda80b2f37dc7cef52f8b8a6e3e21d06f57"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Args.class",
+      "sha256": "86095850d83bff8cca035c4dfcd1d0b762f38875a9b893bd19013edf6ad43b8f"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Grant.class",
+      "sha256": "7b8d0e277700c54c5a4ec9bee8e19daaba6a541e27ea43fcf7277bbd5d888a00"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Handler.class",
+      "sha256": "a8e39cb1f1572f5ce0cdf022d04467d5a17052b42f93e811c2051e3f1ab5f3ea"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Index.class",
+      "sha256": "898fca13f9aa12f7960d3ba096039c6b8c07a3afc2de12140ea8ccad311a5db9"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$LabStart.class",
+      "sha256": "21bcb7a74ead35a30cf871a6456f800cf3b5692b68bda92cecc55ddcf068ce21"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$LabStep.class",
+      "sha256": "a9375c84f49b2386416d476be55b4e0334fa6b18017b32a0a34691c903a0ae37"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Lease.class",
+      "sha256": "85063c685acfa82b3cf45f719595600e2f52736d3ab1498c0d2dbe7502d8a16f"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$None.class",
+      "sha256": "46dd81974bcb2a1d73736bd6fea3fe0ba1c052d3893e5ec5b76debb30f1b8ba1"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Page.class",
+      "sha256": "6d9233d343dc0a84518cb76272e173d53ec53d7c7dfbfc0cadecf0f9493a7f78"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Request.class",
+      "sha256": "488dae66090f1741480ec6dccba9250df715af7c695e1d7ad7ae924b97df4c6a"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Service.class",
+      "sha256": "ac352dfccc057e97f962aabe688c890ada827c99dca91cc15bb8beb8cd84df11"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Text.class",
+      "sha256": "7ab2375672ef70b99409552915daa293b65edabae5d9e0f0e201e628aa0deefe"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Token.class",
+      "sha256": "73eaf2f40e425847a84a04bb8b27128799800201182b90d55e187dd28fa0ad1c"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu$Transfer.class",
+      "sha256": "44646bd5b3ce845253e535f223592072c6e0649f4a6f5a6697a75c9616686259"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenu.class",
+      "sha256": "d9d2e2d80161c8f75d99be1fad12f0cb9f3b78584ec35a8362f512d6bce28622"
+    },
+    {
+      "name": "me/copimine/fabric/PlayerMenuClient.class",
+      "sha256": "5b12a8544e8efbb6834592a8363a4cb5521047808fd5f590e9813eab6b76493d"
+    },
+    {
+      "name": "me/copimine/fabric/admin/OperatorStatus.class",
+      "sha256": "a6c68223a439f6565fae1bf133c0f010d6af456009bf2ed2cb4365ef1265a81a"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule$1.class",
+      "sha256": "5bf0d4b3dee1f8b78b353e0c7c5f63dc6734f240684559b4b6e8c0f08b2061c3"
+    },
+    {
+      "name": "me/copimine/fabric/election/ElectionModule$1.class",
+      "sha256": "0ef36163c751d8cbd00143057e41cb2bb3e30fd2bf8193be229dbbba0761fd85"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/PlayerSeatClientMixin.class",
+      "sha256": "3480f95a91aa6a3ccb155e0b65eef004bfd28bf5685e3483dfaf51ac96d443d2"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/PlayerSeatModelMixin.class",
+      "sha256": "599cd0f9e4c70e180248f3962225f1424b5cd846e3abe9b9dc4a25b97cf0cb41"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/PlayerSeatServerMixin.class",
+      "sha256": "7c68dc7d13b6889570548159192581c842b8adf87e0ebd44716cfbd6866f6607"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/RiftReturnAdminMixin.class",
+      "sha256": "601377e8789c3bb129d7b9a5a1f4580ccf9050339215b701c9d5284d2d277c04"
+    },
+    {
+      "name": "me/copimine/fabric/narcotics/Laboratory$1.class",
+      "sha256": "575d63a7c20ab46d916703dbccc586a9da11a806ab459affafd2772da4b5a2df"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlatformServicesModule$SpawnTarget.class",
+      "sha256": "1908f8fe4915f24c8d2f34fadb23b061e1b6bcdb94bc0ff82319e52fbd5b7847"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubClient$1.class",
+      "sha256": "7ecd5266f0835a00465aa835ed815e786bffdfa77b395ae1d5f2ea45469effe2"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubClient$HubScreen.class",
+      "sha256": "d84a722ae7fd9c4c30c990fa8b5d63a0c0400afe53c53c9f8955e76193e38580"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubClient.class",
+      "sha256": "66d61468c2e4e621fbed605599b5217319b8af028c0671f77056f3d01a5ad5cb"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubServer$1.class",
+      "sha256": "f797b33eb67266623d813713ecf0cfbd3fa6aa753f9246ee3ed8ba2755e31147"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubServer$Lease.class",
+      "sha256": "4fa2669488392cba5950c972806e38013fd14c42e071436ac37460ea088ac034"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubServer.class",
+      "sha256": "650bffe143df566db1dee367f0e5f4bf71047726d22ecd2a4b4a85609145834b"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubWire$Notice.class",
+      "sha256": "8a9ab608fb4b0c8899fa26d6ef394bc20a710a6939a41d99df509073925f2ea9"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubWire$Operation.class",
+      "sha256": "400a3f1916cfe0e150cdf8b176e6f0da6633cde143060cbb252e381958b74b33"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubWire$Request.class",
+      "sha256": "a36a15a18f41f867854f535d58875929c8829e49032e2cd560a8afb94f9c2ddd"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubWire$SeatState.class",
+      "sha256": "84514ffc96044205c805ab628f1fc28a53eeb2d107f7f044aa56514976a31351"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubWire$State.class",
+      "sha256": "48c86aa57f6b515a792c270639bf7c602864f4a820813ab63b22bc64c5e24828"
+    },
+    {
+      "name": "me/copimine/fabric/platform/PlayerHubWire.class",
+      "sha256": "c6f838c3078b6dd886562f155ebf72a0ce418a5ad5d9b3b79f558cb80964032c"
+    },
+    {
+      "name": "me/copimine/fabric/platform/SitModule$Seat.class",
+      "sha256": "0fc55e573328b5debfd11e7bf7df7d4d25cdef2e92b9000129b6404ccad93dc6"
+    }
+  ],
+  "unchanged": 2059,
+  "languages": {
+    "assets/copimine/lang/ru_ru.json": [
+      "block.copimine.artifact_shop_counter"
+    ]
+  },
+  "source": {
+    "me/copimine/fabric/Panel.java": "player-surface",
+    "me/copimine/fabric/PlayerMenu.java": "player-surface",
+    "me/copimine/fabric/PlayerMenuClient.java": "player-surface",
+    "me/copimine/fabric/ServiceScreen.java": "player-surface",
+    "me/copimine/fabric/economy/EconomyModule.java": "player-surface",
+    "me/copimine/fabric/LabScreen.java": "player-block-services",
+    "me/copimine/fabric/election/ElectionModule.java": "player-block-services",
+    "me/copimine/fabric/narcotics/Laboratory.java": "player-block-services",
+    "me/copimine/fabric/platform/PlatformBlocks.java": "player-block-services",
+    "assets/copimine/blockstates/artifact_shop_counter.json": "player-block-services",
+    "assets/copimine/items/artifact_shop_counter.json": "player-block-services",
+    "assets/copimine/lang/en_us.json": "player-block-services",
+    "assets/copimine/lang/ru_ru.json": "player-block-services",
+    "assets/copimine/models/block/artifact_shop_counter.json": "player-block-services",
+    "assets/copimine/models/item/artifact_shop_counter.json": "player-block-services",
+    "assets/copimine/textures/block/artifact_shop_counter_bottom.png": "player-block-services",
+    "assets/copimine/textures/block/artifact_shop_counter_side.png": "player-block-services",
+    "assets/copimine/textures/block/artifact_shop_counter_top.png": "player-block-services",
+    "me/copimine/client/AdminScreen.java": "admin-player-control/block-buttons (own inventory-only command)",
+    "me/copimine/client/OperatorRoster.java": "admin-player-control",
+    "me/copimine/client/OperatorStatusClient.java": "admin-player-control",
+    "me/copimine/client/WorldScreen.java": "admin-player-control",
+    "me/copimine/fabric/admin/AdminModule.java": "admin-player-control",
+    "me/copimine/fabric/admin/OperatorStatus.java": "admin-player-control",
+    "me/copimine/fabric/dungeon/BuilderScreen.java": "admin-player-control",
+    "me/copimine/fabric/artifacts/Artifacts.java": "player-hub",
+    "me/copimine/fabric/mixin/PlayerSeatClientMixin.java": "player-hub",
+    "me/copimine/fabric/mixin/PlayerSeatModelMixin.java": "player-hub",
+    "me/copimine/fabric/mixin/PlayerSeatServerMixin.java": "player-hub",
+    "me/copimine/fabric/mixin/RiftReturnAdminMixin.java": "player-hub",
+    "me/copimine/fabric/platform/MapModule.java": "player-hub",
+    "me/copimine/fabric/platform/PlatformServicesModule.java": "player-hub",
+    "me/copimine/fabric/platform/PlayerHubClient.java": "player-hub",
+    "me/copimine/fabric/platform/PlayerHubServer.java": "player-hub",
+    "me/copimine/fabric/platform/PlayerHubWire.java": "player-hub",
+    "me/copimine/fabric/platform/ServiceBlocksModule.java": "player-hub",
+    "me/copimine/fabric/platform/SitModule.java": "player-hub",
+    "copimine.player-hub.client.mixins.json": "player-hub",
+    "copimine.player-hub.server.mixins.json": "player-hub"
+  }
+}

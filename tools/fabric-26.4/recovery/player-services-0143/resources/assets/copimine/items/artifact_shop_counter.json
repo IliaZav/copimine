@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "copimine:item/artifact_shop_counter"
+  }
+}

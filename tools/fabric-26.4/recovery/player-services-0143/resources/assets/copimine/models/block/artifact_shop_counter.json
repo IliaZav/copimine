@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "copimine:block/artifact_shop_counter_side",
+    "top": "copimine:block/artifact_shop_counter_top",
+    "bottom": "copimine:block/artifact_shop_counter_bottom"
+  }
+}

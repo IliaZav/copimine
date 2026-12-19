@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_rift",
+  "version": "0.14.3+26.4",
+  "name": "CopiMine",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "me.copimine.fabric.Protocol",
+      "me.copimine.fabric.GuardianGeyserWire",
+      "me.copimine.fabric.ServiceCatalogProtocol",
+      "me.copimine.fabric.hud.GuardianHudProtocol",
+      "me.copimine.fabric.PlayerMenu",
+      "me.copimine.fabric.admin.OperatorStatus",
+      "me.copimine.fabric.platform.PlayerHubWire"
+    ],
+    "server": [
+      "me.copimine.fabric.dungeon.DungeonModule",
+      "me.copimine.fabric.world.WorldModule",
+      "me.copimine.fabric.RiftServer",
+      "me.copimine.fabric.admin.AdminModule",
+      "me.copimine.fabric.artifacts.Artifacts",
+      "me.copimine.fabric.election.ElectionModule",
+      "me.copimine.fabric.economy.EconomyModule",
+      "me.copimine.fabric.narcotics.NarcoticsModule",
+      "me.copimine.fabric.platform.ApiModule",
+      "me.copimine.fabric.platform.PlatformServicesModule",
+      "me.copimine.fabric.platform.ChatModule",
+      "me.copimine.fabric.platform.SitModule",
+      "me.copimine.fabric.platform.ServiceBlocksModule",
+      "me.copimine.fabric.platform.MapModule",
+      "me.copimine.fabric.auth.AuthModule",
+      "me.copimine.fabric.platform.NativeSiteModule",
+      "me.copimine.fabric.platform.PlayerHubServer"
+    ],
+    "client": [
+      "me.copimine.fabric.RiftClient",
+      "me.copimine.fabric.skins.SiteSkinClient",
+      "me.copimine.client.GuardianGeyserClient",
+      "me.copimine.fabric.ServiceCatalogClient",
+      "me.copimine.client.hud.GuardianHudClient",
+      "me.copimine.fabric.PlayerMenuClient",
+      "me.copimine.client.OperatorStatusClient",
+      "me.copimine.fabric.platform.PlayerHubClient"
+    ],
+    "voicechat": [
+      "me.copimine.client.TripVoicechatPlugin"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "copimine.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "copimine.server.mixins.json",
+      "environment": "server"
+    },
+    {
+      "config": "copimine.guardian.geyser.mixins.json",
+      "environment": "server"
+    },
+    {
+      "config": "copimine.event.audit-0139.0.server.mixins.json",
+      "environment": "server"
+    },
+    {
+      "config": "copimine.event.audit-0139.1.server.mixins.json",
+      "environment": "server"
+    },
+    {
+      "config": "copimine.arenaiv.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "copimine.last-seal-limbs.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "copimine.guardianhud.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "copimine.guardianhud.server.mixins.json",
+      "environment": "server"
+    },
+    {
+      "config": "copimine.player-hub.server.mixins.json",
+      "environment": "server"
+    },
+    {
+      "config": "copimine.player-hub.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "jars": [
+    {
+      "file": "META-INF/jars/fabric-api-0.169.4+26.4.jar"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.4",
+    "java": ">=25",
+    "fabric-api": ">=0.169.4"
+  }
+}

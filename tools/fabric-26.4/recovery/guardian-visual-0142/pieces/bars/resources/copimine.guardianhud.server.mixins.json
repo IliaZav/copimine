@@ -1,0 +1,1 @@
+{"required":true,"package":"me.copimine.fabric.hud.mixin","compatibilityLevel":"JAVA_25","mixins":["GuardianHudSnapshotMixin"],"injectors":{"defaultRequire":1}}

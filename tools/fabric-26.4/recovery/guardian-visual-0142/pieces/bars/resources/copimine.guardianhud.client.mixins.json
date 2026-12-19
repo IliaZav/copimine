@@ -1,0 +1,1 @@
+{"required":true,"package":"me.copimine.client.hud.mixin","compatibilityLevel":"JAVA_25","client":["EventHudGuardianMixin","VanillaBossRowsAccessor","GuardianDecorObserverMixin"],"injectors":{"defaultRequire":1}}

@@ -77,6 +77,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from ..native import native_enabled
 from .commerce_catalog import admin_gift_catalog_snapshot, ar_catalog_snapshot, donation_catalog_snapshot, load_commerce_catalog
 from .download_manager import artifact_file_response, artifact_metadata
 from .deploy_runtime import runtime_snapshot as managed_runtime_snapshot
@@ -5035,6 +5036,9 @@ def approve_whitelist_request_sync(request_id: str, actor: str, note: str = "", 
 
 
 def live_plugin_ar_balance_sync(minecraft_uuid: str, minecraft_name: str = "") -> dict[str, Any]:
+    # Fabric uses the transactional ledger, never the older plugin snapshot.
+    if native_enabled():
+        return {}
     safe_uuid = str(minecraft_uuid or "").strip()
     safe_name = str(minecraft_name or "").strip()
     path = admin_plugin_db_path()
@@ -5612,6 +5616,14 @@ def player_bank_overview_sync(account: dict[str, Any], limit: int = 80) -> dict[
         "treasuryAccount": treasury_account,
         "treasuryPin": treasury_pin,
     }
+
+
+def player_bank_pin_configured_sync(minecraft_uuid: str) -> bool:
+    """The personal PIN lives with the game wallet, not the site session store."""
+    with auth_conn() as conn:
+        ensure_v4_schema(conn)
+        row = conn.execute("SELECT pin_hash FROM bank_pin_hashes WHERE minecraft_uuid=%s", (minecraft_uuid,)).fetchone()
+        return bool(row and str(row["pin_hash"] or "").strip())
 
 
 def set_player_pin_sync(account: dict[str, Any], data: PlayerPinSetIn) -> dict[str, Any]:

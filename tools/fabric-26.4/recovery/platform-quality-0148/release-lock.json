@@ -1,0 +1,183 @@
+{
+  "baseSha256": "f60af84c4573a679472269482a5311e5b4151f9f55a97102d764611857df9851",
+  "entryDifferences": {
+    "me/copimine/client/AdminScreen.class": {
+      "sha256": "e64643a46e9560ab3d65937cabb8fe24c1c74008d45d691720eeb654f9db8870"
+    },
+    "me/copimine/client/WorldScreen.class": {
+      "sha256": "88545c2dbb56d1ede07e4e3f19f21492ab42191dd4bb44b722da39163dae7585"
+    },
+    "me/copimine/fabric/dungeon/BuilderOverlay.class": {
+      "sha256": "82ad34acd5672e386e2fd057d722e74c83e3f473ae511d1fcf34d5424bf1957a"
+    },
+    "me/copimine/fabric/dungeon/BuilderOverlayState.class": {
+      "sha256": "64bac4f28dd6b1356d76949cd85c4ec579f8af886bb9dc3fec820593f44dd426",
+      "zipInfo": {
+        "compress_type": 8,
+        "create_system": 3,
+        "create_version": 20,
+        "date_time": [
+          1980,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "external_attr": 25165824,
+        "extract_version": 20,
+        "internal_attr": 0
+      }
+    },
+    "me/copimine/fabric/economy/EconomyModule.class": {
+      "sha256": "05ca36471a3437f8f453368e1ae060af874fd43ad059a84f6fe4f606a49c2252"
+    },
+    "me/copimine/fabric/election/ElectionModule.class": {
+      "sha256": "60c581aac6a6d2c08c5e2977d4e7b1d56647389c273080f193ef5a261de61587"
+    },
+    "me/copimine/fabric/narcotics/Laboratory.class": {
+      "sha256": "3f4ccf0483f61b54e5a963523480752d16a6fe03c739cc7c7a8fadb35d8af3cb"
+    },
+    "me/copimine/fabric/platform/NativeSiteModule.class": {
+      "sha256": "a1b3b5bbdc566a681ae0e4a14c75c6bd6b51b73492d2b6cc3a07b973534cca08"
+    },
+    "me/copimine/fabric/platform/PlatformBlocks$ServiceBlock.class": {
+      "sha256": "f886e4a7efcf4b2e8bd194263a32a8f3e46aeab2895d20d51c84aa9d15599b79"
+    },
+    "me/copimine/fabric/platform/PlatformBlocks.class": {
+      "sha256": "1aaab047761ba63829ee5a29c727ab9d43ba8fe28464d69eea655c8e5c826fec"
+    },
+    "me/copimine/fabric/platform/PlatformServicesModule.class": {
+      "sha256": "90433c2df1868e283bfeb1c8884b876ff5ffa586b57760a8b559f98e711cbe7a"
+    },
+    "me/copimine/fabric/platform/ServiceLayoutModule$Slot.class": {
+      "sha256": "18beaafff79009a04200ef3a4b300ca7b8b878804d72684379dfddf4e42a4bbc",
+      "zipInfo": {
+        "compress_type": 8,
+        "create_system": 3,
+        "create_version": 20,
+        "date_time": [
+          1980,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "external_attr": 25165824,
+        "extract_version": 20,
+        "internal_attr": 0
+      }
+    },
+    "me/copimine/fabric/platform/ServiceLayoutModule.class": {
+      "sha256": "40ddbda8772393ee810ff1b73555260b4cb1cf2da06812d851f1989fce39076b",
+      "zipInfo": {
+        "compress_type": 8,
+        "create_system": 3,
+        "create_version": 20,
+        "date_time": [
+          1980,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "external_attr": 25165824,
+        "extract_version": 20,
+        "internal_attr": 0
+      }
+    },
+    "me/copimine/fabric/platform/ServiceLayoutPlan$Mode.class": {
+      "sha256": "591f1cc9340a8d08e961cd0a3a3ce238da61ee8e9e06f784ec3f8647809c7196",
+      "zipInfo": {
+        "compress_type": 8,
+        "create_system": 3,
+        "create_version": 20,
+        "date_time": [
+          1980,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "external_attr": 25165824,
+        "extract_version": 20,
+        "internal_attr": 0
+      }
+    },
+    "me/copimine/fabric/platform/ServiceLayoutPlan$Point.class": {
+      "sha256": "afd6126ecf9ef6b352d04b5196ba8f42f0d5f8421b70fa5f1776e7b342513d59",
+      "zipInfo": {
+        "compress_type": 8,
+        "create_system": 3,
+        "create_version": 20,
+        "date_time": [
+          1980,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "external_attr": 25165824,
+        "extract_version": 20,
+        "internal_attr": 0
+      }
+    },
+    "me/copimine/fabric/platform/ServiceLayoutPlan.class": {
+      "sha256": "a71025f8042e2f5572ae1436b61548e7e8a222c5727dbad787ab103dfd425390",
+      "zipInfo": {
+        "compress_type": 8,
+        "create_system": 3,
+        "create_version": 20,
+        "date_time": [
+          1980,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "external_attr": 25165824,
+        "extract_version": 20,
+        "internal_attr": 0
+      }
+    },
+    "me/copimine/fabric/skins/SiteSkinClient$Entry.class": {
+      "sha256": "425c0afe953e25be86528bee23f488ebf8f22185a0bb11a398264de85169aee1"
+    },
+    "me/copimine/fabric/skins/SiteSkinClient.class": {
+      "sha256": "ff0a8291fe5cba40a64488265f0ba6e03f87fe9c1b70de44a04503c9a442de9d"
+    },
+    "me/copimine/fabric/skins/SiteSkins.class": {
+      "sha256": "700af5aefc04c4f356911418b3ef8475f4646a9c90098c79bba6ca89ceb6c9a2"
+    },
+    "me/copimine/fabric/world/WorldBorderFootprint.class": {
+      "sha256": "72e34f9a54706b297c7d4ff4166dabc09f49dbd2821318f90935216fd3a6374a",
+      "zipInfo": {
+        "compress_type": 8,
+        "create_system": 3,
+        "create_version": 20,
+        "date_time": [
+          1980,
+          1,
+          1,
+          0,
+          0,
+          0
+        ],
+        "external_attr": 25165824,
+        "extract_version": 20,
+        "internal_attr": 0
+      }
+    },
+    "me/copimine/fabric/world/WorldModule.class": {
+      "sha256": "f49836b696bc3890764ebb5cba1e3b88b96945e0ae19583dd89063f9fa5748d8"
+    }
+  },
+  "fabricModule": "0.14.8+26.4",
+  "resultSha256": "8f7546902a8ff52a3345f7be327b4c8b19e7d705f87e877ca433d17a9a5fe1df",
+  "serverEntrypoint": "me.copimine.fabric.platform.ServiceLayoutModule"
+}

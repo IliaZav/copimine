@@ -1,0 +1,9 @@
+# No world updates are allowed just by packaging or copying this example.
+# Only an operator may explicitly select a surveyed bay on their server.
+schema=1
+id=spawn-service-row-20261219
+mode=check
+dimension=minecraft:overworld
+bank=-4,64,20
+shop=-3,64,20
+tribune=-2,64,20

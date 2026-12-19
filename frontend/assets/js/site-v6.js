@@ -130,10 +130,12 @@ function presentArOfferNotice(){
  if(!arOfferLinkNotice||document.getElementById('cm-offer-link-unavailable'))return;
  const heading=document.querySelector('#view h1');
  if(!heading)return;
- const note=document.createElement('p');
+ // The original theme rewrites the shop's lead paragraph. Keep this live
+ // status outside that paragraph and below the normal heading copy.
+ const note=document.createElement('aside');
  note.id='cm-offer-link-unavailable';note.className='cm-ar-offer-unavailable';note.setAttribute('role','status');
  note.textContent=arOfferLinkNotice;
- heading.insertAdjacentElement('afterend',note);
+ heading.parentElement?.append(note);
 }
 V.after.push(page=>{
  if(page!=='shop'||!X.live||!X.ready)return;

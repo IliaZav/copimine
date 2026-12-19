@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_guardian_geyser_loopback",
+  "version": "1.0.0",
+  "name": "CopiMine Guardian II Geyser Loopback Fixture",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.GuardianGeyserNativeFixture"]},
+  "depends": {"fabricloader": ">=0.20.1", "fabric-api": "*", "copimine_rift": "*", "minecraft": "26.4"}
+}

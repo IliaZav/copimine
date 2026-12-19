@@ -228,6 +228,17 @@
           </fieldset>
         </form>
         <details><summary>Готовые образы</summary><div class="cm-skin-presets" aria-live="polite">Загрузка…</div></details>
+        <details><summary>Подтянуть скин по нику</summary>
+          <form id="cm-import-skin" aria-label="Подтянуть скин по нику">
+            <fieldset class="cm-skin-fieldset">
+              <legend>Внешний источник</legend>
+              <label class="field">Minecraft-ник<input name="name" required maxlength="32" pattern="[A-Za-z0-9_]{1,32}" value="${E(p.minecraftName||p.name||'')}" autocomplete="off"></label>
+              <label class="field">Источник<select name="source"><option value="auto">Найти автоматически</option><option value="ely">Ely.by</option><option value="mojang">Mojang</option><option value="tlauncher">TLauncher</option></select></label>
+              <p class="hint">Текущий скин изменится, только если источник отдаст рабочую текстуру.</p>
+              <button class="btn ghost" type="submit">Подтянуть скин</button>
+            </fieldset>
+          </form>
+        </details>
         <p class="form-error" id="cm72-skin-error" role="alert"></p>` : `<p>Скин хранится у игрового профиля.</p><a class="btn primary" href="#account/link">Привязать Minecraft</a>`}
       </div>
     </section>`;
@@ -256,8 +267,18 @@
   }
 
   const skinState = new Map(), applied = new Map();
+  let activeSkinScope=null;
+  function skinBinding(user=M.me()){
+    const uuid=user?.minecraftUuid||user?.gameUUID;
+    return user?.id&&user.gameLinkVerified===true&&uuid?JSON.stringify([user.id,String(uuid).toLowerCase()]):null;
+  }
+  function syncSkinScope(){
+    const scope=skinBinding();
+    if(scope!==activeSkinScope){activeSkinScope=scope;skinState.clear();applied.clear();}
+    return scope;
+  }
   function applySkinData(model, root, owner){
-    if(M.me()?.id!==owner||!root?.isConnected)return;
+    if(skinBinding()!==owner||!root?.isConnected)return;
     const label=root.querySelector('.cm-skin-status');
     if(label){
       const seconds=Number(model.gameSync?.intervalSeconds);
@@ -282,7 +303,7 @@
     }
   }
   async function loadSkinPanel(root,{force=false}={}){
-    const owner=M.me()?.id;
+    const owner=syncSkinScope();
     if(!owner||!root?.querySelector('#cm-upload-skin'))return;
     if(!force){
       const cached=skinState.get(owner);
@@ -293,11 +314,11 @@
     skinState.set(owner,{promise});
     try{
       const data=await promise;
-      if(skinState.get(owner)?.promise!==promise)return;
+      if(skinBinding()!==owner||skinState.get(owner)?.promise!==promise)return;
       skinState.set(owner,{data,at:Date.now()});applySkinData(data,root,owner);
     }catch(error){
       if(skinState.get(owner)?.promise===promise)skinState.delete(owner);
-      if(!root.isConnected||M.me()?.id!==owner)return;
+      if(!root.isConnected||skinBinding()!==owner)return;
       const label=root.querySelector('.cm-skin-status');if(label){label.textContent='Не удалось проверить скин. Обнови страницу или повтори позже.';label.dataset.state='error';}
     }
   }
@@ -322,21 +343,21 @@
     });
   }
   async function changeSkin(root,execute){
-    const owner=M.me()?.id;if(!owner||!root?.isConnected||root.dataset.saving)return;
+    const owner=syncSkinScope();if(!owner||!root?.isConnected||root.dataset.saving)return;
     root.dataset.saving='true';
-    const form=root.querySelector('fieldset');
+    const forms=[...root.querySelectorAll('fieldset')];
     const error=root.querySelector('#cm72-skin-error');
-    error.textContent='';if(form)form.disabled=true;
+    error.textContent='';for(const form of forms)form.disabled=true;
     for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=true;
     try{
       await execute();
-      if(M.me()?.id!==owner||!root.isConnected)return;
+      if(skinBinding()!==owner||!root.isConnected)return;
       try { await loadSkinPanel(root,{force:true}); } catch {}
       M.toast('Изменение скина сохранено на сайте.');
-    }catch(err){if(root.isConnected)error.textContent=err.message||'Не удалось сохранить скин.';}
+    }catch(err){if(root.isConnected&&skinBinding()===owner)error.textContent=err.message||'Не удалось сохранить скин.';}
     finally{
       delete root.dataset.saving;
-      if(form)form.disabled=false;
+      for(const form of forms)form.disabled=false;
       for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=false;
     }
   }
@@ -360,12 +381,20 @@
     }
     void loadSkinPanel(root);
     void bindSkinPresets(root);
+    root.querySelector('#cm-import-skin')?.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const f=e.currentTarget, name=f.elements.name.value.trim(), source=f.elements.source.value;
+      if(!/^[A-Za-z0-9_]{1,32}$/.test(name)||!['auto','ely','mojang','tlauncher'].includes(source))return;
+      await changeSkin(root,()=>X.request('/account/skin-source',{method:'POST',body:{name,source}}));
+    });
     root.querySelector('#cm-upload-skin')?.addEventListener('submit',async e=>{
       e.preventDefault();
       const f=e.currentTarget, file=f.elements.texture.files?.[0], mode=f.elements.model.value;
       if(!file)return;
+      const owner=skinBinding();
       await changeSkin(root,async()=>{
         const skin=await readSkin(file,mode);
+        if(!owner||skinBinding()!==owner||!root.isConnected)throw Error('Игровой профиль изменился. Повтори загрузку.');
         await X.request('/account/skin',{method:'POST',body:{image:String(skin.texture).split(',')[1],slim:skin.model==='slim'}});
       });
     });

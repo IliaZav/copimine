@@ -169,43 +169,84 @@ F['production-account']=async(f,d)=>{await X.request('/admin/accounts',{method:'
 H['production-account-edit']=b=>{const p=M.state.players.find(x=>x.id===b.dataset.id);if(!p)return;M.openModal('Доступ: '+E(p.name),'<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Изменение доступа</strong><p>Новая роль и закрытие доступа применяются сразу, а все сеансы этого аккаунта завершаются — человеку придётся войти заново. Роль «Администратор» даёт доступ почти ко всей админке.</p></div></div><form data-form="production-account-edit"><input type="hidden" name="id" value="'+E(p.id)+'">'+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],p.serverRole||p.role)+'<label class="check-row"><input type="checkbox" name="enabled" '+(p.enabled?'checked':'')+'>Доступ к сайту открыт</label>'+field('Причина','reason','','text','required minlength="3"')+field('Введите имя «'+E(p.name)+'» для подтверждения','confirmName','','text','required autocomplete="off" spellcheck="false" placeholder="'+E(p.name)+'"')+V.actions('Сохранить доступ')+'</form>');};
 F['production-account-edit']=async(f,d)=>{const p=M.state.players.find(x=>x.id===d.get('id'));const name=String(d.get('confirmName')||'').trim();if(!p||name.toLowerCase()!==String(p.name).toLowerCase())throw Error('Для подтверждения введите имя аккаунта: '+((p&&p.name)||''));await X.request('/admin/accounts/'+encodeURIComponent(d.get('id')),{method:'PATCH',body:{role:d.get('role'),enabled:!!d.get('enabled'),reason:d.get('reason')}});await Q.reload();M.closeModal();M.toast('Доступ обновлён.');};
 
-const arWallet={owner:null,data:null,error:'',loading:false};
+// Poll only while viewing the linked account.
+const arWallet={scope:null,data:null,error:'',loading:null,checked:false,timer:null,signature:''};
+const SHOP_POLL_MS=15_000;
 const currencyLabel=n=>Number(n).toLocaleString('ru-RU')+' AR';
 const pickupLabels={PENDING_DELIVERY:'Ожидает выдачи',DELIVERING:'Выдаётся или ожидает сверки',
  DELIVERED:'Выдано',CANCELLED:'Отменено',REFUNDED:'Возвращено',FAILED:'Ошибка выдачи'};
-async function shopRequest(path,body){
+async function shopRequest(path,body,signal){
  const headers={'Accept':'application/json'};
  if(body){headers['Content-Type']='application/json';headers['X-Review-CSRF']=Q.csrf||'';}
- const r=await fetch('/api/v7/shop/'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers,body:body?JSON.stringify(body):undefined});
- const j=await r.json();
- if(!r.ok)throw Object.assign(Error(j.error?.message||j.detail||'Лавка временно недоступна.'),{code:j.error?.code});
+ const r=await fetch('/api/v7/shop/'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers,body:body?JSON.stringify(body):undefined,signal});
+ let j;
+ try{j=await r.json();}catch{throw Object.assign(Error('Лавка временно недоступна.'),{status:r.status});}
+ if(!r.ok)throw Object.assign(Error(j.error?.message||j.detail||'Лавка временно недоступна.'),{code:j.error?.code,status:r.status});
  return j;
 }
-function resetShopOwner(owner){
- if(arWallet.owner===owner)return;
- Object.assign(arWallet,{owner,data:null,error:'',loading:false});
+function shopScope(user){
+ const uuid=user?.minecraftUuid||user?.gameUUID;
+ return user?.id&&user.gameLinkVerified===true&&uuid?JSON.stringify([user.id,String(uuid).toLowerCase()]):null;
+}
+function clearShopTimer(){
+ if(arWallet.timer!==null)clearTimeout(arWallet.timer);
+ arWallet.timer=null;
+}
+function syncShopScope(user=M.me()){
+ const scope=shopScope(user);
+ if(arWallet.scope!==scope){
+  clearShopTimer();
+  arWallet.loading?.abort();
+  Object.assign(arWallet,{scope,data:null,error:'',loading:null,checked:false,signature:''});
+ }
+ return scope;
+}
+const orderTab=tab=>['orders','','overview','profile'].includes(tab||'');
+const shopViewVisible=()=>!document.hidden&&M.UI.page==='account'&&orderTab(M.UI.tab);
+function scheduleShopRefresh(){
+ if(arWallet.timer!==null||!arWallet.scope||arWallet.loading||!shopViewVisible())return;
+ arWallet.timer=setTimeout(()=>{
+  arWallet.timer=null;
+  void refreshShopAccount();
+ },SHOP_POLL_MS);
 }
 async function refreshShopAccount(){
- const owner=M.me()?.id||null;
- resetShopOwner(owner);
- if(!owner||arWallet.loading)return;
- arWallet.loading=true;arWallet.error='';
+ const scope=syncShopScope();
+ if(!scope||arWallet.loading||!shopViewVisible())return;
+ clearShopTimer();
+ const controller=new AbortController();
+ arWallet.loading=controller;
+ const deadline=setTimeout(()=>controller.abort(),8000);
+ const isCurrent=()=>arWallet.loading===controller&&arWallet.scope===scope&&shopScope(M.me())===scope;
+ const previous=arWallet.signature;
  try{
-  const result=await shopRequest('orders');
-  if(arWallet.owner===owner&&M.me()?.id===owner)arWallet.data=result;
+  const result=await shopRequest('orders',undefined,controller.signal);
+  if(isCurrent()){
+   arWallet.data=result; arWallet.error='';
+   arWallet.signature=JSON.stringify(result);
+  }
  }catch(error){
-  if(arWallet.owner===owner&&M.me()?.id===owner){
+  if(isCurrent()){
    arWallet.data=null;
-   arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':error.message;
+   arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':
+    error.name==='AbortError'?'Игровой сервер пока не ответил.':error.message;
+   arWallet.signature='error:'+arWallet.error;
   }
  }finally{
-  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner&&(M.UI.page==='account'&&orderTab(M.UI.tab)||['shop','cart'].includes(M.UI.page))&&!document.querySelector('#modal[open]'))M.render();}
+  clearTimeout(deadline);
+  if(isCurrent()){
+   arWallet.loading=null;
+   arWallet.checked=true;
+   // Do not rerender unchanged pages or interrupt an open confirmation form.
+   if(previous!==arWallet.signature&&shopViewVisible()&&!document.querySelector('#modal[open]'))M.render();
+   scheduleShopRefresh();
+  }
  }
 }
 H['production-ar-refresh']=refreshShopAccount;
 CM71.pickupSummary=p=>{
  if(p?.gameLinkVerified!==true)return '';
- resetShopOwner(p.id);
+ if(!syncShopScope(p))return '';
  const pending=(arWallet.data?.orders||[]).filter(row=>row.claimable===true).length;
  const link=M.link(pending?'Открыть заказы':'Мои покупки','#account/orders','arrow-right','small ghost');
  const state=arWallet.error
@@ -218,15 +259,14 @@ CM71.pickupSummary=p=>{
 };
 H['cm-copy-pickup-command']=async()=>{
  const p=M.me();
- if(!p||p.id!==arWallet.owner||!(arWallet.data?.orders||[]).some(row=>row.claimable===true))return;
+ if(!p||shopScope(p)!==arWallet.scope||!(arWallet.data?.orders||[]).some(row=>row.claimable===true))return;
  const copied=await CM71.copyPrivateLabel('/cmshop');
  M.toast(copied?'Команда /cmshop скопирована':'Не удалось скопировать. Введи /cmshop в игре.');
 };
 const previousAccount=M.renderers.account, previousShop=M.renderers.shop, previousCart=M.renderers.cart;
-const orderTab=tab=>['orders',''].includes(tab||'')||tab==='overview'||tab==='profile';
 M.renderers.account=tab=>{
- const owner=M.me()?.id||null;
- resetShopOwner(owner);
+ const owner=M.me();
+ const scope=syncShopScope(owner);
  if(!owner||tab!=='orders')return previousAccount(tab);
  const model=arWallet.data, pending=(model?.orders||[]).filter(row=>row.claimable).length;
  const rows=(model?.orders||[]).map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
@@ -234,7 +274,7 @@ M.renderers.account=tab=>{
   E(M.date(x.at,true))]);
  const panel='<section id="cm-order-panel" class="panel cm-order-panel" aria-label="Заказы за АР"><div class="panel-head"><h2>'+(tab==='orders'?'Покупки за АР':'Получение покупок')+'</h2>'
   +button('Обновить','production-ar-refresh','refresh','ghost small')+'</div>'
-  +'<div role="status">'+(arWallet.error?'<p>'+E(arWallet.error)+'</p>':model?'<span class="label">Доступно в банке</span><div class="cm-order-balance">'+E(currencyLabel(model.balance))+'</div>'+(model.walletStatus&&model.walletStatus!=='ACTIVE'?'<p>Операции по счёту ограничены.</p>':''):'<p>Запрашиваем игровой баланс…</p>')+'</div>'
+  +'<div role="status">'+(arWallet.error?'<p>'+E(arWallet.error)+'</p>':!scope?'<p>Привяжи Minecraft в настройках, чтобы увидеть баланс и покупки.</p>':model?'<span class="label">Доступно в банке</span><div class="cm-order-balance">'+E(currencyLabel(model.balance))+'</div>'+(model.walletStatus&&model.walletStatus!=='ACTIVE'?'<p>Операции по счёту ограничены.</p>':''):'<p>Запрашиваем игровой баланс…</p>')+'</div>'
   +(model?'<p class="hint">'+(pending?'<strong>Готово к выдаче: '+pending+'</strong>. ':'')+'Зайди в Minecraft под привязанным ником, открой <code>/cmshop</code> и выбери заказ. Предмет останется в списке, если инвентарь заполнен.</p>'
     +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Заказов за АР ещё нет.</p>'):'')
   +M.link('В лавку','#shop','arrow-right','small')+'</section>';
@@ -242,15 +282,21 @@ M.renderers.account=tab=>{
   +'<section class="panel mt cm-shop-ledger"><p>Пополнения CM и прежние операции хранятся отдельно в разделе доната.</p>'+M.link('Донат','#donate','arrow-right','ghost small')+'</section>';
 };
 function shopGuide(){
- const owner=M.me()?.id||null;resetShopOwner(owner);
+ const owner=M.me()?.id||null;
  return '<aside class="cm-shop-ledger" aria-label="Как работает покупка"><p><strong>АР</strong> списываются с игрового счёта. Предметы за АР выдаются через <code>/cmshop</code>. <strong>CM</strong> — отдельный баланс.</p>'
   +M.link(owner?'Мои покупки':'Войти','#'+(owner?'account/orders':'auth/login'),'arrow-right','ghost small')+'</aside>';
 }
 M.renderers.shop=(...args)=>shopGuide()+previousShop(...args);
 M.renderers.cart=(...args)=>shopGuide()+previousCart(...args);
-V.after.push((page,tab)=>{
- resetShopOwner(M.me()?.id||null);
- if((page==='account'&&orderTab(tab)||page==='shop'||page==='cart')&&!arWallet.data&&!arWallet.error)void refreshShopAccount();
+V.after.push(()=>{
+ const scope=syncShopScope();
+ if(!scope||!shopViewVisible()){clearShopTimer();return;}
+ if(!arWallet.checked&&!arWallet.loading)void refreshShopAccount();
+ else scheduleShopRefresh();
+});
+document.addEventListener('visibilitychange',()=>{
+ if(shopViewVisible())void refreshShopAccount();
+ else clearShopTimer();
 });
 H['cm-bank-pin']=async()=>{
  const wallet=await Q.request('bank/pin');
@@ -289,6 +335,7 @@ H['checkout']=()=>{
 };
 F['production-checkout']=async(f,d)=>{
  const owner=M.me()?.id;
+ const scope=shopScope(M.me());
  if(!owner)throw Error('Войдите в аккаунт.');
  const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
  const total=Number(f.dataset.total);
@@ -304,10 +351,10 @@ F['production-checkout']=async(f,d)=>{
  const body={items,pin:d.get('pin'),expectedTotal:total,idempotencyKey:key};
  const result=isAr?await shopRequest('ar/checkout',body):await X.request('/checkout',{method:'POST',body});
  if(isAr){try{sessionStorage.removeItem(slot);}catch{}}
- if(M.me()?.id!==owner)return;
+ if(M.me()?.id!==owner||(isAr&&shopScope(M.me())!==scope))return;
  M.state.cart=[];M.closeModal();
  M.toast(result.message||'Игровой банк подтвердил покупку.');
- if(isAr){arWallet.data=null;arWallet.error='';M.navTo('account/orders');}
+ if(isAr){arWallet.data=null;arWallet.error='';arWallet.checked=false;arWallet.signature='';M.navTo('account/orders');void CM71.refreshWallet?.(true);}
  try{await X.refresh();}catch{} // a refresh failure is not a failed payment
 };
 F['v6-totp-confirm']=async(f,d)=>{const r=await X.request('/auth/totp/confirm',{method:'POST',body:{totp:d.get('totp')}});await Q.reload();M.openModal('Резервные коды 2FA','<p>Сохраните эти одноразовые коды. Повторно они показаны не будут.</p><pre class="production-codes">'+E((r.backupCodes||[]).join('\n'))+'</pre>'+button('Сохранил коды','close','check','primary'));};

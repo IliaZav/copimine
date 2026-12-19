@@ -45,7 +45,11 @@ def test_player_list_carries_skin_links(client):
         assert skin["texture"].startswith("/api/v6/skin/")
 
 
-def test_avatar_is_served_even_without_a_real_skin(client):
+def test_avatar_is_served_even_without_a_real_skin(client, monkeypatch):
+    from backend import domain
+    async def offline(_urls):
+        return None, None
+    monkeypatch.setattr(domain, "_skin_fetch", offline)
     """Пиратский аккаунт без скина всё равно получает картинку, а не 404."""
     response = client.get("/api/v6/skin/5581ca674604382d966f0ccfc1acb063/avatar")
     # Без сети отдаётся нарисованная заглушка, с сетью — аватар сервиса.

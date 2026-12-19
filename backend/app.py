@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .admin_live import router as admin_live_router
 from .auth import create_user, router as auth_router
 from .analytics import router as analytics_router
 from .attachments import router as attachments_router
@@ -159,6 +160,7 @@ def create_app(settings=None):
         return response
 
     app.include_router(auth_router)
+    app.include_router(admin_live_router)
     app.include_router(analytics_router)
     app.include_router(attachments_router)
     app.include_router(domain_router)

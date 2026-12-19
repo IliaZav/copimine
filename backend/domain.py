@@ -58,6 +58,16 @@ def review_user(row):
     return {**value, "username": row["name"], "display_name": row["display_name"], "email_verified": bool(row["email_verified"]), "blocked": not bool(row["enabled"]), "block_reason": row["blocked_reason"], "email_hint_dismissed": True}
 
 
+async def require_json_object(request: Request) -> dict:
+    try:
+        data = await request.json()
+    except ValueError:
+        fail(422, "invalid_json", "Ожидался JSON-объект с параметрами формы.")
+    if not isinstance(data, dict):
+        fail(422, "invalid_json", "Ожидался JSON-объект с параметрами формы.")
+    return data
+
+
 def safe_reason(value):
     reason = str(value or "").strip()
     if not 3 <= len(reason) <= 500 or any(c in reason for c in "\r\n\x00"):
@@ -928,32 +938,67 @@ async def my_skin_source(request: Request):
 
 @router.post("/api/v6/account/skin-source")
 async def refresh_my_skin(request: Request):
-    """Перечитать скин с источника прямо сейчас, не дожидаясь входа в игру."""
+    """Apply a verified source only after a real skin was obtained."""
     user = current_user(request)
-    if not user["minecraft_uuid"]:
+    uuid_ = user["minecraft_uuid"]
+    if not uuid_:
         fail(409, "not_linked", "Сначала привяжите аккаунт Minecraft.")
-    data = await request.json()
-    source = str(data.get("source") or "").strip() or None
-    if source and source not in LOOKUPS:
+    database = request.app.state.database
+    data = await require_json_object(request)
+    throttle(database, "skin-source:" + user["id"], 10, 600)
+    requested = str(data.get("source") or "").strip() or None
+    if requested and requested != "auto" and requested not in LOOKUPS:
         fail(400, "invalid_source", "Неизвестный источник скина.")
-    nick = data.get("name") or user.get("premium_name") or user["minecraft_name"]
+    nick = str(data.get("name") or user.get("premium_name") or user["minecraft_name"] or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", nick):
+        fail(400, "invalid_skin_name", "Укажите Minecraft-ник из букв, цифр и подчёркиваний.")
+    source = None if requested == "auto" else requested or (user.get("skin_source") or None)
+    with database.transaction() as db:
+        previous = db.execute("SELECT actor_id,sha256,updated_s FROM cm_site_skins WHERE player_uuid=%s", (uuid_,)).fetchone()
+
+    # Do not keep a database transaction open while waiting on external sources.
+    provider, found = await _find_skin(nick, source)
+    if provider not in LOOKUPS or not found:
+        fail(404, "skin_source_empty", "У источника нет этого скина. Текущий скин сохранён.")
+    downloaded = await _download_texture(found["url"])
+    if not downloaded:
+        fail(502, "skin_source_unavailable", "Источник не отдал текстуру. Текущий скин сохранён.")
+    from .site_skin import clean_png
+    try:
+        raw, _, height = await run_in_threadpool(clean_png, downloaded)
+    except HTTPException:
+        fail(502, "skin_source_invalid", "Источник отдал повреждённую текстуру. Текущий скин сохранён.")
+    slim = bool(found.get("slim")) and height == 64
     now = int(time.time())
-    with request.app.state.database.transaction() as db:
-        db.execute("UPDATE cm_site_users SET premium_name=%s, updated_s=%s WHERE id=%s",
-                   (str(nick), now, user["id"]))
-        if source:
-            db.execute("UPDATE cm_site_users SET skin_source=%s WHERE id=%s", (source, user["id"]))
-        row = db.execute("SELECT * FROM cm_site_users WHERE id=%s", (user["id"],)).fetchone()
-        await refresh_skin_from_source(db, row, force=True)
-    key = str(user["minecraft_uuid"]).replace("-", "").lower()
-    stamp = f"?v={now}"
-    return {"ok": True, "skin": {
-        "uuid": user["minecraft_uuid"],
-        "texture": f"/api/v6/skin/{key}/texture{stamp}",
-        "avatar": f"/api/v6/skin/{key}/avatar{stamp}",
-        "body": f"/api/v6/skin/{key}/body{stamp}",
-        "source": "external",
-    }}
+    sha = hashlib.sha256(raw).hexdigest()
+    with database.transaction() as db:
+        active_user = db.execute("SELECT minecraft_uuid,premium_name,skin_source FROM cm_site_users WHERE id=%s AND enabled=1 FOR UPDATE",
+                                 (user["id"],)).fetchone()
+        if (not active_user or active_user["minecraft_uuid"] != uuid_
+                or active_user["premium_name"] != user.get("premium_name")
+                or active_user["skin_source"] != user.get("skin_source")):
+            fail(409, "skin_source_changed", "Профиль изменился. Обновите страницу и повторите.")
+        insert = ("INSERT INTO cm_site_skins(player_uuid,texture,slim,bytes,sha256,uploaded_s,updated_s,actor_id)"
+                  " VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(player_uuid) ")
+        values = (uuid_, raw, 1 if slim else 0, len(raw), sha, now, now, provider)
+        if previous is None:
+            written = db.execute(insert + "DO NOTHING", values)
+        else:
+            written = db.execute(insert + "DO UPDATE SET texture=excluded.texture,slim=excluded.slim,"
+                " bytes=excluded.bytes,sha256=excluded.sha256,updated_s=excluded.updated_s,actor_id=excluded.actor_id"
+                " WHERE cm_site_skins.actor_id=%s AND cm_site_skins.sha256=%s AND cm_site_skins.updated_s=%s",
+                (*values, previous["actor_id"], previous["sha256"], previous["updated_s"]))
+        if written.rowcount != 1:
+            fail(409, "skin_source_changed", "Скин уже сменился. Обновите страницу и повторите.")
+        db.execute("UPDATE cm_site_users SET premium_name=%s,skin_source=%s,updated_s=%s WHERE id=%s",
+                   (nick, provider, now, user["id"]))
+
+    for cached in list(SKIN_CACHE):
+        if cached.endswith(_skin_key(uuid_)):
+            SKIN_CACHE.pop(cached, None)
+    skin = _saved_skin(uuid_, slim, sha, uploaded=False)
+    skin["source"] = "external"
+    return {"ok": True, "skin": skin}
 
 
 @router.get("/api/v6/skin/{uuid}/profile")

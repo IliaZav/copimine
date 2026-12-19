@@ -4425,7 +4425,7 @@ const hasModal=()=>Boolean(document.querySelector('#modal[open]'));
 A.wallet=null;
 // Уведомления живут отдельно от игрового счёта: они нужны и без привязки Minecraft.
 A.notices={items:[],unread:0};
-let noticesAt=0;
+let noticesAt=0, noticesOwner='';
 let bankPeriod='week';
 let openedOp=null;
 const player=id=>s().players.find(p=>p.id===id);
@@ -4445,30 +4445,37 @@ function offlineView(id){const ledger=offlineLedger();return {feePercent:Number(
 A.muted=kind=>(kind==='transfer'?s().reviewPersonal?.notifyTransfers===false:kind==='ticket-reply'?s().reviewPersonal?.notifyReplies===false:false);
 A.unreadCount=()=>{const items=A.notices?.items||[];return items.filter(x=>!x.read&&!A.muted(x.type)).length;};
 A.refreshNotices=async(force=false)=>{
+ resetWalletOwner();
  if(!Q.ready||!M.me()||Q.offline)return;if(!force&&Date.now()-noticesAt<15000)return;noticesAt=Date.now();
  const owner=M.me()?.id;try{const feed=await Q.request('notifications');if(owner===M.me()?.id&&Array.isArray(feed?.notifications)){A.notices={items:feed.notifications,unread:Number(feed.unread)||0};A.updateBadge();}}catch{}
 };
+function walletBinding(user){
+ const uuid=user?.minecraftUuid||user?.gameUUID;
+ if(user?.id&&Q.offline)return 'offline:'+user.id;
+ return user?.id&&user.gameLinkVerified===true&&uuid?JSON.stringify([user.id,String(uuid).toLowerCase()]):'';
+}
 function resetWalletOwner(){
- const id=M.me()?.id||'';
- if(id!==walletOwner){
-  walletOwner=id;A.wallet=null;A.notices={items:[],unread:0};noticesAt=0;loading=false;error='';
+ const user=M.me(), scope=walletBinding(user), id=user?.id||'';
+ if(id!==noticesOwner){noticesOwner=id;A.notices={items:[],unread:0};noticesAt=0;}
+ if(scope!==walletOwner){
+  walletOwner=scope;A.wallet=null;loading=false;error='';
   draft={to:'',amount:'',note:''};pending=null;filter=savedHistoryFilter();
   pendingKeys.clear();sending=null;walletUpdated=0;historyPeriod='all';historyQuery='';bankPeriod='week';
  }
- return id;
+ return scope;
 }
 A.refreshWallet=async(force=false)=>{
- const id=resetWalletOwner(),p=M.me();
- if(!Q.ready||!id||p.gameLinkVerified!==true||loading||(!force&&(A.wallet||error)))return;
+ const scope=resetWalletOwner(),p=M.me();
+ if(!Q.ready||!scope||p.gameLinkVerified!==true||loading||(!force&&(A.wallet||error)))return;
  loading=true;
  try{
-  const result=Q.offline?offlineView(id):await Q.request('economy');
-  if(walletOwner===id&&M.me()?.id===id){
+  const result=Q.offline?offlineView(p.id):await Q.request('economy');
+  if(walletOwner===scope&&walletBinding(M.me())===scope){
    if(!Number.isSafeInteger(result?.balance)||result.balance<0)throw Error('Банк не смог подтвердить остаток.');
-   A.wallet=result;p.AR=result.balance;error='';walletUpdated=Date.now();
+   A.wallet=result;M.me().AR=result.balance;error='';walletUpdated=Date.now();
   }
- }catch(e){if(walletOwner===id&&M.me()?.id===id){A.wallet=null;error=e.message||'Банк временно недоступен.';}}
- finally{if(walletOwner===id&&M.me()?.id===id){loading=false;if(['account','settings'].includes(M.UI.page)&&!hasModal())M.render();}}
+ }catch(e){if(walletOwner===scope&&walletBinding(M.me())===scope){A.wallet=null;error=e.message||'Банк временно недоступен.';}}
+ finally{if(walletOwner===scope&&walletBinding(M.me())===scope){loading=false;if(['account','settings'].includes(M.UI.page)&&!hasModal())M.render();}}
 };
 H['cm-bank-reload']=()=>{error='';const task=A.refreshWallet(true);M.render();return task;};
 A.updateBadge=()=>{const n=A.unreadCount(),old=document.querySelector('.v71-notification-button');if(old){old.querySelector('b')?.remove();if(n){const b=document.createElement('b');b.textContent=String(n);old.append(b);old.setAttribute('aria-label','Уведомления: '+n+' непрочитанных');}else old.setAttribute('aria-label','Уведомления');}tabsBadge(n);};
@@ -4615,9 +4622,9 @@ function historyTab(){
   +'<div id="v71-history-rows">'+(rows.length?A.transferRows(rows):'<p class="bank-empty">Нет подходящих операций. Попробуй другие даты или убери поиск.</p>')+'</div></section>';
 }
 A.transferPage=()=>{
- resetWalletOwner();
+ const scope=resetWalletOwner();
  const tab=bankTab();
- const body=!A.wallet?'<section class="panel cm-bank-status" role="status"><h2>'+(error?'Игровой банк недоступен':'Запрашиваем игровой банк')+'</h2><p>'+E(error||'Проверяем баланс и историю в Minecraft. Подождите немного.')+'</p>'+(error?M.btn('Повторить','cm-bank-reload','refresh','small'):'')+'</section>':tab==='transfer'?transferTab():tab==='history'?historyTab():overviewTab();
+ const body=!scope?'<section class="panel cm-bank-status"><h2>Привяжи Minecraft</h2><p>Банк показывает только остаток подтверждённого игрового профиля.</p>'+M.link('Привязать Minecraft','#account/link','link','primary small')+'</section>':!A.wallet?'<section class="panel cm-bank-status" role="status"><h2>'+(error?'Игровой банк недоступен':'Запрашиваем игровой банк')+'</h2><p>'+E(error||'Проверяем баланс и историю в Minecraft. Подождите немного.')+'</p>'+(error?M.btn('Повторить','cm-bank-reload','refresh','small'):'')+'</section>':tab==='transfer'?transferTab():tab==='history'?historyTab():overviewTab();
  return A.heading('Банк',A.wallet&&walletUpdated?'Остаток получен в '+new Date(walletUpdated).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Баланс АР, переводы и история.','<div class="actions cm-bank-head-actions">'+M.link('В кабинет','#account','arrow-left','ghost small')+M.btn('Обновить баланс','cm-bank-reload','refresh','ghost small',loading?'disabled':'')+M.btn('PIN банка','cm-bank-pin','key','ghost small')+'</div>')
  +M.accountTabs('bank')
  +'<nav class="bank-switch" aria-label="Разделы банка">'+[['overview','Обзор'],['transfer','Перевод'],['history','История']].map(([k,l])=>'<a href="#account/bank?tab='+k+'" class="'+(tab===k?'on':'')+'" '+(tab===k?'aria-current="page"':'')+'>'+l+'</a>').join('')+'</nav>'
@@ -4725,8 +4732,8 @@ H['cm-history-clear']=()=>{
  if(query)query.value='';if(period)period.value='all';
  setHistoryFilter('all');query?.focus({preventScroll:true});
 };
-F['v71-transfer']=(form,data)=>{const p=selectedRecipient(),raw=String(data.get('amount')||'').replace(/\s/g,''),amount=Number(raw);if(!p)throw Error('Сначала выбери получателя.');if(!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount<1||amount>1000000)throw Error('Введи целое количество АР от 1 до 1 000 000.');const quoted=feeQuote(amount);if(quoted.total>(A.wallet?.balance??M.me()?.AR))throw Error('Недостаточно АР. Уменьши сумму.');draft={to:p.id,amount:String(amount),note:String(data.get('note')||'').trim()};const identity=JSON.stringify([draft.to,amount,draft.note,quoted.fee]),prior=pendingKeys.get(identity);
- if(sending?.owner===resetWalletOwner())throw Error('Перевод уже проверяется. Подожди ответ банка.');
+F['v71-transfer']=(form,data)=>{const owner=resetWalletOwner();if(!owner||!A.wallet)throw Error('Банк не подтвердил текущий игровой профиль.');const p=selectedRecipient(),raw=String(data.get('amount')||'').replace(/\s/g,''),amount=Number(raw);if(!p)throw Error('Сначала выбери получателя.');if(!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount<1||amount>1000000)throw Error('Введи целое количество АР от 1 до 1 000 000.');const quoted=feeQuote(amount);if(quoted.total>(A.wallet?.balance??M.me()?.AR))throw Error('Недостаточно АР. Уменьши сумму.');draft={to:p.id,amount:String(amount),note:String(data.get('note')||'').trim()};const identity=JSON.stringify([draft.to,amount,draft.note,quoted.fee]),prior=pendingKeys.get(identity);
+ if(sending?.owner===owner)throw Error('Перевод уже проверяется. Подожди ответ банка.');
  pending={...draft,amount,key:prior?.key||uid(),expectedFee:quoted.fee,identity};
  M.openModal('Подтверди перевод',`<div class="v71-confirm-identity">${W.head(player(p.id),56)}<div><small>Получатель</small><strong>${E(p.name)}</strong><span>${E(player(p.id)?.name||p.name)}</span></div></div><div class="v71-confirm-amount">${number(amount)} <span>АР</span></div>${draft.note?`<blockquote class="v71-transfer-comment">${E(draft.note)}</blockquote>`:''}<dl class="v71-transfer-totals">${feeRows(amount,quoted.fee,quoted.percent)}<div><dt>Останется на счёте</dt><dd>${number((A.wallet?.balance??M.me()?.AR)-quoted.total)} АР</dd></div></dl><p class="v71-inline-info">${icon('shield')}Проверь данные. Отменить перевод нельзя.</p><label class="field">PIN игрового банка<input id="production-bank-pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required></label><div class="form-error" id="v71-send-error" role="alert"></div><div class="v71-dialog-actions">${M.btn('Назад','close','','ghost')}${M.btn('Отправить '+number(amount)+' АР','v71-send','send','primary')}</div>`,'v71-transfer-dialog');
 };
@@ -4746,7 +4753,7 @@ H['v71-send']=async b=>{
  const recipient=selectedRecipient();
  try{
   const receipt=(await Q.request('transfer',data)).transfer;
-  if(M.me()?.id!==owner||walletOwner!==owner||sending!==reservation)return;
+  if(walletBinding(M.me())!==owner||walletOwner!==owner||sending!==reservation)return;
   if(!receipt?.id)throw Error('Банк не вернул номер операции. Можно повторить подтверждение с теми же данными.');
   pin.value='';
   pendingKeys.delete(identity);pending=null;draft={to:'',amount:'',note:''};
@@ -4756,7 +4763,7 @@ H['v71-send']=async b=>{
    if(!Number.isSafeInteger(next?.balance)||next.balance<0)throw Error('Неверный остаток');
    refreshed=next;
   }catch{}
-  if(M.me()?.id!==owner||walletOwner!==owner||sending!==reservation)return;
+  if(walletBinding(M.me())!==owner||walletOwner!==owner||sending!==reservation)return;
   A.wallet=refreshed;
   error=refreshed?'':'Перевод принят, но баланс пока не обновился. Нажми «Повторить».';
   if(refreshed){M.me().AR=refreshed.balance;walletUpdated=Date.now();}
@@ -4770,7 +4777,7 @@ H['v71-send']=async b=>{
    M.toast('Перевод выполнен. Квитанция в истории банка.');
   }
  }catch(err){
-  if(M.me()?.id!==owner||sending!==reservation)return;
+  if(walletBinding(M.me())!==owner||sending!==reservation)return;
   if(alert?.isConnected)alert.textContent=err.message;
   if(pin.isConnected){pin.value='';pin.focus({preventScroll:true});}
   b.disabled=false;b.classList.remove('is-loading');b.setAttribute('aria-busy','false');
@@ -4781,7 +4788,7 @@ H['v71-send']=async b=>{
 H['v71-transfer-detail']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;M.openModal('Детали перевода',`<div class="v71-transfer-success"><span class="v71-transaction-icon ${t.incoming?'incoming':''}">${icon(t.incoming?'arrow-down-left':'arrow-up-right')}</span><h2>${t.incoming?'+':'-'}${number(t.amount)} АР</h2><p>${t.incoming?'Входящий перевод':'Исходящий перевод'}</p></div><dl class="v71-transfer-totals">${t.incoming?'':feeRows(t.amount,t.fee||0,t.fee_percent||0)}<div><dt>Отправитель</dt><dd>${E(t.fromName)}</dd></div><div><dt>Получатель</dt><dd>${E(t.toName)}</dd></div><div><dt>Дата</dt><dd>${M.date(t.at||t.created*1000)}</dd></div><div><dt>Квитанция</dt><dd><code>${E(t.id)}</code></dd></div><div><dt>Статус</dt><dd class="green">Выполнен</dd></div></dl>${t.note?`<blockquote class="v71-transfer-comment">${E(t.note)}</blockquote>`:''}<div class="v71-dialog-actions">${M.btn('Закрыть','close','','ghost')}${M.btn(t.incoming?'Ответный перевод':'Повторить перевод','v71-repeat-transfer','transfer','primary',`data-id="${E(t.id)}"`)}</div>`,'v71-transfer-dialog');};
 H['v71-repeat-transfer']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;draft={to:t.incoming?t.sender:t.recipient,amount:String(t.amount),note:''};M.closeModal();M.navTo('account/bank?tab=transfer');M.render();document.getElementById('v71-transfer-amount')?.focus();};
 H['v71-export-transfers']=()=>{
- if(!M.me()||walletOwner!==M.me().id||!A.wallet)return;
+ if(!M.me()||walletOwner!==walletBinding(M.me())||!A.wallet)return;
  const rows=historyRows();
  if(!rows.length)return;
  const transfers=rows.map(t=>({id:t.id,at:timeOf(t),incoming:!!t.incoming,amount:t.amount,fee:t.fee||0,from:t.fromName,to:t.toName,note:t.note||''}));
@@ -5711,6 +5718,17 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
           </fieldset>
         </form>
         <details><summary>Готовые образы</summary><div class="cm-skin-presets" aria-live="polite">Загрузка…</div></details>
+        <details><summary>Подтянуть скин по нику</summary>
+          <form id="cm-import-skin" aria-label="Подтянуть скин по нику">
+            <fieldset class="cm-skin-fieldset">
+              <legend>Внешний источник</legend>
+              <label class="field">Minecraft-ник<input name="name" required maxlength="32" pattern="[A-Za-z0-9_]{1,32}" value="${E(p.minecraftName||p.name||'')}" autocomplete="off"></label>
+              <label class="field">Источник<select name="source"><option value="auto">Найти автоматически</option><option value="ely">Ely.by</option><option value="mojang">Mojang</option><option value="tlauncher">TLauncher</option></select></label>
+              <p class="hint">Текущий скин изменится, только если источник отдаст рабочую текстуру.</p>
+              <button class="btn ghost" type="submit">Подтянуть скин</button>
+            </fieldset>
+          </form>
+        </details>
         <p class="form-error" id="cm72-skin-error" role="alert"></p>` : `<p>Скин хранится у игрового профиля.</p><a class="btn primary" href="#account/link">Привязать Minecraft</a>`}
       </div>
     </section>`;
@@ -5739,8 +5757,18 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   }
 
   const skinState = new Map(), applied = new Map();
+  let activeSkinScope=null;
+  function skinBinding(user=M.me()){
+    const uuid=user?.minecraftUuid||user?.gameUUID;
+    return user?.id&&user.gameLinkVerified===true&&uuid?JSON.stringify([user.id,String(uuid).toLowerCase()]):null;
+  }
+  function syncSkinScope(){
+    const scope=skinBinding();
+    if(scope!==activeSkinScope){activeSkinScope=scope;skinState.clear();applied.clear();}
+    return scope;
+  }
   function applySkinData(model, root, owner){
-    if(M.me()?.id!==owner||!root?.isConnected)return;
+    if(skinBinding()!==owner||!root?.isConnected)return;
     const label=root.querySelector('.cm-skin-status');
     if(label){
       const seconds=Number(model.gameSync?.intervalSeconds);
@@ -5765,7 +5793,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     }
   }
   async function loadSkinPanel(root,{force=false}={}){
-    const owner=M.me()?.id;
+    const owner=syncSkinScope();
     if(!owner||!root?.querySelector('#cm-upload-skin'))return;
     if(!force){
       const cached=skinState.get(owner);
@@ -5776,11 +5804,11 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     skinState.set(owner,{promise});
     try{
       const data=await promise;
-      if(skinState.get(owner)?.promise!==promise)return;
+      if(skinBinding()!==owner||skinState.get(owner)?.promise!==promise)return;
       skinState.set(owner,{data,at:Date.now()});applySkinData(data,root,owner);
     }catch(error){
       if(skinState.get(owner)?.promise===promise)skinState.delete(owner);
-      if(!root.isConnected||M.me()?.id!==owner)return;
+      if(!root.isConnected||skinBinding()!==owner)return;
       const label=root.querySelector('.cm-skin-status');if(label){label.textContent='Не удалось проверить скин. Обнови страницу или повтори позже.';label.dataset.state='error';}
     }
   }
@@ -5805,21 +5833,21 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     });
   }
   async function changeSkin(root,execute){
-    const owner=M.me()?.id;if(!owner||!root?.isConnected||root.dataset.saving)return;
+    const owner=syncSkinScope();if(!owner||!root?.isConnected||root.dataset.saving)return;
     root.dataset.saving='true';
-    const form=root.querySelector('fieldset');
+    const forms=[...root.querySelectorAll('fieldset')];
     const error=root.querySelector('#cm72-skin-error');
-    error.textContent='';if(form)form.disabled=true;
+    error.textContent='';for(const form of forms)form.disabled=true;
     for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=true;
     try{
       await execute();
-      if(M.me()?.id!==owner||!root.isConnected)return;
+      if(skinBinding()!==owner||!root.isConnected)return;
       try { await loadSkinPanel(root,{force:true}); } catch {}
       M.toast('Изменение скина сохранено на сайте.');
-    }catch(err){if(root.isConnected)error.textContent=err.message||'Не удалось сохранить скин.';}
+    }catch(err){if(root.isConnected&&skinBinding()===owner)error.textContent=err.message||'Не удалось сохранить скин.';}
     finally{
       delete root.dataset.saving;
-      if(form)form.disabled=false;
+      for(const form of forms)form.disabled=false;
       for(const button of root.querySelectorAll('.cm-skin-presets button'))button.disabled=false;
     }
   }
@@ -5843,12 +5871,20 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
     }
     void loadSkinPanel(root);
     void bindSkinPresets(root);
+    root.querySelector('#cm-import-skin')?.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const f=e.currentTarget, name=f.elements.name.value.trim(), source=f.elements.source.value;
+      if(!/^[A-Za-z0-9_]{1,32}$/.test(name)||!['auto','ely','mojang','tlauncher'].includes(source))return;
+      await changeSkin(root,()=>X.request('/account/skin-source',{method:'POST',body:{name,source}}));
+    });
     root.querySelector('#cm-upload-skin')?.addEventListener('submit',async e=>{
       e.preventDefault();
       const f=e.currentTarget, file=f.elements.texture.files?.[0], mode=f.elements.model.value;
       if(!file)return;
+      const owner=skinBinding();
       await changeSkin(root,async()=>{
         const skin=await readSkin(file,mode);
+        if(!owner||skinBinding()!==owner||!root.isConnected)throw Error('Игровой профиль изменился. Повтори загрузку.');
         await X.request('/account/skin',{method:'POST',body:{image:String(skin.texture).split(',')[1],slim:skin.model==='slim'}});
       });
     });
@@ -6641,43 +6677,84 @@ F['production-account']=async(f,d)=>{await X.request('/admin/accounts',{method:'
 H['production-account-edit']=b=>{const p=M.state.players.find(x=>x.id===b.dataset.id);if(!p)return;M.openModal('Доступ: '+E(p.name),'<div class="cm-danger-note" role="alert">'+icon('alert')+'<div><strong>Изменение доступа</strong><p>Новая роль и закрытие доступа применяются сразу, а все сеансы этого аккаунта завершаются — человеку придётся войти заново. Роль «Администратор» даёт доступ почти ко всей админке.</p></div></div><form data-form="production-account-edit"><input type="hidden" name="id" value="'+E(p.id)+'">'+V.select('Роль','role',[['player','Игрок'],['helper','Помощник'],['moderator','Модератор'],['admin','Администратор']],p.serverRole||p.role)+'<label class="check-row"><input type="checkbox" name="enabled" '+(p.enabled?'checked':'')+'>Доступ к сайту открыт</label>'+field('Причина','reason','','text','required minlength="3"')+field('Введите имя «'+E(p.name)+'» для подтверждения','confirmName','','text','required autocomplete="off" spellcheck="false" placeholder="'+E(p.name)+'"')+V.actions('Сохранить доступ')+'</form>');};
 F['production-account-edit']=async(f,d)=>{const p=M.state.players.find(x=>x.id===d.get('id'));const name=String(d.get('confirmName')||'').trim();if(!p||name.toLowerCase()!==String(p.name).toLowerCase())throw Error('Для подтверждения введите имя аккаунта: '+((p&&p.name)||''));await X.request('/admin/accounts/'+encodeURIComponent(d.get('id')),{method:'PATCH',body:{role:d.get('role'),enabled:!!d.get('enabled'),reason:d.get('reason')}});await Q.reload();M.closeModal();M.toast('Доступ обновлён.');};
 
-const arWallet={owner:null,data:null,error:'',loading:false};
+// Poll only while viewing the linked account.
+const arWallet={scope:null,data:null,error:'',loading:null,checked:false,timer:null,signature:''};
+const SHOP_POLL_MS=15_000;
 const currencyLabel=n=>Number(n).toLocaleString('ru-RU')+' AR';
 const pickupLabels={PENDING_DELIVERY:'Ожидает выдачи',DELIVERING:'Выдаётся или ожидает сверки',
  DELIVERED:'Выдано',CANCELLED:'Отменено',REFUNDED:'Возвращено',FAILED:'Ошибка выдачи'};
-async function shopRequest(path,body){
+async function shopRequest(path,body,signal){
  const headers={'Accept':'application/json'};
  if(body){headers['Content-Type']='application/json';headers['X-Review-CSRF']=Q.csrf||'';}
- const r=await fetch('/api/v7/shop/'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers,body:body?JSON.stringify(body):undefined});
- const j=await r.json();
- if(!r.ok)throw Object.assign(Error(j.error?.message||j.detail||'Лавка временно недоступна.'),{code:j.error?.code});
+ const r=await fetch('/api/v7/shop/'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers,body:body?JSON.stringify(body):undefined,signal});
+ let j;
+ try{j=await r.json();}catch{throw Object.assign(Error('Лавка временно недоступна.'),{status:r.status});}
+ if(!r.ok)throw Object.assign(Error(j.error?.message||j.detail||'Лавка временно недоступна.'),{code:j.error?.code,status:r.status});
  return j;
 }
-function resetShopOwner(owner){
- if(arWallet.owner===owner)return;
- Object.assign(arWallet,{owner,data:null,error:'',loading:false});
+function shopScope(user){
+ const uuid=user?.minecraftUuid||user?.gameUUID;
+ return user?.id&&user.gameLinkVerified===true&&uuid?JSON.stringify([user.id,String(uuid).toLowerCase()]):null;
+}
+function clearShopTimer(){
+ if(arWallet.timer!==null)clearTimeout(arWallet.timer);
+ arWallet.timer=null;
+}
+function syncShopScope(user=M.me()){
+ const scope=shopScope(user);
+ if(arWallet.scope!==scope){
+  clearShopTimer();
+  arWallet.loading?.abort();
+  Object.assign(arWallet,{scope,data:null,error:'',loading:null,checked:false,signature:''});
+ }
+ return scope;
+}
+const orderTab=tab=>['orders','','overview','profile'].includes(tab||'');
+const shopViewVisible=()=>!document.hidden&&M.UI.page==='account'&&orderTab(M.UI.tab);
+function scheduleShopRefresh(){
+ if(arWallet.timer!==null||!arWallet.scope||arWallet.loading||!shopViewVisible())return;
+ arWallet.timer=setTimeout(()=>{
+  arWallet.timer=null;
+  void refreshShopAccount();
+ },SHOP_POLL_MS);
 }
 async function refreshShopAccount(){
- const owner=M.me()?.id||null;
- resetShopOwner(owner);
- if(!owner||arWallet.loading)return;
- arWallet.loading=true;arWallet.error='';
+ const scope=syncShopScope();
+ if(!scope||arWallet.loading||!shopViewVisible())return;
+ clearShopTimer();
+ const controller=new AbortController();
+ arWallet.loading=controller;
+ const deadline=setTimeout(()=>controller.abort(),8000);
+ const isCurrent=()=>arWallet.loading===controller&&arWallet.scope===scope&&shopScope(M.me())===scope;
+ const previous=arWallet.signature;
  try{
-  const result=await shopRequest('orders');
-  if(arWallet.owner===owner&&M.me()?.id===owner)arWallet.data=result;
+  const result=await shopRequest('orders',undefined,controller.signal);
+  if(isCurrent()){
+   arWallet.data=result; arWallet.error='';
+   arWallet.signature=JSON.stringify(result);
+  }
  }catch(error){
-  if(arWallet.owner===owner&&M.me()?.id===owner){
+  if(isCurrent()){
    arWallet.data=null;
-   arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':error.message;
+   arWallet.error=error.code==='game_link_required'?'Привяжите Minecraft в настройках, чтобы увидеть баланс и покупки.':
+    error.name==='AbortError'?'Игровой сервер пока не ответил.':error.message;
+   arWallet.signature='error:'+arWallet.error;
   }
  }finally{
-  if(arWallet.owner===owner){arWallet.loading=false;if(M.me()?.id===owner&&(M.UI.page==='account'&&orderTab(M.UI.tab)||['shop','cart'].includes(M.UI.page))&&!document.querySelector('#modal[open]'))M.render();}
+  clearTimeout(deadline);
+  if(isCurrent()){
+   arWallet.loading=null;
+   arWallet.checked=true;
+   // Do not rerender unchanged pages or interrupt an open confirmation form.
+   if(previous!==arWallet.signature&&shopViewVisible()&&!document.querySelector('#modal[open]'))M.render();
+   scheduleShopRefresh();
+  }
  }
 }
 H['production-ar-refresh']=refreshShopAccount;
 CM71.pickupSummary=p=>{
  if(p?.gameLinkVerified!==true)return '';
- resetShopOwner(p.id);
+ if(!syncShopScope(p))return '';
  const pending=(arWallet.data?.orders||[]).filter(row=>row.claimable===true).length;
  const link=M.link(pending?'Открыть заказы':'Мои покупки','#account/orders','arrow-right','small ghost');
  const state=arWallet.error
@@ -6690,15 +6767,14 @@ CM71.pickupSummary=p=>{
 };
 H['cm-copy-pickup-command']=async()=>{
  const p=M.me();
- if(!p||p.id!==arWallet.owner||!(arWallet.data?.orders||[]).some(row=>row.claimable===true))return;
+ if(!p||shopScope(p)!==arWallet.scope||!(arWallet.data?.orders||[]).some(row=>row.claimable===true))return;
  const copied=await CM71.copyPrivateLabel('/cmshop');
  M.toast(copied?'Команда /cmshop скопирована':'Не удалось скопировать. Введи /cmshop в игре.');
 };
 const previousAccount=M.renderers.account, previousShop=M.renderers.shop, previousCart=M.renderers.cart;
-const orderTab=tab=>['orders',''].includes(tab||'')||tab==='overview'||tab==='profile';
 M.renderers.account=tab=>{
- const owner=M.me()?.id||null;
- resetShopOwner(owner);
+ const owner=M.me();
+ const scope=syncShopScope(owner);
  if(!owner||tab!=='orders')return previousAccount(tab);
  const model=arWallet.data, pending=(model?.orders||[]).filter(row=>row.claimable).length;
  const rows=(model?.orders||[]).map(x=>[E(M.item(x.itemId)?.name||x.itemId),E(currencyLabel(x.total)),
@@ -6706,7 +6782,7 @@ M.renderers.account=tab=>{
   E(M.date(x.at,true))]);
  const panel='<section id="cm-order-panel" class="panel cm-order-panel" aria-label="Заказы за АР"><div class="panel-head"><h2>'+(tab==='orders'?'Покупки за АР':'Получение покупок')+'</h2>'
   +button('Обновить','production-ar-refresh','refresh','ghost small')+'</div>'
-  +'<div role="status">'+(arWallet.error?'<p>'+E(arWallet.error)+'</p>':model?'<span class="label">Доступно в банке</span><div class="cm-order-balance">'+E(currencyLabel(model.balance))+'</div>'+(model.walletStatus&&model.walletStatus!=='ACTIVE'?'<p>Операции по счёту ограничены.</p>':''):'<p>Запрашиваем игровой баланс…</p>')+'</div>'
+  +'<div role="status">'+(arWallet.error?'<p>'+E(arWallet.error)+'</p>':!scope?'<p>Привяжи Minecraft в настройках, чтобы увидеть баланс и покупки.</p>':model?'<span class="label">Доступно в банке</span><div class="cm-order-balance">'+E(currencyLabel(model.balance))+'</div>'+(model.walletStatus&&model.walletStatus!=='ACTIVE'?'<p>Операции по счёту ограничены.</p>':''):'<p>Запрашиваем игровой баланс…</p>')+'</div>'
   +(model?'<p class="hint">'+(pending?'<strong>Готово к выдаче: '+pending+'</strong>. ':'')+'Зайди в Minecraft под привязанным ником, открой <code>/cmshop</code> и выбери заказ. Предмет останется в списке, если инвентарь заполнен.</p>'
     +(rows.length?V.table(['Предмет','Оплачено','Статус','Дата'],rows):'<p>Заказов за АР ещё нет.</p>'):'')
   +M.link('В лавку','#shop','arrow-right','small')+'</section>';
@@ -6714,15 +6790,21 @@ M.renderers.account=tab=>{
   +'<section class="panel mt cm-shop-ledger"><p>Пополнения CM и прежние операции хранятся отдельно в разделе доната.</p>'+M.link('Донат','#donate','arrow-right','ghost small')+'</section>';
 };
 function shopGuide(){
- const owner=M.me()?.id||null;resetShopOwner(owner);
+ const owner=M.me()?.id||null;
  return '<aside class="cm-shop-ledger" aria-label="Как работает покупка"><p><strong>АР</strong> списываются с игрового счёта. Предметы за АР выдаются через <code>/cmshop</code>. <strong>CM</strong> — отдельный баланс.</p>'
   +M.link(owner?'Мои покупки':'Войти','#'+(owner?'account/orders':'auth/login'),'arrow-right','ghost small')+'</aside>';
 }
 M.renderers.shop=(...args)=>shopGuide()+previousShop(...args);
 M.renderers.cart=(...args)=>shopGuide()+previousCart(...args);
-V.after.push((page,tab)=>{
- resetShopOwner(M.me()?.id||null);
- if((page==='account'&&orderTab(tab)||page==='shop'||page==='cart')&&!arWallet.data&&!arWallet.error)void refreshShopAccount();
+V.after.push(()=>{
+ const scope=syncShopScope();
+ if(!scope||!shopViewVisible()){clearShopTimer();return;}
+ if(!arWallet.checked&&!arWallet.loading)void refreshShopAccount();
+ else scheduleShopRefresh();
+});
+document.addEventListener('visibilitychange',()=>{
+ if(shopViewVisible())void refreshShopAccount();
+ else clearShopTimer();
 });
 H['cm-bank-pin']=async()=>{
  const wallet=await Q.request('bank/pin');
@@ -6761,6 +6843,7 @@ H['checkout']=()=>{
 };
 F['production-checkout']=async(f,d)=>{
  const owner=M.me()?.id;
+ const scope=shopScope(M.me());
  if(!owner)throw Error('Войдите в аккаунт.');
  const items=M.state.cart.map(x=>({id:x.id,qty:x.qty}));
  const total=Number(f.dataset.total);
@@ -6776,10 +6859,10 @@ F['production-checkout']=async(f,d)=>{
  const body={items,pin:d.get('pin'),expectedTotal:total,idempotencyKey:key};
  const result=isAr?await shopRequest('ar/checkout',body):await X.request('/checkout',{method:'POST',body});
  if(isAr){try{sessionStorage.removeItem(slot);}catch{}}
- if(M.me()?.id!==owner)return;
+ if(M.me()?.id!==owner||(isAr&&shopScope(M.me())!==scope))return;
  M.state.cart=[];M.closeModal();
  M.toast(result.message||'Игровой банк подтвердил покупку.');
- if(isAr){arWallet.data=null;arWallet.error='';M.navTo('account/orders');}
+ if(isAr){arWallet.data=null;arWallet.error='';arWallet.checked=false;arWallet.signature='';M.navTo('account/orders');void CM71.refreshWallet?.(true);}
  try{await X.refresh();}catch{} // a refresh failure is not a failed payment
 };
 F['v6-totp-confirm']=async(f,d)=>{const r=await X.request('/auth/totp/confirm',{method:'POST',body:{totp:d.get('totp')}});await Q.reload();M.openModal('Резервные коды 2FA','<p>Сохраните эти одноразовые коды. Повторно они показаны не будут.</p><pre class="production-codes">'+E((r.backupCodes||[]).join('\n'))+'</pre>'+button('Сохранил коды','close','check','primary'));};
@@ -8194,6 +8277,210 @@ animejs/dist/modules/index.js:
     M.toast(result.message || 'Копия создана.');
     backups.list = await X.request('/admin/backups');
     M.render();
+  };
+}());
+/* Private live desk; only the backend determines game permissions and completion. */
+(function () {
+  'use strict';
+  const M = window.CM, V = window.CMV4, X = window.CM6;
+  if (!M || !V || !X) return;
+  const labels = { heal: 'Восстановить здоровье', feed: 'Восполнить голод', kick: 'Отключить игрока' };
+  const outcomes = { pending: 'Ждём ответ игры', done: 'Выполнено', error: 'Отклонено', unknown: 'Не подтверждено' };
+  const errors = {
+    player_offline: 'Игрок вышел с сервера.', player_not_authenticated: 'Игрок ещё не вошёл в Minecraft.',
+    operator_protected: 'Игровой оператор защищён.', player_inactive: 'Игрок сейчас недоступен.',
+    unsupported_action: 'Действие больше недоступно.', unconfirmed: 'Не повторяй, пока не проверишь состояние в игре.'
+  };
+  const paths = new Set(['overview', 'monitor']);
+  const e = M.esc, fmt = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
+  const hour = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const when = n => Number.isFinite(n) && n > 0 ? hour.format(n) : '—';
+  const number = n => Number.isFinite(n) ? fmt.format(n) : '—';
+  const can = p => (M.me()?.permissions || []).includes(p);
+  const el = () => document.getElementById('cm-live-operations');
+  let active = false, owner = '', ctrl = null, timer, watchdog, retries = 0;
+  let data = null, observed = 0, transport = 'loading', draft = {}, pending = null, sending = false;
+  const visible = () => active && owner === M.me()?.id && can('server.monitor') && !document.hidden && navigator.onLine !== false;
+  const markup = () => `<section class="cm-live-desk" id="cm-live-operations" aria-labelledby="cm-live-title">
+    <header class="cm-live-head"><div class="cm-live-heading"><p class="cm-live-kicker">Управление · Fabric</p><h2 id="cm-live-title">Игровой сервер</h2><p class="hint">Онлайн, Разлом и подтверждённые операции.</p></div><div class="cm-live-connection"><span data-live="connection" role="status">Подключаемся</span><small data-live="stamp"></small></div></header>
+    <dl class="cm-live-metrics">${[['online','Игроки онлайн'],['tps','TPS'],['mspt','Время тика'],['event','Разлом']].map(([key,title]) => `<div><dt>${title}</dt><dd data-live="${key}">—</dd></div>`).join('')}</dl>
+    <div class="cm-live-workspace"><section><div class="cm-live-subhead"><h3>Игроки в игре</h3><span data-live="build"></span></div><div data-live="roster" class="cm-live-roster"></div>
+    <form data-form="admin-live-action" class="cm-live-form"><label>Игрок<select name="player" aria-label="Игрок в игре" required></select></label><label>Действие<select name="action" aria-label="Действие в игре" required></select></label>
+    <label class="cm-live-reason">Причина<input name="reason" minlength="3" maxlength="500" required placeholder="Коротко для журнала" autocomplete="off"></label>
+    <label class="cm-live-reason" data-live="confirm-label" hidden>Подтверди игровой ник<input name="confirm" maxlength="32" autocomplete="off"></label><button type="submit" class="btn small primary">Отправить в игру</button><p class="form-error cm-live-error" role="alert"></p></form></section>
+    <section><div class="cm-live-subhead"><h3>Мои операции</h3><a href="#admin/audit">Общий журнал</a></div><ol data-live="history" class="cm-live-history" aria-label="Результаты операций"></ol></section></div></section>`;
+
+  function content(node, html) {
+    if (node.dataset.content !== html) { node.dataset.content = html; node.innerHTML = html; }
+  }
+  function options(node, list, hint, prior) {
+    const current = JSON.stringify(list);
+    if (node.dataset.options === current) return;
+    const value = node.value || prior;
+    node.dataset.options = current;
+    const empty = new Option(hint, '', true, true);
+    empty.disabled = true;
+    node.replaceChildren(empty, ...list.map(([id, name]) => new Option(name, id)));
+    if (list.some(([id]) => id === value)) node.value = value;
+  }
+  function paint() {
+    const root = el();
+    if (!active || !root) return;
+    root.dataset.connection = transport;
+    const get = key => root.querySelector('[data-live="' + key + '"]');
+    const set = (key, value) => { if (get(key).textContent !== value) get(key).textContent = value; };
+    set('connection', ({ loading:'Подключаемся', live:'В реальном времени', retry:'Связь прервалась', paused:'Пауза в фоне', denied:'Доступ к потоку закрыт' })[transport]);
+    set('stamp', observed ? 'Получено в ' + when(observed) : 'Первый снимок ещё не получен');
+    set('online', data?.online == null ? '—' : number(data.online) + (data.maxPlayers == null ? '' : ' / ' + number(data.maxPlayers)));
+    set('tps', number(data?.tps));
+    set('mspt', data?.mspt == null ? '—' : number(data.mspt) + ' мс');
+    const event = data?.event, phases = { BOSS_ACTIVE:'Страж', BOSS_FINISH:'Финал', RECOVERY_REQUIRED:'Требует восстановления', UNCONFIGURED:'Не запущен' };
+    set('event', event ? (phases[event.phase] || (event.active ? (event.wave ? 'Волна ' + event.wave : 'Идёт') : 'Не запущен')) : '—');
+    set('build', data?.ready ? (data.build || 'Fabric') : data?.gameOnline ? 'Мост недоступен' : data ? 'Игра недоступна' : '');
+    const players = data?.roster || [], extra = (data?.online || 0) - players.length;
+    content(get('roster'), (players.length ? '<ul>' + players.map(x => '<li>' + e(x.name) + '</li>').join('') + '</ul>' :
+      '<p class="hint">' + (data?.ready ? 'Нет доступных игровых профилей.' : 'Ждём снимок игрового онлайна.') + '</p>') +
+      (data?.ready && extra > 0 ? '<p class="hint">В списке не показано: ' + extra + '</p>' : ''));
+    const form = root.querySelector('form'), player = form.elements.player, action = form.elements.action;
+    form.hidden = !can('players.moderate');
+    options(player, players.map(x => [x.uuid, x.name]), 'Выбери игрока', draft.player);
+    options(action, (data?.capabilities || []).filter(x => Object.hasOwn(labels, x)).map(x => [x, labels[x]]), 'Выбери действие', draft.action);
+    get('confirm-label').hidden = action.value !== 'kick';
+    form.elements.confirm.required = action.value === 'kick';
+    form.querySelector('button').disabled = transport !== 'live' || !data?.ready || !player.value || !action.value || sending;
+    const rows = [...(data?.actions || [])];
+    if (pending && !rows.some(row => row.id === pending.id)) rows.unshift(pending);
+    content(get('history'), rows.length ? rows.slice(0, 12).map(row =>
+      '<li><div><strong>' + e(labels[row.kind] || 'Игровое действие') + '</strong><small>' + e(row.target) + ' · ' + when(row.at * 1000) + '</small></div><span class="cm-live-result" data-status="' + e(row.status) + '">' + e(outcomes[row.status] || outcomes.unknown) + '</span>' +
+      (errors[row.code] ? '<p>' + e(errors[row.code]) + '</p>' : '') + '</li>').join('') :
+      '<li class="hint">Подтверждения появятся после отправки операции.</li>');
+  }
+  function close() {
+    if (ctrl) ctrl.abort();
+    ctrl = null;
+    clearTimeout(watchdog);
+    clearTimeout(timer);
+    timer = null;
+  }
+  function denied() {
+    close(); transport = 'denied'; observed = 0; data = pending = null; draft = {}; paint();
+  }
+  function reconnect(clean) {
+    close();
+    if (!visible()) return;
+    transport = clean ? 'loading' : 'retry';
+    paint();
+    timer = setTimeout(connect, (clean ? 650 : Math.min(16000, 800 * 2 ** Math.min(retries++, 5))) + Math.random() * 250);
+  }
+  function frame(raw, current) {
+    if (ctrl !== current || !visible()) return;
+    let kind = '', value;
+    for (const line of raw.split('\n')) {
+      if (line.startsWith('event: ')) kind = line.slice(7);
+      if (line.startsWith('data: ')) value = JSON.parse(line.slice(6));
+    }
+    if (kind === 'revoked') return denied();
+    if (kind === 'rotate') return reconnect(true);
+    if (kind === 'unavailable') return reconnect(false);
+    if (!value || !['snapshot','heartbeat'].includes(kind)) return;
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => reconnect(false), 18000);
+    retries = 0; transport = 'live'; observed = value.observedAt;
+    if (kind === 'snapshot') {
+      data = value;
+      if (pending && value.actions.some(row => row.id === pending.id)) pending = null;
+    }
+    paint();
+  }
+  async function connect() {
+    timer = null;
+    if (!visible() || ctrl || transport === 'denied') return;
+    const current = ctrl = new AbortController();
+    watchdog = setTimeout(() => reconnect(false), 18000);
+    try {
+      const r = await fetch('/api/v6/admin/live', { credentials: 'same-origin', cache: 'no-store',
+        headers: { Accept: 'text/event-stream' }, signal: current.signal });
+      if (ctrl !== current) return;
+      if ([401,403,404].includes(r.status)) return denied();
+      if (!r.ok || !r.headers.get('content-type')?.startsWith('text/event-stream') || !r.body) return reconnect(false);
+      const reader = r.body.getReader(), decode = new TextDecoder();
+      let buffer = '';
+      while (ctrl === current) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decode.decode(value, { stream:true });
+        let i;
+        while ((i = buffer.indexOf('\n\n')) >= 0) {
+          if (i > 17000) throw Error('Oversized frame');
+          frame(buffer.slice(0, i), current);
+          buffer = buffer.slice(i + 2);
+        }
+        if (buffer.length > 17000) throw Error('Oversized frame');
+      }
+      if (ctrl === current) reconnect(false);
+    } catch (error) {
+      if (ctrl === current) reconnect(false);
+    }
+  }
+  function mount(page, tab) {
+    const id = M.me()?.id || '';
+    if (owner !== id || !can('server.monitor')) {
+      close(); owner = id; retries = observed = 0; data = pending = null; draft = {}; sending = false; transport = 'loading';
+      if (!can('server.monitor')) el()?.remove();
+    }
+    active = Boolean(id && X.live && page === 'admin' && paths.has(tab || 'overview') && can('server.monitor'));
+    if (!active) return close();
+    const host = document.querySelector('.admin-content');
+    if (!host) return;
+    if (!el()) {
+      const heading = host.querySelector(':scope > .v71-admin-heading, :scope > .v7-admin-heading, :scope > .admin-heading');
+      if (heading) heading.insertAdjacentHTML('afterend', markup());
+      else host.insertAdjacentHTML('afterbegin', markup());
+      const form = el().querySelector('form');
+      form.elements.reason.value = draft.reason || '';
+      form.elements.confirm.value = draft.confirm || '';
+      form.addEventListener('input', () => { draft = Object.fromEntries(new FormData(form)); paint(); });
+    }
+    for (const label of host.querySelectorAll('[aria-labelledby="rd-integrations-heading"] dt')) {
+      if (label.textContent === 'Разлом') label.parentElement.dataset.liveDuplicate = 'event';
+    }
+    paint();
+    if (visible() && !ctrl && !timer) connect();
+  }
+  function visibility() {
+    if (!active || transport === 'denied') return;
+    close(); transport = visible() ? 'loading' : 'paused'; paint();
+    if (visible()) connect();
+  }
+  document.addEventListener('visibilitychange', visibility);
+  addEventListener('online', visibility);
+  addEventListener('offline', visibility);
+  addEventListener('pagehide', close);
+  V.after.push(mount);
+  M.forms['admin-live-action'] = async (form, fields) => {
+    if (!visible() || transport !== 'live' || !data?.ready || sending) throw Error('Дождись связи с сервером.');
+    const kind = fields.get('action'), player = fields.get('player'), target = data.roster.find(row => row.uuid === player);
+    if (!target || !data.capabilities.includes(kind)) throw Error('Игрок или действие больше недоступны.');
+    const confirm = String(fields.get('confirm') || '').trim();
+    if (kind === 'kick' && confirm !== target.name) throw Error('Введи игровой ник: ' + target.name);
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+    const local = { id:key, kind, target:target.name, status:'pending', at:Math.floor(Date.now()/1000) };
+    const actor = owner;
+    sending = true; pending = local; paint();
+    try {
+      const { action } = await X.request('/admin/live/actions', { method:'POST',
+        body:{ action:kind, player, reason:fields.get('reason'), key, confirm } });
+      if (owner !== actor) return;
+      if (pending?.id === key) pending = action;
+      if (form.isConnected) { form.elements.reason.value = ''; form.elements.confirm.value = ''; }
+      draft.reason = draft.confirm = '';
+    } catch (error) {
+      if (owner !== actor) return;
+      if (pending?.id === key) pending = error.status && error.status < 500 ? null : { ...local, status:'unknown', code:'unconfirmed' };
+      throw error;
+    } finally {
+      if (owner === actor) { sending = false; paint(); }
+    }
   };
 }());
 

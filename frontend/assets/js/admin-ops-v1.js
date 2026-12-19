@@ -182,3 +182,207 @@
     M.render();
   };
 }());
+/* Private live desk; only the backend determines game permissions and completion. */
+(function () {
+  'use strict';
+  const M = window.CM, V = window.CMV4, X = window.CM6;
+  if (!M || !V || !X) return;
+  const labels = { heal: 'Восстановить здоровье', feed: 'Восполнить голод', kick: 'Отключить игрока' };
+  const outcomes = { pending: 'Ждём ответ игры', done: 'Выполнено', error: 'Отклонено', unknown: 'Не подтверждено' };
+  const errors = {
+    player_offline: 'Игрок вышел с сервера.', player_not_authenticated: 'Игрок ещё не вошёл в Minecraft.',
+    operator_protected: 'Игровой оператор защищён.', player_inactive: 'Игрок сейчас недоступен.',
+    unsupported_action: 'Действие больше недоступно.', unconfirmed: 'Не повторяй, пока не проверишь состояние в игре.'
+  };
+  const paths = new Set(['overview', 'monitor']);
+  const e = M.esc, fmt = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
+  const hour = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const when = n => Number.isFinite(n) && n > 0 ? hour.format(n) : '—';
+  const number = n => Number.isFinite(n) ? fmt.format(n) : '—';
+  const can = p => (M.me()?.permissions || []).includes(p);
+  const el = () => document.getElementById('cm-live-operations');
+  let active = false, owner = '', ctrl = null, timer, watchdog, retries = 0;
+  let data = null, observed = 0, transport = 'loading', draft = {}, pending = null, sending = false;
+  const visible = () => active && owner === M.me()?.id && can('server.monitor') && !document.hidden && navigator.onLine !== false;
+  const markup = () => `<section class="cm-live-desk" id="cm-live-operations" aria-labelledby="cm-live-title">
+    <header class="cm-live-head"><div class="cm-live-heading"><p class="cm-live-kicker">Управление · Fabric</p><h2 id="cm-live-title">Игровой сервер</h2><p class="hint">Онлайн, Разлом и подтверждённые операции.</p></div><div class="cm-live-connection"><span data-live="connection" role="status">Подключаемся</span><small data-live="stamp"></small></div></header>
+    <dl class="cm-live-metrics">${[['online','Игроки онлайн'],['tps','TPS'],['mspt','Время тика'],['event','Разлом']].map(([key,title]) => `<div><dt>${title}</dt><dd data-live="${key}">—</dd></div>`).join('')}</dl>
+    <div class="cm-live-workspace"><section><div class="cm-live-subhead"><h3>Игроки в игре</h3><span data-live="build"></span></div><div data-live="roster" class="cm-live-roster"></div>
+    <form data-form="admin-live-action" class="cm-live-form"><label>Игрок<select name="player" aria-label="Игрок в игре" required></select></label><label>Действие<select name="action" aria-label="Действие в игре" required></select></label>
+    <label class="cm-live-reason">Причина<input name="reason" minlength="3" maxlength="500" required placeholder="Коротко для журнала" autocomplete="off"></label>
+    <label class="cm-live-reason" data-live="confirm-label" hidden>Подтверди игровой ник<input name="confirm" maxlength="32" autocomplete="off"></label><button type="submit" class="btn small primary">Отправить в игру</button><p class="form-error cm-live-error" role="alert"></p></form></section>
+    <section><div class="cm-live-subhead"><h3>Мои операции</h3><a href="#admin/audit">Общий журнал</a></div><ol data-live="history" class="cm-live-history" aria-label="Результаты операций"></ol></section></div></section>`;
+
+  function content(node, html) {
+    if (node.dataset.content !== html) { node.dataset.content = html; node.innerHTML = html; }
+  }
+  function options(node, list, hint, prior) {
+    const current = JSON.stringify(list);
+    if (node.dataset.options === current) return;
+    const value = node.value || prior;
+    node.dataset.options = current;
+    const empty = new Option(hint, '', true, true);
+    empty.disabled = true;
+    node.replaceChildren(empty, ...list.map(([id, name]) => new Option(name, id)));
+    if (list.some(([id]) => id === value)) node.value = value;
+  }
+  function paint() {
+    const root = el();
+    if (!active || !root) return;
+    root.dataset.connection = transport;
+    const get = key => root.querySelector('[data-live="' + key + '"]');
+    const set = (key, value) => { if (get(key).textContent !== value) get(key).textContent = value; };
+    set('connection', ({ loading:'Подключаемся', live:'В реальном времени', retry:'Связь прервалась', paused:'Пауза в фоне', denied:'Доступ к потоку закрыт' })[transport]);
+    set('stamp', observed ? 'Получено в ' + when(observed) : 'Первый снимок ещё не получен');
+    set('online', data?.online == null ? '—' : number(data.online) + (data.maxPlayers == null ? '' : ' / ' + number(data.maxPlayers)));
+    set('tps', number(data?.tps));
+    set('mspt', data?.mspt == null ? '—' : number(data.mspt) + ' мс');
+    const event = data?.event, phases = { BOSS_ACTIVE:'Страж', BOSS_FINISH:'Финал', RECOVERY_REQUIRED:'Требует восстановления', UNCONFIGURED:'Не запущен' };
+    set('event', event ? (phases[event.phase] || (event.active ? (event.wave ? 'Волна ' + event.wave : 'Идёт') : 'Не запущен')) : '—');
+    set('build', data?.ready ? (data.build || 'Fabric') : data?.gameOnline ? 'Мост недоступен' : data ? 'Игра недоступна' : '');
+    const players = data?.roster || [], extra = (data?.online || 0) - players.length;
+    content(get('roster'), (players.length ? '<ul>' + players.map(x => '<li>' + e(x.name) + '</li>').join('') + '</ul>' :
+      '<p class="hint">' + (data?.ready ? 'Нет доступных игровых профилей.' : 'Ждём снимок игрового онлайна.') + '</p>') +
+      (data?.ready && extra > 0 ? '<p class="hint">В списке не показано: ' + extra + '</p>' : ''));
+    const form = root.querySelector('form'), player = form.elements.player, action = form.elements.action;
+    form.hidden = !can('players.moderate');
+    options(player, players.map(x => [x.uuid, x.name]), 'Выбери игрока', draft.player);
+    options(action, (data?.capabilities || []).filter(x => Object.hasOwn(labels, x)).map(x => [x, labels[x]]), 'Выбери действие', draft.action);
+    get('confirm-label').hidden = action.value !== 'kick';
+    form.elements.confirm.required = action.value === 'kick';
+    form.querySelector('button').disabled = transport !== 'live' || !data?.ready || !player.value || !action.value || sending;
+    const rows = [...(data?.actions || [])];
+    if (pending && !rows.some(row => row.id === pending.id)) rows.unshift(pending);
+    content(get('history'), rows.length ? rows.slice(0, 12).map(row =>
+      '<li><div><strong>' + e(labels[row.kind] || 'Игровое действие') + '</strong><small>' + e(row.target) + ' · ' + when(row.at * 1000) + '</small></div><span class="cm-live-result" data-status="' + e(row.status) + '">' + e(outcomes[row.status] || outcomes.unknown) + '</span>' +
+      (errors[row.code] ? '<p>' + e(errors[row.code]) + '</p>' : '') + '</li>').join('') :
+      '<li class="hint">Подтверждения появятся после отправки операции.</li>');
+  }
+  function close() {
+    if (ctrl) ctrl.abort();
+    ctrl = null;
+    clearTimeout(watchdog);
+    clearTimeout(timer);
+    timer = null;
+  }
+  function denied() {
+    close(); transport = 'denied'; observed = 0; data = pending = null; draft = {}; paint();
+  }
+  function reconnect(clean) {
+    close();
+    if (!visible()) return;
+    transport = clean ? 'loading' : 'retry';
+    paint();
+    timer = setTimeout(connect, (clean ? 650 : Math.min(16000, 800 * 2 ** Math.min(retries++, 5))) + Math.random() * 250);
+  }
+  function frame(raw, current) {
+    if (ctrl !== current || !visible()) return;
+    let kind = '', value;
+    for (const line of raw.split('\n')) {
+      if (line.startsWith('event: ')) kind = line.slice(7);
+      if (line.startsWith('data: ')) value = JSON.parse(line.slice(6));
+    }
+    if (kind === 'revoked') return denied();
+    if (kind === 'rotate') return reconnect(true);
+    if (kind === 'unavailable') return reconnect(false);
+    if (!value || !['snapshot','heartbeat'].includes(kind)) return;
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => reconnect(false), 18000);
+    retries = 0; transport = 'live'; observed = value.observedAt;
+    if (kind === 'snapshot') {
+      data = value;
+      if (pending && value.actions.some(row => row.id === pending.id)) pending = null;
+    }
+    paint();
+  }
+  async function connect() {
+    timer = null;
+    if (!visible() || ctrl || transport === 'denied') return;
+    const current = ctrl = new AbortController();
+    watchdog = setTimeout(() => reconnect(false), 18000);
+    try {
+      const r = await fetch('/api/v6/admin/live', { credentials: 'same-origin', cache: 'no-store',
+        headers: { Accept: 'text/event-stream' }, signal: current.signal });
+      if (ctrl !== current) return;
+      if ([401,403,404].includes(r.status)) return denied();
+      if (!r.ok || !r.headers.get('content-type')?.startsWith('text/event-stream') || !r.body) return reconnect(false);
+      const reader = r.body.getReader(), decode = new TextDecoder();
+      let buffer = '';
+      while (ctrl === current) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decode.decode(value, { stream:true });
+        let i;
+        while ((i = buffer.indexOf('\n\n')) >= 0) {
+          if (i > 17000) throw Error('Oversized frame');
+          frame(buffer.slice(0, i), current);
+          buffer = buffer.slice(i + 2);
+        }
+        if (buffer.length > 17000) throw Error('Oversized frame');
+      }
+      if (ctrl === current) reconnect(false);
+    } catch (error) {
+      if (ctrl === current) reconnect(false);
+    }
+  }
+  function mount(page, tab) {
+    const id = M.me()?.id || '';
+    if (owner !== id || !can('server.monitor')) {
+      close(); owner = id; retries = observed = 0; data = pending = null; draft = {}; sending = false; transport = 'loading';
+      if (!can('server.monitor')) el()?.remove();
+    }
+    active = Boolean(id && X.live && page === 'admin' && paths.has(tab || 'overview') && can('server.monitor'));
+    if (!active) return close();
+    const host = document.querySelector('.admin-content');
+    if (!host) return;
+    if (!el()) {
+      const heading = host.querySelector(':scope > .v71-admin-heading, :scope > .v7-admin-heading, :scope > .admin-heading');
+      if (heading) heading.insertAdjacentHTML('afterend', markup());
+      else host.insertAdjacentHTML('afterbegin', markup());
+      const form = el().querySelector('form');
+      form.elements.reason.value = draft.reason || '';
+      form.elements.confirm.value = draft.confirm || '';
+      form.addEventListener('input', () => { draft = Object.fromEntries(new FormData(form)); paint(); });
+    }
+    for (const label of host.querySelectorAll('[aria-labelledby="rd-integrations-heading"] dt')) {
+      if (label.textContent === 'Разлом') label.parentElement.dataset.liveDuplicate = 'event';
+    }
+    paint();
+    if (visible() && !ctrl && !timer) connect();
+  }
+  function visibility() {
+    if (!active || transport === 'denied') return;
+    close(); transport = visible() ? 'loading' : 'paused'; paint();
+    if (visible()) connect();
+  }
+  document.addEventListener('visibilitychange', visibility);
+  addEventListener('online', visibility);
+  addEventListener('offline', visibility);
+  addEventListener('pagehide', close);
+  V.after.push(mount);
+  M.forms['admin-live-action'] = async (form, fields) => {
+    if (!visible() || transport !== 'live' || !data?.ready || sending) throw Error('Дождись связи с сервером.');
+    const kind = fields.get('action'), player = fields.get('player'), target = data.roster.find(row => row.uuid === player);
+    if (!target || !data.capabilities.includes(kind)) throw Error('Игрок или действие больше недоступны.');
+    const confirm = String(fields.get('confirm') || '').trim();
+    if (kind === 'kick' && confirm !== target.name) throw Error('Введи игровой ник: ' + target.name);
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+    const local = { id:key, kind, target:target.name, status:'pending', at:Math.floor(Date.now()/1000) };
+    const actor = owner;
+    sending = true; pending = local; paint();
+    try {
+      const { action } = await X.request('/admin/live/actions', { method:'POST',
+        body:{ action:kind, player, reason:fields.get('reason'), key, confirm } });
+      if (owner !== actor) return;
+      if (pending?.id === key) pending = action;
+      if (form.isConnected) { form.elements.reason.value = ''; form.elements.confirm.value = ''; }
+      draft.reason = draft.confirm = '';
+    } catch (error) {
+      if (owner !== actor) return;
+      if (pending?.id === key) pending = error.status && error.status < 500 ? null : { ...local, status:'unknown', code:'unconfirmed' };
+      throw error;
+    } finally {
+      if (owner === actor) { sending = false; paint(); }
+    }
+  };
+}());

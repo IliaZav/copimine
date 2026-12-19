@@ -15,7 +15,7 @@ const hasModal=()=>Boolean(document.querySelector('#modal[open]'));
 A.wallet=null;
 // Уведомления живут отдельно от игрового счёта: они нужны и без привязки Minecraft.
 A.notices={items:[],unread:0};
-let noticesAt=0;
+let noticesAt=0, noticesOwner='';
 let bankPeriod='week';
 let openedOp=null;
 const player=id=>s().players.find(p=>p.id===id);
@@ -35,30 +35,37 @@ function offlineView(id){const ledger=offlineLedger();return {feePercent:Number(
 A.muted=kind=>(kind==='transfer'?s().reviewPersonal?.notifyTransfers===false:kind==='ticket-reply'?s().reviewPersonal?.notifyReplies===false:false);
 A.unreadCount=()=>{const items=A.notices?.items||[];return items.filter(x=>!x.read&&!A.muted(x.type)).length;};
 A.refreshNotices=async(force=false)=>{
+ resetWalletOwner();
  if(!Q.ready||!M.me()||Q.offline)return;if(!force&&Date.now()-noticesAt<15000)return;noticesAt=Date.now();
  const owner=M.me()?.id;try{const feed=await Q.request('notifications');if(owner===M.me()?.id&&Array.isArray(feed?.notifications)){A.notices={items:feed.notifications,unread:Number(feed.unread)||0};A.updateBadge();}}catch{}
 };
+function walletBinding(user){
+ const uuid=user?.minecraftUuid||user?.gameUUID;
+ if(user?.id&&Q.offline)return 'offline:'+user.id;
+ return user?.id&&user.gameLinkVerified===true&&uuid?JSON.stringify([user.id,String(uuid).toLowerCase()]):'';
+}
 function resetWalletOwner(){
- const id=M.me()?.id||'';
- if(id!==walletOwner){
-  walletOwner=id;A.wallet=null;A.notices={items:[],unread:0};noticesAt=0;loading=false;error='';
+ const user=M.me(), scope=walletBinding(user), id=user?.id||'';
+ if(id!==noticesOwner){noticesOwner=id;A.notices={items:[],unread:0};noticesAt=0;}
+ if(scope!==walletOwner){
+  walletOwner=scope;A.wallet=null;loading=false;error='';
   draft={to:'',amount:'',note:''};pending=null;filter=savedHistoryFilter();
   pendingKeys.clear();sending=null;walletUpdated=0;historyPeriod='all';historyQuery='';bankPeriod='week';
  }
- return id;
+ return scope;
 }
 A.refreshWallet=async(force=false)=>{
- const id=resetWalletOwner(),p=M.me();
- if(!Q.ready||!id||p.gameLinkVerified!==true||loading||(!force&&(A.wallet||error)))return;
+ const scope=resetWalletOwner(),p=M.me();
+ if(!Q.ready||!scope||p.gameLinkVerified!==true||loading||(!force&&(A.wallet||error)))return;
  loading=true;
  try{
-  const result=Q.offline?offlineView(id):await Q.request('economy');
-  if(walletOwner===id&&M.me()?.id===id){
+  const result=Q.offline?offlineView(p.id):await Q.request('economy');
+  if(walletOwner===scope&&walletBinding(M.me())===scope){
    if(!Number.isSafeInteger(result?.balance)||result.balance<0)throw Error('Банк не смог подтвердить остаток.');
-   A.wallet=result;p.AR=result.balance;error='';walletUpdated=Date.now();
+   A.wallet=result;M.me().AR=result.balance;error='';walletUpdated=Date.now();
   }
- }catch(e){if(walletOwner===id&&M.me()?.id===id){A.wallet=null;error=e.message||'Банк временно недоступен.';}}
- finally{if(walletOwner===id&&M.me()?.id===id){loading=false;if(['account','settings'].includes(M.UI.page)&&!hasModal())M.render();}}
+ }catch(e){if(walletOwner===scope&&walletBinding(M.me())===scope){A.wallet=null;error=e.message||'Банк временно недоступен.';}}
+ finally{if(walletOwner===scope&&walletBinding(M.me())===scope){loading=false;if(['account','settings'].includes(M.UI.page)&&!hasModal())M.render();}}
 };
 H['cm-bank-reload']=()=>{error='';const task=A.refreshWallet(true);M.render();return task;};
 A.updateBadge=()=>{const n=A.unreadCount(),old=document.querySelector('.v71-notification-button');if(old){old.querySelector('b')?.remove();if(n){const b=document.createElement('b');b.textContent=String(n);old.append(b);old.setAttribute('aria-label','Уведомления: '+n+' непрочитанных');}else old.setAttribute('aria-label','Уведомления');}tabsBadge(n);};
@@ -205,9 +212,9 @@ function historyTab(){
   +'<div id="v71-history-rows">'+(rows.length?A.transferRows(rows):'<p class="bank-empty">Нет подходящих операций. Попробуй другие даты или убери поиск.</p>')+'</div></section>';
 }
 A.transferPage=()=>{
- resetWalletOwner();
+ const scope=resetWalletOwner();
  const tab=bankTab();
- const body=!A.wallet?'<section class="panel cm-bank-status" role="status"><h2>'+(error?'Игровой банк недоступен':'Запрашиваем игровой банк')+'</h2><p>'+E(error||'Проверяем баланс и историю в Minecraft. Подождите немного.')+'</p>'+(error?M.btn('Повторить','cm-bank-reload','refresh','small'):'')+'</section>':tab==='transfer'?transferTab():tab==='history'?historyTab():overviewTab();
+ const body=!scope?'<section class="panel cm-bank-status"><h2>Привяжи Minecraft</h2><p>Банк показывает только остаток подтверждённого игрового профиля.</p>'+M.link('Привязать Minecraft','#account/link','link','primary small')+'</section>':!A.wallet?'<section class="panel cm-bank-status" role="status"><h2>'+(error?'Игровой банк недоступен':'Запрашиваем игровой банк')+'</h2><p>'+E(error||'Проверяем баланс и историю в Minecraft. Подождите немного.')+'</p>'+(error?M.btn('Повторить','cm-bank-reload','refresh','small'):'')+'</section>':tab==='transfer'?transferTab():tab==='history'?historyTab():overviewTab();
  return A.heading('Банк',A.wallet&&walletUpdated?'Остаток получен в '+new Date(walletUpdated).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'Баланс АР, переводы и история.','<div class="actions cm-bank-head-actions">'+M.link('В кабинет','#account','arrow-left','ghost small')+M.btn('Обновить баланс','cm-bank-reload','refresh','ghost small',loading?'disabled':'')+M.btn('PIN банка','cm-bank-pin','key','ghost small')+'</div>')
  +M.accountTabs('bank')
  +'<nav class="bank-switch" aria-label="Разделы банка">'+[['overview','Обзор'],['transfer','Перевод'],['history','История']].map(([k,l])=>'<a href="#account/bank?tab='+k+'" class="'+(tab===k?'on':'')+'" '+(tab===k?'aria-current="page"':'')+'>'+l+'</a>').join('')+'</nav>'
@@ -315,8 +322,8 @@ H['cm-history-clear']=()=>{
  if(query)query.value='';if(period)period.value='all';
  setHistoryFilter('all');query?.focus({preventScroll:true});
 };
-F['v71-transfer']=(form,data)=>{const p=selectedRecipient(),raw=String(data.get('amount')||'').replace(/\s/g,''),amount=Number(raw);if(!p)throw Error('Сначала выбери получателя.');if(!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount<1||amount>1000000)throw Error('Введи целое количество АР от 1 до 1 000 000.');const quoted=feeQuote(amount);if(quoted.total>(A.wallet?.balance??M.me()?.AR))throw Error('Недостаточно АР. Уменьши сумму.');draft={to:p.id,amount:String(amount),note:String(data.get('note')||'').trim()};const identity=JSON.stringify([draft.to,amount,draft.note,quoted.fee]),prior=pendingKeys.get(identity);
- if(sending?.owner===resetWalletOwner())throw Error('Перевод уже проверяется. Подожди ответ банка.');
+F['v71-transfer']=(form,data)=>{const owner=resetWalletOwner();if(!owner||!A.wallet)throw Error('Банк не подтвердил текущий игровой профиль.');const p=selectedRecipient(),raw=String(data.get('amount')||'').replace(/\s/g,''),amount=Number(raw);if(!p)throw Error('Сначала выбери получателя.');if(!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount<1||amount>1000000)throw Error('Введи целое количество АР от 1 до 1 000 000.');const quoted=feeQuote(amount);if(quoted.total>(A.wallet?.balance??M.me()?.AR))throw Error('Недостаточно АР. Уменьши сумму.');draft={to:p.id,amount:String(amount),note:String(data.get('note')||'').trim()};const identity=JSON.stringify([draft.to,amount,draft.note,quoted.fee]),prior=pendingKeys.get(identity);
+ if(sending?.owner===owner)throw Error('Перевод уже проверяется. Подожди ответ банка.');
  pending={...draft,amount,key:prior?.key||uid(),expectedFee:quoted.fee,identity};
  M.openModal('Подтверди перевод',`<div class="v71-confirm-identity">${W.head(player(p.id),56)}<div><small>Получатель</small><strong>${E(p.name)}</strong><span>${E(player(p.id)?.name||p.name)}</span></div></div><div class="v71-confirm-amount">${number(amount)} <span>АР</span></div>${draft.note?`<blockquote class="v71-transfer-comment">${E(draft.note)}</blockquote>`:''}<dl class="v71-transfer-totals">${feeRows(amount,quoted.fee,quoted.percent)}<div><dt>Останется на счёте</dt><dd>${number((A.wallet?.balance??M.me()?.AR)-quoted.total)} АР</dd></div></dl><p class="v71-inline-info">${icon('shield')}Проверь данные. Отменить перевод нельзя.</p><label class="field">PIN игрового банка<input id="production-bank-pin" type="password" inputmode="numeric" pattern="[0-9]{4,8}" autocomplete="off" required></label><div class="form-error" id="v71-send-error" role="alert"></div><div class="v71-dialog-actions">${M.btn('Назад','close','','ghost')}${M.btn('Отправить '+number(amount)+' АР','v71-send','send','primary')}</div>`,'v71-transfer-dialog');
 };
@@ -336,7 +343,7 @@ H['v71-send']=async b=>{
  const recipient=selectedRecipient();
  try{
   const receipt=(await Q.request('transfer',data)).transfer;
-  if(M.me()?.id!==owner||walletOwner!==owner||sending!==reservation)return;
+  if(walletBinding(M.me())!==owner||walletOwner!==owner||sending!==reservation)return;
   if(!receipt?.id)throw Error('Банк не вернул номер операции. Можно повторить подтверждение с теми же данными.');
   pin.value='';
   pendingKeys.delete(identity);pending=null;draft={to:'',amount:'',note:''};
@@ -346,7 +353,7 @@ H['v71-send']=async b=>{
    if(!Number.isSafeInteger(next?.balance)||next.balance<0)throw Error('Неверный остаток');
    refreshed=next;
   }catch{}
-  if(M.me()?.id!==owner||walletOwner!==owner||sending!==reservation)return;
+  if(walletBinding(M.me())!==owner||walletOwner!==owner||sending!==reservation)return;
   A.wallet=refreshed;
   error=refreshed?'':'Перевод принят, но баланс пока не обновился. Нажми «Повторить».';
   if(refreshed){M.me().AR=refreshed.balance;walletUpdated=Date.now();}
@@ -360,7 +367,7 @@ H['v71-send']=async b=>{
    M.toast('Перевод выполнен. Квитанция в истории банка.');
   }
  }catch(err){
-  if(M.me()?.id!==owner||sending!==reservation)return;
+  if(walletBinding(M.me())!==owner||sending!==reservation)return;
   if(alert?.isConnected)alert.textContent=err.message;
   if(pin.isConnected){pin.value='';pin.focus({preventScroll:true});}
   b.disabled=false;b.classList.remove('is-loading');b.setAttribute('aria-busy','false');
@@ -371,7 +378,7 @@ H['v71-send']=async b=>{
 H['v71-transfer-detail']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;M.openModal('Детали перевода',`<div class="v71-transfer-success"><span class="v71-transaction-icon ${t.incoming?'incoming':''}">${icon(t.incoming?'arrow-down-left':'arrow-up-right')}</span><h2>${t.incoming?'+':'-'}${number(t.amount)} АР</h2><p>${t.incoming?'Входящий перевод':'Исходящий перевод'}</p></div><dl class="v71-transfer-totals">${t.incoming?'':feeRows(t.amount,t.fee||0,t.fee_percent||0)}<div><dt>Отправитель</dt><dd>${E(t.fromName)}</dd></div><div><dt>Получатель</dt><dd>${E(t.toName)}</dd></div><div><dt>Дата</dt><dd>${M.date(t.at||t.created*1000)}</dd></div><div><dt>Квитанция</dt><dd><code>${E(t.id)}</code></dd></div><div><dt>Статус</dt><dd class="green">Выполнен</dd></div></dl>${t.note?`<blockquote class="v71-transfer-comment">${E(t.note)}</blockquote>`:''}<div class="v71-dialog-actions">${M.btn('Закрыть','close','','ghost')}${M.btn(t.incoming?'Ответный перевод':'Повторить перевод','v71-repeat-transfer','transfer','primary',`data-id="${E(t.id)}"`)}</div>`,'v71-transfer-dialog');};
 H['v71-repeat-transfer']=b=>{const t=A.wallet?.transfers.find(t=>t.id===b.dataset.id);if(!t)return;draft={to:t.incoming?t.sender:t.recipient,amount:String(t.amount),note:''};M.closeModal();M.navTo('account/bank?tab=transfer');M.render();document.getElementById('v71-transfer-amount')?.focus();};
 H['v71-export-transfers']=()=>{
- if(!M.me()||walletOwner!==M.me().id||!A.wallet)return;
+ if(!M.me()||walletOwner!==walletBinding(M.me())||!A.wallet)return;
  const rows=historyRows();
  if(!rows.length)return;
  const transfers=rows.map(t=>({id:t.id,at:timeOf(t),incoming:!!t.incoming,amount:t.amount,fee:t.fee||0,from:t.fromName,to:t.toName,note:t.note||''}));

@@ -1,0 +1,70 @@
+{
+  "base": "376d96b13cfa13e6b4857c37e100bb9298779575b6403dc0c01bc12c330e501c",
+  "jar": "5a229a6389caa8c061a0c796153c14259ed07425619ccfb951228c2afddf28d4",
+  "unchanged": 2142,
+  "changes": [
+    {
+      "name": "assets/copimine/lang/ru_ru.json",
+      "old": "369f8c1903aa57b8cfd35fdf264b101c252e3276bd372b0db183d661ff734a11",
+      "new": "68141563215e5711f9bae9cd5bbd42d2ce62dc305c9a9218c36846c39630fa10"
+    },
+    {
+      "name": "fabric.mod.json",
+      "old": "a6e93f6bb669a6acba29942cc8bc7289caec121a42725dd30a553f84dbd625f8",
+      "new": "dd656826348db9e9aca69f2ade00d5fd7953c9d9efd0eb5ddd380e2b0862b3b4"
+    },
+    {
+      "name": "assets/copimine/items/ar_note.json",
+      "old": "52c3e2a694394318a5d3f04d39700e6b42e60aec9851efaefcebc369b74c3170",
+      "new": "b94fe8ac8cc7f931461aaa72c1227f69d645151c8e2f6b2e585efd6bf65296e9"
+    },
+    {
+      "name": "me/copimine/fabric/artifacts/ShopPowers.class",
+      "old": "6bdc7735490c050e01eec3db53ba31e351bd89dd6fe982e4185f55c1cdad5270",
+      "new": "7a62c7a4add47ddc014275807dc1493fceff1b67c922d18a9ff0501f0c4f4a51"
+    },
+    {
+      "name": "me/copimine/fabric/dungeon/DungeonModule$1.class",
+      "old": "ed6209b38847e0aa01ae60b01bd2010c02bebacc0e88fbf5ff3c9608c258df68",
+      "new": "742a72ddea3d344809dca0f2cad8d91491680fc1ef0e442948057991687905bc"
+    },
+    {
+      "name": "me/copimine/fabric/dungeon/DungeonModule.class",
+      "old": "83baa29e08227c1e7ce3b63879f176ee7dfefc4f7af9709af9d557ba2cff431a",
+      "new": "797dba710a9d928a978a92be20a15db6a9191f562e267e6d7d2b94b98f65e78b"
+    },
+    {
+      "name": "me/copimine/fabric/economy/EconomyModule.class",
+      "old": "263f41796345a43676785eb50299279220ac522f61b4261ec610a692ba6a16c2",
+      "new": "f04e1511a2c85885faa5f2fc79a6b2d0b37b263464571ac26750f8a6604dc4ca"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/OreDropMixin.class",
+      "old": "8ec2b1fabce4f3e31a4787c0622b3f492f275b7a64f52cf076dce6104aa06466",
+      "new": "752be1b11c30f62fb77de5fcc8c93fdb6b0b1d4e53403641a4ea5853a9101019"
+    },
+    {
+      "name": "assets/copimine/lang/en_us.json",
+      "old": "c51ea2b137490b4b67cd5faae43c51f12416e68b97f1381b67ad28a78a6329c6",
+      "new": "0aa2735f75fa001f73b50217fa111deb635ccd9615057d1fd72442ed9e6d572f"
+    }
+  ],
+  "additions": [
+    {
+      "name": "copimine.ar-appearance.mixins.json",
+      "sha256": "f013b40341db254b06f390292a9b8fdd74d431513c6c1e2ee8e6e7c825d8d11f"
+    },
+    {
+      "name": "me/copimine/fabric/economy/ArAppearance.class",
+      "sha256": "e61accfa6f364a2a6a9db7531aa44cd5735e6db9504d4356d770b335499babcd"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/ArMintAppearanceMixin.class",
+      "sha256": "d5b964c1c21a2e4c08a18a4d7f0fc767b30f919fd0409548def3f229f01aa671"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/ArStackAppearanceMixin.class",
+      "sha256": "22eb21a408496c19f54478e2e86b1a85f6b3d64284929e07f09eff468519aed9"
+    }
+  ]
+}

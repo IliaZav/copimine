@@ -2766,10 +2766,10 @@ R.account=tab=>{if(['','overview','profile','inventory'].includes(tab||'')&&M.me
 const oldHome=R.home;
 R.home=()=>{const cfg=s().mapSettings;return oldHome().replace(/Обновление (?:раз в|каждые) 12 часов/g,E(D.mapInterval(cfg.intervalMinutes,cfg.enabled&&cfg.autoRefresh!==false))).replace(/Участок 1024 × 1024 блока/g,'Полная карта сохранённого мира').replace(/Без позиций игроков/g,cfg.showPlayers?'Позиции игроков включены':'Позиции игроков скрыты').replace(/Публичные ориентиры и территории\. Без позиций игроков[^<]*/g,'Основной мир, Незер и Энд. Масштабируй карту и находи нужные координаты.');};
 X.cartControl=id=>{const q=s().cart.find(x=>x.id===id)?.qty||0;let canAdd=true;try{D.validateCart(s().cart.filter(x=>x.id!==id).concat({id,qty:q+1}),s().catalog,M.me(),s().orders);}catch(_){canAdd=false;}return '<span class="v6-cart-control" data-cart-control="'+E(id)+'">'+(q?'<span class="v6-quantity" role="group" aria-label="Количество в корзине"><button type="button" data-action="v6-cart-minus" data-id="'+E(id)+'" aria-label="Уменьшить количество">'+icon('minus')+'</button><output aria-live="polite">'+q+'</output><button type="button" data-action="v6-cart-plus" data-id="'+E(id)+'" aria-label="Увеличить количество" '+(canAdd?'':'disabled title="Достигнут лимит покупки"')+'>'+icon('plus')+'</button></span>':M.btn('В корзину','add-cart','plus','', 'data-id="'+E(id)+'" '+(canAdd?'':'disabled title="Достигнут лимит покупки"')))+'</span>';};
-productCard=function(p){return '<article class="product reveal seen"><div class="product-image"><span class="tag">'+E(p.category)+'</span><img src="'+M.artifactArt(p)+'" alt="'+E(p.name)+'" width="86" height="86" loading="lazy" decoding="async">'+M.iconBtn('arrow-up-right','Подробнее: '+E(p.name),'product','data-id="'+E(p.id)+'"')+'</div><div class="product-body"><h3><button type="button" data-action="product" data-id="'+E(p.id)+'">'+E(p.name)+'</button></h3><p>'+E(p.description)+'</p><div class="product-bottom"><span class="price">'+Number(p.price).toLocaleString('ru-RU')+' <small>'+E(p.currency)+'</small></span>'+X.cartControl(p.id)+'</div></div></article>';};
+productCard=function(p){return '<article class="product reveal seen"><div class="product-image"><span class="tag">'+E(p.category)+'</span><img src="'+M.artifactArt(p)+'" alt="'+E(p.name)+'" width="86" height="86" loading="lazy" decoding="async">'+M.iconBtn('arrow-up-right','Подробнее: '+E(p.name),'product','data-id="'+E(p.id)+'"')+'</div><div class="product-body"><h3><button type="button" data-action="product" data-id="'+E(p.id)+'">'+E(p.name)+'</button></h3><p>'+E(p.description)+'</p>'+arOfferButton(p)+'<div class="product-bottom"><span class="price">'+Number(p.price).toLocaleString('ru-RU')+' <small>'+E(p.currency)+'</small></span>'+X.cartControl(p.id)+'</div></div></article>';};
 M.productCard=productCard;
 X.updateCart=()=>{
- const active=document.activeElement,control=active?.closest('[data-cart-control]'),target=active?.dataset.action,keep=control?.dataset.cartControl,focusScope=active?.closest('#modal')||document;
+ const active=document.activeElement,control=active?.closest('[data-cart-control]'),target=active?.dataset.action,keep=control?.dataset.cartControl,focusScope=active?.closest('#modal, .cm-ar-product-dialog')||document;
  document.querySelectorAll('[data-cart-control]').forEach(node=>{const id=node.dataset.cartControl;const t=document.createElement('template');t.innerHTML=X.cartControl(id);node.replaceWith(t.content);});
  const count=s().cart.reduce((n,x)=>n+x.qty,0);document.querySelectorAll('[data-cart-badge],#cart-count').forEach(n=>{n.textContent=count;n.classList.toggle('hidden',count===0);});
  document.querySelector('.header-cart')?.setAttribute('aria-label','Корзина, '+count+' товаров');
@@ -2778,7 +2778,116 @@ X.updateCart=()=>{
 function setQuantity(id,delta){const row=s().cart.find(x=>x.id===id),qty=(row?.qty||0)+delta,next=s().cart.filter(x=>x.id!==id).map(x=>({...x}));if(qty>0)next.push({id,qty});D.validateCart(next,s().catalog,M.me(),s().orders);s().cart=next;M.save();if(M.UI.page==='cart')M.render();else X.updateCart();if(delta>0)X.track?.('add_to_cart',{itemId:id,quantity:delta});else if(delta<0)X.track?.('cart_remove',{itemId:id,quantity:Math.abs(delta)});}
 H['add-cart']=b=>setQuantity(b.dataset.id,1);H['v6-cart-plus']=H['add-cart'];H['v6-cart-minus']=b=>setQuantity(b.dataset.id,-1);
 function videoEmbed(url){const safe=String(url||'').trim();const local=/^\/api\/v6\/media\/[a-f0-9]{24}\.(?:mp4|webm)$/.test(safe);if(!local&&!/^https:\/\//i.test(safe))return '';const yt=safe.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/i);if(yt)return '<iframe class="cm-product-video-frame" src="https://www.youtube.com/embed/'+E(yt[1])+'" title="Видео о товаре" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';const rt=safe.match(/rutube\.ru\/(?:video|play\/embed)\/([\w-]+)/i);if(rt)return '<iframe class="cm-product-video-frame" src="https://rutube.ru/play/embed/'+E(rt[1])+'/" title="Видео о товаре" loading="lazy" allow="clipboard-write; autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';if(/\.(mp4|webm)(?:[?#].*)?$/i.test(safe))return '<video class="cm-product-video-frame" src="'+E(safe)+'" controls preload="metadata" playsinline></video>';return '<a class="cm-product-video-link" href="'+E(safe)+'" target="_blank" rel="noopener noreferrer">Смотреть видео</a>';}
-H.product=b=>{const p=M.item(b.dataset.id);if(!p||((p.visibility||'public')!=='public'&&!X.canAdmin()))return;X.track?.('product_view',{itemId:p.id});M.openModal(E(p.name),'<div class="product-detail-v6"><img class="v6-detail-item" src="'+M.artifactArt(p)+'" width="112" height="112" alt="'+E(p.name)+'"><p>'+E(p.description)+'</p>'+(p.video?'<div class="cm-product-video">'+videoEmbed(p.video)+'</div>':'')+'<dl class="detail-specs"><div><dt>Категория</dt><dd>'+E(p.category)+'</dd></div><div><dt>Цена</dt><dd>'+M.money(p.price,p.currency)+'</dd></div>'+(p.cooldown?'<div><dt>Перезарядка</dt><dd>'+p.cooldown+' с</dd></div>':'')+(p.ownerBound?'<div><dt>Привязка</dt><dd>К владельцу</dd></div>':'')+'</dl>'+(p.enabled&&(p.visibility||'public')==='public'?X.cartControl(p.id):M.pill('Недоступен для покупки'))+'</div>');};
+H.product=b=>{const p=M.item(b.dataset.id);if(!p||((p.visibility||'public')!=='public'&&!X.canAdmin()))return;X.track?.('product_view',{itemId:p.id});if(M.UI.page==='shop'&&publicArOffer(p)){showArOffer(p);return;}M.openModal(E(p.name),'<div class="product-detail-v6"><img class="v6-detail-item" src="'+M.artifactArt(p)+'" width="112" height="112" alt="'+E(p.name)+'"><p>'+E(p.description)+'</p>'+(p.video?'<div class="cm-product-video">'+videoEmbed(p.video)+'</div>':'')+'<dl class="detail-specs"><div><dt>Категория</dt><dd>'+E(p.category)+'</dd></div><div><dt>Цена</dt><dd>'+M.money(p.price,p.currency)+'</dd></div>'+(p.cooldown?'<div><dt>Перезарядка</dt><dd>'+p.cooldown+' с</dd></div>':'')+(p.ownerBound?'<div><dt>Привязка</dt><dd>К владельцу</dd></div>':'')+'</dl>'+(p.enabled&&(p.visibility||'public')==='public'?X.cartControl(p.id):M.pill('Недоступен для покупки'))+'</div>');};
+// The Fabric client links to this catalog, never to checkout. Resolve the ID only
+// after server-backed catalog input is ready, and never leak a hidden SKU.
+const nativeOfferParam='catalog_item';
+let arOfferLinkNotice='';
+function arOfferId(id){return typeof id==='string'&&/^[a-z0-9][a-z0-9_-]{0,95}$/.test(id);}
+function publicArOffer(p){
+ return !!p&&arOfferId(p.id)&&p.currency==='AR'&&p.enabled===true&&(p.visibility||'public')==='public'
+   &&Number.isSafeInteger(Number(p.price))&&Number(p.price)>=0;
+}
+function arOfferButton(p){
+ if(M.UI.page!=='shop'||!publicArOffer(p))return '';
+ return '<button type="button" class="cm-ar-offer-link" data-cm-ar-opener data-action="product" data-id="'+E(p.id)
+  +'" aria-label="Свойства '+E(p.name)+'">Свойства <span aria-hidden="true">›</span></button>';
+}
+function arOfferUrl(id){
+ const url=new URL('/',location.origin);
+ url.searchParams.set(nativeOfferParam,id);
+ url.hash='shop';
+ return url.href;
+}
+function showArOffer(p){
+ const cooldown=Number(p.cooldown), hasCooldown=Number.isFinite(cooldown)&&cooldown>0;
+ const artwork=E(M.artifactArt(p));
+ const d=document.createElement('dialog');
+ const original=document.activeElement;
+ d.className='cm-ar-product-dialog';
+ d.dataset.offerId=p.id;
+ d.setAttribute('aria-labelledby','cm-ar-product-title');
+ d.innerHTML='<div class="dialog-head"><h2 id="cm-ar-product-title">'+E(p.name)+'</h2>'
+  +'<button type="button" class="icon-btn" aria-label="Закрыть окно" data-cm-ar-close>'+icon('x')+'</button></div><div class="dialog-content">'
+  +'<div class="cm-ar-product-layout"><div class="cm-ar-product-art"><img alt="" width="128" height="128" src="'+artwork+'"></div>'
+  +'<div class="cm-ar-product-facts"><span class="cm-ar-product-category">'+E(p.category||'Игровой предмет')+'</span>'
+  +'<p>'+E(p.description||'Особые свойства показаны в подсказке предмета в игре.')+'</p>'
+  +'<dl><div><dt>Цена</dt><dd class="cm-ar-product-price">'+Number(p.price).toLocaleString('ru-RU')+' AR</dd></div>'
+  +(hasCooldown?'<div><dt>Перезарядка</dt><dd>'+E(String(cooldown))+' с</dd></div>':'')
+  +(p.ownerBound?'<div><dt>Привязка</dt><dd>К владельцу</dd></div>':'')+'</dl></div></div>'
+  +(p.video?'<div class="cm-product-video">'+videoEmbed(p.video)+'</div>':'')
+  +'<section class="cm-ar-product-pickup" aria-label="Как получить предмет"><strong>Выдача в игре</strong>'
+  +'<p>Проверь заказ в корзине и оплати его на сайте. Затем в Minecraft открой <code>/cmshop</code> → «Выдача».</p></section>'
+  +'<div class="cm-ar-product-actions">'+X.cartControl(p.id)
+  +'<button type="button" class="cm-ar-offer-link" data-action="ar-offer-copy" data-id="'+E(p.id)+'">Копировать ссылку</button>'
+  +'<span class="cm-ar-offer-status" role="status" aria-live="polite"></span></div></div>';
+ d.addEventListener('click',event=>{
+  if(event.target.closest('[data-cm-ar-close]')){d.close();return;}
+  if(event.target===d){
+   const r=d.getBoundingClientRect();
+   if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)d.close();
+  }
+ });
+ d.addEventListener('close',()=>{
+  d.remove();
+  if(M.UI.page!=='shop'||document.querySelector('dialog[open]'))return;
+  const opener=original?.isConnected&&original.matches?.('[data-cm-ar-opener]')?original:
+   [...document.querySelectorAll('#view [data-cm-ar-opener]')].find(el=>el.dataset.id===p.id);
+  if(opener){opener.focus({preventScroll:true});return;}
+  const heading=document.querySelector('#view h1');
+  if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+ },{once:true});
+ document.body.append(d);
+ d.showModal();
+}
+addEventListener('hashchange',()=>{
+ if(location.hash.slice(1).split(/[/?]/,1)[0]!=='shop'){
+  arOfferLinkNotice='';
+  document.querySelector('dialog.cm-ar-product-dialog[open]')?.close();
+ }
+});
+H['ar-offer-copy']=async b=>{
+ const d=b.closest('dialog.cm-ar-product-dialog');
+ if(!d||!d.open||!publicArOffer(M.item(b.dataset.id)))return;
+ const result=d.querySelector('.cm-ar-offer-status'), value=arOfferUrl(b.dataset.id);
+ let copied=false;
+ try{await navigator.clipboard.writeText(value);copied=true;}catch(_){
+  const fallback=document.createElement('textarea');
+  fallback.value=value;fallback.readOnly=true;fallback.className='cm-ar-copy-fallback';d.append(fallback);
+  try{fallback.select();copied=document.execCommand('copy');}catch(_error){}finally{fallback.remove();}
+ }
+ if(d.open&&b.isConnected){result.textContent=copied?'Ссылка скопирована.':'Не удалось скопировать ссылку.';}
+};
+function presentArOfferNotice(){
+ if(!arOfferLinkNotice||document.getElementById('cm-offer-link-unavailable'))return;
+ const heading=document.querySelector('#view h1');
+ if(!heading)return;
+ const note=document.createElement('p');
+ note.id='cm-offer-link-unavailable';note.className='cm-ar-offer-unavailable';note.setAttribute('role','status');
+ note.textContent=arOfferLinkNotice;
+ heading.insertAdjacentElement('afterend',note);
+}
+V.after.push(page=>{
+ if(page!=='shop'||!X.live||!X.ready)return;
+ const url=new URL(location.href), id=url.searchParams.get(nativeOfferParam);
+ if(id===null){presentArOfferNotice();return;}
+ arOfferLinkNotice='';
+ url.searchParams.delete(nativeOfferParam);
+ history.replaceState(history.state,'',url);
+ const offer=arOfferId(id)&&!X.connectionError?M.item(id):null;
+ if(publicArOffer(offer)){
+  const opener=[...document.querySelectorAll('#view [data-cm-ar-opener]')].find(el=>el.dataset.id===id);
+  opener?.focus({preventScroll:true});
+  if(document.activeElement!==opener&&!document.activeElement?.closest?.('#view')){
+   const heading=document.querySelector('#view h1');
+   if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+  }
+  H.product({dataset:{id}});
+  return;
+ }
+ arOfferLinkNotice=X.connectionError?'Витрина временно недоступна.':'Этого товара сейчас нет в витрине.';
+ presentArOfferNotice();
+});
 const previewCheckout=H.checkout;
 H.checkout=async()=>{if(!M.me())return M.navTo('auth/login');D.validateCart(s().cart,s().catalog,M.me(),s().orders);X.track?.('checkout_start');if(!X.live)return previewCheckout();const signature=JSON.stringify(s().cart);if(X.checkoutSignature!==signature){X.checkoutSignature=signature;X.checkoutKey=X.uid('checkout');}await X.request('/checkout',{method:'POST',body:{items:s().cart.map(x=>({id:x.id,qty:x.qty})),idempotencyKey:X.checkoutKey}});s().cart=[];X.checkoutKey=null;await X.refresh();X.track?.('checkout_completed');M.navTo('account/orders');M.toast('Заказ создан. Статус выдачи появится в покупках.');};
 let donationAmount=Number(s().config.topupPacks?.[2]||250),donationMethod='sbp';

@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "copimine:block/election_tribune_side",
+    "top": "copimine:block/election_tribune_top",
+    "bottom": "copimine:block/election_tribune_bottom"
+  }
+}

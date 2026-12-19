@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"copimine_alchemy_fixture","version":"1","name":"Synthetic alchemy fixture","environment":"server","entrypoints":{"server":["me.copimine.fabric.narcotics.AlchemyNativeFixture"]},"depends":{"copimine_rift":"*"}}

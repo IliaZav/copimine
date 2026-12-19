@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"copimine_election_offline_fixture","version":"1.0.0","environment":"server","entrypoints":{"server":["me.copimine.fabric.test.ElectionOfflineFixture"]},"depends":{"fabricloader":">=0.20.1","copimine_rift":"*","minecraft":"26.4"}}

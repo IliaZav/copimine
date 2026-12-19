@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_wave_six_regression_fixture",
+  "version": "1.0.0",
+  "name": "CopiMine Siege Terrain Loopback Fixture",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.SiegeTerrainFixture"]},
+  "depends": {"fabricloader": ">=0.20.1", "fabric-api": "*", "copimine_rift": "*", "minecraft": "26.4"}
+}

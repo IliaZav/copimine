@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_wave_four_audit_fixture",
+  "version": "1.0.0",
+  "name": "CopiMine Obelisk Audit Loopback Fixture",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.WaveFourAuditFixture"]},
+  "depends": {"fabricloader": ">=0.20.1", "fabric-api": "*", "copimine_rift": "*", "minecraft": "26.4"}
+}

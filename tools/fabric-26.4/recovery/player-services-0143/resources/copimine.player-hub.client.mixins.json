@@ -1,1 +1,1 @@
-{"required":true,"package":"me.copimine.fabric.mixin","compatibilityLevel":"JAVA_25","client":["PlayerSeatClientMixin","PlayerSeatModelMixin"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"me.copimine.fabric.mixin","compatibilityLevel":"JAVA_25","client":["PlayerSeatClientMixin","PlayerSeatModelMixin","PlayerSeatStateMixin"],"injectors":{"defaultRequire":1}}

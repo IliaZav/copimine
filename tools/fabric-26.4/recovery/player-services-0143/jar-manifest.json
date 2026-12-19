@@ -1,6 +1,6 @@
 {
   "base": "37c3eb37148a3ab8f38235df56d4cf09f01bb3a31f9c23be2c186e5091209140",
-  "jar": "a846d269e9d9c56a6adab863bc478eddc1004a925f4aecdd041346c4650f6e74",
+  "jar": "376d96b13cfa13e6b4857c37e100bb9298779575b6403dc0c01bc12c330e501c",
   "changes": [
     {
       "name": "assets/copimine/lang/ru_ru.json",
@@ -218,7 +218,7 @@
     },
     {
       "name": "copimine.player-hub.client.mixins.json",
-      "sha256": "c6100d3d1250e55697b90961ce1da8981958f5c2b666acfd911b66958c80c6f1"
+      "sha256": "f46b977a16fa1d01ccc1e70dea17ec26b1134a3d805fd6a515db997951c5d0a3"
     },
     {
       "name": "copimine.player-hub.server.mixins.json",
@@ -326,15 +326,19 @@
     },
     {
       "name": "me/copimine/fabric/mixin/PlayerSeatClientMixin.class",
-      "sha256": "3480f95a91aa6a3ccb155e0b65eef004bfd28bf5685e3483dfaf51ac96d443d2"
+      "sha256": "ba31a329a41e7c87a3bcff258a92684f63494b1b14886ec7c83492ac0d6678f6"
     },
     {
       "name": "me/copimine/fabric/mixin/PlayerSeatModelMixin.class",
-      "sha256": "599cd0f9e4c70e180248f3962225f1424b5cd846e3abe9b9dc4a25b97cf0cb41"
+      "sha256": "4aff8c72e79ef4dd87f9428cbe0fb0bee9f95acbe04ef173b3c7f1682da20e52"
     },
     {
       "name": "me/copimine/fabric/mixin/PlayerSeatServerMixin.class",
       "sha256": "7c68dc7d13b6889570548159192581c842b8adf87e0ebd44716cfbd6866f6607"
+    },
+    {
+      "name": "me/copimine/fabric/mixin/PlayerSeatStateMixin.class",
+      "sha256": "35ea0ff38da54659644085f1ea8672199e9d2e07e90908fb6eac2244820c70bf"
     },
     {
       "name": "me/copimine/fabric/mixin/RiftReturnAdminMixin.class",
@@ -397,6 +401,10 @@
       "sha256": "c6f838c3078b6dd886562f155ebf72a0ce418a5ad5d9b3b79f558cb80964032c"
     },
     {
+      "name": "me/copimine/fabric/platform/PlayerSeatRenderTag.class",
+      "sha256": "4c0d0db9775c4f377b2406de8b7b5bec11a8dca3018b00e8ddea5fe7391e6e62"
+    },
+    {
       "name": "me/copimine/fabric/platform/SitModule$Seat.class",
       "sha256": "0fc55e573328b5debfd11e7bf7df7d4d25cdef2e92b9000129b6404ccad93dc6"
     }
@@ -437,12 +445,14 @@
     "me/copimine/fabric/mixin/PlayerSeatClientMixin.java": "player-hub",
     "me/copimine/fabric/mixin/PlayerSeatModelMixin.java": "player-hub",
     "me/copimine/fabric/mixin/PlayerSeatServerMixin.java": "player-hub",
+    "me/copimine/fabric/mixin/PlayerSeatStateMixin.java": "player-hub",
     "me/copimine/fabric/mixin/RiftReturnAdminMixin.java": "player-hub",
     "me/copimine/fabric/platform/MapModule.java": "player-hub",
     "me/copimine/fabric/platform/PlatformServicesModule.java": "player-hub",
     "me/copimine/fabric/platform/PlayerHubClient.java": "player-hub",
     "me/copimine/fabric/platform/PlayerHubServer.java": "player-hub",
     "me/copimine/fabric/platform/PlayerHubWire.java": "player-hub",
+    "me/copimine/fabric/platform/PlayerSeatRenderTag.java": "player-hub",
     "me/copimine/fabric/platform/ServiceBlocksModule.java": "player-hub",
     "me/copimine/fabric/platform/SitModule.java": "player-hub",
     "copimine.player-hub.client.mixins.json": "player-hub",

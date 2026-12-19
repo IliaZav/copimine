@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_moderation_fixture",
+  "version": "1.0.0",
+  "name": "CopiMine Moderation Fixture (never install on a live server)",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.moderation.ModerationFixture"]}
+}

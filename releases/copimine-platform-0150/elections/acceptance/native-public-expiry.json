@@ -1,0 +1,48 @@
+{
+  "candidates": [],
+  "notice": "Новый цикл ещё не открыт.",
+  "president": "",
+  "termEnd": 0,
+  "mandates": [],
+  "turnout": 0,
+  "history": [
+    {
+      "cycle": 9,
+      "round": 2,
+      "outcome": "CONFIRMED",
+      "turnout": 2,
+      "totals": [
+        {
+          "name": "LocalQuartz",
+          "votes": 2
+        },
+        {
+          "name": "LocalCopper",
+          "votes": 0
+        }
+      ],
+      "time": 1797698908075
+    },
+    {
+      "cycle": 9,
+      "round": 1,
+      "outcome": "RUNOFF",
+      "turnout": 2,
+      "totals": [
+        {
+          "name": "LocalCopper",
+          "votes": 1
+        },
+        {
+          "name": "LocalQuartz",
+          "votes": 1
+        }
+      ],
+      "time": 1797698907791
+    }
+  ],
+  "revision": 16,
+  "cycle": 10,
+  "round": 1,
+  "phase": "IDLE"
+}

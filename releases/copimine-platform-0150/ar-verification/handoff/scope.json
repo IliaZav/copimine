@@ -1,0 +1,12 @@
+{
+  "README.md": "e66ef0b603d9e9006adfa6c54b5bcfa972d834b32dc2bd503ce79d71acd48b79",
+  "build-fixture.sh": "d75b58926db0579f96ba1d2f47ac05378174374b7663cb66e13418b57e056515",
+  "run-native.py": "4fb85e3a0c98c62947ee33f84e783634f2cd0e56c06a9baa7874ef78eac3fabf",
+  "src/ArPhysicalFixture.java": "5ff0183731f51986c0d207c3133f858c8b87f1a9895c43bd6c431deeb5df9589",
+  "tools/RouteFixturePatch.java": "a2026d536451e5b05aeee5699cfa99528f0d8afcc116d09bd4ef8b5d91a01305",
+  "handoff/acceptance.txt": "0c509673c5f35b124cd74349dea48ba6576486c46f204394944fb5a17479a43c",
+  "db/20260611_001_copimine_v4_postgres.sql": "eceaca9eee12a741d6fef02ab69eae5853f1ee8f1cc88c3870d8d910d9956dd9",
+  "db/20260611_002_copimine_artifacts.sql": "d033365ee42b6c84d808940cfcd740e4dee968f3306f77166e305ffce0684912",
+  "db/20261217_018_platform_bank_safety.sql": "3d479dd3767308380745bcd89cad0d30bab1022a79a5017990a279eff97da5cc",
+  "db/20261218_019_fabric_pickup.sql": "20bb517dd75b4a3d3ffb2b726e705e9811abc0bfdff69b564e360088ff27e3f8"
+}

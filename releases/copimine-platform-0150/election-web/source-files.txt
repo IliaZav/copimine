@@ -1,0 +1,11 @@
+web/app.py
+web/election_web.py
+templates/base.html
+templates/admin.html
+templates/elections.html
+templates/election_admin.html
+templates/election_retry.html
+static/site.css
+static/elections.css
+deploy/nginx/copimine-black-public.conf
+deploy/web.env.example

@@ -1,0 +1,27 @@
+{
+  "baseSha256": "d0d211bff1b51ce442f050a9b5d467a637348f7a02ddbdff3bf42e2e75312e02",
+  "candidateSha256": "8bb78b0f051da9042b4bfcb91bbc64fd14992897cbd195847f951a20a50c61ce",
+  "manifestChanges": [],
+  "mixinChanges": [],
+  "entries": {
+    "me/copimine/fabric/election/CivicSiteRoutes.class": "7f9a233d96acd589e88d9679c4764d8957fbbc0be796b36c92f8f68d2cdfa73d",
+    "me/copimine/fabric/election/ElectionLedger$Data.class": "3e923f2be8a78d56a54668d9219b8b0368ed7d6014767ff1712f8394b4fe3ff1",
+    "me/copimine/fabric/election/ElectionLedger$Decision.class": "d21662ef14a20996a011e0304b1c83b4dd3f5a43c2dec36698525bd49a002a09",
+    "me/copimine/fabric/election/ElectionLedger$Entry.class": "3332f1c94e07b4c84f12e0312385f9948c349b7d27c41fa5daa4fbeeee6a7d73",
+    "me/copimine/fabric/election/ElectionLedger$Mandate.class": "31702a7e43d0b0979d6e707600144840a19cdd951fa6db531d0add8ea8e6909f",
+    "me/copimine/fabric/election/ElectionLedger$Operation.class": "06cc074789fd5ac521ccf61710949547bcb2652d5dc842e9545282f5ba1ecf35",
+    "me/copimine/fabric/election/ElectionLedger$Reply.class": "8593971485309ed7bd107d2424fba7df689ed06ec5a96446e9e5edc207d6103c",
+    "me/copimine/fabric/election/ElectionLedger$Request.class": "f1a90a29dd01b6c68943d8784d2902ab98c93cc0a633a39ee1ebb505a7ee2bed",
+    "me/copimine/fabric/election/ElectionLedger$Round.class": "0573dacfcf5157631362da17bd7e5f2359264c2badf272890c2a41716180b47c",
+    "me/copimine/fabric/election/ElectionLedger$Tally.class": "87a020729498650f6f124a2ae0eb12f8f97db3b280098b65139bf0c03d21f821",
+    "me/copimine/fabric/election/ElectionLedger$View.class": "13561bee6967b7bf23f0825cb5ac1f06954cb849a09587a13000b816a2b07313",
+    "me/copimine/fabric/election/ElectionLedger.class": "970c6c5f8a0e820669c11ffe24e58d940073afc90347afea170b3156c9a7a5e1",
+    "me/copimine/fabric/election/ElectionMenus$1.class": "3094992e0b48a77f80ebcafd9ada0f7853683db2b22259496318ffb654772e05",
+    "me/copimine/fabric/election/ElectionMenus$Tile.class": "1be5106832caeeb04187b1dbed1662a77f817575b789fecf7dd4f07545410bad",
+    "me/copimine/fabric/election/ElectionMenus.class": "0b3babb0d01e3c1eea446201248008ca7bffad7de6f436270dc113febc2a0718",
+    "me/copimine/fabric/election/ElectionModule$1.class": "56c54ce7d445d9268abbae6b5648184e8a8c47f5690ee11aa2977ef7609b7a46",
+    "me/copimine/fabric/election/ElectionModule$BridgeReply.class": "50642ce5c056ac8ecf2c6b87435f60dd9eb8d0c4a4a15f78342aefc4368c6281",
+    "me/copimine/fabric/election/ElectionModule.class": "96d97ec333b711656a3368331e65258019f75c3a8a9058a5cbf5d6d7629b6bf8",
+    "me/copimine/fabric/platform/NativeSiteModule.class": "609e2a49651e8a92cc6365283f16041e9f9c34414dddbdbafe1d4aea87014ca5"
+  }
+}

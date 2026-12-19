@@ -1,0 +1,648 @@
+diff --git a/CM-MANUAL-HANDOFF.md b/CM-MANUAL-HANDOFF.md
+new file mode 100644
+index 0000000..31c2cfd
+--- /dev/null
++++ b/CM-MANUAL-HANDOFF.md
+@@ -0,0 +1,20 @@
++# CopiMine Black 9.0.1 · ручные CM без реальных пополнений
++
++**Изолированный CM-only кандидат. Настоящие балансы, заказы, игроки, сайт и сервер не менялись. Аренда в патч не входит.**
++
++## Подтверждённое и границы
++
++- Публичные `/api/v6/state` на момент проверки вернул 12 позиций, все **CM**, `/api/v7/bootstrap` отвечает. Действующий изолированный `deploy/legacy_cm.py` допускает только узкую CM-витрину и CM checkout `/api/v7/shop/checkout` / `/api/v6/checkout`, проверяет валюту и известные SKU до вызова старого обработчика и читает существующий `donation_accounts.balance`. Это отдельная покупка за имеющиеся CM, не реальное пополнение.
++- В открытом срезе `/api/player/donation/packs`, `/api/player/donation/payment`, `/api/v4/player/donation/packs`, `/api/v4/player/donation/payment` вернули 404. Платёжных POST на живом домене не отправляли. Новый патч не открывает реальные платежи, не включает YooKassa, не добавляет валюту/пакет/товар на 150 ₽ и не изменяет `deploy/legacy_cm.py`, старый checkout или АР.
++- Pinned `IliaZav/copimine@9f6db99777e99d15a54149f6eb7565fa4931ef21`, `admin-web/backend/main.py`: строки 3111–3132 + 3229 — исторические точные типы и уникальность кошелька/журнала; 17259–17345 — корзина CM и `SELECT … FOR UPDATE` того же кошелька, затем точная запись ledger. Старый DONATION top-up default false и ограничения фиксированных пакетов — строки 133–134 и 16459–16519. Этот исходник и live каталог **не подтверждают**, какая физическая PostgreSQL-схема реально подключена к активному legacy checkout; привилегированный live read не выполнялся. Не угадывать схему и не включать корректировки, пока её не подтвердили ограниченной разрешённой проверкой.
++
++## Ручная корректировка
++
++- Новая вкладка `Управление → Баланс CM`: точный привязанный ник Minecraft, текущий баланс, начисление/списание, обязательная причина (8–240 знаков), шестизначный код TOTP. Нужна активная роль admin/owner, отдельный свежий TOTP, сессия с повторным входом не старше 10 минут. Нельзя менять свой счёт, баланс равного или вышестоящего оператора. Повтор уже принятого неизменяемого запроса возвращает подписанную квитанцию без повторной оплаты или нового потребления TOTP. Остальные формы сохраняют существующие Origin/CSRF.
++- Канонический `donation_accounts` и `donation_balance_ledger`, отдельная signed записка в `cm_black_cm_adjustments`. Кошелёк блокируется на строке, баланс/ledger/TOTP receipt/аудит коммитятся одной транзакцией. Отрицательный остаток, переполнение BIGINT, неподтверждённые цели, несовпадающий повтор или любое исключение не меняют баланс. Ledger source `black-admin-cm`.
++- HMAC-SHA256 подписывает каноническое содержимое записи отдельным ключом и идентификатором ключа; не хранит TOTP. Уникальность записей по `(actor_id,request_key)` и по ledger id. SQL-триггер запрещает UPDATE/DELETE/TRUNCATE для журнала. В админке показаны 50 последних проверенных записей, полная история хранится в таблице. Это защита от переписывания под ролью приложения, не абсолютная защита от владельца БД/superuser. Роль мигратора/владельца аудита отделить от роли сайта; сайту только SELECT/INSERT для аудита, не владение и не DDL. Не терять отдельный ключ подписи; для ротации необходима поддержка исторического ключа, а не переопределение одного `CM_AUDIT_KEY_ID`.
++- Выключено по умолчанию: `CM_MANUAL_ENABLED=0`. Для будущего включения нужны: точная подтверждённая `CM_WALLET_SCHEMA` активной CM-витрины, отдельные `CM_AUDIT_KEY_ID` и `CM_AUDIT_SECRET`, явная миграция, минимальные права, подтверждённый оператор с TOTP. При отсутствии проверки не включать. Точечный read-only preflight `python -m web.cm_admin` сверяет типы колонок, первичные ключи, уникальность ключа операций, разрешения и включённый audit trigger. Ничего не создаёт/не записывает, проверяет только контракт структуры. При неправильных настройках/схеме не отказывает весь Black/старый CM-магазин, остановлена только вкладка CM.
++
++## Воспроизведение
++
++6 целевых тестов на отдельном PostgreSQL 17.12 только по 127.0.0.1 и 43 неизменённых регрессии current legacy CM guard. Покрыты повтор (в том числе два одновременно), реальные транзакционные CM записи, запрет менять аудит, отказ неверной схемы/уникальности, роль и свежий TOTP, списание, недостаточный/переполненный остаток, параллельность с использованием той же строки CM, откат при отказе ledger, HTTP админка/CSRF при сохранённой блокировке АР и закрытых реальных пополнениях. Для повторения укажите `COPIMINE_CM_LOCAL_TEST_PORT` одноразового сервера, слушающего строго 127.0.0.1; запустите `python -m pytest -q tests/test_cm_admin.py tests/test_legacy_cm_isolation.py`. Тесты не используют DSN продакшена, поднимают случайно названные тестовые схемы и удаляют их в teardown. В браузере живого сайта CM-вкладка и реальные платежи не проверялись.
+diff --git a/deploy/web.env.example b/deploy/web.env.example
+index 6afacfd..89fed65 100644
+--- a/deploy/web.env.example
++++ b/deploy/web.env.example
+@@ -24,3 +24,9 @@ CPM_LOCAL_INSECURE=0
+ # Leave empty until a representative ordinary player reaches these exact blocks.
+ AR_PICKUP_LABEL=
+ AR_BANK_LABEL=
++
++# Optional manual CM adjustments. Existing CM storefront remains independent.
++CM_MANUAL_ENABLED=0
++CM_WALLET_SCHEMA=
++CM_AUDIT_KEY_ID=
++CM_AUDIT_SECRET=
+diff --git a/templates/admin-cm.html b/templates/admin-cm.html
+new file mode 100644
+index 0000000..9dab6d7
+--- /dev/null
++++ b/templates/admin-cm.html
+@@ -0,0 +1,40 @@
++{% extends "base.html" %}
++{% block content %}
++<section class="frame inner-page text-page">
++<a class="breadcrumb" href="/admin">Управление <span>/</span> Баланс CM</a>
++<h1>Баланс CM</h1>
++<p class="lede">Ручные начисления и списания. CM расходуются в отдельной лавке. Пополнение за рубли сюда не входит.</p>
++<form method="get" action="/admin/cm" class="inline-form">
++<label>Ник Minecraft<input type="search" name="q" value="{{ query }}" maxlength="32" required autocomplete="off"></label>
++<button class="button outline">Найти игрока</button>
++</form>
++{% if query and not target %}<p class="notice warning">Не найден аккаунт CopiMine с подтверждённым ником {{ query }}.</p>{% endif %}
++{% if target %}
++<section class="quiet-box">
++<h2>{{ target.minecraft_name }}</h2><p>Текущий баланс: <strong>{{ target.balance|ar }} CM</strong></p>
++<form method="post" action="/action/cm-adjust" class="form-grid">
++<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ new_key() }}">
++<input type="hidden" name="target_id" value="{{ target.id }}"><input type="hidden" name="target_uuid" value="{{ target.minecraft_uuid }}">
++<input type="hidden" name="target_name" value="{{ target.minecraft_name }}">
++<label>Действие<select name="direction" required><option value="" selected disabled>Выберите действие</option><option value="add">Начислить</option><option value="subtract">Списать</option></select></label>
++<label>Сумма CM<input name="amount" type="text" inputmode="numeric" pattern="[0-9]{1,19}" maxlength="19" required></label>
++<label>Причина<input name="reason" minlength="8" maxlength="240" required placeholder="Например, компенсация по заявке №…"></label>
++<label>Новый код приложения TOTP<input name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required><small>Если код уже использован для входа, дождитесь следующего.</small></label>
++<button class="button primary" type="submit">Подтвердить корректировку</button>
++</form>
++</section>
++{% endif %}
++<section aria-labelledby="cm-log">
++<h2 id="cm-log">Журнал корректировок</h2>
++<p>Последние 50 операций. Подпись каждой записи проверяется перед показом.</p>
++<div class="table-wrap" tabindex="0" aria-label="Последние ручные операции CM">
++<table><thead><tr><th>Игрок</th><th>Изменение</th><th>Остаток</th><th>Кто и почему</th><th>Время и запись</th></tr></thead><tbody>
++{% for e in entries %}
++<tr><td>{{ e.target_name }}</td><td class="mono">{% if e.delta>0 %}+{% endif %}{{ e.delta|ar }} CM</td>
++<td>{{ e.balance_before|ar }} → {{ e.balance_after|ar }}</td><td>{{ e.actor_name }}<br><small>{{ e.reason }}</small></td>
++<td>{{ e.at_ms|datefmt }} UTC<br><small class="mono">{{ e.id[:12] }}</small></td></tr>
++{% else %}<tr><td colspan="5">Корректировок пока нет.</td></tr>{% endfor %}
++</tbody></table>
++</div>
++</section></section>
++{% endblock %}
+diff --git a/templates/admin.html b/templates/admin.html
+index 955040d..0c1b03a 100644
+--- a/templates/admin.html
++++ b/templates/admin.html
+@@ -5,6 +5,7 @@
+ <nav class="rail" aria-label="Управление сервера">
+ <a href="/admin"{% if view in ['live','player'] %} aria-current="page"{% endif %}>Сервер</a>
+ <a href="/admin?view=accounts"{% if view=='accounts' %} aria-current="page"{% endif %}>Аккаунты сайта</a>
++{% if cm_admin_navigation %}<a href="/admin/cm">Баланс CM</a>{% endif %}
+ <a href="/admin?view=audit"{% if view=='audit' %} aria-current="page"{% endif %}>Журнал</a>
+ <a href="/admin?view=settings"{% if view=='settings' %} aria-current="page"{% endif %}>Обслуживание</a>
+ </nav>
+diff --git a/tests/test_cm_admin.py b/tests/test_cm_admin.py
+new file mode 100644
+index 0000000..39e72a8
+--- /dev/null
++++ b/tests/test_cm_admin.py
+@@ -0,0 +1,205 @@
++"""Real disposable loopback PostgreSQL; no payment-provider calls or live account data."""
++from concurrent.futures import ThreadPoolExecutor
++from dataclasses import replace
++from getpass import getuser
++from os import environ
++from uuid import uuid4
++import base64,hashlib,hmac,re
++
++import psycopg
++from cryptography.fernet import Fernet
++from fastapi import HTTPException
++from fastapi.testclient import TestClient
++from psycopg import sql,errors
++import pyotp
++import pytest
++
++from web.app import create_app
++from web.cm_admin import Adjustments,Settings
++from web.core import Config,digest,seconds
++from web.migrate import migrate
++
++KEY="a"*32
++ORIGIN="http://localhost"
++MAX=(1<<63)-1
++AUDIT_SECRET="isolated-manual-cm-test-key-special-9876"
++REASON="Локальная подтверждённая причина"
++
++
++def code(status,operation):
++    with pytest.raises(HTTPException) as e:
++        operation()
++    assert e.value.status_code==status,e.value
++
++
++@pytest.fixture
++def lab():
++    port=environ.get("COPIMINE_CM_LOCAL_TEST_PORT","")
++    if not re.fullmatch(r"[0-9]{5}",port):pytest.skip("require a disposable loopback test postgres")
++    dsn=psycopg.conninfo.make_conninfo(host="127.0.0.1",port=port,dbname="postgres",user=getuser(),connect_timeout=3)
++    suffix=uuid4().hex[:8]
++    cfg=Config(dsn,"local-auth-secret-x"*3,ORIGIN,site_schema="cm_site_test_"+suffix,game_schema="cm_game_test_"+suffix,insecure=True)
++    schema="cm_wallet_test_"+suffix
++    now=seconds()
++    get_id=lambda:str(uuid4())
++    people=[]
++    with psycopg.connect(dsn) as db:
++        assert db.execute("SHOW listen_addresses").fetchone()[0]=="127.0.0.1"
++        for name in (cfg.site_schema,cfg.game_schema,schema):
++            db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(name)))
++    try:
++        # Exact legacy table types/keys, including the legacy partial unique index.
++        migrate(cfg)
++        migrate(cfg)
++        with cfg.db() as db:
++            db.execute(sql.SQL("""CREATE TABLE {}(player_uuid TEXT PRIMARY KEY,player_name TEXT NOT NULL DEFAULT '',
++                balance BIGINT NOT NULL DEFAULT 0 CHECK(balance>=0),created_at BIGINT NOT NULL DEFAULT 0,updated_at BIGINT NOT NULL DEFAULT 0)""").format(
++                sql.Identifier(schema,"donation_accounts")))
++            db.execute(sql.SQL("""CREATE TABLE {}(id TEXT PRIMARY KEY,player_uuid TEXT NOT NULL,delta BIGINT NOT NULL,
++                balance_after BIGINT NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT '',actor TEXT NOT NULL DEFAULT '',
++                source TEXT NOT NULL DEFAULT '',idempotency_key TEXT NOT NULL DEFAULT '',created_at BIGINT NOT NULL DEFAULT 0)""").format(
++                sql.Identifier(schema,"donation_balance_ledger")))
++            db.execute(sql.SQL("CREATE UNIQUE INDEX ux_donation_balance_ledger_idempotency ON {}(idempotency_key) WHERE idempotency_key<>''").format(
++                sql.Identifier(schema,"donation_balance_ledger")))
++            db.execute(sql.SQL("CREATE TABLE {}(sentinel integer NOT NULL)").format(sql.Identifier(cfg.game_schema,"cmv4_bank_accounts")))
++            db.execute(sql.SQL("INSERT INTO {} VALUES(700)").format(sql.Identifier(cfg.game_schema,"cmv4_bank_accounts")))
++            encryption=Fernet(base64.urlsafe_b64encode(hmac.new(cfg.secret.encode(),b"copimine-totp-encryption","sha256").digest()))
++            for i,role in enumerate(("owner","admin","player","player")):
++                token="synthetic_wallet_session_"+uuid4().hex
++                p=dict(id=uuid4().hex,role=role,enabled=1,name=f"Fixture{i}",token_hash=digest(token),
++                       minecraft_uuid=get_id(),minecraft_name=f"Player{i}",token=token,csrf=f"cm-csrf-{i}",otp=pyotp.random_base32())
++                db.execute("""INSERT INTO cm_site_users(id,name,name_norm,display_name,password_hash,role,created_s,updated_s,
++                           minecraft_uuid,minecraft_name,email_verified,totp_secret) VALUES(%s,%s,%s,%s,'test-fixture',%s,%s,%s,%s,%s,1,%s)""",
++                           (p["id"],p["name"],p["name"].lower(),p["name"],role,now,now,p["minecraft_uuid"],
++                            p["minecraft_name"],encryption.encrypt(p["otp"].encode()).decode()))
++                db.execute("""INSERT INTO cm_site_sessions(token_hash,user_id,csrf,created_s,expires_s,reauth_s)
++                           VALUES(%s,%s,%s,%s,%s,%s)""",(p["token_hash"],p["id"],p["csrf"],now,now+3600,now))
++                if i==2:
++                    db.execute(sql.SQL("INSERT INTO {} VALUES(%s,%s,100,0,0)").format(sql.Identifier(schema,"donation_accounts")),
++                               (p["minecraft_uuid"],p["minecraft_name"]))
++                people.append(p)
++        yield cfg,Settings(True,schema,"test-v1",AUDIT_SECRET),*people
++    finally:
++        with psycopg.connect(dsn) as db:
++            for name in (cfg.site_schema,cfg.game_schema,schema):
++                db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(name)))
++
++
++def apply(svc,staff,player,delta=20,key=KEY,reason=REASON,otp=None):
++    return svc.adjust(staff,target_id=player["id"],target_uuid=player["minecraft_uuid"],target_name=player["minecraft_name"],
++                      delta=delta,reason=reason,code=otp if otp is not None else pyotp.TOTP(staff["otp"]).now(),request_key=key)
++
++
++def inspect(svc,player):
++    with svc.cfg.db() as db:
++        ledger=db.execute(sql.SQL("SELECT id,delta,balance_after,reason,source,idempotency_key FROM {} WHERE player_uuid=%s ORDER BY created_at,id").format(
++            svc.wallet("donation_balance_ledger")),(player["minecraft_uuid"],)).fetchall()
++        assert db.execute(sql.SQL("SELECT sentinel FROM {}").format(sql.Identifier(svc.cfg.game_schema,"cmv4_bank_accounts"))).fetchone()["sentinel"]==700
++        return svc._balance(db,player["minecraft_uuid"],False),ledger
++
++
++def test_parallel_retry_signed_immutable(lab):
++    cfg,settings,owner,_,player,_=lab
++    cm=Adjustments(cfg,settings)
++    otp=pyotp.TOTP(owner["otp"]).now()
++    with ThreadPoolExecutor(2) as ex:done=list(ex.map(lambda _:apply(cm,owner,player,otp=otp),range(2)))
++    assert done[0]==done[1] and done[0]["balance_before"]==100 and done[0]["balance_after"]==120
++    assert len(done[0]["signature"])==64 and "otp" not in done[0]
++    value,ledger=inspect(cm,player)
++    assert value==120 and len(ledger)==1 and ledger[0]["idempotency_key"]==done[0]["ledger_id"]
++    assert cm.view(owner,"player2")[0]["balance"]==120
++    code(409,lambda:apply(cm,owner,player,delta=21,otp=otp))
++    code(409,lambda:apply(cm,owner,player,reason=REASON+" изменена",otp=otp))
++    for stmt in ("UPDATE {} SET reason='synthetic altered reason'","DELETE FROM {}","TRUNCATE {}"):
++        with pytest.raises(errors.InsufficientPrivilege):
++            with cfg.db() as db:db.execute(sql.SQL(stmt).format(cm.journal))
++    assert cm.view(owner)[1]==[done[0]]
++    code(503,lambda:cm._verified(dict(done[0],balance_after=121)))
++
++
++def test_roles_no_self_fresh_totp(lab):
++    cfg,settings,owner,admin,player,_=lab
++    cm=Adjustments(cfg,settings)
++    code(403,lambda:apply(cm,player,player))
++    code(403,lambda:apply(cm,admin,admin))
++    code(403,lambda:apply(cm,admin,owner))
++    invalid=("0" if pyotp.TOTP(admin["otp"]).now()[0]!="0" else "1")+pyotp.TOTP(admin["otp"]).now()[1:]
++    code(403,lambda:apply(cm,admin,player,otp=invalid))
++    with cfg.db() as db:db.execute("UPDATE cm_site_sessions SET reauth_s=0 WHERE user_id=%s",(owner["id"],))
++    code(403,lambda:apply(cm,owner,player))
++    assert inspect(cm,player)==(100,[])
++
++
++def test_debit_insufficient_overflow_and_create_wallet(lab):
++    cfg,settings,owner,admin,player,new=lab
++    cm=Adjustments(cfg,settings)
++    code(409,lambda:apply(cm,owner,player,delta=-101))
++    code(409,lambda:apply(cm,owner,player,delta=MAX))
++    d=apply(cm,owner,player,delta=-30)
++    assert d["balance_after"]==70 and inspect(cm,player)[1][0]["delta"]==-30
++    d=apply(cm,admin,new,delta=50)
++    assert d["balance_after"]==50 and inspect(cm,new)[1][0]["delta"]==50
++
++
++def test_fee_race_serializes_same_row_as_legacy_purchase(lab):
++    cfg,settings,owner,_,player,_=lab
++    cm=Adjustments(cfg,settings)
++    def synthetic_existing_purchase():
++        with cfg.db() as db:
++            initial=cm._balance(db,player["minecraft_uuid"],True)
++            db.execute(sql.SQL("UPDATE {} SET balance=%s WHERE player_uuid=%s").format(cm.wallet("donation_accounts")),
++                       (initial-40,player["minecraft_uuid"]))
++            db.execute(sql.SQL("""INSERT INTO {}
++                (id,player_uuid,delta,balance_after,idempotency_key,reason,source) VALUES('fixture-order',%s,-40,%s,
++                 'fixture-order','Synthetic legacy purchase','fixture')""").format(cm.wallet("donation_balance_ledger")),
++                (player["minecraft_uuid"],initial-40))
++    with ThreadPoolExecutor(2) as ex:
++        fee=ex.submit(synthetic_existing_purchase)
++        adjustment=ex.submit(apply,cm,owner,player,-30)
++        fee.result()
++        adjustment.result()
++    current,ledger=inspect(cm,player)
++    assert current==30 and sorted(row["delta"] for row in ledger)==[-40,-30]
++
++
++def test_schema_proof_and_ledger_failure_block_money(lab):
++    cfg,settings,owner,_,player,_=lab
++    cm=Adjustments(cfg,settings)
++    missing=Adjustments(cfg,replace(settings,schema="wrong_test_schema"))
++    code(503,lambda:apply(missing,owner,player))
++    with cfg.db() as db:
++        db.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier(settings.schema,"ux_donation_balance_ledger_idempotency")))
++    code(503,lambda:apply(cm,owner,player))
++    assert inspect(cm,player)==(100,[])
++    with cfg.db() as db:
++        db.execute(sql.SQL("CREATE UNIQUE INDEX ux_donation_balance_ledger_idempotency ON {}(idempotency_key) WHERE idempotency_key<>''").format(
++            cm.wallet("donation_balance_ledger")))
++        db.execute(sql.SQL("ALTER TABLE {} ADD CONSTRAINT fixture_reject_transaction CHECK (delta<0)").format(cm.wallet("donation_balance_ledger")))
++    with pytest.raises(errors.CheckViolation):apply(cm,owner,player)
++    assert inspect(cm,player)==(100,[]) and not cm.view(owner)[1]
++    with cfg.db() as db:db.execute(sql.SQL("ALTER TABLE {} DROP CONSTRAINT fixture_reject_transaction").format(cm.wallet("donation_balance_ledger")))
++    assert apply(cm,owner,player)["balance_after"]==120
++
++
++def test_http_staff_ui_and_ar_stay_separate(lab):
++    cfg,settings,owner,_,player,_=lab
++    app=create_app(cfg,settings)
++    client=TestClient(app,base_url=ORIGIN)
++    assert client.get("/admin/cm").status_code in (401,403)
++    client.cookies.set("cm_site_session",player["token"])
++    assert client.get("/admin/cm").status_code==403
++    client.cookies.set("cm_site_session",owner["token"])
++    assert "Текущий баланс:" in client.get("/admin/cm?q="+player["minecraft_name"]).text
++    fields=dict(csrf=owner["csrf"],key=KEY,target_id=player["id"],target_uuid=player["minecraft_uuid"],
++        target_name=player["minecraft_name"],direction="add",amount="9",reason=REASON,totp=pyotp.TOTP(owner["otp"]).now())
++    h={"Origin":ORIGIN}
++    assert client.post("/action/cm-adjust",headers=h,data={**fields,"currency":"AR"}).status_code==400
++    assert client.post("/action/cm-adjust",headers=h,data={**fields,"csrf":"bad"}).status_code==403
++    ar={"csrf":owner["csrf"],"item_id":"apple","expected_price":"1","key":"b"*32,"pin":"1234"}
++    assert "точка выдачи" in client.post("/action/purchase",headers=h,data=ar).text
++    assert client.get("/api/player/donation/packs").status_code==404
++    assert client.post("/action/cm-adjust",headers=h,data=fields,follow_redirects=False).status_code==303
++    assert "109" in client.get("/admin/cm?q="+player["minecraft_name"]).text
++    disabled=TestClient(create_app(cfg,Settings()),base_url=ORIGIN)
++    disabled.cookies.set("cm_site_session",owner["token"])
++    assert disabled.get("/admin/cm").status_code==503
+diff --git a/web/app.py b/web/app.py
+index e314d66..cfb8d18 100644
+--- a/web/app.py
++++ b/web/app.py
+@@ -10,7 +10,7 @@ from jinja2 import Environment,FileSystemLoader,select_autoescape
+ from starlette.concurrency import run_in_threadpool
+ from starlette.datastructures import UploadFile
+ from starlette.staticfiles import StaticFiles
+-from . import account,admin,bank,bridge,web_accounts
++from . import account,admin,bank,bridge,cm_admin,web_accounts
+ from .core import Config,fail,ident,seconds
+ 
+ ROOT=Path(__file__).resolve().parents[1]
+@@ -49,10 +49,14 @@ NOTICES={'linked':'Minecraft привязан. Банк и скин доступ
+          'skin-reset':'Пользовательский скин удалён. После синхронизации игра вернёт обычный скин.',
+          'pin':'Банковский PIN сохранён.','transfer':'Игровой банк подтвердил перевод.','purchase':'Покупка оплачена. Статус выдачи и путь к лавке есть в заказах.',
+          'moderated':'Игровой сервер подтвердил действие.','maint':'Настройки обслуживания сайта сохранены.','confirmed':'Почта подтверждена.',
++         'cm-adjusted':'Корректировка CM записана в журнал.',
+          'reset':'Пароль обновлён.','web-block':'Доступ к сайту обновлён. Старые сессии отозваны.'}
+ OP_CAP=75_000
+-def create_app(cfg=None):
++def create_app(cfg=None,cm_settings=None):
+     cfg=cfg or Config.from_env()
++    # Invalid CM-only configuration must not break Black or the separately routed CM storefront.
++    try:manual_cm=cm_admin.Adjustments(cfg,cm_settings or cm_admin.Settings.from_env())
++    except ValueError:manual_cm=cm_admin.Adjustments(cfg,cm_admin.Settings())
+     app=FastAPI(title='CopiMine',docs_url=None,redoc_url=None,openapi_url=None)
+     app.state.cfg=cfg
+     app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
+@@ -61,7 +65,7 @@ def create_app(cfg=None):
+         return HTMLResponse(JINJA.get_template(template_name+'.html').render(title=title,request=r,config=cfg,user=user,
+             csrf=user['csrf'] if user else account.csrf_anonymous(cfg,r.state.anon),tab_labels=TABS,
+             operator=bool(user and account.ROLES.get(user['role'],-1)>=70),notice=NOTICES.get(r.query_params.get('done')),
+-            new_key=ident,**state),status_code=code)
++            new_key=ident,cm_admin_navigation=manual_cm.settings.enabled,**state),status_code=code)
+     @contextmanager
+     def degraded(default):
+         try:yield
+@@ -204,6 +208,12 @@ def create_app(cfg=None):
+                       audit_rows=admin.journal(cfg) if view=='audit' else [],
+                       maintenance=admin.maintenance(cfg) if view=='settings' else None,labels=admin.ACTIONS,
+                       fresh=bool(u['totp_secret'] and 0<=seconds()-u['reauth_s']<=600))
++    @app.get('/admin/cm')
++    def cm_operator(r:Request):
++        u=admin.guard(r.state.user)
++        q=r.query_params.get('q','').strip()
++        target,entries=manual_cm.view(u,q)
++        return render(r,'admin-cm','Баланс CM',section='cm-admin',query=q,target=target,entries=entries)
+     @app.post('/action/{operation}')
+     async def form_action(r:Request,operation:str):
+         cross_site(r)
+@@ -273,6 +283,17 @@ def create_app(cfg=None):
+                     if requested not in ('0','1'):fail(400,'Недопустимый статус доступа.')
+                     web_accounts.change_block(cfg,u2,field('id'),requested=='1',field('reason').strip(),field('key'))
+                     return RedirectResponse('/admin?view=accounts&done=web-block',status_code=303)
++                if operation=='cm-adjust':
++                    staff=admin.guard(u2)
++                    if set(form.keys())!={'csrf','key','target_id','target_uuid','target_name','direction','amount','reason','totp'}:
++                        fail(400,'Недопустимые поля корректировки CM.')
++                    direction,amount=field('direction'),field('amount')
++                    if direction not in ('add','subtract') or not re.fullmatch(r'[0-9]{1,19}',amount):
++                        fail(400,'Введите целую положительную сумму CM.')
++                    delta=int(amount)*(1 if direction=='add' else -1)
++                    manual_cm.adjust(staff,target_id=field('target_id'),target_uuid=field('target_uuid'),
++                        target_name=field('target_name'),delta=delta,reason=field('reason'),code=field('totp'),request_key=field('key'))
++                    return notice('/admin/cm','cm-adjusted')
+                 if operation=='maintenance':
+                     admin.change_maintenance(cfg,u2,field('enabled')=='1',field('message').strip(),field('reason').strip())
+                     return RedirectResponse('/admin?view=settings&done=maint',status_code=303)
+diff --git a/web/cm_admin.py b/web/cm_admin.py
+new file mode 100644
+index 0000000..22caa91
+--- /dev/null
++++ b/web/cm_admin.py
+@@ -0,0 +1,227 @@
++"""Authenticated operator adjustments on the established CM ledger (never AR or real top-ups)."""
++from dataclasses import dataclass, field
++import hashlib
++import hmac
++import json
++import os
++import re
++import unicodedata
++from uuid import uuid4
++
++from fastapi import HTTPException
++import psycopg
++from psycopg import sql
++
++from . import account
++from .bridge import game_id
++from .core import Config, bounded, fail, millis
++
++_I64 = (1 << 63) - 1
++_SCHEMA = re.compile(r"[a-z_][a-z0-9_]{0,62}\Z")
++_KEY_ID = re.compile(r"[a-z0-9_-]{1,32}\Z")
++_REQ = re.compile(r"[a-f0-9]{32}\Z")
++_ID = re.compile(r"[A-Za-z0-9_.:-]{1,120}\Z")
++_NICK = re.compile(r"[A-Za-z0-9_]{1,32}\Z")
++_SIGNED = ("id","actor_id","actor_name","request_key","target_id","target_uuid","target_name",
++           "delta","balance_before","balance_after","reason","ledger_id","at_ms","key_id")
++_ACCOUNT = {"player_uuid":"text","player_name":"text","balance":"bigint","created_at":"bigint","updated_at":"bigint"}
++_LEDGER = {"id":"text","player_uuid":"text","delta":"bigint","balance_after":"bigint","reason":"text",
++           "actor":"text","source":"text","idempotency_key":"text","created_at":"bigint"}
++
++
++@dataclass(frozen=True)
++class Settings:
++    enabled: bool = False
++    schema: str = ""
++    key_id: str = ""
++    audit_secret: str = field(default="",repr=False)
++
++    def __post_init__(self):
++        if type(self.enabled) is not bool:
++            raise ValueError("CM adjustment flag must be boolean")
++        if self.enabled and (not _SCHEMA.fullmatch(self.schema) or not _KEY_ID.fullmatch(self.key_id)
++                or len(self.audit_secret.encode())<32 or any(ord(c)<32 for c in self.audit_secret)):
++            raise ValueError("Configure explicit canonical CM schema and distinct signed audit key")
++
++    @classmethod
++    def from_env(cls):
++        flag=os.environ.get("CM_MANUAL_ENABLED","0").strip()
++        if flag not in ("0","1"):
++            raise ValueError("CM_MANUAL_ENABLED must be 0 or 1")
++        return cls(flag=="1",os.environ.get("CM_WALLET_SCHEMA",""),
++                   os.environ.get("CM_AUDIT_KEY_ID",""),os.environ.get("CM_AUDIT_SECRET",""))
++
++
++class Adjustments:
++    def __init__(self,cfg,settings,clock_ms=millis):
++        if settings.enabled and hmac.compare_digest(settings.audit_secret.encode(),cfg.secret.encode()):
++            raise ValueError("CM audit key must be separate from website session credentials")
++        self.cfg,self.settings,self.clock_ms=cfg,settings,clock_ms
++
++    @property
++    def journal(self):
++        return sql.Identifier(self.cfg.site_schema,"cm_black_cm_adjustments")
++
++    def wallet(self,table):
++        return sql.Identifier(self.settings.schema,table)
++
++    @staticmethod
++    def role(actor):
++        return actor and account.ROLES.get(actor.get("role"),-1)>=70 and actor.get("enabled")==1
++
++    def _active(self):
++        if not self.settings.enabled:
++            fail(503,"Ручные корректировки CM ещё не подключены. Магазин CM не меняется.")
++
++    def check_contract(self,db):
++        """Read-only capability check; never tries alternate schemas or creates a fallback wallet."""
++        self._active()
++        rows=db.execute("""SELECT table_name,column_name,data_type FROM information_schema.columns
++            WHERE table_schema=%s AND table_name IN ('donation_accounts','donation_balance_ledger')""",
++            (self.settings.schema,)).fetchall()
++        shape={(r["table_name"],r["column_name"]):r["data_type"] for r in rows}
++        if any(shape.get((t,c))!=kind for t,s in (("donation_accounts",_ACCOUNT),("donation_balance_ledger",_LEDGER))
++               for c,kind in s.items()):
++            fail(503,"Подтверждённая схема CM недоступна. Остатки не менялись.")
++        rows=db.execute("""SELECT r.relname name,a.attname column_name,i.indisprimary primary_key,
++            pg_get_expr(i.indpred,i.indrelid) predicate
++            FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class r ON r.oid=i.indrelid
++            JOIN pg_catalog.pg_namespace n ON n.oid=r.relnamespace
++            JOIN pg_catalog.pg_attribute a ON a.attrelid=r.oid AND a.attnum=i.indkey[0]
++            WHERE n.nspname=%s AND r.relkind='r' AND r.relname IN ('donation_accounts','donation_balance_ledger')
++              AND i.indisvalid AND i.indisready AND i.indisunique AND i.indimmediate AND i.indnkeyatts=1""",
++            (self.settings.schema,)).fetchall()
++        indexes={(r["name"],r["column_name"],r["primary_key"],r["predicate"]) for r in rows}
++        if (("donation_accounts","player_uuid",True,None) not in indexes or
++            ("donation_balance_ledger","id",True,None) not in indexes or not any(
++                n=="donation_balance_ledger" and c=="idempotency_key" and p in (None,"(idempotency_key <> ''::text)")
++                for n,c,_,p in indexes)):
++            fail(503,"Хранилище CM не подтвердило уникальность операций. Остатки не менялись.")
++        for schema,name,privs in (
++            (self.cfg.site_schema,"cm_black_cm_adjustments",("SELECT","INSERT")),
++            (self.settings.schema,"donation_accounts",("SELECT","INSERT","UPDATE")),
++            (self.settings.schema,"donation_balance_ledger",("SELECT","INSERT")),
++        ):
++            if any(not db.execute("SELECT has_table_privilege(to_regclass(%s),%s) allowed",(schema+"."+name,p)).fetchone()["allowed"]
++                   for p in privs):
++                fail(503,"Не настроены разрешения ручных корректировок CM.")
++        outstanding=db.execute("""SELECT count(*) n FROM pg_catalog.pg_trigger
++            WHERE tgrelid=to_regclass(%s) AND tgname='cm_black_cm_audit_no_mutation' AND tgenabled IN ('O','A')""",
++            (self.cfg.site_schema+".cm_black_cm_adjustments",)).fetchone()
++        if not outstanding or outstanding["n"]!=1:
++            fail(503,"Журнал CM не защищён от изменения. Остатки не менялись.")
++
++    def _sign(self,entry):
++        payload=json.dumps({k:entry[k] for k in _SIGNED},sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
++        return hmac.new(self.settings.audit_secret.encode(),b"copimine-cm-adjustment-v1\x00"+payload,hashlib.sha256).hexdigest()
++
++    def _verified(self,entry):
++        if entry["key_id"]!=self.settings.key_id or not hmac.compare_digest(self._sign(entry),entry["signature"]):
++            fail(503,"Подпись журнала CM не подтверждена. Корректировки остановлены.")
++        return entry
++
++    def _projection(self,actor,q=""):
++        self._active()
++        if not self.role(actor):fail(403,"Нужна роль администратора.")
++        if q and not _NICK.fullmatch(q):fail(400,"Укажите точный ник Minecraft.")
++        with self.cfg.db() as db:
++            self.check_contract(db)
++            target=None
++            if q:
++                candidates=db.execute("""SELECT id,minecraft_name,minecraft_uuid FROM cm_site_users
++                    WHERE email_verified=1 AND lower(minecraft_name)=lower(%s) LIMIT 2""",(q,)).fetchall()
++                if len(candidates)>1:fail(409,"Ник не определяет один привязанный аккаунт.")
++                if candidates and game_id(candidates[0]["minecraft_uuid"]):
++                    target=candidates[0]
++                    target["balance"]=self._balance(db,game_id(target["minecraft_uuid"]),False)
++            rows=db.execute(sql.SQL("SELECT * FROM {} ORDER BY at_ms DESC,id DESC LIMIT 50").format(self.journal)).fetchall()
++            return target,[self._verified(row) for row in rows]
++
++    def _balance(self,db,uid,lock):
++        row=db.execute(sql.SQL("SELECT balance FROM {} WHERE player_uuid=%s"+(" FOR UPDATE" if lock else "")).format(
++            self.wallet("donation_accounts")),(uid,)).fetchone()
++        balance=row["balance"] if row else 0
++        if type(balance) is not int or not 0<=balance<=_I64:fail(503,"Некорректный остаток CM; операция остановлена.")
++        return balance
++
++    def view(self,actor,q=""):
++        return self._projection(actor,q)
++
++    def adjust(self,actor,*,target_id,target_uuid,target_name,delta,reason,code,request_key):
++        self._active()
++        if not self.role(actor):fail(403,"Нужна роль администратора.")
++        uid=game_id(target_uuid)
++        reason=unicodedata.normalize("NFC"," ".join(reason.split())) if isinstance(reason,str) and not any(
++            unicodedata.category(c).startswith("C") for c in reason) else ""
++        if (not uid or not all(isinstance(v,str) for v in (target_id,target_name,request_key,code))
++                or not _ID.fullmatch(target_id) or not _NICK.fullmatch(target_name) or not _REQ.fullmatch(request_key)
++                or type(delta) is not int or not -_I64<=delta<=_I64 or not delta or not 8<=len(reason)<=240):
++            fail(400,"Проверьте игрока, сумму и причину (8–240 знаков).")
++        bounded(self.cfg,"black:cm-adjust:"+actor["id"],12,300)
++        now=self.clock_ms()
++        with self.cfg.db() as db:
++            self.check_contract(db)
++            people=db.execute("SELECT * FROM cm_site_users WHERE id IN (%s,%s) ORDER BY id FOR UPDATE",
++                              (actor["id"],target_id)).fetchall()
++            users={p["id"]:p for p in people}
++            staff=users.get(actor["id"])
++            if not self.role(staff) or staff["blocked_until_s"]>now//1000 or not staff.get("totp_secret"):
++                fail(403,"Нужна действующая роль администратора и настроенный TOTP.")
++            session=db.execute("""SELECT reauth_s FROM cm_site_sessions WHERE user_id=%s AND token_hash=%s
++                AND revoked_s=0 AND expires_s>%s FOR UPDATE""",(staff["id"],actor["token_hash"],now//1000)).fetchone()
++            if not session or not 0<=now//1000-session["reauth_s"]<=600:
++                fail(403,"Войдите заново с TOTP перед корректировкой.")
++            if target_id==staff["id"] or uid==game_id(staff.get("minecraft_uuid")):
++                fail(403,"Свой счёт CM может поправить другой администратор.")
++            prior=db.execute(sql.SQL("SELECT * FROM {} WHERE actor_id=%s AND request_key=%s").format(self.journal),
++                             (staff["id"],request_key)).fetchone()
++            if prior:
++                self._verified(prior)
++                if (prior["target_id"],prior["target_uuid"],prior["target_name"],prior["delta"],prior["reason"])!=(
++                        target_id,uid,target_name,delta,reason):
++                    fail(409,"Этот ключ уже подтверждён для другой корректировки.")
++                return prior
++            target=users.get(target_id)
++            if not target or target["email_verified"]!=1 or uid!=game_id(target["minecraft_uuid"]) or target_name!=target["minecraft_name"]:
++                fail(409,"Данные игрока изменились. Найдите его по нику и откройте форму заново.")
++            if account.ROLES.get(target["role"],100)>=account.ROLES.get(staff["role"],0):
++                fail(403,"Нельзя корректировать CM равного или вышестоящего оператора.")
++            if not re.fullmatch(r"[0-9]{6}",code) or not account.verify_mfa(db,self.cfg,staff,code):
++                fail(403,"Нужен новый шестизначный код приложения TOTP.")
++            db.execute(sql.SQL("""INSERT INTO {} (player_uuid,player_name,balance,created_at,updated_at)
++                VALUES(%s,%s,0,%s,%s) ON CONFLICT(player_uuid) DO NOTHING""").format(self.wallet("donation_accounts")),
++                (uid,target_name,now,now))
++            before=self._balance(db,uid,True)
++            after=before+delta
++            if not 0<=after<=_I64:
++                fail(409,"Корректировка выходит за допустимые пределы баланса CM.")
++            entry=dict(id=uuid4().hex,actor_id=staff["id"],actor_name=staff["name"],request_key=request_key,
++                       target_id=target_id,target_uuid=uid,target_name=target_name,delta=delta,balance_before=before,
++                       balance_after=after,reason=reason,at_ms=now,key_id=self.settings.key_id)
++            entry["ledger_id"]="black-cm-adjust:"+entry["id"]
++            entry["signature"]=self._sign(entry)
++            updated=db.execute(sql.SQL("""UPDATE {} SET balance=%s,player_name=%s,updated_at=%s
++                WHERE player_uuid=%s AND balance=%s RETURNING balance""").format(self.wallet("donation_accounts")),
++                (after,target_name,now,uid,before)).fetchone()
++            if not updated or updated["balance"]!=after:
++                fail(409,"Остаток CM изменился, ничего не списано.")
++            db.execute(sql.SQL("""INSERT INTO {} (id,player_uuid,delta,balance_after,reason,actor,source,idempotency_key,created_at)
++                VALUES(%s,%s,%s,%s,%s,%s,'black-admin-cm',%s,%s)""").format(self.wallet("donation_balance_ledger")),
++                (entry["ledger_id"],uid,delta,after,reason,staff["name"],entry["ledger_id"],now))
++            fields=(*_SIGNED,"signature")
++            db.execute(sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(self.journal,
++                sql.SQL(",").join(map(sql.Identifier,fields)),sql.SQL(",").join(sql.Placeholder() for _ in fields)),
++                tuple(entry[key] for key in fields))
++            projection=self._verified(entry)
++        # Reaching here requires the canonical wallet, ledger, fresh TOTP receipt, and signed journal to all commit.
++        return projection
++
++
++if __name__=="__main__":
++    cfg=Config.from_env()
++    manual=Adjustments(cfg,Settings.from_env())
++    try:
++        with cfg.db() as db:manual.check_contract(db)
++    except (psycopg.Error,ValueError,HTTPException):
++        raise SystemExit("CM manual capability check did not pass; no changes made")
++    print("CM_MANUAL_CONTRACT_READY (read only)")
+diff --git a/web/cm_admin.sql b/web/cm_admin.sql
+new file mode 100644
+index 0000000..811ade6
+--- /dev/null
++++ b/web/cm_admin.sql
+@@ -0,0 +1,20 @@
++-- No CM wallet/top-up DDL. This creates only a manual-adjustment audit trail.
++CREATE TABLE IF NOT EXISTS cm_black_cm_adjustments (
++ id text PRIMARY KEY, actor_id text NOT NULL, actor_name text NOT NULL, request_key text NOT NULL,
++ target_id text NOT NULL, target_uuid text NOT NULL, target_name text NOT NULL,
++ delta bigint NOT NULL CHECK(delta<>0), balance_before bigint NOT NULL CHECK(balance_before>=0),
++ balance_after bigint NOT NULL CHECK(balance_after>=0), reason text NOT NULL CHECK(length(reason) BETWEEN 8 AND 240),
++ ledger_id text NOT NULL UNIQUE, at_ms bigint NOT NULL,
++ key_id text NOT NULL, signature text NOT NULL CHECK(signature ~ '^[0-9a-f]{64}$'),
++ UNIQUE(actor_id,request_key), CHECK(balance_after=balance_before+delta)
++);
++CREATE INDEX IF NOT EXISTS cm_black_cm_adjustment_recent ON cm_black_cm_adjustments(at_ms DESC,id DESC);
++CREATE OR REPLACE FUNCTION cm_black_cm_audit_insert_only() RETURNS trigger
++ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
++BEGIN
++ RAISE EXCEPTION 'CM audit log is insert-only' USING ERRCODE='42501';
++END;
++$$;
++DROP TRIGGER IF EXISTS cm_black_cm_audit_no_mutation ON cm_black_cm_adjustments;
++CREATE TRIGGER cm_black_cm_audit_no_mutation BEFORE UPDATE OR DELETE OR TRUNCATE ON cm_black_cm_adjustments
++ FOR EACH STATEMENT EXECUTE FUNCTION cm_black_cm_audit_insert_only();
+diff --git a/web/migrate.py b/web/migrate.py
+index 6d97eac..a0aed8b 100644
+--- a/web/migrate.py
++++ b/web/migrate.py
+@@ -6,5 +6,6 @@ def migrate(cfg):
+         db.execute("SELECT pg_advisory_xact_lock(7319001)")
+         db.execute(sql.SQL("SET LOCAL search_path TO {}, pg_catalog").format(sql.Identifier(cfg.site_schema)))
+         db.execute(Path(__file__).with_name("schema.sql").read_text())
++        db.execute(Path(__file__).with_name("cm_admin.sql").read_text())
+         db.execute(sql.SQL("CREATE TABLE IF NOT EXISTS {} (player_uuid text PRIMARY KEY,texture bytea NOT NULL,slim integer NOT NULL DEFAULT 0,bytes bigint NOT NULL,sha256 text NOT NULL,uploaded_s bigint NOT NULL,updated_s bigint NOT NULL,actor_id text NOT NULL)").format(cfg.game("cm_site_skins")))
+ if __name__=="__main__":migrate(Config.from_env())

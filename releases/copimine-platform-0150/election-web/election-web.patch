@@ -1,0 +1,611 @@
+diff --git a/web/app.py b/web/app.py
+--- a/web/app.py
++++ b/web/app.py
+@@ -10,7 +10,7 @@
+ from starlette.concurrency import run_in_threadpool
+ from starlette.datastructures import UploadFile
+ from starlette.staticfiles import StaticFiles
+-from . import account,admin,bank,bridge,web_accounts
++from . import account,admin,bank,bridge,web_accounts,election_web
+ from .core import Config,fail,ident,seconds
+ 
+ ROOT=Path(__file__).resolve().parents[1]
+@@ -51,7 +51,7 @@
+          'moderated':'Игровой сервер подтвердил действие.','maint':'Настройки обслуживания сайта сохранены.','confirmed':'Почта подтверждена.',
+          'reset':'Пароль обновлён.','web-block':'Доступ к сайту обновлён. Старые сессии отозваны.'}
+ OP_CAP=75_000
+-def create_app(cfg=None):
++def create_app(cfg=None, *, election_options=None):
+     cfg=cfg or Config.from_env()
+     app=FastAPI(title='CopiMine',docs_url=None,redoc_url=None,openapi_url=None)
+     app.state.cfg=cfg
+@@ -204,6 +204,7 @@
+                       audit_rows=admin.journal(cfg) if view=='audit' else [],
+                       maintenance=admin.maintenance(cfg) if view=='settings' else None,labels=admin.ACTIONS,
+                       fresh=bool(u['totp_secret'] and 0<=seconds()-u['reauth_s']<=600))
++    election_web.mount(app,cfg,render,cross_site,election_options or election_web.Options.from_env())
+     @app.post('/action/{operation}')
+     async def form_action(r:Request,operation:str):
+         cross_site(r)
+diff --git a/web/election_web.py b/web/election_web.py
+new file mode 100644
+--- /dev/null
++++ b/web/election_web.py
+@@ -0,0 +1,290 @@
++"""Website projection and authority boundary for the native election register."""
++from dataclasses import dataclass
++import hmac
++import json
++import os
++import re
++import unicodedata
++from urllib import error, parse, request
++from uuid import uuid4
++
++from fastapi import HTTPException, Request
++from fastapi.responses import JSONResponse, RedirectResponse
++from starlette.concurrency import run_in_threadpool
++
++from . import account, admin, bridge
++from .core import bounded, fail, seconds
++
++_PHASE = {
++    'IDLE': ('Ожидание нового цикла', 'О дате новых выборов объявят в игре.'),
++    'APPLICATIONS': ('Приём заявок', 'Подать заявку можно у предвыборной трибуны в Minecraft.'),
++    'REVIEW': ('Проверка заявок', 'Комиссия смотрит заявки. Список обновится после её решения.'),
++    'CAMPAIGN': ('Кампания', 'Почитайте программы и обсудите их с кандидатами в игре.'),
++    'DEBATES': ('Дебаты', 'Задайте вопросы кандидатам на сервере. Голосование ещё не открыто.'),
++    'VOTING': ('Голосование открыто', 'Откройте меню выборов у трибуны в Minecraft.'),
++    'SECOND_ROUND': ('Второй тур', 'В первом туре не определился один победитель. Участвуют кандидаты, набравшие равное число голосов.'),
++    'COUNTING': ('Итог на проверке', 'Голоса подсчитаны. Новый президент вступит в должность только после подтверждения результата.'),
++    'PRESIDENT': ('Результат утверждён', 'Президент вступил в должность. Опубликованные решения доступны ниже.'),
++}
++_ACTION = {
++    'open': ('Открыть приём заявок', 'Начнётся новый цикл выборов.', False),
++    'review': ('Перейти к проверке', 'Новые заявки больше не принимаются.', False),
++    'campaign': ('Открыть кампанию', 'Программы допущенных кандидатов будут доступны игрокам.', False),
++    'debates': ('Открыть дебаты', 'Сервер откроет этап дебатов.', False),
++    'voting': ('Открыть голосование', 'Допущенные жители смогут проголосовать в игре.', False),
++    'count': ('Закрыть голосование и подсчитать', 'Новые голоса больше не принимаются. Подсчёт сам по себе не назначает президента.', True),
++    'confirm': ('Подтвердить итог', 'Если Fabric подтвердит это решение, объявленный победитель вступит в должность.', True),
++    'annul': ('Аннулировать тур', 'Решение и причина сохранятся; прежний подсчёт останется в истории.', True),
++    'approve': ('Допустить кандидата', 'Заявка будет одобрена.', False),
++    'reject': ('Отклонить заявку', 'Причина будет сохранена в журнале.', True),
++    'publish_mandate': ('Опубликовать решение', 'Документ появится в публичном реестре.', True),
++    'dismiss_mandate': ('Отклонить предложение', 'Предложение не будет опубликовано; причина останется в журнале.', True),
++}
++_OUTCOME = {'RUNOFF':'Назначен второй тур','WINNER_PENDING':'Подсчитано, ждёт утверждения','CONFIRMED':'Результат утверждён',
++            'NO_VOTES':'Нет принятых голосов','ANNULLED':'Тур аннулирован'}
++_SUBJECTS = {'approve','reject','publish_mandate','dismiss_mandate'}
++_SOURCE = {'game':'Игра','web':'Сайт','native':'Игра','site':'Сайт','website':'Сайт','system':'Сервер'}
++_ERRORS = {
++    'election_stale':'Состояние уже изменилось. Обновите журнал и проверьте актуальный этап.',
++    'election_stale_revision':'Состояние уже изменилось. Обновите журнал и проверьте актуальный этап.',
++    'idempotency_conflict':'Этот номер уже относится к другому решению. Откройте актуальную форму.',
++    'election_receipt_conflict':'Этот номер уже относится к другому решению. Откройте актуальную форму.',
++    'election_bad_phase':'Действие недоступно на текущем этапе. Обновите журнал.',
++    'election_invalid_action':'Игровой сервер отклонил параметры решения.',
++    'election_actor_forbidden':'Войдите на сервер этим персонажем. Fabric не подтвердил права игрового администратора.',
++}
++_HTTP_MAX = 262144
++_MAX_NUMBER = 9_007_199_254_740_991
++_MAX_FORM = 6144
++_AUDIT_PAGE = 40
++_NICK = re.compile(r'[A-Za-z0-9_]{1,32}\Z')
++_ALLOWED_FIELDS = {'csrf','action','operationId','revision','reason','subject','confirmation'}
++
++class Uncertain(HTTPException):
++    """No trustworthy receipt: stash nothing and offer exactly the same ID."""
++    def __init__(self):
++        super().__init__(503,'Сервер не подтвердил изменение. Оно могло быть принято. Повторяйте только с тем же номером.')
++
++@dataclass(frozen=True)
++class Options:
++    write_enabled: bool = False
++    @classmethod
++    def from_env(cls):
++        return cls(os.environ.get('COPIMINE_ELECTION_ADMIN_WRITES')=='1')
++
++def _text(value,limit):
++    if not isinstance(value,str):return ''
++    return ' '.join(''.join(c for c in value if not unicodedata.category(c).startswith('C') or c in '\n\t').split())[:limit]
++
++def _nickname(value):return value if isinstance(value,str) and _NICK.fullmatch(value) else ''
++
++def _number(value, *, max_value=_MAX_NUMBER):
++    return value if type(value) is int and 0<=value<=max_value else None
++
++def _revision(value):
++    if not isinstance(value,str) or not re.fullmatch(r'0|[1-9][0-9]{0,18}',value):return None
++    return _number(int(value))
++
++def _when(value):return _number(value,max_value=253402300799999) or None
++
++def _phase(value):return value if isinstance(value,str) and value in _PHASE else ''
++
++def _items(raw,max_items):
++    return (x for x in raw[:max_items] if type(x) is dict) if type(raw) is list else ()
++
++def _get(cfg,endpoint,body=None):
++    if endpoint not in ('election','election/admin','election/action'):raise ValueError('unsupported election endpoint')
++    if not isinstance(cfg.bridge_token,str) or not cfg.bridge_token or type(cfg.bridge_port) is not int or not 1<=cfg.bridge_port<=65535:
++        fail(503,'Игровой сервер не подключён к разделу выборов.')
++    encoded=json.dumps(body,ensure_ascii=False,separators=(',',':')).encode() if body is not None else None
++    r=request.Request(f'http://127.0.0.1:{cfg.bridge_port}/api/v1/site/{endpoint}',data=encoded,
++        headers={'Accept':'application/json','Authorization':'Bearer '+cfg.bridge_token,'Content-Type':'application/json'})
++    try:
++        try:
++            with bridge._client.open(r,timeout=2.3) as reply:
++                code=reply.status;raw=reply.read(_HTTP_MAX+1)
++        except error.HTTPError as ex:
++            code=ex.code
++            with ex:raw=ex.read(_HTTP_MAX+1)
++        if not raw or len(raw)>_HTTP_MAX:raise ValueError('invalid native response body')
++        decoded=json.loads(raw)
++        if not isinstance(decoded,dict):raise ValueError('invalid native response envelope')
++    except (OSError,ValueError,TypeError):
++        if endpoint=='election/action':raise Uncertain()
++        fail(503,'Игровой сервер не передал данные о выборах.')
++    native_code=decoded.get('code')
++    if code in (400,403,404,409,429) and isinstance(native_code,str) and native_code in _ERRORS:
++        fail(code,_ERRORS[native_code])
++    if code!=200 or decoded.get('ok') is not True or not isinstance(decoded.get('data'),dict):
++        if endpoint=='election/action':raise Uncertain()
++        fail(503,'Игровой сервер не подтвердил данные о выборах.')
++    return decoded['data']
++
++def _mandate(x):
++    title=_text(x.get('title'),100);body=_text(x.get('body'),1600)
++    return dict(title=title,body=body,createdAt=_when(x.get('createdAt'))) if title and body else None
++
++def public_snapshot(raw):
++    phase=_phase(raw.get('phase'));cycle=_number(raw.get('cycle'));round_no=_number(raw.get('round'))
++    turnout=_number(raw.get('turnout'))
++    if not phase or cycle is None or round_no is None or turnout is None or not isinstance(raw.get('candidates'),list):
++        fail(503,'Игровой сервер вернул неполные данные о выборах.')
++    candidates=[dict(name=name,program=_text(r.get('program'),1200)) for r in _items(raw['candidates'],100)
++        if (name:=_nickname(r.get('name')))] if phase not in {'IDLE','APPLICATIONS','REVIEW'} else []
++    history=[]
++    for row in _items(raw.get('history'),100):
++        outcome=row.get('outcome')
++        if not isinstance(outcome,str) or outcome not in _OUTCOME:continue
++        row_cycle=_number(row.get('cycle'));row_round=_number(row.get('round'));row_turnout=_number(row.get('turnout'))
++        if None in (row_cycle,row_round,row_turnout):continue
++        # History is native, but an unfinished round must never surface detailed counts.
++        # The Fabric service can keep a separately visible completed first round during a runoff.
++        released=not (row_cycle==cycle and row_round>=round_no and phase in {'APPLICATIONS','REVIEW','CAMPAIGN','DEBATES','VOTING','SECOND_ROUND'})
++        totals=[dict(name=name,votes=votes) for c in _items(row.get('totals'),100)
++            if (name:=_nickname(c.get('name'))) and (votes:=_number(c.get('votes'))) is not None] if released else []
++        history.append(dict(cycle=row_cycle,round=row_round,outcome=outcome,label=_OUTCOME[outcome],
++            turnout=row_turnout,time=_when(row.get('time')),totals=totals))
++    president=_nickname(raw.get('president'));term_end=_when(raw.get('termEnd'))
++    mandates=[m for r in _items(raw.get('mandates'),100) if r.get('status')=='PUBLISHED' and (m:=_mandate(r))]
++    return dict(phase=phase,label=_PHASE[phase][0],guide=_PHASE[phase][1],cycle=cycle,round=round_no,turnout=turnout,
++        candidates=candidates,history=history,president=president,termEnd=term_end if president else None,
++        mandates=mandates,notice=_text(raw.get('notice'),320),canVote=phase in {'VOTING','SECOND_ROUND'})
++
++def _admin_snapshot(raw,before):
++    snapshot=public_snapshot(raw)
++    revision=_number(raw.get('revision'))
++    fields=('audit','controls','applications','alerts','drafts')
++    if revision is None or not all(isinstance(raw.get(x),list) for x in fields):
++        fail(503,'Сервер вернул неполный административный журнал.')
++    audit=[]
++    threshold=before if before is not None else _MAX_NUMBER+1
++    for row in _items(raw['audit'],250):
++        row_revision=_number(row.get('revision'))
++        if row_revision is None or row_revision>revision or row_revision>=threshold:continue
++        action=_text(row.get('action'),48)
++        source=_text(row.get('source'),16)
++        audit.append(dict(revision=row_revision,time=_when(row.get('time')),actor=_text(row.get('actor'),64),
++            source=_SOURCE.get(source.lower(),source),
++            action=_ACTION.get(action.lower(),(action,))[0],subject=_text(row.get('subject'),100),reason=_text(row.get('reason'),240)))
++    audit.sort(key=lambda row:row['revision'],reverse=True)
++    applications=[dict(uuid=uid,name=name,program=_text(r.get('program'),1200)) for r in _items(raw['applications'],100)
++        if (uid:=bridge.game_id(r.get('uuid'))) and (name:=_nickname(r.get('name')))]
++    drafts=[]
++    for r in _items(raw['drafts'],100):
++        if r.get('status')=='DRAFT' and (mid:=bridge.game_id(r.get('id'))) and (m:=_mandate(r)):drafts.append(dict(m,id=mid))
++    alerts=[dict(kind=_text(x.get('kind'),60),detail=detail) for x in _items(raw['alerts'],100)
++        if (detail:=_text(x.get('detail'),260))]
++    controls=tuple(action for action in _ACTION if action in raw['controls'])
++    return dict(snapshot=snapshot,revision=revision,audit=audit[:_AUDIT_PAGE],controls=controls,
++        older=audit[_AUDIT_PAGE-1]['revision'] if len(audit)>=_AUDIT_PAGE else None,
++        applications=applications,drafts=drafts,alerts=alerts)
++
++async def _form(r):
++    if r.headers.get('content-type','').split(';',1)[0].strip().lower()!='application/x-www-form-urlencoded':
++        fail(415,'Отправьте форму со страницы управления выборами.')
++    try:length=int(r.headers.get('content-length',''))
++    except ValueError:fail(411,'Отправьте форму целиком.')
++    if not 0<length<=_MAX_FORM:fail(413,'Форма слишком большая.')
++    body=bytearray()
++    async for chunk in r.stream():
++        if len(body)+len(chunk)>length:fail(413,'Форма слишком большая.')
++        body.extend(chunk)
++    if len(body)!=length:fail(400,'Форма повреждена.')
++    try:values=parse.parse_qsl(body.decode('utf-8'),keep_blank_values=True,strict_parsing=True,max_num_fields=len(_ALLOWED_FIELDS),errors='strict')
++    except (ValueError,UnicodeError):fail(400,'Форма повреждена.')
++    pairs=dict(values)
++    if len(values)!=len(pairs) or set(pairs)-_ALLOWED_FIELDS:fail(400,'В форме есть недопустимые поля.')
++    return pairs
++
++def _command(form,actor):
++    action=form.get('action','');reason=form.get('reason','').strip()
++    key=bridge.game_id(form.get('operationId'));revision=_revision(form.get('revision'));subject=form.get('subject','')
++    if action not in _ACTION or not key or revision is None:
++        fail(400,'Откройте актуальную форму для этого действия.')
++    if not 5<=len(reason.encode('utf-16-le'))//2<=200 or any(unicodedata.category(ch).startswith('C') for ch in reason):
++        fail(400,'Укажите причину от 5 до 200 символов в одну строку.')
++    if _ACTION[action][2] and form.get('confirmation')!='1':
++        fail(400,'Подтвердите последствия этого решения.')
++    if action in _SUBJECTS:
++        subject=bridge.game_id(subject)
++        if not subject:fail(400,'Не указана заявка или решение.')
++    elif subject:
++        fail(400,'У этого действия нет объекта.')
++    command=dict(actorUuid=actor,expectedRevision=revision,operationId=key,action=action,reason=reason)
++    if subject:command['subject']=subject
++    return command
++
++def _write(cfg,command):
++    response=_get(cfg,'election/action',command)
++    revision=_number(response.get('revision'));cycle=_number(response.get('cycle'))
++    if (response.get('operationId')!=command['operationId'] or response.get('action')!=command['action']
++        or revision is None or revision<=command['expectedRevision'] or cycle is None or not _phase(response.get('phase'))):
++        raise Uncertain()
++    return revision
++
++def mount(app,cfg,render,cross_site,options):
++    @app.get('/elections')
++    def public_page(r:Request):
++        try:return render(r,'elections','Выборы',section='elections',snapshot=public_snapshot(_get(cfg,'election')))
++        except HTTPException as e:
++            if e.status_code!=503:raise
++            return render(r,'elections','Выборы',503,section='elections',snapshot=None)
++
++    @app.get('/api/elections')
++    def public_api(r:Request):
++        try:return public_snapshot(_get(cfg,'election'))
++        except HTTPException as e:
++            if e.status_code!=503:raise
++            return JSONResponse({'available':False},503)
++
++    @app.get('/admin/elections')
++    def admin_page(r:Request):
++        cross_site(r)
++        u=admin.guard(r.state.user)
++        fresh=bool(u.get('totp_secret') and 0<=seconds()-u.get('reauth_s',0)<=600)
++        before=r.query_params.get('before')
++        if before is not None:
++            before=_revision(before)
++            if before is None:fail(400,'Неверный номер записи.')
++        try:
++            actor=bridge.linked(u)
++            query={'actorUuid':actor}
++            if before is not None:query['beforeRevision']=before
++            panel=_admin_snapshot(_get(cfg,'election/admin',query),before)
++            receipt=_revision(r.query_params.get('receipt'))
++            shown_receipt=receipt if before is None and any(x['revision']==receipt for x in panel['audit']) else None
++            return render(r,'election_admin','Управление выборами',section='admin',view='elections',
++                panel=panel,issue='',write_enabled=options.write_enabled,fresh=fresh,actions=_ACTION,
++                before=before,new_uuid=lambda:str(uuid4()),shown_receipt=shown_receipt)
++        except HTTPException as e:
++            if e.status_code not in (403,503):raise
++            return render(r,'election_admin','Управление выборами',e.status_code,section='admin',view='elections',
++                panel=None,issue=str(e.detail),write_enabled=False,fresh=False,before=before)
++
++    @app.post('/action/election')
++    async def election_action(r:Request):
++        cross_site(r)
++        if r.headers.get('origin')!=cfg.origin:fail(403,'Откройте форму на сайте CopiMine.')
++        u=admin.guard(r.state.user,mutable=True)
++        if not options.write_enabled:fail(503,'Режим просмотра: изменение выборов с сайта отключено.')
++        form=await _form(r)
++        if not hmac.compare_digest(form.get('csrf','').encode(),u['csrf'].encode()):
++            fail(403,'Форма устарела. Обновите страницу.')
++        initial_actor=bridge.linked(u)
++        def handle():
++            verified=admin.guard(account.current(cfg,r.cookies.get(account.COOKIE)),mutable=True)
++            if verified['id']!=u['id'] or not hmac.compare_digest(verified['csrf'].encode(),u['csrf'].encode()):
++                fail(403,'Сессия изменилась. Откройте новую форму.')
++            actor=bridge.linked(verified)
++            if actor!=initial_actor:fail(403,'Привязанный Minecraft-аккаунт изменился. Откройте новую форму.')
++            command=_command(form,actor)
++            bounded(cfg,'black:election:write:'+actor,24,600)
++            try:
++                revision=_write(cfg,command)
++            except Uncertain as uncertain:
++                # The form preserves intent, actor-in-session, key and checked revision.
++                # A resend can only replay the exact native receipt, or fail stale.
++                return render(r,'election_retry','Решение не подтверждено',503,section='admin',issue=str(uncertain.detail),
++                    attempt=form,action_label=_ACTION[command['action']][0])
++            return RedirectResponse('/admin/elections?receipt='+str(revision),status_code=303)
++        return await run_in_threadpool(handle)
+diff --git a/templates/base.html b/templates/base.html
+--- a/templates/base.html
++++ b/templates/base.html
+@@ -1,9 +1,9 @@
+ <!doctype html>
+-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="description" content="CopiMine: города в Minecraft Java на Fabric, Разлом Края, карта, лавка и банк АР."><title>{{ title }} · CopiMine</title><link rel="icon" href="/static/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/site.css?v=rift-editorial-1"><script defer src="/static/site.js?v=rift-editorial-1"></script></head>
++<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="description" content="CopiMine: города в Minecraft Java на Fabric, Разлом Края, карта, лавка и банк АР."><title>{{ title }} · CopiMine</title><link rel="icon" href="/static/mark.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/site.css?v=rift-editorial-2"><script defer src="/static/site.js?v=rift-editorial-1"></script>{% block page_head %}{% endblock %}</head>
+ <body><a class="skip" href="#main">К содержанию</a>
+ <header class="site-header"><div class="frame header-inner">
+ <a class="brand" href="/" aria-label="CopiMine, главная"><img src="/static/mark.svg" alt="" width="31" height="31">Copi<span>Mine</span></a>
+-<nav class="main-nav" aria-label="Основное меню"><a href="/play"{% if section=='play' %} aria-current="page"{% endif %}>Как зайти</a><a href="/map"{% if section=='map' %} aria-current="page"{% endif %}>Карта</a><a href="/shop"{% if section=='shop' %} aria-current="page"{% endif %}>Лавка</a><a href="/rules"{% if section=='rules' %} aria-current="page"{% endif %}>Правила</a></nav>
++<nav class="main-nav" aria-label="Основное меню"><a href="/play"{% if section=='play' %} aria-current="page"{% endif %}>Как зайти</a><a href="/map"{% if section=='map' %} aria-current="page"{% endif %}>Карта</a><a href="/shop"{% if section=='shop' %} aria-current="page"{% endif %}>Лавка</a><a href="/elections"{% if section=='elections' %} aria-current="page"{% endif %}>Выборы</a><a href="/rules"{% if section=='rules' %} aria-current="page"{% endif %}>Правила</a></nav>
+ <div class="account-nav">{% if operator %}<a class="operator-link" href="/admin"{% if section=='admin' %} aria-current="page"{% endif %}>Управление</a>{% endif %}<a class="header-login" href="{% if user %}/account{% else %}/login{% endif %}">{% if user %}Кабинет{% else %}Войти{% endif %}</a></div>
+ </div></header>
+ <main id="main">
+diff --git a/templates/admin.html b/templates/admin.html
+--- a/templates/admin.html
++++ b/templates/admin.html
+@@ -5,6 +5,7 @@
+ <nav class="rail" aria-label="Управление сервера">
+ <a href="/admin"{% if view in ['live','player'] %} aria-current="page"{% endif %}>Сервер</a>
+ <a href="/admin?view=accounts"{% if view=='accounts' %} aria-current="page"{% endif %}>Аккаунты сайта</a>
++<a href="/admin/elections">Выборы</a>
+ <a href="/admin?view=audit"{% if view=='audit' %} aria-current="page"{% endif %}>Журнал</a>
+ <a href="/admin?view=settings"{% if view=='settings' %} aria-current="page"{% endif %}>Обслуживание</a>
+ </nav>
+diff --git a/templates/elections.html b/templates/elections.html
+new file mode 100644
+--- /dev/null
++++ b/templates/elections.html
+@@ -0,0 +1,59 @@
++{% extends 'base.html' %}
++{% block page_head %}<link rel="stylesheet" href="/static/elections.css?v=1">{% endblock %}
++{% block content %}
++<section class="frame inner-page electoral">
++  <header class="electoral-head">
++    <div><p class="overline"><span class="overline-notch"></span>Реестр сервера</p><h1>Выборы</h1>
++      <p>Кандидаты, итоги голосования и решения президента CopiMine.</p></div>
++    {% if snapshot and snapshot.cycle %}<p class="electoral-cycle"><span>ЦИКЛ</span><strong>{{ '%02d'|format(snapshot.cycle) }}</strong></p>{% endif %}
++  </header>
++  {% if not snapshot %}
++  <div class="electoral-empty"><h2>Сведения временно недоступны</h2><p>Сайт не получил данные с игрового сервера. Это не означает, что голосование закрыто.</p><a class="button outline" href="/elections">Проверить ещё раз</a></div>
++  {% else %}
++  <div class="electoral-layout">
++    <div class="electoral-main">
++      <section aria-labelledby="e-stage" class="electoral-stage">
++        <p class="label">Текущий этап</p>
++        <h2 id="e-stage"><span class="electoral-stage-marker{% if snapshot.canVote %} live{% endif %}" aria-hidden="true"></span>{{ snapshot.label }}</h2>
++        <p>{{ snapshot.guide }}</p>
++        {% if snapshot.round and snapshot.phase not in ('IDLE','PRESIDENT') %}<p class="electoral-turn"><span>Тур {{ snapshot.round }}.</span> Принято бюллетеней: <strong>{{ snapshot.turnout }}</strong>.</p>{% endif %}
++        {% if snapshot.notice %}<p class="quiet-box">{{ snapshot.notice }}</p>{% endif %}
++        {% if snapshot.canVote %}<a class="button primary" href="/play">Как зайти в игру <span aria-hidden="true">→</span></a>{% endif %}
++      </section>
++      <section class="electoral-ledger" aria-labelledby="e-candidates">
++        <h2 id="e-candidates">Кандидаты</h2>
++        {% if snapshot.candidates %}
++        <ol class="electoral-list">{% for candidate in snapshot.candidates %}
++          <li><div class="electoral-nick"><span class="label">{{ '%02d'|format(loop.index) }}</span><strong>{{ candidate.name }}</strong></div><p>{{ candidate.program or 'Программа не опубликована.' }}</p></li>
++        {% endfor %}</ol>
++        {% else %}<p class="electoral-muted">Публичного списка кандидатов на этом этапе нет.</p>{% endif %}
++      </section>
++      <section class="electoral-ledger" aria-labelledby="e-results">
++        <h2 id="e-results">Итоги и история</h2>
++        {% if snapshot.history %}
++        <div class="electoral-results">{% for row in snapshot.history %}
++          <details{% if loop.first %} open{% endif %}>
++            <summary><strong>{{ row.label }}</strong><span>Цикл {{ row.cycle }}, тур {{ row.round }}{% if row.time %} · {{ row.time|datefmt }} UTC{% endif %}</span></summary>
++            <p>Принято бюллетеней: {{ row.turnout }}.</p>
++            {% if row.totals %}<dl class="electoral-totals">{% for candidate in row.totals %}<div><dt>{{ candidate.name }}</dt><dd>{{ candidate.votes }}</dd></div>{% endfor %}</dl>{% endif %}
++          </details>
++        {% endfor %}</div>
++        {% else %}<p class="electoral-muted">В реестре ещё нет результатов подсчёта.</p>{% endif %}
++      </section>
++    </div>
++    <aside class="electoral-side" aria-labelledby="e-president">
++      <p class="label">Действующий мандат</p><h2 id="e-president">Президент</h2>
++      {% if snapshot.president %}<p class="electoral-name">{{ snapshot.president }}</p>
++       {% if snapshot.termEnd %}<p>Срок до {{ snapshot.termEnd|datefmt }} UTC.</p>{% endif %}
++      {% else %}<p>Действующий мандат не назначен.</p>{% endif %}
++      <div class="electoral-mandates"><h3>Опубликованные решения</h3>
++        {% for decision in snapshot.mandates %}
++        <article><h4>{{ decision.title }}</h4><p>{{ decision.body }}</p>{% if decision.createdAt %}<small>{{ decision.createdAt|datefmt }} UTC</small>{% endif %}</article>
++        {% else %}<p>В реестре пока нет решений.</p>{% endfor %}
++      </div>
++      <p class="electoral-footnote">На сайте видны только общие итоги. Кто за кого проголосовал, не публикуется.</p>
++    </aside>
++  </div>
++  {% endif %}
++</section>
++{% endblock %}
+diff --git a/templates/election_admin.html b/templates/election_admin.html
+new file mode 100644
+--- /dev/null
++++ b/templates/election_admin.html
+@@ -0,0 +1,84 @@
++{% extends 'base.html' %}
++{% block page_head %}<link rel="stylesheet" href="/static/elections.css?v=1">{% endblock %}
++{% macro decision(kind, subject=none, label=none) %}
++{% set spec=actions[kind] %}
++<details class="election-action"><summary>{{ label or spec[0] }}</summary>
++<form method="post" action="/action/election" class="stack electoral-form">
++  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ kind }}">
++  <input type="hidden" name="revision" value="{{ panel.revision }}"><input type="hidden" name="operationId" value="{{ new_uuid() }}">
++  {% if subject %}<input type="hidden" name="subject" value="{{ subject }}">{% endif %}
++  <p>{{ spec[1] }}</p>
++  <label>Причина<input name="reason" minlength="5" maxlength="200" required></label>
++  {% if spec[2] %}<label class="electoral-confirm"><input type="checkbox" name="confirmation" value="1" required> Подтверждаю это решение</label>{% endif %}
++  <button class="button {{ 'danger' if kind in ('annul','reject','dismiss_mandate') else 'outline' }}">{{ spec[0] }}</button>
++</form></details>
++{% endmacro %}
++{% block content %}
++<section class="frame inner-page dashboard admin-page electoral-admin">
++  <header class="dash-head"><div><p class="overline"><span class="overline-notch"></span>Комиссия CopiMine</p><h1>Управление выборами</h1><p class="account-caption">{{ user.name }}</p></div><a class="button outline" href="/elections">Публичный реестр</a></header>
++  <div class="dash-grid">
++    <nav class="rail" aria-label="Управление сервером">
++      <a href="/admin">Сервер</a>
++      <a href="/admin?view=accounts">Аккаунты сайта</a>
++      <a href="/admin/elections" aria-current="page">Выборы</a>
++      <a href="/admin?view=audit">Журнал сайта</a>
++      <a href="/admin?view=settings">Обслуживание</a>
++    </nav>
++    <div class="dash-body">
++      {% if not panel %}
++        <h2>Журнал недоступен</h2><p class="quiet-box">{{ issue }}</p><a class="button outline" href="/admin/elections">Проверить ещё раз</a>
++      {% else %}
++        {% if shown_receipt is not none %}<p class="quiet-box electoral-receipt" role="status">Игровой сервер подтвердил изменение. Запись №{{ shown_receipt }} есть в журнале ниже.</p>{% endif %}
++        <div class="split-title electoral-admin-summary"><div><p class="label">Цикл {{ panel.snapshot.cycle }}{% if panel.snapshot.round %} · Тур {{ panel.snapshot.round }}{% endif %} · Ревизия {{ panel.revision }}</p><h2>{{ panel.snapshot.label }}</h2></div><a class="text-link" href="/admin/elections">Обновить</a></div>
++        <p>Fabric хранит решения и принимает только действия, допустимые на текущем этапе. Результат и причину нельзя исправить задним числом.</p>
++        {% set can_write=write_enabled and fresh and before is none %}
++        {% if not write_enabled %}<p class="quiet-box">Режим просмотра. Изменения с сайта выключены; управляйте выборами на игровом сервере.</p>
++        {% elif not fresh %}<p class="quiet-box">Для изменения войдите заново с кодом второго фактора. <a class="text-link" href="/login">Войти</a></p>{% endif %}
++        {% if before is none %}
++        <section class="electoral-admin-section" aria-labelledby="e-admin-next">
++          <h3 id="e-admin-next">Следующий шаг</h3>
++          {% set transitions=panel.controls|reject('in',['approve','reject','publish_mandate','dismiss_mandate'])|list %}
++          {% if transitions and can_write %}
++            <div class="operator-actions">{% for kind in transitions %}{{ decision(kind) }}{% endfor %}</div>
++          {% elif transitions %}<p>Сейчас допустимо: {% for kind in transitions %}{{ actions[kind][0] }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>
++          {% else %}<p>На этом этапе действий для комиссии нет.</p>{% endif %}
++        </section>
++        <section class="electoral-admin-section" aria-labelledby="e-admin-claims">
++          <h3 id="e-admin-claims">Заявки кандидатов</h3>
++          {% for item in panel.applications %}
++            <article class="electoral-work-row"><h4>{{ item.name }}</h4><p>{{ item.program or 'Программа не указана.' }}</p>
++              {% if can_write %}<div class="operator-actions">{% for kind in ['approve','reject'] if kind in panel.controls %}{{ decision(kind,item.uuid) }}{% endfor %}</div>{% endif %}
++            </article>
++          {% else %}<p>Новых заявок нет.</p>{% endfor %}
++        </section>
++        <section class="electoral-admin-section" aria-labelledby="e-admin-mandates">
++          <h3 id="e-admin-mandates">Предложения президента</h3>
++          {% for item in panel.drafts %}
++            <article class="electoral-work-row"><h4>{{ item.title }}</h4><p>{{ item.body }}</p>
++              {% if can_write %}<div class="operator-actions">{% for kind in ['publish_mandate','dismiss_mandate'] if kind in panel.controls %}{{ decision(kind,item.id) }}{% endfor %}</div>{% endif %}
++            </article>
++          {% else %}<p>Предложений на рассмотрении нет.</p>{% endfor %}
++        </section>
++        <section class="electoral-admin-section" aria-labelledby="e-admin-alerts">
++          <h3 id="e-admin-alerts">Сигналы проверки</h3>
++          {% if panel.alerts %}<ul class="electoral-alerts">{% for item in panel.alerts %}<li>{{ item.detail }}{% if item.kind %}<small>{{ item.kind }}</small>{% endif %}</li>{% endfor %}</ul>
++          {% else %}<p>Сервер не сообщил сигналов.</p>{% endif %}
++        </section>
++        {% endif %}
++        <section class="electoral-admin-section" aria-labelledby="e-admin-audit">
++          <h3 id="e-admin-audit">Журнал выборов</h3>
++          <p>Решения, причины и авторы. В журнале нет связи между избирателем и его выбором.</p>
++          {% if panel.audit %}
++          <div class="table-wrap electoral-audit-table" tabindex="0" aria-label="Записи журнала выборов"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col">№, время UTC</th><th scope="col">Автор</th><th scope="col">Решение</th><th scope="col">Причина</th></tr></thead><tbody role="rowgroup">
++          {% for row in panel.audit %}
++          <tr role="row" id="decision-{{ row.revision }}"><td role="cell" class="mono">{{ row.revision }}{% if row.time %}<small>{{ row.time|datefmt }}</small>{% endif %}</td><td role="cell">{{ row.actor or '—' }}<small>{{ row.source }}</small></td><td role="cell">{{ row.action or '—' }}{% if row.subject %}<small>{{ row.subject }}</small>{% endif %}</td><td role="cell" class="electoral-audit-reason"><span class="electoral-cell-label">Причина</span>{{ row.reason or '—' }}</td></tr>
++          {% endfor %}</tbody></table></div>
++          {% else %}<p class="quiet-box">Записей нет.</p>{% endif %}
++          <div class="electoral-pagination">{% if before is not none %}<a class="text-link" href="/admin/elections#e-admin-audit">К новым записям</a>{% endif %}
++          {% if panel.older is not none %}<a class="text-link" href="/admin/elections?before={{ panel.older }}#e-admin-audit">Более ранние записи</a>{% endif %}</div>
++        </section>
++      {% endif %}
++    </div>
++  </div>
++</section>
++{% endblock %}
+diff --git a/templates/election_retry.html b/templates/election_retry.html
+new file mode 100644
+--- /dev/null
++++ b/templates/election_retry.html
+@@ -0,0 +1,15 @@
++{% extends 'base.html' %}
++{% block page_head %}<link rel="stylesheet" href="/static/elections.css?v=1">{% endblock %}
++{% block content %}
++<section class="frame inner-page electoral">
++  <div class="electoral-empty">
++    <p class="overline">Управление выборами</p><h1>Решение не подтверждено</h1><p>{{ issue }}</p>
++    <p>{{ action_label }}. Номер запроса: <code>{{ attempt.operationId }}</code>.</p>
++    <form method="post" action="/action/election">
++      {% for key,value in attempt.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
++      <button class="button outline">Повторить этот же запрос</button>
++    </form>
++    <a class="text-link" href="/admin/elections#e-admin-audit">Открыть журнал выборов</a>
++  </div>
++</section>
++{% endblock %}
+diff --git a/static/site.css b/static/site.css
+--- a/static/site.css
++++ b/static/site.css
+@@ -211,7 +211,7 @@
+ @media(max-width:950px){.hero{gap:28px;padding-block:36px 26px}.hero h1{font-size:clamp(38px,5.65vw,61px)}.hero-content{padding:0 0 16px}.main-nav{gap:16px}.header-inner{gap:14px}.account-nav{gap:9px}.home-links{gap:28px}.dash-grid{grid-template-columns:145px minmax(0,1fr);gap:24px}.auth-wrap{gap:35px}}
+ @media(max-width:700px){
+  .frame{width:calc(100% - 32px)}.header-inner{min-height:0;grid-template-columns:1fr auto;grid-template-rows:55px 42px;gap:0 8px}
+- .main-nav{grid-row:2;grid-column:1/-1;gap:18px;justify-content:space-between;border-top:1px solid var(--line-soft)}
++ .main-nav{grid-row:2;grid-column:1/-1;gap:clamp(7px,2.4vw,16px);justify-content:space-between;border-top:1px solid var(--line-soft)}
+  .main-nav a{font-size:.89rem}.account-nav{grid-column:2;grid-row:1}.brand{font-size:1.23rem}.brand img{width:26px}
+  .hero{grid-template-columns:minmax(0,1fr);gap:19px;padding-block:25px 13px}.hero-art{aspect-ratio:1.93;object-position:center 57%}
+  .hero-content{padding:0}.hero h1{margin:8px 0 10px;font-size:clamp(36px,10.8vw,56px);letter-spacing:-.058em}.hero-copy{font-size:.97rem;line-height:1.4;margin-bottom:12px}
+diff --git a/static/elections.css b/static/elections.css
+new file mode 100644
+--- /dev/null
++++ b/static/elections.css
+@@ -0,0 +1,50 @@
++/* A civic register, fitted to the Black edition's typography and paperless layout. */
++.electoral,.electoral-admin{--e-note:var(--muted);--e-key:var(--mint);--e-rule:var(--line)}
++.electoral-head{display:flex;justify-content:space-between;align-items:end;gap:24px;padding-bottom:24px;border-bottom:1px solid var(--e-rule)}
++.electoral-head h1{font-size:clamp(46px,8vw,95px);margin:7px 0 10px}
++.electoral-head>div p:last-child{max-width:51ch}.electoral-cycle{display:grid;align-content:end;text-align:right;font-family:var(--mono);line-height:1.04}
++.electoral-cycle span{font-size:.73rem;letter-spacing:.14em;color:var(--e-note)}.electoral-cycle strong{color:var(--e-key);font-size:clamp(31px,5vw,62px)}
++.electoral-layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:clamp(25px,6vw,88px);padding-top:27px}
++.electoral-main,.electoral-side{min-width:0;overflow-wrap:anywhere}.electoral-stage{border-left:3px solid var(--e-key);padding:4px 0 5px 16px}
++.electoral h2{overflow-wrap:anywhere;line-height:1.12}.electoral-stage h2{margin:5px 0 8px;display:flex;gap:10px;align-items:baseline;font-size:clamp(25px,4.2vw,41px)}
++.electoral-stage-marker{width:7px;height:7px;background:var(--e-rule);flex:none}.electoral-stage-marker.live{background:var(--e-key)}
++.electoral-stage .electoral-turn,.electoral-stage .quiet-box,.electoral-stage .button{margin-top:11px}
++.electoral-turn span{color:var(--e-note)}.electoral-ledger{margin-top:34px}.electoral-ledger h2,.electoral-side h2{font-size:clamp(25px,3vw,34px);margin-bottom:13px}
++.electoral-list{padding:0;margin:0;list-style:none;border-top:1px solid var(--e-rule)}
++.electoral-list li{padding:11px 1px;border-bottom:1px solid var(--e-rule);display:grid;grid-template-columns:minmax(94px,.8fr) minmax(0,1.2fr);gap:16px;align-items:baseline}
++.electoral-nick{display:flex;gap:10px;align-items:baseline;overflow-wrap:anywhere}.electoral-nick .label{margin-top:2px;flex:none}
++.electoral-results{border-top:1px solid var(--e-rule)}.electoral-results details{border-bottom:1px solid var(--e-rule);padding:10px 0}
++.electoral-results summary{cursor:pointer}.electoral-results summary span{display:inline-block;color:var(--e-note);font-size:.84rem;margin-left:10px}
++.electoral-results details>p,.electoral-totals{margin:8px 0 0 13px}.electoral-totals>div{display:flex;justify-content:space-between;gap:12px;padding:4px 0;border-top:1px solid var(--line-soft);max-width:30em}.electoral-totals dd{margin:0;color:var(--e-key);font-family:var(--mono)}
++.electoral-side{background:var(--surface);align-self:start;border-block:1px solid var(--e-rule);padding:22px;overflow-wrap:anywhere}
++.electoral-side h2{margin:6px 0 10px}.electoral-name{color:var(--e-key);font-size:1.2rem;font-weight:720}
++.electoral-mandates{margin-top:20px;padding-top:17px;border-top:1px solid var(--e-rule)}.electoral-mandates h3{margin-bottom:11px;font-size:1.18rem;letter-spacing:-.02em}
++.electoral-mandates article+article{margin-top:14px;border-top:1px solid var(--line-soft);padding-top:12px}.electoral-mandates h4,.electoral-work-row h4{margin:0 0 6px;font-size:1rem}
++.electoral-mandates small,.electoral-alerts small{display:block;color:var(--e-note);margin-top:5px}
++.electoral-footnote{margin-top:20px;color:var(--e-note);font-size:.81rem}.electoral-muted{color:var(--e-note)}
++.electoral-empty{padding:22px;border:1px solid var(--e-rule);max-width:640px;margin-top:22px;overflow-wrap:anywhere}
++.electoral-empty h1,.electoral-empty h2{font-size:clamp(26px,4.5vw,43px);margin-bottom:10px;line-height:1.1}.electoral-empty .button,.electoral-empty p+p,.electoral-empty .text-link{margin-top:13px}.electoral-empty .text-link{display:inline-block}
++.electoral-admin-summary{gap:12px}.electoral-admin-summary h2{margin:4px 0 5px}.electoral-admin .dash-head h1{line-height:1.12}
++.electoral-admin-section{border-top:1px solid var(--e-rule);padding:16px 0 0;margin-top:24px}.electoral-admin-section h3{margin-bottom:9px}
++.electoral-admin-section .operator-actions{margin-top:10px}.electoral-form{border-left:2px solid var(--e-rule);padding-left:12px;margin:10px 0}
++.electoral-form .button{justify-self:start}.electoral-form .electoral-confirm{display:flex;align-items:center;gap:9px}
++.electoral-form .electoral-confirm input{width:auto;min-height:auto;accent-color:var(--e-key)}
++.electoral-work-row{overflow-wrap:anywhere}.electoral-work-row+.electoral-work-row{border-top:1px solid var(--line-soft);padding-top:12px;margin-top:12px}
++.electoral-receipt{border-left:3px solid var(--e-key)}.electoral-alerts{margin:0;padding-left:22px;color:var(--warn)}
++.electoral-alerts li+li{margin-top:9px}.electoral-pagination{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px}
++.electoral-admin .table-wrap td{overflow-wrap:anywhere}.electoral-admin .table-wrap th{min-width:75px}
++@media(max-width:700px){.electoral-layout{grid-template-columns:minmax(0,1fr)}.electoral-side{padding:16px}.electoral-results summary span{display:block;margin-left:13px}.electoral-head{align-items:center}}
++@media(max-width:420px){.electoral-list li{gap:4px;grid-template-columns:minmax(0,1fr)}.electoral-layout{gap:24px}.electoral-admin .dash-head{align-items:start}}
++.electoral-cell-label{display:none}
++@media(max-width:620px){
++ .electoral-audit-table table,.electoral-audit-table tbody{display:block;min-width:0;width:100%}
++ .electoral-audit-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
++ .electoral-audit-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;border-bottom:1px solid var(--e-rule);padding:10px 11px}
++ .electoral-audit-table tbody tr:last-child{border-bottom:0}
++ .electoral-admin .electoral-audit-table td{border:0;padding:0;max-width:none;min-width:0}
++ .electoral-audit-table td:nth-child(2){text-align:right}
++ .electoral-audit-table td:nth-child(n+3){grid-column:1/-1}
++ .electoral-audit-table td:nth-child(3){font-weight:690}
++ .electoral-audit-table .electoral-audit-reason{color:var(--secondary)}
++ .electoral-audit-table .electoral-cell-label{display:inline;color:var(--muted);font-size:.82rem;margin-right:6px}
++}
+diff --git a/deploy/nginx/copimine-black-public.conf b/deploy/nginx/copimine-black-public.conf
+--- a/deploy/nginx/copimine-black-public.conf
++++ b/deploy/nginx/copimine-black-public.conf
+@@ -4,6 +4,7 @@
+ location = /api/health { include /etc/nginx/snippets/copimine-black-proxy.conf; }
+ location = /api/status { include /etc/nginx/snippets/copimine-black-proxy.conf; }
+ location = /api/admin/live { include /etc/nginx/snippets/copimine-black-proxy.conf; }
++location = /api/elections { limit_except GET { deny all; } include /etc/nginx/snippets/copimine-black-proxy.conf; }
+ location / { include /etc/nginx/snippets/copimine-black-proxy.conf; }
+ # Replace the current legacy `/api/` location with this closed prefix. Safe
+ # legacy routes for CM/map are exact declarations from separate include files.
+diff --git a/deploy/web.env.example b/deploy/web.env.example
+--- a/deploy/web.env.example
++++ b/deploy/web.env.example
+@@ -24,3 +24,6 @@
+ # Leave empty until a representative ordinary player reaches these exact blocks.
+ AR_PICKUP_LABEL=
+ AR_BANK_LABEL=
++
++# Keep disabled until the matching native election bridge is verified.
++COPIMINE_ELECTION_ADMIN_WRITES=0

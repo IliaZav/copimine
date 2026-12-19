@@ -1,0 +1,59 @@
+{
+  "termEnd": 1798908508075,
+  "president": "LocalQuartz",
+  "notice": "Инициативы президента публикуются после проверки комиссией.",
+  "candidates": [
+    {
+      "program": "Publish a market guide.",
+      "name": "LocalCopper",
+      "votes": 0
+    },
+    {
+      "program": "Improve roads around local spawn.",
+      "name": "LocalQuartz",
+      "votes": 2
+    }
+  ],
+  "phase": "PRESIDENT",
+  "round": 2,
+  "cycle": 9,
+  "revision": 15,
+  "history": [
+    {
+      "cycle": 9,
+      "round": 2,
+      "outcome": "CONFIRMED",
+      "turnout": 2,
+      "totals": [
+        {
+          "name": "LocalQuartz",
+          "votes": 2
+        },
+        {
+          "name": "LocalCopper",
+          "votes": 0
+        }
+      ],
+      "time": 1797698908075
+    },
+    {
+      "cycle": 9,
+      "round": 1,
+      "outcome": "RUNOFF",
+      "turnout": 2,
+      "totals": [
+        {
+          "name": "LocalCopper",
+          "votes": 1
+        },
+        {
+          "name": "LocalQuartz",
+          "votes": 1
+        }
+      ],
+      "time": 1797698907791
+    }
+  ],
+  "turnout": 2,
+  "mandates": []
+}

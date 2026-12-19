@@ -1,0 +1,33 @@
+{
+  "scope": "candidate-only web new-account quota, Fabric server audit, nginx auth dry-run",
+  "pinnedSource": "9f6db99777e99d15a54149f6eb7565fa4931ef21",
+  "compiledAgainst": "d0d211bff1b51ce442f050a9b5d467a637348f7a02ddbdff3bf42e2e75312e02",
+  "fileHashes": {
+    "README.md": "6f3e126f6139112afa367ad5dd0ba8a78f273ac6bc187a1214c11f5ba2da08b7",
+    "apply-black.py": "c394858f1220164a00706080e4d942502cae51e1b91b648645f9ea39147394e0",
+    "fabric/build.sh": "4752687142b956b8211956c10eb58ec5c0f31739b4ea889c8c4427684b9c4e69",
+    "fabric/preflight.sh": "e2f6fcaa6e72c6b14b2cb5b1781dd449a75a17dbd271d97a505d0d543550ec45",
+    "fabric/resources/copimine.movement-audit.server.mixins.json": "bc42f672b636af6b294581a731f1dbb0934dedaf59ede65d6e1eed8f35673c03",
+    "fabric/resources/fabric.mod.json": "16692a6f2fa66b3952569e7eea826ab6ad44da5062382b374ddbd2858ab9ce36",
+    "fabric/src/me/copimine/defense/GroundStrideReview.java": "1661029a1841ffb140558c20fddd1d4eb76bbbd0c884f3d393d1ca736f40d5b3",
+    "fabric/src/me/copimine/defense/MovementAuditModule.java": "c7335e7233df4397c53f3c9ea6756c3496dd01e67c4c42cc5ef451310e69e2be",
+    "fabric/src/me/copimine/defense/mixin/MovementGraceMixin.java": "cc39ce862bf29bc2cc6bcdcb70b24af54bb33341020fda25b3b2fefbc0f9d6f0",
+    "fabric/tests/DefensePreflight.java": "9ac143c0b745a37d09716592c981624b659cce110943c86d11b81db292106384",
+    "fabric/tests/me/copimine/defense/GroundStrideContract.java": "f57e4d8c6f6dfba58780000de5a81d0f06cdf4d8644235b785ddc9b432da2094",
+    "nginx/quota-location-candidate.conf": "93c69fa474254d75efe37151815da1a8bbdd8e7219f1583399d3cd1480913e61",
+    "nginx/quota-zone-candidate.conf": "4c8c32b307dc8b5681eacbca9865b21ec09000e169ff14c5386a69034a487d58",
+    "tests/quota_black_integration.py": "c6dc1736002027da0d478d61dc185c7fd02b71f187127cd59a28da03f8f24617",
+    "tests/quota_pg.py": "cce304bbcf71f0f7503df49c9c7cd5f525859980c643a76fc2b5de15371a6d03",
+    "tests/run-quota.sh": "f2a09887101d90fe65cfa35cd9ddc185f999ccc3931540d8b64898b83cfe9730",
+    "web/admin-quota.html": "5572f3ef4c8a882b42c92c557e1f716727e864954c640864921999c8b9e9b596",
+    "web/quota.py": "859f83ef5fbb14693d64b0b22e340526c6b614d2f765e1a7b03d07398abf4885",
+    "web/quota.sql": "ef38bf88e50bccb358c7c12ba5528de226711b66260fa0b80774bb895129c0b4",
+    "web/quota_admin.py": "6085cc2ca67511e9b1e13918e0859d7f930f712960ec269b18412fe90a016d79"
+  },
+  "fabricArtifact": {
+    "name": "copimine-defense-observe-0.1.0.jar",
+    "sha256": "4ea8cc5a0734fe490ac419cb98aeeb74f797566a72f0d96eb61a6f58be39173e"
+  },
+  "liveChanges": false,
+  "enforcementCertified": false
+}

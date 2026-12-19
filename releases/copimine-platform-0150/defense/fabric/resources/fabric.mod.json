@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_defense_observe",
+  "version": "0.1.0",
+  "name": "CopiMine Defense Review",
+  "description": "Optional, audit-only authorized server observations.",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.defense.MovementAuditModule"]},
+  "mixins": ["copimine.movement-audit.server.mixins.json"],
+  "depends": {"fabricloader": ">=0.20.1", "minecraft": "26.4", "java": ">=25", "copimine_rift": "0.14.9+26.4"}
+}

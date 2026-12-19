@@ -1,0 +1,56 @@
+{
+  "cycle": 10,
+  "revision": 16,
+  "history": [
+    {
+      "cycle": 9,
+      "round": 2,
+      "outcome": "ANNULLED",
+      "turnout": 2,
+      "totals": [],
+      "time": 1797698950329
+    },
+    {
+      "cycle": 9,
+      "round": 2,
+      "outcome": "CONFIRMED",
+      "turnout": 2,
+      "totals": [
+        {
+          "name": "LocalQuartz",
+          "votes": 2
+        },
+        {
+          "name": "LocalCopper",
+          "votes": 0
+        }
+      ],
+      "time": 1797698908075
+    },
+    {
+      "cycle": 9,
+      "round": 1,
+      "outcome": "RUNOFF",
+      "turnout": 2,
+      "totals": [
+        {
+          "name": "LocalCopper",
+          "votes": 1
+        },
+        {
+          "name": "LocalQuartz",
+          "votes": 1
+        }
+      ],
+      "time": 1797698907791
+    }
+  ],
+  "turnout": 0,
+  "mandates": [],
+  "termEnd": 0,
+  "president": "",
+  "notice": "Новый цикл ещё не открыт.",
+  "candidates": [],
+  "phase": "IDLE",
+  "round": 1
+}

@@ -1,0 +1,28 @@
+<section class="stack" aria-labelledby="net-quota-title">
+<h2 id="net-quota-title">Новые аккаунты на одной сети</h2>
+<p>Лимит применяется только при подтверждении регистрации. Вход и восстановление существующих аккаунтов не ограничиваются. Адреса здесь не показываются.</p>
+{% if net_quota.mode=='locked' %}
+<p class="quiet-box">Чтобы увидеть правила, заново войдите с кодом второго фактора.</p>
+{% elif net_quota.mode=='unbound' %}
+<p class="quiet-box">Учёт ещё не подключён: нужно подтвердить источник адресов.</p>
+{% else %}
+<p class="quiet-box">{{ 'Наблюдение: записываем превышения, но не запрещаем регистрацию.' if net_quota.mode=='observe' else 'Ограничение включено для новых регистраций.' }}</p>
+<form class="stack narrow-form" method="get" action="/admin"><input type="hidden" name="view" value="settings">
+<label>Код из сообщения о лимите<input name="quota_ref" maxlength="16" minlength="16" value="{{ net_quota.reference or '' }}" required></label>
+<button class="button outline">Найти сеть</button></form>
+{% for b in net_quota.rows %}
+<details class="quiet-box"><summary>Сеть <span class="mono">{{ b.bucket[:12] }}</span> · {{ b.occupied }} из {{ b.capacity }}</summary>
+<form class="stack narrow-form" method="post" action="/action/account-quota">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="bucket" value="{{ b.bucket }}"><input type="hidden" name="revision" value="{{ b.revision }}">
+<label>Базовый лимит (пусто — 3)<input name="capacity" type="number" step="1" min="0" max="100" value="{{ '' if b.base_override is none else b.base_override }}"></label>
+<label>Номер заявки<input name="ticket" required minlength="8" maxlength="100" placeholder="quota-0001"></label>
+<label><input name="confirm" type="checkbox" value="1" required> Изменить правила только для новых регистраций</label>
+<button class="button outline">Сохранить лимит</button>
+</form></details>
+{% else %}<p>{{ "Такой код не найден." if net_quota.reference else "Подтверждённых регистраций пока нет." }}</p>{% endfor %}
+{% if net_quota.audit %}
+<details class="quiet-box"><summary>Последние события</summary>
+<ul>{% for e in net_quota.audit %}<li>{{ e.created_s|datefmt }} · <span class="mono">{{ e.bucket[:12] }}</span> · {{ {'quota.denied':'Регистрация ограничена','quota.would-deny':'Лимит превышен в режиме наблюдения','quota.override':'Изменён лимит','quota.slot-paid':'Добавлено место'}[e.action] }}{% if e.details.ticket %} · {{ e.details.ticket }}{% endif %}{% if e.actor_id %} · оператор {{ e.actor_id[:12] }}{% endif %}</li>{% endfor %}</ul>
+</details>{% endif %}
+{% endif %}
+</section>

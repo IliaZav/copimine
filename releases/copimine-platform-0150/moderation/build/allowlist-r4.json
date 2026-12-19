@@ -1,0 +1,28 @@
+{
+  "baseSha256": "d0d211bff1b51ce442f050a9b5d467a637348f7a02ddbdff3bf42e2e75312e02",
+  "candidateSha256": "7da8f61ba5d26696e21355871aa403ce893ecba024a521f25a05c09a076cbecd",
+  "changed": [
+    "copimine.moderation.server.mixins.json",
+    "fabric.mod.json",
+    "me/copimine/fabric/moderation/AppendLog.class",
+    "me/copimine/fabric/moderation/BlockAudit$Preview.class",
+    "me/copimine/fabric/moderation/BlockAudit$Scope.class",
+    "me/copimine/fabric/moderation/BlockAudit.class",
+    "me/copimine/fabric/moderation/CaseAudit$1.class",
+    "me/copimine/fabric/moderation/CaseAudit.class",
+    "me/copimine/fabric/moderation/ModerationMenu.class",
+    "me/copimine/fabric/moderation/ModerationModule$1.class",
+    "me/copimine/fabric/moderation/ModerationModule.class",
+    "me/copimine/fabric/moderation/ModerationPolicy$Case.class",
+    "me/copimine/fabric/moderation/ModerationPolicy$Change.class",
+    "me/copimine/fabric/moderation/ModerationPolicy$Edit.class",
+    "me/copimine/fabric/moderation/ModerationPolicy$Key.class",
+    "me/copimine/fabric/moderation/ModerationPolicy$Outcome.class",
+    "me/copimine/fabric/moderation/ModerationPolicy$Penalty.class",
+    "me/copimine/fabric/moderation/ModerationPolicy$Restore.class",
+    "me/copimine/fabric/moderation/ModerationPolicy.class",
+    "me/copimine/fabric/moderation/mixin/AuditBlockMutation.class",
+    "me/copimine/fabric/moderation/mixin/AuditPlayerBreak.class",
+    "me/copimine/fabric/moderation/mixin/AuditPlayerPlacement.class"
+  ]
+}

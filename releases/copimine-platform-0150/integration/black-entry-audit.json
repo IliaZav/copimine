@@ -1,0 +1,59 @@
+{
+  "baseAppSha256": "f0e73787cec2588618940c4f7aa2af8612818e1def07c7026c517ad21c45a0af",
+  "layers": {
+    "elections": {
+      "deploy/nginx/copimine-black-public.conf": "e52c6bb19b4268fc5aeeba276a44bf80d19ce7f3b0864ad1027b230e1edc3e8b",
+      "deploy/web.env.example": "6794785e769157bc0b2c298dc541174fbecbd11bd7df1f15f70ac49eaeec9d71",
+      "static/elections.css": "42b08e5fdae3ec12e5e03083da326bfbf17a0878ddceda4452a6c6b454cd4dfd",
+      "static/site.css": "6ef000dfc1c2096c727209b89bbd7b0f77423db174f63e1f2d47f4869ed61ee0",
+      "templates/admin.html": "720998a31d559a85ad39faebb15121f1e94d146a8d542cbd7594f5ec983a00ee",
+      "templates/base.html": "b15e43ef68b5b3a8c6bb92354caf2e1193ceda7eac4290b7dd25997acd8bc528",
+      "templates/election_admin.html": "0335799eff8071bbc974eb9eff9338d38f4d8741e502f574f2d580b19b5d7953",
+      "templates/election_retry.html": "d0efa764d4a1ebdc000c5ccbb75fd55a76bd3640227565eb4a68f96b71285f1e",
+      "templates/elections.html": "815222a4a3bb17d4e2dcb7adb29452ba77f1f85c39a407234d69a41570ddf6ce",
+      "web/app.py": "e9cad1efc2a86aba936b389cb6e04fc18cff9ca44c99f75f91e400f793a40ee2",
+      "web/election_web.py": "509be3126bc370f864d0f9859ac422a5b60bf4ba2db048d97ba568ec417d95e2"
+    },
+    "quota": {
+      "templates/admin-quota.html": "5572f3ef4c8a882b42c92c557e1f716727e864954c640864921999c8b9e9b596",
+      "templates/admin.html": "7da7acccd65072148f19f63534244627d40153bc992c90858183966ac3b3f866",
+      "web/account.py": "18d9c4c8143563ed45f70887ef5971189f4b52558d1e10f9c9ce00c2cd33aeda",
+      "web/app.py": "3bfa85a76d43e8e762451c5a29967576567df64d2f7e1c531e3169160347774c",
+      "web/migrate.py": "23dec55ba7792863ebc244e70ec87acc980129510309bdda813b8f86bb565d23",
+      "web/quota.py": "859f83ef5fbb14693d64b0b22e340526c6b614d2f765e1a7b03d07398abf4885",
+      "web/quota.sql": "ef38bf88e50bccb358c7c12ba5528de226711b66260fa0b80774bb895129c0b4",
+      "web/quota_admin.py": "6085cc2ca67511e9b1e13918e0859d7f930f712960ec269b18412fe90a016d79"
+    },
+    "cm": {
+      "deploy/web.env.example": "0b09857f664437db8b0bc3614b521d773f23ed27d760508a36a5a098cbb1f7a4",
+      "templates/admin-cm.html": "f59cdb30825456f5ae016d5e250da2e9f7dc98d34a611cc30f600595018b0bf9",
+      "templates/admin.html": "2e77959fe5ca24b1aac4d0a74d7361d6f734d84484c20263bdf6ec880ec7df31",
+      "web/app.py": "4ff1c7fa3b4d2bac78346f2df4ec9dd9bea65604e8156b560aa307c2927cd4ee",
+      "web/cm_admin.py": "c30c715dc46e79ba7de1c8c12efea975be09cdfabcce3e34a462f591c98372f2",
+      "web/cm_admin.sql": "ed91e66f2e8dda14ff272bdbcfe565cd63941e175106c0fc6163e316ceb40d12",
+      "web/migrate.py": "e6883326bdd78b6bc3452f217027bebf98fa8bede224cdacfe4a4a37987c94e7"
+    }
+  },
+  "combined": {
+    "deploy/nginx/copimine-black-public.conf": "e52c6bb19b4268fc5aeeba276a44bf80d19ce7f3b0864ad1027b230e1edc3e8b",
+    "deploy/web.env.example": "99e191abfefaee85d52ed3c8d8a46f84b47a8072da3bb9b376ee59e907f9b264",
+    "static/elections.css": "42b08e5fdae3ec12e5e03083da326bfbf17a0878ddceda4452a6c6b454cd4dfd",
+    "static/site.css": "6ef000dfc1c2096c727209b89bbd7b0f77423db174f63e1f2d47f4869ed61ee0",
+    "templates/admin-cm.html": "f59cdb30825456f5ae016d5e250da2e9f7dc98d34a611cc30f600595018b0bf9",
+    "templates/admin-quota.html": "5572f3ef4c8a882b42c92c557e1f716727e864954c640864921999c8b9e9b596",
+    "templates/admin.html": "3e53415e069d82c3c52a1c83f85e1f20581d3837f9cb2b9b203e4ea9d8669905",
+    "templates/base.html": "b15e43ef68b5b3a8c6bb92354caf2e1193ceda7eac4290b7dd25997acd8bc528",
+    "templates/election_admin.html": "0335799eff8071bbc974eb9eff9338d38f4d8741e502f574f2d580b19b5d7953",
+    "templates/election_retry.html": "d0efa764d4a1ebdc000c5ccbb75fd55a76bd3640227565eb4a68f96b71285f1e",
+    "templates/elections.html": "815222a4a3bb17d4e2dcb7adb29452ba77f1f85c39a407234d69a41570ddf6ce",
+    "web/account.py": "18d9c4c8143563ed45f70887ef5971189f4b52558d1e10f9c9ce00c2cd33aeda",
+    "web/app.py": "4dc105f433544398663df55ea46091e662e99ddd384f2eca4e7d3f91089e6620",
+    "web/cm_admin.py": "c30c715dc46e79ba7de1c8c12efea975be09cdfabcce3e34a462f591c98372f2",
+    "web/cm_admin.sql": "ed91e66f2e8dda14ff272bdbcfe565cd63941e175106c0fc6163e316ceb40d12",
+    "web/election_web.py": "509be3126bc370f864d0f9859ac422a5b60bf4ba2db048d97ba568ec417d95e2",
+    "web/migrate.py": "2d31408d109820381c5b6ea8ffe3978d21c9ebfc5ad314dc0b4f63add4067321",
+    "web/quota.py": "859f83ef5fbb14693d64b0b22e340526c6b614d2f765e1a7b03d07398abf4885",
+    "web/quota.sql": "ef38bf88e50bccb358c7c12ba5528de226711b66260fa0b80774bb895129c0b4",
+    "web/quota_admin.py": "6085cc2ca67511e9b1e13918e0859d7f930f712960ec269b18412fe90a016d79"
+  }
+}

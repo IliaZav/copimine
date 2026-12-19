@@ -37,6 +37,8 @@ class Config:
     client_sha256:str=""
     game_address:str="copimine.ru:25565"
     legacy_cm_url:str=""
+    ar_pickup_label:str=""
+    ar_bank_label:str=""
     def __post_init__(self):
         u=urlsplit(self.origin)
         if not (self.dsn and len(self.secret)>=32 and u.scheme in ("https","http") and u.hostname and not (u.username or u.password or u.path or u.query or u.fragment) and (u.port is None or u.port>0)):raise ValueError("Configure DATABASE_URL, SECRET_KEY (>=32) and SITE_PUBLIC_URL")
@@ -47,6 +49,8 @@ class Config:
             if link:
                 p=urlsplit(link)
                 if (p.scheme and (p.scheme!="https" or not p.hostname or p.username or p.password)) or (not p.scheme and not re.fullmatch(r"/[A-Za-z0-9_/+.,-]*",link)):raise ValueError("Expected HTTPS or simple local URL")
+        for label in (self.ar_pickup_label,self.ar_bank_label):
+            if len(label)>160 or any(ord(c)<32 or 127<=ord(c)<160 for c in label):raise ValueError("Invalid verified game location label")
         if self.client_sha256 and not re.fullmatch(r"[a-f0-9]{64}",self.client_sha256):raise ValueError("Invalid client digest")
         if not self.smtp_tls and self.smtp_host not in {"","localhost","127.0.0.1","::1"}:raise ValueError("Remote SMTP needs TLS")
     @classmethod
@@ -56,7 +60,8 @@ class Config:
             e("SITE_SCHEMA","public"),e("POSTGRES_SCHEMA","copimine"),int(e("COPIMINE_ECONOMY_PORT","25843")),int(e("COPIMINE_SITE_BRIDGE_PORT","25845")),
             e("COPIMINE_ECONOMY_TOKEN",""),e("COPIMINE_SITE_BRIDGE_TOKEN",""),e("SMTP_HOST",""),int(e("SMTP_PORT","587")),
             e("SMTP_FROM","CopiMine <noreply@copimine.ru>"),e("SMTP_USERNAME",""),e("SMTP_PASSWORD",""),e("SMTP_STARTTLS","1")=="1",
-            e("CPM_LOCAL_INSECURE","0")=="1",e("MAP_PUBLIC_URL",""),e("CLIENT_RELEASE_URL",""),e("CLIENT_RELEASE_SHA256",""),e("MINECRAFT_ADDRESS","copimine.ru:25565"),e("LEGACY_CM_URL",""))
+            e("CPM_LOCAL_INSECURE","0")=="1",e("MAP_PUBLIC_URL",""),e("CLIENT_RELEASE_URL",""),e("CLIENT_RELEASE_SHA256",""),e("MINECRAFT_ADDRESS","copimine.ru:25565"),e("LEGACY_CM_URL",""),
+            e("AR_PICKUP_LABEL","").strip(),e("AR_BANK_LABEL","").strip())
     @contextmanager
     def db(self):
         with psycopg.connect(self.dsn,row_factory=dict_row,connect_timeout=3) as db:

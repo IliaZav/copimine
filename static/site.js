@@ -50,7 +50,7 @@ function renderStatus(root,state){
   for(const p of online&&Array.isArray(state.onlinePlayers)?state.onlinePlayers:[]){
     if(typeof p.name!=='string'||!uuid.test(p.uuid))continue;
     const row=el('tr');row.dataset.player=p.name;
-    const dest=el('a','Карточка ','text-link'), arrow=el('span','↗','arrow');arrow.setAttribute('aria-hidden','true');dest.append(arrow);dest.href='/admin/player/'+p.uuid;
+    const dest=el('a','Открыть','text-link');dest.href='/admin/player/'+p.uuid;
     const a=el('td',p.name), b=el('td',p.uuid,'mono subtle'),c=el('td');c.append(dest);row.append(a,b,c);rows.push(row);
   }
   if(!rows.length){const row=el('tr'),cell=el('td',online?'Нет подтверждённых игроков.':'Нет свежих данных с сервера.');cell.colSpan=3;row.append(cell);rows.push(row);}

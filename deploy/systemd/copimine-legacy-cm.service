@@ -1,0 +1,30 @@
+[Unit]
+Description=CopiMine independently retained CM-only shop
+After=network.target copimine-site.service
+
+[Service]
+Type=simple
+User=copimine-site
+Group=copimine
+WorkingDirectory=/opt/copimine-site
+EnvironmentFile=/etc/copimine-site.env
+EnvironmentFile=/etc/copimine-0125-native-bridge.env
+Environment=COPIMINE_LEGACY_SITE_ROOT=/opt/copimine-site PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/copimine-site/.venv/bin/python -m uvicorn legacy_cm:create_cm_app --app-dir /opt/copimine-black/current/deploy --factory --host 127.0.0.1 --port 25848 --proxy-headers --forwarded-allow-ips=127.0.0.1 --no-access-log --no-server-header
+Restart=on-failure
+RestartSec=4s
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

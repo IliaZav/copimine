@@ -345,7 +345,7 @@ def main():
             web_dsn=f"postgresql://web_fixture:{web_pw}@{HOST}:{pg_port}/postgres"
             en={"PATH":os.environ.get("PATH","/usr/bin:/bin"),"HOME":str(home),"LANG":"C.UTF-8",
                 "PYTHONPATH":os.pathsep.join(map(str,(ROOT,ROOT/".deps",PYQA))),"PYTHONDONTWRITEBYTECODE":"1",
-                "DATABASE_URL":web_dsn,"SITE_SECRET_KEY":secret,"SITE_PUBLIC_URL":origin,"CPM_LOCAL_INSECURE":"1",
+                "DATABASE_URL":web_dsn,"SITE_SECRET_KEY":secret,"SITE_PUBLIC_URL":origin,"CPM_LOCAL_INSECURE":"1","AR_PICKUP_LABEL":"Прилавок тестовой арены", "AR_BANK_LABEL":"Терминал тестовой арены",
                 "SITE_SCHEMA":"web_smoke","POSTGRES_SCHEMA":"copimine","SMTP_HOST":HOST,"SMTP_PORT":str(smtp_port),
                 "SMTP_FROM":"CopiMine fixture <sender@example.invalid>","SMTP_STARTTLS":"0",
                 "COPIMINE_SITE_BRIDGE_PORT":str(bridge_port),"COPIMINE_SITE_BRIDGE_TOKEN":native.token,

@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 from datetime import datetime,timezone
 from pathlib import Path
-import hmac,re
+import hmac,json,re
 import psycopg
 from fastapi import FastAPI,HTTPException,Request
 from fastapi.responses import HTMLResponse,JSONResponse,RedirectResponse,Response
@@ -20,11 +20,27 @@ def datefmt(value):
     except (TypeError,ValueError,OverflowError,OSError):return '—'
 JINJA.filters['datefmt']=datefmt
 JINJA.filters['ar']=lambda v:f'{v:,}'.replace(',','\u202f') if type(v) is int else '—'
+
+def _icon_coordinates():
+    try: data=json.loads((ROOT/'static'/'media'/'item-atlas.json').read_text())
+    except (OSError,ValueError):return {},{}
+    def valid(items):
+        if not isinstance(items,dict):return {}
+        return {key:(p[0],p[1]) for key,p in items.items() if re.fullmatch(r'[a-z0-9_]{1,80}',key)
+                and isinstance(p,list) and len(p)==2 and type(p[0]) is int and type(p[1]) is int and 0<=p[0]<8 and 0<=p[1]<10}
+    return valid(data.get('exact')),valid(data.get('base'))
+_ITEM_ART,_ITEM_BASE=_icon_coordinates()
+def item_icon(item):
+    ident=str(item.get('id','')).lower()
+    material=str(item.get('material','')).lower().removeprefix('minecraft:')
+    cell=_ITEM_ART.get(ident) or _ITEM_BASE.get(material)
+    return f' ix{cell[0]} iy{cell[1]}' if cell is not None else ''
+JINJA.globals['item_icon']=item_icon
 TABS={'overview':'Обзор','bank':'Банк','orders':'Заказы','skin':'Скин','connect':'Привязка'}
 NOTICES={'linked':'Minecraft привязан. Банк и скин доступны в кабинете.','link-sent':'Код отправлен в игровой чат. Он действует пять минут.',
          'skin-saved':'Скин записан. Игровой клиент подхватит изменение при следующей синхронизации, если она доступна.',
          'skin-reset':'Пользовательский скин удалён. После синхронизации игра вернёт обычный скин.',
-         'pin':'Банковский PIN сохранён.','transfer':'Игровой банк подтвердил перевод.','purchase':'Покупка оплачена. Заберите предмет у прилавка лавки в игре.',
+         'pin':'Банковский PIN сохранён.','transfer':'Игровой банк подтвердил перевод.','purchase':'Покупка оплачена. Статус выдачи и путь к лавке есть в заказах.',
          'moderated':'Игровой сервер подтвердил действие.','maint':'Настройки обслуживания сайта сохранены.','confirmed':'Почта подтверждена.',
          'reset':'Пароль обновлён.','web-block':'Доступ к сайту обновлён. Старые сессии отозваны.'}
 OP_CAP=75_000
@@ -239,6 +255,7 @@ def create_app(cfg=None):
                     if not re.fullmatch(r'[0-9]{1,19}',n) or not re.fullmatch(r'[a-f0-9]{32}',key):fail(400,'Проверьте целую сумму и обновите форму при необходимости.')
                     if operation=='transfer':
                         bank.transfer(cfg,u2,field('recipient').strip(),int(n),field('pin'),key);return notice('/account/bank','transfer')
+                    if not cfg.ar_pickup_label:fail(503,'Покупка пока недоступна: точка выдачи в игре не подтверждена. Списание не выполнялось.')
                     if admin.maintenance(cfg)['enabled']:fail(503,'Покупки временно приостановлены. Выдача оплаченных предметов не меняется.')
                     bank.purchase(cfg,u2,field('item_id'),int(n),field('pin'),key);return notice('/account/orders','purchase')
                 if operation=='admin':

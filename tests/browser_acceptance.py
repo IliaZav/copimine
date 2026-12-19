@@ -33,7 +33,7 @@ def visual(origin,dsn,secret,cfg,sink,native):
             if cap:p.screenshot(path=str(out/cap),full_page=True,animations='disabled')
         visit(d,'/','01-desktop-home.png');visit(m,'/','02-mobile-home.png')
         for p in (d,m):
-            assert p.get_by_role('heading',name='Заходи в наш мир.').is_visible()
+            assert p.get_by_role('heading',name='Свой город. Общий Разлом.').is_visible()
             assert p.locator('.hero-art').evaluate('el => el.complete && el.naturalWidth===1006')
             assert p.locator('a[href="/play"]').first.is_visible()
         visit(m,'/register','03-mobile-registration.png')

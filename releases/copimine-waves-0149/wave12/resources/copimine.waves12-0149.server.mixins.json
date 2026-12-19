@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.fabric.waves12.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": ["RiftEarlyWaveMixin", "WatcherRuptureVisibilityMixin"],
+  "injectors": {"defaultRequire": 1}
+}

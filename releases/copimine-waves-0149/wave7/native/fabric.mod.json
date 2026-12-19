@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_trials_native_test",
+  "version": "1.0.0",
+  "name": "CopiMine Native Wardens, Echoes, Marksmen and Archmage witness (test only)",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.fabric.test.WaveSevenWitness"]},
+  "mixins": ["copimine-trial-native.mixins.json"],
+  "depends": {"fabricloader":"*", "fabric-api":"*", "minecraft":"26.4", "copimine_rift":"*"}
+}

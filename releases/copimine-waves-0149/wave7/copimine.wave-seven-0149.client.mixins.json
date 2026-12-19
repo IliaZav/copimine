@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.patch.wave7.client",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["WaveSevenMesh0149Mixin", "WaveSevenEchoTint0149Mixin", "WaveSevenEchoEyes0149Mixin"],
+  "injectors": { "defaultRequire": 1 }
+}

@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.client.waves12mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["CarrierThreadMixin", "WatcherSceneClockMixin", "WatcherRuptureClockClientMixin", "WatcherAshMeshMixin"],
+  "injectors": {"defaultRequire": 1}
+}

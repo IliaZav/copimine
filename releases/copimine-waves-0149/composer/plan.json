@@ -1,0 +1,102 @@
+{
+  "base": "runtime/release.jar",
+  "layers": [
+    {
+      "name": "waves-1-2",
+      "file": "wave12/waves12-overlay.jar",
+      "sha256": "15c990b54a59ad78ac3e81ab15d217dc521415ba09526509e331fa42bbecae08",
+      "mode": "full",
+      "paths": [
+        "copimine.waves12-0149.client.mixins.json",
+        "copimine.waves12-0149.server.mixins.json",
+        "me/copimine/client/CarrierThreadMesh.class",
+        "me/copimine/client/RuptureAshMesh.class",
+        "me/copimine/client/waves12mixin/CarrierThreadMixin.class",
+        "me/copimine/client/waves12mixin/WatcherAshMeshMixin.class",
+        "me/copimine/client/waves12mixin/WatcherRuptureClockClientMixin.class",
+        "me/copimine/client/waves12mixin/WatcherSceneClockMixin.class",
+        "me/copimine/fabric/event/ChargeChannel$Hold.class",
+        "me/copimine/fabric/event/ChargeChannel$Progress.class",
+        "me/copimine/fabric/event/ChargeChannel.class",
+        "me/copimine/fabric/waves12/FocusMaterial.class",
+        "me/copimine/fabric/waves12/WatcherDeathVisibility.class",
+        "me/copimine/fabric/waves12/mixin/RiftEarlyWaveMixin.class",
+        "me/copimine/fabric/waves12/mixin/WatcherRuptureVisibilityMixin.class"
+      ],
+      "registrations": {
+        "copimine.waves12-0149.server.mixins.json": "server",
+        "copimine.waves12-0149.client.mixins.json": "client"
+      }
+    },
+    {
+      "name": "waves-3-4",
+      "file": "wave34/out/wave34-candidate.jar",
+      "sha256": "ce56c1bcba015e3419c66031d02959ffa61ecfa5c52db81c117391a2ed90647a",
+      "mode": "full",
+      "paths": [
+        "assets/copimine/textures/effect/wave4_obelisk_atlas.png",
+        "assets/copimineclient/shaders/core/wave3_portal.fsh",
+        "me/copimine/client/WaveFourObeliskRenderer.class",
+        "me/copimine/client/WaveThreePortalRenderer.class",
+        "me/copimine/fabric/event/WaveFourCommit$Flight.class",
+        "me/copimine/fabric/event/WaveFourCommit.class",
+        "me/copimine/fabric/event/WaveFourEncounter$1.class",
+        "me/copimine/fabric/event/WaveFourEncounter$News.class",
+        "me/copimine/fabric/event/WaveFourEncounter$Shot.class",
+        "me/copimine/fabric/event/WaveFourEncounter$Stand.class",
+        "me/copimine/fabric/event/WaveFourEncounter.class",
+        "me/copimine/fabric/event/WaveThreePortalEncounter$1.class",
+        "me/copimine/fabric/event/WaveThreePortalEncounter.class"
+      ],
+      "registrations": {}
+    },
+    {
+      "name": "wave-5",
+      "file": "wave5/wave5-final.jar",
+      "sha256": "cea4e3607439027755dba2c5601e3905f8ec1bafc773270958825a3f01109904",
+      "mode": "full",
+      "paths": [
+        "me/copimine/client/WaveFiveFogClock.class",
+        "me/copimine/client/WaveFiveFogMesh.class",
+        "me/copimine/client/WaveFiveFogRenderer.class",
+        "me/copimine/fabric/event/WaveFiveEncounter.class"
+      ],
+      "registrations": {}
+    },
+    {
+      "name": "wave-6",
+      "file": "wave6/siege0149.witness.jar",
+      "sha256": "618bb4f0d00f6ec1ec894420e09aef003a53cffe1b0f70a89c19207c0daeeb61",
+      "mode": "full",
+      "paths": [
+        "me/copimine/fabric/SiegeBattery.class",
+        "me/copimine/fabric/SiegeBattery$Shot.class",
+        "me/copimine/fabric/SiegeBatteryWarning.class",
+        "me/copimine/client/SiegeSpellMesh.class",
+        "me/copimine/client/SiegeBatteryTellMesh.class"
+      ],
+      "registrations": {}
+    },
+    {
+      "name": "wave-7",
+      "file": "wave7/wave-seven-only.jar",
+      "sha256": "66e856dcdd90135076a52522052aed1a51f8e67a15db8f1ed6bc38225f31acdc",
+      "mode": "full",
+      "paths": [
+        "me/copimine/client/WaveSevenTrialLegibility0149$Lane.class",
+        "me/copimine/client/WaveSevenTrialLegibility0149.class",
+        "me/copimine/fabric/event/WaveSevenFrontFootprint.class",
+        "me/copimine/patch/wave7/client/WaveSevenEchoEyes0149Mixin.class",
+        "me/copimine/patch/wave7/client/WaveSevenEchoTint0149Mixin.class",
+        "me/copimine/patch/wave7/client/WaveSevenMesh0149Mixin.class",
+        "me/copimine/patch/wave7/server/WaveSevenFront0149Mixin.class",
+        "copimine.wave-seven-0149.server.mixins.json",
+        "copimine.wave-seven-0149.client.mixins.json"
+      ],
+      "registrations": {
+        "copimine.wave-seven-0149.server.mixins.json": "server",
+        "copimine.wave-seven-0149.client.mixins.json": "client"
+      }
+    }
+  ]
+}

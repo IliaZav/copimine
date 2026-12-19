@@ -1,0 +1,9 @@
+SIEGE_W6_STOCK_MESH_SEAM_PASS edits=1 exactStockSha=d558c93e95ab265106fa41bad06032ac7d87c14c13e339226eea88a758d25eff
+{"baseSha": "8f7546902a8ff52a3345f7be327b4c8b19e7d705f87e877ca433d17a9a5fe1df", "changed": {"me/copimine/client/SiegeBatteryTellMesh.class": "cdcee060d1e7fae3e77ad5710044f00a81af8c9c085f79aa69d1e8f36ce897fd", "me/copimine/client/SiegeSpellMesh.class": "133185eb6f16459ca482715a94bdddb389ede2b2fcce2a9f89565b8326a8e3fd", "me/copimine/fabric/SiegeBattery$Shot.class": "c0193a9f2d4edd473957acdd456aa7ffd85554586bfaf014a71449e133ede98a", "me/copimine/fabric/SiegeBattery.class": "e0fcf37452a737a4081e1f22a5dfce5083d0b683627123a2a9d82d368af066b4", "me/copimine/fabric/SiegeBatteryWarning.class": "9d38618ea8d73a6acb2c0e1d3e21338ab295bbdf6b764e13695e11a63befb7b2"}, "layerSha": "618bb4f0d00f6ec1ec894420e09aef003a53cffe1b0f70a89c19207c0daeeb61"}
+SIEGE_W6_PRESERVED_STOCK_METHODS_PASS untouched=18 sentinel=true oneRedirect=true
+SIEGE_W6_TELL_MESH_PASS distinctWeapons=true oneSided=6 noOverdrawBeyondRadius=true rerenderContinuous=true worldOriginStable=true lod=3
+Wave 6 mesh PASS: swept width, clipped horn footprint, wall-masked exact quake, authored cues and bounded geometry
+SIEGE_W6_AUDIENCE_BASELINE_RED form=mortar armedWitness=14.0 launchWitness=14.0 lateArrival=14.0 reentry=14.0 noChannel=14.0
+SIEGE_W6_AUDIENCE_BASELINE_RED form=cannon armedWitness=11.0 launchWitness=11.0 lateArrival=11.0 reentry=11.0 noChannel=11.0
+SIEGE_W6_AUDIENCE_PASS form=mortar armedWitness=14.0 launchWitness=14.0 lateArrival=20.0 reentry=20.0 noChannel=20.0
+SIEGE_W6_AUDIENCE_PASS form=cannon armedWitness=11.0 launchWitness=11.0 lateArrival=20.0 reentry=20.0 noChannel=20.0

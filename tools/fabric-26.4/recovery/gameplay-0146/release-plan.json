@@ -1,0 +1,73 @@
+{
+  "base_jar": "base.jar",
+  "base_sha256": "c5f3c7f1685cc016c98f03f8ee87df0c90a953b542afcf633bec72b467e8a663",
+  "version": "0.14.6+26.4",
+  "layers": [
+    {
+      "name": "bank-circulation",
+      "input_jar": "base.jar",
+      "input_sha256": "c5f3c7f1685cc016c98f03f8ee87df0c90a953b542afcf633bec72b467e8a663",
+      "output_jar": "bank.jar",
+      "output_sha256": "a9ea245f7dc0e0dd889e5a1ead6ecdfe31452a654ec1a7b6f15e30cfb476b379",
+      "paths": [
+        "me/copimine/fabric/ServiceScreen.class",
+        "me/copimine/fabric/PlayerMenu$Action.class",
+        "me/copimine/fabric/PlayerMenu$Page.class",
+        "me/copimine/fabric/economy/Delivery.class",
+        "me/copimine/fabric/economy/EconomyModule.class",
+        "me/copimine/fabric/economy/EconomyModule$1.class"
+      ]
+    },
+    {
+      "name": "giant-strike-common-and-server-r3",
+      "input_jar": "base.jar",
+      "input_sha256": "c5f3c7f1685cc016c98f03f8ee87df0c90a953b542afcf633bec72b467e8a663",
+      "output_jar": "strike.jar",
+      "output_sha256": "7cd3ab1502f075f5250e359064b6b03119767b2907823dca3d6261f2f7b7447a",
+      "paths": [
+        "copimine.seal-tentacle-strike.server.mixins.json",
+        "me/copimine/fabric/SealTentacleStrikeFrame.class",
+        "me/copimine/fabric/SealTentacleStrikePose$Box.class",
+        "me/copimine/fabric/SealTentacleStrikePose$Joint.class",
+        "me/copimine/fabric/SealTentacleStrikePose$Sweep.class",
+        "me/copimine/fabric/SealTentacleStrikePose.class",
+        "me/copimine/fabric/SealTentacleStrikeWire.class",
+        "me/copimine/fabric/event/SealTentacleStrikeCheckpoint.class",
+        "me/copimine/fabric/event/SealTentacleStrikeController$Lease.class",
+        "me/copimine/fabric/event/SealTentacleStrikeController.class",
+        "me/copimine/fabric/event/SealTentacleStrikeTerrain.class",
+        "me/copimine/fabric/event/SealTentacleStrikeWatch.class",
+        "me/copimine/fabric/event/mixin/SealTentacleStrikeLifecycleMixin.class",
+        "me/copimine/fabric/event/mixin/SealTentacleStrikeSlotMixin.class"
+      ]
+    },
+    {
+      "name": "artist-client",
+      "input_jar": "strike.jar",
+      "input_sha256": "7cd3ab1502f075f5250e359064b6b03119767b2907823dca3d6261f2f7b7447a",
+      "output_jar": "client.jar",
+      "output_sha256": "afaa5f8ec67e71b007bbbfa61cccdfa0e78dcc815c2c776128314afefaf0853d",
+      "paths": [
+        "assets/copimine/scene/kagune_artist_clips.json",
+        "copimine.last-seal-limbs.client.mixins.json",
+        "me/copimine/client/ArtistTentacleRig$Bone.class",
+        "me/copimine/client/ArtistTentacleRig$Clip.class",
+        "me/copimine/client/ArtistTentacleRig$Corner.class",
+        "me/copimine/client/ArtistTentacleRig$Rig.class",
+        "me/copimine/client/ArtistTentacleRig$Sink.class",
+        "me/copimine/client/ArtistTentacleRig.class",
+        "me/copimine/client/KaguneArtistClips$Channels.class",
+        "me/copimine/client/KaguneArtistClips$Clip.class",
+        "me/copimine/client/KaguneArtistClips$Key.class",
+        "me/copimine/client/KaguneArtistClips$Motion.class",
+        "me/copimine/client/KaguneArtistClips.class",
+        "me/copimine/client/LastSealLimbRender$Tick.class",
+        "me/copimine/client/LastSealLimbRender.class",
+        "me/copimine/client/SealTentacleStrikeClient$Lease.class",
+        "me/copimine/client/SealTentacleStrikeClient.class",
+        "me/copimine/client/mixin/LastSealLimbClockMixin.class",
+        "me/copimine/client/SealTentacleStrikeClient$Mark.class"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"copimine_tentacle_rig_capture","version":"1.0.0","environment":"client","entrypoints":{"client":["me.copimine.client.ArtistRigCapture"]},"depends":{"copimine_rift":">=0.14.5","minecraft":"26.4"}}

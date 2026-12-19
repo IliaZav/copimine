@@ -1,0 +1,528 @@
+diff --git a/CM-AUDIT-SEPARATE-HANDOFF.md b/CM-AUDIT-SEPARATE-HANDOFF.md
+new file mode 100644
+index 0000000..ccbfa27
+--- /dev/null
++++ b/CM-AUDIT-SEPARATE-HANDOFF.md
+@@ -0,0 +1,10 @@
++# CopiMine CM: отдельный владелец неизменяемого аудита
++
++Изолированный patch поверх integrated Black r3. Не меняет CM-витрину, банковские АР, цену/покупку +1 слота, прод или настоящий баланс.
++
++1. Общий `python -m web.migrate` больше не создаёт аудит CM вообще. Старый одноимённый объект в site/CM schema автоматически не удаляется, не переезжает и не используется новой версией. Если там есть реальный исторический журнал, перенос отдельно согласовать и проверить подписи.
++2. Выберите отдельную закрытую схему, не site/game/wallet/schema public, и отдельного владельца, недоступного роли приложения даже через SET ROLE. Владелец заранее созданной целевой схемы может запускать provision без CREATE на базе. Скрипт отказывает для суперпользователя и для роли самого приложения.
++3. Только из ограниченного администраторского окружения: задайте `CM_AUDIT_OWNER_DSN`, `CM_AUDIT_APP_ROLE`, `CM_AUDIT_SCHEMA`, `CM_WALLET_SCHEMA` и верные `SITE_SCHEMA`/`POSTGRES_SCHEMA` для защитного denylist; затем `python -m web.cm_audit_setup`. Команда не подключается к API, не читает/не меняет кошельки и не печатает DSN. Роли приложения выдаются ровно USAGE схемы и SELECT/INSERT журнала без GRANT OPTION/CREATE/мутаций. Проверка не маскирует ACL через наследование, права отдельных полей или SET ROLE. Таблица, индекс, функция и ALWAYS trigger создаются в отдельной схеме; сам триггер запрещает UPDATE/DELETE/TRUNCATE. Умышленный администратор PostgreSQL с правами владельца аудита остаётся доверенной стороной.
++4. После отдельной подтверждённой проверки активного CM-кошелька задайте точное `CM_AUDIT_SCHEMA` также в окружении Black. Готовность проверяет `python -m web.cm_admin` **от DB-роли сайта**, не от владельца. Подтверждает квалифицированный журнал, отдельное владение и узкие права; при ошибке блокирует только ручные корректировки, не старый магазин. `CM_MANUAL_ENABLED` по умолчанию остаётся 0. Не храните owner DSN в окружении Black.
++
++Тестировано на одноразовом PostgreSQL 17.12. Реальный отдельный владелец и реальный ограниченный LOGIN приложения; у приложения есть CREATE на самой базе, но нет CREATE в audit schema. Проверены повтор provison, отсутствие audit shadow после обычной миграции, запрет приложения на управление журналом, блокировка лишних ACL и прав по SET ROLE, защита от lookalike в site schema, все транзакции CM и старые регрессии изоляции витрины. Реальные игроки и платежи не использованы. Ручная корректировка и подписанная запись остаются атомарными.
+diff --git a/tests/test_cm_admin.py b/tests/test_cm_admin.py
+new file mode 100644
+index 0000000..dcbdf48
+--- /dev/null
++++ b/tests/test_cm_admin.py
+@@ -0,0 +1,267 @@
++"""Real disposable loopback PostgreSQL; no payment-provider calls or live account data."""
++from concurrent.futures import ThreadPoolExecutor
++from dataclasses import replace
++from getpass import getuser
++from os import environ
++from uuid import uuid4
++import base64,hashlib,hmac,re
++
++import psycopg
++from cryptography.fernet import Fernet
++from fastapi import HTTPException
++from fastapi.testclient import TestClient
++from psycopg import sql,errors
++import pyotp
++import pytest
++
++from web.app import create_app
++from web.cm_admin import Adjustments,Settings
++from web.cm_audit_setup import provision,verify_boundary
++from web.core import Config,digest,seconds
++from web.migrate import migrate
++
++KEY="a"*32
++ORIGIN="http://localhost"
++MAX=(1<<63)-1
++AUDIT_SECRET="isolated-manual-cm-test-key-special-9876"
++REASON="Локальная подтверждённая причина"
++
++
++def code(status,operation):
++    with pytest.raises(HTTPException) as e:
++        operation()
++    assert e.value.status_code==status,e.value
++
++
++@pytest.fixture
++def lab():
++    port=environ.get("COPIMINE_CM_LOCAL_TEST_PORT","")
++    if not re.fullmatch(r"[0-9]{5}",port):pytest.skip("require a disposable loopback test postgres")
++    root_dsn=psycopg.conninfo.make_conninfo(host="127.0.0.1",port=port,dbname="postgres",user=getuser(),connect_timeout=3)
++    suffix=uuid4().hex[:8]
++    app_role,owner_role="test_cm_app_"+suffix,"test_cm_owner_"+suffix
++    dsn=psycopg.conninfo.make_conninfo(root_dsn,user=app_role)
++    owner_dsn=psycopg.conninfo.make_conninfo(root_dsn,user=owner_role)
++    audit_schema="cm_audit_test_"+suffix
++    cfg=Config(dsn,"local-auth-secret-x"*3,ORIGIN,site_schema="cm_site_test_"+suffix,game_schema="cm_game_test_"+suffix,insecure=True)
++    schema="cm_wallet_test_"+suffix
++    now=seconds()
++    get_id=lambda:str(uuid4())
++    people=[]
++    with psycopg.connect(root_dsn) as db:
++        assert db.execute("SHOW listen_addresses").fetchone()[0]=="127.0.0.1"
++        for role in (app_role,owner_role):db.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(role)))
++        db.execute(sql.SQL("GRANT CREATE ON DATABASE postgres TO {}").format(sql.Identifier(app_role)))
++        for name in (cfg.site_schema,cfg.game_schema,schema):
++            db.execute(sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(sql.Identifier(name),sql.Identifier(app_role)))
++        # Owner is deliberately not allowed to CREATE schemas in the DB.
++        db.execute(sql.SQL("CREATE SCHEMA {} AUTHORIZATION {}").format(sql.Identifier(audit_schema),sql.Identifier(owner_role)))
++    try:
++        # Exact legacy table types/keys, including the legacy partial unique index.
++        migrate(cfg)
++        migrate(cfg)
++        with cfg.db() as db:
++            assert db.execute("SELECT to_regclass(%s) IS NULL empty",(cfg.site_schema+".cm_black_cm_adjustments",)).fetchone()["empty"]
++        protected=(cfg.site_schema,cfg.game_schema,schema)
++        with pytest.raises(ValueError):provision(dsn,audit_schema,app_role,protected=protected)
++        provision(owner_dsn,audit_schema,app_role,protected=protected)
++        provision(owner_dsn,audit_schema,app_role,protected=protected)
++        with cfg.db() as db:
++            db.execute(sql.SQL("""CREATE TABLE {}(player_uuid TEXT PRIMARY KEY,player_name TEXT NOT NULL DEFAULT '',
++                balance BIGINT NOT NULL DEFAULT 0 CHECK(balance>=0),created_at BIGINT NOT NULL DEFAULT 0,updated_at BIGINT NOT NULL DEFAULT 0)""").format(
++                sql.Identifier(schema,"donation_accounts")))
++            db.execute(sql.SQL("""CREATE TABLE {}(id TEXT PRIMARY KEY,player_uuid TEXT NOT NULL,delta BIGINT NOT NULL,
++                balance_after BIGINT NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT '',actor TEXT NOT NULL DEFAULT '',
++                source TEXT NOT NULL DEFAULT '',idempotency_key TEXT NOT NULL DEFAULT '',created_at BIGINT NOT NULL DEFAULT 0)""").format(
++                sql.Identifier(schema,"donation_balance_ledger")))
++            db.execute(sql.SQL("CREATE UNIQUE INDEX ux_donation_balance_ledger_idempotency ON {}(idempotency_key) WHERE idempotency_key<>''").format(
++                sql.Identifier(schema,"donation_balance_ledger")))
++            db.execute(sql.SQL("CREATE TABLE {}(sentinel integer NOT NULL)").format(sql.Identifier(cfg.game_schema,"cmv4_bank_accounts")))
++            db.execute(sql.SQL("INSERT INTO {} VALUES(700)").format(sql.Identifier(cfg.game_schema,"cmv4_bank_accounts")))
++            encryption=Fernet(base64.urlsafe_b64encode(hmac.new(cfg.secret.encode(),b"copimine-totp-encryption","sha256").digest()))
++            for i,role in enumerate(("owner","admin","player","player")):
++                token="synthetic_wallet_session_"+uuid4().hex
++                p=dict(id=uuid4().hex,role=role,enabled=1,name=f"Fixture{i}",token_hash=digest(token),
++                       minecraft_uuid=get_id(),minecraft_name=f"Player{i}",token=token,csrf=f"cm-csrf-{i}",otp=pyotp.random_base32())
++                db.execute("""INSERT INTO cm_site_users(id,name,name_norm,display_name,password_hash,role,created_s,updated_s,
++                           minecraft_uuid,minecraft_name,email_verified,totp_secret) VALUES(%s,%s,%s,%s,'test-fixture',%s,%s,%s,%s,%s,1,%s)""",
++                           (p["id"],p["name"],p["name"].lower(),p["name"],role,now,now,p["minecraft_uuid"],
++                            p["minecraft_name"],encryption.encrypt(p["otp"].encode()).decode()))
++                db.execute("""INSERT INTO cm_site_sessions(token_hash,user_id,csrf,created_s,expires_s,reauth_s)
++                           VALUES(%s,%s,%s,%s,%s,%s)""",(p["token_hash"],p["id"],p["csrf"],now,now+3600,now))
++                if i==2:
++                    db.execute(sql.SQL("INSERT INTO {} VALUES(%s,%s,100,0,0)").format(sql.Identifier(schema,"donation_accounts")),
++                               (p["minecraft_uuid"],p["minecraft_name"]))
++                people.append(p)
++        yield cfg,Settings(True,schema,"test-v1",AUDIT_SECRET,audit_schema),*people
++    finally:
++        with psycopg.connect(root_dsn) as db:
++            for name in (cfg.site_schema,cfg.game_schema,schema,audit_schema):
++                db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(name)))
++            db.execute(sql.SQL("REVOKE CREATE ON DATABASE postgres FROM {}").format(sql.Identifier(app_role)))
++            for role in (app_role,owner_role):db.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
++
++
++def apply(svc,staff,player,delta=20,key=KEY,reason=REASON,otp=None):
++    return svc.adjust(staff,target_id=player["id"],target_uuid=player["minecraft_uuid"],target_name=player["minecraft_name"],
++                      delta=delta,reason=reason,code=otp if otp is not None else pyotp.TOTP(staff["otp"]).now(),request_key=key)
++
++
++def inspect(svc,player):
++    with svc.cfg.db() as db:
++        ledger=db.execute(sql.SQL("SELECT id,delta,balance_after,reason,source,idempotency_key FROM {} WHERE player_uuid=%s ORDER BY created_at,id").format(
++            svc.wallet("donation_balance_ledger")),(player["minecraft_uuid"],)).fetchall()
++        assert db.execute(sql.SQL("SELECT sentinel FROM {}").format(sql.Identifier(svc.cfg.game_schema,"cmv4_bank_accounts"))).fetchone()["sentinel"]==700
++        return svc._balance(db,player["minecraft_uuid"],False),ledger
++
++
++def test_parallel_retry_signed_immutable(lab):
++    cfg,settings,owner,_,player,_=lab
++    cm=Adjustments(cfg,settings)
++    otp=pyotp.TOTP(owner["otp"]).now()
++    with ThreadPoolExecutor(2) as ex:done=list(ex.map(lambda _:apply(cm,owner,player,otp=otp),range(2)))
++    assert done[0]==done[1] and done[0]["balance_before"]==100 and done[0]["balance_after"]==120
++    assert len(done[0]["signature"])==64 and "otp" not in done[0]
++    value,ledger=inspect(cm,player)
++    assert value==120 and len(ledger)==1 and ledger[0]["idempotency_key"]==done[0]["ledger_id"]
++    assert cm.view(owner,"player2")[0]["balance"]==120
++    code(409,lambda:apply(cm,owner,player,delta=21,otp=otp))
++    code(409,lambda:apply(cm,owner,player,reason=REASON+" изменена",otp=otp))
++    for stmt in ("UPDATE {} SET reason='synthetic altered reason'","DELETE FROM {}","TRUNCATE {}"):
++        with pytest.raises(errors.InsufficientPrivilege):
++            with cfg.db() as db:db.execute(sql.SQL(stmt).format(cm.journal))
++    assert cm.view(owner)[1]==[done[0]]
++    code(503,lambda:cm._verified(dict(done[0],balance_after=121)))
++
++
++def test_roles_no_self_fresh_totp(lab):
++    cfg,settings,owner,admin,player,_=lab
++    cm=Adjustments(cfg,settings)
++    code(403,lambda:apply(cm,player,player))
++    code(403,lambda:apply(cm,admin,admin))
++    code(403,lambda:apply(cm,admin,owner))
++    invalid=("0" if pyotp.TOTP(admin["otp"]).now()[0]!="0" else "1")+pyotp.TOTP(admin["otp"]).now()[1:]
++    code(403,lambda:apply(cm,admin,player,otp=invalid))
++    with cfg.db() as db:db.execute("UPDATE cm_site_sessions SET reauth_s=0 WHERE user_id=%s",(owner["id"],))
++    code(403,lambda:apply(cm,owner,player))
++    assert inspect(cm,player)==(100,[])
++
++
++def test_debit_insufficient_overflow_and_create_wallet(lab):
++    cfg,settings,owner,admin,player,new=lab
++    cm=Adjustments(cfg,settings)
++    code(409,lambda:apply(cm,owner,player,delta=-101))
++    code(409,lambda:apply(cm,owner,player,delta=MAX))
++    d=apply(cm,owner,player,delta=-30)
++    assert d["balance_after"]==70 and inspect(cm,player)[1][0]["delta"]==-30
++    d=apply(cm,admin,new,delta=50)
++    assert d["balance_after"]==50 and inspect(cm,new)[1][0]["delta"]==50
++
++
++def test_fee_race_serializes_same_row_as_legacy_purchase(lab):
++    cfg,settings,owner,_,player,_=lab
++    cm=Adjustments(cfg,settings)
++    def synthetic_existing_purchase():
++        with cfg.db() as db:
++            initial=cm._balance(db,player["minecraft_uuid"],True)
++            db.execute(sql.SQL("UPDATE {} SET balance=%s WHERE player_uuid=%s").format(cm.wallet("donation_accounts")),
++                       (initial-40,player["minecraft_uuid"]))
++            db.execute(sql.SQL("""INSERT INTO {}
++                (id,player_uuid,delta,balance_after,idempotency_key,reason,source) VALUES('fixture-order',%s,-40,%s,
++                 'fixture-order','Synthetic legacy purchase','fixture')""").format(cm.wallet("donation_balance_ledger")),
++                (player["minecraft_uuid"],initial-40))
++    with ThreadPoolExecutor(2) as ex:
++        fee=ex.submit(synthetic_existing_purchase)
++        adjustment=ex.submit(apply,cm,owner,player,-30)
++        fee.result()
++        adjustment.result()
++    current,ledger=inspect(cm,player)
++    assert current==30 and sorted(row["delta"] for row in ledger)==[-40,-30]
++
++
++def test_schema_proof_and_ledger_failure_block_money(lab):
++    cfg,settings,owner,_,player,_=lab
++    cm=Adjustments(cfg,settings)
++    missing=Adjustments(cfg,replace(settings,schema="wrong_test_schema"))
++    code(503,lambda:apply(missing,owner,player))
++    with cfg.db() as db:
++        db.execute(sql.SQL("DROP INDEX {}").format(sql.Identifier(settings.schema,"ux_donation_balance_ledger_idempotency")))
++    code(503,lambda:apply(cm,owner,player))
++    assert inspect(cm,player)==(100,[])
++    with cfg.db() as db:
++        db.execute(sql.SQL("CREATE UNIQUE INDEX ux_donation_balance_ledger_idempotency ON {}(idempotency_key) WHERE idempotency_key<>''").format(
++            cm.wallet("donation_balance_ledger")))
++        db.execute(sql.SQL("ALTER TABLE {} ADD CONSTRAINT fixture_reject_transaction CHECK (delta<0)").format(cm.wallet("donation_balance_ledger")))
++    with pytest.raises(errors.CheckViolation):apply(cm,owner,player)
++    assert inspect(cm,player)==(100,[]) and not cm.view(owner)[1]
++    with cfg.db() as db:db.execute(sql.SQL("ALTER TABLE {} DROP CONSTRAINT fixture_reject_transaction").format(cm.wallet("donation_balance_ledger")))
++    assert apply(cm,owner,player)["balance_after"]==120
++
++
++def test_http_staff_ui_and_ar_stay_separate(lab):
++    cfg,settings,owner,_,player,_=lab
++    app=create_app(cfg,settings)
++    client=TestClient(app,base_url=ORIGIN)
++    assert client.get("/admin/cm").status_code in (401,403)
++    client.cookies.set("cm_site_session",player["token"])
++    assert client.get("/admin/cm").status_code==403
++    client.cookies.set("cm_site_session",owner["token"])
++    assert "Текущий баланс:" in client.get("/admin/cm?q="+player["minecraft_name"]).text
++    fields=dict(csrf=owner["csrf"],key=KEY,target_id=player["id"],target_uuid=player["minecraft_uuid"],
++        target_name=player["minecraft_name"],direction="add",amount="9",reason=REASON,totp=pyotp.TOTP(owner["otp"]).now())
++    h={"Origin":ORIGIN}
++    assert client.post("/action/cm-adjust",headers=h,data={**fields,"currency":"AR"}).status_code==400
++    assert client.post("/action/cm-adjust",headers=h,data={**fields,"csrf":"bad"}).status_code==403
++    ar={"csrf":owner["csrf"],"item_id":"apple","expected_price":"1","key":"b"*32,"pin":"1234"}
++    assert "точка выдачи" in client.post("/action/purchase",headers=h,data=ar).text
++    assert client.get("/api/player/donation/packs").status_code==404
++    assert client.post("/action/cm-adjust",headers=h,data=fields,follow_redirects=False).status_code==303
++    assert "109" in client.get("/admin/cm?q="+player["minecraft_name"]).text
++    disabled=TestClient(create_app(cfg,Settings()),base_url=ORIGIN)
++    disabled.cookies.set("cm_site_session",owner["token"])
++    assert disabled.get("/admin/cm").status_code==503
++
++
++def test_independent_owner_proof_blocks_shadow_and_any_column_grant(lab):
++    cfg,settings,owner,_,player,_=lab
++    app_role=psycopg.conninfo.conninfo_to_dict(cfg.dsn)["user"]
++    super_dsn=psycopg.conninfo.make_conninfo(cfg.dsn,user=getuser())
++    manual=Adjustments(cfg,settings)
++    for prohibited in ("",cfg.site_schema,cfg.game_schema,settings.schema,"public","pg_catalog"):
++        with pytest.raises(ValueError):Adjustments(cfg,replace(settings,audit_schema=prohibited))
++    with cfg.db() as db:
++        verify_boundary(db,settings.audit_schema)
++        assert db.execute("SELECT has_database_privilege(current_user,current_database(),'CREATE') permitted").fetchone()["permitted"]
++    with pytest.raises(errors.InsufficientPrivilege):
++        with cfg.db() as db:
++            db.execute(sql.SQL("CREATE TABLE {}(id integer)").format(sql.Identifier(settings.audit_schema,"not_allowed")))
++    for privilege in ("UPDATE(reason)","TRUNCATE","SELECT WITH GRANT OPTION"):
++        with psycopg.connect(super_dsn) as db:
++            suffix=" WITH GRANT OPTION" if "GRANT OPTION" in privilege else ""
++            op=privilege.split()[0]
++            db.execute(sql.SQL("GRANT "+op+" ON {} TO {}"+suffix).format(manual.journal,sql.Identifier(app_role)))
++        code(503,lambda:apply(manual,owner,player))
++        assert inspect(manual,player)==(100,[])
++        with psycopg.connect(super_dsn) as db:
++            db.execute(sql.SQL("REVOKE "+("GRANT OPTION FOR " if suffix else "")+op+" ON {} FROM {}").format(
++                manual.journal,sql.Identifier(app_role)))
++    group="test_cm_audit_indirect_"+uuid4().hex[:8]
++    try:
++        # Even a grant that can be reached only after SET ROLE must fail the audit proof.
++        with psycopg.connect(super_dsn) as db:
++            db.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(group)))
++            db.execute(sql.SQL("GRANT UPDATE ON {} TO {}").format(manual.journal,sql.Identifier(group)))
++            db.execute(sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET TRUE").format(sql.Identifier(group),sql.Identifier(app_role)))
++        code(503,lambda:apply(manual,owner,player))
++        assert inspect(manual,player)==(100,[])
++    finally:
++        with psycopg.connect(super_dsn) as db:
++            db.execute(sql.SQL("REVOKE ALL ON {} FROM {}").format(manual.journal,sql.Identifier(group)))
++            db.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(group)))
++    assert apply(manual,owner,player)["balance_after"]==120
++
++    # App can create a lookalike in its own schema but never becomes the authoritative audit source.
++    with cfg.db() as db:
++        db.execute("CREATE TABLE cm_black_cm_adjustments (id text)")
++        db.execute("INSERT INTO cm_black_cm_adjustments VALUES('does-not-belong-to-the-real-ledger')")
++    assert all(r["id"]!="does-not-belong-to-the-real-ledger" for r in manual.view(owner)[1])
+diff --git a/web/cm_admin.py b/web/cm_admin.py
+index 22caa91..ecbb04b 100644
+--- a/web/cm_admin.py
++++ b/web/cm_admin.py
+@@ -14,6 +14,7 @@ from psycopg import sql
+ 
+ from . import account
+ from .bridge import game_id
++from .cm_audit_setup import validate_schema,verify_boundary
+ from .core import Config, bounded, fail, millis
+ 
+ _I64 = (1 << 63) - 1
+@@ -35,6 +36,7 @@ class Settings:
+     schema: str = ""
+     key_id: str = ""
+     audit_secret: str = field(default="",repr=False)
++    audit_schema: str = ""
+ 
+     def __post_init__(self):
+         if type(self.enabled) is not bool:
+@@ -49,18 +51,21 @@ class Settings:
+         if flag not in ("0","1"):
+             raise ValueError("CM_MANUAL_ENABLED must be 0 or 1")
+         return cls(flag=="1",os.environ.get("CM_WALLET_SCHEMA",""),
+-                   os.environ.get("CM_AUDIT_KEY_ID",""),os.environ.get("CM_AUDIT_SECRET",""))
++                   os.environ.get("CM_AUDIT_KEY_ID",""),os.environ.get("CM_AUDIT_SECRET",""),
++                   os.environ.get("CM_AUDIT_SCHEMA",""))
+ 
+ 
+ class Adjustments:
+     def __init__(self,cfg,settings,clock_ms=millis):
+         if settings.enabled and hmac.compare_digest(settings.audit_secret.encode(),cfg.secret.encode()):
+             raise ValueError("CM audit key must be separate from website session credentials")
++        if settings.enabled:
++            validate_schema(settings.audit_schema,(cfg.site_schema,cfg.game_schema,settings.schema))
+         self.cfg,self.settings,self.clock_ms=cfg,settings,clock_ms
+ 
+     @property
+     def journal(self):
+-        return sql.Identifier(self.cfg.site_schema,"cm_black_cm_adjustments")
++        return sql.Identifier(self.settings.audit_schema,"cm_black_cm_adjustments")
+ 
+     def wallet(self,table):
+         return sql.Identifier(self.settings.schema,table)
+@@ -84,7 +89,7 @@ class Adjustments:
+                for c,kind in s.items()):
+             fail(503,"Подтверждённая схема CM недоступна. Остатки не менялись.")
+         rows=db.execute("""SELECT r.relname name,a.attname column_name,i.indisprimary primary_key,
+-            pg_get_expr(i.indpred,i.indrelid) predicate
++            pg_catalog.pg_get_expr(i.indpred,i.indrelid) predicate
+             FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class r ON r.oid=i.indrelid
+             JOIN pg_catalog.pg_namespace n ON n.oid=r.relnamespace
+             JOIN pg_catalog.pg_attribute a ON a.attrelid=r.oid AND a.attnum=i.indkey[0]
+@@ -97,19 +102,15 @@ class Adjustments:
+                 n=="donation_balance_ledger" and c=="idempotency_key" and p in (None,"(idempotency_key <> ''::text)")
+                 for n,c,_,p in indexes)):
+             fail(503,"Хранилище CM не подтвердило уникальность операций. Остатки не менялись.")
+-        for schema,name,privs in (
+-            (self.cfg.site_schema,"cm_black_cm_adjustments",("SELECT","INSERT")),
+-            (self.settings.schema,"donation_accounts",("SELECT","INSERT","UPDATE")),
+-            (self.settings.schema,"donation_balance_ledger",("SELECT","INSERT")),
++        for name,privs in (
++            ("donation_accounts",("SELECT","INSERT","UPDATE")),
++            ("donation_balance_ledger",("SELECT","INSERT")),
+         ):
+-            if any(not db.execute("SELECT has_table_privilege(to_regclass(%s),%s) allowed",(schema+"."+name,p)).fetchone()["allowed"]
++            if any(not db.execute("SELECT pg_catalog.has_table_privilege(pg_catalog.to_regclass(%s),%s) allowed",(self.settings.schema+"."+name,p)).fetchone()["allowed"]
+                    for p in privs):
+                 fail(503,"Не настроены разрешения ручных корректировок CM.")
+-        outstanding=db.execute("""SELECT count(*) n FROM pg_catalog.pg_trigger
+-            WHERE tgrelid=to_regclass(%s) AND tgname='cm_black_cm_audit_no_mutation' AND tgenabled IN ('O','A')""",
+-            (self.cfg.site_schema+".cm_black_cm_adjustments",)).fetchone()
+-        if not outstanding or outstanding["n"]!=1:
+-            fail(503,"Журнал CM не защищён от изменения. Остатки не менялись.")
++        try:verify_boundary(db,self.settings.audit_schema)
++        except ValueError:fail(503,"Отдельный владелец или разрешения журнала CM не подтверждены. Остатки не менялись.")
+ 
+     def _sign(self,entry):
+         payload=json.dumps({k:entry[k] for k in _SIGNED},sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
+diff --git a/web/cm_admin.sql b/web/cm_admin.sql
+index 811ade6..2c2e5b7 100644
+--- a/web/cm_admin.sql
++++ b/web/cm_admin.sql
+@@ -1,20 +1,21 @@
+--- No CM wallet/top-up DDL. This creates only a manual-adjustment audit trail.
+-CREATE TABLE IF NOT EXISTS cm_black_cm_adjustments (
++-- Owner-only audit DDL template; {schema} is substituted with psycopg.sql.Identifier.
++CREATE TABLE IF NOT EXISTS {schema}.cm_black_cm_adjustments (
+  id text PRIMARY KEY, actor_id text NOT NULL, actor_name text NOT NULL, request_key text NOT NULL,
+  target_id text NOT NULL, target_uuid text NOT NULL, target_name text NOT NULL,
+  delta bigint NOT NULL CHECK(delta<>0), balance_before bigint NOT NULL CHECK(balance_before>=0),
+  balance_after bigint NOT NULL CHECK(balance_after>=0), reason text NOT NULL CHECK(length(reason) BETWEEN 8 AND 240),
+  ledger_id text NOT NULL UNIQUE, at_ms bigint NOT NULL,
+- key_id text NOT NULL, signature text NOT NULL CHECK(signature ~ '^[0-9a-f]{64}$'),
++ key_id text NOT NULL, signature text NOT NULL CHECK(signature ~ '^[0-9a-f]{{64}}$'),
+  UNIQUE(actor_id,request_key), CHECK(balance_after=balance_before+delta)
+ );
+-CREATE INDEX IF NOT EXISTS cm_black_cm_adjustment_recent ON cm_black_cm_adjustments(at_ms DESC,id DESC);
+-CREATE OR REPLACE FUNCTION cm_black_cm_audit_insert_only() RETURNS trigger
++CREATE INDEX IF NOT EXISTS cm_black_cm_adjustment_recent ON {schema}.cm_black_cm_adjustments(at_ms DESC,id DESC);
++CREATE OR REPLACE FUNCTION {schema}.cm_black_cm_audit_insert_only() RETURNS trigger
+  LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+ BEGIN
+  RAISE EXCEPTION 'CM audit log is insert-only' USING ERRCODE='42501';
+ END;
+ $$;
+-DROP TRIGGER IF EXISTS cm_black_cm_audit_no_mutation ON cm_black_cm_adjustments;
+-CREATE TRIGGER cm_black_cm_audit_no_mutation BEFORE UPDATE OR DELETE OR TRUNCATE ON cm_black_cm_adjustments
+- FOR EACH STATEMENT EXECUTE FUNCTION cm_black_cm_audit_insert_only();
++DROP TRIGGER IF EXISTS cm_black_cm_audit_no_mutation ON {schema}.cm_black_cm_adjustments;
++CREATE TRIGGER cm_black_cm_audit_no_mutation BEFORE UPDATE OR DELETE OR TRUNCATE ON {schema}.cm_black_cm_adjustments
++ FOR EACH STATEMENT EXECUTE FUNCTION {schema}.cm_black_cm_audit_insert_only();
++ALTER TABLE {schema}.cm_black_cm_adjustments ENABLE ALWAYS TRIGGER cm_black_cm_audit_no_mutation;
+diff --git a/web/cm_audit_setup.py b/web/cm_audit_setup.py
+new file mode 100644
+index 0000000..5b5c82c
+--- /dev/null
++++ b/web/cm_audit_setup.py
+@@ -0,0 +1,109 @@
++"""One-purpose CM audit provisioning, run only with a dedicated audit owner DSN."""
++import os
++from pathlib import Path
++import re
++
++import psycopg
++from psycopg import sql
++from psycopg.rows import dict_row
++
++_TABLE="cm_black_cm_adjustments"
++_FN="cm_black_cm_audit_insert_only"
++_SCHEMA=re.compile(r"[a-z_][a-z0-9_]{0,62}\Z")
++_TRIGGER="cm_black_cm_audit_no_mutation"
++
++
++def validate_schema(name, protected):
++    if (not isinstance(name,str) or not _SCHEMA.fullmatch(name) or name in {"public","information_schema"}
++            or name.startswith("pg_") or name in protected):
++        raise ValueError("CM_AUDIT_SCHEMA must be separate from site, game, wallet and system schemas")
++
++
++def verify_boundary(db,schema,app_role=None):
++    """Check actual role/ownership/grants and the qualified always-on audit trigger; no writes."""
++    row=db.execute("""SELECT ns.oid AS nsid,t.oid AS tid,ns.nspowner,t.relowner,p.proowner,
++        current_user AS app_current,session_user AS app_login,
++        EXISTS(SELECT FROM pg_catalog.pg_trigger tr
++            WHERE tr.tgrelid=t.oid AND tr.tgname=%s AND tr.tgenabled='A' AND tr.tgtype=58
++            AND tr.tgfoid=p.oid AND NOT tr.tgisinternal) AS protected
++        FROM pg_catalog.pg_namespace ns JOIN pg_catalog.pg_class t
++          ON t.relnamespace=ns.oid AND t.relname=%s AND t.relkind='r'
++          JOIN pg_catalog.pg_proc p ON p.pronamespace=ns.oid AND p.proname=%s AND p.pronargs=0
++           AND p.prorettype='pg_catalog.trigger'::pg_catalog.regtype
++        WHERE ns.nspname=%s""",(_TRIGGER,_TABLE,_FN,schema)).fetchone()
++    if not row or not row["protected"] or len({row["nspowner"],row["relowner"],row["proowner"]})!=1:
++        raise ValueError("CM audit requires one independent owner and the qualified always-on audit trigger")
++    sups=("DELETE","UPDATE","TRUNCATE","REFERENCES","TRIGGER","SELECT WITH GRANT OPTION","INSERT WITH GRANT OPTION")
++    if db.info.server_version>=170000:sups+=("MAINTAIN",)
++    for role in ({app_role} if app_role else {row["app_current"],row["app_login"]}):
++        membership_mode="SET" if db.info.server_version>=160000 else "MEMBER"
++        accesses=db.execute("""SELECT claimed.rolname=%s AS is_app,
++            NOT (claimed.rolsuper OR claimed.rolcreaterole OR claimed.rolreplication)
++              AND NOT pg_catalog.pg_has_role(claimed.oid,%s::pg_catalog.oid,'MEMBER') AS independent,
++            pg_catalog.has_schema_privilege(claimed.oid,%s::pg_catalog.oid,'USAGE') AS usage_ok,
++            pg_catalog.has_schema_privilege(claimed.oid,%s::pg_catalog.oid,'CREATE')
++              OR pg_catalog.has_schema_privilege(claimed.oid,%s::pg_catalog.oid,'USAGE WITH GRANT OPTION') AS ddl,
++            pg_catalog.has_table_privilege(claimed.oid,%s::pg_catalog.oid,'SELECT')
++              AND pg_catalog.has_table_privilege(claimed.oid,%s::pg_catalog.oid,'INSERT') AS append_ok,
++            (EXISTS(SELECT FROM pg_catalog.unnest(%s::pg_catalog.text[]) priv
++              WHERE pg_catalog.has_table_privilege(claimed.oid,%s::pg_catalog.oid,priv))
++              OR pg_catalog.has_any_column_privilege(claimed.oid,%s::pg_catalog.oid,'UPDATE')
++              OR pg_catalog.has_any_column_privilege(claimed.oid,%s::pg_catalog.oid,'REFERENCES')
++              OR pg_catalog.has_any_column_privilege(claimed.oid,%s::pg_catalog.oid,'SELECT WITH GRANT OPTION')
++              OR pg_catalog.has_any_column_privilege(claimed.oid,%s::pg_catalog.oid,'INSERT WITH GRANT OPTION')) AS bad
++            FROM pg_catalog.pg_roles app JOIN pg_catalog.pg_roles claimed
++             ON (claimed.oid=app.oid OR pg_catalog.pg_has_role(app.oid,claimed.oid,%s))
++            WHERE app.rolname=%s""",
++            (role,row["nspowner"],row["nsid"],row["nsid"],row["nsid"],row["tid"],row["tid"],
++             list(sups),row["tid"],row["tid"],row["tid"],row["tid"],row["tid"],membership_mode,role)).fetchall()
++        own=next((x for x in accesses if x["is_app"]),None)
++        if (not own or not own["usage_ok"] or not own["append_ok"]
++                or any(not x["independent"] or x["ddl"] or x["bad"] for x in accesses)):
++            raise ValueError("The CM app role must have only USAGE + SELECT/INSERT on the independently owned audit")
++
++
++def provision(dsn,schema,app_role,*,protected):
++    """Dedicated owner only. Existing audit rows remain untouched; no wallet or site migration."""
++    validate_schema(schema,protected)
++    if not isinstance(app_role,str) or not _SCHEMA.fullmatch(app_role):
++        raise ValueError("CM_AUDIT_APP_ROLE must be an explicitly selected role")
++    namespace=sql.Identifier(schema)
++    table=sql.Identifier(schema,_TABLE)
++    fn=sql.Identifier(schema,_FN)
++    app=sql.Identifier(app_role)
++    with psycopg.connect(dsn,row_factory=dict_row,connect_timeout=3) as db:
++        db.execute("SET LOCAL search_path TO pg_catalog")
++        db.execute("SET LOCAL lock_timeout='3s'")
++        db.execute("SET LOCAL statement_timeout='10s'")
++        db.execute("SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext(%s))",("copimine-cm-audit-provision:"+schema,))
++        actor=db.execute("""SELECT r.oid,r.rolsuper FROM pg_catalog.pg_roles r WHERE r.rolname=current_user""").fetchone()
++        runtime=db.execute("""SELECT pg_catalog.pg_has_role(r.oid,%s::pg_catalog.oid,'MEMBER') AS owns
++                              FROM pg_catalog.pg_roles r WHERE r.rolname=%s""",
++                           (actor["oid"],app_role)).fetchone()
++        if actor["rolsuper"] or not runtime or runtime["owns"]:
++            raise ValueError("Run as a dedicated non-superuser audit owner, never as the app or its owning role")
++        current=db.execute("""SELECT nspowner FROM pg_catalog.pg_namespace WHERE nspname=%s""",(schema,)).fetchone()
++        if not current:
++            db.execute(sql.SQL("CREATE SCHEMA {}").format(namespace))
++            current={"nspowner":actor["oid"]}
++        if current["nspowner"]!=actor["oid"]:
++            raise ValueError("This audit schema is not owned by the selected dedicated migrator")
++        db.execute(sql.SQL(Path(__file__).with_name("cm_admin.sql").read_text()).format(schema=namespace))
++        db.execute(sql.SQL("REVOKE ALL ON SCHEMA {} FROM PUBLIC, {}").format(namespace,app))
++        db.execute(sql.SQL("REVOKE ALL ON TABLE {} FROM PUBLIC, {}").format(table,app))
++        db.execute(sql.SQL("REVOKE ALL ON FUNCTION {}() FROM PUBLIC, {}").format(fn,app))
++        db.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(namespace,app))
++        db.execute(sql.SQL("GRANT SELECT, INSERT ON TABLE {} TO {}").format(table,app))
++        # If membership/default ACLs still confer any forbidden permission, rollback the provision.
++        verify_boundary(db,schema,app_role)
++
++
++if __name__=="__main__":
++    try:
++        protected=tuple(os.environ[k] for k in ("CM_WALLET_SCHEMA",)) + (
++            os.environ.get("SITE_SCHEMA","public"),os.environ.get("POSTGRES_SCHEMA","copimine"))
++        provision(os.environ["CM_AUDIT_OWNER_DSN"],os.environ["CM_AUDIT_SCHEMA"],
++                  os.environ["CM_AUDIT_APP_ROLE"],protected=protected)
++    except (KeyError,ValueError,psycopg.Error):
++        raise SystemExit("CM audit provision refused or rolled back; check the dedicated owner, schema and app role")
++    print("CM_AUDIT_SEPARATE_OWNER_READY")
+diff --git a/web/migrate.py b/web/migrate.py
+index abbcc81..23512de 100644
+--- a/web/migrate.py
++++ b/web/migrate.py
+@@ -7,6 +7,5 @@ def migrate(cfg):
+         db.execute(sql.SQL("SET LOCAL search_path TO {}, pg_catalog").format(sql.Identifier(cfg.site_schema)))
+         db.execute(Path(__file__).with_name("schema.sql").read_text())
+         db.execute(Path(__file__).with_name("quota.sql").read_text())
+-        db.execute(Path(__file__).with_name("cm_admin.sql").read_text())
+         db.execute(sql.SQL("CREATE TABLE IF NOT EXISTS {} (player_uuid text PRIMARY KEY,texture bytea NOT NULL,slim integer NOT NULL DEFAULT 0,bytes bigint NOT NULL,sha256 text NOT NULL,uploaded_s bigint NOT NULL,updated_s bigint NOT NULL,actor_id text NOT NULL)").format(cfg.game("cm_site_skins")))
+ if __name__=="__main__":migrate(Config.from_env())

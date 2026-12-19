@@ -1,0 +1,590 @@
+diff --git a/CM-SLOT-HANDOFF.md b/CM-SLOT-HANDOFF.md
+new file mode 100644
+index 0000000..d1785ee
+--- /dev/null
++++ b/CM-SLOT-HANDOFF.md
+@@ -0,0 +1,10 @@
++# CopiMine · опциональный +1 слот регистрации за 150 CM
++
++Изолированный add-on к Black r3. Не включён. Production, frozen CM, combined, АР, реальное пополнение и аренда не изменены. Это отдельная покупка из имеющегося CM-баланса, не пакет рублей и не товар legacy payout.
++
++- По умолчанию `CM_SLOT_CHECKOUT_ENABLED=0`: нет ссылки в кабинете и нет SKU. Включение требует подтверждённую схему канонического CM и проверенный ingress регистрации (HTTPS, `enforce`, `VERIFIED_EDGE=1`, настроенный 32-байтовый ключ). Эти флаги не являются сами по себе доказательством маршрута; настройку в бою не меняли. Нет fallback по X-Forwarded-For, вводимому IP, личным данным или клиентскому заявлению «paid».
++- Только обычный игрок с подтверждённой почтой, текущим Minecraft UUID, свежей сессией и сохранённой квотой именно для текущей доверенной IP-группы. Старые аккаунты без подтверждённого claim не могут покупать и не угадываются по истории IP. Переезд на другой адрес не перемещает купленный слот. Админские исключения не подделывают пользовательский заказ. Браузер отправляет только CSRF и ключ попытки.
++- В одной транзакции: защищённая привязка opaque bucket по subject, один слот через существующий `quota.apply_verified_slot_receipt()`, ровно 150 CM из существующего `donation_accounts`, проводка `donation_balance_ledger`, неизменяемая квитанция `cm_black_cm_slot_orders`. Предел квоты применяется до коммита, недостача и любая ошибка откатывают grant/деньги/квитанцию вместе. Сумма не допускает RUB/АР или альтернативный кошелёк. Точный повтор актёра и ключа возвращает ту же квитанцию. Отображается только собственная реально сохранённая квитанция, без IP, bucket и ID других игроков.
++- Проверка структуры CM не заменяет авторизацию канонической схемы в работающем checkout. Перед включением: разрешённо подтвердить live CM schema, закрытый downstream от обхода edge и канонический ingress для регистрации, реальное enforcement policy, сохранность opaque quota key, ограничения операционной роли PostgreSQL, полнота аудита и rollback на одноразовых данных. Без этих подтверждений оставить флаг OFF; этот add-on не включает штатную quota сам.
++
++Изолированные тесты: PostgreSQL 17.12 только по 127.0.0.1; подлинный quota-алгоритм регистрации, два одновременных платежа, борьба за последний слот сети, rollback до/после дебета, no-op от off/observe/unverified, другой peer, подмена полей, CSRF, роль, неизменная квитанция и закрытые реальные пополнения/АР. Запуск: `COPIMINE_CM_SLOT_TEST_PORT=<fresh-loopback-pg-port> python -m pytest -q tests/test_cm_slot.py`. Действующие настройки, деньги и реальные аккаунты не используются.
+diff --git a/templates/account-slot.html b/templates/account-slot.html
+new file mode 100644
+index 0000000..da85dae
+--- /dev/null
++++ b/templates/account-slot.html
+@@ -0,0 +1,17 @@
++{% extends "base.html" %}
++{% block content %}
++<section class="frame inner-page text-page">
++<a class="breadcrumb" href="/account">Личный кабинет <span>/</span> Дополнительный аккаунт</a>
++<h1>Ещё один аккаунт</h1>
++<p class="lede">Добавьте один слот регистрации к подтверждённой сети, где уже зарегистрирован ваш аккаунт. Слот не создаёт аккаунт автоматически и не действует в другой сети.</p>
++<p class="quiet-box">Стоимость: <strong>{{ offer.price }} CM</strong><br>Ваш баланс: <strong>{{ offer.balance|ar }} CM</strong></p>
++{% if not offer.fresh %}<p class="notice warning">Для покупки нужен недавний вход. <a class="text-link" href="/login">Войти заново</a></p>
++{% elif offer.balance < offer.price %}<p class="notice warning">Недостаточно CM. Списание недоступно.</p>
++{% else %}<form method="post" action="/action/cm-slot">
++<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="key" value="{{ new_key() }}">
++<button class="button primary" type="submit">Купить один слот за {{ offer.price }} CM</button>
++</form>
++{% endif %}
++<p>Используется существующий баланс CM. Банковские АР и рубли не списываются.</p>
++</section>
++{% endblock %}
+diff --git a/templates/account.html b/templates/account.html
+index 9f1a8ba..6104c4f 100644
+--- a/templates/account.html
++++ b/templates/account.html
+@@ -8,6 +8,8 @@
+ {% if tab!='connect' and not linked %}<p class="quiet-box">Привяжите Minecraft, чтобы сайт мог показать ваш баланс, покупки и скин. <a class="text-link" href="/account/connect">Привязать Minecraft</a></p>{% endif %}
+ {% if tab=='overview' %}
+ <h2>Обзор</h2>
++{% if slot_receipt %}<p class="notice" role="status">К подтверждённой сети добавлен один слот регистрации. Списано {{ slot_receipt.price_cm }} CM.</p>{% endif %}
++{% if slot_offer %}<p class="quiet-box">Нужно зарегистрировать ещё один аккаунт в этой сети? <a class="text-link" href="/account/extra-slot">Открыть дополнительный слот</a></p>{% endif %}
+ <div class="account-pairs"><div><span class="label">Игровой баланс</span><strong>{{ wallet.balance|ar if wallet else '—' }}{% if wallet %} <span>АР</span>{% endif %}</strong><a class="text-link" href="/account/bank">Открыть банк</a></div><div><span class="label">Игровой профиль</span><strong class="name-field">{{ user.minecraft_name or 'Не привязан' }}</strong><a class="text-link" href="/account/{{ 'skin' if linked else 'connect' }}">{{ 'Открыть скин' if linked else 'Привязать Minecraft' }}</a></div></div>
+ {% elif tab=='bank' %}
+ <h2>Банк АР</h2><p>Физические АР можно передавать в игре. За 1 добытый АР зачисляется 1 АР.{% if config.ar_bank_label %} Терминал: {{ config.ar_bank_label }}.{% endif %}</p>
+diff --git a/tests/test_cm_slot.py b/tests/test_cm_slot.py
+new file mode 100644
+index 0000000..0e6b798
+--- /dev/null
++++ b/tests/test_cm_slot.py
+@@ -0,0 +1,213 @@
++"""One disposable, loopback-only PG. Addresses are synthetic ASGI values, never network targets."""
++from concurrent.futures import ThreadPoolExecutor
++from dataclasses import replace
++from getpass import getuser
++from os import environ
++from uuid import uuid4
++import re
++
++import psycopg
++from fastapi import HTTPException
++from fastapi.testclient import TestClient
++from psycopg import sql, errors
++import pytest
++
++from web.app import create_app
++from web.cm_slot import Slots,Settings
++from web.core import Config,digest,seconds
++from web.migrate import migrate
++from web.quota import Policy,claim_new_account,source_bucket
++
++IP="8.8.8.8"
++OTHER="1.1.1.1"
++ORIGIN="https://copimine.invalid"
++POLICY=Policy("enforce",True,b"isolated test quota key fixture!")
++assert len(POLICY.key)==32
++KEY="a"*32
++
++
++def status(expected,call):
++    with pytest.raises(HTTPException) as e:
++        call()
++    assert e.value.status_code==expected,e.value
++
++
++@pytest.fixture
++def lab():
++    port=environ.get("COPIMINE_CM_SLOT_TEST_PORT","")
++    if not re.fullmatch(r"[0-9]{5}",port):pytest.skip("require a disposable loopback PG")
++    dsn=psycopg.conninfo.make_conninfo(host="127.0.0.1",port=port,dbname="postgres",user=getuser(),connect_timeout=3)
++    tag=uuid4().hex[:8]
++    cfg=Config(dsn,"local-test-auth-secret-abcdefghi1234567",ORIGIN,site_schema="slot_site_test_"+tag,game_schema="slot_game_test_"+tag)
++    schema="slot_cm_test_"+tag
++    now=seconds()
++    people=[]
++    with psycopg.connect(dsn) as db:
++        assert db.execute("SHOW listen_addresses").fetchone()[0]=="127.0.0.1"
++        for name in (cfg.site_schema,cfg.game_schema,schema):
++            db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(name)))
++    try:
++        migrate(cfg)
++        migrate(cfg)
++        with cfg.db() as db:
++            db.execute(sql.SQL("""CREATE TABLE {}(player_uuid TEXT PRIMARY KEY,player_name TEXT NOT NULL DEFAULT '',
++                balance BIGINT NOT NULL DEFAULT 0 CHECK(balance>=0),created_at BIGINT NOT NULL DEFAULT 0,updated_at BIGINT NOT NULL DEFAULT 0)""").format(
++                sql.Identifier(schema,"donation_accounts")))
++            db.execute(sql.SQL("""CREATE TABLE {}(id TEXT PRIMARY KEY,player_uuid TEXT NOT NULL,delta BIGINT NOT NULL,
++                balance_after BIGINT NOT NULL DEFAULT 0,reason TEXT NOT NULL DEFAULT '',actor TEXT NOT NULL DEFAULT '',
++                source TEXT NOT NULL DEFAULT '',idempotency_key TEXT NOT NULL DEFAULT '',created_at BIGINT NOT NULL DEFAULT 0)""").format(
++                sql.Identifier(schema,"donation_balance_ledger")))
++            db.execute(sql.SQL("CREATE UNIQUE INDEX ux_donation_balance_ledger_idempotency ON {}(idempotency_key) WHERE idempotency_key<>''").format(
++                sql.Identifier(schema,"donation_balance_ledger")))
++            db.execute(sql.SQL("CREATE TABLE {}(sentinel integer NOT NULL)").format(sql.Identifier(cfg.game_schema,"cmv4_bank_accounts")))
++            db.execute(sql.SQL("INSERT INTO {} VALUES(700)").format(sql.Identifier(cfg.game_schema,"cmv4_bank_accounts")))
++            for i,role in enumerate(("player","player","admin","player")):
++                token="synthetic_wallet_session_"+uuid4().hex
++                p=dict(id=uuid4().hex,role=role,enabled=1,name=f"Fixture{i}",token_hash=digest(token),email_verified=1,blocked_until_s=0,
++                    minecraft_uuid=str(uuid4()),minecraft_name=f"Player{i}",token=token,csrf=f"cm-csrf-{i}",reauth_s=now)
++                db.execute("""INSERT INTO cm_site_users(id,name,name_norm,display_name,password_hash,role,created_s,updated_s,
++                           minecraft_uuid,minecraft_name,email_verified) VALUES(%s,%s,%s,%s,'synthetic',%s,%s,%s,%s,%s,1)""",
++                           (p["id"],p["name"],p["name"].lower(),p["name"],role,now,now,p["minecraft_uuid"],p["minecraft_name"]))
++                db.execute("""INSERT INTO cm_site_sessions(token_hash,user_id,csrf,created_s,expires_s,reauth_s)
++                           VALUES(%s,%s,%s,%s,%s,%s)""",(p["token_hash"],p["id"],p["csrf"],now,now+3600,now))
++                db.execute(sql.SQL("INSERT INTO {} VALUES(%s,%s,300,0,0)").format(sql.Identifier(schema,"donation_accounts")),
++                           (p["minecraft_uuid"],p["minecraft_name"]))
++                if i<2:assert claim_new_account(db,POLICY,IP,p["id"],now).allowed
++                people.append(p)
++        yield cfg,Settings(True,schema),*people
++    finally:
++        with psycopg.connect(dsn) as db:
++            for name in (cfg.site_schema,cfg.game_schema,schema):
++                db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(name)))
++
++
++def state(svc,person):
++    with svc.cfg.db() as db:
++        assert db.execute(sql.SQL("SELECT sentinel FROM {}").format(sql.Identifier(svc.cfg.game_schema,"cmv4_bank_accounts"))).fetchone()["sentinel"]==700
++        balance=svc._balance(db,person["minecraft_uuid"])
++        ledger=db.execute(sql.SQL("""SELECT id,delta,balance_after,reason FROM {} WHERE player_uuid=%s ORDER BY id""").format(
++            svc._wallet("donation_balance_ledger")),(person["minecraft_uuid"],)).fetchall()
++        counts=[]
++        for table in ("cm_black_cm_slot_orders","cm_net_quota_entitlements","cm_net_quota_audit"):
++            counts.append(db.execute(sql.SQL("SELECT count(*) n FROM {}").format(sql.Identifier(table))).fetchone()["n"])
++        return balance,ledger,tuple(counts)
++
++
++def test_disabled_and_observe_no_offer_or_debit(lab):
++    cfg,settings,a,_,admin,no_claim=lab
++    live=Slots(cfg,settings,POLICY)
++    for svc in (Slots(cfg,Settings(),POLICY),Slots(cfg,settings,Policy("observe",True,POLICY.key)),
++                Slots(cfg,settings,Policy("enforce",False,POLICY.key)),Slots(replace(cfg,insecure=True),settings,POLICY)):
++        assert svc.offer(a,IP) is None
++        status(404,lambda:svc.purchase(a,IP,KEY))
++    for player,addr in ((a,OTHER),(a,"127.0.0.1"),(admin,IP),(no_claim,IP)):
++        assert live.offer(player,addr) is None
++        status(404,lambda:live.purchase(player,addr,KEY))
++    assert state(live,a)==(300,[],(0,0,0))
++
++
++def test_exact_concurrent_replay_immutable_one_slot(lab):
++    cfg,settings,a,_,_,_=lab
++    svc=Slots(cfg,settings,POLICY)
++    with ThreadPoolExecutor(2) as ex:done=list(ex.map(lambda _:svc.purchase(a,IP,KEY),range(2)))
++    assert done[0]==done[1] and done[0]["price_cm"]==150 and done[0]["balance_after"]==150
++    assert "bucket" not in done[0] and "minecraft_uuid" not in done[0]
++    balance,ledger,counts=state(svc,a)
++    assert (balance,counts)==(150,(1,1,1))
++    assert ledger==[{"id":done[0]["order_id"],"delta":-150,"balance_after":150,"reason":"EXTRA_ACCOUNT_SLOT"}]
++    with cfg.db() as db:
++        row=db.execute("SELECT subject_id,bucket FROM cm_net_quota_entitlements").fetchone()
++        assert row=={"subject_id":a["id"],"bucket":source_bucket(IP,POLICY)}
++    for stmt in ("UPDATE cm_black_cm_slot_orders SET price_cm=150","DELETE FROM cm_black_cm_slot_orders","TRUNCATE cm_black_cm_slot_orders"):
++        with pytest.raises(errors.InsufficientPrivilege):
++            with cfg.db() as db:db.execute(stmt)
++    assert state(svc,a)==(balance,ledger,counts)
++
++
++def test_capacity_race_shared_network_only_one_debit(lab):
++    cfg,settings,a,b,_,_=lab
++    svc=Slots(cfg,settings,POLICY)
++    with cfg.db() as db:db.execute("UPDATE cm_net_quota_buckets SET base_override=99")
++    def buy(person):
++        try:return svc.purchase(person,IP,KEY)
++        except HTTPException as e:return e.status_code
++    with ThreadPoolExecutor(2) as ex:results=list(ex.map(buy,(a,b)))
++    assert sum(isinstance(x,dict) for x in results)==1 and 409 in results
++    assert sorted(state(svc,p)[0] for p in (a,b))==[150,300]
++    assert state(svc,a)[2]==(1,1,1)
++    assert svc.offer(a,IP) is None and svc.offer(b,IP) is None
++
++
++def test_wallet_failure_rolls_back_quota_and_receipt(lab):
++    cfg,settings,a,_,_,_=lab
++    svc=Slots(cfg,settings,POLICY)
++    with cfg.db() as db:
++        db.execute(sql.SQL("ALTER TABLE {} ADD CONSTRAINT fixture_reject_transaction CHECK (delta<>-150)").format(
++            svc._wallet("donation_balance_ledger")))
++    with pytest.raises(errors.CheckViolation):svc.purchase(a,IP,KEY)
++    assert state(svc,a)==(300,[],(0,0,0))
++    with cfg.db() as db:
++        db.execute(sql.SQL("ALTER TABLE {} DROP CONSTRAINT fixture_reject_transaction").format(svc._wallet("donation_balance_ledger")))
++        db.execute(sql.SQL("UPDATE {} SET balance=149 WHERE player_uuid=%s").format(svc._wallet("donation_accounts")),(a["minecraft_uuid"],))
++    status(409,lambda:svc.purchase(a,IP,KEY))
++    assert state(svc,a)==(149,[],(0,0,0))
++
++
++def test_stale_session_and_wrong_schema_no_mutation(lab):
++    cfg,settings,a,_,_,_=lab
++    svc=Slots(cfg,settings,POLICY)
++    status(503,lambda:Slots(cfg,replace(settings,cm_schema="no_sandbox_wallet"),POLICY).purchase(a,IP,KEY))
++    with cfg.db() as db:
++        db.execute("UPDATE cm_site_sessions SET reauth_s=0 WHERE user_id=%s",(a["id"],))
++    status(403,lambda:svc.purchase(a,IP,KEY))
++    assert state(svc,a)==(300,[],(0,0,0))
++
++
++def test_site_no_spoof_currency_network_or_sku_when_disabled(lab):
++    cfg,settings,a,b,_,_=lab
++    svc=Slots(cfg,settings,POLICY)
++    app=create_app(cfg,slot_settings=settings,slot_policy=POLICY)
++    enabled=TestClient(app,base_url=ORIGIN,client=(IP,12345))
++    enabled.cookies.set("cm_site_session",a["token"])
++    view=enabled.get("/account/extra-slot")
++    assert view.status_code==200 and "150 CM" in view.text and source_bucket(IP,POLICY) not in view.text
++    form={"csrf":a["csrf"],"key":KEY}
++    h={"Origin":ORIGIN}
++    path="/action/cm-slot"
++    assert enabled.post(path,headers=h,data={**form,"currency":"AR","bucket":source_bucket(OTHER,POLICY),"price":"1"}).status_code==400
++    assert enabled.post(path,headers=h,data={**form,"csrf":"bad"}).status_code==403
++    untrusted=TestClient(app,base_url=ORIGIN,client=("127.0.0.1",12345))
++    untrusted.cookies.set("cm_site_session",a["token"])
++    fake={**h,"X-Forwarded-For":IP}
++    assert untrusted.get("/account/extra-slot",headers=fake).status_code==404
++    assert untrusted.post(path,headers=fake,data=form).status_code==404
++    off=TestClient(create_app(cfg,slot_settings=Settings(),slot_policy=POLICY),base_url=ORIGIN,client=(IP,12345))
++    off.cookies.set("cm_site_session",a["token"])
++    assert off.get("/account/extra-slot").status_code==404
++    assert "Открыть дополнительный слот" not in off.get("/account").text
++    assert off.post(path,headers=h,data=form).status_code==404
++    assert state(svc,a)==(300,[],(0,0,0))
++    assert "Списано 150" not in enabled.get("/account?done=cm-slot").text
++    result=enabled.post(path,headers=h,data=form,follow_redirects=False)
++    assert result.status_code==303 and result.headers["location"].startswith("/account?slot_receipt=black-cm-slot:")
++    assert "Списано 150 CM" in enabled.get(result.headers["location"]).text
++    enabled.cookies.set("cm_site_session",b["token"])
++    assert "Списано 150" not in enabled.get(result.headers["location"]).text
++    enabled.cookies.set("cm_site_session",a["token"])
++    assert state(svc,a)[2]==(1,1,1) and state(svc,a)[0]==150
++    assert enabled.post("/action/purchase",headers=h,data={"csrf":a["csrf"],"item_id":"apple","expected_price":"1","key":"b"*32,"pin":"1234"}).status_code==503
++    assert enabled.get("/api/player/donation/packs").status_code==404
++
++
++def test_extra_slot_is_consumed_by_real_quota_claim_logic(lab):
++    cfg,settings,a,_,_,_=lab
++    svc=Slots(cfg,settings,POLICY)
++    now=seconds()
++    newest=uuid4().hex
++    with cfg.db() as db:
++        assert claim_new_account(db,POLICY,IP,uuid4().hex,now).allowed  # occupancy: 3
++        assert not claim_new_account(db,POLICY,IP,newest,now).allowed
++    assert svc.purchase(a,IP,KEY)["balance_after"]==150
++    with cfg.db() as db:
++        assert claim_new_account(db,POLICY,IP,newest,now+1).allowed  # occupancy: 4
++        assert not claim_new_account(db,POLICY,IP,uuid4().hex,now+1).allowed
+diff --git a/web/app.py b/web/app.py
+index c9eebde..9ff5015 100644
+--- a/web/app.py
++++ b/web/app.py
+@@ -10,8 +10,9 @@ from jinja2 import Environment,FileSystemLoader,select_autoescape
+ from starlette.concurrency import run_in_threadpool
+ from starlette.datastructures import UploadFile
+ from starlette.staticfiles import StaticFiles
+-from . import account,admin,bank,bridge,web_accounts,election_web,quota_admin,cm_admin
++from . import account,admin,bank,bridge,web_accounts,election_web,quota_admin,cm_admin,cm_slot
+ from .core import Config,fail,ident,seconds
++from .quota import Policy,QuotaUnavailable
+ 
+ ROOT=Path(__file__).resolve().parents[1]
+ JINJA=Environment(loader=FileSystemLoader(ROOT/'templates'),autoescape=select_autoescape(('html',)))
+@@ -52,11 +53,17 @@ NOTICES={'linked':'Minecraft привязан. Банк и скин доступ
+          'cm-adjusted':'Корректировка CM записана в журнал.',
+          'reset':'Пароль обновлён.','web-block':'Доступ к сайту обновлён. Старые сессии отозваны.'}
+ OP_CAP=75_000
+-def create_app(cfg=None,cm_settings=None, *, election_options=None):
++def create_app(cfg=None,cm_settings=None, *, election_options=None, slot_settings=None, slot_policy=None):
+     cfg=cfg or Config.from_env()
+     # Invalid CM-only configuration must not break Black or the separately routed CM storefront.
+     try:manual_cm=cm_admin.Adjustments(cfg,cm_settings or cm_admin.Settings.from_env())
+     except ValueError:manual_cm=cm_admin.Adjustments(cfg,cm_admin.Settings())
++    try:paid_slot=cm_slot.Slots(cfg,slot_settings or cm_slot.Settings.from_env(),slot_policy or Policy.from_environ())
++    except (ValueError,QuotaUnavailable):paid_slot=cm_slot.Slots(cfg,cm_slot.Settings(),Policy())
++    def peer_host(r):
++        # Same approved edge boundary as registration. Never parse caller forwarding headers here.
++        return r.client.host if r.client else None
++
+     app=FastAPI(title='CopiMine',docs_url=None,redoc_url=None,openapi_url=None)
+     app.state.cfg=cfg
+     app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
+@@ -172,6 +179,12 @@ def create_app(cfg=None,cm_settings=None, *, election_options=None):
+             (challenge_id,seconds()-3600)).fetchone()
+         if not row:fail(404,'Запрос больше не активен.')
+         return render(r,'auth','Проверьте почту',page='confirm',challenge=row)
++    @app.get('/account/extra-slot')
++    def extra_account_slot(r:Request):
++        u=signed(r)
++        quote=paid_slot.offer(u,peer_host(r)) if u else None
++        if not quote:fail(404,'Дополнительный слот недоступен.')
++        return render(r,'account-slot','Дополнительный аккаунт',section='account',offer=quote,tab='extra-slot')
+     @app.get('/account')
+     @app.get('/account/{tab}')
+     def account_page(r:Request,tab:str='overview'):
+@@ -186,7 +199,13 @@ def create_app(cfg=None,cm_settings=None, *, election_options=None):
+                 if tab=='bank':pin=bank.pin_state(cfg,u)
+                 if tab=='skin':skin=bridge.get_skin(cfg,u)
+             except HTTPException as e:issue=str(e.detail)
+-        return render(r,'account',TABS[tab],section='account',tab=tab,wallet=wallet,linked=linked,issue=issue,skin=skin,pin=pin,
++        slot_offer=False;slot_receipt=None
++        if tab=='overview' and paid_slot.configured:
++            try:
++                slot_offer=bool(paid_slot.offer(u,peer_host(r)))
++                slot_receipt=paid_slot.receipt(u,r.query_params.get('slot_receipt',''))
++            except (HTTPException,psycopg.Error):pass
++        return render(r,'account',TABS[tab],section='account',tab=tab,wallet=wallet,linked=linked,issue=issue,skin=skin,pin=pin,slot_offer=slot_offer,slot_receipt=slot_receipt,
+                       state=presence() if tab=='skin' else None)
+     @app.get('/account/skin/image')
+     def skin_image(r:Request):
+@@ -288,6 +307,12 @@ def create_app(cfg=None,cm_settings=None, *, election_options=None):
+                 if operation=='account-quota':
+                     quota_admin.change(cfg,u2,field('bucket'),field('capacity'),field('revision'),field('ticket'),field('confirm'))
+                     return notice('/admin?view=settings')
++                if operation=='cm-slot':
++                    if set(form.keys())!={'csrf','key'}:fail(400,'Недопустимые поля покупки.')
++                    if paid_slot.configured and admin.maintenance(cfg)['enabled']:
++                        fail(503,'Новые покупки временно приостановлены. Списание не выполнялось.')
++                    accepted=paid_slot.purchase(u2,peer_host(r),field('key'))
++                    return RedirectResponse('/account?slot_receipt='+accepted['order_id'],status_code=303)
+                 if operation=='cm-adjust':
+                     staff=admin.guard(u2)
+                     if set(form.keys())!={'csrf','key','target_id','target_uuid','target_name','direction','amount','reason','totp'}:
+diff --git a/web/cm_slot.py b/web/cm_slot.py
+new file mode 100644
+index 0000000..99b1090
+--- /dev/null
++++ b/web/cm_slot.py
+@@ -0,0 +1,201 @@
++"""One private registration-capacity slot for 150 existing game CM. No external checkout."""
++from dataclasses import dataclass
++import hmac
++import os
++import re
++from uuid import uuid4
++
++from psycopg import sql
++
++from .bridge import game_id
++from .core import fail, seconds
++from .quota import Policy, RevisionConflict, apply_verified_slot_receipt, source_bucket
++
++PRICE_CM=150
++_I64=(1<<63)-1
++_KEY=re.compile(r"[0-9a-f]{32}\Z")
++_NICK=re.compile(r"[A-Za-z0-9_]{1,32}\Z")
++_SCHEMA=re.compile(r"[a-z_][a-z0-9_]{0,62}\Z")
++_ACCT={"player_uuid":"text","player_name":"text","balance":"bigint","created_at":"bigint","updated_at":"bigint"}
++_LEDGER={"id":"text","player_uuid":"text","delta":"bigint","balance_after":"bigint","reason":"text",
++         "actor":"text","source":"text","idempotency_key":"text","created_at":"bigint"}
++
++
++@dataclass(frozen=True)
++class Settings:
++    enabled: bool=False
++    cm_schema: str=""
++
++    def __post_init__(self):
++        if type(self.enabled) is not bool or (self.enabled and not _SCHEMA.fullmatch(self.cm_schema)):
++            raise ValueError("CM slot checkout needs the verified canonical CM schema")
++
++    @classmethod
++    def from_env(cls):
++        flag=os.environ.get("CM_SLOT_CHECKOUT_ENABLED","0")
++        if flag not in ("0","1"):raise ValueError("CM slot flag must be 0 or 1")
++        return cls(flag=="1",os.environ.get("CM_WALLET_SCHEMA",""))
++
++
++class Slots:
++    def __init__(self,cfg,settings,policy,clock=seconds):
++        self.cfg,self.settings,self.policy,self.clock=cfg,settings,policy,clock
++
++    @property
++    def configured(self):
++        return (self.settings.enabled and not self.cfg.insecure and self.policy.mode=="enforce"
++                and self.policy.source_verified is True and isinstance(self.policy.key,bytes) and len(self.policy.key)==32)
++
++    @staticmethod
++    def _active_player(actor,now):
++        return (actor and isinstance(actor.get("id"),str) and _KEY.fullmatch(actor["id"])
++                and actor.get("role")=="player" and actor.get("enabled")==1 and actor.get("email_verified")==1
++                and actor.get("blocked_until_s",0)<=now and game_id(actor.get("minecraft_uuid")) is not None
++                and isinstance(actor.get("minecraft_name"),str) and _NICK.fullmatch(actor["minecraft_name"]))
++
++    def _wallet(self,table):
++        return sql.Identifier(self.settings.cm_schema,table)
++
++    def _site_only(self,db):
++        # The native quota functions use unqualified site-only table names.
++        db.execute(sql.SQL("SET LOCAL search_path TO {}, pg_catalog").format(sql.Identifier(self.cfg.site_schema)))
++
++    def check_contract(self,db):
++        """Read-only shape proof. Never follows an alternative or creates a shadow wallet."""
++        if not self.configured:
++            fail(503,"Дополнительный слот CM не подключён.")
++        rows=db.execute("""SELECT table_name,column_name,data_type FROM information_schema.columns
++            WHERE table_schema=%s AND table_name IN ('donation_accounts','donation_balance_ledger')""",
++            (self.settings.cm_schema,)).fetchall()
++        shape={(r["table_name"],r["column_name"]):r["data_type"] for r in rows}
++        if any(shape.get((t,c))!=k for t,m in (("donation_accounts",_ACCT),("donation_balance_ledger",_LEDGER))
++               for c,k in m.items()):
++            fail(503,"Хранилище CM не подтверждено; списания нет.")
++        rows=db.execute("""SELECT r.relname name,a.attname col,i.indisprimary primary_key,
++            pg_get_expr(i.indpred,i.indrelid) predicate
++            FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class r ON r.oid=i.indrelid
++            JOIN pg_catalog.pg_namespace n ON n.oid=r.relnamespace
++            JOIN pg_catalog.pg_attribute a ON a.attrelid=r.oid AND a.attnum=i.indkey[0]
++            WHERE n.nspname=%s AND r.relkind='r' AND r.relname IN ('donation_accounts','donation_balance_ledger')
++              AND i.indisvalid AND i.indisready AND i.indisunique AND i.indimmediate AND i.indnkeyatts=1""",
++            (self.settings.cm_schema,)).fetchall()
++        indexes={(r["name"],r["col"],r["primary_key"],r["predicate"]) for r in rows}
++        if (("donation_accounts","player_uuid",True,None) not in indexes or
++            ("donation_balance_ledger","id",True,None) not in indexes or not any(
++                n=="donation_balance_ledger" and c=="idempotency_key" and p in (None,"(idempotency_key <> ''::text)")
++                for n,c,_,p in indexes)):
++            fail(503,"Хранилище CM не подтвердило уникальность платежа.")
++        for schema,table,rights in (
++            (self.settings.cm_schema,"donation_accounts",("SELECT","UPDATE")),
++            (self.settings.cm_schema,"donation_balance_ledger",("INSERT",)),
++            (self.cfg.site_schema,"cm_black_cm_slot_orders",("SELECT","INSERT")),
++            (self.cfg.site_schema,"cm_net_quota_claims",("SELECT",)),
++            (self.cfg.site_schema,"cm_net_quota_buckets",("SELECT","INSERT","UPDATE")),
++            (self.cfg.site_schema,"cm_net_quota_entitlements",("SELECT","INSERT")),
++            (self.cfg.site_schema,"cm_net_quota_audit",("INSERT",)),
++        ):
++            if any(not db.execute("SELECT has_table_privilege(to_regclass(%s),%s) allowed",(schema+"."+table,r)).fetchone()["allowed"]
++                   for r in rights):
++                fail(503,"Разрешения слота CM не подтверждены.")
++        tr=db.execute("""SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid=to_regclass(%s)
++            AND tgname='cm_black_cm_slot_no_mutation' AND tgenabled IN ('O','A')) AS protected""",
++            (self.cfg.site_schema+".cm_black_cm_slot_orders",)).fetchone()
++        if not tr["protected"]:fail(503,"Хранилище квитанций CM не подтверждено.")
++
++    def _net(self,actor,host,now):
++        if not self.configured or not self._active_player(actor,now):
++            return None
++        return source_bucket(host,self.policy)
++
++    @staticmethod
++    def _claimed(db,subject,bucket):
++        claim=db.execute("SELECT bucket FROM cm_net_quota_claims WHERE subject_id=%s",(subject,)).fetchone()
++        return bool(claim and hmac.compare_digest(claim["bucket"],bucket))
++
++    def _balance(self,db,uid,*,lock=False):
++        row=db.execute(sql.SQL("SELECT balance FROM {} WHERE player_uuid=%s"+(" FOR UPDATE" if lock else "")).format(
++            self._wallet("donation_accounts")),(uid,)).fetchone()
++        value=row["balance"] if row else 0
++        if type(value) is not int or not 0<=value<=_I64:fail(503,"Остаток CM не подтверждён.")
++        return value
++
++    def offer(self,actor,host):
++        now=self.clock()
++        bucket=self._net(actor,host,now)
++        if not bucket:return None
++        with self.cfg.db() as db:
++            self._site_only(db)
++            self.check_contract(db)
++            if not self._claimed(db,actor["id"],bucket):return None
++            totals=db.execute("""SELECT least(100,coalesce(b.base_override,3)+
++                (SELECT count(*) FROM cm_net_quota_entitlements WHERE bucket=b.bucket)) AS capacity
++                FROM cm_net_quota_buckets b WHERE bucket=%s""",(bucket,)).fetchone()
++            if not totals or totals["capacity"]>=100:return None
++            return {"price":PRICE_CM,"balance":self._balance(db,game_id(actor["minecraft_uuid"])),
++                    "fresh":0<=now-actor.get("reauth_s",0)<=600}
++
++    @staticmethod
++    def _public(row):
++        return {key:row[key] for key in ("order_id","price_cm","balance_after","purchased_s")}
++
++    def receipt(self,actor,oid):
++        # A redirect query is not proof of purchase. Reveal a verified receipt only to its owner.
++        if (not self.configured or not self._active_player(actor,self.clock())
++                or not isinstance(oid,str) or not re.fullmatch(r"black-cm-slot:[0-9a-f]{32}",oid)):
++            return None
++        with self.cfg.db() as db:
++            self._site_only(db)
++            row=db.execute("""SELECT order_id,price_cm,balance_after,purchased_s FROM cm_black_cm_slot_orders
++                WHERE subject_id=%s AND minecraft_uuid=%s AND order_id=%s""",
++                (actor["id"],game_id(actor["minecraft_uuid"]),oid)).fetchone()
++            return self._public(row) if row else None
++
++    def purchase(self,actor,host,key):
++        now=self.clock()
++        bucket=self._net(actor,host,now)
++        if not bucket:fail(404,"Дополнительный слот недоступен.")
++        if not isinstance(key,str) or not _KEY.fullmatch(key):fail(400,"Обновите форму покупки.")
++        with self.cfg.db() as db:
++            self._site_only(db)
++            self.check_contract(db)
++            who=db.execute("SELECT * FROM cm_site_users WHERE id=%s FOR UPDATE",(actor["id"],)).fetchone()
++            if (not self._active_player(who,now) or game_id(who["minecraft_uuid"])!=game_id(actor["minecraft_uuid"])
++                or not self._claimed(db,actor["id"],bucket)):
++                fail(404,"Дополнительный слот недоступен.")
++            session=db.execute("""SELECT reauth_s FROM cm_site_sessions WHERE user_id=%s AND token_hash=%s
++                AND revoked_s=0 AND expires_s>%s FOR UPDATE""",(who["id"],actor["token_hash"],now)).fetchone()
++            if not session or not 0<=now-session["reauth_s"]<=600:
++                fail(403,"Войдите заново перед покупкой. Списание не выполнялось.")
++            uid=game_id(who["minecraft_uuid"])
++            old=db.execute("""SELECT order_id,price_cm,balance_after,purchased_s,bucket,minecraft_uuid FROM cm_black_cm_slot_orders
++                              WHERE subject_id=%s AND request_key=%s""",(who["id"],key)).fetchone()
++            if old:
++                if old["minecraft_uuid"]!=uid or old["bucket"]!=bucket:
++                    fail(409,"Эта форма уже использована для другой привязки.")
++                return self._public(old)
++            oid="black-cm-slot:"+uuid4().hex
++            try:
++                # The grant is provisional until the same PostgreSQL transaction commits the debit and receipt.
++                granted=apply_verified_slot_receipt(db,subject_id=who["id"],order_id=oid,now=now)
++            except (RevisionConflict,ValueError):
++                fail(409,"Сеть не может получить ещё один слот. Списание не выполнялось.")
++            if not granted:
++                fail(409,"Выдача слота не подтвердилась. Списание не выполнялось.")
++            # Durable claims are never changed by application routes; independently confirm the grant resolved the same bucket.
++            actual=db.execute("SELECT subject_id,bucket FROM cm_net_quota_entitlements WHERE order_id=%s",(oid,)).fetchone()
++            if not actual or (actual["subject_id"],actual["bucket"])!=(who["id"],bucket):
++                fail(409,"Привязка слота изменилась. Списание не выполнялось.")
++            before=self._balance(db,uid,lock=True)
++            if before<PRICE_CM:fail(409,"Недостаточно CM. Списание не выполнялось.")
++            after=before-PRICE_CM
++            new=db.execute(sql.SQL("UPDATE {} SET balance=%s,updated_at=%s WHERE player_uuid=%s AND balance=%s RETURNING balance").format(
++                self._wallet("donation_accounts")),(after,now*1000,uid,before)).fetchone()
++            if not new or new["balance"]!=after:fail(409,"Остаток CM изменился. Списание не выполнялось.")
++            db.execute(sql.SQL("""INSERT INTO {} (id,player_uuid,delta,balance_after,reason,actor,source,idempotency_key,created_at)
++                VALUES(%s,%s,%s,%s,'EXTRA_ACCOUNT_SLOT',%s,'black-cm-slot',%s,%s)""").format(
++                    self._wallet("donation_balance_ledger")),(oid,uid,-PRICE_CM,after,who["minecraft_name"],oid,now*1000))
++            receipt=db.execute("""INSERT INTO cm_black_cm_slot_orders(order_id,subject_id,request_key,minecraft_uuid,bucket,
++                price_cm,balance_after,ledger_id,purchased_s) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)
++                RETURNING order_id,price_cm,balance_after,purchased_s""",
++                (oid,who["id"],key,uid,bucket,PRICE_CM,after,oid,now)).fetchone()
++        return self._public(receipt)
+diff --git a/web/cm_slot.sql b/web/cm_slot.sql
+new file mode 100644
+index 0000000..53f72e3
+--- /dev/null
++++ b/web/cm_slot.sql
+@@ -0,0 +1,19 @@
++-- Additive, site schema only. No raw address, no external payment or alternate CM wallet.
++CREATE TABLE IF NOT EXISTS cm_black_cm_slot_orders (
++ order_id text PRIMARY KEY REFERENCES cm_net_quota_entitlements(order_id),
++ subject_id text NOT NULL REFERENCES cm_net_quota_claims(subject_id),
++ request_key text NOT NULL CHECK(request_key ~ '^[0-9a-f]{32}$'),
++ minecraft_uuid text NOT NULL, bucket text NOT NULL REFERENCES cm_net_quota_buckets(bucket),
++ price_cm bigint NOT NULL CHECK(price_cm=150), balance_after bigint NOT NULL CHECK(balance_after>=0),
++ ledger_id text NOT NULL UNIQUE, purchased_s bigint NOT NULL,
++ UNIQUE(subject_id,request_key)
++);
++CREATE OR REPLACE FUNCTION cm_black_cm_slot_orders_insert_only() RETURNS trigger
++ LANGUAGE plpgsql SET search_path=pg_catalog AS $$
++BEGIN
++ RAISE EXCEPTION 'CM slot receipts are insert-only' USING ERRCODE='42501';
++END;
++$$;
++DROP TRIGGER IF EXISTS cm_black_cm_slot_no_mutation ON cm_black_cm_slot_orders;
++CREATE TRIGGER cm_black_cm_slot_no_mutation BEFORE UPDATE OR DELETE OR TRUNCATE ON cm_black_cm_slot_orders
++ FOR EACH STATEMENT EXECUTE FUNCTION cm_black_cm_slot_orders_insert_only();
+diff --git a/web/migrate.py b/web/migrate.py
+index abbcc81..e365522 100644
+--- a/web/migrate.py
++++ b/web/migrate.py
+@@ -7,6 +7,7 @@ def migrate(cfg):
+         db.execute(sql.SQL("SET LOCAL search_path TO {}, pg_catalog").format(sql.Identifier(cfg.site_schema)))
+         db.execute(Path(__file__).with_name("schema.sql").read_text())
+         db.execute(Path(__file__).with_name("quota.sql").read_text())
++        db.execute(Path(__file__).with_name("cm_slot.sql").read_text())
+         db.execute(Path(__file__).with_name("cm_admin.sql").read_text())
+         db.execute(sql.SQL("CREATE TABLE IF NOT EXISTS {} (player_uuid text PRIMARY KEY,texture bytea NOT NULL,slim integer NOT NULL DEFAULT 0,bytes bigint NOT NULL,sha256 text NOT NULL,uploaded_s bigint NOT NULL,updated_s bigint NOT NULL,actor_id text NOT NULL)").format(cfg.game("cm_site_skins")))
+ if __name__=="__main__":migrate(Config.from_env())

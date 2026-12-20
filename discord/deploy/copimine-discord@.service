@@ -1,0 +1,35 @@
+[Unit]
+Description=CopiMine Discord bot (%i)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=copimine-discord-%i
+StateDirectoryMode=0700
+WorkingDirectory=/opt/copimine-discord
+EnvironmentFile=/etc/copimine-discord/%i.conf
+LoadCredential=discord-token:/etc/copimine-discord/%i.token
+ExecStart=/opt/copimine-discord/.venv/bin/python -m cm_discord %i
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=45
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

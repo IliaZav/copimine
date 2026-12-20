@@ -1,0 +1,8 @@
+# Заменить 0 фактическими ID; токен находится отдельно в LoadCredential.
+COPIMINE_DISCORD_GUILD_ID=0
+COPIMINE_DISCORD_APPLICATION_ID=0
+COPIMINE_DISCORD_SYNC_COMMANDS=0
+# Опционально, только для voice:
+# COPIMINE_DISCORD_CHANNEL_ID=0
+# COPIMINE_DISCORD_STATE=/var/lib/copimine-discord-voice/civic.sqlite3
+# COPIMINE_DISCORD_POLL_SECONDS=60

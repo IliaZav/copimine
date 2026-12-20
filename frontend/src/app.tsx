@@ -239,10 +239,83 @@ function fileBase64(file: File): Promise<string> {
   });
 }
 
-type Photo = {id:string; title:string; cols:number; rows:number; status:string; reason:string};
+type Photo = {id:string; tiles?:string[]; title:string; cols:number; rows:number; status:string; reason:string};
 type Album = {photos:Photo[]; total:number; limit:number|null; more:boolean};
 const tones = [[89,125,39],[109,153,48],[127,178,56],[67,94,29],[174,164,115],[213,201,140],[247,233,163],[130,123,86],[140,140,140],[171,171,171],[199,199,199],[105,105,105],[180,0,0],[220,0,0],[255,0,0],[135,0,0],[112,112,180],[138,138,220],[160,160,255],[84,84,135],[117,117,117],[144,144,144],[167,167,167],[88,88,88],[0,87,0],[0,106,0],[0,124,0],[0,65,0],[180,180,180],[220,220,220],[255,255,255],[135,135,135],[115,118,129],[141,144,158],[164,168,184],[86,88,97],[106,76,54],[130,94,66],[151,109,77],[79,57,40],[79,79,79],[96,96,96],[112,112,112],[59,59,59],[45,45,180],[55,55,220],[64,64,255],[33,33,135],[100,84,50],[123,102,62],[143,119,72],[75,63,38],[180,177,172],[220,217,211],[255,252,245],[135,133,129],[152,89,36],[186,109,44],[216,127,51],[114,67,27],[125,53,152],[153,65,186],[178,76,216],[94,40,114],[72,108,152],[88,132,186],[102,153,216],[54,81,114],[161,161,36],[197,197,44],[229,229,51],[121,121,27],[89,144,17],[109,176,21],[127,204,25],[67,108,13],[170,89,116],[208,109,142],[242,127,165],[128,67,87],[53,53,53],[65,65,65],[76,76,76],[40,40,40],[108,108,108],[132,132,132],[153,153,153],[81,81,81],[53,89,108],[65,109,132],[76,127,153],[40,67,81],[89,44,125],[109,54,153],[127,63,178],[67,33,94],[36,53,125],[44,65,153],[51,76,178],[27,40,94],[72,53,36],[88,65,44],[102,76,51],[54,40,27],[72,89,36],[88,109,44],[102,127,51],[54,67,27],[108,36,36],[132,44,44],[153,51,51],[81,27,27],[17,17,17],[21,21,21],[25,25,25],[13,13,13],[176,168,54],[215,205,66],[250,238,77],[132,126,40],[64,154,150],[79,188,183],[92,219,213],[48,115,112],[52,90,180],[63,110,220],[74,128,255],[39,67,135],[0,153,40],[0,187,50],[0,217,58],[0,114,30],[91,60,34],[111,74,42],[129,86,49],[68,45,25],[79,1,0],[96,1,0],[112,2,0],[59,1,0],[147,124,113],[180,152,138],[209,177,161],[110,93,85],[112,57,25],[137,70,31],[159,82,36],[84,43,19],[105,61,76],[128,75,93],[149,87,108],[78,46,57],[79,76,97],[96,93,119],[112,108,138],[59,57,73],[131,93,25],[160,114,31],[186,133,36],[98,70,19],[72,82,37],[88,100,45],[103,117,53],[54,61,28],[112,54,55],[138,66,67],[160,77,78],[84,40,41],[40,28,24],[49,35,30],[57,41,35],[30,21,18],[95,75,69],[116,92,84],[135,107,98],[71,56,51],[61,64,64],[75,79,79],[87,92,92],[46,48,48],[86,51,62],[105,62,75],[122,73,88],[64,38,46],[53,43,64],[65,53,79],[76,62,92],[40,32,48],[53,35,24],[65,43,30],[76,50,35],[40,26,18],[53,57,29],[65,70,36],[76,82,42],[40,43,22],[100,42,32],[122,51,39],[142,60,46],[75,31,24],[26,15,11],[31,18,13],[37,22,16],[19,11,8],[133,33,34],[163,41,42],[189,48,49],[100,25,25],[104,44,68],[127,54,83],[148,63,97],[78,33,51],[64,17,20],[79,21,25],[92,25,29],[48,13,15],[15,88,94],[18,108,115],[22,126,134],[11,66,70],[40,100,98],[50,122,120],[58,142,140],[30,75,74],[60,31,43],[74,37,53],[86,44,62],[45,23,32],[14,127,93],[17,155,114],[20,180,133],[10,95,70],[70,70,70],[86,86,86],[100,100,100],[52,52,52],[152,123,103],[186,150,126],[216,175,147],[114,92,77],[89,117,105],[109,144,129],[127,167,150],[67,88,79]];
 const statusLabel:Record<string,string> = {APPROVED:"Можно печатать", PENDING:"На проверке", DECLINED:"Отклонено", ARCHIVED:"В архиве"};
+
+type Pickup = {id:string; itemId:string; total:number; claimable:boolean; status:string; deliveryStatus:string};
+type CabinetData = {balance:number; walletStatus:string; orders:Pickup[]};
+type Register = {
+  label:string; notice:string; cycle:number; round:number; turnout:number; canVote:boolean;
+  president:string; termEnd:number; candidates:{name:string;program:string}[];
+  mandates:{title:string;body:string;createdAt:number}[];
+};
+
+function ServiceLinks({admin=false}:{admin?:boolean}){
+  const [panel,show]=useState<"orders"|"elections"|"">("");
+  const [ledger,bank]=useState<CabinetData>();
+  const [record,civic]=useState<Register>();
+  const [error,warn]=useState("");
+  const [seq,refresh]=useState(0);
+  useEffect(()=>{
+    if(!panel)return;
+    const controller=new AbortController();
+    const update=async()=>{
+      try{
+        const result=await fetch(panel==="orders"?"/api/v7/shop/orders":"/api/elections",
+          {cache:"no-store",credentials:"same-origin",signal:controller.signal});
+        if(!result.ok)throw Error(result.status===401?"Войдите в личный кабинет.":result.status===409?
+          "Привяжите Minecraft в настройках.":"Сейчас данные недоступны. Обновите раздел позже.");
+        const data=await result.json();
+        if(controller.signal.aborted)return;
+        if(panel==="orders"&&Array.isArray(data.orders)&&Number.isSafeInteger(data.balance))bank(data);
+        else if(panel==="elections"&&Array.isArray(data.mandates)&&Array.isArray(data.candidates))civic(data);
+        else throw Error("Сервер не вернул данные раздела.");
+        warn("");
+      }catch(e:any){
+        if(!controller.signal.aborted){bank(undefined);civic(undefined);warn(e.message)}
+      }
+    };
+    void update();
+    const onFocus=()=>{if(!document.hidden)refresh(s=>s+1)};
+    document.addEventListener("visibilitychange",onFocus);
+    const timer=setInterval(onFocus,60000);
+    return ()=>{controller.abort();clearInterval(timer);document.removeEventListener("visibilitychange",onFocus)};
+  },[panel,seq]);
+  const toggle=(next:typeof panel)=>{bank(undefined);civic(undefined);warn("");show(next===panel?"":next)};
+  const fmt=(n:number)=>new Intl.NumberFormat("ru-RU").format(n)+" АР";
+  return <div className={admin?"container":"service-links"}>
+    <nav className="civic-links" aria-label="Разделы сервера">
+      {!admin&&<button type="button" aria-expanded={panel==="orders"} onClick={()=>toggle("orders")}>Банк и выдача</button>}
+      <a href={admin?"#mapart/review":"#mapart"}>{admin?"Проверить фото":"Мои фотографии"}</a>
+      <button type="button" aria-expanded={panel==="elections"} onClick={()=>toggle("elections")}>Выборы и законы</button>
+      {admin?<><a href="/admin/elections">Комиссия</a><a href="/admin/support">Обращения</a><a href="/admin/cm">История CM</a></>:
+       <><a href="/support">Мои обращения</a><a href="/play">Мод для игры</a></>}
+    </nav>
+    {panel&&<section className="panel cm-cabinet" aria-live="polite">
+      <div className="civic-links"><h2>{panel==="orders"?"Счёт и покупки за АР":"Реестр выборов"}</h2>
+      <button type="button" onClick={()=>refresh(s=>s+1)}>Обновить</button>
+      <button type="button" onClick={()=>toggle("")}>Свернуть</button></div>
+      {error?<p role="alert">{error}</p>:ledger&&panel==="orders"?<>
+        <h3>{fmt(ledger.balance)} {ledger.walletStatus==="FROZEN"&&"· Счёт заморожен"}</h3>
+        <p>Готово к выдаче в лавке: {ledger.orders.filter(x=>x.claimable).length}. Чтобы забрать покупку, освободите место в инвентаре и откройте лавку в игре.</p>
+        <nav className="civic-links"><a href="#account/transfers">Переводы</a><a href="#shop">Магазин</a></nav>
+        {!ledger.orders.length&&<p>Покупок за АР пока нет.</p>}
+        {ledger.orders.map(o=><details key={o.id}><summary>{window.CM?.item?.(o.itemId)?.name||o.itemId} · {fmt(o.total)} · {o.claimable?"Можно забрать":
+          ["DELIVERED","CLAIMED"].includes(o.status)||o.deliveryStatus==="DELIVERED"?"Выдано":o.status==="REFUNDED"?"Возврат":"На сверке"}</summary>
+          <p>Номер заказа <code>{o.id}</code></p></details>)}
+      </>:record&&panel==="elections"?<>
+        <h3>{record.label}</h3><p>Цикл {record.cycle} · тур {record.round} · голосов {record.turnout}</p>
+        <p>{record.notice}</p>{record.canVote&&<p>Для голосования нажмите Shift + ПКМ по трибуне в игре.</p>}
+        {record.president&&<p>Президент <b>{record.president}</b>{record.termEnd?" до "+new Date(record.termEnd).toLocaleDateString("ru-RU"):""}</p>}
+        {record.mandates.map(m=><details key={m.title+m.createdAt}><summary>{m.title}</summary><p>{m.body}</p></details>)}
+        {record.candidates.map(c=><details key={c.name}><summary>Программа · {c.name}</summary><p>{c.program||"Пока не опубликована"}</p></details>)}
+        <a className="text-link" href="/elections">Архив результатов</a>
+      </>:<p>Загружаем данные…</p>}
+    </section>}
+  </div>
+}
 
 function MapArtPage() {
   const logged=!!window.CM?.me?.();
@@ -251,10 +324,13 @@ function MapArtPage() {
   const [name,setName]=useState("");
   const [cols,W]=useState(3), [rows,H]=useState(2);
   const [draw,setDraw]=useState(false), [ink,color]=useState("#5cd0bd");
-  const [review,queue]=useState(false), [page,go]=useState(0);
+  const [review,queue]=useState(!!staff&&location.hash==='#mapart/review'), [page,go]=useState(0);
   const [busy,wait]=useState(false), [error,alert]=useState("");
   const [album,load]=useState<Album|null>(null), [focus,open]=useState<Photo|null>(null);
   const [cell,point]=useState(0);
+  const [invite,setInvite]=useState("");
+  useEffect(()=>setInvite(""),[focus?.id]);
+
   const stage=useRef<HTMLCanvasElement>(null), edit=useRef<HTMLCanvasElement>(null);
   const reload=()=>window.CM6!.request("/mapart/gallery?page="+page+"&review="+review).then(load).catch(e=>alert(e.message));
   useEffect(()=>{load(null);if(logged)void reload()},[logged,page,review]);
@@ -298,6 +374,13 @@ function MapArtPage() {
     open({id:saved.id,title:name.trim(),cols,rows,status:"PENDING",reason:""});setDraw(false);
     go(0);queue(false);await reload();
   });
+  const receive=()=>work(async()=>{
+    const code=prompt("Код приглашения из альбома отправителя")?.trim();
+    if(!code)return;
+    const result=await window.CM6!.request("/mapart/import",{method:"POST",body:{code}});
+    open(null);go(0);queue(false);await reload();
+    alert(result.replay?"Уже есть в вашем альбоме.":"Копия сохранена и отправлена на проверку.");
+  });
   const select=(x:Photo)=>{W(x.cols);H(x.rows);setDraw(false);setName(x.title);open(x);alert("")};
   const decide=(decision:string)=>work(async()=>{
     const reason=decision==="DECLINED"?prompt("Укажите причину отказа"):"";
@@ -329,7 +412,7 @@ function MapArtPage() {
             <canvas ref={stage} hidden={draw} width={cols*128} height={rows*128}/>
             {draw?<canvas style={{touchAction:"none",background:"#202220"}} ref={edit} width={768} height={Math.ceil(768*rows/cols)} onPointerDown={paint} onPointerMove={paint} onPointerUp={paint}/>:
             <div className="photo-tiles" style={{gridTemplateColumns:"repeat("+cols+",1fr)"}}>
-              {Array.from({length:cols*rows},(_,i)=><button type="button" aria-label={label(i)} key={i} title={label(i)} onClick={()=>point(i)} onFocus={()=>point(i)} onPointerEnter={()=>point(i)}/>)}
+              {Array.from({length:cols*rows},(_,i)=><button type="button" aria-label={label(i)} key={i} title={label(i)} onClick={()=>point(i)} onFocus={()=>point(i)} onPointerEnter={()=>point(i)} aria-pressed={i===cell}/>)}
             </div>}
           </div>
         </div>
@@ -344,7 +427,19 @@ function MapArtPage() {
         </select></label>)}</div>
       <p>Пустые карты × {cols*rows} · Рамки × {cols*rows}</p>
       {focus?<><b>{statusLabel[focus.status]}</b><p>{focus.reason}</p>
-        {focus.status==="APPROVED"&&<p>Возьмите пустую карту. Удерживая Shift, нажмите ПКМ по столу картографа и выберите нужную часть.</p>}
+        {focus.status==="APPROVED"&&focus.tiles?.[cell]&&<>
+          <p>Выберите часть на стене. Для печати введите команду в игре.</p>
+          <label className="field">{label(cell)}<input readOnly onFocus={e=>e.target.select()} value={"/cmphoto "+focus.tiles[cell]}/></label>
+          <button type="button" className="btn primary" onClick={()=>work(async()=>{await navigator.clipboard.writeText("/cmphoto "+focus.tiles![cell]);alert("Команда скопирована.")})}>Скопировать команду</button>
+          <p>У стола картографа нажмите Shift + ПКМ с пустой картой для доступа к 12 последним частям.</p>
+          {invite?<label className="field">Код для друзей на 24 часа<input readOnly onFocus={e=>e.target.select()} value={invite}/></label>:
+          <button type="button" className="btn ghost" disabled={busy} onClick={()=>work(async()=>{
+            if(confirm("Любой с кодом сможет сохранить копию всей работы. Новый код отменит предыдущий.")){
+              const data=await window.CM6!.request("/mapart/share/"+focus.id,{method:"POST",body:{}});
+              setInvite(data.code);
+            }
+          })}>Поделиться работой</button>}
+        </>}
         {review&&focus.status==="PENDING"&&<><button className="btn primary" disabled={busy} onClick={()=>decide("APPROVED")}>Разрешить печать</button><button className="btn ghost" disabled={busy} onClick={()=>decide("DECLINED")}>Отклонить</button></>}
         <button className="btn ghost" onClick={()=>{open(null);setFile(null);setName("")}}>Новая работа</button></>:
         <><label className="field">Название<input value={name} maxLength={26} onChange={e=>setName(e.target.value)}/></label>
@@ -355,6 +450,7 @@ function MapArtPage() {
     {logged&&<section className="panel"><h2>{review?"Проверка фото":"Мои фотографии"} {album&&!review&&(" · "+album.total+" / "+(album.limit??"∞"))}</h2>
       {staff&&<button className="btn ghost" onClick={()=>{queue(!review);go(0);open(null)}}>{review?"Мои фотографии":"Проверка фото"}</button>}
       <button className="btn ghost" onClick={()=>void reload()}>Обновить</button>
+      {!review&&<button className="btn ghost" onClick={receive} disabled={busy}>Добавить по коду</button>}
       <div className="photo-album">{album?.photos.map(p=><button key={p.id} onClick={()=>select(p)}><img loading="lazy" src={"/api/v6/mapart/view/"+p.id} alt=""/><b>{p.title}</b><small>{p.cols} × {p.rows} · {statusLabel[p.status]}</small></button>)}</div>
       {page>0&&<button className="btn" onClick={()=>go(page-1)}>Назад</button>}
       {album?.more&&<button className="btn" onClick={()=>go(page+1)}>Дальше</button>}
@@ -560,18 +656,13 @@ function CopiMineApp({ model }: { model: LegacyRouteModel }) {
   return (
     <>
       <div id="persistent-header" dangerouslySetInnerHTML={{ __html: model.header }} />
-      {model.page==="admin"&&<nav className="container civic-links">
-        <a href="#mapart">Проверить фото</a><a href="/admin/elections">Управление выборами</a>
-        <a href="/admin/support">Обращения</a><a href="/admin/cm">История CM</a>
-      </nav>}
+      {model.page==="admin"&&isAdmin&&<ServiceLinks admin />}
       <div id="page-root">
         {model.page === "admin"
           ? <LegacyPage html={model.html} />
           : <>
               <main id="view" className={model.page === "map" ? undefined : "container"}>
-                {model.page==="account"&&<nav className="civic-links"><a href="#mapart">Мои фотографии</a>
-                  <a href="/elections">Выборы</a><a href="/support">Мои обращения</a>
-                  <a href="/play">Мод для игры</a></nav>}
+                {model.page==="account"&&window.CM?.me?.()&&<ServiceLinks key={window.CM.me().id} />}
                 {model.page === "home" ? <HomePage />
                   : model.page === "map" ? <MapPage />
                   : model.page === "mapart" ? <MapArtPage />

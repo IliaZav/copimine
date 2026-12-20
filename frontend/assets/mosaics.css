@@ -10,3 +10,12 @@
 .cm-mapart-work,.cm-mapart-side{min-width:0}.cm-mapart-source .cm-mapart-tabs{flex-wrap:wrap}
 .cm-mapart-side .btn,.cm-mapart-side p{margin-block:12px}
 .civic-links{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:12px 0 18px;font-size:14px}.civic-links a{color:inherit;text-decoration:underline;text-underline-offset:4px}
+
+.civic-links button{background:none;color:inherit;font:inherit;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
+.civic-links button[aria-expanded=true]{font-weight:700}
+.cm-cabinet{margin-bottom:20px;overflow-wrap:anywhere;max-height:62vh;overflow-y:auto}
+.cm-cabinet h2{margin:0 auto 0 0}
+.cm-cabinet details{padding-block:10px;border-top:1px solid #9994}
+.cm-cabinet summary{cursor:pointer}
+.cm-cabinet p{white-space:pre-line;margin-block:10px}
+.photo-tiles button[aria-pressed=true]:not(:only-child){box-shadow:inset 0 0 0 2px #ffd784}

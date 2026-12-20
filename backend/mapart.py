@@ -72,9 +72,13 @@ def store(request,user,uid,title,w,h,raw):
     scan(raw)
     try:pixels=palette.normalize(raw,w,h)
     except ValueError as exc:fail(422,"invalid",str(exc))
+    return store_pixels(request,user,uid,title,w,h,pixels)
+
+
+def store_pixels(request,user,uid,title,w,h,pixels,transaction=None):
     key=hashlib.sha256(title.encode()+bytes([0,w,h])+pixels).hexdigest()
     now=int(time.time())
-    with request.app.state.database.transaction() as db:
+    with (request.app.state.database.transaction() if transaction is None else transaction) as db:
         db.execute("SELECT pg_advisory_xact_lock(7319147)")
         live=db.execute("""SELECT u.role,u.email_verified,u.minecraft_uuid FROM cm_site_users u
            JOIN cm_site_sessions s ON s.user_id=u.id WHERE u.id=%s AND s.token_hash=%s AND
@@ -126,9 +130,12 @@ def gallery(request:Request,review:bool=False,page:int=0):
     with request.app.state.database.transaction() as db:
         where="m.status='PENDING'" if review else "p.owner_uuid=%s"
         args=() if review else (uid,)
-        rows=db.execute("""SELECT p.id,p.title,p.cols,p.rows,p.created_s,p.tiles[1] first,m.status,m.reason
+        rows=db.execute("""SELECT p.id,p.title,p.cols,p.rows,p.created_s,p.tiles[1] first,p.tiles,m.status,m.reason
              FROM cm_photo_projects p JOIN cm_photo_maps m ON m.id=p.tiles[1] AND m.owner_uuid=p.owner_uuid
              WHERE """+where+" ORDER BY p.created_s DESC,p.id DESC LIMIT 13 OFFSET %s",(*args,12*max(0,min(page,10000)))).fetchall()
+        for row in rows:
+            if review or row["status"]!="APPROVED":
+                row.pop("tiles")
         total=None if review else db.execute("SELECT count(*) n FROM cm_photo_projects WHERE owner_uuid=%s",(uid,)).fetchone()["n"]
         return {"photos":[dict(r) for r in rows[:12]],"more":len(rows)>12,"total":total,
                 "limit":None if review else limit_for(db,uid,user["role"])}
@@ -152,6 +159,51 @@ def preview(request:Request,project:str):
     buf=io.BytesIO()
     image.save(buf,"PNG")
     return Response(buf.getvalue(),media_type="image/png",headers={"Cache-Control":"private, no-store"})
+
+
+@router.post("/api/v6/mapart/share/{project}")
+def share(request:Request,project:str):
+    uid=owner_of(current_user(request))
+    throttle(request.app.state.database,"photo-share:"+uid,30,900)
+    code=secrets.token_hex(16)
+    with request.app.state.database.transaction() as db:
+        row=db.execute("""SELECT id FROM cm_photo_projects p WHERE id=%s AND owner_uuid=%s
+            AND cardinality(tiles)=(SELECT count(*) FROM cm_photo_maps m WHERE m.owner_uuid=p.owner_uuid
+            AND m.id=ANY(p.tiles) AND m.status='APPROVED')""",(project,uid)).fetchone()
+        if not row:fail(404,"missing","Одобренная работа не найдена.")
+        db.execute("""INSERT INTO cm_photo_invites(project,code_hash,expires_s) VALUES(%s,%s,%s)
+          ON CONFLICT(project) DO UPDATE SET code_hash=EXCLUDED.code_hash,expires_s=EXCLUDED.expires_s""",
+          (project,hashlib.sha256(code.encode()).hexdigest(),int(time.time())+86400))
+    return {"code":code}
+
+
+def import_project(request,user,code):
+    uid=owner_of(user)
+    if not isinstance(code,str) or not re.fullmatch("[a-f0-9]{32}",code):
+        fail(400,"code","Введите код приглашения из альбома.")
+    with request.app.state.database.transaction() as db:
+        db.execute("SELECT pg_advisory_xact_lock(7319147)")
+        p=db.execute("""SELECT p.* FROM cm_photo_invites i JOIN cm_photo_projects p ON p.id=i.project
+            WHERE i.code_hash=%s AND i.expires_s>%s FOR SHARE""",
+            (hashlib.sha256(code.encode()).hexdigest(),int(time.time()))).fetchone()
+        if not p:fail(404,"expired","Код недействителен или устарел.")
+        parts=db.execute("""SELECT id,pixels FROM cm_photo_maps WHERE owner_uuid=%s AND id=ANY(%s)
+            AND status='APPROVED' FOR SHARE""",(p["owner_uuid"],p["tiles"])).fetchall()
+        if len(parts)!=len(p["tiles"]):fail(409,"withdrawn","Изображение снято с публикации.")
+        data={row["id"]:bytes(row["pixels"]) for row in parts}
+        w=p["cols"]
+        pixels=b"".join(data[p["tiles"][r*w+c]][y*128:y*128+128]
+                        for r in range(p["rows"]) for y in range(128) for c in range(w))
+        from contextlib import nullcontext
+        return store_pixels(request,user,uid,p["title"],w,p["rows"],pixels,nullcontext(db))
+
+
+@router.post("/api/v6/mapart/import")
+async def receive(request:Request):
+    user=current_user(request)
+    throttle(request.app.state.database,"photo-import:"+owner_of(user),12,900)
+    data=await request.json()
+    return await asyncio.to_thread(import_project,request,user,data.get("code") if isinstance(data,dict) else None)
 
 
 @router.post("/api/v6/mapart/review/{project}")

@@ -36,7 +36,12 @@ im=Image.new("RGB",(256,128),"red")
 im.paste((50,200,30),(128,0,256,128))
 im.save(buf,"PNG")
 raw=buf.getvalue()
+from deploy.photo_projects import projects
+linked="""EXISTS(SELECT 1 FROM cm_site_users u WHERE u.minecraft_uuid=%s AND u.enabled=1 AND u.email_verified=1 AND u.blocked_until_s<=%s)"""
+def game(who,code=None):
+    return projects(conn,who,linked,int(time.time()),code)
 a=m.store(request,user,uid,"Тест",2,1,raw)
+assert not game(uid) and game(uid,a["id"]) is None
 assert a["tiles"]==2
 assert m.store(request,user,uid,"Тест",2,1,raw)["replay"]
 assert m.gallery(request)["total"]==1
@@ -60,13 +65,19 @@ assert stats["waiting"]==0 and stats["samples"]==1 and stats["median_s"]>=0
 code=m.share(request,a["id"])["code"]
 assert m.import_project(request,user,code)["replay"]
 assert len(m.gallery(request)["photos"][0]["tiles"])==2
+assert game(uid)[0]["id"]==a["id"]
+assert [t["title"] for t in game(uid,a["id"])["parts"]]==["Тест · Р1 К1","Тест · Р1 К2"]
 uid2=str(uuid.uuid4())
 conn.execute("UPDATE cm_site_users SET minecraft_uuid=%s WHERE id='tester'",(uid2,))
 user.update(minecraft_uuid=uid2,role="player")
+assert game(uid2,a["id"]) is None
 other=m.import_project(request,user,code)
 assert other["tiles"]==2 and other["id"]==a["id"] and not other["replay"]
 assert Image.open(io.BytesIO(m.preview(request,other["id"]).body)).tobytes()==p.tobytes()
 gallery=m.gallery(request)
+pair=game(uid2,a["id"])
+assert len(pair["parts"])==2 and pair==game(uid2,gallery["photos"][0]["tiles"][1])
+assert pair["parts"][0]["pixels"]!=pair["parts"][1]["pixels"]
 assert gallery["total"]==0 and len(gallery["photos"])==1
 assert gallery["photos"][0]["received"] and len(gallery["photos"][0]["tiles"])==2
 assert conn.execute("SELECT count(*) n FROM cm_photo_maps").fetchone()["n"]==2
@@ -82,8 +93,17 @@ except HTTPException as e:assert e.status_code==404
 assert len(m.gallery(request)["photos"])==1
 conn.execute("UPDATE cm_photo_maps SET status='ARCHIVED' WHERE id=%s",(gallery["photos"][0]["tiles"][1],))
 assert not m.gallery(request)["photos"]
+assert game(uid2,a["id"]) is None and not game(uid2)
 assert not conn.execute("SELECT id FROM cm_photo_printable WHERE owner_uuid=%s",(uid2,)).fetchall()
 try:m.preview(request,a["id"]);raise AssertionError()
 except HTTPException as e:assert e.status_code==403
 print("PASS: recipient link, game access, owner isolation, zero quota cost, retry, expiry and withdrawal")
+big=m.store(request,user,uid2,"Панорама",16,16,raw)
+user.update(role="owner")
+asyncio.run(m.moderate(request,big["id"]))
+import json
+response=game(uid2,big["id"])
+assert len(response["parts"])==256 and len(json.dumps(response).encode())<6*1024*1024
+assert response["parts"][-1]["title"]=="Панорама · Р16 К16"
+print("PASS: whole projects, fragment compatibility, access, order, 256 valid fragments in one bounded response")
 conn.rollback()

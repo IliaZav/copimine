@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_photomaps",
+  "version": "0.2.0",
+  "name": "CopiMine Photo Maps",
+  "description": "Approved web photos on ordinary vanilla maps; server only.",
+  "environment": "server",
+  "entrypoints": {"server": ["me.copimine.photomap.PhotoMapMod"]},
+  "depends": {"fabricloader": ">=0.20.1", "minecraft": "26.4", "java": ">=25", "fabric-api": "*", "copimine_rift": "0.15.2+26.4"}
+}

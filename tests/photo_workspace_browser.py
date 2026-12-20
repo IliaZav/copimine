@@ -9,7 +9,7 @@ src=(root/"src/app.tsx").read_text("utf8")
 bundle="""import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createPortal} from 'react-dom';
-""" + src[src.index("function fileBase64"):src.index("function MapArtPage(")] + src[src.index("function MapArtPage("):src.index("\n}\n",src.index("function MapArtPage("))+3]+src[src.index("function SectionFinder"):src.index("function LegacyPage")]+"""
+""" + src[src.index("function fileBase64"):src.index("function MapArtPage(")] + src[src.index("function MapArtPage("):src.index("\n}\n",src.index("function MapArtPage("))+3]+src[src.index("const staffRights"):src.index("function LegacyPage")]+"""
 const photo={id:"test",title:"Озеро",cols:3,rows:2,status:"PENDING"};
 const html='<div class="v71-admin-shell"><aside class="admin-sidebar"><nav class="v71-admin-nav"><section class="v71-nav-group folded"><button>Контент</button><div><a href="#admin/mapart"><span>Картины</span></a><a href="#admin/shop">Лавка</a></div></section></nav></aside><div data-mapart-admin></div></div>';
 window.CM={me:()=>({role:"admin"})};
@@ -92,6 +92,11 @@ with TemporaryDirectory() as output,sync_playwright() as pw:
   transfer("paste",image.read_bytes(),"image/png")
   page.locator(".photo-tiles").wait_for()
   page.get_by_text("4 × 3",exact=True).click()
+  expect(page.locator(".cost-total strong")).to_have_text("12")
+  for select in page.locator(".studio-size select").all():select.select_option("16")
+  expect(page.locator(".cost-total strong")).to_have_text("256")
+  expect(page.locator(".print-cost")).to_contain_text("4 шт.")
+  page.get_by_text("4 × 3",exact=True).click()
   title=page.get_by_placeholder("Например, Дом у озера")
   title.fill("Тест<>")
   expect(page.get_by_text("Отправить на проверку",exact=True)).to_be_disabled()
@@ -119,9 +124,9 @@ with TemporaryDirectory() as output,sync_playwright() as pw:
   expect(page.locator(".tile-callout strong")).to_have_text("Озеро · Р2 К3")
   expect(page.get_by_label("Команда печати")).to_have_count(0)
   page.get_by_text("Показать команду",exact=True).click()
-  expect(page.get_by_label("Команда печати")).to_have_value("/cmphoto map5")
-  page.locator(".photo-tiles button").first.hover()
-  expect(page.get_by_label("Команда печати")).to_have_value("/cmphoto map5")
+  expect(page.get_by_label("Команда печати")).to_have_value("/cmphoto test")
+  page.locator(".photo-tiles button").first.click()
+  expect(page.get_by_label("Команда печати")).to_have_value("/cmphoto test")
   assert page.url==before
   assert not errors,errors
   page.close()

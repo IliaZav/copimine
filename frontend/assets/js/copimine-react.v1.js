@@ -10879,7 +10879,7 @@ function C({ moderation: e = !1 }) {
 		children: [
 			/* @__PURE__ */ (0, p.jsxs)("header", {
 				className: "studio-title",
-				children: [/* @__PURE__ */ (0, p.jsxs)("div", { children: [/* @__PURE__ */ (0, p.jsx)("h1", { children: _ ? "Проверка фотокарт" : "Фотокарты" }), /* @__PURE__ */ (0, p.jsx)("p", { children: _ ? "Проверьте всю картину перед выдачей карт." : "Выберите фото, задайте размер и отправьте на проверку. После одобрения карты можно забрать в игре." })] }), t && /* @__PURE__ */ (0, p.jsxs)("div", {
+				children: [/* @__PURE__ */ (0, p.jsxs)("div", { children: [/* @__PURE__ */ (0, p.jsx)("h1", { children: _ ? "Проверка фотокарт" : "Фотокарты" }), /* @__PURE__ */ (0, p.jsx)("p", { children: _ ? "Проверьте всю картину перед выдачей карт." : "Выберите фото, задайте размер и отправьте на проверку. После одобрения заберите всю картину одной командой." })] }), t && /* @__PURE__ */ (0, p.jsxs)("div", {
 					className: "tools",
 					children: [
 						n && !e && /* @__PURE__ */ (0, p.jsx)("button", {
@@ -11103,7 +11103,7 @@ function C({ moderation: e = !1 }) {
 											type: "button",
 											"aria-label": it(t),
 											onClick: (e) => {
-												e.preventDefault(), e.stopPropagation(), me(t), ge(null), D(ke === t ? null : t), Ae(!1), le("");
+												e.preventDefault(), e.stopPropagation(), me(t), ge(null), D(ke === t ? null : t), le("");
 											},
 											onKeyDown: (e) => {
 												e.key === "Escape" && (D(null), ge(null));
@@ -11204,12 +11204,26 @@ function C({ moderation: e = !1 }) {
 								})] }, t))
 							})
 						] }),
-						/* @__PURE__ */ (0, p.jsxs)("dl", { children: [
-							/* @__PURE__ */ (0, p.jsx)("dt", { children: "Пустые карты" }),
-							/* @__PURE__ */ (0, p.jsxs)("dd", { children: ["× ", rt] }),
-							/* @__PURE__ */ (0, p.jsx)("dt", { children: "Рамки" }),
-							/* @__PURE__ */ (0, p.jsxs)("dd", { children: ["× ", rt] })
-						] }),
+						/* @__PURE__ */ (0, p.jsxs)("div", {
+							className: "print-cost",
+							"aria-live": "polite",
+							children: [
+								/* @__PURE__ */ (0, p.jsxs)("div", {
+									className: "cost-total",
+									children: [/* @__PURE__ */ (0, p.jsx)("span", { children: "Пустые карты" }), /* @__PURE__ */ (0, p.jsx)("strong", { children: rt })]
+								}),
+								/* @__PURE__ */ (0, p.jsxs)("div", {
+									className: "cost-detail",
+									children: [/* @__PURE__ */ (0, p.jsxs)("span", { children: [
+										"Размер ",
+										s,
+										" × ",
+										l
+									] }), /* @__PURE__ */ (0, p.jsxs)("span", { children: ["Рамки для стены × ", rt] })]
+								}),
+								/* @__PURE__ */ (0, p.jsx)("small", { children: rt > 36 ? "Положите в инвентарь пустые мешки — " + Math.ceil(rt / 64) + " шт. В один помещается до 64 карт." : "Для готовых карт нужно ячеек — " + rt + ". Освободившиеся после списания ячейки тоже подходят." })
+							]
+						}),
 						w ? /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [
 							/* @__PURE__ */ (0, p.jsx)("b", {
 								className: "photo-state " + w.status,
@@ -11220,31 +11234,24 @@ function C({ moderation: e = !1 }) {
 								created: w.created_s
 							}),
 							w.reason && /* @__PURE__ */ (0, p.jsx)("p", { children: w.reason }),
-							w.status === "APPROVED" && w.tiles?.[pe] && /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [
+							w.status === "APPROVED" && !_ && /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [
 								/* @__PURE__ */ (0, p.jsxs)("div", {
 									className: "print-guide",
-									children: [/* @__PURE__ */ (0, p.jsx)("strong", { children: "Как забрать картину" }), /* @__PURE__ */ (0, p.jsxs)("ol", { children: [
-										/* @__PURE__ */ (0, p.jsx)("li", { children: "Нажмите на нужную часть картины." }),
-										/* @__PURE__ */ (0, p.jsx)("li", { children: "Скопируйте команду для этой карты." }),
-										/* @__PURE__ */ (0, p.jsx)("li", { children: "Возьмите пустую карту и вставьте команду в чат игры." })
-									] })]
+									children: [
+										/* @__PURE__ */ (0, p.jsx)("strong", { children: "Вся картина одной командой" }),
+										/* @__PURE__ */ (0, p.jsx)("p", { children: "Положите обычные пустые карты в инвентарь и вставьте команду в чат игры. Сервер обменяет их на все части картины. Если не хватит карт или места, ничего не спишется." }),
+										/* @__PURE__ */ (0, p.jsx)("small", { children: "Повторная печать стоит столько же. Рамки остаются у вас." })
+									]
 								}),
 								/* @__PURE__ */ (0, p.jsxs)("div", {
 									className: "chosen-fragment",
 									children: [
-										/* @__PURE__ */ (0, p.jsxs)("small", { children: [
-											"Выбрана карта ",
-											pe + 1,
-											" из ",
-											rt
-										] }),
-										/* @__PURE__ */ (0, p.jsx)("strong", { children: it(pe) }),
 										/* @__PURE__ */ (0, p.jsx)("button", {
 											type: "button",
 											className: "btn primary",
 											disabled: k,
-											onClick: () => nt("/cmphoto " + w.tiles[pe]),
-											children: "Скопировать команду"
+											onClick: () => nt("/cmphoto " + w.id),
+											children: "Скопировать команду для всей картины"
 										}),
 										/* @__PURE__ */ (0, p.jsx)("button", {
 											type: "button",
@@ -11257,7 +11264,7 @@ function C({ moderation: e = !1 }) {
 											"aria-label": "Команда печати",
 											readOnly: !0,
 											onFocus: (e) => e.target.select(),
-											value: "/cmphoto " + w.tiles[pe]
+											value: "/cmphoto " + w.id
 										})
 									]
 								}),
@@ -11488,7 +11495,7 @@ function ce() {
 }
 function le({ html: e }) {
 	let t = (window.CM?.state?.pages || []).find((e) => e?.slug === "rules" && e?.published)?.published;
-	return !t || !window.CMDomain?.markdown ? /* @__PURE__ */ (0, p.jsx)(pe, { html: e }) : /* @__PURE__ */ (0, p.jsxs)("article", {
+	return !t || !window.CMDomain?.markdown ? /* @__PURE__ */ (0, p.jsx)(ge, { html: e }) : /* @__PURE__ */ (0, p.jsxs)("article", {
 		className: "cm-react-rules",
 		children: [
 			/* @__PURE__ */ (0, p.jsx)("h1", { children: t.title || "Правила" }),
@@ -11681,7 +11688,69 @@ function de() {
 		})]
 	});
 }
-function w({ nav: e }) {
+var w = {
+	overview: "players.view",
+	statistics: "analytics.read",
+	players: "players.view",
+	requests: "tickets.manage",
+	moderation: "players.moderate",
+	recovery: "recovery.manage",
+	shop: "catalog.manage",
+	finance: "logs.view",
+	world: "map.view",
+	mapart: "content.manage",
+	narcotics: "catalog.manage",
+	monitor: "server.monitor",
+	releases: "release.manage",
+	audit: "logs.view",
+	admins: "accounts.manage",
+	content: "content.manage",
+	settings: "settings.manage",
+	system: "server.manage"
+};
+function fe(e) {
+	let t = w[e];
+	return !!t && !!window.CM6?.can?.(t);
+}
+function pe() {
+	let e = window.CM?.state ?? {}, [t, n] = (0, f.useState)();
+	(0, f.useEffect)(() => {
+		if (!fe("mapart")) return;
+		let e = !0, t = async () => {
+			if (!document.hidden) try {
+				let t = await window.CM6.request("/mapart/gallery?review=true&page=0");
+				e && n(t.stats?.waiting);
+			} catch {
+				e && n(void 0);
+			}
+		};
+		t();
+		let r = setInterval(t, 6e4);
+		return document.addEventListener("visibilitychange", t), () => {
+			e = !1, clearInterval(r), document.removeEventListener("visibilitychange", t);
+		};
+	}, []);
+	let r = (e, t) => Array.isArray(e) ? e.filter((e) => t.includes(String(e.status).toLowerCase())).length : "—";
+	return /* @__PURE__ */ (0, p.jsxs)("nav", {
+		className: "staff-summary",
+		"aria-label": "Требуют внимания",
+		children: [
+			fe("requests") && /* @__PURE__ */ (0, p.jsxs)("a", {
+				href: "#admin/requests",
+				children: [/* @__PURE__ */ (0, p.jsx)("span", { children: "Новые обращения" }), /* @__PURE__ */ (0, p.jsx)("strong", { children: r(e.tickets, ["open", "new"]) })]
+			}),
+			fe("mapart") && /* @__PURE__ */ (0, p.jsxs)("a", {
+				href: "#admin/mapart",
+				children: [/* @__PURE__ */ (0, p.jsx)("span", { children: "Фото на проверке" }), /* @__PURE__ */ (0, p.jsx)("strong", { children: t ?? "—" })]
+			}),
+			fe("finance") && /* @__PURE__ */ (0, p.jsxs)("a", {
+				href: "#admin/finance?sub=orders",
+				children: [/* @__PURE__ */ (0, p.jsx)("span", { children: "Заказы в очереди" }), /* @__PURE__ */ (0, p.jsx)("strong", { children: r(e.orders, ["queued"]) })]
+			})
+		]
+	});
+}
+function me({ nav: e }) {
 	let [t, n] = (0, f.useState)(""), r = (0, f.useRef)(null), i = Array.from(e.querySelectorAll(".v71-nav-group a[href]")), a = t.trim().toLocaleLowerCase("ru"), o = i.filter((e) => [
 		e.title,
 		e.textContent,
@@ -11707,7 +11776,7 @@ function w({ nav: e }) {
 		})]
 	});
 }
-function fe({ model: e, admin: t = !1 }) {
+function he({ model: e, admin: t = !1 }) {
 	let n = (0, f.useRef)(null), [r, i] = (0, f.useState)({});
 	return (0, f.useLayoutEffect)(() => {
 		let r = n.current;
@@ -11717,45 +11786,58 @@ function fe({ model: e, admin: t = !1 }) {
 			s ? s.after(a) : r.prepend(a), i({ services: a });
 			return;
 		}
-		let c = document.createElement("div");
-		o?.before(c);
-		let l = r.querySelector("[data-mapart-admin]"), u = r.querySelector(".v71-admin-heading");
-		if (l && window.CM6?.can?.("content.manage")) {
-			l.removeAttribute("data-mapart-admin"), u?.remove();
+		let c = r.querySelector("[data-admin-section]"), l = c?.dataset.adminSection;
+		if (l && !fe(l)) {
+			let e = document.createElement("div");
+			e.className = "staff-denied", e.textContent = "У вашей роли нет доступа к этому разделу. ";
+			let t = document.createElement("a");
+			t.href = "#admin/overview", t.textContent = "Вернуться к обзору", e.append(t), c.replaceChildren(e);
+		}
+		o?.querySelectorAll(".v71-nav-group a[href^=\"#admin/\"]").forEach((e) => {
+			let t = e.hash.split("/")[1]?.split("?")[0];
+			fe(t) || e.remove();
+		}), o?.querySelectorAll(".v71-nav-group").forEach((e) => {
+			e.querySelector("a[href]") || e.remove();
+		});
+		let u = document.createElement("div");
+		o?.before(u);
+		let d = r.querySelector("[data-mapart-admin]"), f = r.querySelector(".v71-admin-heading");
+		if (d && window.CM6?.can?.("content.manage")) {
+			d.removeAttribute("data-mapart-admin"), f?.remove();
 			let e = r.querySelector(".breadcrumb strong");
 			e && (e.textContent = "Фотокарты");
 		}
-		u && [
+		f && [
 			"overview",
 			"dashboard",
 			""
-		].includes(r.querySelector("[data-admin-section]")?.dataset.adminSection ?? e.tab) && u.after(a);
-		let d = o?.querySelector("a[href=\"#admin/mapart\"]");
-		if (d && window.CM6?.can?.("content.manage")) {
-			d.title = "Фотокарты и модерация";
-			let e = d.querySelector("span");
+		].includes(r.querySelector("[data-admin-section]")?.dataset.adminSection ?? e.tab) && f.after(a);
+		let p = o?.querySelector("a[href=\"#admin/mapart\"]");
+		if (p && window.CM6?.can?.("content.manage")) {
+			p.title = "Фотокарты и модерация";
+			let e = p.querySelector("span");
 			e && (e.textContent = "Фотокарты");
 		}
 		i({
 			services: r.contains(a) ? a : void 0,
-			review: l && !l.hasAttribute("data-mapart-admin") ? l : void 0,
+			review: d && !d.hasAttribute("data-mapart-admin") ? d : void 0,
 			nav: o || void 0,
-			search: o ? c : void 0
+			search: o ? u : void 0
 		});
 	}, [e.revision, t]), /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [
 		/* @__PURE__ */ (0, p.jsx)("div", {
 			ref: n,
 			className: t ? "staff-space" : "player-space"
 		}),
-		r.nav && r.search && (0, u.createPortal)(/* @__PURE__ */ (0, p.jsx)(w, { nav: r.nav }), r.search),
+		r.nav && r.search && (0, u.createPortal)(/* @__PURE__ */ (0, p.jsx)(me, { nav: r.nav }), r.search),
 		r.review && (0, u.createPortal)(/* @__PURE__ */ (0, p.jsx)(C, { moderation: !0 }), r.review),
-		r.services && (0, u.createPortal)(/* @__PURE__ */ (0, p.jsx)(re, { admin: t }), r.services)
+		r.services && (0, u.createPortal)(/* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [t && /* @__PURE__ */ (0, p.jsx)(pe, {}), /* @__PURE__ */ (0, p.jsx)(re, { admin: t })] }), r.services)
 	] });
 }
-function pe({ html: e }) {
+function ge({ html: e }) {
 	return /* @__PURE__ */ (0, p.jsx)("div", { dangerouslySetInnerHTML: { __html: e } });
 }
-function me(e) {
+function _e(e) {
 	document.getElementById("app")?.removeAttribute("aria-busy"), window.CM?.mountRoute?.(e.page, e.tab), document.querySelector(".header-actions button[aria-label='Открыть меню']")?.classList.add("mobile-nav-toggle");
 	let t = document.querySelector(".v71-admin-nav");
 	if (t && e.page === "admin" && (t.scrollTop = e.sideScroll), e.same) {
@@ -11768,12 +11850,12 @@ function me(e) {
 		behavior: "instant"
 	});
 }
-function he(e) {
+function ve(e) {
 	let t = document.getElementById("cm-react-analytics-charts");
 	if (t && e.analytics) {
 		let n = e.analytics;
 		import("./charts-BHRYKUB3.mjs").then(({ AdminAnalyticsCharts: e }) => {
-			t.isConnected && document.getElementById(t.id) === t && be(t, /* @__PURE__ */ (0, p.jsx)(e, { model: n }));
+			t.isConnected && document.getElementById(t.id) === t && Ce(t, /* @__PURE__ */ (0, p.jsx)(e, { model: n }));
 		}).catch(() => {
 			t.isConnected && (t.textContent = "Графики аналитики не загрузились.");
 		});
@@ -11786,13 +11868,13 @@ function he(e) {
 			sub: "live"
 		};
 		import("./charts-BHRYKUB3.mjs").then(({ AdminAnalyticsCharts: e }) => {
-			n.isConnected && document.getElementById(n.id) === n && be(n, /* @__PURE__ */ (0, p.jsx)(e, { model: t }));
+			n.isConnected && document.getElementById(n.id) === n && Ce(n, /* @__PURE__ */ (0, p.jsx)(e, { model: t }));
 		}).catch(() => {
 			n.isConnected && (n.textContent = "Графики аналитики не загрузились.");
 		});
 	}
 }
-function ge({ model: e }) {
+function ye({ model: e }) {
 	let t = window.CMAccountLink?.state?.()?.user || window.CM?.me?.(), n = !!(window.CM6?.canAdmin?.() || window.CM6?.can?.("settings.manage")), r = !n && !!t && !t.gameLinkVerified && e.page === "account", i = (0, f.useRef)(null);
 	return (0, f.useLayoutEffect)(() => {
 		if (r) {
@@ -11803,7 +11885,7 @@ function ge({ model: e }) {
 			window.CM?.mountRoute?.("account", "link");
 			let t = document.querySelector("[data-link-gate]");
 			t && t !== i.current && (i.current = t, window.CMSiteMotion?.linkGate?.(t, document.documentElement.dataset.motion !== "off"));
-		} else i.current = null, me(e), he(e);
+		} else i.current = null, _e(e), ve(e);
 	}, [e.revision, r]), (0, f.useEffect)(() => {
 		let e = document.getElementById("page-root");
 		if (!e) return;
@@ -11819,37 +11901,37 @@ function ge({ model: e }) {
 		dangerouslySetInnerHTML: { __html: e.header }
 	}), /* @__PURE__ */ (0, p.jsx)("div", {
 		id: "page-root",
-		children: e.page === "admin" ? n ? /* @__PURE__ */ (0, p.jsx)(fe, {
+		children: e.page === "admin" ? n ? /* @__PURE__ */ (0, p.jsx)(he, {
 			model: e,
 			admin: !0
-		}, e.revision) : /* @__PURE__ */ (0, p.jsx)(pe, { html: e.html }) : /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [/* @__PURE__ */ (0, p.jsx)("main", {
+		}, e.revision) : /* @__PURE__ */ (0, p.jsx)(ge, { html: e.html }) : /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [/* @__PURE__ */ (0, p.jsx)("main", {
 			id: "view",
 			className: e.page === "map" ? void 0 : "container",
-			children: e.page === "home" ? /* @__PURE__ */ (0, p.jsx)(x, {}) : e.page === "map" ? /* @__PURE__ */ (0, p.jsx)(ce, {}) : e.page === "mapart" ? /* @__PURE__ */ (0, p.jsx)(C, {}, String(window.CM?.me?.()?.id) + e.tab) : e.page === "rules" ? /* @__PURE__ */ (0, p.jsx)(le, { html: e.html }) : e.page === "account" && e.tab === "link" ? /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [/* @__PURE__ */ (0, p.jsx)(pe, { html: e.html }), /* @__PURE__ */ (0, p.jsx)(ue, {})] }) : e.page === "account" && window.CM?.me?.() ? /* @__PURE__ */ (0, p.jsx)(fe, { model: e }, e.revision) : /* @__PURE__ */ (0, p.jsx)(pe, { html: e.html })
+			children: e.page === "home" ? /* @__PURE__ */ (0, p.jsx)(x, {}) : e.page === "map" ? /* @__PURE__ */ (0, p.jsx)(ce, {}) : e.page === "mapart" ? /* @__PURE__ */ (0, p.jsx)(C, {}, String(window.CM?.me?.()?.id) + e.tab) : e.page === "rules" ? /* @__PURE__ */ (0, p.jsx)(le, { html: e.html }) : e.page === "account" && e.tab === "link" ? /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [/* @__PURE__ */ (0, p.jsx)(ge, { html: e.html }), /* @__PURE__ */ (0, p.jsx)(ue, {})] }) : e.page === "account" && window.CM?.me?.() ? /* @__PURE__ */ (0, p.jsx)(he, { model: e }, e.revision) : /* @__PURE__ */ (0, p.jsx)(ge, { html: e.html })
 		}), e.page !== "map" && /* @__PURE__ */ (0, p.jsx)("div", {
 			className: "container",
 			children: /* @__PURE__ */ (0, p.jsx)("div", { dangerouslySetInnerHTML: { __html: e.footer } })
 		})] })
 	})] });
 }
-var _e = null, ve = null, ye = /* @__PURE__ */ new Map();
-function be(e, t) {
-	let n = ye.get(e);
+var be = null, xe = null, Se = /* @__PURE__ */ new Map();
+function Ce(e, t) {
+	let n = Se.get(e);
 	if (n) {
 		n.render(t);
 		return;
 	}
 	let r = (0, d.createRoot)(e);
-	r.render(t), ye.set(e, r);
+	r.render(t), Se.set(e, r);
 }
-function xe() {
+function we() {
 	let e = document.getElementById("app"), t = document.getElementById("dock-root");
-	e && t && !_e && (_e = (0, d.createRoot)(e), ve = (0, d.createRoot)(t), window.CopimineReactBridge = { render(e) {
-		ye.forEach((e, t) => {
+	e && t && !be && (be = (0, d.createRoot)(e), xe = (0, d.createRoot)(t), window.CopimineReactBridge = { render(e) {
+		Se.forEach((e, t) => {
 			t.isConnected && e.unmount();
-		}), ye.clear(), e.analytics = window.CMAnalyticsReactModel || null, e.serviceMetrics = window.CM?.state?.serviceMetrics || [], _e?.render(/* @__PURE__ */ (0, p.jsx)(ge, { model: e }));
+		}), Se.clear(), e.analytics = window.CMAnalyticsReactModel || null, e.serviceMetrics = window.CM?.state?.serviceMetrics || [], be?.render(/* @__PURE__ */ (0, p.jsx)(ye, { model: e }));
 		let t = window.CMAccountLink?.state?.()?.user || window.CM?.me?.();
-		ve?.render(t && !t.gameLinkVerified ? null : /* @__PURE__ */ (0, p.jsx)("div", { dangerouslySetInnerHTML: { __html: e.dock } }));
+		xe?.render(t && !t.gameLinkVerified ? null : /* @__PURE__ */ (0, p.jsx)("div", { dangerouslySetInnerHTML: { __html: e.dock } }));
 	} });
 }
-xe(), window.dispatchEvent(new Event("copimine:react-ready"));
+we(), window.dispatchEvent(new Event("copimine:react-ready"));

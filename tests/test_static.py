@@ -83,10 +83,11 @@ def test_mapart_upload_accepts_drops_and_is_not_disabled_by_the_bridge():
     """
     app=(ROOT/'src/app.tsx').read_text(encoding='utf-8')
     assert 'data-cm-upload' in app
-    for handler in ('onDragOver={onDragOver}','onDrop={onDrop}','onDragLeave={onDragLeave}'):
-        assert handler in app
-    assert 'event.dataTransfer.files' in app
-    assert 'preventDefault();\n    event.dataTransfer.dropEffect' in app
+    for event, handler in (("dragover","over"),("drop","drop"),("dragleave","leave"),("paste","paste")):
+        assert f'window.addEventListener("{event}",{handler})' in app
+        assert f'window.removeEventListener("{event}",{handler})' in app
+    assert "e.dataTransfer!.files[0]" in app
+    assert 'e.preventDefault();e.dataTransfer!.dropEffect' in app
 
     bridge=(ROOT/'assets/js/bridge-v6.js').read_text(encoding='utf-8')
     assert ":not([data-cm-upload])" in bridge
@@ -95,7 +96,7 @@ def test_mapart_upload_accepts_drops_and_is_not_disabled_by_the_bridge():
 
     react=(ROOT/'assets/js/copimine-react.v1.js').read_text(encoding='utf-8')
     assert 'dataTransfer' in react
-    assert '" is-dragging"' in react
+    assert '" is-drag"' in react
 
 
 def test_production_react_bundle_does_not_require_a_node_process_global():

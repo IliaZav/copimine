@@ -1,0 +1,24 @@
+--- a/web/photo_maps.py
++++ b/web/photo_maps.py
+@@ -319,1 +319,21 @@
++    from .photo_projects import projects
++
++    @app.get(INTERNAL+"/{owner}/projects")
++    def project_list(r:Request,owner:str):
++        _loopback(r,opts)
++        uid=_uuid(owner)
++        with cfg.db() as db:
++            items=projects(db,uid,_LINKED,seconds())
++        return JSONResponse({"items":items},headers={"Cache-Control":"no-store"})
++
++    @app.get(INTERNAL+"/{owner}/project/{code}")
++    def print_project(r:Request,owner:str,code:str):
++        _loopback(r,opts)
++        uid=_uuid(owner)
++        if not re.fullmatch(r"[a-f0-9]{8,32}",code):fail(404,"Картина не найдена.")
++        with cfg.db() as db:
++            result=projects(db,uid,_LINKED,seconds(),code)
++        if result is None:fail(404,"Картина не найдена.")
++        return JSONResponse(result,headers={"Cache-Control":"no-store"})
++
+     @app.get(INTERNAL+"/{owner}/find/{code}")

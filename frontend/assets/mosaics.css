@@ -151,3 +151,21 @@
 .studio .studio-work .studio-canvas.blank{min-height:386px}
 .studio [role=status].tile-callout{margin:0;background:#0b1417f5;color:#fff}
 @media(max-width:680px){.studio .studio-work .studio-canvas.blank{min-height:260px}.studio .studio-options{gap:12px}}
+
+/* Whole-project printing and staff workspace */
+.studio .print-cost{display:grid;gap:8px;background:#102822;border:1px solid #29604e;border-radius:10px;padding:14px 16px}
+.studio .cost-total,.studio .cost-detail{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 12px}
+.studio .cost-total{font-weight:600;color:#d4f7ea}
+.studio .cost-total strong{font-size:30px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;color:#51e6af}
+.studio .cost-detail{font-size:14px;color:#c0e5d7}
+.studio .print-cost small{border-top:1px solid #ffffff20;padding-top:8px;font-size:13px;color:#b1cec5}
+.studio .print-guide p{margin:6px 0}
+.studio .chosen-fragment .btn{line-height:1.35;height:auto;min-height:44px;padding:12px}
+.staff-space .staff-denied{padding:24px;border:1px solid #46515a;background:#151d21;border-radius:12px}
+.staff-space .staff-denied a{color:#69e8bf}
+.staff-space .v71-admin-nav .queue-count{margin-left:auto;background:#254e43;color:#82f0c7;padding:2px 7px;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums}
+.staff-space .staff-summary{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 20px}
+.staff-space .staff-summary a{flex:1 1 152px;padding:15px 18px;background:#182428;border:1px solid #34494e;border-radius:12px;display:grid;gap:5px;text-decoration:none}
+.staff-space .staff-summary a:hover,.staff-space .staff-summary a:focus-visible{border-color:#39c697}
+.staff-space .staff-summary strong{font-size:24px;color:#a0f3d9;font-variant-numeric:tabular-nums}
+.staff-space .staff-summary span{color:#cedcde;font-size:14px}

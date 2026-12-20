@@ -1942,6 +1942,9 @@ def _configure_pg_connection(conn: Any) -> Any:
     conn.execute(f"SET search_path TO {pg_ident(POSTGRES_SCHEMA)}")
     conn.execute("SET statement_timeout TO 5000")
     conn.execute("SET lock_timeout TO 3000")
+    # New physical connection only. A rollback of its first request must
+    # not drop the schema search path for all later borrowers.
+    conn.commit()
     return conn
 
 

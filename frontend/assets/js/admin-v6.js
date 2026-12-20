@@ -12,7 +12,7 @@ let materialsPage=0,materialQuery='',catalogQuery='',auditQuery='',auditBucket='
 // Попадания на страницу-пасхалки: отдельный список, чтобы не смешивать с журналом админов.
 let easterEntries=[],easterTotal=0,easterGuests=0,easterBusy=false,easterAt=0,easterQuery='',easterOnly=false;
 function auditSessionKey(){return X.live?(can('logs.view')?X.sessionUser?.id||null:null):(X.canAdmin()?M.me()?.id||'preview':null);}
-function syncAuditOwner(){const owner=auditSessionKey();if(owner!==auditOwner){auditOwner=owner;auditEpoch++;auditAt=0;auditBusy=false;auditQuery='';auditBucket='';if(!M.UI.params.get('target'))auditTarget='';delete X.auditEntries;delete X.auditTotal;delete X.auditHasMore;}return owner;}
+function syncAuditOwner(){const owner=auditSessionKey();if(owner!==auditOwner){auditOwner=owner;auditEpoch++;auditAt=0;auditBusy=false;auditQuery='';auditBucket='';if(!M.UI.params?.get('target'))auditTarget='';delete X.auditEntries;delete X.auditTotal;delete X.auditHasMore;}return owner;}
 const refreshWithAPI=X.refresh;X.refresh=async function(options={}){syncAuditOwner();try{const result=await refreshWithAPI.call(X,options);if(document.getElementById('v6-audit-list'))loadAudit().catch(()=>{});return result;}finally{syncAuditOwner();}};
 const rowsTable=(headers,rows,title,description,ic='file')=>rows.length?V.table(headers,rows):M.empty(title,description,ic);
 const countOrders=rows=>new Set(rows.map(x=>x.id)).size;

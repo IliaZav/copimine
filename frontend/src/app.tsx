@@ -563,7 +563,7 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
   return <div ref={holder} className={"cm-mapart-page studio"+(drag?" is-drag":"")}>
     <header className="studio-title">
       <div><h1>{review?"Проверка фотокарт":"Фотокарты"}</h1>
-        <p>{review?"Проверьте всю картину перед выдачей карт.":"Выберите фото, задайте размер и отправьте на проверку. После одобрения карты можно забрать в игре."}</p></div>
+        <p>{review?"Проверьте всю картину перед выдачей карт.":"Выберите фото, задайте размер и отправьте на проверку. После одобрения заберите всю картину одной командой."}</p></div>
       {logged&&<div className="tools">
         {staff&&!moderation&&<button disabled={locked} onClick={()=>{reset();queue(!review);go(0)}}>{review?"Мой альбом":"Модерация"}</button>}
         {!review&&<button disabled={locked} aria-expanded={importing} onClick={()=>importPanel(!importing)}>Добавить по коду</button>}
@@ -612,7 +612,7 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
             {draw?<canvas style={{touchAction:"none",background:"#202220"}} ref={edit} width={cols*128} height={rows*128} onPointerDown={paint} onPointerMove={paint} onPointerUp={paint}/>:
             <div className={"photo-tiles"+(grid?"":" no-lines")} onPointerLeave={()=>peek(null)} style={{gridTemplateColumns:"repeat("+cols+",1fr)",gridTemplateRows:"repeat("+rows+",1fr)"}}>
               {Array.from({length:count},(_,i)=><button type="button" aria-label={label(i)} key={i}
-                onClick={e=>{e.preventDefault();e.stopPropagation();point(i);peek(null);pin(pinned===i?null:i);setManual(false);tell("")}}
+                onClick={e=>{e.preventDefault();e.stopPropagation();point(i);peek(null);pin(pinned===i?null:i);tell("")}}
                 onKeyDown={e=>{if(e.key==="Escape"){pin(null);peek(null)}}}
                 onFocus={e=>{if(e.currentTarget.matches(":focus-visible"))peek(i)}}
                 onBlur={()=>peek(null)} onPointerEnter={e=>{if(e.pointerType!=="touch")peek(i)}} aria-pressed={i===cell}/>)}
@@ -646,20 +646,23 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
               {Array.from({length:16},(_,j)=><option key={j} value={j+1}>{j+1}</option>)}
             </select></label>)}</div>
         </>}
-        <dl><dt>Пустые карты</dt><dd>× {count}</dd><dt>Рамки</dt><dd>× {count}</dd></dl>
+        <div className="print-cost" aria-live="polite">
+          <div className="cost-total"><span>Пустые карты</span><strong>{count}</strong></div>
+          <div className="cost-detail"><span>Размер {cols} × {rows}</span><span>Рамки для стены × {count}</span></div>
+          <small>{count>36?"Положите в инвентарь пустые мешки — "+Math.ceil(count/64)+" шт. В один помещается до 64 карт.":"Для готовых карт нужно ячеек — "+count+". Освободившиеся после списания ячейки тоже подходят."}</small>
+        </div>
         {focus?<><b className={"photo-state "+focus.status}>{statusLabel[focus.status]}</b>
           {focus.status==="PENDING"&&!review&&<ReviewInfo stats={album?.stats} created={focus.created_s}/>}{focus.reason&&<p>{focus.reason}</p>}
-          {focus.status==="APPROVED"&&focus.tiles?.[cell]&&<>
+          {focus.status==="APPROVED"&&!review&&<>
             <div className="print-guide">
-              <strong>Как забрать картину</strong>
-              <ol><li>Нажмите на нужную часть картины.</li><li>Скопируйте команду для этой карты.</li><li>Возьмите пустую карту и вставьте команду в чат игры.</li></ol>
+              <strong>Вся картина одной командой</strong>
+              <p>Положите обычные пустые карты в инвентарь и вставьте команду в чат игры. Сервер обменяет их на все части картины. Если не хватит карт или места, ничего не спишется.</p>
+              <small>Повторная печать стоит столько же. Рамки остаются у вас.</small>
             </div>
             <div className="chosen-fragment">
-              <small>Выбрана карта {cell+1} из {count}</small>
-              <strong>{label(cell)}</strong>
-              <button type="button" className="btn primary" disabled={locked} onClick={()=>copy("/cmphoto "+focus.tiles![cell])}>Скопировать команду</button>
+              <button type="button" className="btn primary" disabled={locked} onClick={()=>copy("/cmphoto "+focus.id)}>Скопировать команду для всей картины</button>
               <button type="button" className="show-command" aria-expanded={manual} onClick={()=>setManual(!manual)}>{manual?"Скрыть команду":"Показать команду"}</button>
-              {manual&&<input aria-label="Команда печати" readOnly onFocus={e=>e.target.select()} value={"/cmphoto "+focus.tiles[cell]}/>}
+              {manual&&<input aria-label="Команда печати" readOnly onFocus={e=>e.target.select()} value={"/cmphoto "+focus.id}/>}
             </div>
             {focus.received?<small>Получено по приглашению. Поделиться может автор.</small>:invite?<><label>Код для друзей на 24 часа<input readOnly onFocus={e=>e.target.select()} value={invite}/></label>
               <button className="btn ghost" onClick={()=>copy(invite)}>Скопировать код</button></>:
@@ -811,6 +814,46 @@ function MinecraftLinkGate() {
   );
 }
 
+const staffRights:Record<string,string>={
+  overview:"players.view",statistics:"analytics.read",players:"players.view",requests:"tickets.manage",
+  moderation:"players.moderate",recovery:"recovery.manage",shop:"catalog.manage",finance:"logs.view",
+  world:"map.view",mapart:"content.manage",narcotics:"catalog.manage",monitor:"server.monitor",
+  releases:"release.manage",audit:"logs.view",admins:"accounts.manage",content:"content.manage",
+  settings:"settings.manage",system:"server.manage"
+};
+
+function canOpen(section:string){
+  const permission=staffRights[section];
+  return !!permission && !!window.CM6?.can?.(permission);
+}
+
+function StaffSummary(){
+  const state=window.CM?.state??{};
+  const [waiting,setWaiting]=useState<number>();
+  useEffect(()=>{
+    if(!canOpen("mapart"))return;
+    let active=true;
+    const update=async()=>{
+      if(document.hidden)return;
+      try{
+        const data:Album=await window.CM6!.request("/mapart/gallery?review=true&page=0");
+        if(active)setWaiting(data.stats?.waiting);
+      }catch{if(active)setWaiting(undefined)}
+    };
+    void update();
+    const timer=setInterval(update,60000);
+    document.addEventListener("visibilitychange",update);
+    return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",update)};
+  },[]);
+  const pending=(list:any[],statuses:string[])=>Array.isArray(list)?
+    list.filter(x=>statuses.includes(String(x.status).toLowerCase())).length:"—";
+  return <nav className="staff-summary" aria-label="Требуют внимания">
+    {canOpen("requests")&&<a href="#admin/requests"><span>Новые обращения</span><strong>{pending(state.tickets,["open","new"])}</strong></a>}
+    {canOpen("mapart")&&<a href="#admin/mapart"><span>Фото на проверке</span><strong>{waiting??"—"}</strong></a>}
+    {canOpen("finance")&&<a href="#admin/finance?sub=orders"><span>Заказы в очереди</span><strong>{pending(state.orders,["queued"])}</strong></a>}
+  </nav>;
+}
+
 function SectionFinder({nav}:{nav:HTMLElement}){
   const [query,filter]=useState("");
   const input=useRef<HTMLInputElement>(null);
@@ -844,6 +887,21 @@ function AccountWorkspace({model,admin=false}:{model:LegacyRouteModel;admin?:boo
       mount({services});
       return;
     }
+    const section=node.querySelector<HTMLElement>("[data-admin-section]");
+    const sectionId=section?.dataset.adminSection;
+    if(sectionId&&!canOpen(sectionId)){
+      const message=document.createElement("div");
+      message.className="staff-denied";
+      message.textContent="У вашей роли нет доступа к этому разделу. ";
+      const link=document.createElement("a");
+      link.href="#admin/overview";link.textContent="Вернуться к обзору";
+      message.append(link);section!.replaceChildren(message);
+    }
+    nav?.querySelectorAll<HTMLAnchorElement>('.v71-nav-group a[href^="#admin/"]').forEach(a=>{
+      const key=a.hash.split("/")[1]?.split("?")[0];
+      if(!canOpen(key))a.remove();
+    });
+    nav?.querySelectorAll(".v71-nav-group").forEach(group=>{if(!group.querySelector("a[href]"))group.remove()});
     const search=document.createElement("div");
     nav?.before(search);
     const review=node.querySelector<HTMLElement>("[data-mapart-admin]");
@@ -868,7 +926,7 @@ function AccountWorkspace({model,admin=false}:{model:LegacyRouteModel;admin?:boo
     <div ref={root} className={admin?"staff-space":"player-space"}/>
     {hosts.nav&&hosts.search&&createPortal(<SectionFinder nav={hosts.nav}/>,hosts.search)}
     {hosts.review&&createPortal(<MapArtPage moderation/>,hosts.review)}
-    {hosts.services&&createPortal(<ServiceLinks admin={admin}/>,hosts.services)}
+    {hosts.services&&createPortal(<>{admin&&<StaffSummary/>}<ServiceLinks admin={admin}/></>,hosts.services)}
   </>
 }
 

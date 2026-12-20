@@ -148,6 +148,7 @@ public final class SealCeilingRift {
             }
             previous=next;
         }
+        if(opening>.35 && detail>0)vault(sink,f,seed,len,opening,age,held,reaction,detail);
         if(opening>.35)roofFaults(sink,f,seed,len,opening,age,held,detail);
         if(opening<.27)return;
         // A handful of sources are dimensional facets, not a row of glowing beads.
@@ -175,6 +176,39 @@ public final class SealCeilingRift {
             }
         }
     }
+    // Two articulated ribs unzip along the physical ceiling seam. The lowest LOD keeps only the aperture.
+    private static void vault(SealSceneMesh.Sink sink,Frame f,long seed,double length,double open,
+                              double age,boolean held,double reaction,int detail){
+        int pairs=detail==1?6:10;
+        double reach=held?1:smooth((age-64)/94);
+        double slope=held?0:smooth((age-154)/35);
+        for(int i=0;i<pairs;i++){
+            double t=2.0*(i+.5)/pairs-1;
+            double lift=smooth((reach-.71*Math.abs(t))/.29)*smooth((open-.35)/.48);
+            if(lift<.01)continue;
+            double phase=lift*(1-.28*slope);
+            double hinge=warp(seed,t)*(.34+.66*open);
+            double run=.71*length/pairs;
+            // Each pair responds to the actual damage beat. No anticipatory floor or hit markers.
+            double width=halfWidth(seed,t,open);
+            for(int sign:new int[]{-1,1}){
+                double root=hinge+sign*(width+.08);
+                double outer=root+sign*(.09+.47*phase);
+                double x=t*length;
+                double z=-.43-.17*phase;
+                double fall=.14*lift*(1-t*t);
+                Vec3 a=f.at(x-run,root,-.385), b=f.at(x+run,root,-.385);
+                Vec3 c=f.at(x+run*.48,outer,z), d=f.at(x-run*.48,outer,z);
+                Vec3 tip=f.at(x,hinge+sign*(width+.09+.18*phase),z-fall);
+                under(sink,a,b,tip,tip,SealSceneMesh.ABYSS,0xff463950,false);
+                under(sink,b,c,tip,tip,SealSceneMesh.EDGE,0xff9a849c,false);
+                under(sink,d,a,tip,tip,SealSceneMesh.EDGE,0xff665675,false);
+                double spark=Math.max(reaction,1-smooth(Math.abs(reach-.71*Math.abs(t)-.22)/.17));
+                under(sink,c,d,tip,tip,SealSceneMesh.EDGE,spark>.48?0xffffe8bb:0xffb49ac7,spark>.48);
+            }
+        }
+    }
+
     /** Broken mortar branches, entirely beneath the signed roof and narrower than two blocks. */
     private static void roofFaults(SealSceneMesh.Sink sink,Frame f,long seed,double length,double open,
                                    double age,boolean held,int detail){

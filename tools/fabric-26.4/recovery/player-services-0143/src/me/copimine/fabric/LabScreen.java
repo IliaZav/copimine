@@ -153,7 +153,9 @@ final class LabScreen extends Screen {
                 g.fill(l,t,l+24,t+24,0xff584361);g.fill(l+1,t+1,l+23,t+23,0xff271d39);
             }
             for(int slot:slots.keySet()){g.item(item(slot),x+234+k%2*28,y+75+k/2*28);k++;}
-            g.text(font,"В котле "+k,x+228,y+157,0xff7fe4c8);
+            g.text(font,k+" / 6",x+230,y+157,k<3?0xffefac51:0xff7fe4c8);
+            for(int i=0;i<6;i++)g.fill(x+229+9*i,y+169,x+236+9*i,y+172,
+                    i<k?0xff7fe4c8:i<3?0xff9f7547:0xff4c455f);
             if(!transportAvailable()||sent){
                 String info=!transportAvailable()?"ПКМ по котлу, чтобы открыть смесь.":waiting();
                 g.text(font,info,x+12,y+46,0xfff39e82);
@@ -196,7 +198,20 @@ final class LabScreen extends Screen {
                 n(3)>88?"Перегрев близко: остудите":
                 n(4)<25?"Мало устойчивости: стабилизируйте":
                 "Бонус при "+lower+"–"+upper+"% нагрева";
-            g.text(font,help,x+14,y+189,0xffffce8c);
+            g.text(font,font.plainSubstrByWidth(help,191),x+14,y+189,0xffffce8c);
+            int mx=g.mouseX(),my=g.mouseY();
+            if(!sent&&my>=y+161&&my<y+181&&mx>=x+11&&mx<x+295){
+                int pick=(mx-x-11)/71;
+                int heat=Math.clamp(n(3)+switch(pick){case 0->4;case 1->12;case 2->-24;default->-9;},0,100);
+                int mark=x+148+141*heat/100;
+                g.fill(mark-1,y+60,mark+2,y+72,heat>88?0xffff6757:0xff7ce5ff);
+                if(pick<2){
+                    int next=(n(1)+(pick==0?1:3))%7;
+                    double angle=next*Math.PI*2/7-Math.PI/2;
+                    int l=x+71+(int)Math.round(Math.cos(angle)*44),t=y+100+(int)Math.round(Math.sin(angle)*44);
+                    g.fill(l-7,t+6,l+8,t+9,0xff7ce5ff);
+                }
+            }
         }
         super.extractRenderState(g);
     }

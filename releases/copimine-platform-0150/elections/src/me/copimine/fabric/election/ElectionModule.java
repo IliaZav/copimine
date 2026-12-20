@@ -62,7 +62,9 @@ public final class ElectionModule implements DedicatedServerModInitializer {
         try{committed=ElectionStore.read(FILE);restore(committed);}
         catch(IOException e){throw new IllegalStateException("Cannot read election state",e);}
         publish();
+        CivicRoles.start(this);
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(server->{
+            CivicRoles.tick(server);
             if(server.getTickCount()%200==0 && phase==Phase.PRESIDENT && System.currentTimeMillis()>=termEnd){
                 int old=cycle;
                 clearCycle();
@@ -122,6 +124,15 @@ public final class ElectionModule implements DedicatedServerModInitializer {
                         .executes(c->localAdmin(c.getSource(),ledger.revision(),action,null,StringArgument.getString(c,"reason")))));
             root.then(admin);
             dispatcher.register(root);
+            dispatcher.register(literal("president").executes(c->{
+                var p=player(c.getSource());
+                if(!CivicRoles.president(p)){
+                    c.getSource().sendFailure(Component.literal("Кабинет доступен действующему президенту."));
+                    return 0;
+                }
+                ElectionMenus.cabinet(this,p);
+                return 1;
+            }));
         });
     }
 
@@ -130,8 +141,10 @@ public final class ElectionModule implements DedicatedServerModInitializer {
     private int round=1;
     public static void openTribune(ServerPlayer player){
         if(INSTANCE==null){me.copimine.fabric.Panel.show(player,"offline","Выборы ещё не инициализированы");return;}
-        INSTANCE.civicMenu(player);
+        if(player.isShiftKeyDown()&&INSTANCE.votingOpen())INSTANCE.showMenu(player,0,"Урна • выберите кандидата и подтвердите голос.",false);
+        else INSTANCE.civicMenu(player);
     }
+    boolean votingOpen(){return phase==Phase.VOTING||phase==Phase.SECOND_ROUND;}
     private void physicalAction(ServerPlayer p,PlayerMenu.Request req){
         if(PlayerMenu.anchor(p,PlayerMenu.Service.ELECTION)==null)return;
         var source=p.createCommandSourceStack();
@@ -382,6 +395,10 @@ public final class ElectionModule implements DedicatedServerModInitializer {
                 "president",termActive()?presidentName:"","termEnd",termActive()?termEnd:0));
         if(phase==Phase.PRESIDENT&&formerPhase!=Phase.PRESIDENT)
             PublicFeed.publishEvent("president.changed",Map.of("president",presidentName,"uuid",president.toString(),"termEnd",termEnd));
+        if(req.action().equals("publish_mandate"))
+            ledger.view(cycle,"PUBLISHED").stream().filter(row->row.id().equals(req.subject().toString())).findFirst()
+                .ifPresent(row->PublicFeed.publishEvent("president.law.published",Map.of(
+                    "id",row.id(),"president",presidentName,"cycle",cycle,"title",row.title(),"body",row.body())));
         return ok(result);
     }
     private boolean commitCitizen(String actor,String action){

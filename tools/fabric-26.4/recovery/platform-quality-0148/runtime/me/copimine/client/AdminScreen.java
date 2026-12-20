@@ -27,7 +27,7 @@ public final class AdminScreen extends Screen {
     private static final int RIM=0xff12130f, BACK=0xff1d201b, WOOD=0xff302a21, STONE=0xff272921,
         SEAM=0xff3d3f32, INK=0xfff2e7d4, MUTED=0xffbebaa8, BRONZE=0xffdbb983,
         ALERT=0xfff0b5a0, SAFE=0xffb7cfad, COLD=0xffaaa897;
-    private static final String[] TABS={"Сервер","Игрок","Разлом","Сервисы","Сцены"};
+    private static final String[] TABS={"Сервер","Игроки","Разлом","Сервисы","Сцены","Меню"};
     private static final String[] SCENES={"Чьи-то шаги","Дом без дверей","Взгляд из тьмы","Сердце бездны","Крипер Купидон",
         "Беглая монета","Акула на суше","След двойника","Метеор","Вальс огней","Подкоп","Ледяная спираль",
         "Стая в темноте","Ложный портал","Козий экспресс"};
@@ -36,7 +36,8 @@ public final class AdminScreen extends Screen {
         "Найдите и выберите игрока. Офлайн-игроки не показаны.",
         "Волны и стадии Стража запускаются отдельно от ивента.",
         "Модули используют свои команды. Отчёты в чате.",
-        "Сцена видна выбранному игроку; это не запуск ивента."
+        "Сцена видна выбранному игроку; это не запуск ивента.",
+        "Все разделы панели управления."
     };
     private static final Set<String> CONFIRM=Set.of("cmrift start","cmrift stop","cmrift resume","cmrift cleanup","cmworld safecheck","save-all");
     private enum Tone { NORMAL, ACTIVE, CAUTION }
@@ -59,6 +60,7 @@ public final class AdminScreen extends Screen {
     public AdminScreen(Protocol.AdminFrame frame){
         super(Component.literal("Управление сервером"));
         this.frame=frame;
+        this.tab=5;
     }
 
     private static final class AdminButton extends Button {
@@ -211,7 +213,7 @@ public final class AdminScreen extends Screen {
             ||cmd.startsWith("gamemode ")||cmd.startsWith("weather ")||cmd.startsWith("time ")
             ||cmd.startsWith("tp ")||cmd.startsWith("cmadmin tp ")||cmd.startsWith("cmadmin clear ")||cmd.startsWith("kick ")
             ||cmd.startsWith("cmrift wave ")||cmd.startsWith("cmrift boss ")
-            ||cmd.startsWith(GIVE_BLOCK)||cmd.startsWith("cmadmin scene ")&&cmd.endsWith(" 0")||CONFIRM.contains(cmd);
+            ||cmd.startsWith(GIVE_BLOCK)||cmd.startsWith("cmadmin scene ")||cmd.startsWith("cmeco admin reconcile")||CONFIRM.contains(cmd);
     }
 
     private void request(String label,Entry target,String command){
@@ -250,7 +252,7 @@ public final class AdminScreen extends Screen {
         boolean targeted=cmd.contains("@player");
         boolean guarded=requiresConfirmation(cmd);
         var b=button(7+n%3*102,top+n/3*ROW_STEP,COLUMN,label,guarded?Tone.CAUTION:Tone.NORMAL,false,
-            guarded?"Потребуется подтверждение.":label,()->{
+            guarded?consequence(cmd):label,()->{
                 Entry target=targeted?selected:null;
                 if(targeted&&target==null)return;
                 request(label,target,targeted?cmd.replace("@player",target.name()):cmd);
@@ -278,7 +280,7 @@ public final class AdminScreen extends Screen {
         }
         for(int i=0;i<TABS.length;i++){
             int next=i;
-            button(7+61*i,34,59,TABS[i],i==tab?Tone.ACTIVE:Tone.NORMAL,true,TIPS[i],()->page(next));
+            button(7+51*i,34,49,TABS[i],i==tab?Tone.ACTIVE:Tone.NORMAL,true,TIPS[i],()->page(next));
         }
         button(287,7,23,"×",Tone.NORMAL,true,"Закрыть панель.",this::onClose);
         if(rosterPage())roster();
@@ -298,8 +300,26 @@ public final class AdminScreen extends Screen {
             }
             case 3->services();
             case 4->scenes();
+            case 5->{
+                section(0,"Игроки","Выбор игрока и действия с его инвентарём.",()->{playerPage=0;page(1);});
+                section(1,"Экономика","Счёт и операции конкретного игрока.",()->{playerPage=3;page(1);});
+                action(2,"Выборы","cmelection admin");
+                action(3,"Алхимия","cmlab");
+                section(4,"Разлом","Стадии Стража и волны.",()->page(2));
+                section(5,"Мир и данжи","Миры, карта, очистка и эвакуация.",()->{servicePage=0;page(3);});
+                action(6,"Журнал выборов","cmelection admin audit");
+                section(7,"Банк и лавка","Сервисы экономики и сверка.",()->{servicePage=1;page(3);});
+                section(8,"Другие службы","Блоки, артефакты и вещества.",()->{servicePage=2;page(3);});
+                section(9,"Весь сервер","Время, погода и сохранение.",()->page(0));
+                action(10,"Кто онлайн","cmadmin players");
+                section(11,"Сцены","Выберите получателя и сцену.",()->page(4));
+            }
             default->throw new IllegalStateException("Unknown admin tab: "+tab);
         }
+    }
+
+    private void section(int n,String label,String tip,Runnable callback){
+        button(7+n%3*102,FIRST_ROW+n/3*ROW_STEP,COLUMN,label,Tone.NORMAL,true,tip,callback);
     }
 
     private void playerActions(){
@@ -500,8 +520,34 @@ public final class AdminScreen extends Screen {
             ?"Область: сервер":"Игрок: "+pending.target().name(),16,94,277,MUTED);
         g.fill(x+15,y+113,x+303,y+132,BACK);
         line(g,"/"+pending.command(),20,119,276,BRONZE);
-        line(g,pending.command().startsWith("cmadmin clear ")?"Удаляет все вещи игрока. Отменить нельзя."
-            :"Команда уйдёт только после подтверждения.",16,144,277,MUTED);
+        line(g,consequence(pending.command()),16,144,277,COLD);
+    }
+
+    static String consequence(String cmd){
+        if(cmd.startsWith("cmadmin clear "))return "Удалит вещи игрока без возможности отмены.";
+        if(cmd.startsWith("cmeco admin freeze "))return "Ограничит операции по счёту игрока.";
+        if(cmd.startsWith("cmeco admin unfreeze "))return "Снимет ограничение операций по счёту.";
+        if(cmd.startsWith("cmeco admin debit "))return "Спишет AR. Отмена отдельной операцией.";
+        if(cmd.startsWith("cmeco admin credit "))return "Зачислит новые AR. Запись останется в журнале.";
+        if(cmd.startsWith("cmeco admin reconcile"))return "Запросит сверку банковских записей.";
+        if(cmd.startsWith("gamemode "))return "Сменит режим и доступные игроку действия.";
+        if(cmd.startsWith("time "))return "Сменит время для всех игроков.";
+        if(cmd.startsWith("weather "))return "Сменит погоду для всех игроков.";
+        if(cmd.startsWith("tp ")||cmd.startsWith("cmadmin tp "))return "Переместит игрока. Проверьте место прибытия.";
+        if(cmd.startsWith("kick "))return "Прервёт подключение. Повторный вход разрешён.";
+        if(cmd.startsWith(GIVE_BLOCK))return "Добавит служебный блок в ваш инвентарь.";
+        if(cmd.startsWith("cmadmin scene "))return "Запустит сцену у выбранного игрока.";
+        if(cmd.startsWith("cmrift wave "))return "Запустит отдельную волну на арене.";
+        if(cmd.startsWith("cmrift boss "))return "Запустит отдельную фазу Стража.";
+        return switch(cmd){
+            case "cmrift start"->"Запустит событие на арене.";
+            case "cmrift stop"->"Остановит бой для всех участников.";
+            case "cmrift cleanup"->"Запустит очистку объектов события.";
+            case "cmrift resume"->"Возобновит прерванное событие.";
+            case "cmworld safecheck"->"Проверит необходимость эвакуации игроков.";
+            case "save-all"->"Сохранит все миры. Возможна короткая пауза.";
+            default->"Проверьте цель и параметры команды.";
+        };
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g){

@@ -308,7 +308,17 @@ public final class ServiceScreen extends Screen {
                 else hint="Сумма снятия: от 1 до 1 000 000 AR.";
             });
         }else{
-            field(13,153,141,"Ник игрока",16,recipient,v->recipient=v);
+            var playerName=field(13,153,141,"Ник игрока",16,recipient,v->recipient=v);
+            btn(251,129,36,"›",()->{
+                var connection=minecraft.getConnection();
+                if(connection==null||minecraft.player==null)return;
+                var names=connection.getOnlinePlayers().stream().map(p->p.getProfile())
+                    .filter(p->!p.id().equals(minecraft.player.getUUID()))
+                    .map(p->p.name()).filter(ServiceUi::nickname).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+                if(names.isEmpty()){hint="Других игроков в сети нет. Введите ник.";return;}
+                playerName.setValue(names.get((names.indexOf(recipient)+1)%names.size()));
+                hint="Получатель из списка игроков. Сверьте ник.";
+            }).setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Следующий игрок онлайн")));
             field(160,153,127,"Сумма AR",10,amount,v->amount=v);
             btn(13,187,133,"Внести из руки",()->request(BANK_DEPOSIT,"cmeco deposit"));
             btn(154,187,133,"Проверить перевод",()->{
@@ -423,8 +433,17 @@ public final class ServiceScreen extends Screen {
                 String mode=modern?row(8):switch(row(7)){case "APPLICATIONS"->"apply";case "CAMPAIGN"->"edit";default->"browse";};
                 if("apply".equals(mode)||"edit".equals(mode)){
                     boolean apply="apply".equals(mode);
-                    field(13,274,"Ваша программа",800,program,s->program=s);
-                    btn(13,187,274,apply?"Подать заявку":"Сохранить программу",()->{
+                    boolean law=row(7).equals("PRESIDENT");
+                    field(13,274,law?"Заголовок | текст закона":"Ваша программа",law?415:800,program,s->{program=s;armed=false;});
+                    btn(13,187,274,law?"Передать закон комиссии":apply?"Подать заявку":"Сохранить программу",()->{
+                        if(law){
+                            int bar=program.indexOf('|');
+                            if(bar<1||program.substring(0,bar).strip().length()<4||program.substring(0,bar).strip().length()>50
+                              ||program.substring(bar+1).strip().length()<10||program.substring(bar+1).strip().length()>360){
+                                hint="Заголовок 4–50 букв | текст 10–360 знаков.";return;
+                            }
+                            if(!armed){armed=true;hint="Проверьте текст и нажмите ещё раз.";return;}
+                        }
                         if(program.isBlank()){hint="Напишите программу перед отправкой.";return;}
                         try{
                             request(apply?ELECTION_APPLY:ELECTION_PROGRAM,new PlayerMenu.Text(program),
@@ -435,7 +454,7 @@ public final class ServiceScreen extends Screen {
                     btn(13,187,38,"‹",()->browse(i-1)).active=i>0;
                     btn(249,187,38,"›",()->browse(i+1)).active=i+1<n;
                     String key=row(5);
-                    if(key.matches("[0-9]+-[0-9]+-[a-f0-9-]{36}"))btn(57,187,186,armed?"Подтвердить голос":"Проголосовать",()->{
+                    if(key.matches("[0-9]+-[0-9]+-[a-f0-9-]{36}"))btn(57,187,186,armed?"За "+row(3)+"?":"Опустить бюллетень",()->{
                         if(armed)request(ELECTION_BALLOT,new PlayerMenu.Text(key),"cmelection ballot "+key);
                         else {armed=true;rebuildWidgets();hint="Подтвердите голос за "+row(3)+".";}
                     });
@@ -495,6 +514,8 @@ public final class ServiceScreen extends Screen {
                 g.text(font,fit("Готовых купюр: "+waiting,133),x+13,y+175,MUTED);
         }else{
             g.text(font,"Получатель",x+13,y+143,PAPER);
+            if(!recipient.isBlank()&&ServiceUi.nickname(recipient)&&ServiceUi.amount(amount,1_000_000_000L))
+                g.text(font,fit(recipient+"  ←  "+amount+" AR",266),x+14,y+175,GREEN);
         }
         g.text(font,noteTab?"Сумма снятия":"Сумма перевода",x+(noteTab?159:160),y+143,PAPER);
     }

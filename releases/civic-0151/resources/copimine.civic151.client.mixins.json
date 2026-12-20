@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "me.copimine.civic.client",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "LocalTripMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -26,6 +26,22 @@ public final class TripVisuals {
         VISUALS.put(packet.entityId(),new Visual(packet.uuid(),packet.mode(),
                 System.currentTimeMillis(),System.currentTimeMillis()+packet.ticks()*50L));
     }
+    public static Identifier localEffect(int id,UUID uuid){
+        var visual=VISUALS.get(id);
+        if(visual==null||!uuid.equals(visual.uuid()))return null;
+        return switch(mode(id)){
+            case "GIANT","ASH" -> EMBER;
+            case "TINY","SOUL" -> CURRENT;
+            case "VOID" -> ECLIPSE;
+            case "RAINBOW" -> PRISM;
+            default -> null;
+        };
+    }
+    private static final Identifier EMBER=Identifier.fromNamespaceAndPath("copimine","trip_ember");
+    private static final Identifier CURRENT=Identifier.fromNamespaceAndPath("copimine","trip_current");
+    private static final Identifier ECLIPSE=Identifier.fromNamespaceAndPath("copimine","trip_eclipse");
+    private static final Identifier PRISM=Identifier.fromNamespaceAndPath("copimine","trip_prism");
+
     public static void clear(){VISUALS.clear();}
     private static String mode(int id){
         var visual=VISUALS.get(id);

@@ -49,16 +49,42 @@ final class ElectionMenus {
                 "Цикл "+info.get("cycle")+" • тур "+info.get("round"),String.valueOf(info.get("notice"))));
         tiles.put(11,tile(Items.BOOK,"Заявки и бюллетень",ChatFormatting.WHITE,()->go(p,()->m.showMenu(p,0,"",false)),
                 "Программы кандидатов, заявки и тайный голос"));
+        if(m.votingOpen())tiles.put(20,tile(Items.HOPPER,"Избирательная урна",ChatFormatting.GREEN,
+            ()->go(p,()->m.showMenu(p,0,"Урна • голос нельзя изменить после подтверждения.",false)),
+            "Голосование в два шага. Быстрый доступ: Shift + ПКМ по трибуне.",
+            "Принято голосов: "+info.get("turnout")));
         var president=String.valueOf(info.getOrDefault("president",""));
         var end=(Number)info.getOrDefault("termEnd",0);
         tiles.put(13,tile(Items.WRITABLE_BOOK,"Доска президента",ChatFormatting.GOLD,()->mandates(m,p),
                 president.isBlank()?"Действующего президента нет":president+" • до "+DATE.format(Instant.ofEpochMilli(end.longValue())),
                 "Публичные инициативы текущего срока"));
         tiles.put(15,tile(Items.MAP,"Архив итогов",ChatFormatting.WHITE,()->archive(m,p),"Итоги закрытых туров. Личные голоса скрыты."));
-        if(m.activePresident(p.getUUID()))tiles.put(22,tile(Items.FEATHER,"Подать инициативу",ChatFormatting.GREEN,
-                ()->go(p,()->m.showMenu(p,0,"Инициатива: заголовок | текст. Дождитесь публикации комиссией.",false)),
-                "Одна черновая заявка; до пяти за срок"));
+        if(CivicRoles.president(p))tiles.put(22,tile(Items.GOLDEN_HELMET,"Кабинет президента",ChatFormatting.GOLD,
+            ()->cabinet(m,p),"Корона, проекты законов и доска публикаций."));
         open(p,"Трибуна • выборы",3,tiles,()->present(p));
+    }
+    static void cabinet(ElectionModule m,ServerPlayer p){
+        if(!CivicRoles.president(p))return;
+        var tiles=new LinkedHashMap<Integer,Tile>();
+        var term=m.publicElection.get("termEnd");
+        int cycle=((Number)m.publicElection.get("cycle")).intValue();
+        tiles.put(4,tile(Items.CLOCK,"Срок полномочий",ChatFormatting.GOLD,null,
+            "До "+DATE.format(Instant.ofEpochMilli(((Number)term).longValue()))));
+        tiles.put(10,tile(Items.GOLDEN_HELMET,CivicRoles.enabled(p)?"Снять корону":"Надеть корону",ChatFormatting.YELLOW,
+            ()->{CivicRoles.toggle(p);cabinet(m,p);},"Не занимает слот брони. Видна другим игрокам."));
+        var drafts=m.ledger.view(cycle,"DRAFT");
+        boolean canFile=m.ledger.canDraft(cycle);
+        tiles.put(13,tile(Items.WRITABLE_BOOK,canFile?"Предложить закон":"Приём закрыт",ChatFormatting.GREEN,
+            canFile?()->go(p,()->{
+                if(present(p))m.showMenu(p,0,"Проект закона • заголовок | текст",false);
+                else p.sendSystemMessage(Component.literal("Подойдите к трибуне для подачи проекта закона."));
+            }):null,canFile?"У трибуны введите заголовок | текст. Публикация после решения комиссии.":
+                drafts.isEmpty()?"Лимит на этот срок исчерпан.":"На рассмотрении: "+drafts.getFirst().title()));
+        int slot=20;
+        for(var row:m.ledger.view(cycle,"PUBLISHED"))
+            tiles.put(slot++,tile(Items.PAPER,row.title(),ChatFormatting.GOLD,null,row.body()));
+        tiles.put(16,tile(Items.OAK_DOOR,"Закрыть",ChatFormatting.WHITE,p::closeContainer));
+        open(p,"Кабинет президента",3,tiles,()->CivicRoles.president(p)&&term.equals(m.publicElection.get("termEnd")));
     }
     private static void mandates(ElectionModule m,ServerPlayer p){
         var tiles=new LinkedHashMap<Integer,Tile>();

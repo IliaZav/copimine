@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "me.copimine.civic.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "RosterMixin", "DiagnosticClockMixin", "DiagnosticSiege"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

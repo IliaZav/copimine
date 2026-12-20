@@ -14,9 +14,10 @@ const photo={id:"test",title:"Озеро",cols:3,rows:2,status:"PENDING"};
 const html='<div class="v71-admin-shell"><aside class="admin-sidebar"><nav class="v71-admin-nav"><section class="v71-nav-group folded"><button>Контент</button><div><a href="#admin/mapart"><span>Картины</span></a><a href="#admin/shop">Лавка</a></div></section></nav></aside><div data-mapart-admin></div></div>';
 window.CM={me:()=>({role:"admin"})};
 window.decisions=[]; window.uploads=[];
+window.approve=()=>{photo.status="APPROVED";photo.tiles=Array.from({length:6},(_,i)=>"map"+i)};
 window.CM6={can:()=>true,request:async(path,options)=>{
  if(path==="/mapart/image"){window.uploads.push(options.body);return {id:"new"}}
- if(path.startsWith("/mapart/gallery"))return {photos:window.decisions.length?[]:[photo],more:false};
+ if(path.startsWith("/mapart/gallery"))return {photos:window.decisions.length?[]:[photo],more:false,stats:{waiting:1,samples:1,median_s:56}};
  if(path==="/mapart/review/test"){window.decisions.push(options.body);return {ok:true}}
  throw Error(path)
 }};
@@ -91,15 +92,37 @@ with TemporaryDirectory() as output,sync_playwright() as pw:
   transfer("paste",image.read_bytes(),"image/png")
   page.locator(".photo-tiles").wait_for()
   page.get_by_text("4 × 3",exact=True).click()
+  title=page.get_by_placeholder("Например, Дом у озера")
+  title.fill("Тест<>")
+  expect(page.get_by_text("Отправить на проверку",exact=True)).to_be_disabled()
+  expect(title).to_have_attribute("aria-invalid","true")
+  title.fill("Тест")
+  before=page.url
   page.locator(".photo-tiles button").last.click()
+  page.mouse.move(0,0)
+  assert page.url==before
   page.get_by_text("Тест · Р3 К4",exact=True).wait_for()
   assert page.evaluate("window.uploads.length")==0
   page.get_by_text("Отправить на проверку",exact=True).click()
   page.get_by_text("Работа отправлена на проверку.").wait_for()
+  expect(page.locator(".work-name")).to_have_text("Тест")
+  expect(page.locator(".review-info")).to_contain_text("30 секунд")
   uploads=page.evaluate("window.uploads")
   assert len(uploads)==1
   import base64
   assert uploads[0]==dict(width=4,height=3,name="Тест",image=base64.b64encode(image.read_bytes()).decode())
+  expect(page.locator(".review-info")).to_contain_text("56 сек.")
+  page.locator(".photo-album button").first.click()
+  page.evaluate("()=>{window.approve();document.dispatchEvent(new Event('visibilitychange'))}")
+  page.get_by_text("Показать команду", exact=True).wait_for()
+  page.locator(".photo-tiles button").last.click()
+  expect(page.locator(".tile-callout strong")).to_have_text("Озеро · Р2 К3")
+  expect(page.get_by_label("Команда печати")).to_have_count(0)
+  page.get_by_text("Показать команду",exact=True).click()
+  expect(page.get_by_label("Команда печати")).to_have_value("/cmphoto map5")
+  page.locator(".photo-tiles button").first.hover()
+  expect(page.get_by_label("Команда печати")).to_have_value("/cmphoto map5")
+  assert page.url==before
   assert not errors,errors
   page.close()
   print("PASS upload guard, picker, drop, clipboard, tile names and explicit submission",width)

@@ -38,3 +38,19 @@ def test_valid_png_passes_scanner_then_map_palette(monkeypatch):
     assert [(x,y) for x,y,_ in tiles] == [(0,0),(1,0)]
     for _,_,tile in tiles:
         assert mapart.palette.preview(tile).startswith(b"\x89PNG")
+
+
+@pytest.mark.parametrize("title", [
+    "   ", "___", "A"*27, "Маяк\n", "Тест\u200b", "Дом§a", "Море/залив",
+    "<озеро>", "юг&север", "Тест.ру", "Тест{}", "Фото|весна", "а\x00б", 42, None,
+])
+def test_title_is_restricted_plain_text(title):
+    with pytest.raises(HTTPException) as caught:
+        mapart.photo_title(title)
+    assert caught.value.status_code == 400
+    assert caught.value.detail["code"] == "title"
+
+
+def test_title_keeps_supported_characters_and_normalizes_unicode():
+    assert mapart.photo_title("  Е\u0308лка на Cape-2_4  ") == "Ёлка на Cape-2_4"
+    assert mapart.photo_title("Я"*26) == "Я"*26

@@ -236,8 +236,8 @@ function fileBase64(file: File): Promise<string> {
   });
 }
 
-type Photo = {id:string; received?:boolean; tiles?:string[]; title:string; cols:number; rows:number; status:string; reason:string};
-type Album = {photos:Photo[]; total:number; limit:number|null; more:boolean};
+type Photo = {id:string; created_s?:number; received?:boolean; tiles?:string[]; title:string; cols:number; rows:number; status:string; reason:string};
+type Album = {stats?:{waiting:number;samples:number;median_s:number|null}; photos:Photo[]; total:number; limit:number|null; more:boolean};
 const tones = [[89,125,39],[109,153,48],[127,178,56],[67,94,29],[174,164,115],[213,201,140],[247,233,163],[130,123,86],[140,140,140],[171,171,171],[199,199,199],[105,105,105],[180,0,0],[220,0,0],[255,0,0],[135,0,0],[112,112,180],[138,138,220],[160,160,255],[84,84,135],[117,117,117],[144,144,144],[167,167,167],[88,88,88],[0,87,0],[0,106,0],[0,124,0],[0,65,0],[180,180,180],[220,220,220],[255,255,255],[135,135,135],[115,118,129],[141,144,158],[164,168,184],[86,88,97],[106,76,54],[130,94,66],[151,109,77],[79,57,40],[79,79,79],[96,96,96],[112,112,112],[59,59,59],[45,45,180],[55,55,220],[64,64,255],[33,33,135],[100,84,50],[123,102,62],[143,119,72],[75,63,38],[180,177,172],[220,217,211],[255,252,245],[135,133,129],[152,89,36],[186,109,44],[216,127,51],[114,67,27],[125,53,152],[153,65,186],[178,76,216],[94,40,114],[72,108,152],[88,132,186],[102,153,216],[54,81,114],[161,161,36],[197,197,44],[229,229,51],[121,121,27],[89,144,17],[109,176,21],[127,204,25],[67,108,13],[170,89,116],[208,109,142],[242,127,165],[128,67,87],[53,53,53],[65,65,65],[76,76,76],[40,40,40],[108,108,108],[132,132,132],[153,153,153],[81,81,81],[53,89,108],[65,109,132],[76,127,153],[40,67,81],[89,44,125],[109,54,153],[127,63,178],[67,33,94],[36,53,125],[44,65,153],[51,76,178],[27,40,94],[72,53,36],[88,65,44],[102,76,51],[54,40,27],[72,89,36],[88,109,44],[102,127,51],[54,67,27],[108,36,36],[132,44,44],[153,51,51],[81,27,27],[17,17,17],[21,21,21],[25,25,25],[13,13,13],[176,168,54],[215,205,66],[250,238,77],[132,126,40],[64,154,150],[79,188,183],[92,219,213],[48,115,112],[52,90,180],[63,110,220],[74,128,255],[39,67,135],[0,153,40],[0,187,50],[0,217,58],[0,114,30],[91,60,34],[111,74,42],[129,86,49],[68,45,25],[79,1,0],[96,1,0],[112,2,0],[59,1,0],[147,124,113],[180,152,138],[209,177,161],[110,93,85],[112,57,25],[137,70,31],[159,82,36],[84,43,19],[105,61,76],[128,75,93],[149,87,108],[78,46,57],[79,76,97],[96,93,119],[112,108,138],[59,57,73],[131,93,25],[160,114,31],[186,133,36],[98,70,19],[72,82,37],[88,100,45],[103,117,53],[54,61,28],[112,54,55],[138,66,67],[160,77,78],[84,40,41],[40,28,24],[49,35,30],[57,41,35],[30,21,18],[95,75,69],[116,92,84],[135,107,98],[71,56,51],[61,64,64],[75,79,79],[87,92,92],[46,48,48],[86,51,62],[105,62,75],[122,73,88],[64,38,46],[53,43,64],[65,53,79],[76,62,92],[40,32,48],[53,35,24],[65,43,30],[76,50,35],[40,26,18],[53,57,29],[65,70,36],[76,82,42],[40,43,22],[100,42,32],[122,51,39],[142,60,46],[75,31,24],[26,15,11],[31,18,13],[37,22,16],[19,11,8],[133,33,34],[163,41,42],[189,48,49],[100,25,25],[104,44,68],[127,54,83],[148,63,97],[78,33,51],[64,17,20],[79,21,25],[92,25,29],[48,13,15],[15,88,94],[18,108,115],[22,126,134],[11,66,70],[40,100,98],[50,122,120],[58,142,140],[30,75,74],[60,31,43],[74,37,53],[86,44,62],[45,23,32],[14,127,93],[17,155,114],[20,180,133],[10,95,70],[70,70,70],[86,86,86],[100,100,100],[52,52,52],[152,123,103],[186,150,126],[216,175,147],[114,92,77],[89,117,105],[109,144,129],[127,167,150],[67,88,79]];
 const statusLabel:Record<string,string> = {APPROVED:"Можно печатать", PENDING:"На проверке", DECLINED:"Отклонено", ARCHIVED:"В архиве"};
 
@@ -355,6 +355,29 @@ async function pictureFile(file:File):Promise<File>{
   }finally{URL.revokeObjectURL(url)}
 }
 
+const nameHint="От 1 до 26 символов. Русские и латинские буквы, цифры, пробел, дефис и подчёркивание.";
+function validatePhotoName(value:string){
+  const title=value.normalize("NFC").replace(/^ +| +$/g,"");
+  return /^[A-Za-zА-Яа-яЁё0-9 _-]{1,26}$/.test(title)&&/[A-Za-zА-Яа-яЁё0-9]/.test(title)?title:"";
+}
+
+function reviewTime(seconds:number){
+  if(seconds<60)return Math.max(1,seconds)+" сек.";
+  if(seconds<3600)return Math.round(seconds/60)+" мин.";
+  if(seconds<86400)return Math.floor(seconds/3600)+" ч. "+Math.floor(seconds%3600/60)+" мин.";
+  return Math.floor(seconds/86400)+" дн. "+Math.floor(seconds%86400/3600)+" ч.";
+}
+
+function ReviewInfo({stats,created}:{stats?:Album["stats"];created?:number}){
+  const stamp=created?new Date(created*1000).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"";
+  return <div className="review-info">
+    <strong>{stamp?"Отправлено "+stamp:"Проверка вручную"}</strong>
+    {stats&&<span>Сейчас в очереди работ — {stats.waiting}.</span>}
+    {stats?.samples&&stats.median_s!=null?<span>{stats.samples===1?"Последнюю работу проверили за ":"Медианное время проверки за последние 30 дней — "}{reviewTime(stats.median_s)}.</span>:null}
+    <span>{created?"Статус обновляется каждые 30 секунд. Можно закрыть страницу и вернуться в альбом.":"Точный срок зависит от того, когда администратор будет онлайн."}</span>
+  </div>
+}
+
 function MapArtPage({moderation=false}:{moderation?:boolean}) {
   const logged=!!window.CM?.me?.();
   const staff=!!window.CM6?.can?.("content.manage");
@@ -370,6 +393,11 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
   const [drag,dragging]=useState(false),[reading,prepare]=useState(false);
   const [decision,ask]=useState(""),[reason,explain]=useState("");
   const [code,typeCode]=useState(""),[importing,importPanel]=useState(false);
+  const [pinned,pin]=useState<number|null>(null);
+  const [manual,setManual]=useState(false);
+  const validName=validatePhotoName(name);
+  const shown=hover??pinned;
+  useEffect(()=>{pin(null);peek(null);setManual(false)},[cols,rows,focus?.id,file,draw]);
   const [grid,toggleGrid]=useState(true);
   const stage=useRef<HTMLCanvasElement>(null), edit=useRef<HTMLCanvasElement>(null);
   const picker=useRef<HTMLInputElement>(null), serial=useRef(0), galleryTicket=useRef(0);
@@ -395,6 +423,17 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
     if(logged)void reload();
     return ()=>{++galleryTicket.current};
   },[logged,page,review]);
+  useEffect(()=>{
+    if(focus?.status==="APPROVED"||focus?.status==="DECLINED")tell("");
+  },[focus?.status]);
+  const pending=focus?.status==="PENDING"||album?.photos.some(p=>p.status==="PENDING");
+  useEffect(()=>{
+    if(!logged||review||!pending||busy)return;
+    const update=()=>{if(!document.hidden)void reload()};
+    const timer=window.setInterval(update,30000);
+    document.addEventListener("visibilitychange",update);
+    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",update)};
+  },[logged,review,pending,page,busy]);
   const empty=!file&&!focus&&!draw;
   const pick=async(f?:File)=>{
     if(!f||busy||review)return;
@@ -404,7 +443,7 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
     try{
       const picture=await pictureFile(f);
       if(request!==serial.current)return;
-      setFile(picture);setName(f.name.replace(/\.[^.]*$/,"").slice(0,26));
+      setFile(picture);setName(f.name.replace(/\.[^.]*$/,"").normalize("NFC").replace(/[^A-Za-zА-Яа-яЁё0-9 _-]+/g," ").trim().slice(0,26));
       open(null);setDraw(false);point(0);toggleGrid(true);
       if(picture!==f)tell("Подготовлена уменьшенная копия. Оригинал сохранён на устройстве.");
     }catch(e:any){if(request===serial.current)alert(e.message)}
@@ -466,7 +505,7 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
     };
     img.onerror=()=>alert("Не удалось открыть фото.");img.src=url;
     return ()=>{img.onload=null;img.onerror=null;if(!focus)URL.revokeObjectURL(url)};
-  },[file,focus,cols,rows,draw]);
+  },[file,focus?.id,cols,rows,draw]);
   const reset=()=>{
     ++serial.current;prepare(false);open(null);setFile(null);setDraw(false);setName("");point(0);peek(null);alert("");tell("");
   };
@@ -481,10 +520,11 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
     try{await fn()}catch(e:any){alert(e.message)}finally{wait(false)}
   };
   const save=()=>work(async()=>{
+    if(!validName)throw Error(nameHint);
     const image=draw?edit.current!.toDataURL("image/png").split(",")[1]:await fileBase64(file!);
-    const saved=await window.CM6!.request("/mapart/image",{method:"POST",body:{name:name.trim(),width:cols,height:rows,image}});
+    const saved=await window.CM6!.request("/mapart/image",{method:"POST",body:{name:validName,width:cols,height:rows,image}});
     reset();go(0);
-    if(!saved.replay)open({id:saved.id,title:name.trim(),cols,rows,status:"PENDING",reason:""});
+    if(!saved.replay){setName(validName);open({id:saved.id,title:validName,cols,rows,status:"PENDING",reason:"",created_s:Math.floor(Date.now()/1000)})}
     tell(saved.replay?"Эта работа уже есть в альбоме.":"Работа отправлена на проверку.");
     if(!page)await reload();
   });
@@ -505,11 +545,11 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
   });
   const copy=(value:string)=>work(async()=>{
     try{await navigator.clipboard.writeText(value);tell("Скопировано.")}
-    catch{alert("Выделите текст в поле и скопируйте вручную.")}
+    catch{setManual(true);alert("Выделите текст в поле и скопируйте вручную.")}
   });
   const locked=busy||reading;
   const count=rows*cols;
-  const label=(i:number)=>(name.trim()||"Фото")+" · Р"+(1+Math.floor(i/cols))+" К"+(1+i%cols);
+  const label=(i:number)=>(focus?.title||validName||"Фото")+" · Р"+(1+Math.floor(i/cols))+" К"+(1+i%cols);
   const paint=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     const canvas=e.currentTarget,rect=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d")!;
     const x=(e.clientX-rect.left)*canvas.width/rect.width,y=(e.clientY-rect.top)*canvas.height/rect.height;
@@ -523,7 +563,7 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
   return <div ref={holder} className={"cm-mapart-page studio"+(drag?" is-drag":"")}>
     <header className="studio-title">
       <div><h1>{review?"Проверка фотокарт":"Фотокарты"}</h1>
-        <p>{review?"Проверьте всю картину перед выдачей карт.":"Разделите снимок на карты и соберите картину в игре."}</p></div>
+        <p>{review?"Проверьте всю картину перед выдачей карт.":"Выберите фото, задайте размер и отправьте на проверку. После одобрения карты можно забрать в игре."}</p></div>
       {logged&&<div className="tools">
         {staff&&!moderation&&<button disabled={locked} onClick={()=>{reset();queue(!review);go(0)}}>{review?"Мой альбом":"Модерация"}</button>}
         {!review&&<button disabled={locked} aria-expanded={importing} onClick={()=>importPanel(!importing)}>Добавить по коду</button>}
@@ -550,7 +590,7 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
               {file&&<><button disabled={locked} onClick={choose}>Заменить</button><button disabled={locked} onClick={reset}>Убрать</button></>}</>:
               <button disabled={locked} onClick={reset}>+ Новая работа</button>}
           </>}
-          {review&&<b>{focus?.title}</b>}
+          {focus&&<b className="work-name">{focus.title}</b>}
           <small>{128*cols} × {128*rows} пикс.</small>
         </div>
         <div className={"studio-canvas"+(empty?" blank":" photo-wall")}>
@@ -571,20 +611,35 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
             <canvas ref={stage} hidden={draw} width={cols*128} height={rows*128}/>
             {draw?<canvas style={{touchAction:"none",background:"#202220"}} ref={edit} width={cols*128} height={rows*128} onPointerDown={paint} onPointerMove={paint} onPointerUp={paint}/>:
             <div className={"photo-tiles"+(grid?"":" no-lines")} onPointerLeave={()=>peek(null)} style={{gridTemplateColumns:"repeat("+cols+",1fr)",gridTemplateRows:"repeat("+rows+",1fr)"}}>
-              {Array.from({length:count},(_,i)=><button type="button" aria-label={label(i)} key={i} title={label(i)} onClick={()=>{point(i);peek(null)}} onFocus={()=>point(i)} onPointerEnter={()=>peek(i)} aria-pressed={i===cell}/>)}
+              {Array.from({length:count},(_,i)=><button type="button" aria-label={label(i)} key={i}
+                onClick={e=>{e.preventDefault();e.stopPropagation();point(i);peek(null);pin(pinned===i?null:i);setManual(false);tell("")}}
+                onKeyDown={e=>{if(e.key==="Escape"){pin(null);peek(null)}}}
+                onFocus={e=>{if(e.currentTarget.matches(":focus-visible"))peek(i)}}
+                onBlur={()=>peek(null)} onPointerEnter={e=>{if(e.pointerType!=="touch")peek(i)}} aria-pressed={i===cell}/>)}
             </div>}
+          </div>}
+          {!empty&&!draw&&shown!==null&&<div role="status" className={"tile-callout "+(Math.floor(shown/cols)<rows/2?"below":"above")}>
+            <strong>{label(shown)}</strong>
+            <span>Ряд {1+Math.floor(shown/cols)} · Столбец {1+shown%cols}</span>
           </div>}
           {drag&&<div className="drag-message">Отпустите фото здесь</div>}
         </div>
         <footer className="tools">
-          <span>{empty?"Можно вставить фото из буфера обмена":draw?"Рисуйте мышью или пальцем":label(hover??cell)}</span>
+          <span>{empty?"Можно вставить фото из буфера обмена":draw?"Рисуйте мышью или пальцем":pinned!==null?"Нажмите на выбранную карту ещё раз, чтобы скрыть имя.":"Нажмите на фрагмент, чтобы увидеть его имя в игре."}</span>
           {!draw&&!empty&&<button aria-pressed={grid} onClick={()=>toggleGrid(!grid)}>Сетка</button>}
         </footer>
       </section>
       <aside className="panel studio-options">
-        <h2>{focus?focus.title:"Настройки картины"}</h2>
+        <h2>{focus?review?"Решение по работе":"Моя картина":"Настройки картины"}</h2>
         {!focus&&<>
-          <label>Название<input value={name} placeholder="Например, Дом у озера" maxLength={26} onChange={e=>setName(e.target.value)} disabled={locked}/></label>
+          <label className="picture-name">Название в игре
+            <input value={name} placeholder="Например, Дом у озера" maxLength={26} onChange={e=>setName(e.target.value)}
+              disabled={locked} aria-invalid={!!name&&!validName} aria-describedby="photo-name-help" />
+            <span id="photo-name-help" className={name&&!validName?"name-invalid":""}>
+              {name&&!validName?nameHint:(!empty&&!name?"Введите название, чтобы отправить картину.":name.length+" / 26")}
+            </span>
+          </label>
+          <div className="size-caption">Размер в картах <span>ширина × высота</span></div>
           <div className="studio-presets tools">{[[1,1],[2,2],[3,2],[4,3]].map(([x,y])=><button key={x+":"+y} disabled={locked} aria-pressed={cols===x&&rows===y} onClick={()=>change(x,y)}>{x} × {y}</button>)}</div>
           <div className="studio-size">{[cols,rows].map((n,i)=><label key={i}>{i?"Ряды":"Колонки"}
             <select disabled={locked} value={n} onChange={e=>i?change(cols,+e.target.value):change(+e.target.value,rows)}>
@@ -592,11 +647,20 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
             </select></label>)}</div>
         </>}
         <dl><dt>Пустые карты</dt><dd>× {count}</dd><dt>Рамки</dt><dd>× {count}</dd></dl>
-        {focus?<><b>{statusLabel[focus.status]}</b>{focus.reason&&<p>{focus.reason}</p>}
+        {focus?<><b className={"photo-state "+focus.status}>{statusLabel[focus.status]}</b>
+          {focus.status==="PENDING"&&!review&&<ReviewInfo stats={album?.stats} created={focus.created_s}/>}{focus.reason&&<p>{focus.reason}</p>}
           {focus.status==="APPROVED"&&focus.tiles?.[cell]&&<>
-            <label>{label(cell)}<input readOnly onFocus={e=>e.target.select()} value={"/cmphoto "+focus.tiles[cell]}/></label>
-            <button className="btn primary" disabled={locked} onClick={()=>copy("/cmphoto "+focus.tiles![cell])}>Скопировать команду</button>
-            <small>Выберите фрагмент на стене и введите его команду в игре с пустой картой.</small>
+            <div className="print-guide">
+              <strong>Как забрать картину</strong>
+              <ol><li>Нажмите на нужную часть картины.</li><li>Скопируйте команду для этой карты.</li><li>Возьмите пустую карту и вставьте команду в чат игры.</li></ol>
+            </div>
+            <div className="chosen-fragment">
+              <small>Выбрана карта {cell+1} из {count}</small>
+              <strong>{label(cell)}</strong>
+              <button type="button" className="btn primary" disabled={locked} onClick={()=>copy("/cmphoto "+focus.tiles![cell])}>Скопировать команду</button>
+              <button type="button" className="show-command" aria-expanded={manual} onClick={()=>setManual(!manual)}>{manual?"Скрыть команду":"Показать команду"}</button>
+              {manual&&<input aria-label="Команда печати" readOnly onFocus={e=>e.target.select()} value={"/cmphoto "+focus.tiles[cell]}/>}
+            </div>
             {focus.received?<small>Получено по приглашению. Поделиться может автор.</small>:invite?<><label>Код для друзей на 24 часа<input readOnly onFocus={e=>e.target.select()} value={invite}/></label>
               <button className="btn ghost" onClick={()=>copy(invite)}>Скопировать код</button></>:
               <button className="btn ghost" disabled={locked} onClick={()=>work(async()=>{
@@ -616,8 +680,8 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
             <button className="btn ghost" disabled={locked||!previewOK} onClick={()=>ask("DECLINED")}>Отклонить</button>
           </>:<small>Решение принимает администратор.</small>)}
         </>:<>
-          {logged?<button className="btn primary" disabled={locked||empty||!name.trim()||(!draw&&!previewOK)} onClick={save}>{busy?"Отправляем…":"Отправить на проверку"}</button>:<a className="btn primary" href="#auth/login">Войти для сохранения</a>}
-          <small>{empty?"Одна картина занимает одно место в альбоме.":"Фото растянется до краёв рамки. После проверки его можно будет напечатать в игре."}</small>
+          {logged?<button className="btn primary" disabled={locked||empty||!validName||(!draw&&!previewOK)} onClick={save}>{busy?"Отправляем…":"Отправить на проверку"}</button>:<a className="btn primary" href="#auth/login">Войти для сохранения</a>}
+          {logged?<ReviewInfo stats={album?.stats}/>:<small>Администратор проверяет фото вручную. Войдите, чтобы увидеть очередь и время проверки.</small>}
         </>}
       </aside>
     </div>}
@@ -627,9 +691,9 @@ function MapArtPage({moderation=false}:{moderation?:boolean}) {
         {!review&&<button disabled={locked} onClick={()=>{alert("");void reload()}}>Обновить</button>}
       </div>
       {album&&!album.photos.length&&<p>{review?"Нет новых заявок.":"Здесь появятся ваши сохранённые картины."}</p>}
-      <div className="photo-album">{album?.photos.map(p=><button key={p.id} disabled={locked} aria-pressed={focus?.id===p.id} onClick={()=>select(p)}><img loading="lazy" src={"/api/v6/mapart/view/"+p.id} alt=""/><b>{p.title}</b><small>{p.cols} × {p.rows} · {p.received?"От друга":statusLabel[p.status]}</small></button>)}</div>
-      <div className="tools">{page>0&&<button disabled={locked} onClick={()=>go(page-1)}>Назад</button>}
-      {album?.more&&<button disabled={locked} onClick={()=>go(page+1)}>Дальше</button>}</div>
+      <div className="photo-album">{album?.photos.map(p=><button type="button" key={p.id} disabled={locked} aria-pressed={focus?.id===p.id} onClick={e=>{e.preventDefault();e.stopPropagation();select(p)}}><img loading="lazy" src={"/api/v6/mapart/view/"+p.id} alt=""/><b>{p.title}</b><small>{p.cols} × {p.rows}{p.received?" · От друга":""}</small><span className={"photo-state "+p.status}>{statusLabel[p.status]}</span></button>)}</div>
+      <div className="tools">{page>0&&<button disabled={locked} onClick={()=>{if(focus)reset();go(page-1)}}>Назад</button>}
+      {album?.more&&<button disabled={locked} onClick={()=>{if(focus)reset();go(page+1)}}>Дальше</button>}</div>
     </section>}
   </div>;
 }

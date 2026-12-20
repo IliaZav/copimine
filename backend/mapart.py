@@ -46,6 +46,37 @@ def scan(raw):
         fail(503,"scanner","Проверка недоступна. Попробуйте позже.")
 
 
+_TITLE = re.compile(r"[A-Za-zА-Яа-яЁё0-9 _-]{1,26}")
+_TITLE_CONTENT = re.compile(r"[A-Za-zА-Яа-яЁё0-9]")
+
+
+def photo_title(value):
+    """The same plain text becomes a web caption and the start of an in-game item name."""
+    if isinstance(value, str) and len(value) <= 64:
+        title = unicodedata.normalize("NFC", value).strip(" ")
+        if _TITLE.fullmatch(title) and _TITLE_CONTENT.search(title):
+            return title
+    fail(400, "title", "От 1 до 26 символов. Используйте русские и латинские буквы, цифры, пробел, дефис или подчёркивание.")
+
+
+def review_stats(db):
+    # One project may contain 256 maps. Only its first map counts towards queue statistics.
+    return db.execute("""
+        WITH projects AS (
+            SELECT p.created_s, m.status, m.updated_s
+            FROM cm_photo_projects p
+            JOIN cm_photo_maps m ON m.id=p.tiles[1] AND m.owner_uuid=p.owner_uuid
+        ), recent AS (
+            SELECT updated_s-created_s AS elapsed FROM projects
+            WHERE status IN ('APPROVED','DECLINED') AND updated_s>=created_s AND updated_s>=%s
+            ORDER BY updated_s DESC LIMIT 50
+        )
+        SELECT (SELECT count(*) FROM projects WHERE status='PENDING') AS waiting,
+               count(*) AS samples,
+               percentile_disc(0.5) WITHIN GROUP (ORDER BY elapsed) AS median_s
+        FROM recent""", (int(time.time()) - 30*86400,)).fetchone()
+
+
 def owner_of(user):
     if user.get("email_verified")!=1 or not user.get("minecraft_uuid"):
         fail(403,"link","Подтвердите почту и привяжите Minecraft.")
@@ -114,8 +145,7 @@ async def upload(request:Request):
         fail(400,"shape","Выберите файл PNG или JPEG.")
     w,h,title,source=body["width"],body["height"],body["name"],body["image"]
     if any(type(n)!=int or not 1<=n<=16 for n in (w,h)):fail(400,"size","Размер от 1 до 16 карт на сторону.")
-    if not isinstance(title,str) or not 1<=len(title.strip())<=26 or any(unicodedata.category(c).startswith("C") or c=="§" for c in title):
-        fail(400,"title","Название от 1 до 26 символов.")
+    title=photo_title(title)
     if not isinstance(source,str) or len(source)>1398104:fail(413,"size","Размер файла до 1 МБ.")
     try:raw=base64.b64decode(source,validate=True)
     except (ValueError,binascii.Error):fail(422,"invalid","Неверный формат.")
@@ -143,12 +173,12 @@ def gallery(request:Request,review:bool=False,page:int=0):
             args=(uid,uid)
         rows=db.execute(f"""SELECT p.id,p.title,p.cols,p.rows,p.created_s,p.tiles[1] first,p.tiles,m.status,m.reason,
              {received} AS received FROM {source} JOIN cm_photo_maps m ON m.id=p.tiles[1] AND m.owner_uuid=p.owner_uuid
-             WHERE {where} ORDER BY {date} DESC,p.id DESC LIMIT 13 OFFSET %s""",(*args,12*max(0,min(page,10000)))).fetchall()
+             WHERE {where} ORDER BY {date} {"ASC" if review else "DESC"},p.id {"ASC" if review else "DESC"} LIMIT 13 OFFSET %s""",(*args,12*max(0,min(page,10000)))).fetchall()
         for row in rows:
             if review or row["status"]!="APPROVED":
                 row.pop("tiles")
         total=None if review else db.execute("SELECT count(*) n FROM cm_photo_projects WHERE owner_uuid=%s",(uid,)).fetchone()["n"]
-        return {"photos":[dict(r) for r in rows[:12]],"more":len(rows)>12,"total":total,
+        return {"stats":dict(review_stats(db)),"photos":[dict(r) for r in rows[:12]],"more":len(rows)>12,"total":total,
                 "limit":None if review else limit_for(db,uid,user["role"])}
 
 

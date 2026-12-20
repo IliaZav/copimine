@@ -40,6 +40,7 @@ a=m.store(request,user,uid,"Тест",2,1,raw)
 assert a["tiles"]==2
 assert m.store(request,user,uid,"Тест",2,1,raw)["replay"]
 assert m.gallery(request)["total"]==1
+assert m.gallery(request)["stats"]==dict(waiting=1,samples=0,median_s=None)
 assert not conn.execute("SELECT id FROM cm_photo_maps WHERE status='APPROVED'").fetchall()
 p=Image.open(io.BytesIO(m.preview(request,a['id']).body))
 assert p.width==256 and p.getpixel((1,1))!=p.getpixel((200,1))
@@ -54,6 +55,8 @@ assert conn.execute("SELECT count(*) n FROM cm_photo_maps WHERE status='APPROVED
 assert conn.execute("SELECT count(*) n FROM cm_photo_map_review").fetchone()['n']==2
 print("PASS: scanner, two tiles, retry, owner isolation, gallery, palette preview, group approval, audit")
 m.throttle=lambda *args:None
+stats=m.gallery(request)["stats"]
+assert stats["waiting"]==0 and stats["samples"]==1 and stats["median_s"]>=0
 code=m.share(request,a["id"])["code"]
 assert m.import_project(request,user,code)["replay"]
 assert len(m.gallery(request)["photos"][0]["tiles"])==2

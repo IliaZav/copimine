@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createPortal } from "react-dom";
 import type { AnalyticsModel } from "./charts";
@@ -210,6 +210,9 @@ function HomePage() {
   return (
     <>
       <ServerHero />
+      <nav className="civic-links" aria-label="Сервисы сервера">
+        <a href="/play">Скачать мод</a><a href="/elections">Выборы</a><a href="#mapart">Фотокарты</a><a href="/support">Поддержка</a>
+      </nav>
       <CoverflowGallery slides={gallery} startIndex={window.CM72?.galleryIndex || 0} asset={M.asset} onOpen={(_, index) => setLightbox(index)} />
       {lightbox !== null && gallery[lightbox] && <GalleryLightbox slides={gallery} index={lightbox} onClose={() => setLightbox(null)} onStep={stepLightbox} />}
       <section className="cm72-shop-section cm72-reveal cm-react-shop-section">
@@ -227,178 +230,6 @@ function HomePage() {
   );
 }
 
-const worldLabel = (id: string) => id === "nether" ? "Незер" : id === "end" ? "Энд" : "Обычный";
-
-const MAPART_HOSTS = new Set([
-  "copimine.ru",
-  "avatars.mds.yandex.net",
-  "i.imgur.com",
-  "storage.googleapis.com",
-  "cdn.discordapp.com",
-  "media.discordapp.net",
-  "textures.minecraft.net",
-]);
-
-// Exact Paper MapPalette opaque colors used by ImageFrame's default NEAREST_COLOR.
-const MAPART_COLORS = [
-  0x597d27, 0x6d9930, 0x7fb238, 0x435e1d, 0xaea473, 0xd5c98c, 0xf7e9a3, 0x827b56,
-  0x8c8c8c, 0xababab, 0xc7c7c7, 0x696969, 0xb40000, 0xdc0000, 0xff0000, 0x870000,
-  0x7070b4, 0x8a8adc, 0xa0a0ff, 0x545487, 0x757575, 0x909090, 0xa7a7a7, 0x585858,
-  0x005700, 0x006a00, 0x007c00, 0x004100, 0xb4b4b4, 0xdcdcdc, 0xffffff, 0x878787,
-  0x737681, 0x8d909e, 0xa4a8b8, 0x565861, 0x6a4c36, 0x825e42, 0x976d4d, 0x4f3928,
-  0x4f4f4f, 0x606060, 0x707070, 0x3b3b3b, 0x2d2db4, 0x3737dc, 0x4040ff, 0x212187,
-  0x645432, 0x7b663e, 0x8f7748, 0x4b3f26, 0xb4b1ac, 0xdcd9d3, 0xfffcf5, 0x878581,
-  0x985924, 0xba6d2c, 0xd87f33, 0x72431b, 0x7d3598, 0x9941ba, 0xb24cd8, 0x5e2872,
-  0x486c98, 0x5884ba, 0x6699d8, 0x365172, 0xa1a124, 0xc5c52c, 0xe5e533, 0x79791b,
-  0x599011, 0x6db015, 0x7fcc19, 0x436c0d, 0xaa5974, 0xd06d8e, 0xf27fa5, 0x804357,
-  0x353535, 0x414141, 0x4c4c4c, 0x282828, 0x6c6c6c, 0x848484, 0x999999, 0x515151,
-  0x35596c, 0x416d84, 0x4c7f99, 0x284351, 0x592c7d, 0x6d3699, 0x7f3fb2, 0x43215e,
-  0x24357d, 0x2c4199, 0x334cb2, 0x1b285e, 0x483524, 0x58412c, 0x664c33, 0x36281b,
-  0x485924, 0x586d2c, 0x667f33, 0x36431b, 0x6c2424, 0x842c2c, 0x993333, 0x511b1b,
-  0x111111, 0x151515, 0x191919, 0x0d0d0d, 0xb0a836, 0xd7cd42, 0xfaee4d, 0x847e28,
-  0x409a96, 0x4fbcb7, 0x5cdbd5, 0x307370, 0x345ab4, 0x3f6edc, 0x4a80ff, 0x274387,
-  0x009928, 0x00bb32, 0x00d93a, 0x00721e, 0x5b3c22, 0x6f4a2a, 0x815631, 0x442d19,
-  0x4f0100, 0x600100, 0x700200, 0x3b0100, 0x937c71, 0xb4988a, 0xd1b1a1, 0x6e5d55,
-  0x703919, 0x89461f, 0x9f5224, 0x542b13, 0x693d4c, 0x804b5d, 0x95576c, 0x4e2e39,
-  0x4f4c61, 0x605d77, 0x706c8a, 0x3b3949, 0x835d19, 0xa0721f, 0xba8524, 0x624613,
-  0x485225, 0x58642d, 0x677535, 0x363d1c, 0x703637, 0x8a4243, 0xa04d4e, 0x542829,
-  0x281c18, 0x31231e, 0x392923, 0x1e1512, 0x5f4b45, 0x745c54, 0x876b62, 0x473833,
-  0x3d4040, 0x4b4f4f, 0x575c5c, 0x2e3030, 0x56333e, 0x693e4b, 0x7a4958, 0x40262e,
-  0x352b40, 0x41354f, 0x4c3e5c, 0x282030, 0x352318, 0x412b1e, 0x4c3223, 0x281a12,
-  0x35391d, 0x414624, 0x4c522a, 0x282b16, 0x642a20, 0x7a3327, 0x8e3c2e, 0x4b1f18,
-  0x1a0f0b, 0x1f120d, 0x251610, 0x130b08, 0x852122, 0xa3292a, 0xbd3031, 0x641919,
-  0x682c44, 0x7f3653, 0x943f61, 0x4e2133, 0x401114, 0x4f1519, 0x5c191d, 0x300d0f,
-  0x0f585e, 0x126c73, 0x167e86, 0x0b4246, 0x286462, 0x327a78, 0x3a8e8c, 0x1e4b4a,
-  0x3c1f2b, 0x4a2535, 0x562c3e, 0x2d1720, 0x0e7f5d, 0x119b72, 0x14b485, 0x0a5f46,
-  0x464646, 0x565656, 0x646464, 0x343434, 0x987b67, 0xba967e, 0xd8af93, 0x725c4d,
-  0x597569, 0x6d9081, 0x7fa796, 0x43584f,
-];
-const MAPART_PALETTE = MAPART_COLORS.map((hex) => [hex >> 16 & 255, hex >> 8 & 255, hex & 255] as const);
-const MAPART_CACHE = new Map<number, number>();
-
-// Paper's weighted redmean match; same palette order and strict < as Bukkit.
-function mapartIndex(r: number, g: number, b: number, a: number): number {
-  if (a < 128) return -1;
-  const key = (r << 16) | (g << 8) | b;
-  const cached = MAPART_CACHE.get(key);
-  if (cached !== undefined) return cached;
-  let best = 0, distance = Infinity;
-  for (let index = 0; index < MAPART_PALETTE.length; index += 1) {
-    const color = MAPART_PALETTE[index];
-    const dr = r - color[0], dg = g - color[1], db = b - color[2];
-    const mean = (r + color[0]) / 2;
-    const candidate = (2 + mean / 256) * dr * dr + 4 * dg * dg + (2 + (255 - mean) / 256) * db * db;
-    if (candidate < distance) { distance = candidate; best = index; }
-  }
-  if (MAPART_CACHE.size > 400000) MAPART_CACHE.clear();
-  MAPART_CACHE.set(key, best);
-  return best;
-}
-
-// Java2D nearest-neighbour sampling, 16.16 fixed point.
-function mapartCoord(d: number, source: number, target: number): number {
-  const mul = Math.floor(source * 65536 / target);
-  return Math.floor((d * 65536 + 32768) * mul / 4294967296);
-}
-
-function MapArtPreview({ src, width, height, onNatural, onError }: {
-  src: string; width: number; height: number;
-  onNatural: (size: { w: number; h: number }) => void;
-  onError: () => void;
-}) {
-  const canvas = useRef<HTMLCanvasElement | null>(null);
-  const callbacks = useRef({ onNatural, onError });
-  const [problem, setProblem] = useState("");
-  callbacks.current = { onNatural, onError };
-
-  useEffect(() => {
-    if (!src) return;
-    let alive = true;
-    setProblem("");
-    const image = new Image();
-    if (!src.startsWith("blob:")) image.crossOrigin = "anonymous";
-    image.onload = () => {
-      if (!alive) return;
-      const sw = image.naturalWidth, sh = image.naturalHeight;
-      callbacks.current.onNatural({ w: sw, h: sh });
-      const node = canvas.current;
-      const ctx = node?.getContext("2d");
-      if (!node || !ctx) return;
-      const scale = Math.floor(sw / width);
-      if (scale < 1) {
-        setProblem("Картинка уже будущей картины. Уменьши ширину или возьми файл побольше.");
-        return;
-      }
-      const cw = width * scale, ch = height * scale;
-      const kx = cw / sw, ky = ch / sh;
-      let drawW: number, drawH: number, offX = 0, offY = 0;
-      if (kx < ky) {
-        drawW = cw;
-        drawH = Math.round(sh * kx);
-        offY = Math.floor((ch - drawH) / 2);
-      } else {
-        drawH = ch;
-        drawW = Math.round(sw * ky);
-        offX = Math.floor((cw - drawW) / 2);
-      }
-      const source = document.createElement("canvas");
-      source.width = sw;
-      source.height = sh;
-      const sourceCtx = source.getContext("2d", { willReadFrequently: true });
-      if (!sourceCtx) return;
-      sourceCtx.drawImage(image, 0, 0);
-      let pixels: Uint8ClampedArray;
-      try {
-        pixels = sourceCtx.getImageData(0, 0, sw, sh).data;
-      } catch {
-        setProblem("Не удалось прочитать пиксели: хост не разрешает CORS.");
-        return;
-      }
-
-      const outWidth = width * 128, outHeight = height * 128;
-      node.width = outWidth;
-      node.height = outHeight;
-      ctx.clearRect(0, 0, outWidth, outHeight);
-      const stage1x = new Int32Array(drawW), stage1y = new Int32Array(drawH);
-      const stage2x = new Int32Array(outWidth), stage2y = new Int32Array(outHeight);
-      for (let x = 0; x < drawW; x += 1) stage1x[x] = mapartCoord(x, sw, drawW);
-      for (let y = 0; y < drawH; y += 1) stage1y[y] = mapartCoord(y, sh, drawH);
-      for (let x = 0; x < outWidth; x += 1) stage2x[x] = mapartCoord(x, cw, outWidth);
-      for (let y = 0; y < outHeight; y += 1) stage2y[y] = mapartCoord(y, ch, outHeight);
-
-      const frame = ctx.createImageData(outWidth, outHeight);
-      const out = frame.data;
-      let offset = 0;
-      for (let y = 0; y < outHeight; y += 1) {
-        const cy = stage2y[y];
-        for (let x = 0; x < outWidth; x += 1, offset += 4) {
-          const cx = stage2x[x];
-          if (cx < offX || cx >= offX + drawW || cy < offY || cy >= offY + drawH) continue;
-          const sourceIndex = (stage1y[cy - offY] * sw + stage1x[cx - offX]) * 4;
-          const index = mapartIndex(pixels[sourceIndex], pixels[sourceIndex + 1], pixels[sourceIndex + 2], pixels[sourceIndex + 3]);
-          if (index < 0) continue;
-          const color = MAPART_PALETTE[index];
-          out[offset] = color[0];
-          out[offset + 1] = color[1];
-          out[offset + 2] = color[2];
-          out[offset + 3] = 255;
-        }
-      }
-      ctx.putImageData(frame, 0, 0);
-    };
-    image.onerror = () => { if (alive) callbacks.current.onError(); };
-    image.src = src;
-    return () => { alive = false; };
-  }, [src, width, height]);
-
-  return (
-    <>
-      <canvas ref={canvas} className="cm-mapart-canvas" aria-label="Предпросмотр картины в игровых цветах" />
-      {problem && <span className="cm-mapart-approx">{problem}</span>}
-    </>
-  );
-}
-
 function fileBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -408,237 +239,127 @@ function fileBase64(file: File): Promise<string> {
   });
 }
 
+type Photo = {id:string; title:string; cols:number; rows:number; status:string; reason:string};
+type Album = {photos:Photo[]; total:number; limit:number|null; more:boolean};
+const tones = [[89,125,39],[109,153,48],[127,178,56],[67,94,29],[174,164,115],[213,201,140],[247,233,163],[130,123,86],[140,140,140],[171,171,171],[199,199,199],[105,105,105],[180,0,0],[220,0,0],[255,0,0],[135,0,0],[112,112,180],[138,138,220],[160,160,255],[84,84,135],[117,117,117],[144,144,144],[167,167,167],[88,88,88],[0,87,0],[0,106,0],[0,124,0],[0,65,0],[180,180,180],[220,220,220],[255,255,255],[135,135,135],[115,118,129],[141,144,158],[164,168,184],[86,88,97],[106,76,54],[130,94,66],[151,109,77],[79,57,40],[79,79,79],[96,96,96],[112,112,112],[59,59,59],[45,45,180],[55,55,220],[64,64,255],[33,33,135],[100,84,50],[123,102,62],[143,119,72],[75,63,38],[180,177,172],[220,217,211],[255,252,245],[135,133,129],[152,89,36],[186,109,44],[216,127,51],[114,67,27],[125,53,152],[153,65,186],[178,76,216],[94,40,114],[72,108,152],[88,132,186],[102,153,216],[54,81,114],[161,161,36],[197,197,44],[229,229,51],[121,121,27],[89,144,17],[109,176,21],[127,204,25],[67,108,13],[170,89,116],[208,109,142],[242,127,165],[128,67,87],[53,53,53],[65,65,65],[76,76,76],[40,40,40],[108,108,108],[132,132,132],[153,153,153],[81,81,81],[53,89,108],[65,109,132],[76,127,153],[40,67,81],[89,44,125],[109,54,153],[127,63,178],[67,33,94],[36,53,125],[44,65,153],[51,76,178],[27,40,94],[72,53,36],[88,65,44],[102,76,51],[54,40,27],[72,89,36],[88,109,44],[102,127,51],[54,67,27],[108,36,36],[132,44,44],[153,51,51],[81,27,27],[17,17,17],[21,21,21],[25,25,25],[13,13,13],[176,168,54],[215,205,66],[250,238,77],[132,126,40],[64,154,150],[79,188,183],[92,219,213],[48,115,112],[52,90,180],[63,110,220],[74,128,255],[39,67,135],[0,153,40],[0,187,50],[0,217,58],[0,114,30],[91,60,34],[111,74,42],[129,86,49],[68,45,25],[79,1,0],[96,1,0],[112,2,0],[59,1,0],[147,124,113],[180,152,138],[209,177,161],[110,93,85],[112,57,25],[137,70,31],[159,82,36],[84,43,19],[105,61,76],[128,75,93],[149,87,108],[78,46,57],[79,76,97],[96,93,119],[112,108,138],[59,57,73],[131,93,25],[160,114,31],[186,133,36],[98,70,19],[72,82,37],[88,100,45],[103,117,53],[54,61,28],[112,54,55],[138,66,67],[160,77,78],[84,40,41],[40,28,24],[49,35,30],[57,41,35],[30,21,18],[95,75,69],[116,92,84],[135,107,98],[71,56,51],[61,64,64],[75,79,79],[87,92,92],[46,48,48],[86,51,62],[105,62,75],[122,73,88],[64,38,46],[53,43,64],[65,53,79],[76,62,92],[40,32,48],[53,35,24],[65,43,30],[76,50,35],[40,26,18],[53,57,29],[65,70,36],[76,82,42],[40,43,22],[100,42,32],[122,51,39],[142,60,46],[75,31,24],[26,15,11],[31,18,13],[37,22,16],[19,11,8],[133,33,34],[163,41,42],[189,48,49],[100,25,25],[104,44,68],[127,54,83],[148,63,97],[78,33,51],[64,17,20],[79,21,25],[92,25,29],[48,13,15],[15,88,94],[18,108,115],[22,126,134],[11,66,70],[40,100,98],[50,122,120],[58,142,140],[30,75,74],[60,31,43],[74,37,53],[86,44,62],[45,23,32],[14,127,93],[17,155,114],[20,180,133],[10,95,70],[70,70,70],[86,86,86],[100,100,100],[52,52,52],[152,123,103],[186,150,126],[216,175,147],[114,92,77],[89,117,105],[109,144,129],[127,167,150],[67,88,79]];
+const statusLabel:Record<string,string> = {APPROVED:"Можно печатать", PENDING:"На проверке", DECLINED:"Отклонено", ARCHIVED:"В архиве"};
+
 function MapArtPage() {
-  const M = window.CM;
-  const me = M?.me?.();
-  const accountName = me?.minecraftName || me?.displayName || me?.name || "";
-  const [mode, setMode] = useState<"file" | "url">("file");
-  const [file, setFile] = useState<File | null>(null);
-  const [filePreview, setFilePreview] = useState("");
-  const [url, setUrl] = useState("");
-  const [width, setWidth] = useState(3);
-  const [height, setHeight] = useState(3);
-  const [name, setName] = useState(() => "art-" + Math.random().toString(36).slice(2, 7));
-  const [author, setAuthor] = useState(accountName);
-  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
-  const [previewError, setPreviewError] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [dragging, setDragging] = useState(false);
-  const [result, setResult] = useState<{ url: string; command: string; location?: { world: string; x: number; y: number; z: number } } | null>(null);
-
-  useEffect(() => () => {
-    if (filePreview) URL.revokeObjectURL(filePreview);
-  }, [filePreview]);
-
-  const preview = mode === "file" ? filePreview : (/^https:\/\//i.test(url.trim()) ? url.trim() : "");
-  const maps = width * height;
-  let host = "";
-  try { host = new URL(url.trim()).hostname; } catch { /* Not a full URL yet. */ }
-  const hostAllowed = !host || MAPART_HOSTS.has(host);
-  const mismatch = natural ? Math.abs(natural.w / natural.h - width / height) > 0.03 : false;
-
-  const reset = () => { setResult(null); setError(""); };
-
-  // Файл, брошенный где угодно вне зоны, браузер открывает вместо сайта —
-  // гасим это, пока открыта вкладка картин.
-  useEffect(() => {
-    const stop = (event: Event) => {
-      if (!(event.target as Element | null)?.closest?.(".cm-mapart-drop")) event.preventDefault();
-    };
-    window.addEventListener("dragover", stop);
-    window.addEventListener("drop", stop);
-    return () => {
-      window.removeEventListener("dragover", stop);
-      window.removeEventListener("drop", stop);
-    };
-  }, []);
-
-  const acceptFile = (chosen: File | undefined | null) => {
-    if (!chosen) return;
-    if (!/^image\/(png|jpeg|webp|gif)$/i.test(chosen.type)) {
-      setError("Подойдёт PNG, JPG, WebP или GIF.");
-      return;
-    }
-    if (chosen.size > 4 * 1024 * 1024) {
-      setError("Картинка должна быть не больше 4 МБ.");
-      return;
-    }
-    setFile(chosen);
-    setFilePreview(URL.createObjectURL(chosen));
-    setNatural(null);
-    setPreviewError(false);
-    reset();
+  const logged=!!window.CM?.me?.();
+  const staff=window.CM6?.can?.("content.manage");
+  const [file,setFile]=useState<File|null>(null);
+  const [name,setName]=useState("");
+  const [cols,W]=useState(3), [rows,H]=useState(2);
+  const [draw,setDraw]=useState(false), [ink,color]=useState("#5cd0bd");
+  const [review,queue]=useState(false), [page,go]=useState(0);
+  const [busy,wait]=useState(false), [error,alert]=useState("");
+  const [album,load]=useState<Album|null>(null), [focus,open]=useState<Photo|null>(null);
+  const [cell,point]=useState(0);
+  const stage=useRef<HTMLCanvasElement>(null), edit=useRef<HTMLCanvasElement>(null);
+  const reload=()=>window.CM6!.request("/mapart/gallery?page="+page+"&review="+review).then(load).catch(e=>alert(e.message));
+  useEffect(()=>{load(null);if(logged)void reload()},[logged,page,review]);
+  const pick=(f?:File)=>{
+    if(!f)return;
+    if(!["image/png","image/jpeg"].includes(f.type)||f.size>1048576){alert("Нужен PNG или JPEG до 1 МБ.");return}
+    setFile(f);setName(f.name.replace(/\.[^.]*$/,"").slice(0,26));open(null);setDraw(false);alert("");
   };
-
-  const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
-    acceptFile(event.currentTarget.files?.[0]);
-    // Сбрасываем значение, иначе повторный выбор того же файла не сработает.
-    event.currentTarget.value = "";
-  };
-
-  const onDragOver = (event: DragEvent<HTMLLabelElement>) => {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    if (!dragging) setDragging(true);
-  };
-
-  const onDragLeave = (event: DragEvent<HTMLLabelElement>) => {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-    setDragging(false);
-  };
-
-  const onDrop = (event: DragEvent<HTMLLabelElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    acceptFile(event.dataTransfer.files?.[0]);
-  };
-
-  const build = async () => {
-    setError("");
-    setResult(null);
-    try {
-      if (mode === "file" && !file) throw new Error("Сначала выбери картинку.");
-      const safeName = (name.trim().replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "copimine-art").slice(0, 32);
-      if (!accountName && author.trim() && !/^[A-Za-z0-9_]{3,32}$/.test(author.trim())) {
-        throw new Error("Ник — 3–32 символа: латиница, цифры и подчёркивание.");
+  useEffect(()=>{
+    point(0);
+    const ctx=stage.current?.getContext("2d");if(!ctx)return;
+    const w=cols*128,h=rows*128;
+    ctx.fillStyle="#202220";ctx.fillRect(0,0,w,h);
+    if(draw||(!file&&!focus))return;
+    const img=new Image(),url=focus?"/api/v6/mapart/view/"+focus.id:URL.createObjectURL(file!);
+    img.onload=()=>{
+      if(img.naturalWidth>2048||img.naturalHeight>2048){alert("Уменьшите изображение до 2048 пикселей на сторону.");return}
+      ctx.drawImage(img,0,0,w,h);
+      if(focus)return;
+      const frame=ctx.getImageData(0,0,w,h), d=frame.data, lut=new Map<number,number[]>();
+      for(let i=0;i<d.length;i+=4){
+        const r=d[i]&252,g=d[i+1]&252,b=d[i+2]&252,key=(r<<16)|(g<<8)|b;
+        let c=lut.get(key);
+        if(!c){
+          let dist=Infinity;c=tones[0];
+          for(const rgb of tones){const n=(r-rgb[0])**2+(g-rgb[1])**2+(b-rgb[2])**2;if(n<dist){c=rgb;dist=n}}
+          lut.set(key,c);
+        }
+        d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];
       }
-      let remote = url.trim();
-      if (mode === "url") {
-        let parsed: URL;
-        try { parsed = new URL(remote); } catch { throw new Error("Вставь полную ссылку, начиная с https://."); }
-        if (parsed.protocol !== "https:") throw new Error("Ссылка должна начинаться с https://.");
-      }
-      if (!window.CM6?.request) throw new Error("Сервер недоступен. Попробуй позже.");
-      setBusy(true);
-      const uploaded = await window.CM6.request("/mapart/image", {
-        method: "POST",
-        body: mode === "file" && file
-          ? { image: await fileBase64(file), name: safeName, width, height, author: author.trim() }
-          : { remote, name: safeName, width, height, author: author.trim() },
-      });
-      if (!uploaded?.url) throw new Error("Сервер не вернул ссылку на картинку.");
-      remote = uploaded.url;
-      const command = `/imageframe create ${safeName} ${remote} ${width} ${height}`;
-      setResult({ url: remote, command, location: uploaded.location });
-      M?.toast?.(uploaded.location ? "Команда готова, место загрузки записано." : "Команда готова.");
-    } catch (reason: any) {
-      setError(reason?.message || "Не удалось подготовить команду.");
-    } finally {
-      setBusy(false);
-    }
+      ctx.putImageData(frame,0,0);
+    };
+    img.onerror=()=>alert("Не удалось открыть фото.");img.src=url;
+    return ()=>{img.onload=null;img.onerror=null;if(!focus)URL.revokeObjectURL(url)};
+  },[file,focus,cols,rows,draw]);
+  const change=(x:number,y:number)=>{open(null);W(x);H(y);point(0)};
+  const work=async(fn:()=>Promise<void>)=>{if(busy)return;wait(true);alert("");try{await fn()}catch(e:any){alert(e.message)}finally{wait(false)}};
+  const save=()=>work(async()=>{
+    const image=draw?edit.current!.toDataURL("image/png").split(",")[1]:await fileBase64(file!);
+    const saved=await window.CM6!.request("/mapart/image",{method:"POST",body:{name:name.trim(),width:cols,height:rows,image}});
+    open({id:saved.id,title:name.trim(),cols,rows,status:"PENDING",reason:""});setDraw(false);
+    go(0);queue(false);await reload();
+  });
+  const select=(x:Photo)=>{W(x.cols);H(x.rows);setDraw(false);setName(x.title);open(x);alert("")};
+  const decide=(decision:string)=>work(async()=>{
+    const reason=decision==="DECLINED"?prompt("Укажите причину отказа"):"";
+    if(reason===null||!confirm((decision==="APPROVED"?"Разрешить печать":"Отклонить")+" всех карт этой работы?"))return;
+    await window.CM6!.request("/mapart/review/"+focus!.id,{method:"POST",body:{decision,reason}});
+    open(null);await reload();
+  });
+  const label=(i:number)=>(name.trim()||"Фото")+" · Р"+(1+Math.floor(i/cols))+" К"+(1+i%cols);
+  const paint=(e:React.PointerEvent<HTMLCanvasElement>)=>{
+    const canvas=e.currentTarget,rect=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d")!;
+    const x=(e.clientX-rect.left)*canvas.width/rect.width,y=(e.clientY-rect.top)*canvas.height/rect.height;
+    if(e.type==="pointerdown"){canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(x,y)}
+    if(!canvas.hasPointerCapture(e.pointerId))return;
+    ctx.lineWidth=7;ctx.lineCap="round";ctx.strokeStyle=ink;ctx.lineTo(x+.01,y);ctx.stroke();
+    if(e.type==="pointerup")canvas.releasePointerCapture(e.pointerId);
   };
-
-  const gridStyle = {
-    backgroundImage: "linear-gradient(to right,rgba(255,255,255,.3) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.3) 1px,transparent 1px)",
-    backgroundSize: `${100 / width}% ${100 / height}%`,
-  };
-
-  return (
-    <div className="cm-mapart-page">
-      <div className="page-head">
-        <div>
-          <div className="kicker">Инструмент CopiMine</div>
-          <h1>Картины из картинок</h1>
-          <p>Загрузи картинку, выбери размер и скопируй команду для ImageFrame. Превью покажет, как это будет в игре.</p>
+  return <div className="cm-mapart-page">
+    <div className="page-head"><div><h1>Фотокарты</h1><p>Одна рамка вмещает одну карту. Нумерация начинается сверху слева.</p></div></div>
+    <div className="cm-mapart-layout"><div className="cm-mapart-work">
+      <section className="panel cm-mapart-source">
+        <div className="cm-mapart-tabs">
+          <label className="btn ghost">Выбрать фото<input hidden type="file" accept="image/png,image/jpeg" onChange={e=>{pick(e.target.files?.[0]);e.target.value=""}}/></label>
+          <button type="button" className={draw?"active":""} onClick={()=>{open(null);setDraw(true);setName("Рисунок")}}>Нарисовать</button>
+          {draw&&<><input aria-label="Цвет кисти" type="color" value={ink} onChange={e=>color(e.target.value)}/>
+          <button type="button" onClick={()=>{const c=edit.current!;c.getContext("2d")!.clearRect(0,0,c.width,c.height)}}>Очистить</button></>}
         </div>
-      </div>
-
-      <div className="cm-mapart-layout">
-        <div className="cm-mapart-work">
-          <section className="panel cm-mapart-source">
-            <div className="cm-mapart-tabs" role="tablist" aria-label="Источник картинки">
-              <button type="button" role="tab" aria-selected={mode === "file"} className={mode === "file" ? "active" : ""} onClick={() => { setMode("file"); reset(); }}>Файл</button>
-              <button type="button" role="tab" aria-selected={mode === "url"} className={mode === "url" ? "active" : ""} onClick={() => { setMode("url"); reset(); }}>Ссылка</button>
-            </div>
-            {mode === "file" ? (
-              <label
-                className={"cm-mapart-drop" + (dragging ? " is-dragging" : "")}
-                onDragOver={onDragOver}
-                onDragEnter={onDragOver}
-                onDragLeave={onDragLeave}
-                onDrop={onDrop}
-              >
-                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={chooseFile} data-cm-upload />
-                {iconMarkup("grid")}
-                <strong>{file ? file.name : "Перетащи картинку или выбери файл"}</strong>
-                <small>PNG, JPG, WebP или GIF · до 4 МБ · длинная сторона уменьшится до 2048 px</small>
-              </label>
-            ) : (
-              <div className="cm-mapart-url">
-                <label className="field">Ссылка на изображение
-                  <input type="url" inputMode="url" placeholder="https://i.imgur.com/..." value={url} onChange={(event) => { setUrl(event.currentTarget.value); setNatural(null); setPreviewError(false); reset(); }} />
-                </label>
-                <small className={hostAllowed ? "hint" : "cm-mapart-warn"}>{hostAllowed ? "Ссылка должна открываться без авторизации." : `Домен ${host} не в белом списке ImageFrame — сервер может не загрузить картинку. Надёжнее загрузить файл.`}</small>
-              </div>
-            )}
-          </section>
-
-          <section className="panel cm-mapart-stage">
-            <div className="cm-mapart-preview" style={{ aspectRatio: `${width} / ${height}`, width: `min(100%, ${Math.round((560 * width) / height)}px)` }}>
-              {preview && !previewError ? (
-                <>
-                  <MapArtPreview src={preview} width={width} height={height} onNatural={setNatural} onError={() => setPreviewError(true)} />
-                  <div className="cm-mapart-grid" style={gridStyle} aria-hidden="true" />
-                </>
-              ) : (
-                <div className="cm-mapart-placeholder">
-                  {iconMarkup("grid")}
-                  <strong>{previewError ? "Картинка не открылась" : "Здесь будет предпросмотр"}</strong>
-                  <span>{previewError ? "Проверь ссылку или загрузи файл." : "Выбери картинку — покажу, как она ляжет на карты."}</span>
-                </div>
-              )}
-            </div>
-            <div className="cm-mapart-caption">
-              <span>{preview && !previewError ? `${natural ? `${natural.w} × ${natural.h} px` : "Изображение"} · ${width * 128} × ${height * 128} px · ${maps} карт` : "Сетка показывает границы карт"}</span>
-              {mismatch && <span className="cm-mapart-warn">Пропорции не совпадают: картинка впишется целиком, по краям будут прозрачные поля.</span>}
-            </div>
-          </section>
+        <div className="photo-wall" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();pick(e.dataTransfer.files[0])}}>
+          <div className="cm-print-wall-frame" style={{aspectRatio:cols+"/"+rows,width:Math.min(100,105*cols/rows)+"%"}}>
+            <canvas ref={stage} hidden={draw} width={cols*128} height={rows*128}/>
+            {draw?<canvas style={{touchAction:"none",background:"#202220"}} ref={edit} width={768} height={Math.ceil(768*rows/cols)} onPointerDown={paint} onPointerMove={paint} onPointerUp={paint}/>:
+            <div className="photo-tiles" style={{gridTemplateColumns:"repeat("+cols+",1fr)"}}>
+              {Array.from({length:cols*rows},(_,i)=><button type="button" aria-label={label(i)} key={i} title={label(i)} onClick={()=>point(i)} onFocus={()=>point(i)} onPointerEnter={()=>point(i)}/>)}
+            </div>}
+          </div>
         </div>
-
-        <aside className="cm-mapart-side">
-          <section className="panel">
-            <h2>Размер картины</h2>
-            <div className="cm-mapart-size">
-              <label className="field">Ширина<select value={width} onChange={(event) => { setWidth(Number(event.currentTarget.value)); reset(); }}>{Array.from({ length: 10 }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-              <label className="field">Высота<select value={height} onChange={(event) => { setHeight(Number(event.currentTarget.value)); reset(); }}>{Array.from({ length: 10 }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
-            </div>
-            <div className="cm-mapart-cost single">
-              <div><span>Нужно пустых карт</span><strong>{maps}</strong></div>
-            </div>
-            <p className="hint">Одна карта — 128 × 128 пикселей. ImageFrame принимает до 100 карт.</p>
-          </section>
-
-          <section className="panel">
-            <h2>Команда</h2>
-            <label className="field">Название<small>Латиница, цифры, дефис или подчёркивание.</small>
-              <input value={name} maxLength={32} pattern="[A-Za-z0-9_-]+" onChange={(event) => { setName(event.currentTarget.value); reset(); }} />
-            </label>
-            {!accountName && <label className="field">Ник в Minecraft<small>Подпишу загрузку твоим ником.</small><input value={author} maxLength={32} placeholder="Steve" onChange={(event) => setAuthor(event.currentTarget.value)} /></label>}
-            <button type="button" className="btn primary wide" onClick={build} disabled={busy || (mode === "file" ? !file : !url.trim())}>{busy ? "Загружаем картинку…" : "Получить команду"}{iconMarkup("arrow-right")}</button>
-            {error && <p className="cm-mapart-error" role="alert">{error}</p>}
-            {result && (
-              <div className="cm-mapart-result">
-                <code>{result.command}</code>
-                <button type="button" className="btn ghost wide" onClick={() => M?.copyText?.(result.command)}>{iconMarkup("copy")}Скопировать команду</button>
-                <small>{result.location ? `Точка загрузки: ${worldLabel(result.location.world)} · ${result.location.x} ${result.location.y} ${result.location.z}. Она будет в журнале.` : "Вставь в чат Minecraft. Нужны пустые карты и право imageframe.create."}</small>
-              </div>
-            )}
-          </section>
-        </aside>
-      </div>
-
-      <section className="panel cm-mapart-help">
-        <h2>Как это работает</h2>
-        <ol>
-          <li>Загрузи картинку или вставь ссылку https://.</li>
-          <li>Выбери размер и проверь превью.</li>
-          <li>Скопируй команду и вставь её в чат Minecraft.</li>
-        </ol>
-        <p className="hint">Если ты на сервере, сайт сам запишет точку загрузки. Ссылки — только с доверенных доменов; файл открывается всегда.</p>
+        <p aria-live="polite">{file||draw||focus?label(cell):"Перетащите сюда PNG или JPEG до 1 МБ"}</p>
+        <small>{focus?"Цвета сохранённых карт":draw?"Изменение размера очистит холст":"Предпросмотр палитры • изображение растянется до краёв рамки"}</small>
       </section>
-    </div>
-  );
+    </div><aside className="cm-mapart-side"><section className="panel">
+      <h2>{focus?focus.title:"Размер картины"}</h2>
+      <div className="cm-mapart-size">{[cols,rows].map((n,i)=><label className="field" key={i}>{i?"Ряды":"Колонки"}
+        <select disabled={!!focus||busy} value={n} onChange={e=>i?change(cols,+e.target.value):change(+e.target.value,rows)}>
+          {Array.from({length:16},(_,j)=><option key={j} value={j+1}>{j+1}</option>)}
+        </select></label>)}</div>
+      <p>Пустые карты × {cols*rows} · Рамки × {cols*rows}</p>
+      {focus?<><b>{statusLabel[focus.status]}</b><p>{focus.reason}</p>
+        {focus.status==="APPROVED"&&<p>Возьмите пустую карту. Удерживая Shift, нажмите ПКМ по столу картографа и выберите нужную часть.</p>}
+        {review&&focus.status==="PENDING"&&<><button className="btn primary" disabled={busy} onClick={()=>decide("APPROVED")}>Разрешить печать</button><button className="btn ghost" disabled={busy} onClick={()=>decide("DECLINED")}>Отклонить</button></>}
+        <button className="btn ghost" onClick={()=>{open(null);setFile(null);setName("")}}>Новая работа</button></>:
+        <><label className="field">Название<input value={name} maxLength={26} onChange={e=>setName(e.target.value)}/></label>
+        {logged?<button type="button" className="btn primary" disabled={busy||(!file&&!draw)||!name.trim()} onClick={save}>{busy?"Проверяем…":"Отправить на проверку"}</button>:<a className="btn primary" href="#auth/login">Войти для сохранения</a>}</>}
+      {error&&<p role="alert">{error}</p>}
+      <p>Одна картина занимает одно место в альбоме независимо от числа рамок.</p>
+    </section></aside></div>
+    {logged&&<section className="panel"><h2>{review?"Проверка фото":"Мои фотографии"} {album&&!review&&(" · "+album.total+" / "+(album.limit??"∞"))}</h2>
+      {staff&&<button className="btn ghost" onClick={()=>{queue(!review);go(0);open(null)}}>{review?"Мои фотографии":"Проверка фото"}</button>}
+      <button className="btn ghost" onClick={()=>void reload()}>Обновить</button>
+      <div className="photo-album">{album?.photos.map(p=><button key={p.id} onClick={()=>select(p)}><img loading="lazy" src={"/api/v6/mapart/view/"+p.id} alt=""/><b>{p.title}</b><small>{p.cols} × {p.rows} · {statusLabel[p.status]}</small></button>)}</div>
+      {page>0&&<button className="btn" onClick={()=>go(page-1)}>Назад</button>}
+      {album?.more&&<button className="btn" onClick={()=>go(page+1)}>Дальше</button>}
+    </section>}
+  </div>;
 }
 
 function MapPage() {
@@ -839,11 +560,18 @@ function CopiMineApp({ model }: { model: LegacyRouteModel }) {
   return (
     <>
       <div id="persistent-header" dangerouslySetInnerHTML={{ __html: model.header }} />
+      {model.page==="admin"&&<nav className="container civic-links">
+        <a href="#mapart">Проверить фото</a><a href="/admin/elections">Управление выборами</a>
+        <a href="/admin/support">Обращения</a><a href="/admin/cm">История CM</a>
+      </nav>}
       <div id="page-root">
         {model.page === "admin"
           ? <LegacyPage html={model.html} />
           : <>
               <main id="view" className={model.page === "map" ? undefined : "container"}>
+                {model.page==="account"&&<nav className="civic-links"><a href="#mapart">Мои фотографии</a>
+                  <a href="/elections">Выборы</a><a href="/support">Мои обращения</a>
+                  <a href="/play">Мод для игры</a></nav>}
                 {model.page === "home" ? <HomePage />
                   : model.page === "map" ? <MapPage />
                   : model.page === "mapart" ? <MapArtPage />

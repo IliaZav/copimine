@@ -17,7 +17,13 @@ from . import antivirus
 
 router = APIRouter()
 
-_MAX_BYTES = 4 * 1024 * 1024
+import hashlib
+import subprocess
+import unicodedata
+from fastapi import Response
+from . import photo_palette as palette
+
+
 _FILENAME = re.compile(r"[a-f0-9]{32}\.png")
 _MC_NAME = re.compile(r"[A-Za-z0-9_]{1,16}\Z")
 
@@ -28,134 +34,148 @@ def _root(request):
     return root
 
 
-def _png(encoded):
-    if not isinstance(encoded, str) or not encoded or len(encoded) > 5_600_000:
-        fail(413, "mapart_image_too_large", "Картинка должна быть не больше 4 МБ.")
+def scan(raw):
     try:
-        data = base64.b64decode(encoded, validate=True)
-    except (binascii.Error, ValueError):
-        fail(400, "invalid_mapart_image", "Не удалось прочитать файл изображения.")
-    if not data or len(data) > _MAX_BYTES:
-        fail(413, "mapart_image_too_large", "Картинка должна быть не больше 4 МБ.")
-    try:
-        with Image.open(io.BytesIO(data)) as source:
-            if source.width < 1 or source.height < 1 or source.width > 8000 or source.height > 8000 or source.width * source.height > 16_000_000:
-                fail(400, "invalid_mapart_image", "Поддерживаются изображения до 8 000 × 8 000 пикселей.")
-            source.verify()
-        with Image.open(io.BytesIO(data)) as source:
-            source = ImageOps.exif_transpose(source)
-            source.load()
-            source.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
-            if source.mode not in {"RGB", "RGBA"}:
-                source = source.convert("RGBA" if "A" in source.getbands() else "RGB")
-            output = io.BytesIO()
-            source.save(output, format="PNG", optimize=True)
-    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-        fail(400, "invalid_mapart_image", "Файл повреждён или не является поддерживаемым изображением.")
-    png = output.getvalue()
-    if not png or len(png) > _MAX_BYTES:
-        fail(413, "mapart_image_too_large", "После обработки картинка превышает 4 МБ.")
-    return png
+        result=subprocess.run(["/usr/bin/clamdscan","--stream","--no-summary","-"],input=raw,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,timeout=25)
+    except (OSError,subprocess.SubprocessError):
+        fail(503,"scanner","Проверка недоступна. Попробуйте позже.")
+    if result.returncode==1:
+        fail(422,"unsafe","Антивирус отклонил изображение.")
+    if result.returncode or b"OK" not in result.stdout:
+        fail(503,"scanner","Проверка недоступна. Попробуйте позже.")
 
 
-def _upload_position(game, player):
-    """Best-effort upload-time position. Placement happens later, so this is only a hint."""
-    try:
-        listing = game.rcon("list")
-        if player.lower() not in listing.lower():
-            return None
-        raw = game.rcon(f"execute as {player} at @s run data get entity @s Pos")
-        values = [float(value) for value in re.findall(r"-?\d+(?:\.\d+)?", raw.split(":", 1)[-1])][:3]
-        if len(values) != 3:
-            return None
-        dimension = game.rcon(f"execute as {player} at @s run data get entity @s Dimension")
-        match = re.search(r"minecraft:([a-z_]+)", dimension)
-        world = {"the_nether": "nether", "the_end": "end"}.get(match.group(1) if match else "", "overworld")
-        x, y, z = (round(value) for value in values)
-        if not all(-30_000_000 <= value <= 30_000_000 for value in (x, y, z)):
-            return None
-        return world, x, y, z
-    except Exception:
-        return None
+def owner_of(user):
+    if user.get("email_verified")!=1 or not user.get("minecraft_uuid"):
+        fail(403,"link","Подтвердите почту и привяжите Minecraft.")
+    return str(user["minecraft_uuid"])
 
 
-async def _position(request, user):
-    if not user:
-        return None
-    player = str(user.get("minecraft_name") or "").strip()
-    game = getattr(request.app.state, "game", None)
-    if not player or not _MC_NAME.fullmatch(player) or not game:
-        return None
-    try:
-        return await asyncio.wait_for(asyncio.to_thread(_upload_position, game, player), timeout=4)
-    except Exception:
-        return None
+def limit_for(db,uid,role):
+    if role in {"admin","owner"}:return None
+    row=db.execute("SELECT limit_images FROM cm_photo_limits WHERE owner_uuid=%s",(uid,)).fetchone()
+    if row:return row["limit_images"] or None
+    return 500 if role=="president" else 100
 
 
-def _remote(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= 2048:
-        return ""
-    try:
-        parsed = urlparse(value)
-    except ValueError:
-        return ""
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
-        return ""
-    return value
+def split_tiles(pixels,w,h):
+    if not (1<=w<=16 and 1<=h<=16 and len(pixels)==w*h*16384):
+        raise ValueError("Invalid map grid")
+    for row in range(h):
+        for col in range(w):
+            yield col,row,b"".join(pixels[i:i+128] for i in
+                ((row*128+y)*128*w+col*128 for y in range(128)))
 
 
-def _metadata(data, user):
-    name = re.sub(r"[^A-Za-z0-9_-]+", "-", str(data.get("name") or "").strip()).strip("-")[:32] or "copimine-art"
-    try:
-        width = int(data.get("width") or 0)
-        height = int(data.get("height") or 0)
-    except (TypeError, ValueError):
-        fail(400, "invalid_mapart_size", "Размер картины указан неверно.")
-    if not 1 <= width <= 10 or not 1 <= height <= 10 or width * height > 100:
-        fail(400, "invalid_mapart_size", "Размер картины — от 1 × 1 до 10 × 10 карт.")
-    account_name = ""
-    if user:
-        account_name = str(user.get("minecraft_name") or user.get("display_name") or user.get("name") or "").strip()
-    author = account_name or str(data.get("author") or "").strip()[:32]
-    if not account_name and author and not re.fullmatch(r"[A-Za-z0-9_]{3,32}", author):
-        fail(400, "invalid_mapart_author", "Ник — 3–32 символа: латиница, цифры и подчёркивание.")
-    return name, width, height, str(user.get("id") if user else ""), author or "Гость"
+def store(request,user,uid,title,w,h,raw):
+    scan(raw)
+    try:pixels=palette.normalize(raw,w,h)
+    except ValueError as exc:fail(422,"invalid",str(exc))
+    key=hashlib.sha256(title.encode()+bytes([0,w,h])+pixels).hexdigest()
+    now=int(time.time())
+    with request.app.state.database.transaction() as db:
+        db.execute("SELECT pg_advisory_xact_lock(7319147)")
+        live=db.execute("""SELECT u.role,u.email_verified,u.minecraft_uuid FROM cm_site_users u
+           JOIN cm_site_sessions s ON s.user_id=u.id WHERE u.id=%s AND s.token_hash=%s AND
+           s.revoked_s=0 AND s.expires_s>%s AND u.enabled=1 AND u.blocked_until_s<=%s FOR SHARE OF u,s""",
+           (user["id"],request.state.session["token_hash"],now,now)).fetchone()
+        if not live or owner_of(live)!=uid:fail(403,"link","Привязка изменилась.")
+        old=db.execute("SELECT id FROM cm_photo_projects WHERE owner_uuid=%s AND fingerprint=%s",(uid,key)).fetchone()
+        if old:return {"id":old["id"],"replay":True}
+        cap=limit_for(db,uid,live["role"])
+        count=db.execute("SELECT count(*) n FROM cm_photo_projects WHERE owner_uuid=%s",(uid,)).fetchone()["n"]
+        if cap is not None and count>=cap:fail(409,"limit","Лимит сохранённых фотографий исчерпан.")
+        project=secrets.token_hex(16)
+        members=[]
+        for x,y,tile in split_tiles(pixels,w,h):
+            mid=secrets.token_hex(16)
+            members.append(mid)
+            label=f"{title} · Р{y+1} К{x+1}"
+            db.execute("""INSERT INTO cm_photo_maps(id,owner_uuid,request_id,title,status,pixels,fingerprint,created_s,updated_s)
+              VALUES(%s,%s,%s,%s,'PENDING',%s,%s,%s,%s)""",
+              (mid,uid,mid,label,tile,hashlib.sha256(tile).hexdigest(),now,now))
+        db.execute("""INSERT INTO cm_photo_projects(id,owner_uuid,title,cols,rows,tiles,fingerprint,created_s)
+                      VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",(project,uid,title,w,h,members,key,now))
+        return {"id":project,"tiles":len(members)}
 
 
 @router.post("/api/v6/mapart/image")
-async def upload_mapart_image(request: Request):
-    throttle(request.app.state.database, "mapart:" + digest(str(getattr(request.state, "anonymous", ""))), 20, 3600)
-    throttle(request.app.state.database, "mapart-ip:" + digest(str(request.client.host if request.client else "")), 40, 3600)
-    data = await request.json()
-    user = getattr(request.state, "user", None)
-    name, width, height, author_id, author_name = _metadata(data, user)
-    position = await _position(request, user)
-    world, x, y, z = position or ("", None, None, None)
-    root = _root(request)
-    filename = ""
-    remote = _remote(data.get("remote"))
-    if data.get("image"):
-        png = _png(data.get("image"))
-        filename = secrets.token_hex(16) + ".png"
-        # Картинка анонимная, поэтому антивирус проверяет её до попадания в хранилище.
-        await antivirus.store(root / filename, png, request.app.state.database, user, "mapart:" + filename,
-                              "Загружена картинка для картины", "mapart.infected")
-        for old in sorted(root.glob("*.png"), key=lambda path: path.stat().st_mtime, reverse=True)[200:]:
-            old.unlink(missing_ok=True)
-        url = request.app.state.settings.public_url + "/mapart/image/" + filename
-    elif remote:
-        url = remote
-    else:
-        fail(400, "invalid_mapart_image", "Выбери картинку или вставь прямую ссылку.")
-    command = f"/imageframe create {name} {url} {width} {height}"
-    created = int(time.time())
+async def upload(request:Request):
+    user=current_user(request)
+    uid=owner_of(user)
+    throttle(request.app.state.database,"mosaic:"+uid,12,900)
+    body=await request.json()
+    if not isinstance(body,dict) or set(body)!={"width","height","name","image"}:
+        fail(400,"shape","Выберите файл PNG или JPEG.")
+    w,h,title,source=body["width"],body["height"],body["name"],body["image"]
+    if any(type(n)!=int or not 1<=n<=16 for n in (w,h)):fail(400,"size","Размер от 1 до 16 карт на сторону.")
+    if not isinstance(title,str) or not 1<=len(title.strip())<=26 or any(unicodedata.category(c).startswith("C") or c=="§" for c in title):
+        fail(400,"title","Название от 1 до 26 символов.")
+    if not isinstance(source,str) or len(source)>1398104:fail(413,"size","Размер файла до 1 МБ.")
+    try:raw=base64.b64decode(source,validate=True)
+    except (ValueError,binascii.Error):fail(422,"invalid","Неверный формат.")
+    if not 0<len(raw)<=palette.UPPER_BYTES:fail(413,"size","Размер файла до 1 МБ.")
+    return await asyncio.to_thread(store,request,user,uid,title.strip(),w,h,raw)
+
+
+@router.get("/api/v6/mapart/gallery")
+def gallery(request:Request,review:bool=False,page:int=0):
+    user=current_user(request,"content.manage" if review else None)
+    uid=None if review else owner_of(user)
     with request.app.state.database.transaction() as db:
-        db.execute(
-            "INSERT INTO cm_site_mapart_uploads(id,image,url,name,width,height,command,author_id,author_name,world,x,y,z,created_s) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (secrets.token_hex(12), filename, url, name, width, height, command, author_id, author_name, world, x, y, z, created),
-        )
-    return {"url": url, "name": name, "command": command, "created": created,
-            "location": {"world": world, "x": x, "y": y, "z": z} if x is not None else None}
+        where="m.status='PENDING'" if review else "p.owner_uuid=%s"
+        args=() if review else (uid,)
+        rows=db.execute("""SELECT p.id,p.title,p.cols,p.rows,p.created_s,p.tiles[1] first,m.status,m.reason
+             FROM cm_photo_projects p JOIN cm_photo_maps m ON m.id=p.tiles[1] AND m.owner_uuid=p.owner_uuid
+             WHERE """+where+" ORDER BY p.created_s DESC,p.id DESC LIMIT 13 OFFSET %s",(*args,12*max(0,min(page,10000)))).fetchall()
+        total=None if review else db.execute("SELECT count(*) n FROM cm_photo_projects WHERE owner_uuid=%s",(uid,)).fetchone()["n"]
+        return {"photos":[dict(r) for r in rows[:12]],"more":len(rows)>12,"total":total,
+                "limit":None if review else limit_for(db,uid,user["role"])}
+
+
+@router.get("/api/v6/mapart/view/{project}")
+def preview(request:Request,project:str):
+    if not re.fullmatch("[a-f0-9]{32}",project):fail(404,"missing","Нет фото.")
+    user=current_user(request)
+    with request.app.state.database.transaction() as db:
+        row=db.execute("SELECT * FROM cm_photo_projects WHERE id=%s",(project,)).fetchone()
+        if not row:fail(404,"missing","Нет фото.")
+        if str(row["owner_uuid"])!=str(user.get("minecraft_uuid")):current_user(request,"content.manage")
+        tiles=db.execute("SELECT id,pixels FROM cm_photo_maps WHERE owner_uuid=%s AND id=ANY(%s)",
+                         (row["owner_uuid"],row["tiles"])).fetchall()
+    data={t["id"]:bytes(t["pixels"]) for t in tiles}
+    image=Image.new("RGB",(128*row["cols"],128*row["rows"]))
+    for i,mid in enumerate(row["tiles"]):
+        with Image.open(io.BytesIO(palette.preview(data[mid]))) as tile:
+            image.paste(tile,(128*(i%row["cols"]),128*(i//row["cols"])))
+    buf=io.BytesIO()
+    image.save(buf,"PNG")
+    return Response(buf.getvalue(),media_type="image/png",headers={"Cache-Control":"private, no-store"})
+
+
+@router.post("/api/v6/mapart/review/{project}")
+async def moderate(request:Request,project:str):
+    actor=current_user(request,"content.manage",fresh=True)
+    if actor["role"] not in {"owner","admin"}:fail(403,"role","Нужны права администратора.")
+    data=await request.json()
+    action=data.get("decision") if isinstance(data,dict) else None
+    if action not in ("APPROVED","DECLINED"):fail(400,"decision","Нет решения.")
+    reason=str(data.get("reason","")).strip()
+    if len(reason)>180 or (action=="DECLINED" and not reason):fail(400,"reason","Укажите причину.")
+    now=int(time.time())
+    with request.app.state.database.transaction() as db:
+        db.execute("SELECT pg_advisory_xact_lock(7319147)")
+        p=db.execute("SELECT * FROM cm_photo_projects WHERE id=%s FOR UPDATE",(project,)).fetchone()
+        if not p:fail(404,"missing","Нет фото.")
+        changed=db.execute("""UPDATE cm_photo_maps SET status=%s,reason=%s,revision=revision+1,updated_s=%s
+           WHERE owner_uuid=%s AND id=ANY(%s) AND status='PENDING' RETURNING id,revision""",
+           (action,reason,now,p["owner_uuid"],p["tiles"])).fetchall()
+        if len(changed)!=len(p["tiles"]):fail(409,"changed","Решение уже принято или изменилось.")
+        for t in changed:
+            db.execute("INSERT INTO cm_photo_map_review(asset_id,revision,status,actor_id,reason,created_s) VALUES(%s,%s,%s,%s,%s,%s)",
+                       (t["id"],t["revision"],action,actor["id"],reason,now))
+    return {"ok":True}
 
 
 @router.get("/api/v6/admin/mapart")

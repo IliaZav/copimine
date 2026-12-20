@@ -1,0 +1,12 @@
+.photo-wall{display:grid;grid-template-columns:minmax(0,1fr);place-items:center;min-height:240px;padding:clamp(16px,5vw,56px);background:#555 url('/assets/minecraft/block/stone_bricks.png') repeat;background-size:72px;image-rendering:pixelated;box-shadow:inset 0 0 40px #0007;border-radius:10px}
+.cm-print-wall-frame{position:relative;box-shadow:0 0 0 3px #613a1f,0 0 0 6px #ce975d,0 7px 12px 6px #17110794;max-height:620px}
+.cm-print-wall-frame canvas,.photo-tiles{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.photo-tiles,.photo-album{display:grid}
+.photo-tiles button{position:relative;background:transparent;min-width:0;min-height:0;border:1px solid #6b43247a;border-radius:0;padding:0}
+.photo-tiles button:hover,.photo-tiles button:focus-visible{outline:2px solid #ffdc72;outline-offset:-2px;background:#fff2}
+.photo-album{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:16px;margin-top:16px}
+.photo-album button{display:grid;text-align:left;background:transparent;color:inherit;gap:6px;border:0;overflow-wrap:anywhere;cursor:pointer}
+.photo-album img{width:100%;height:110px;object-fit:contain;image-rendering:pixelated;background:#202220}
+.cm-mapart-work,.cm-mapart-side{min-width:0}.cm-mapart-source .cm-mapart-tabs{flex-wrap:wrap}
+.cm-mapart-side .btn,.cm-mapart-side p{margin-block:12px}
+.civic-links{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:12px 0 18px;font-size:14px}.civic-links a{color:inherit;text-decoration:underline;text-underline-offset:4px}

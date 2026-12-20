@@ -10443,7 +10443,7 @@ function re({ admin: e = !1 }) {
 	}, [t, l]);
 	let d = (e) => {
 		i(void 0), o(void 0), c(""), n(e === t ? "" : e);
-	}, m = (e) => new Intl.NumberFormat("ru-RU").format(e) + " АР", [h, g] = (0, f.useState)("all"), [_, v] = (0, f.useState)(""), y = (e) => ["DELIVERED", "CLAIMED"].includes(e.status) || e.deliveryStatus === "DELIVERED", b = r?.orders.filter((e) => h === "all" || (h === "ready" ? e.claimable : y(e))) ?? [], x = r?.orders.filter((e) => e.claimable).length || 0, ee = ["admin", "owner"].includes(window.CM?.me?.()?.role || window.CM6?.sessionUser?.role);
+	}, m = (e) => new Intl.NumberFormat("ru-RU").format(e) + " АР", [h, g] = (0, f.useState)("all"), [_, v] = (0, f.useState)(""), y = (e) => ["DELIVERED", "CLAIMED"].includes(e.status) || e.deliveryStatus === "DELIVERED", b = r?.orders.filter((e) => h === "all" || (h === "ready" ? e.claimable : y(e))) ?? [], x = r?.orders.filter((e) => e.claimable).length || 0, ee = ["admin", "owner"].includes(window.CM6?.sessionUser?.role || window.CM?.me?.()?.role);
 	return /* @__PURE__ */ (0, p.jsxs)("div", {
 		className: "service-links",
 		children: [/* @__PURE__ */ (0, p.jsxs)("nav", {
@@ -10676,7 +10676,7 @@ function S({ moderation: e = !1 }) {
 		_
 	]);
 	let Pe = !r && !w && !d, Fe = async (e) => {
-		if (!e || x || _) return;
+		if (!e || x || _ || d && Re.current && !confirm("Заменить рисунок фотографией?")) return;
 		let t = ++O.current;
 		C(""), oe(""), ye(!0);
 		try {
@@ -10704,7 +10704,11 @@ function S({ moderation: e = !1 }) {
 		return window.addEventListener("dragover", t), window.addEventListener("dragleave", n), window.addEventListener("drop", r), window.addEventListener("paste", i), () => {
 			window.removeEventListener("dragover", t), window.removeEventListener("dragleave", n), window.removeEventListener("drop", r), window.removeEventListener("paste", i);
 		};
-	}, [_, x]);
+	}, [
+		_,
+		x,
+		d
+	]);
 	let [Ie, Le] = (0, f.useState)(!1), Re = (0, f.useRef)(!1);
 	(0, f.useEffect)(() => {
 		de(0), Le(!1);
@@ -10805,7 +10809,7 @@ function S({ moderation: e = !1 }) {
 	}), k = x || ve, qe = l * s, Je = (e) => (a.trim() || "Фото") + " · Р" + (1 + Math.floor(e / s)) + " К" + (1 + e % s), Ye = (e) => {
 		let t = e.currentTarget, n = t.getBoundingClientRect(), r = t.getContext("2d"), i = (e.clientX - n.left) * t.width / n.width, a = (e.clientY - n.top) * t.height / n.height;
 		e.type === "pointerdown" && (Re.current = !0, t.setPointerCapture(e.pointerId), r.beginPath(), r.moveTo(i, a)), t.hasPointerCapture(e.pointerId) && (r.lineWidth = 7, r.lineCap = "round", r.strokeStyle = h, r.lineTo(i + .01, a), r.stroke(), e.type === "pointerup" && t.releasePointerCapture(e.pointerId));
-	}, Xe = () => D.current?.click(), Ze = ["admin", "owner"].includes(window.CM?.me?.()?.role || window.CM6?.sessionUser?.role);
+	}, Xe = () => D.current?.click(), Ze = ["admin", "owner"].includes(window.CM6?.sessionUser?.role || window.CM?.me?.()?.role);
 	return /* @__PURE__ */ (0, p.jsxs)("div", {
 		ref: je,
 		className: "cm-mapart-page studio" + (ge ? " is-drag" : ""),
@@ -11119,7 +11123,7 @@ function S({ moderation: e = !1 }) {
 									children: "Скопировать команду"
 								}),
 								/* @__PURE__ */ (0, p.jsx)("small", { children: "Выберите фрагмент на стене и введите его команду в игре с пустой картой." }),
-								me ? /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [/* @__PURE__ */ (0, p.jsxs)("label", { children: ["Код для друзей на 24 часа", /* @__PURE__ */ (0, p.jsx)("input", {
+								w.received ? /* @__PURE__ */ (0, p.jsx)("small", { children: "Получено по приглашению. Поделиться может автор." }) : me ? /* @__PURE__ */ (0, p.jsxs)(p.Fragment, { children: [/* @__PURE__ */ (0, p.jsxs)("label", { children: ["Код для друзей на 24 часа", /* @__PURE__ */ (0, p.jsx)("input", {
 									readOnly: !0,
 									onFocus: (e) => e.target.select(),
 									value: me
@@ -11230,7 +11234,7 @@ function S({ moderation: e = !1 }) {
 									" × ",
 									e.rows,
 									" · ",
-									ne[e.status]
+									e.received ? "От друга" : ne[e.status]
 								] })
 							]
 						}, e.id))
@@ -11577,7 +11581,7 @@ function w({ model: e, admin: t = !1 }) {
 			"overview",
 			"dashboard",
 			""
-		].includes(e.tab) && u.after(a);
+		].includes(r.querySelector("[data-admin-section]")?.dataset.adminSection ?? e.tab) && u.after(a);
 		let d = o?.querySelector("a[href=\"#admin/mapart\"]");
 		if (d && window.CM6?.can?.("content.manage")) {
 			d.title = "Фотокарты и модерация";

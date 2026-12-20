@@ -11,8 +11,12 @@ if not name.startswith("cm_fixture_") or not name.replace("_","").isalnum():rais
 conn=psycopg.connect(dbname=name,row_factory=dict_row)
 conn.execute("SET search_path TO copimine")
 assert conn.info.dbname==name
-for name in ("cm_site_users","cm_site_sessions","cm_photo_maps","cm_photo_map_review","cm_photo_projects","cm_photo_invites","cm_photo_limits"):
+for name in ("cm_site_users","cm_site_sessions","cm_photo_maps","cm_photo_map_review","cm_photo_projects","cm_photo_invites","cm_photo_limits","cm_photo_receipts"):
     conn.execute("CREATE TEMP TABLE "+name+" (LIKE copimine."+name+" INCLUDING ALL)")
+from pathlib import Path
+sql=(Path(__file__).resolve().parents[1]/"backend/mosaics.sql").read_text("utf8")
+views=sql[sql.index("CREATE OR REPLACE VIEW"):]
+conn.execute(views.replace("CREATE OR REPLACE VIEW","CREATE TEMP VIEW"))
 conn.execute("CREATE TEMP TABLE fixture_users(id text,role text,email_verified int,minecraft_uuid text,enabled int,blocked_until_s int)")
 conn.execute("CREATE TEMP TABLE fixture_sessions(user_id text,token_hash text,revoked_s int,expires_s bigint)")
 conn.execute("ALTER TABLE pg_temp.cm_site_users RENAME TO unused_users")
@@ -57,12 +61,26 @@ uid2=str(uuid.uuid4())
 conn.execute("UPDATE cm_site_users SET minecraft_uuid=%s WHERE id='tester'",(uid2,))
 user.update(minecraft_uuid=uid2,role="player")
 other=m.import_project(request,user,code)
-assert other["tiles"]==2 and other["id"]!=a["id"]
+assert other["tiles"]==2 and other["id"]==a["id"] and not other["replay"]
 assert Image.open(io.BytesIO(m.preview(request,other["id"]).body)).tobytes()==p.tobytes()
-assert "tiles" not in m.gallery(request)["photos"][0]
+gallery=m.gallery(request)
+assert gallery["total"]==0 and len(gallery["photos"])==1
+assert gallery["photos"][0]["received"] and len(gallery["photos"][0]["tiles"])==2
+assert conn.execute("SELECT count(*) n FROM cm_photo_maps").fetchone()["n"]==2
+assert conn.execute("SELECT count(*) n FROM cm_photo_printable WHERE owner_uuid=%s AND status='APPROVED'",(uid2,)).fetchone()["n"]==2
+assert not conn.execute("SELECT id FROM cm_photo_printable WHERE owner_uuid=%s",(uuid.uuid4(),)).fetchall()
+try:m.share(request,a["id"]);raise AssertionError()
+except HTTPException as e:assert e.status_code==404
 assert m.import_project(request,user,code)["replay"]
+assert conn.execute("SELECT count(*) n FROM cm_photo_receipts").fetchone()["n"]==1
 conn.execute("UPDATE cm_photo_invites SET expires_s=1")
 try:m.import_project(request,user,code);raise AssertionError()
 except HTTPException as e:assert e.status_code==404
-print("PASS: invitation, exact tile bytes, owner copy, approval gate, retry and expiry")
+assert len(m.gallery(request)["photos"])==1
+conn.execute("UPDATE cm_photo_maps SET status='ARCHIVED' WHERE id=%s",(gallery["photos"][0]["tiles"][1],))
+assert not m.gallery(request)["photos"]
+assert not conn.execute("SELECT id FROM cm_photo_printable WHERE owner_uuid=%s",(uid2,)).fetchall()
+try:m.preview(request,a["id"]);raise AssertionError()
+except HTTPException as e:assert e.status_code==403
+print("PASS: recipient link, game access, owner isolation, zero quota cost, retry, expiry and withdrawal")
 conn.rollback()

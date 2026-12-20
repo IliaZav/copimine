@@ -128,11 +128,22 @@ def gallery(request:Request,review:bool=False,page:int=0):
     user=current_user(request,"content.manage" if review else None)
     uid=None if review else owner_of(user)
     with request.app.state.database.transaction() as db:
-        where="m.status='PENDING'" if review else "p.owner_uuid=%s"
-        args=() if review else (uid,)
-        rows=db.execute("""SELECT p.id,p.title,p.cols,p.rows,p.created_s,p.tiles[1] first,p.tiles,m.status,m.reason
-             FROM cm_photo_projects p JOIN cm_photo_maps m ON m.id=p.tiles[1] AND m.owner_uuid=p.owner_uuid
-             WHERE """+where+" ORDER BY p.created_s DESC,p.id DESC LIMIT 13 OFFSET %s",(*args,12*max(0,min(page,10000)))).fetchall()
+        if review:
+            source="cm_photo_projects p"
+            where="m.status='PENDING'"
+            received="false"
+            date="p.created_s"
+            args=()
+        else:
+            source="""cm_photo_projects p LEFT JOIN cm_photo_received r
+                      ON r.project=p.id AND r.recipient=%s"""
+            where="(p.owner_uuid=%s OR r.project IS NOT NULL)"
+            received="r.project IS NOT NULL"
+            date="COALESCE(r.accepted_s,p.created_s)"
+            args=(uid,uid)
+        rows=db.execute(f"""SELECT p.id,p.title,p.cols,p.rows,p.created_s,p.tiles[1] first,p.tiles,m.status,m.reason,
+             {received} AS received FROM {source} JOIN cm_photo_maps m ON m.id=p.tiles[1] AND m.owner_uuid=p.owner_uuid
+             WHERE {where} ORDER BY {date} DESC,p.id DESC LIMIT 13 OFFSET %s""",(*args,12*max(0,min(page,10000)))).fetchall()
         for row in rows:
             if review or row["status"]!="APPROVED":
                 row.pop("tiles")
@@ -148,7 +159,11 @@ def preview(request:Request,project:str):
     with request.app.state.database.transaction() as db:
         row=db.execute("SELECT * FROM cm_photo_projects WHERE id=%s",(project,)).fetchone()
         if not row:fail(404,"missing","Нет фото.")
-        if str(row["owner_uuid"])!=str(user.get("minecraft_uuid")):current_user(request,"content.manage")
+        if str(row["owner_uuid"])!=str(user.get("minecraft_uuid")):
+            uid=user.get("minecraft_uuid")
+            if not uid or user.get("email_verified")!=1 or not db.execute(
+                    "SELECT 1 FROM cm_photo_received WHERE recipient=%s AND project=%s",(uid,project)).fetchone():
+                current_user(request,"content.manage")
         tiles=db.execute("SELECT id,pixels FROM cm_photo_maps WHERE owner_uuid=%s AND id=ANY(%s)",
                          (row["owner_uuid"],row["tiles"])).fetchall()
     data={t["id"]:bytes(t["pixels"]) for t in tiles}
@@ -187,15 +202,20 @@ def import_project(request,user,code):
             WHERE i.code_hash=%s AND i.expires_s>%s FOR SHARE""",
             (hashlib.sha256(code.encode()).hexdigest(),int(time.time()))).fetchone()
         if not p:fail(404,"expired","Код недействителен или устарел.")
-        parts=db.execute("""SELECT id,pixels FROM cm_photo_maps WHERE owner_uuid=%s AND id=ANY(%s)
+        live=db.execute("""SELECT u.email_verified,u.minecraft_uuid FROM cm_site_users u
+            JOIN cm_site_sessions s ON s.user_id=u.id WHERE u.id=%s AND s.token_hash=%s AND
+            s.revoked_s=0 AND s.expires_s>%s AND u.enabled=1 AND u.blocked_until_s<=%s FOR SHARE OF u,s""",
+            (user["id"],request.state.session["token_hash"],int(time.time()),int(time.time()))).fetchone()
+        if not live or owner_of(live)!=uid:fail(403,"link","Привязка изменилась.")
+        parts=db.execute("""SELECT id FROM cm_photo_maps WHERE owner_uuid=%s AND id=ANY(%s)
             AND status='APPROVED' FOR SHARE""",(p["owner_uuid"],p["tiles"])).fetchall()
         if len(parts)!=len(p["tiles"]):fail(409,"withdrawn","Изображение снято с публикации.")
-        data={row["id"]:bytes(row["pixels"]) for row in parts}
-        w=p["cols"]
-        pixels=b"".join(data[p["tiles"][r*w+c]][y*128:y*128+128]
-                        for r in range(p["rows"]) for y in range(128) for c in range(w))
-        from contextlib import nullcontext
-        return store_pixels(request,user,uid,p["title"],w,p["rows"],pixels,nullcontext(db))
+        created=None
+        if str(p["owner_uuid"])!=uid:
+            created=db.execute("""INSERT INTO cm_photo_receipts(recipient,project,accepted_s)
+                 VALUES(%s,%s,%s) ON CONFLICT(recipient,project) DO NOTHING RETURNING project""",
+                 (uid,p["id"],int(time.time()))).fetchone()
+        return {"id":p["id"],"tiles":len(parts),"replay":not created}
 
 
 @router.post("/api/v6/mapart/import")

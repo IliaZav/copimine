@@ -1,0 +1,17 @@
+--- a/web/photo_maps.py
++++ b/web/photo_maps.py
+@@ -324,3 +324,3 @@
+         with cfg.db() as db:
+-            rows=db.execute("""SELECT id,title FROM cm_photo_maps WHERE owner_uuid=%s AND status='APPROVED'
++            rows=db.execute("""SELECT id,title FROM cm_photo_printable WHERE owner_uuid=%s AND status='APPROVED'
+                 AND id LIKE %s AND """+_LINKED+" ORDER BY updated_s DESC,id DESC LIMIT 2",(uid,code+"%",uid,seconds())).fetchall()
+@@ -334,3 +334,3 @@
+         with cfg.db() as db:
+-            rows=db.execute("""SELECT id,title FROM cm_photo_maps WHERE owner_uuid=%s AND status='APPROVED' AND """+_LINKED+
++            rows=db.execute("""SELECT id,title FROM cm_photo_printable WHERE owner_uuid=%s AND status='APPROVED' AND """+_LINKED+
+                 " ORDER BY updated_s DESC,id DESC LIMIT 12",(uid,uid,seconds())).fetchall()
+@@ -343,3 +343,3 @@
+         with cfg.db() as db:
+-            row=db.execute("""SELECT pixels FROM cm_photo_maps WHERE id=%s AND owner_uuid=%s AND status='APPROVED' AND """+_LINKED,
++            row=db.execute("""SELECT pixels FROM cm_photo_printable WHERE id=%s AND owner_uuid=%s AND status='APPROVED' AND """+_LINKED,
+                 (_id(asset),uid,uid,seconds())).fetchone()

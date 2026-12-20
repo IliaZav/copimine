@@ -70,6 +70,7 @@ final class ShopTools {
         }
         boolean tree=item.ability==FOREST&&initial.is(BlockTags.LOGS);
         if(!tree && !(item.ability==VEIN&&ore(initial)))return;
+        if(!tree&&!held.isCorrectToolForDrops(initial))return;
         if(tree){
             boolean leaves=false;
             for(int y=1;y<=8;y++)if(w.getBlockState(pos.above(y)).is(BlockTags.LEAVES)){leaves=true;break;}
@@ -122,17 +123,20 @@ final class ShopTools {
     static boolean shoot(ServerPlayer p,Ability a){
         if(shots.containsKey(p.getUUID())||p.isPassenger()||!p.mayBuild()
             ||me.copimine.fabric.event.RiftService.get().participant(p))return false;
-        int slot=-1;
-        for(int i=0;i<36;i++)if(p.getInventory().getItem(i).is(Items.ARROW)){slot=i;break;}
-        if(slot<0&&!p.isCreative()){
+        ItemStack ammo=p.getOffhandItem();
+        if(!ammo.is(Items.ARROW)){
+            ammo=ItemStack.EMPTY;
+            for(int i=0;i<36;i++)if(p.getInventory().getItem(i).is(Items.ARROW)){ammo=p.getInventory().getItem(i);break;}
+        }
+        if(ammo.isEmpty()&&!p.isCreative()){
             p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Нужна обычная стрела"));return false;
         }
         if(a==BRIDGE && !p.isCreative()){
-            boolean stones=false;
+            boolean stones=p.getOffhandItem().is(Items.COBBLESTONE);
             for(int i=0;i<36;i++)if(p.getInventory().getItem(i).is(Items.COBBLESTONE)){stones=true;break;}
             if(!stones){p.sendSystemMessage(net.minecraft.network.chat.Component.literal("Для моста нужен булыжник"));return false;}
         }
-        if(!p.isCreative())p.getInventory().getItem(slot).shrink(1);
+        if(!p.isCreative())ammo.shrink(1);
         shots.put(p.getUUID(),new Bolt(p,a));
         p.level().playSound(null,p.blockPosition(),SoundEvents.ARROW_SHOOT,SoundSource.PLAYERS,.8f,1);
         return true;
@@ -191,8 +195,11 @@ final class ShopTools {
             if(ability==BLAST){
                 level.sendParticles(ParticleTypes.EXPLOSION,at.x,at.y,at.z,3,.6,.35,.6,.04);
                 level.playSound(null,BlockPos.containing(at),SoundEvents.GENERIC_EXPLODE.value(),SoundSource.PLAYERS,.8f,1.3f);
-                for(var m:level.getEntitiesOfClass(Monster.class,new AABB(at,at).inflate(4))){
-                    if(!m.isAlive()||m.distanceToSqr(at)>16)continue;
+                var targets=level.getEntitiesOfClass(Monster.class,new AABB(at,at).inflate(4)).stream()
+                    .filter(m->m.isAlive()&&m.distanceToSqr(at)<=16)
+                    .sorted(java.util.Comparator.comparingDouble(m->m.distanceToSqr(at))).limit(24).toList();
+                for(var m:targets){
+                    if(!m.isAlive())continue;
                     var ray=level.clip(new ClipContext(at,m.getEyePosition(),ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p));
                     if(ray.getType()==HitResult.Type.MISS)m.hurtServer(level,p.damageSources().playerAttack(p),10);
                 }
@@ -201,11 +208,12 @@ final class ShopTools {
         }
         boolean bridge(BlockPos pos){
             if(!ShopPowers.canEdit(p,pos))return false;
-            if(!level.getBlockState(pos).isAir())return true;
+            var state=level.getBlockState(pos);
+            if(!state.isAir())return state.isFaceSturdy(level,pos,Direction.UP)&&state.getFluidState().isEmpty();
             if(!level.getEntities((Entity)null,new AABB(pos),e->e instanceof LivingEntity).isEmpty())return false;
             if(p.isCreative())return level.setBlock(pos,Blocks.COBBLESTONE.defaultBlockState(),3);
-            for(int i=0;i<36;i++){
-                var stack=p.getInventory().getItem(i);
+            for(int i=-1;i<36;i++){
+                var stack=i<0?p.getOffhandItem():p.getInventory().getItem(i);
                 if(!stack.is(Items.COBBLESTONE))continue;
                 if(!level.setBlock(pos,Blocks.COBBLESTONE.defaultBlockState(),3))return false;
                 stack.shrink(1);

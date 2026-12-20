@@ -63,8 +63,16 @@ final class SealArenaRevealMesh {
             double y=(i-.82)*.32;
             double z=(.16+.25*rand(seed,708+i))*sign;
             var root=at.add(away.scale(.06)).add(side.scale(z)).add(0,y,0);
-            var split=root.add(side.scale(-.23*sign)).add(0,(i%2==0?.23:-.17),0);
-            ray(mesh,root,split,.031+.032*strength,.012,GLINT,rgba(191,169,149,140*strength),3);
+            // The hairline splits first, then the loosened edge folds in and drops.
+            // One existing ray per seam, driven solely by the journaled block age.
+            double open=ease((age+.25-i*.26)/3.2);
+            if(open<=.001)continue;
+            double fall=ease((age-3-i*.24)/8);
+            var drift=away.scale(-.16*fall).add(0,-.42*fall*fall,0);
+            root=root.add(drift);
+            var split=root.add(side.scale(-.23*sign*open)).add(0,(i%2==0?.23:-.17)*open-.18*fall,0);
+            ray(mesh,root,split,.025+.046*strength,.008+.01*open,GLINT,
+                rgba(218,173+(int)(31*open),155+(int)(50*fall),165*strength),3);
         }
     }
     static Fragment fragment(Vec3 anchor,Vec3 center,Vec3 landed,int material,long seed,boolean grounded){

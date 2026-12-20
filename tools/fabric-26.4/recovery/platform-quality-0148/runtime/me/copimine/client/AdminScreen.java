@@ -208,7 +208,7 @@ public final class AdminScreen extends Screen {
     }
 
     private static boolean requiresConfirmation(String cmd){
-        return cmd.startsWith("cmeco admin freeze ")||cmd.startsWith("cmeco admin unfreeze ")
+        return cmd.startsWith("cmgroup ")||cmd.startsWith("cmeco admin freeze ")||cmd.startsWith("cmeco admin unfreeze ")
             ||cmd.startsWith("cmeco admin credit ")||cmd.startsWith("cmeco admin debit ")
             ||cmd.startsWith("gamemode ")||cmd.startsWith("weather ")||cmd.startsWith("time ")
             ||cmd.startsWith("tp ")||cmd.startsWith("cmadmin tp ")||cmd.startsWith("cmadmin clear ")||cmd.startsWith("kick ")
@@ -311,7 +311,7 @@ public final class AdminScreen extends Screen {
                 section(7,"Банк и лавка","Сервисы экономики и сверка.",()->{servicePage=1;page(3);});
                 section(8,"Другие службы","Блоки, артефакты и вещества.",()->{servicePage=2;page(3);});
                 section(9,"Весь сервер","Время, погода и сохранение.",()->page(0));
-                action(10,"Кто онлайн","cmadmin players");
+                section(10,"Все игроки","Общие действия вне ивента.",()->{playerPage=4;page(1);});
                 section(11,"Сцены","Выберите получателя и сцену.",()->page(4));
             }
             default->throw new IllegalStateException("Unknown admin tab: "+tab);
@@ -324,8 +324,13 @@ public final class AdminScreen extends Screen {
 
     private void playerActions(){
         int top=140;
-        modes(117,new String[]{"Действия","Режимы","Вещи","Банк"},playerPage,n->{playerPage=n;page(tab);});
+        modes(117,new String[]{"Игрок","Режим","Вещи","Банк","Все"},playerPage,n->{playerPage=n;page(tab);});
         switch(playerPage){
+            case 4->{
+                action(0,top,"Кто онлайн","cmadmin players");
+                action(1,top,"Вылечить всех","cmgroup heal confirm");
+                action(2,top,"Накормить всех","cmgroup feed confirm");
+            }
             case 0->{
                 action(0,top,"Вылечить","cmadmin heal @player");
                 action(1,top,"Накормить","cmadmin feed @player");
@@ -485,7 +490,11 @@ public final class AdminScreen extends Screen {
                     current+="  /  "+mode+"  /  "+Math.max(0,info.getLatency())+" мс";
                 }
             }
-            line(g,current,12,104,293,selected==null?COLD:SAFE);
+            if(tab==1&&playerPage==4){
+                line(g,"Вся группа • выбор ника не влияет на действие",12,104,293,BRONZE);
+                line(g,"Только вошедшие в игру, кроме наблюдателей",12,168,292,MUTED);
+                line(g,"и участников Разлома. Эффекты сохранятся.",12,181,292,MUTED);
+            }else line(g,current,12,104,293,selected==null?COLD:SAFE);
             if(tab==4)line(g,(scenePage+1)+" / 3",146,170,64,MUTED);
             return;
         }
@@ -516,7 +525,7 @@ public final class AdminScreen extends Screen {
         g.fill(x+7,y+42,x+9,y+172,0xff9b6955);
         line(g,"ИЗМЕНЕНИЕ НА СЕРВЕРЕ",16,54,277,ALERT);
         line(g,pending.label(),16,74,277,INK);
-        line(g,pending.command().startsWith(GIVE_BLOCK)?"Получатель: вы":pending.target()==null
+        line(g,pending.command().startsWith("cmgroup ")?"Все активные игроки вне события":pending.command().startsWith(GIVE_BLOCK)?"Получатель: вы":pending.target()==null
             ?"Область: сервер":"Игрок: "+pending.target().name(),16,94,277,MUTED);
         g.fill(x+15,y+113,x+303,y+132,BACK);
         line(g,"/"+pending.command(),20,119,276,BRONZE);
@@ -524,6 +533,8 @@ public final class AdminScreen extends Screen {
     }
 
     static String consequence(String cmd){
+        if(cmd.startsWith("cmgroup heal "))return "Восстановит здоровье всем вне Разлома.";
+        if(cmd.startsWith("cmgroup feed "))return "Накормит всех вне Разлома.";
         if(cmd.startsWith("cmadmin clear "))return "Удалит вещи игрока без возможности отмены.";
         if(cmd.startsWith("cmeco admin freeze "))return "Ограничит операции по счёту игрока.";
         if(cmd.startsWith("cmeco admin unfreeze "))return "Снимет ограничение операций по счёту.";
@@ -536,7 +547,7 @@ public final class AdminScreen extends Screen {
         if(cmd.startsWith("tp ")||cmd.startsWith("cmadmin tp "))return "Переместит игрока. Проверьте место прибытия.";
         if(cmd.startsWith("kick "))return "Прервёт подключение. Повторный вход разрешён.";
         if(cmd.startsWith(GIVE_BLOCK))return "Добавит служебный блок в ваш инвентарь.";
-        if(cmd.startsWith("cmadmin scene "))return "Запустит сцену у выбранного игрока.";
+        if(cmd.startsWith("cmadmin scene "))return cmd.endsWith(" 0")?"Прервёт сцену у выбранного игрока.":"Запустит сцену у выбранного игрока.";
         if(cmd.startsWith("cmrift wave "))return "Запустит отдельную волну на арене.";
         if(cmd.startsWith("cmrift boss "))return "Запустит отдельную фазу Стража.";
         return switch(cmd){

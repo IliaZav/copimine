@@ -31,7 +31,16 @@ final class ShopPowers {
     private static final int[][] LANDING_COLUMNS={{0,0},{-1,0},{1,0},{0,-1},{0,1},{-1,-1},{-1,1},{1,-1},{1,1}};
     private record Flight(ServerLevel level,int expires){}
     private static final Map<UUID,Flight> flight=new HashMap<>();
-    private static final Map<UUID,GlobalPos> bells=new HashMap<>();
+    private static final class Watch {
+        final GlobalPos anchor;
+        final java.lang.ref.WeakReference<net.minecraft.world.level.block.entity.BlockEntity> chest;
+        long lastAlert=Long.MIN_VALUE;
+        Watch(ServerLevel world,BlockPos pos){
+            anchor=GlobalPos.of(world.dimension(),pos.immutable());
+            chest=new java.lang.ref.WeakReference<>(world.getBlockEntity(pos));
+        }
+    }
+    private static final Map<UUID,Watch> bells=new HashMap<>();
     static Item.Properties properties(Ability ability){
         var p=new Item.Properties();
         return switch(ability){
@@ -81,6 +90,10 @@ final class ShopPowers {
             m->m.isAlive()&&m.distanceToSqr(center)<radius*radius&&p.hasLineOfSight(m))
             .stream().sorted(Comparator.comparingDouble(m->m.distanceToSqr(center))).limit(24).toList();
     }
+    private static InteractionResult feedback(ServerPlayer p,String text){
+        p.sendSystemMessage(Component.literal(text),true);
+        return InteractionResult.FAIL;
+    }
     static InteractionResult use(ServerPlayer p,ArtifactItem item,InteractionHand hand,UseOnContext ctx){
         var stack=p.getItemInHand(hand);
         var w=p.level();
@@ -92,14 +105,14 @@ final class ShopPowers {
         switch(item.ability){
             case REPAIR->{
                 var tool=p.getItemInHand(hand==InteractionHand.MAIN_HAND?InteractionHand.OFF_HAND:InteractionHand.MAIN_HAND);
-                if(!tool.isDamaged()||tool.getItem() instanceof ArtifactItem)return InteractionResult.FAIL;
+                if(!tool.isDamaged()||tool.getItem() instanceof ArtifactItem)return feedback(p,"Возьмите повреждённый обычный предмет в другую руку.");
                 tool.setDamageValue(0);
                 if(!p.isCreative())stack.shrink(1);
                 color=ParticleTypes.WAX_OFF;sound=SoundEvents.ANVIL_LAND;
             }
             case BERSERK->{
                 boolean low=p.getHealth()<p.getMaxHealth()*.5f;
-                if(!low)return InteractionResult.FAIL;
+                if(!low)return feedback(p,"Нужно меньше половины здоровья.");
                 p.heal(6);buff(p,MobEffects.STRENGTH,100,1);buff(p,MobEffects.SPEED,80,0);
                 color=ParticleTypes.CRIT;sound=SoundEvents.RAVAGER_ROAR;
             }
@@ -116,9 +129,22 @@ final class ShopPowers {
             }
             case BELL->{
                 if(ctx!=null && p.isShiftKeyDown() && w.getBlockState(ctx.getClickedPos()).getBlock() instanceof ChestBlock){
-                    bells.put(p.getUUID(),GlobalPos.of(w.dimension(),ctx.getClickedPos().immutable()));
-                    p.sendSystemMessage(Component.literal("Колокол привязан до выхода с сервера"));
-                }else for(var m:nearby(p,p.position(),22))buff(m,MobEffects.GLOWING,140,0);
+                    var pos=ctx.getClickedPos();
+                    if(!canEdit(p,pos)||w.getBlockEntity(pos)==null)return InteractionResult.FAIL;
+                    Watch old=bells.get(p.getUUID());
+                    if(old!=null&&old.chest.get()==w.getBlockEntity(pos)){
+                        bells.remove(p.getUUID());
+                        p.sendSystemMessage(Component.literal("Дозор снят."));
+                    }else{
+                        bells.put(p.getUUID(),new Watch(w,pos));
+                        p.sendSystemMessage(Component.literal("Дозор включён. Держите колокол в любой руке."));
+                    }
+                }else{
+                    var visible=nearby(p,p.position(),22);
+                    if(visible.isEmpty())return feedback(p,"В пределах 22 блоков не видно монстров.");
+                    for(var m:visible)buff(m,MobEffects.GLOWING,140,0);
+                }
+                color=ParticleTypes.NOTE;
                 sound=SoundEvents.BELL_BLOCK;
             }
             case SHIFT,MINER->{
@@ -152,15 +178,16 @@ final class ShopPowers {
                 return InteractionResult.CONSUME;
             }
             case NOTE->{
+                sound=SoundEvents.BOOK_PAGE_TURN.value();
                 p.sendSystemMessage(Component.literal(me.copimine.fabric.narcotics.NarcoticsModule.hint(item.id.substring(16))));
             }
             case HOME,GRAVE->{
                 var cfg=p.getRespawnConfig();
                 var spawn=cfg==null?w.getServer().overworld().getRespawnData():cfg.respawnData();
                 var go=item.ability==HOME?GlobalPos.of(spawn.dimension(),spawn.pos()):p.getLastDeathLocation().orElse(null);
-                if(go==null||!relocate(p,w.getServer().getLevel(go.dimension()),go.pos()))return InteractionResult.FAIL;
+                if(go==null||!relocate(p,w.getServer().getLevel(go.dimension()),go.pos()))return feedback(p,"Безопасное место для переноса не найдено.");
                 if(item.ability==GRAVE&&!p.isCreative())stack.shrink(1);
-                color=ParticleTypes.PORTAL;
+                color=ParticleTypes.PORTAL;sound=SoundEvents.ENDERMAN_TELEPORT;
             }
             case TORCH->{
                 if(ctx==null)return InteractionResult.PASS;
@@ -176,7 +203,7 @@ final class ShopPowers {
                 color=ParticleTypes.FLAME;
             }
             case BOOST->{
-                if(!p.isFallFlying()||p.isPassenger())return InteractionResult.FAIL;
+                if(!p.isFallFlying()||p.isPassenger())return feedback(p,"Сначала раскройте элитры.");
                 p.setDeltaMovement(p.getDeltaMovement().scale(.35).add(p.getLookAngle().scale(1.4)));p.syncVelocity=true;
                 color=ParticleTypes.FIREWORK;sound=SoundEvents.ARROW_SHOOT;
             }
@@ -184,15 +211,23 @@ final class ShopPowers {
                 boolean removed=false;
                 for(var e:List.of(MobEffects.POISON,MobEffects.WEAKNESS,MobEffects.SLOWNESS,MobEffects.MINING_FATIGUE))
                     removed|=p.removeEffect(e);
-                if(!removed)return InteractionResult.FAIL;
+                if(!removed)return feedback(p,"Нет эффектов, которые можно снять.");
                 color=ParticleTypes.HAPPY_VILLAGER;sound=SoundEvents.SWEET_BERRY_BUSH_PICK_BERRIES;
             }
             case HAMMER,TIME->{
                 var targets=nearby(p,p.position(),item.ability==TIME?10:6);
-                if(targets.isEmpty())return InteractionResult.FAIL;
+                if(targets.isEmpty())return feedback(p,"В зоне удара нет видимых монстров.");
                 for(var m:targets){
                     buff(m,MobEffects.SLOWNESS,item.ability==TIME?80:30,3);
-                    if(item.ability==HAMMER)m.push(0,.84,0);
+                    if(item.ability==HAMMER){
+                        var away=m.position().subtract(p.position()).multiply(1,0,1).normalize();
+                        m.push(away.x*.28,.84,away.z*.28);
+                    }
+                }
+                for(int i=0;i<Math.min(6,targets.size());i++){
+                    var hit=targets.get(i);
+                    w.sendParticles(item.ability==TIME?ParticleTypes.ENCHANT:ParticleTypes.CLOUD,
+                        hit.getX(),hit.getY()+.18,hit.getZ(),3,.2,.08,.2,.015);
                 }
                 if(item.ability==TIME){
                     color=ParticleTypes.ENCHANT;sound=SoundEvents.BELL_BLOCK;
@@ -284,18 +319,22 @@ final class ShopPowers {
                 cooldown(p,(ArtifactItem)chest.getItem());
                 if(has(chest,TANK))buff(p,MobEffects.RESISTANCE,80,1);
                 else buff(p,MobEffects.ABSORPTION,120,1);
-                pulse(p,ParticleTypes.WAX_OFF,SoundEvents.AMETHYST_BLOCK_CHIME);
+                if(has(chest,TANK))pulse(p,ParticleTypes.CRIT,SoundEvents.SHIELD_BLOCK.value());
+                else pulse(p,ParticleTypes.WAX_OFF,SoundEvents.AMETHYST_BLOCK_CHIME);
             }
         });
         UseBlockCallback.EVENT.register((who,w,hand,hit)->{
             if(who instanceof ServerPlayer opener && hand==InteractionHand.MAIN_HAND && eligible(opener)
                 && w.getBlockState(hit.getBlockPos()).getBlock() instanceof ChestBlock){
                 var pos=GlobalPos.of(w.dimension(),hit.getBlockPos());
-                bells.forEach((id,where)->{
-                    if(!where.equals(pos)||opener.getUUID().equals(id))return;
+                bells.forEach((id,watch)->{
+                    if(!watch.anchor.equals(pos)||opener.getUUID().equals(id)
+                            ||watch.chest.get()==null||watch.chest.get()!=w.getBlockEntity(pos.pos())
+                            ||opener.level().getGameTime()<watch.lastAlert+60)return;
                     var owner=opener.level().getServer().getPlayerList().getPlayer(id);
                     if(owner!=null&&owner.level()==opener.level()&&eligible(owner)
                             &&(has(owner.getMainHandItem(),BELL)||has(owner.getOffhandItem(),BELL))){
+                        watch.lastAlert=opener.level().getGameTime();
                         owner.sendSystemMessage(Component.literal("К сундуку прикасается "+opener.getName().getString()));
                         pulse(owner,ParticleTypes.NOTE,SoundEvents.BELL_BLOCK);
                     }
@@ -311,6 +350,10 @@ final class ShopPowers {
         });
         ServerTickEvents.END_SERVER_TICK.register(s->{
             if(s.getTickCount()%10!=0)return;
+            bells.values().removeIf(watch->{
+                var chest=watch.chest.get();
+                return chest==null||chest.isRemoved();
+            });
             for(var p:s.getPlayerList().getPlayers()){
                 var until=flight.get(p.getUUID());
                 if(until!=null&&(!eligible(p)||s.getTickCount()>=until.expires()||p.level()!=until.level()

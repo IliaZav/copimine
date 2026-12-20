@@ -210,9 +210,6 @@ function HomePage() {
   return (
     <>
       <ServerHero />
-      <nav className="civic-links" aria-label="Сервисы сервера">
-        <a href="/play">Скачать мод</a><a href="/elections">Выборы</a><a href="#mapart">Фотокарты</a><a href="/support">Поддержка</a>
-      </nav>
       <CoverflowGallery slides={gallery} startIndex={window.CM72?.galleryIndex || 0} asset={M.asset} onOpen={(_, index) => setLightbox(index)} />
       {lightbox !== null && gallery[lightbox] && <GalleryLightbox slides={gallery} index={lightbox} onClose={() => setLightbox(null)} onStep={stepLightbox} />}
       <section className="cm72-shop-section cm72-reveal cm-react-shop-section">
@@ -285,26 +282,40 @@ function ServiceLinks({admin=false}:{admin?:boolean}){
   },[panel,seq]);
   const toggle=(next:typeof panel)=>{bank(undefined);civic(undefined);warn("");show(next===panel?"":next)};
   const fmt=(n:number)=>new Intl.NumberFormat("ru-RU").format(n)+" АР";
-  return <div className={admin?"container":"service-links"}>
-    <nav className="civic-links" aria-label="Разделы сервера">
-      {!admin&&<button type="button" aria-expanded={panel==="orders"} onClick={()=>toggle("orders")}>Банк и выдача</button>}
-      <a href={admin?"#mapart/review":"#mapart"}>{admin?"Проверить фото":"Мои фотографии"}</a>
-      <button type="button" aria-expanded={panel==="elections"} onClick={()=>toggle("elections")}>Выборы и законы</button>
-      {admin?<><a href="/admin/elections">Комиссия</a><a href="/admin/support">Обращения</a><a href="/admin/cm">История CM</a></>:
-       <><a href="/support">Мои обращения</a><a href="/play">Мод для игры</a></>}
+  const [filter,showOrders]=useState<"all"|"ready"|"done">("all");
+  const [copied,mark]=useState("");
+  const delivered=(o:Pickup)=>["DELIVERED","CLAIMED"].includes(o.status)||o.deliveryStatus==="DELIVERED";
+  const orders=ledger?.orders.filter(o=>filter==="all"||(filter==="ready"?o.claimable:delivered(o)))??[];
+  const readyCount=ledger?.orders.filter(o=>o.claimable).length||0;
+  const isManager=["admin","owner"].includes(window.CM?.me?.()?.role||window.CM6?.sessionUser?.role);
+  return <div className="service-links">
+    <nav className="civic-links service-nav" aria-label="Сервисы сервера">
+      {!admin&&<button type="button" aria-expanded={panel==="orders"} onClick={()=>toggle("orders")}><i aria-hidden="true">АР</i>Банк и выдача</button>}
+      {(!admin||window.CM6?.can?.("content.manage"))&&<a href={admin?"#admin/mapart":"#mapart"}><i aria-hidden="true">▧</i>{admin?"Проверить фото":"Мои фотографии"}</a>}
+      <button type="button" aria-expanded={panel==="elections"} onClick={()=>toggle("elections")}><i aria-hidden="true">§</i>Выборы и законы</button>
+      {admin?<>{isManager&&<a href="/admin/elections">Комиссия</a>}{(isManager||window.CM6?.can?.("tickets.manage"))&&<a href="/admin/support">Обращения</a>}{(isManager||window.CM6?.can?.("economy.manage"))&&<a href="/admin/cm">История CM</a>}</>:
+       <><a href="/support"><i aria-hidden="true">?</i>Мои обращения</a><a href="/play"><i aria-hidden="true">↓</i>Мод для игры</a></>}
     </nav>
     {panel&&<section className="panel cm-cabinet" aria-live="polite">
       <div className="civic-links"><h2>{panel==="orders"?"Счёт и покупки за АР":"Реестр выборов"}</h2>
       <button type="button" onClick={()=>refresh(s=>s+1)}>Обновить</button>
       <button type="button" onClick={()=>toggle("")}>Свернуть</button></div>
       {error?<p role="alert">{error}</p>:ledger&&panel==="orders"?<>
-        <h3>{fmt(ledger.balance)} {ledger.walletStatus==="FROZEN"&&"· Счёт заморожен"}</h3>
-        <p>Готово к выдаче в лавке: {ledger.orders.filter(x=>x.claimable).length}. Чтобы забрать покупку, освободите место в инвентаре и откройте лавку в игре.</p>
-        <nav className="civic-links"><a href="#account/transfers">Переводы</a><a href="#shop">Магазин</a></nav>
-        {!ledger.orders.length&&<p>Покупок за АР пока нет.</p>}
-        {ledger.orders.map(o=><details key={o.id}><summary>{window.CM?.item?.(o.itemId)?.name||o.itemId} · {fmt(o.total)} · {o.claimable?"Можно забрать":
-          ["DELIVERED","CLAIMED"].includes(o.status)||o.deliveryStatus==="DELIVERED"?"Выдано":o.status==="REFUNDED"?"Возврат":"На сверке"}</summary>
-          <p>Номер заказа <code>{o.id}</code></p></details>)}
+        <div className="ledger-stats"><div><small>На счёте</small><h3>{fmt(ledger.balance)}</h3></div>
+          <div><small>Готово к выдаче в лавке</small><h3>{readyCount}</h3></div>
+          <nav className="civic-links"><a href="#account/transfers">Переводы</a><a href="#shop">Магазин</a></nav>
+        </div>
+        {ledger.walletStatus==="FROZEN"&&<p role="alert">Счёт заморожен. Свяжитесь с поддержкой.</p>}
+        {readyCount>0&&<p>Освободите место в инвентаре и откройте лавку в игре, чтобы забрать покупку.</p>}
+        <div className="civic-links order-filters">
+          {(["all","ready","done"] as const).map((key,i)=><button key={key} aria-pressed={filter===key} onClick={()=>showOrders(key)}>{["Все покупки","Можно забрать","Выдано"][i]}</button>)}
+        </div>
+        {!orders.length&&<p>{ledger.orders.length?"В этой категории нет заказов.":"Покупок за АР пока нет."}</p>}
+        {orders.map(o=><details key={o.id}><summary><b>{window.CM?.item?.(o.itemId)?.name||o.itemId}</b> · {fmt(o.total)} · {o.claimable?"Можно забрать":
+          delivered(o)?"Выдано":o.status==="REFUNDED"?"Возврат":"На сверке"}</summary>
+          <p>Номер заказа <code>{o.id}</code></p>
+          <button className="btn small ghost" onClick={async()=>{try{await navigator.clipboard.writeText(o.id);mark(o.id)}catch{mark("error")}}}>{copied===o.id?"Скопировано":"Скопировать номер"}</button>
+          {copied==="error"&&<p>Выделите номер заказа и скопируйте вручную.</p>}</details>)}
       </>:record&&panel==="elections"?<>
         <h3>{record.label}</h3><p>Цикл {record.cycle} · тур {record.round} · голосов {record.turnout}</p>
         <p>{record.notice}</p>{record.canVote&&<p>Для голосования нажмите Shift + ПКМ по трибуне в игре.</p>}
@@ -317,30 +328,119 @@ function ServiceLinks({admin=false}:{admin?:boolean}){
   </div>
 }
 
-function MapArtPage() {
+// The site bridge enables only inputs explicitly connected to the moderated upload endpoint.
+async function pictureFile(file:File):Promise<File>{
+  if(file.size>16*1024*1024)throw Error("Файл больше 16 МБ. Уменьшите его и повторите.");
+  if(!/^(image\/(png|jpeg|webp))$/.test(file.type)&&!(!file.type&&/\.(jpe?g|png|webp)$/i.test(file.name)))
+    throw Error("Выберите изображение PNG, JPEG или WebP.");
+  const source=new Image();
+  const url=URL.createObjectURL(file);
+  try{
+    source.src=url;
+    try{await source.decode()}catch{throw Error("Файл не читается. Попробуйте другое изображение.")}
+    if(!source.naturalWidth||source.naturalWidth*source.naturalHeight>40000000)
+      throw Error("Уменьшите фотографию до 40 мегапикселей.");
+    const scale=Math.min(1,2048/Math.max(source.naturalWidth,source.naturalHeight));
+    if(scale===1&&file.size<=1048576&&["image/png","image/jpeg"].includes(file.type))return file;
+    const c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round(source.naturalWidth*scale));
+    c.height=Math.max(1,Math.round(source.naturalHeight*scale));
+    const ctx=c.getContext("2d")!;
+    ctx.fillStyle="#202220";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(source,0,0,c.width,c.height);
+    for(const quality of [.91,.78,.62,.44,.28]){
+      const b=await new Promise<Blob|null>(resolve=>c.toBlob(resolve,"image/jpeg",quality));
+      if(b&&b.size<=1048576)return new File([b],file.name.replace(/\.[^.]*$/,"")+".jpg",{type:"image/jpeg"});
+    }
+    throw Error("Не удалось уместить фото в 1 МБ. Уменьшите размер файла.");
+  }finally{URL.revokeObjectURL(url)}
+}
+
+function MapArtPage({moderation=false}:{moderation?:boolean}) {
   const logged=!!window.CM?.me?.();
-  const staff=window.CM6?.can?.("content.manage");
+  const staff=!!window.CM6?.can?.("content.manage");
   const [file,setFile]=useState<File|null>(null);
   const [name,setName]=useState("");
   const [cols,W]=useState(3), [rows,H]=useState(2);
   const [draw,setDraw]=useState(false), [ink,color]=useState("#5cd0bd");
-  const [review,queue]=useState(!!staff&&location.hash==='#mapart/review'), [page,go]=useState(0);
-  const [busy,wait]=useState(false), [error,alert]=useState("");
+  const [review,queue]=useState(staff&&(moderation||location.hash==='#mapart/review')), [page,go]=useState(0);
+  const [busy,wait]=useState(false), [error,alert]=useState(""), [note,tell]=useState("");
   const [album,load]=useState<Album|null>(null), [focus,open]=useState<Photo|null>(null);
-  const [cell,point]=useState(0);
+  const [cell,point]=useState(0),[hover,peek]=useState<number|null>(null);
   const [invite,setInvite]=useState("");
-  useEffect(()=>setInvite(""),[focus?.id]);
-
+  const [drag,dragging]=useState(false),[reading,prepare]=useState(false);
+  const [decision,ask]=useState(""),[reason,explain]=useState("");
+  const [code,typeCode]=useState(""),[importing,importPanel]=useState(false);
+  const [grid,toggleGrid]=useState(true);
   const stage=useRef<HTMLCanvasElement>(null), edit=useRef<HTMLCanvasElement>(null);
-  const reload=()=>window.CM6!.request("/mapart/gallery?page="+page+"&review="+review).then(load).catch(e=>alert(e.message));
-  useEffect(()=>{load(null);if(logged)void reload()},[logged,page,review]);
-  const pick=(f?:File)=>{
-    if(!f)return;
-    if(!["image/png","image/jpeg"].includes(f.type)||f.size>1048576){alert("Нужен PNG или JPEG до 1 МБ.");return}
-    setFile(f);setName(f.name.replace(/\.[^.]*$/,"").slice(0,26));open(null);setDraw(false);alert("");
+  const picker=useRef<HTMLInputElement>(null), serial=useRef(0), galleryTicket=useRef(0);
+  const holder=useRef<HTMLDivElement>(null);
+  useEffect(()=>{ask("");explain("");setInvite("");point(0);peek(null)},[focus?.id]);
+  const reload=async()=>{
+    const ticket=++galleryTicket.current;
+    try{
+      const data:Album=await window.CM6!.request("/mapart/gallery?page="+page+"&review="+review);
+      if(ticket!==galleryTicket.current)return;
+      if(page>0&&!data.photos.length){go(page-1);return}
+      load(data);
+      if(review)setFocusFromQueue(data);
+      else open(prev=>data.photos.find(x=>x.id===prev?.id)??prev);
+    }catch(e:any){if(ticket===galleryTicket.current)alert(e.message)}
+  };
+  const setFocusFromQueue=(data:Album)=>{
+    const next=data.photos.find(x=>focus?.id===x.id)??data.photos[0];
+    if(next)select(next,false);else open(null);
   };
   useEffect(()=>{
+    load(null);
+    if(logged)void reload();
+    return ()=>{++galleryTicket.current};
+  },[logged,page,review]);
+  const empty=!file&&!focus&&!draw;
+  const pick=async(f?:File)=>{
+    if(!f||busy||review)return;
+    const request=++serial.current;
+    alert("");tell("");prepare(true);
+    try{
+      const picture=await pictureFile(f);
+      if(request!==serial.current)return;
+      setFile(picture);setName(f.name.replace(/\.[^.]*$/,"").slice(0,26));
+      open(null);setDraw(false);point(0);toggleGrid(true);
+      if(picture!==f)tell("Подготовлена уменьшенная копия. Оригинал сохранён на устройстве.");
+    }catch(e:any){if(request===serial.current)alert(e.message)}
+    finally{if(request===serial.current)prepare(false)}
+  };
+  useEffect(()=>{
+    if(review)return;
+    const files=(e:DragEvent)=>e.dataTransfer?.types.includes("Files");
+    const over=(e:DragEvent)=>{
+      if(!files(e))return;
+      e.preventDefault();e.dataTransfer!.dropEffect=busy?"none":"copy";dragging(!busy);
+    };
+    const leave=(e:DragEvent)=>{if(!e.relatedTarget)dragging(false)};
+    const drop=(e:DragEvent)=>{
+      dragging(false);
+      if(!files(e))return;
+      e.preventDefault();
+      if(e.dataTransfer!.files.length!==1){alert("Перетащите одну картинку за раз.");return}
+      void pick(e.dataTransfer!.files[0]);
+    };
+    const paste=(e:ClipboardEvent)=>{
+      const pic=e.clipboardData?.files[0];
+      if(pic?.type.startsWith("image/")){e.preventDefault();void pick(pic)}
+    };
+    window.addEventListener("dragover",over);
+    window.addEventListener("dragleave",leave);
+    window.addEventListener("drop",drop);
+    window.addEventListener("paste",paste);
+    return ()=>{
+      window.removeEventListener("dragover",over);window.removeEventListener("dragleave",leave);
+      window.removeEventListener("drop",drop);window.removeEventListener("paste",paste);
+    };
+  },[review,busy]);
+  const [previewOK,ready]=useState(false), marked=useRef(false);
+  useEffect(()=>{
     point(0);
+    ready(false);
     const ctx=stage.current?.getContext("2d");if(!ctx)return;
     const w=cols*128,h=rows*128;
     ctx.fillStyle="#202220";ctx.fillRect(0,0,w,h);
@@ -349,7 +449,7 @@ function MapArtPage() {
     img.onload=()=>{
       if(img.naturalWidth>2048||img.naturalHeight>2048){alert("Уменьшите изображение до 2048 пикселей на сторону.");return}
       ctx.drawImage(img,0,0,w,h);
-      if(focus)return;
+      if(focus){ready(true);return}
       const frame=ctx.getImageData(0,0,w,h), d=frame.data, lut=new Map<number,number[]>();
       for(let i=0;i<d.length;i+=4){
         const r=d[i]&252,g=d[i+1]&252,b=d[i+2]&252,key=(r<<16)|(g<<8)|b;
@@ -361,99 +461,174 @@ function MapArtPage() {
         }
         d[i]=c[0];d[i+1]=c[1];d[i+2]=c[2];
       }
-      ctx.putImageData(frame,0,0);
+      ctx.putImageData(frame,0,0);ready(true);
     };
     img.onerror=()=>alert("Не удалось открыть фото.");img.src=url;
     return ()=>{img.onload=null;img.onerror=null;if(!focus)URL.revokeObjectURL(url)};
   },[file,focus,cols,rows,draw]);
-  const change=(x:number,y:number)=>{open(null);W(x);H(y);point(0)};
-  const work=async(fn:()=>Promise<void>)=>{if(busy)return;wait(true);alert("");try{await fn()}catch(e:any){alert(e.message)}finally{wait(false)}};
+  const reset=()=>{
+    ++serial.current;prepare(false);open(null);setFile(null);setDraw(false);setName("");point(0);peek(null);alert("");tell("");
+  };
+  const change=(x:number,y:number)=>{
+    if(draw&&marked.current&&!confirm("Изменить размер и очистить рисунок?"))return;
+    if(x===cols&&y===rows)return;
+    marked.current=false;W(x);H(y);point(0);peek(null);
+  };
+  const work=async(fn:()=>Promise<void>)=>{
+    if(busy||reading)return;
+    wait(true);alert("");tell("");
+    try{await fn()}catch(e:any){alert(e.message)}finally{wait(false)}
+  };
   const save=()=>work(async()=>{
     const image=draw?edit.current!.toDataURL("image/png").split(",")[1]:await fileBase64(file!);
     const saved=await window.CM6!.request("/mapart/image",{method:"POST",body:{name:name.trim(),width:cols,height:rows,image}});
-    open({id:saved.id,title:name.trim(),cols,rows,status:"PENDING",reason:""});setDraw(false);
-    go(0);queue(false);await reload();
+    reset();go(0);
+    if(!saved.replay)open({id:saved.id,title:name.trim(),cols,rows,status:"PENDING",reason:""});
+    tell(saved.replay?"Эта работа уже есть в альбоме.":"Работа отправлена на проверку.");
+    if(!page)await reload();
   });
   const receive=()=>work(async()=>{
-    const code=prompt("Код приглашения из альбома отправителя")?.trim();
-    if(!code)return;
-    const result=await window.CM6!.request("/mapart/import",{method:"POST",body:{code}});
-    open(null);go(0);queue(false);await reload();
-    alert(result.replay?"Уже есть в вашем альбоме.":"Копия сохранена и отправлена на проверку.");
+    const result=await window.CM6!.request("/mapart/import",{method:"POST",body:{code:code.trim()}});
+    typeCode("");importPanel(false);go(0);
+    tell(result.replay?"Уже есть в вашем альбоме.":"Работа добавлена в альбом.");
+    if(!page)await reload();
   });
-  const select=(x:Photo)=>{W(x.cols);H(x.rows);setDraw(false);setName(x.title);open(x);alert("")};
-  const decide=(decision:string)=>work(async()=>{
-    const reason=decision==="DECLINED"?prompt("Укажите причину отказа"):"";
-    if(reason===null||!confirm((decision==="APPROVED"?"Разрешить печать":"Отклонить")+" всех карт этой работы?"))return;
-    await window.CM6!.request("/mapart/review/"+focus!.id,{method:"POST",body:{decision,reason}});
-    open(null);await reload();
+  const select=(x:Photo,scroll=true)=>{
+    reset();W(x.cols);H(x.rows);setName(x.title);open(x);toggleGrid(true);
+    if(scroll)holder.current?.scrollIntoView({block:"start"});
+  };
+  const decide=()=>work(async()=>{
+    await window.CM6!.request("/mapart/review/"+focus!.id,{method:"POST",body:{decision,reason:reason.trim()}});
+    ask("");explain("");open(null);load(null);
+    await reload();
   });
+  const copy=(value:string)=>work(async()=>{
+    try{await navigator.clipboard.writeText(value);tell("Скопировано.")}
+    catch{alert("Выделите текст в поле и скопируйте вручную.")}
+  });
+  const locked=busy||reading;
+  const count=rows*cols;
   const label=(i:number)=>(name.trim()||"Фото")+" · Р"+(1+Math.floor(i/cols))+" К"+(1+i%cols);
   const paint=(e:React.PointerEvent<HTMLCanvasElement>)=>{
     const canvas=e.currentTarget,rect=canvas.getBoundingClientRect(),ctx=canvas.getContext("2d")!;
     const x=(e.clientX-rect.left)*canvas.width/rect.width,y=(e.clientY-rect.top)*canvas.height/rect.height;
-    if(e.type==="pointerdown"){canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(x,y)}
+    if(e.type==="pointerdown"){marked.current=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(x,y)}
     if(!canvas.hasPointerCapture(e.pointerId))return;
     ctx.lineWidth=7;ctx.lineCap="round";ctx.strokeStyle=ink;ctx.lineTo(x+.01,y);ctx.stroke();
     if(e.type==="pointerup")canvas.releasePointerCapture(e.pointerId);
   };
-  return <div className="cm-mapart-page">
-    <div className="page-head"><div><h1>Фотокарты</h1><p>Одна рамка вмещает одну карту. Нумерация начинается сверху слева.</p></div></div>
-    <div className="cm-mapart-layout"><div className="cm-mapart-work">
-      <section className="panel cm-mapart-source">
-        <div className="cm-mapart-tabs">
-          <label className="btn ghost">Выбрать фото<input hidden type="file" accept="image/png,image/jpeg" onChange={e=>{pick(e.target.files?.[0]);e.target.value=""}}/></label>
-          <button type="button" className={draw?"active":""} onClick={()=>{open(null);setDraw(true);setName("Рисунок")}}>Нарисовать</button>
-          {draw&&<><input aria-label="Цвет кисти" type="color" value={ink} onChange={e=>color(e.target.value)}/>
-          <button type="button" onClick={()=>{const c=edit.current!;c.getContext("2d")!.clearRect(0,0,c.width,c.height)}}>Очистить</button></>}
+  const choose=()=>picker.current?.click();
+  const canDecide=["admin","owner"].includes(window.CM?.me?.()?.role||window.CM6?.sessionUser?.role);
+  return <div ref={holder} className={"cm-mapart-page studio"+(drag?" is-drag":"")}>
+    <header className="studio-title">
+      <div><h1>{review?"Проверка фотокарт":"Фотокарты"}</h1>
+        <p>{review?"Проверьте всю картину перед выдачей карт.":"Разделите снимок на карты и соберите картину в игре."}</p></div>
+      {logged&&<div className="tools">
+        {staff&&!moderation&&<button disabled={locked} onClick={()=>{reset();queue(!review);go(0)}}>{review?"Мой альбом":"Модерация"}</button>}
+        {!review&&<button disabled={locked} aria-expanded={importing} onClick={()=>importPanel(!importing)}>Добавить по коду</button>}
+        {review&&<button disabled={locked} onClick={()=>{alert("");void reload()}}>Обновить</button>}
+      </div>}
+    </header>
+    {importing&&!review&&<form className="tools panel" onSubmit={e=>{e.preventDefault();receive()}}>
+      <input aria-label="Код приглашения" placeholder="Код из альбома друга" value={code} onChange={e=>typeCode(e.target.value)} required/>
+      <button className="btn primary" disabled={locked||!code.trim()}>Добавить в альбом</button>
+    </form>}
+    {error&&<div role="alert">{error}</div>}
+    {note&&<div role="status">{note}</div>}
+    {review&&!focus?<section className="panel">{album?"Все работы проверены.":error?"Очередь недоступна.":"Загружаем очередь…"}</section>:
+    <div className="studio-grid">
+      <section className="panel studio-work">
+        <div className="tools">
+          {!review&&<>
+            <input ref={picker} type="file" data-cm-upload="mapart" accept="image/png,image/jpeg,image/webp" hidden
+              onChange={e=>{void pick(e.currentTarget.files?.[0]);e.currentTarget.value=""}}/>
+            {!focus?<><button disabled={locked} aria-pressed={!draw} onClick={()=>draw?reset():choose()}>Фото</button>
+              <button disabled={locked} aria-pressed={draw} onClick={()=>{if(!draw){reset();marked.current=false;setDraw(true);setName("Рисунок")}}}>Нарисовать</button>
+              {draw&&<><input aria-label="Цвет кисти" type="color" value={ink} onChange={e=>color(e.target.value)}/>
+                <button disabled={locked} onClick={()=>{const c=edit.current!;c.getContext("2d")!.clearRect(0,0,c.width,c.height);marked.current=false}}>Очистить</button></>}
+              {file&&<><button disabled={locked} onClick={choose}>Заменить</button><button disabled={locked} onClick={reset}>Убрать</button></>}</>:
+              <button disabled={locked} onClick={reset}>+ Новая работа</button>}
+          </>}
+          {review&&<b>{focus?.title}</b>}
+          <small>{128*cols} × {128*rows} пикс.</small>
         </div>
-        <div className="photo-wall" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();pick(e.dataTransfer.files[0])}}>
-          <div className="cm-print-wall-frame" style={{aspectRatio:cols+"/"+rows,width:Math.min(100,105*cols/rows)+"%"}}>
+        <div className={"studio-canvas"+(empty?" blank":" photo-wall")}>
+          {empty?<button type="button" className="drop-photo" disabled={locked} onClick={choose} aria-label="Выбрать фото">
+            <svg aria-hidden="true" viewBox="0 0 42 34" width="92" height="76" shapeRendering="crispEdges">
+              <path fill="#865432" d="M1 3h40v30H1z"/><path fill="#e1aa60" d="M1 1h40v30H1z"/><path fill="#523519" d="M3 3h36v26H3z"/>
+              <path fill="#619ebe" d="M4 4h34v24H4z"/><path fill="#ffe59a" d="M28 7h6v6h-6z"/>
+              <path fill="#cedfe1" d="M4 9h6V7h5v2h3v2H4z"/>
+              <path fill="#365670" d="M4 23h3v-4h4v-3h3v-3h5v3h3v4h3v4h13v4H4z"/>
+              <path fill="#eff3ed" d="M11 16h3v-3h5v3h3v3h-5v-2h-2v2h-4z"/>
+              <path fill="#3c8552" d="M4 21h6v2h6v2h7v-4h4v-3h5v-2h6v12H4z"/>
+              <path fill="#95ce5a" d="M4 24h7v2h11v-2h7v-3h9v7H4z"/>
+            </svg>
+            <strong>{reading?"Готовим фото…":"Перетащите фото сюда"}</strong>
+            <span>PNG, JPEG или WebP до 16 МБ</span>
+            <span className="btn primary">Выбрать фото</span>
+          </button>:<div className="cm-print-wall-frame" style={{aspectRatio:cols+"/"+rows,width:"min(100%,"+440*cols/rows+"px)"}}>
             <canvas ref={stage} hidden={draw} width={cols*128} height={rows*128}/>
-            {draw?<canvas style={{touchAction:"none",background:"#202220"}} ref={edit} width={768} height={Math.ceil(768*rows/cols)} onPointerDown={paint} onPointerMove={paint} onPointerUp={paint}/>:
-            <div className="photo-tiles" style={{gridTemplateColumns:"repeat("+cols+",1fr)"}}>
-              {Array.from({length:cols*rows},(_,i)=><button type="button" aria-label={label(i)} key={i} title={label(i)} onClick={()=>point(i)} onFocus={()=>point(i)} onPointerEnter={()=>point(i)} aria-pressed={i===cell}/>)}
+            {draw?<canvas style={{touchAction:"none",background:"#202220"}} ref={edit} width={cols*128} height={rows*128} onPointerDown={paint} onPointerMove={paint} onPointerUp={paint}/>:
+            <div className={"photo-tiles"+(grid?"":" no-lines")} onPointerLeave={()=>peek(null)} style={{gridTemplateColumns:"repeat("+cols+",1fr)",gridTemplateRows:"repeat("+rows+",1fr)"}}>
+              {Array.from({length:count},(_,i)=><button type="button" aria-label={label(i)} key={i} title={label(i)} onClick={()=>{point(i);peek(null)}} onFocus={()=>point(i)} onPointerEnter={()=>peek(i)} aria-pressed={i===cell}/>)}
             </div>}
-          </div>
+          </div>}
+          {drag&&<div className="drag-message">Отпустите фото здесь</div>}
         </div>
-        <p aria-live="polite">{file||draw||focus?label(cell):"Перетащите сюда PNG или JPEG до 1 МБ"}</p>
-        <small>{focus?"Цвета сохранённых карт":draw?"Изменение размера очистит холст":"Предпросмотр палитры • изображение растянется до краёв рамки"}</small>
+        <footer className="tools">
+          <span>{empty?"Можно вставить фото из буфера обмена":draw?"Рисуйте мышью или пальцем":label(hover??cell)}</span>
+          {!draw&&!empty&&<button aria-pressed={grid} onClick={()=>toggleGrid(!grid)}>Сетка</button>}
+        </footer>
       </section>
-    </div><aside className="cm-mapart-side"><section className="panel">
-      <h2>{focus?focus.title:"Размер картины"}</h2>
-      <div className="cm-mapart-size">{[cols,rows].map((n,i)=><label className="field" key={i}>{i?"Ряды":"Колонки"}
-        <select disabled={!!focus||busy} value={n} onChange={e=>i?change(cols,+e.target.value):change(+e.target.value,rows)}>
-          {Array.from({length:16},(_,j)=><option key={j} value={j+1}>{j+1}</option>)}
-        </select></label>)}</div>
-      <p>Пустые карты × {cols*rows} · Рамки × {cols*rows}</p>
-      {focus?<><b>{statusLabel[focus.status]}</b><p>{focus.reason}</p>
-        {focus.status==="APPROVED"&&focus.tiles?.[cell]&&<>
-          <p>Выберите часть на стене. Для печати введите команду в игре.</p>
-          <label className="field">{label(cell)}<input readOnly onFocus={e=>e.target.select()} value={"/cmphoto "+focus.tiles[cell]}/></label>
-          <button type="button" className="btn primary" onClick={()=>work(async()=>{await navigator.clipboard.writeText("/cmphoto "+focus.tiles![cell]);alert("Команда скопирована.")})}>Скопировать команду</button>
-          <p>У стола картографа нажмите Shift + ПКМ с пустой картой для доступа к 12 последним частям.</p>
-          {invite?<label className="field">Код для друзей на 24 часа<input readOnly onFocus={e=>e.target.select()} value={invite}/></label>:
-          <button type="button" className="btn ghost" disabled={busy} onClick={()=>work(async()=>{
-            if(confirm("Любой с кодом сможет сохранить копию всей работы. Новый код отменит предыдущий.")){
-              const data=await window.CM6!.request("/mapart/share/"+focus.id,{method:"POST",body:{}});
-              setInvite(data.code);
-            }
-          })}>Поделиться работой</button>}
+      <aside className="panel studio-options">
+        <h2>{focus?focus.title:"Настройки картины"}</h2>
+        {!focus&&<>
+          <label>Название<input value={name} placeholder="Например, Дом у озера" maxLength={26} onChange={e=>setName(e.target.value)} disabled={locked}/></label>
+          <div className="studio-presets tools">{[[1,1],[2,2],[3,2],[4,3]].map(([x,y])=><button key={x+":"+y} disabled={locked} aria-pressed={cols===x&&rows===y} onClick={()=>change(x,y)}>{x} × {y}</button>)}</div>
+          <div className="studio-size">{[cols,rows].map((n,i)=><label key={i}>{i?"Ряды":"Колонки"}
+            <select disabled={locked} value={n} onChange={e=>i?change(cols,+e.target.value):change(+e.target.value,rows)}>
+              {Array.from({length:16},(_,j)=><option key={j} value={j+1}>{j+1}</option>)}
+            </select></label>)}</div>
         </>}
-        {review&&focus.status==="PENDING"&&<><button className="btn primary" disabled={busy} onClick={()=>decide("APPROVED")}>Разрешить печать</button><button className="btn ghost" disabled={busy} onClick={()=>decide("DECLINED")}>Отклонить</button></>}
-        <button className="btn ghost" onClick={()=>{open(null);setFile(null);setName("")}}>Новая работа</button></>:
-        <><label className="field">Название<input value={name} maxLength={26} onChange={e=>setName(e.target.value)}/></label>
-        {logged?<button type="button" className="btn primary" disabled={busy||(!file&&!draw)||!name.trim()} onClick={save}>{busy?"Проверяем…":"Отправить на проверку"}</button>:<a className="btn primary" href="#auth/login">Войти для сохранения</a>}</>}
-      {error&&<p role="alert">{error}</p>}
-      <p>Одна картина занимает одно место в альбоме независимо от числа рамок.</p>
-    </section></aside></div>
-    {logged&&<section className="panel"><h2>{review?"Проверка фото":"Мои фотографии"} {album&&!review&&(" · "+album.total+" / "+(album.limit??"∞"))}</h2>
-      {staff&&<button className="btn ghost" onClick={()=>{queue(!review);go(0);open(null)}}>{review?"Мои фотографии":"Проверка фото"}</button>}
-      <button className="btn ghost" onClick={()=>void reload()}>Обновить</button>
-      {!review&&<button className="btn ghost" onClick={receive} disabled={busy}>Добавить по коду</button>}
-      <div className="photo-album">{album?.photos.map(p=><button key={p.id} onClick={()=>select(p)}><img loading="lazy" src={"/api/v6/mapart/view/"+p.id} alt=""/><b>{p.title}</b><small>{p.cols} × {p.rows} · {statusLabel[p.status]}</small></button>)}</div>
-      {page>0&&<button className="btn" onClick={()=>go(page-1)}>Назад</button>}
-      {album?.more&&<button className="btn" onClick={()=>go(page+1)}>Дальше</button>}
+        <dl><dt>Пустые карты</dt><dd>× {count}</dd><dt>Рамки</dt><dd>× {count}</dd></dl>
+        {focus?<><b>{statusLabel[focus.status]}</b>{focus.reason&&<p>{focus.reason}</p>}
+          {focus.status==="APPROVED"&&focus.tiles?.[cell]&&<>
+            <label>{label(cell)}<input readOnly onFocus={e=>e.target.select()} value={"/cmphoto "+focus.tiles[cell]}/></label>
+            <button className="btn primary" disabled={locked} onClick={()=>copy("/cmphoto "+focus.tiles![cell])}>Скопировать команду</button>
+            <small>Выберите фрагмент на стене и введите его команду в игре с пустой картой.</small>
+            {invite?<><label>Код для друзей на 24 часа<input readOnly onFocus={e=>e.target.select()} value={invite}/></label>
+              <button className="btn ghost" onClick={()=>copy(invite)}>Скопировать код</button></>:
+              <button className="btn ghost" disabled={locked} onClick={()=>work(async()=>{
+                if(confirm("Любой с кодом сможет сохранить всю работу. Новый код отменит предыдущий.")){
+                  const data=await window.CM6!.request("/mapart/share/"+focus.id,{method:"POST",body:{}});
+                  setInvite(data.code);
+                }
+              })}>Поделиться работой</button>}
+          </>}
+          {review&&focus.status==="PENDING"&&(canDecide?decision?<div className="decision">
+            <p>{decision==="APPROVED"?"Игрок сможет напечатать все карты и поделиться работой.":"Игрок увидит причину отказа. Печать всех карт будет запрещена."}</p>
+            {decision==="DECLINED"&&<label>Причина отказа<textarea maxLength={180} value={reason} onChange={e=>explain(e.target.value)}/></label>}
+            <button className="btn primary" disabled={locked||!previewOK||(decision==="DECLINED"&&!reason.trim())} onClick={decide}>Подтвердить решение</button>
+            <button className="btn ghost" disabled={locked} onClick={()=>{ask("");explain("")}}>Отмена</button>
+          </div>:<>
+            <button className="btn primary" disabled={locked||!previewOK} onClick={()=>ask("APPROVED")}>Разрешить печать</button>
+            <button className="btn ghost" disabled={locked||!previewOK} onClick={()=>ask("DECLINED")}>Отклонить</button>
+          </>:<small>Решение принимает администратор.</small>)}
+        </>:<>
+          {logged?<button className="btn primary" disabled={locked||empty||!name.trim()||(!draw&&!previewOK)} onClick={save}>{busy?"Отправляем…":"Отправить на проверку"}</button>:<a className="btn primary" href="#auth/login">Войти для сохранения</a>}
+          <small>{empty?"Одна картина занимает одно место в альбоме.":"Фото растянется до краёв рамки. После проверки его можно будет напечатать в игре."}</small>
+        </>}
+      </aside>
+    </div>}
+    {logged&&<section className="panel studio-album">
+      <div className="tools"><h2>{review?"Очередь":"Мои фотографии"}</h2>
+        {album&&!review&&<span>{album.total} / {album.limit??"∞"}</span>}
+        {!review&&<button disabled={locked} onClick={()=>{alert("");void reload()}}>Обновить</button>}
+      </div>
+      {album&&!album.photos.length&&<p>{review?"Нет новых заявок.":"Здесь появятся ваши сохранённые картины."}</p>}
+      <div className="photo-album">{album?.photos.map(p=><button key={p.id} disabled={locked} aria-pressed={focus?.id===p.id} onClick={()=>select(p)}><img loading="lazy" src={"/api/v6/mapart/view/"+p.id} alt=""/><b>{p.title}</b><small>{p.cols} × {p.rows} · {statusLabel[p.status]}</small></button>)}</div>
+      <div className="tools">{page>0&&<button disabled={locked} onClick={()=>go(page-1)}>Назад</button>}
+      {album?.more&&<button disabled={locked} onClick={()=>go(page+1)}>Дальше</button>}</div>
     </section>}
   </div>;
 }
@@ -571,6 +746,67 @@ function MinecraftLinkGate() {
   );
 }
 
+function SectionFinder({nav}:{nav:HTMLElement}){
+  const [query,filter]=useState("");
+  const input=useRef<HTMLInputElement>(null);
+  const links=Array.from(nav.querySelectorAll<HTMLAnchorElement>(".v71-nav-group a[href]"));
+  const text=query.trim().toLocaleLowerCase("ru");
+  const matches=links.filter(link=>[link.title,link.textContent,link.closest("section")?.querySelector("button")?.textContent].join(" ").toLocaleLowerCase("ru").includes(text));
+  useLayoutEffect(()=>{
+    nav.classList.toggle("filter-active",!!text);
+    links.forEach(a=>a.classList.toggle("filter-hide",!!text&&!matches.includes(a)));
+    nav.querySelectorAll(".v71-nav-group").forEach(group=>group.classList.toggle("filter-hide",!!text&&!matches.some(a=>group.contains(a))));
+    if(text)nav.scrollTop=0;
+  },[text,nav]);
+  return <div className="section-finder">
+    <input type="search" ref={input} placeholder="Найти раздел" aria-label="Поиск по разделам" value={query} onChange={e=>filter(e.target.value)}
+      onKeyDown={e=>{if(e.key==="Escape")filter("");if(e.key==="Enter"&&text&&matches.length===1){e.preventDefault();matches[0].click()}}}/>
+    {text&&!matches.length&&<small role="status">Таких разделов нет</small>}
+  </div>
+}
+
+function AccountWorkspace({model,admin=false}:{model:LegacyRouteModel;admin?:boolean}){
+  const root=useRef<HTMLDivElement>(null);
+  const [hosts,mount]=useState<{services?:HTMLElement;review?:HTMLElement;search?:HTMLElement;nav?:HTMLElement}>({});
+  useLayoutEffect(()=>{
+    const node=root.current!;
+    node.innerHTML=model.html;
+    const services=document.createElement("div");
+    const nav=node.querySelector<HTMLElement>(".v71-admin-nav");
+    const tabs=node.querySelector(".v71-tabs");
+    if(!admin){
+      if(tabs)tabs.after(services);else node.prepend(services);
+      mount({services});
+      return;
+    }
+    const search=document.createElement("div");
+    nav?.before(search);
+    const review=node.querySelector<HTMLElement>("[data-mapart-admin]");
+    const heading=node.querySelector(".v71-admin-heading");
+    if(review&&window.CM6?.can?.("content.manage")){
+      review.removeAttribute("data-mapart-admin");
+      heading?.remove();
+      const crumb=node.querySelector(".breadcrumb strong");
+      if(crumb)crumb.textContent="Фотокарты";
+    }
+    if(heading&&["overview","dashboard",""].includes(model.tab))heading.after(services);
+    const item=nav?.querySelector<HTMLAnchorElement>('a[href="#admin/mapart"]');
+    if(item&&window.CM6?.can?.("content.manage")){
+      item.title="Фотокарты и модерация";
+      const label=item.querySelector("span");
+      if(label)label.textContent="Фотокарты";
+    }
+    mount({services:node.contains(services)?services:undefined,review:review&&!review.hasAttribute("data-mapart-admin")?review:undefined,
+      nav:nav||undefined,search:nav?search:undefined});
+  },[model.revision,admin]);
+  return <>
+    <div ref={root} className={admin?"staff-space":"player-space"}/>
+    {hosts.nav&&hosts.search&&createPortal(<SectionFinder nav={hosts.nav}/>,hosts.search)}
+    {hosts.review&&createPortal(<MapArtPage moderation/>,hosts.review)}
+    {hosts.services&&createPortal(<ServiceLinks admin={admin}/>,hosts.services)}
+  </>
+}
+
 function LegacyPage({ html }: { html: string }) {
   return <div dangerouslySetInnerHTML={{ __html: html }} />;
 }
@@ -656,19 +892,17 @@ function CopiMineApp({ model }: { model: LegacyRouteModel }) {
   return (
     <>
       <div id="persistent-header" dangerouslySetInnerHTML={{ __html: model.header }} />
-      {model.page==="admin"&&isAdmin&&<ServiceLinks admin />}
       <div id="page-root">
         {model.page === "admin"
-          ? <LegacyPage html={model.html} />
+          ? isAdmin ? <AccountWorkspace model={model} admin key={model.revision}/> : <LegacyPage html={model.html} />
           : <>
               <main id="view" className={model.page === "map" ? undefined : "container"}>
-                {model.page==="account"&&window.CM?.me?.()&&<ServiceLinks key={window.CM.me().id} />}
                 {model.page === "home" ? <HomePage />
                   : model.page === "map" ? <MapPage />
-                  : model.page === "mapart" ? <MapArtPage />
+                  : model.page === "mapart" ? <MapArtPage key={String(window.CM?.me?.()?.id)+model.tab} />
                   : model.page === "rules" ? <RulesPage html={model.html} />
                   : model.page === "account" && model.tab === "link" ? <><LegacyPage html={model.html} /><MinecraftLinkPage /></>
-                  : model.page === "account" ? <LegacyPage html={model.html} />
+                  : model.page === "account" && window.CM?.me?.() ? <AccountWorkspace model={model} key={model.revision}/>
                   : <LegacyPage html={model.html} />}
               </main>
               {model.page !== "map" && <div className="container"><div dangerouslySetInnerHTML={{ __html: model.footer }} /></div>}

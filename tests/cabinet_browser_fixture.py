@@ -6,11 +6,11 @@ import tempfile
 workspace=tempfile.TemporaryDirectory()
 out=Path(workspace.name)
 s=(root/"src/app.tsx").read_text("utf8")
-s='import React,{useEffect,useState} from "react";import{createRoot}from"react-dom/client";\n'+s[s.index('type Pickup ='):s.index("function MapArtPage()")]+"""
+s='import React,{useEffect,useState} from "react";import{createRoot}from"react-dom/client";\n'+s[s.index('type Pickup ='):s.index("function MapArtPage(")]+"""
 window.CM={item:()=>({name:"Сигнальный колокол"})}
 createRoot(document.getElementById("panel")).render(<ServiceLinks admin={location.search==="?admin"}/>)
 """
-subprocess.run(['node','node_modules/esbuild/bin/esbuild','--loader=tsx','--bundle','--outfile='+str(out/'panel.js')],input=s.encode(),cwd=root,check=True)
+subprocess.run(['node','-e',"require('esbuild').buildSync({stdin:{contents:require('fs').readFileSync(0,'utf8'),loader:'tsx',resolveDir:process.cwd()},bundle:true,outfile:process.argv[1]})",str(out/'panel.js')],input=s.encode(),cwd=root,check=True)
 with sync_playwright() as pw:
  b=pw.chromium.launch(headless=True)
  for staff in (False,True):

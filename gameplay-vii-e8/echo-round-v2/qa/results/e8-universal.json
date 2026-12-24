@@ -1,0 +1,16 @@
+{
+  "base": "cc028e82b68f248bb074ad848b7b5c99ff53253d6fbc9627cc4c46dfccbf204b",
+  "sha256": "c4086a25d3b17563c6b9a007b3d0076142cfb6ca50dd67fca7ea559d1c1f173b",
+  "bytes": 39340091,
+  "changed": {
+    "me/copimine/fabric/event/EchoNative$1.class": "03d9d58de042ec45d12f93e91072743a7e18db929976bbe3da2bd3ef707157a2",
+    "me/copimine/fabric/event/EchoNative.class": "bba1787002328824dfe3dfb5c9eacccff80d6fdc2fc79b796a3f685be714fe4e",
+    "me/copimine/fabric/event/EchoMeals.class": "66af048b559775c7cf09ccd05e8b223a74404cf24cea5f1a14f9bf671dd7813a",
+    "me/copimine/fabric/event/EchoNative$Actor.class": "667b05e4b720766960b7b426a58ccb66ee76d90dd1933eb86cd9b021534a5a07",
+    "me/copimine/fabric/event/ShadowOutfit.class": "a1dd99ccac032b7143c586db53252c433a97b99bbe7c3a69b666a67ed7155cc0",
+    "me/copimine/waves/cycle/EchoFootwork$Move.class": "9e156dcdc6929f59a20abf860c9ac25071dd445a337e1139c92ff0c948f8a613",
+    "me/copimine/waves/cycle/EchoFootwork$Kit.class": "a1e10de0cbdcd303fdac2698a56868fcf0875eeebed495560a647da19fe3e77d",
+    "me/copimine/waves/cycle/EchoFootwork.class": "7ac92720db90646fc7b165de2254110630d0c5a19630fa86a3a1b5082576795f"
+  },
+  "scene_and_all_other_entries_unchanged": true
+}

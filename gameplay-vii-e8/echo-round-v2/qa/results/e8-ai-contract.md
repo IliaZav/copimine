@@ -1,0 +1,5 @@
+# VII E8 — AI only on the approved E7 scene
+
+ECHO decision queue remains delayed 2–5 ticks. Physical collision and ray tests can veto an impossible contact. E8 adds guard commitments from observed windups, short counters and side reversals, a real bow/crossbow charge duration and cancellation when a delayed rush approaches or physical LOS is lost. After disabling a shield with a legal axe contact, attempt a faster blade combination; use real weapon and shield cooldowns. Virtual finite healing supplies and food remain interruptible, now with a short collision-safe retreat to make space. No extra healing beyond existing consumables. No global blocks, no external data, no world edits, no owner inventory changes or drops. Animated rendering, configuration, nested original media, and all non-AI entries are byte-identical to approved E7.
+
+The lab is disposable and uses scripted native players, not human playtesters. No VI modifications. Native 10 participants with 2 genuine deaths; solo, reconnect, cold restore, ranged isolation, directional contact, actual potion/food/guard/axe/sword/arrow tests.

@@ -1,0 +1,12 @@
+{
+  "server": {
+    "file": "CopiMine-0.15.2-r1-vii-e6-server-26.4.jar",
+    "sha256": "02a27ff03a55fbaa741b2c8288cd91fc076ea18c8c5364d49298cfc2307998a3",
+    "bytes": 39057813
+  },
+  "launcher": {
+    "file": "CopiMine-0.15.2-r1-vii-e6-launcher-26.4.jar",
+    "sha256": "4b4cd58064066f650f494d60f4600f10f2cce87ce1d855e54e473bd870fcfcfe",
+    "bytes": 38995985
+  }
+}

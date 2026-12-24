@@ -1,0 +1,4 @@
+E6 source change: visible staged personal Echo, vanilla zombie pose/skin, world floor ink and UV wrap, covered material switch, geometry/armor extrusion and real held item growth.
+E6 server and launcher have distinct hashes and role metadata. Protocol bytes unchanged (R1).
+6056 deterministic receipt/intro/target/AI checks and 31 actual R1 serialization/End-gate assertions passed.
+Minecraft built-in zombie texture remapped at runtime: no vanilla texture copy is distributed.

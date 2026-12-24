@@ -1,0 +1,25 @@
+Exact final E6 pair; native Minecraft/Fabric 26.4 / Java25, isolated signed LAB arena (not the builder world or production).
+Previous E6 native ten-player run found signed-zero exception in vanilla Mth.approachDegrees when the yaw matched exactly. Replaced only intro yaw approach with explicit finite bounds; final ten-player run below. Combat policy and protocol unchanged.
+solo: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+solo: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+solo: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=87
+solo: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=116
+solo: E2_ROSTER_PASS mode=solo actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1010 checks=2762 respawn-rally=false friendly-hit-denied=false
+ten: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+ten: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+ten: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=87
+ten: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=116
+ten: E2_GROUP_RALLY native-respawn=true distance=1.1097055673599243 after=2
+ten: E2_ROSTER_PASS mode=ten actors=10 personal-deaths=2 native-kills=10 reached=BOSS_ACTIVE elapsed=1174 checks=12296 respawn-rally=true friendly-hit-denied=true
+reconnect: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+reconnect: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=71
+reconnect: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=100
+reconnect: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=129
+reconnect: E2_ROSTER_PASS mode=reconnect actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1052 checks=2925 respawn-rally=false friendly-hit-denied=false
+cold: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+cold: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+cold: E2_ROSTER_SEED nativeAge=63 introLeft=77 gen=1798108085256 actor=d0f92e8f-1b81-40b1-88a6-1cb48a711226
+cold: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=72
+cold: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=101
+cold: E6_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=130
+cold: E2_ROSTER_PASS mode=restore actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=968 checks=2396 respawn-rally=false friendly-hit-denied=false

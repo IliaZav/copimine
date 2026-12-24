@@ -1,0 +1,14 @@
+Exact R9 universal SHA f3ce499d52aa72b4a4b29d9a9d5867589d7fb192b78cc9c131149b5fa1cb9168
+DUN_STUDIO_ARENA_MASK_PASS floorDenied=true staleShaDenied=true signed=true destructiveWrites=0
+DUN_STUDIO_CLONE_SEED_PASS preview=true nonceRejected=true unauthorizedRejected=true overlapRejected=true undo=true nativeSpawnMarks=3 chestReadOnly=true untouchedWorld=6411
+DUN_STUDIO_CLONE_NATIVE_PASS coldReload=true distinctGates=true distinctRewardAnchors=true realKills=6 arrow=true fangs=true wardenDamage=true scoped=true personalRewards=2 nonMembers=0 bothPhysicalExits=true untouchedBlocks=6414
+DUN_STUDIO_TEN_PARTY_PASS members=10 actualKills=2 ownerRewardEach=1 outsider=0 configuredDamageObserved=true protectedBlocks=1387 exactReceipt=true
+DUN_PROGRESSION_NATIVE_PASS draftIsolated=true blockerFailOpen=true doors=6 protected=138 survivalNativeKills=3 waves=2 liveCap=1 holdSamples=18 outsiderRejected=true clearVerified=true despawnAborted=true leaveAborted=true newAttempt=true
+DUN_PROGRESSION_REWARD_CLEAR_PASS openedNativeGates=true ownerInventoryGoldenApple=1 nonMembers=0 exactReceipt=true
+DUN_PROGRESSION_NATIVE_PASS draftIsolated=true blockerFailOpen=true doors=6 protected=138 survivalNativeKills=3 waves=2 liveCap=1 holdSamples=18 outsiderRejected=true clearVerified=true despawnAborted=true leaveAborted=true newAttempt=true
+DUN_PROGRESSION_SPAWN_CLEAR_PASS mode=spawn-v9 actualKills=3 waves=2 boundedHold=72t gateOpen=true oneNormalClear=true
+DUN_PROGRESSION_SPAWN_CLEAR_PASS mode=spawn-alternative actualKills=3 waves=2 boundedHold=noWait gateOpen=true oneNormalClear=true
+E3_PVP_PASS maxHP=38 original=28 owner-base20-armor+8=true ownerSkinMarker=7 sprints=2 ascending=4 descending=6 peakHeight=1.252 trueCrits=1 groundedHits=3 strongestCrit=9.00 normal=6.00 checks=564
+E5_OWNER_AID_PASS tenActors=10 foreignInboundDenied=30 actualOutgoingAndArrowDeniedForHelpers=60 helpersStillDefeatEcho=true
+E2_ROSTER_PASS mode=ten actors=10 personal-deaths=2 native-kills=10 reached=BOSS_ACTIVE elapsed=1240 checks=15589 respawn-rally=true friendly-hit-denied=true
+Native reviewed UI: 7 screenshots and 67 sequential genuine MC26.4 frames of R8; compared R9 UI/network classes byte-identical (12 entries). Disposable lab, not production authored map.

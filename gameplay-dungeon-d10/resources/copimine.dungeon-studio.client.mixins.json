@@ -1,0 +1,1 @@
+{"required":true,"minVersion":"0.8","package":"me.copimine.fabric.dungeon.studio","compatibilityLevel":"JAVA_25","client":["BuilderStudioMixin","BuilderOverlayInvoker"],"injectors":{"defaultRequire":1}}

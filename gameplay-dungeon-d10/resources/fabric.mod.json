@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_dungeon_progression",
+  "version": "0.2.0-d10",
+  "name": "CopiMine Dungeon Studio",
+  "environment": "*",
+  "entrypoints": {
+    "server": [
+      "me.copimine.fabric.dungeon.DungeonProgression"
+    ],
+    "main": [
+      "me.copimine.fabric.dungeon.StudioFrame$Init"
+    ],
+    "client": [
+      "me.copimine.fabric.dungeon.StudioClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "copimine.dungeon-progression.server.mixins.json",
+      "environment": "server"
+    },
+    {
+      "config": "copimine.dungeon-studio.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.4",
+    "java": ">=25",
+    "copimine_rift": "0.15.2+26.4",
+    "fabric-api": ">=0.169.4"
+  }
+}

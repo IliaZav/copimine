@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "copimine_wave_echo_eyes",
+  "version": "0.2.0-personal-vii",
+  "name": "CopiMine • Личный двойник: глаза",
+  "environment": "client",
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "=26.4",
+    "copimine_rift": "*"
+  },
+  "mixins": [
+    {
+      "config": "copimine-echoeyes.mixins.json",
+      "environment": "client"
+    }
+  ]
+}

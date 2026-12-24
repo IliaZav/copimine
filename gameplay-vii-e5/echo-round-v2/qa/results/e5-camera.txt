@@ -1,0 +1,45 @@
+Actual graphics client, 768x432. No composited overlays; server + client target paired, separate practice sessions, not a simultaneous pair of cameras.
+Both profiles/renders are synthetic QA characters. Tests establish real registered owner-skin texture selection; they do not evidence any specific online player skin.
+[combat / side]
+E3_RENDER ownerTexture=true alpha=255 rgb=dedae3 transparentBlending=false role=7 marker=7
+E3_CLIENT_SWING bodyYaw=2.8 networkYaw=2.8 pitch=0.0 targetAngle=4.0 bodyError=1.2 reach=4.14
+E3_CLIENT_SWING bodyYaw=-26.7 networkYaw=-26.7 pitch=4.2 targetAngle=-35.0 bodyError=8.2 reach=1.71
+E3_CLIENT_SWING bodyYaw=-21.1 networkYaw=-21.1 pitch=4.2 targetAngle=-123.3 bodyError=102.2 reach=0.33
+E3_CLIENT_SWING bodyYaw=164.5 networkYaw=164.5 pitch=25.3 targetAngle=164.5 bodyError=0.0 reach=3.69
+E3_CLIENT_SWING bodyYaw=174.4 networkYaw=174.4 pitch=11.3 targetAngle=170.4 bodyError=3.9 reach=3.09
+E3_CLIENT_SWING bodyYaw=-168.8 networkYaw=-168.8 pitch=4.2 targetAngle=-167.6 bodyError=1.1 reach=1.45
+E3_CLIENT_SWING bodyYaw=161.7 networkYaw=161.7 pitch=68.9 targetAngle=169.3 bodyError=7.5 reach=1.35
+E4_FILM_FEINT rearTicks=8 alignedAfter=25 realContacts=4 invalidRay=false delta=6.26
+[actual use / defender POV]
+E3_RENDER ownerTexture=true alpha=255 rgb=dedae3 transparentBlending=false role=7 marker=7
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.61 handYaw=-0.42 activeTicks=4.0 remaining=29
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.86 handYaw=-0.47 activeTicks=8.0 remaining=25
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.84 handYaw=-0.47 activeTicks=14.0 remaining=19
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.82 handYaw=-0.47 activeTicks=20.0 remaining=13
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.88 handYaw=-0.47 activeTicks=25.0 remaining=8
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.80 handYaw=-0.47 activeTicks=31.0 remaining=2
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.59 handYaw=-0.42 activeTicks=4.0 remaining=29
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.87 handYaw=-0.47 activeTicks=12.0 remaining=21
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.80 handYaw=-0.47 activeTicks=18.0 remaining=15
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.88 handYaw=-0.47 activeTicks=24.0 remaining=9
+E5_ACTUAL_CLIENT_USE action=DRINK handPitch=-1.80 handYaw=-0.47 activeTicks=32.0 remaining=1
+E5_ACTUAL_CLIENT_USE action=EAT handPitch=-1.59 handYaw=-0.42 activeTicks=4.0 remaining=29
+E5_ACTUAL_CLIENT_USE action=EAT handPitch=-1.61 handYaw=-0.47 activeTicks=8.0 remaining=25
+E5_ACTUAL_CLIENT_USE action=EAT handPitch=-1.76 handYaw=-0.47 activeTicks=21.0 remaining=12
+E5_ACTUAL_CLIENT_USE action=EAT handPitch=-1.74 handYaw=-0.47 activeTicks=26.0 remaining=7
+E5_ACTUAL_CLIENT_USE action=EAT handPitch=-1.57 handYaw=-0.47 activeTicks=30.0 remaining=3
+E4_FILM_USE age=144 anim=DRINK item=minecraft:potion remaining=29 health=12.0
+E4_FILM_USE age=152 anim=DRINK item=minecraft:potion remaining=21 health=12.0
+E4_FILM_USE age=160 anim=DRINK item=minecraft:potion remaining=13 health=12.0
+E4_FILM_USE age=168 anim=DRINK item=minecraft:potion remaining=5 health=12.0
+E4_FILM_USE age=232 anim=DRINK item=minecraft:potion remaining=25 health=20.0
+E4_FILM_USE age=240 anim=DRINK item=minecraft:potion remaining=17 health=20.0
+E4_FILM_USE age=248 anim=DRINK item=minecraft:potion remaining=9 health=20.0
+E4_FILM_USE age=256 anim=DRINK item=minecraft:potion remaining=1 health=20.0
+E4_FILM_USE age=312 anim=EAT item=minecraft:cooked_beef remaining=29 health=14.0
+E4_FILM_USE age=320 anim=EAT item=minecraft:cooked_beef remaining=21 health=14.0
+E4_FILM_USE age=328 anim=EAT item=minecraft:cooked_beef remaining=13 health=14.0
+E4_FILM_USE age=336 anim=EAT item=minecraft:cooked_beef remaining=5 health=14.0
+[encoder receipts]
+Echo-VII-E5-Items-POV {'codec_type': 'video', 'width': 768, 'height': 432, 'duration': '23.920000', 'nb_frames': '150'} nativeFrames 150 minInterval 109 maxInterval 539 gameTicks 472
+Echo-VII-E5-Duel-side {'codec_type': 'video', 'width': 768, 'height': 432, 'duration': '15.920000', 'nb_frames': '104'} nativeFrames 104 minInterval 111 maxInterval 243 gameTicks 322

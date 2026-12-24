@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.waves.echoeyes.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "EchoDuelEyes",
+    "EchoBody",
+    "EchoInkLayer",
+    "EchoUsePose"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

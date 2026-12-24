@@ -1,0 +1,19 @@
+{
+  "server": {
+    "file": "CopiMine-0.15.2-r1-vii-e5-server-26.4.jar",
+    "sha256": "ba72f5d9b41737a9f8deeba42e9d904ae6ac4c615597edfffc64e13235ee9c92",
+    "bytes": 39057764,
+    "delta_file": "CopiMine-VII-E5-server-delta.jar",
+    "delta_sha256": "4a4c7abc2b02783723c437b072522a2eef0d76e6882a51d0d467572e9395144a"
+  },
+  "launcher": {
+    "file": "CopiMine-0.15.2-r1-vii-e5-launcher-26.4.jar",
+    "sha256": "50853256bfa1cca0807b7cd7381c5d72d96f1172f984d0a495dd37a624f98d80",
+    "bytes": 38983865,
+    "delta_file": "CopiMine-VII-E5-launcher-delta.jar",
+    "delta_sha256": "8f8da2b62d1d905c195a95a09e89158e9e7b354ed50ab90db617e646acdd5a77"
+  },
+  "mc": "26.4",
+  "loader": "0.20.1",
+  "lab_only": true
+}

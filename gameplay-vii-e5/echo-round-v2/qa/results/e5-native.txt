@@ -1,0 +1,58 @@
+Minecraft 26.4; Fabric Loader 0.20.1; original private R1 + exact dedicated VII E5. Test fixtures never bundled into release.
+Programmed Survival participants on native dedicated server. Signed, synthetic 56 / 112 LAB, not the live water arena. Recorded results from separate cases; no claim of uninterrupted dungeon-through-boss run.
+Runtime was deliberately accelerated for logic tests; those ticks are not measured player pacing. GUI footage runs at normal 20 TPS, content-dependent sample gaps.
+
+[solo]
+E2_ROSTER_PASS mode=solo actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1010 checks=2791 respawn-rally=false friendly-hit-denied=false
+[ten]
+E2_GROUP_RALLY native-respawn=true distance=1.1097055673599243 after=2
+E5_OWNER_AID_PASS tenActors=10 foreignInboundDenied=30 actualOutgoingAndArrowDeniedForHelpers=60 helpersStillDefeatEcho=true
+E2_ROSTER_PASS mode=ten actors=10 personal-deaths=2 native-kills=10 reached=BOSS_ACTIVE elapsed=1174 checks=12198 respawn-rally=true friendly-hit-denied=true
+[wipe]
+E2_ROSTER_PASS mode=wipe actors=10 personal-deaths=10 native-kills=0 reached=UNCONFIGURED elapsed=153 checks=7724 respawn-rally=false friendly-hit-denied=false
+[reconnect]
+E2_ROSTER_PASS mode=reconnect actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1052 checks=3021 respawn-rally=false friendly-hit-denied=false
+[supplies]
+E4_SUPPLIES_PASS healingDrinkFrames=38 strengthDrinkFrames=31 eatingFrames=31 interrupted=true realPotionHP=8.0 postMealHP=4.0 ownerSlotsUnchanged=36 drops=0 checks=12604
+[splash]
+E4_SPLASH_PASS actualFlightSamples=1 nearbyNonParticipant=1.12 bystanderHP=6.0 unchanged=true selfGain=8.0 ownerBottle=1 drops=0 nonpersistent=true checks=185
+[combo]
+E4_COMBO_PASS guard=198 nativeShieldDisabledByAxe=231 actualSwordHit=262 actualScopedArrow=293 checks=295
+[ownerarrow-3]
+E5_OWNER_ARROW_PASS actualArrows=1 crossedForeignBox=true nearest=0.00 guestHP=20.0 guestGlow=false ownerHP=16.0 ownerGlow=true ownerAmmo=7 checks=418
+[cover]
+E2_NATIVE_KITS artifacts=43 all-registry-enchantments=43 batches=3 bytes=1848 no-alias-no-debit=86 (copy and restore, not activation of economic powers)
+E2_COVER_PASS age=20 before-expiry=true sourceBlocksUnchanged=16854 drops=0 checks=251
+[tactics]
+E2_TACTIC enchanted-duty weak+slow via legal Echo hit
+E2_TACTICS_PASS realBow=18 actual-arrows=1 enchanted-combat-relic=true axe-vs-shield=1 shield-raised=1 owner-ammo=7 checks=303
+[pvp]
+E3_FACING_PASS nativeRays=3 behindFeintTicks=8 maximumYawError=0.00 invalidDirection=false
+E3_PVP_PASS maxHP=38 original=28 owner-base20-armor+8=true ownerSkinMarker=7 sprints=2 ascending=4 descending=6 peakHeight=1.252 trueCrits=1 groundedHits=2 strongestCrit=9.00 normal=6.00 checks=403
+[dragon]
+E4_ARSENAL_PASS kind=dragon actualHits=1 latestDamage=12.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=936
+[duty]
+E4_ARSENAL_PASS kind=duty actualHits=1 latestDamage=8.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=825
+[scythe]
+E4_ARSENAL_PASS kind=scythe actualHits=2 latestDamage=12.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=1333
+[armorBelt]
+E4_ARSENAL_PASS kind=armorBelt actualHits=2 latestDamage=15.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=1531
+[hammer]
+E4_ARSENAL_PASS kind=hammer actualHits=1 latestDamage=11.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=495
+[berserk]
+E4_ARSENAL_PASS kind=berserk actualHits=0 latestDamage=0.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=1716
+[cleanse]
+E4_ARSENAL_PASS kind=cleanse actualHits=0 latestDamage=0.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=1531
+[cloak]
+E4_ARSENAL_PASS kind=cloak actualHits=0 latestDamage=0.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=603
+[totem]
+E4_ARSENAL_PASS kind=totem actualHits=0 latestDamage=0.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=1062
+[angle]
+E4_ARSENAL_PASS kind=angle actualHits=0 latestDamage=0.00 wornHPAfterHit=47.86 armor=20 chestPassive=true helmetNightVision=true copiedVanillaLegsAndBoots=true legalAbility=true ownerInventoryUnchanged=true drops=0 checks=610
+[cold two-JVM save/restore]
+E2_ROSTER_SEED nativeAge=63 introLeft=77
+E2_ROSTER_PASS mode=restore actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=968 checks=2385 respawn-rally=false friendly-hit-denied=false
+[fixture corrections]
+Earlier diagnostic arrow setup used an unvalidated midpoint and reported a nonspecific foreign-player HP change without recording the cause; discarded. A second setup used the actual free floor but compared the owner against 20 although the helper spawned a 160-HP character; also discarded. Final repeat used an explicit 20-HP player and visitor, checked floor/line geometry and native real projectile crossing, and sampled HP plus glowing. No change to release server between these attempts.
+[coverage]
+43 registered items and 43 enchantments tested for copy/restore, not 43 different active attacks. Listed native combat families used real hits or native effects as indicated. Utility-only actions excluded by design. No match against ten independent people/production claimed.

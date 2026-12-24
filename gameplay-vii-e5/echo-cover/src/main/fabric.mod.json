@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"copimine_echo_cover","version":"0.1.0-candidate","name":"CopiMine • Укрытие эха","environment":"*","depends":{"fabricloader":">=0.20.1","minecraft":"=26.4","copimine_rift":"*","fabric-object-builder-api-v1":"*"},"entrypoints":{"main":["me.copimine.waves.echo.EchoCurtain"]},"mixins":[{"config":"copimine-echo-cover.mixins.json","environment":"server"}]}

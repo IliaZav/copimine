@@ -1,0 +1,33 @@
+E7 exactly 200 server ticks at 20 TPS, real signed synthetic LAB; no author map or production tested.
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=87
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=116
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=145
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=174
+ten: E2_GROUP_RALLY native-respawn=true distance=1.1097055673599243 after=2
+ten: E2_ROSTER_PASS mode=ten actors=10 personal-deaths=2 native-kills=10 reached=BOSS_ACTIVE elapsed=1240 checks=15595 respawn-rally=true friendly-hit-denied=true
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=87
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=116
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=145
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=174
+solo: E2_ROSTER_PASS mode=solo actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1073 checks=3139 respawn-rally=false friendly-hit-denied=false
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=71
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=100
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=129
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=158
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=187
+reconnect: E2_ROSTER_PASS mode=reconnect actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1115 checks=3303 respawn-rally=false friendly-hit-denied=false
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+cold: E2_ROSTER_SEED nativeAge=63 introLeft=137 gen=1798109382983 actor=be74a108-4c8f-419b-96b0-e944bf055932
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=68
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=97
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=126
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=155
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=184
+cold: E2_ROSTER_PASS mode=restore actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1031 checks=2766 respawn-rally=false friendly-hit-denied=false
+Legacy E6 unfinished proof with left=77 at tick63 resumed E7 with left=137 at elapsed63; all 136 preceding ticks immune, battle on next tick. Pure test count 7532, native persistence assertions 31.

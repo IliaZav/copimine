@@ -1,0 +1,35 @@
+E7 universal verified current production input 539acc3d... (same actual user server+launcher). Candidate cc028e82...; both sides loaded locally. All tests are isolated native signed LAB; actual production apply is a separate operator action.
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=87
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=116
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=145
+ten: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=174
+ten: E2_GROUP_RALLY native-respawn=true distance=1.3796888589859009 after=2
+ten: E2_ROSTER_PASS mode=ten actors=10 personal-deaths=2 native-kills=10 reached=BOSS_ACTIVE elapsed=1240 checks=15594 respawn-rally=true friendly-hit-denied=true
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=87
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=116
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=145
+solo: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=174
+solo: E2_ROSTER_PASS mode=solo actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1073 checks=3146 respawn-rally=false friendly-hit-denied=false
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=71
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=100
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=129
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=158
+reconnect: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=187
+reconnect: E2_ROSTER_PASS mode=reconnect actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1115 checks=3460 respawn-rally=false friendly-hit-denied=false
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=29
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=58
+cold: E2_ROSTER_SEED nativeAge=63 introLeft=137 gen=1798109915869 actor=c4fc68ad-b53a-4b51-81d2-f9931fd8d1ca
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=71
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=100
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=129
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=158
+cold: E7_NATIVE_PRECOMBAT blocked native owner/actor attacks at age=187
+cold: E2_ROSTER_PASS mode=restore actors=1 personal-deaths=0 native-kills=1 reached=BOSS_ACTIVE elapsed=1031 checks=2772 respawn-rally=false friendly-hit-denied=false
+Complete E7 native logic 7532 checks plus 31 R1/native receipt/persistence checks including E6 incomplete intro migration.
+RiftService 267/276 identical R1-current; all VII methods unchanged before weave. Current-weaved semantic parity: 274/276, exactly recordParticipantDeath and trialHurtAllowed.
+2386 original entries identical; six audited classes and fabric.mod touched; original three nested components unchanged. Independent full universal rebuild and owned delta apply reproduced exact SHA.

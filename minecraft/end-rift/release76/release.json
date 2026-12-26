@@ -1,0 +1,8 @@
+{
+  "priorId": "ec7729a4f6ca4593",
+  "old": "e849d44fa6f8299bb285629195ab88e4a1d9edc3b07f125bcc491179d979f794",
+  "sha": "38abd232d1c7ee7db15eb07fc3b3921e30d64c3d092169065f6e48e1ec9c2f5f",
+  "filename": "CopiMine-0.15.2-rift-R76-26.4.jar",
+  "commit": "r76-civic-single-treasury",
+  "changelog": "CopiMine R76: единая казна, дневной лимит вывода, журнал операций, импичмент и мост /api/v1/civic/* для сайта."
+}

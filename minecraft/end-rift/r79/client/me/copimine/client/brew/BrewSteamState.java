@@ -1,0 +1,183 @@
+package me.copimine.client.brew;
+
+import java.lang.ref.WeakReference;
+import java.util.*;
+import me.copimine.fabric.brew.BrewWire;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+
+/** Client state cache + post-effect shader uniforms for the vanilla multiblock brewing lab. */
+public final class BrewSteamState {
+    public static final Identifier STEAM_PASS = Identifier.fromNamespaceAndPath("copimine", "lab_steam");
+
+    // Uniforms read by LabSteamUniform every frame (no allocation on hot path!).
+    public static float shaderDensity = 0f;
+    public static float shaderTime = 0f;
+    public static float shaderTintR = 0.88f;
+    public static float shaderTintG = 0.90f;
+    public static float shaderTintB = 0.86f;
+
+    public static final class RoomView {
+        public BrewWire.RoomFrame frame;
+        public long receivedTick;
+        public float smoothDensity;
+        public RoomView(BrewWire.RoomFrame frame, long tick) {
+            this.frame = frame;
+            this.receivedTick = tick;
+            this.smoothDensity = frame.density();
+        }
+    }
+
+    public static final class StillView {
+        public BrewWire.StillFrame frame;
+        public long receivedTick;
+        public float smoothPressure;
+        public float smoothTemp;
+        public float smoothFill;
+        public float valveAngle;
+        public float stirPulse;       // decays 1 -> 0 over ~45t
+        public float pressSlam;       // decays 1 -> 0 over ~16t
+        public float blastPulse;      // decays 1 -> 0 over ~28t
+        public float dropPulse;       // decays 1 -> 0 over ~24t
+        public int dropTint = 0xFFFFFF;
+        public int lastStirNonce;
+        public StillView(BrewWire.StillFrame frame, long tick) {
+            this.frame = frame;
+            this.receivedTick = tick;
+            this.smoothPressure = frame.pressure();
+            this.smoothTemp = frame.temp();
+            this.smoothFill = frame.outputFill();
+            this.valveAngle = frame.valveOpen() ? (float) Math.PI : 0f;
+            this.lastStirNonce = frame.stirNonce();
+        }
+    }
+
+    public record Burst(byte kind, BlockPos pos, int tint, float power, long bornTick) {}
+
+    private static WeakReference<ClientLevel> currentWorld = new WeakReference<>(null);
+    public static final Map<Long, RoomView> ROOMS = new LinkedHashMap<>();
+    public static final Map<BlockPos, StillView> STILLS = new LinkedHashMap<>();
+    public static final List<Burst> BURSTS = new ArrayList<>();
+
+    private BrewSteamState() {}
+
+    public static void ensureWorld(ClientLevel level) {
+        if (currentWorld.get() != level) {
+            clear();
+            currentWorld = new WeakReference<>(level);
+        }
+    }
+
+    public static void clear() {
+        ROOMS.clear();
+        STILLS.clear();
+        BURSTS.clear();
+        shaderDensity = 0f;
+    }
+
+    public static void acceptRoom(BrewWire.RoomFrame f) {
+        Minecraft m = Minecraft.getInstance();
+        if (m == null || m.level == null) return;
+        ensureWorld(m.level);
+        long now = m.level.getGameTime();
+        RoomView v = ROOMS.get(f.roomId());
+        if (v == null) {
+            ROOMS.put(f.roomId(), new RoomView(f, now));
+        } else {
+            v.frame = f;
+            v.receivedTick = now;
+        }
+    }
+
+    public static void acceptStill(BrewWire.StillFrame f) {
+        Minecraft m = Minecraft.getInstance();
+        if (m == null || m.level == null) return;
+        ensureWorld(m.level);
+        if (f.remove()) {
+            STILLS.remove(f.anchor());
+            return;
+        }
+        long now = m.level.getGameTime();
+        StillView v = STILLS.get(f.anchor());
+        if (v == null) {
+            STILLS.put(f.anchor(), new StillView(f, now));
+        } else {
+            if (f.stirNonce() != v.lastStirNonce) {
+                v.lastStirNonce = f.stirNonce();
+                v.stirPulse = 1.0f;
+            }
+            if (f.valveOpen() != v.frame.valveOpen()) {
+                v.blastPulse = f.valveOpen() ? 1.0f : 0.25f;
+            }
+            if (f.pressHits() != v.frame.pressHits()) {
+                v.pressSlam = 1.0f;
+            }
+            v.frame = f;
+            v.receivedTick = now;
+        }
+    }
+
+    public static void acceptEvent(BrewWire.EventFrame f) {
+        Minecraft m = Minecraft.getInstance();
+        if (m == null || m.level == null) return;
+        ensureWorld(m.level);
+        long now = m.level.getGameTime();
+        if (BURSTS.size() < 48) {
+            BURSTS.add(new Burst(f.kind(), f.pos(), f.tint(), f.power(), now));
+        }
+        // Trigger animated response on matching still view!
+        for (StillView sv : STILLS.values()) {
+            if (sv.frame.vats().contains(f.pos()) || sv.frame.anchor().equals(f.pos())
+                || f.pos().equals(sv.frame.valvePos()) || f.pos().equals(sv.frame.outputPos())) {
+                switch (f.kind()) {
+                    case BrewWire.EV_STIR -> sv.stirPulse = 1.0f;
+                    case BrewWire.EV_VALVE_BLAST -> sv.blastPulse = 1.0f;
+                    case BrewWire.EV_PRESS -> sv.pressSlam = 1.0f;
+                    case BrewWire.EV_DROP_IN -> { sv.dropPulse = 1.0f; sv.dropTint = f.tint(); }
+                }
+            }
+        }
+    }
+
+    /** Called once per frame from LabSteamWorldPass (GameRenderer#extract TAIL). */
+    public static void updateShader(GameRenderer renderer, float partialTick, boolean draw) {
+        var list = renderer.gameRenderState().requestedPostEffects;
+        list.remove(STEAM_PASS);
+        shaderDensity = 0f;
+        if (!draw) return;
+        Minecraft m = Minecraft.getInstance();
+        if (m == null || m.level == null || m.player == null || m.player.isSpectator() || !m.player.isAlive()) return;
+        ensureWorld(m.level);
+
+        double px = m.player.getX(), py = m.player.getEyeY(), pz = m.player.getZ();
+        long now = m.level.getGameTime();
+        float best = 0f;
+        int bestTint = 0xDDE5DC;
+        for (RoomView rv : ROOMS.values()) {
+            if (now - rv.receivedTick > 140) continue;
+            var f = rv.frame;
+            if (px >= f.minX() - 1.2 && px <= f.maxX() + 2.2
+                && py >= f.minY() - 0.8 && py <= f.maxY() + 1.8
+                && pz >= f.minZ() - 1.2 && pz <= f.maxZ() + 2.2) {
+                float d = rv.smoothDensity;
+                if (d > best) {
+                    best = d;
+                    bestTint = f.mixTint();
+                }
+            }
+        }
+        float scale = (float) m.options.screenEffectScale().get().doubleValue();
+        shaderDensity = Math.clamp(best * scale, 0f, 1f);
+        shaderTime = (float) ((now % 48000L + partialTick) * 0.05);
+        int sr = ((bestTint >> 16) & 255), sg = ((bestTint >> 8) & 255), sb = (bestTint & 255);
+        shaderTintR = (sr * 0.35f + 225f * 0.65f) / 255f;
+        shaderTintG = (sg * 0.35f + 228f * 0.65f) / 255f;
+        shaderTintB = (sb * 0.35f + 220f * 0.65f) / 255f;
+        if (shaderDensity > 0.02f) {
+            list.add(STEAM_PASS);
+        }
+    }
+}

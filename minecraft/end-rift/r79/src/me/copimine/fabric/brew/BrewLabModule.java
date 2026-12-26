@@ -1,0 +1,1098 @@
+package me.copimine.fabric.brew;
+
+import com.mojang.brigadier.CommandDispatcher;
+import java.util.*;
+import me.copimine.fabric.auth.AuthModule;
+import me.copimine.fabric.event.DungeonHabitat;
+import me.copimine.fabric.event.OwnedSurfaces;
+import me.copimine.fabric.narcotics.BrewRecipeBridge;
+import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LayeredCauldronBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Diegetic, zero-GUI, 100%-vanilla-block multiblock brewing laboratory.
+ *  - Decorative builds stay dormant (0 CPU) until an ingredient is explicitly added to a heated vat.
+ *  - Supports 1..9 cauldron vats, 24-block free-form copper pipes, physical/virtual valves,
+ *    submerged/outdoor exhausts, and swappable output modules (barrel, powder tray, smoking rack, tablet press).
+ *  - Room Merge merges 20+ stills in a single hangar into one shared room scan and packet stream.
+ */
+public final class BrewLabModule implements DedicatedServerModInitializer {
+    private static BrewLabModule INSTANCE;
+
+    private final Map<BlockPos, Still> stills = new LinkedHashMap<>();
+    private final Map<BlockPos, BlockPos> blockToAnchor = new HashMap<>();
+    private final BrewRoomManager rooms = new BrewRoomManager();
+    private final Random rng = new Random();
+    private final Map<UUID, Integer> lastFxActionTick = new HashMap<>();
+    private MinecraftServer server;
+
+    public static final class Still {
+        public final ServerLevel level;
+        public BrewGraph.Topology topo;
+        public final List<String> ingredientKeys = new ArrayList<>();
+        public String recipeId = BrewPalette.RAW_ID;
+        public int mixTint = 0x5E9AC7;
+        public int targetTint = 0x6AA86D;
+        public int fuelTicks = 0;
+        public int maxFuelTicks = 2400;
+        public float temperature = 0.08f; // 0..1.2
+        public float pressure = 0.0f;     // 0..1.2
+        public float overstoke = 0.0f;    // 0..100 (triggers 5-TNT blast at 100 when valve closed!)
+        public float progress = 0.0f;     // 0..1
+        public float cookSeconds = 48f;
+        public float quality = 0.55f;     // 0..1
+        public boolean valveOpen = false;
+        public int yieldCap = 2;
+        public boolean active = false;
+        public boolean wrongHeatWarned = false;
+        public int warnCooldown = 0;
+        public int boilTimer = 0;
+        public int waterBoilTicks = 0;
+        public int stirNonce = 0;
+        public int lastStirTick = -100;
+        public long batchTimestamp = 0L;
+        public long lastTopologyTick = -100;
+        public long lastSentTick = -100;
+
+        // Swappable module buffers
+        public float barrelFill = 0f;     // 0..1 (4 bottles max per full barrel)
+        public int barrelAgingTicks = 0;
+        public byte barrelAgingTier = 0;  // 0..3 (I..III)
+        public String barrelRecipeId = BrewPalette.RAW_ID;
+        public int barrelTint = 0x6AA86D;
+
+        public float powderFill = 0f;     // 0..1 crystalline crust on tray
+        public String powderRecipeId = BrewPalette.RAW_ID;
+        public int powderTint = 0xE6EEF5;
+
+        public int rackHerbs = 0;         // 0..4 hanging bundles
+        public float rackInfuse = 0f;     // 0..1 darkening/absorption
+        public int rackTint = 0x4FC45A;
+
+        public boolean pressLoaded = false;
+        public int pressHits = 0;         // 0..3 manual strikes
+        public String pressRecipeId = BrewPalette.RAW_ID;
+        public int pressTint = 0xDCEAF5;
+
+        public Still(ServerLevel level, BrewGraph.Topology topo) {
+            this.level = level;
+            this.topo = topo;
+            this.valveOpen = topo.hasPhysicalValve() && topo.valveOpenFromWorld();
+        }
+
+        public BlockPos anchor() { return topo.anchor(); }
+
+        public boolean isSleeping() {
+            return !active && fuelTicks <= 0 && temperature <= 0.14f && pressure <= 0.01f
+                && barrelFill <= 0.001f && powderFill <= 0.001f && rackHerbs <= 0 && !pressLoaded;
+        }
+
+        public float steamRate() {
+            if (!active && temperature < 0.35f) return 0f;
+            float base = Math.max(0f, temperature - 0.25f) * (0.65f + topo.vatCount() * 0.22f);
+            if (valveOpen) base *= 1.55f;
+            if (topo.oxidation() > 0.25f) base *= 1.0f + topo.oxidation() * 0.22f;
+            return base;
+        }
+
+        public float primaryOutputFill() {
+            return switch (topo.primaryOutputKind()) {
+                case BrewGraph.OUT_BARREL -> barrelFill;
+                case BrewGraph.OUT_POWDER -> powderFill;
+                case BrewGraph.OUT_RACK -> rackInfuse;
+                case BrewGraph.OUT_PRESS -> pressLoaded ? (0.25f + pressHits * 0.25f) : 0f;
+                default -> 0f;
+            };
+        }
+
+        public BrewWire.StillFrame toFrame(boolean remove) {
+            return new BrewWire.StillFrame(
+                topo.anchor(),
+                topo.vats(),
+                topo.pipes(),
+                topo.joints(),
+                topo.valvePos(),
+                valveOpen,
+                topo.hasPhysicalValve(),
+                topo.primaryOutputPos(),
+                topo.primaryOutputKind(),
+                primaryOutputFill(),
+                barrelAgingTier,
+                temperature,
+                pressure,
+                progress,
+                Math.clamp(fuelTicks / (float) maxFuelTicks, 0f, 1f),
+                topo.oxidation(),
+                active ? mixTint : (barrelFill > 0.01f ? barrelTint : mixTint),
+                ingredientKeys.size(),
+                topo.soulMode(),
+                active,
+                remove,
+                rackHerbs,
+                pressHits,
+                topo.waterLevelMax(),
+                stirNonce
+            );
+        }
+    }
+
+    public static BrewLabModule instance() { return INSTANCE; }
+
+    /** Called by ASM hook in Laboratory.lambda$register$6 so heated brewing cauldrons never open the old GUI. */
+    public static boolean interceptLegacyClick(Player player, Level level, BlockPos pos) {
+        if (INSTANCE == null || !(level instanceof ServerLevel sl) || !(player instanceof ServerPlayer sp)) {
+            return false;
+        }
+        // Check if this cauldron is already part of an active still OR has heat underneath -> handle diegetically!
+        Still existing = INSTANCE.findStillAt(sl, pos);
+        if (existing != null) {
+            INSTANCE.handleInteract(sp, sl, pos, InteractionHand.MAIN_HAND, sp.getMainHandItem());
+            return true;
+        }
+        if (BrewGraph.isCauldron(sl.getBlockState(pos))) {
+            BrewGraph.Topology t = BrewGraph.scan(sl, pos);
+            if (t != null && !t.heatBeds().isEmpty()) {
+                // Empty-hand click on a dormant heated cauldron gives tactile diegetic feedback (no GUI!).
+                if (sp.isShiftKeyDown() && sp.getMainHandItem().is(Items.AMETHYST_SHARD)
+                    && sp.permissions().hasPermission(Permissions.COMMANDS_ADMIN)) {
+                    return false; // op-only legacy panel escape hatch
+                }
+                INSTANCE.sendHint(sp, "Брось или нажми ПКМ ингредиентом, чтобы начать варку");
+                sl.playSound(null, pos, SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, SoundSource.BLOCKS, 0.4f, 1.15f);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void onInitializeServer() {
+        INSTANCE = this;
+        ServerLifecycleEvents.SERVER_STARTED.register(s -> this.server = s);
+        ServerLifecycleEvents.SERVER_STOPPING.register(s -> {
+            stills.clear();
+            blockToAnchor.clear();
+            rooms.clear();
+            lastFxActionTick.clear();
+            this.server = null;
+        });
+        ServerTickEvents.END_SERVER_TICK.register(this::onTick);
+        UseBlockCallback.EVENT.register(this::onUseBlock);
+        PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, be) -> {
+            if (world instanceof ServerLevel sl) {
+                rooms.markDirtyNear(sl, pos);
+                Still s = findStillAt(sl, pos);
+                if (s != null) {
+                    s.lastTopologyTick = -100;
+                    refreshTopology(s, sl.getGameTime());
+                }
+            }
+        });
+        CommandRegistrationCallback.EVENT.register(this::registerCommands);
+        System.out.println("COPIMINE_BREW_LAB_READY mode=vanilla_multiblock room_merge=true max_vats=" + BrewGraph.MAX_VATS);
+    }
+
+    private void registerCommands(CommandDispatcher<CommandSourceStack> disp,
+                                  net.minecraft.commands.CommandBuildContext ctx,
+                                  Commands.CommandSelection sel) {
+        disp.register(Commands.literal("cmbrew")
+            .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
+            .then(Commands.literal("status").executes(c -> {
+                c.getSource().sendSuccess(() -> Component.literal(
+                    "BrewLab: stills=" + stills.size() + " rooms=" + rooms.rooms().size()
+                        + " blasts=" + rooms.queuedBlastCount()), false);
+                return 1;
+            }))
+            .then(Commands.literal("cool").executes(c -> {
+                int n = 0;
+                for (Still s : stills.values()) {
+                    s.pressure = 0f; s.overstoke = 0f; s.temperature = 0.2f; n++;
+                }
+                int count = n;
+                c.getSource().sendSuccess(() -> Component.literal("Охлаждено установок: " + count), false);
+                return 1;
+            }))
+            .then(Commands.literal("wash").executes(c -> {
+                for (BrewRoomManager.Room r : rooms.rooms()) r.residues.clear();
+                c.getSource().sendSuccess(() -> Component.literal("Весь налёт очищен."), false);
+                return 1;
+            }))
+        );
+    }
+
+    private Still findStillAt(ServerLevel level, BlockPos pos) {
+        BlockPos anchor = blockToAnchor.get(pos);
+        if (anchor != null) {
+            Still s = stills.get(anchor);
+            if (s != null && s.level == level) return s;
+        }
+        return null;
+    }
+
+    private Still getOrCreateStill(ServerLevel level, BlockPos cauldronPos, long nowTick) {
+        Still existing = findStillAt(level, cauldronPos);
+        if (existing != null) return existing;
+        BrewGraph.Topology topo = BrewGraph.scan(level, cauldronPos);
+        if (topo == null) return null;
+        Still byAnchor = stills.get(topo.anchor());
+        if (byAnchor != null && byAnchor.level == level) {
+            byAnchor.topo = topo;
+            indexStill(byAnchor);
+            return byAnchor;
+        }
+        Still s = new Still(level, topo);
+        s.lastTopologyTick = nowTick;
+        stills.put(topo.anchor(), s);
+        indexStill(s);
+        rooms.attachOrMerge(level, topo.anchor(), topo.exhausts(), nowTick);
+        return s;
+    }
+
+    private void indexStill(Still s) {
+        blockToAnchor.entrySet().removeIf(e -> e.getValue().equals(s.anchor()));
+        for (BlockPos p : s.topo.vats()) blockToAnchor.put(p, s.anchor());
+        for (BlockPos p : s.topo.pipes()) blockToAnchor.put(p, s.anchor());
+        for (BlockPos p : s.topo.collars()) blockToAnchor.put(p, s.anchor());
+        for (BlockPos p : s.topo.heatBeds()) blockToAnchor.put(p, s.anchor());
+        if (s.topo.valvePos() != null) blockToAnchor.put(s.topo.valvePos(), s.anchor());
+        if (s.topo.barrelPos() != null) blockToAnchor.put(s.topo.barrelPos(), s.anchor());
+        if (s.topo.powderPos() != null) blockToAnchor.put(s.topo.powderPos(), s.anchor());
+        if (s.topo.rackPos() != null) blockToAnchor.put(s.topo.rackPos(), s.anchor());
+        if (s.topo.pressPos() != null) blockToAnchor.put(s.topo.pressPos(), s.anchor());
+    }
+
+    private void removeStill(Still s) {
+        stills.remove(s.anchor());
+        blockToAnchor.entrySet().removeIf(e -> e.getValue().equals(s.anchor()));
+        rooms.detachStill(s.anchor());
+        broadcastStill(s, true);
+    }
+
+    private void refreshTopology(Still s, long nowTick) {
+        BlockPos seed = null;
+        for (BlockPos v : s.topo.vats()) {
+            if (s.level.hasChunkAt(v) && BrewGraph.isCauldron(s.level.getBlockState(v))) {
+                seed = v; break;
+            }
+        }
+        if (seed == null) {
+            removeStill(s);
+            return;
+        }
+        BrewGraph.Topology next = BrewGraph.scan(s.level, seed);
+        if (next == null) {
+            removeStill(s);
+            return;
+        }
+        BlockPos oldAnchor = s.anchor();
+        s.topo = next;
+        s.lastTopologyTick = nowTick;
+        if (!oldAnchor.equals(next.anchor())) {
+            stills.remove(oldAnchor);
+            rooms.detachStill(oldAnchor);
+            stills.put(next.anchor(), s);
+            rooms.attachOrMerge(s.level, next.anchor(), next.exhausts(), nowTick);
+        }
+        if (next.hasPhysicalValve()) {
+            s.valveOpen = next.valveOpenFromWorld();
+        }
+        indexStill(s);
+    }
+
+    private InteractionResult onUseBlock(Player player, Level level, InteractionHand hand, BlockHitResult hit) {
+        if (level.isClientSide() || hand != InteractionHand.MAIN_HAND || !(player instanceof ServerPlayer sp)) {
+            return InteractionResult.PASS;
+        }
+        if (!AuthModule.isAuthenticated(sp)) return InteractionResult.PASS;
+        BlockPos pos = hit.getBlockPos();
+        if (!level.hasChunkAt(pos)) return InteractionResult.PASS;
+        return handleInteract(sp, (ServerLevel) level, pos, hand, sp.getItemInHand(hand));
+    }
+
+    private InteractionResult handleInteract(ServerPlayer sp, ServerLevel sl, BlockPos pos,
+                                             InteractionHand hand, ItemStack stack) {
+        long nowTick = sl.getGameTime();
+        // Debounce double-firing inside 2 ticks.
+        Integer last = lastFxActionTick.get(sp.getUUID());
+        if (last != null && Math.abs((int) (nowTick - last)) < 2) return InteractionResult.PASS;
+
+        BlockState state = sl.getBlockState(pos);
+
+        // 1. Wash soot/condensation with wet sponge / sponge / water bucket on any stained wall.
+        if (BrewPalette.isWashItem(stack) && !BrewGraph.isCauldron(state)) {
+            int cleaned = rooms.washResidueNear(sl, pos);
+            if (cleaned > 0) {
+                lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                sl.playSound(null, pos, SoundEvents.SPONGE_ABSORB, SoundSource.BLOCKS, 0.9f, 1.1f);
+                sendEvent(sl, pos, BrewWire.EV_WASH, 0x9AD8FF, 1.0f, 0);
+                sendHint(sp, "Смыто пятен налёта: " + cleaned);
+                return InteractionResult.SUCCESS;
+            }
+        }
+
+        Still s = findStillAt(sl, pos);
+
+        // 2. Active/known still interactions (pipes, valve, outputs, heat, vat).
+        if (s != null) {
+            // Physical valve lever or tripwire hook: let vanilla toggle lever, sync valve state right after!
+            if (s.topo.hasPhysicalValve() && pos.equals(s.topo.valvePos())) {
+                s.valveOpen = !s.valveOpen;
+                lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                onValveToggle(sl, sp, s, pos);
+                return InteractionResult.PASS; // vanilla flips the lever handle!
+            }
+            // Virtual brass wheel valve on pipe joint.
+            if (!s.topo.hasPhysicalValve() && pos.equals(s.topo.valvePos())
+                && !BrewGraph.isCauldron(state) && BrewPalette.isWrenchOrValveItem(stack)) {
+                s.valveOpen = !s.valveOpen;
+                lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                onValveToggle(sl, sp, s, pos);
+                return InteractionResult.SUCCESS;
+            }
+            // Barrel output: bottle finished distillate with aging bonus!
+            if (pos.equals(s.topo.barrelPos())) {
+                if (stack.is(Items.GLASS_BOTTLE) && s.barrelFill >= 0.24f) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    if (!sp.getAbilities().instabuild) stack.shrink(1);
+                    ItemStack bottle = buildProductStack(s.barrelRecipeId, BrewGraph.OUT_BARREL, s.barrelAgingTier, s.quality, s.batchTimestamp);
+                    giveOrDrop(sp, bottle);
+                    s.barrelFill = Math.max(0f, s.barrelFill - 0.25f);
+                    if (s.barrelFill < 0.05f) { s.barrelAgingTicks = 0; s.barrelAgingTier = 0; }
+                    sl.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 1.0f, 0.95f + s.barrelAgingTier * 0.12f);
+                    sendEvent(sl, pos, BrewWire.EV_BOTTLE, s.barrelTint, 1.0f + s.barrelAgingTier * 0.2f, 0);
+                    sendHint(sp, "Налито: " + BrewPalette.displayName(s.barrelRecipeId)
+                        + (s.barrelAgingTier > 0 ? " " + BrewPalette.agingRoman(s.barrelAgingTier) : ""));
+                    broadcastStill(s, false);
+                    return InteractionResult.SUCCESS;
+                }
+                if (s.barrelFill > 0.01f) {
+                    sendHint(sp, "Бочка: " + Math.round(s.barrelFill * 100) + "% · выдержка "
+                        + (s.barrelAgingTier == 0 ? "свежее" : BrewPalette.agingRoman(s.barrelAgingTier))
+                        + " (ПКМ пустой бутылкой)");
+                    return InteractionResult.PASS;
+                }
+            }
+            // Powder evaporation tray: scrape crystallized crust.
+            if (pos.equals(s.topo.powderPos()) && s.powderFill >= 0.45f && BrewPalette.isScrapeTool(stack)) {
+                lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                ItemStack out = buildProductStack(s.powderRecipeId, BrewGraph.OUT_POWDER, (byte) 0, s.quality, s.batchTimestamp);
+                giveOrDrop(sp, out);
+                s.powderFill = Math.max(0f, s.powderFill - 0.50f);
+                sl.playSound(null, pos, SoundEvents.BRUSH_GRAVEL_COMPLETED, SoundSource.BLOCKS, 1.0f, 1.25f);
+                sendEvent(sl, pos, BrewWire.EV_SCRAPE, s.powderTint, 1.0f, 0);
+                sendHint(sp, "Соскоблен порошок: " + BrewPalette.displayName(s.powderRecipeId));
+                broadcastStill(s, false);
+                return InteractionResult.SUCCESS;
+            }
+            // Smoking rack: hang herbs, or roll infused herbs with paper!
+            if (pos.equals(s.topo.rackPos())) {
+                if (BrewPalette.isSmokeHerb(stack) && s.rackHerbs < 4) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    if (!sp.getAbilities().instabuild) stack.shrink(1);
+                    s.rackHerbs++;
+                    s.rackTint = BrewPalette.blendTint(s.rackTint, BrewPalette.ingredientTint(stack), 0.5f);
+                    sl.playSound(null, pos, SoundEvents.BRUSH_SAND, SoundSource.BLOCKS, 0.8f, 1.15f);
+                    sendEvent(sl, pos, BrewWire.EV_HANG, s.rackTint, 0.8f, 0);
+                    sendHint(sp, "Подвешено на сушилку: " + s.rackHerbs + "/4");
+                    broadcastStill(s, false);
+                    return InteractionResult.SUCCESS;
+                }
+                if (stack.is(Items.PAPER) && s.rackHerbs > 0 && s.rackInfuse >= 0.65f) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    if (!sp.getAbilities().instabuild) stack.shrink(1);
+                    s.rackHerbs--;
+                    if (s.rackHerbs == 0) s.rackInfuse = 0f;
+                    ItemStack blend = buildProductStack(s.recipeId, BrewGraph.OUT_RACK, (byte) 0, s.quality, s.batchTimestamp);
+                    giveOrDrop(sp, blend);
+                    sl.playSound(null, pos, SoundEvents.BRUSH_SAND_COMPLETED, SoundSource.BLOCKS, 0.9f, 1.3f);
+                    sendEvent(sl, pos, BrewWire.EV_ROLL, s.mixTint, 1.0f, 0);
+                    sendHint(sp, "Скручена курительная смесь!");
+                    broadcastStill(s, false);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+            // Tablet press (anvil / smithing table): load binder/powder, then 3 manual hammer strikes!
+            if (pos.equals(s.topo.pressPos())) {
+                if (!s.pressLoaded && !stack.isEmpty() && (stack.is(Items.SUGAR) || stack.is(Items.GLOWSTONE_DUST)
+                    || stack.is(Items.QUARTZ) || stack.getItem() == BrewRecipeBridge.itemFor(s.recipeId)
+                    || BrewPalette.isSmokeHerb(stack) || stack.is(Items.BONE_MEAL))) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    if (!sp.getAbilities().instabuild) stack.shrink(1);
+                    s.pressLoaded = true;
+                    s.pressHits = 0;
+                    s.pressRecipeId = s.recipeId;
+                    s.pressTint = s.mixTint;
+                    sl.playSound(null, pos, SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 0.7f, 1.35f);
+                    sendEvent(sl, pos, BrewWire.EV_PRESS, s.pressTint, 0.35f, 0);
+                    sendHint(sp, "Загружено в пресс: ударь ПКМ ещё 3 раза");
+                    broadcastStill(s, false);
+                    return InteractionResult.SUCCESS;
+                }
+                if (s.pressLoaded) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    s.pressHits++;
+                    sl.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.9f, 0.9f + s.pressHits * 0.16f);
+                    sendEvent(sl, pos, BrewWire.EV_PRESS, s.pressTint, 0.5f + s.pressHits * 0.25f, 0);
+                    if (s.pressHits >= 3) {
+                        s.pressLoaded = false;
+                        s.pressHits = 0;
+                        ItemStack pills = buildProductStack(s.pressRecipeId, BrewGraph.OUT_PRESS, (byte) 0, s.quality, s.batchTimestamp);
+                        pills.setCount(Math.min(4, Math.max(1, s.yieldCap)));
+                        giveOrDrop(sp, pills);
+                        sl.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.9f, 1.4f);
+                        sendHint(sp, "Отпрессовано таблеток: " + pills.getCount());
+                    } else {
+                        sendHint(sp, "Пресс: удар " + s.pressHits + "/3");
+                    }
+                    broadcastStill(s, false);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+            // Stoke heat bed under vat.
+            if (s.topo.heatBeds().contains(pos)) {
+                int addFuel = BrewPalette.fuelTicks(stack);
+                if (addFuel > 0) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    stoke(sp, sl, s, pos, stack, addFuel);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+        }
+
+        // 3. Cauldron interaction (can wake/create a new still if heated!).
+        if (BrewGraph.isCauldron(state)) {
+            BrewGraph.Topology probe = (s != null) ? s.topo : BrewGraph.scan(sl, pos);
+            if (probe == null || probe.heatBeds().isEmpty()) {
+                return InteractionResult.PASS; // Cold cauldron stays 100% vanilla!
+            }
+            // Water bucket tops up water & slightly cools runaway pressure!
+            if (stack.is(Items.WATER_BUCKET)) {
+                if (s != null) {
+                    s.pressure = Math.max(0f, s.pressure - 0.32f);
+                    s.overstoke = Math.max(0f, s.overstoke - 35f);
+                    s.temperature = Math.max(0.18f, s.temperature - 0.24f);
+                    sl.playSound(null, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.8f, 1.15f);
+                    sendEvent(sl, pos, BrewWire.EV_SPLASH, 0x4EA3FF, 1.0f, 0);
+                    sendHint(sp, "Вода долита · давление сброшено");
+                    broadcastStill(s, false);
+                }
+                return InteractionResult.PASS; // let vanilla fill cauldron & swap bucket!
+            }
+            // Fuel stoking directly on cauldron rim too.
+            int fuel = BrewPalette.fuelTicks(stack);
+            if (fuel > 0 && !stack.is(Items.BLAZE_POWDER)) { // blaze powder is also a classic ingredient!
+                Still st = getOrCreateStill(sl, pos, nowTick);
+                if (st != null) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    stoke(sp, sl, st, pos, stack, fuel);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+            // Stir active brew with tool or empty hand!
+            if (s != null && s.active && (stack.isEmpty() || BrewPalette.isStirTool(stack))) {
+                lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                s.stirNonce++;
+                s.lastStirTick = (int) nowTick;
+                s.quality = Math.min(1.0f, s.quality + 0.045f);
+                s.pressure = Math.max(0f, s.pressure - 0.08f);
+                s.progress = Math.min(1.0f, s.progress + 0.028f);
+                sl.playSound(null, pos, SoundEvents.PLAYER_SPLASH, SoundSource.BLOCKS, 0.55f, 1.2f + rng.nextFloat() * 0.2f);
+                sendEvent(sl, pos, BrewWire.EV_STIR, s.mixTint, 1.0f, 0);
+                if (s.progress >= 0.99f && s.topo.primaryOutputKind() == BrewGraph.OUT_NONE) {
+                    completeToPlayerOrCauldron(sl, sp, s);
+                } else {
+                    sendHint(sp, formatStatus(s));
+                }
+                broadcastStill(s, false);
+                return InteractionResult.SUCCESS;
+            }
+            // Glass bottle on finished brew with no barrel attached: direct siphon fallback!
+            if (s != null && s.active && stack.is(Items.GLASS_BOTTLE) && s.progress >= 0.95f) {
+                lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                if (!sp.getAbilities().instabuild) stack.shrink(1);
+                ItemStack out = buildProductStack(s.recipeId, BrewGraph.OUT_BARREL, (byte) 0, s.quality, s.batchTimestamp);
+                giveOrDrop(sp, out);
+                sl.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 0.95f, 1.0f);
+                sendEvent(sl, pos, BrewWire.EV_BOTTLE, s.mixTint, 0.9f, 0);
+                finishBatchReset(sl, s);
+                return InteractionResult.SUCCESS;
+            }
+            // Adding an ingredient (requires water in vat!) wakes/creates the still!
+            if (!stack.isEmpty() && BrewGraph.waterLevel(state) > 0 && !stack.is(Items.GLASS_BOTTLE)
+                && !stack.is(Items.BUCKET) && !stack.is(Items.WATER_BUCKET) && !stack.is(Items.LAVA_BUCKET)) {
+                if (s != null && s.ingredientKeys.size() >= 6) {
+                    sendHint(sp, "Чан полон (6/6 ингредиентов) — помешивай или жди дистилляции");
+                    return InteractionResult.SUCCESS;
+                }
+                Still st = getOrCreateStill(sl, pos, nowTick);
+                if (st != null) {
+                    lastFxActionTick.put(sp.getUUID(), (int) nowTick);
+                    addIngredient(sp, sl, st, pos, stack, nowTick);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+        }
+        return InteractionResult.PASS;
+    }
+
+    private void onValveToggle(ServerLevel sl, ServerPlayer sp, Still s, BlockPos pos) {
+        if (s.valveOpen) {
+            float drop = 0.24f + Math.min(0.18f, s.pressure * 0.22f);
+            s.pressure = Math.max(0f, s.pressure - drop);
+            s.overstoke = Math.max(0f, s.overstoke - 28f);
+            sl.playSound(null, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 1.0f, 1.45f);
+            sl.playSound(null, pos, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.9f, 0.9f);
+            sendEvent(sl, pos, BrewWire.EV_VALVE_BLAST, BrewPalette.steamTint(s.mixTint), Math.max(0.6f, s.pressure + 0.5f), 0);
+            sendHint(sp, "Клапан ОТКРЫТ · давление " + Math.round(s.pressure * 100) + "%");
+        } else {
+            sl.playSound(null, pos, SoundEvents.LEVER_CLICK, SoundSource.BLOCKS, 0.9f, 0.65f);
+            sendHint(sp, "Клапан ЗАКРЫТ · давление " + Math.round(s.pressure * 100) + "%");
+        }
+        broadcastStill(s, false);
+    }
+
+    private void stoke(ServerPlayer sp, ServerLevel sl, Still s, BlockPos pos, ItemStack stack, int addFuel) {
+        if (!sp.getAbilities().instabuild) {
+            if (stack.is(Items.LAVA_BUCKET)) {
+                sp.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
+            } else {
+                stack.shrink(1);
+            }
+        }
+        s.fuelTicks = Math.min(s.maxFuelTicks * 2, s.fuelTicks + addFuel);
+        s.temperature = Math.min(1.2f, s.temperature + BrewPalette.fuelHeatBoost(stack));
+        if (s.pressure >= 0.90f && !s.valveOpen) {
+            // Continuing to deliberately stoke an unvented boiler at peak pressure drives the 5-TNT blast!
+            s.overstoke = Math.min(100f, s.overstoke + 28f);
+            s.pressure = Math.min(1.2f, s.pressure + 0.14f);
+        }
+        sl.playSound(null, pos, SoundEvents.LAVA_POP, SoundSource.BLOCKS, 0.85f, 0.85f + rng.nextFloat() * 0.2f);
+        sendEvent(sl, pos, BrewWire.EV_FUEL, 0xFF8C2E, Math.min(1.6f, 0.6f + s.temperature), 0);
+        sendHint(sp, "Топка подогрета · жар " + Math.round(Math.min(100, s.temperature * 100)) + "% · давление " + Math.round(Math.min(100, s.pressure * 100)) + "%");
+        broadcastStill(s, false);
+    }
+
+    private void addIngredient(ServerPlayer sp, ServerLevel sl, Still s, BlockPos pos, ItemStack stack, long nowTick) {
+        String key = BrewRecipeBridge.ingredientKey(stack);
+        if (key.isEmpty()) key = BrewGraph.blockPath(Blocks.CAULDRON.defaultBlockState());
+        int ingTint = BrewPalette.ingredientTint(stack);
+        boolean wasPotion = stack.is(Items.POTION);
+        if (!sp.getAbilities().instabuild) stack.shrink(1);
+        if (wasPotion) giveOrDrop(sp, new ItemStack(Items.GLASS_BOTTLE));
+
+        s.ingredientKeys.add(key);
+        if (s.fuelTicks < 200) s.fuelTicks = Math.max(s.fuelTicks, 450); // initial burner embers warm the pot
+        s.temperature = Math.max(s.temperature, 0.36f);
+        s.mixTint = BrewPalette.blendTint(s.mixTint, ingTint, 1.0f / Math.max(1.5f, s.ingredientKeys.size() * 0.7f));
+        s.batchTimestamp = System.currentTimeMillis();
+
+        if (s.ingredientKeys.size() >= 3) {
+            BrewRecipeBridge.MatchResult mr = BrewRecipeBridge.match(s.ingredientKeys, s.topo.soulMode());
+            if (mr.known() && !mr.wrongHeat()) {
+                s.recipeId = mr.id();
+                s.targetTint = BrewPalette.tint(mr.id());
+                s.cookSeconds = mr.seconds();
+                s.yieldCap = Math.min(6, mr.yieldLimit() + (s.topo.vatCount() >= 4 ? 1 : 0));
+                s.quality = Math.max(s.quality, Math.max(0.3f, 0.85f - mr.errors() * 0.16f));
+                s.active = true;
+            } else {
+                if (mr.wrongHeat() && !s.wrongHeatWarned) {
+                    s.wrongHeatWarned = true;
+                    sendHint(sp, "Рецепт требует другой жар (огонь душ / обычный огонь)!");
+                }
+                s.recipeId = BrewPalette.RAW_ID;
+                s.targetTint = ingTint;
+                s.cookSeconds = 42f;
+                s.yieldCap = Math.min(4, 1 + s.topo.vatCount() / 3);
+                s.active = true;
+            }
+            s.mixTint = BrewPalette.blendTint(s.mixTint, s.targetTint, 0.35f);
+        }
+
+        sl.playSound(null, pos, SoundEvents.PLAYER_SPLASH, SoundSource.BLOCKS, 0.65f, 1.0f + s.ingredientKeys.size() * 0.08f);
+        sendEvent(sl, pos, BrewWire.EV_DROP_IN, ingTint, 1.0f, 0);
+        if (s.active) {
+            sendHint(sp, "Варка пошла (" + s.ingredientKeys.size() + " ингр.) · " + BrewPalette.displayName(s.recipeId));
+        } else {
+            sendHint(sp, "Добавлено в чан: " + s.ingredientKeys.size() + "/3 для старта реакции");
+        }
+        broadcastStill(s, false);
+    }
+
+    private void onTick(MinecraftServer srv) {
+        long now = srv.overworld().getGameTime();
+        // 1. Execute queued staggered explosions (max 1 per 8 ticks!).
+        BrewRoomManager.PendingBlast blast = rooms.pollReadyBlast(now);
+        if (blast != null) {
+            executeSafeBlast(blast);
+        }
+
+        if (stills.isEmpty() && rooms.rooms().isEmpty()) return;
+
+        // 2. Refresh Room Merge BFS inside strict round-robin budget (<=3 rooms / tick).
+        rooms.refreshBudget(now, anchor -> {
+            Still st = stills.get(anchor);
+            return st == null ? List.of() : st.topo.exhausts();
+        });
+
+        // 3. Tick active stills (sleeping stills removed automatically -> 0 CPU!).
+        var toRemove = new ArrayList<Still>();
+        var roomSteamSum = new HashMap<Long, Float>();
+        var roomTintSum = new HashMap<Long, int[]>();
+        var toDetonate = new ArrayList<Still>();
+        var toRupture = new ArrayList<Still>();
+
+        for (Still s : stills.values()) {
+            if (!s.level.hasChunkAt(s.anchor())) continue;
+            if (now - s.lastTopologyTick >= 60) {
+                refreshTopology(s, now);
+                if (!stills.containsKey(s.anchor())) continue;
+            }
+            if (s.isSleeping()) {
+                toRemove.add(s);
+                continue;
+            }
+
+            // Pick up dropped items falling into bubbling cauldrons every 10 ticks!
+            if (now % 10 == 0 && s.ingredientKeys.size() < 6) {
+                absorbDroppedItems(s, now);
+            }
+
+            float dt = 1f / 20f;
+            boolean hasHeat = !s.topo.heatBeds().isEmpty();
+            float shellResist = 1.0f + s.topo.shellBonus();
+
+            if (s.fuelTicks > 0 && hasHeat) {
+                s.fuelTicks--;
+                float targetTemp = Math.min(1.12f, 0.44f + s.topo.heatPower() * 0.42f);
+                s.temperature += (targetTemp - s.temperature) * 0.012f;
+            } else {
+                // No fuel / fire extinguished -> cools smoothly so nobody explodes accidentally!
+                s.temperature = Math.max(0.06f, s.temperature - 0.018f * dt);
+                s.pressure = Math.max(0f, s.pressure - 0.045f * dt);
+                s.overstoke = Math.max(0f, s.overstoke - 2.0f * dt);
+            }
+
+            // Active reaction physics
+            if (s.active) {
+                int water = s.topo.waterLevelMax();
+                float dryMult = water <= 0 ? 2.4f : 1.0f;
+
+                float pressGain = Math.max(0f, s.temperature - 0.36f) * (0.042f / shellResist) * dryMult;
+                if (s.topo.oxidation() > 0.4f) pressGain *= 1.12f;
+                float pressDrop = s.valveOpen ? 0.095f : (s.topo.hasOutdoorExhaust() ? 0.036f : (s.topo.hasWaterScrubber() ? 0.028f : 0.012f));
+                s.pressure = Math.clamp(s.pressure + (pressGain - pressDrop) * dt, 0f, 1.2f);
+
+                // Slowly cook batch
+                if (water > 0 && s.temperature >= 0.30f) {
+                    float rate = (0.65f + s.temperature * 0.7f) / Math.max(18f, s.cookSeconds);
+                    s.progress = Math.min(1f, s.progress + rate * dt);
+                    s.mixTint = BrewPalette.blendTint(s.mixTint, s.targetTint, 0.02f * dt);
+                    s.waterBoilTicks++;
+                    if (s.waterBoilTicks >= 640) {
+                        s.waterBoilTicks = 0;
+                        evaporateOneLayer(s);
+                    }
+                }
+
+                // Condense product into attached output module!
+                if (s.progress >= 0.85f && water > 0) {
+                    float distillRate = (0.08f + Math.max(0f, s.temperature - 0.3f) * 0.08f) * dt;
+                    if (s.topo.barrelPos() != null) {
+                        s.barrelFill = Math.min(1f, s.barrelFill + distillRate);
+                        s.barrelRecipeId = s.recipeId;
+                        s.barrelTint = s.targetTint;
+                    }
+                    if (s.topo.powderPos() != null) {
+                        s.powderFill = Math.min(1f, s.powderFill + distillRate * 1.1f);
+                        s.powderRecipeId = s.recipeId;
+                        s.powderTint = BrewPalette.blendTint(s.targetTint, 0xF5F8FC, 0.45f);
+                    }
+                    if (s.progress >= 1.0f && s.topo.primaryOutputKind() != BrewGraph.OUT_NONE) {
+                        // Batch distilled into output -> reset vat cleanly, keep output aging!
+                        s.progress = 0f;
+                        s.active = false;
+                        s.ingredientKeys.clear();
+                        s.level.playSound(null, s.anchor(), SoundEvents.BREWING_STAND_BREW, SoundSource.BLOCKS, 0.7f, 1.25f);
+                    }
+                }
+
+                // Warning sounds at 60..95% pressure
+                if (s.warnCooldown > 0) s.warnCooldown--;
+                if (s.pressure >= 0.80f && s.warnCooldown == 0) {
+                    s.warnCooldown = s.pressure >= 0.92f ? 18 : 34;
+                    s.level.playSound(null, s.topo.valvePos() != null ? s.topo.valvePos() : s.anchor(),
+                        SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 0.85f, s.pressure >= 0.92f ? 1.8f : 1.35f);
+                    sendEvent(s.level, s.anchor(), BrewWire.EV_BOIL_WARN, 0xFF5522, s.pressure, 0);
+                } else if (s.pressure >= 0.60f && s.warnCooldown == 0) {
+                    s.warnCooldown = 55;
+                    s.level.playSound(null, s.anchor(), SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.45f, 1.75f);
+                }
+
+                // Overheat ladder: 95-100% rupture (~1 TNT), continued stoking closed valve -> 5-TNT blast!
+                if (s.pressure >= 0.95f && !s.valveOpen && s.fuelTicks > 0 && hasHeat) {
+                    s.boilTimer++;
+                    s.overstoke = Math.min(100f, s.overstoke + 4.5f * dt);
+                    if (s.overstoke >= 100f) {
+                        toDetonate.add(s);
+                    } else if (s.boilTimer >= 360) { // ~18 s warning grace!
+                        toRupture.add(s);
+                    }
+                } else {
+                    s.boilTimer = Math.max(0, s.boilTimer - 2);
+                }
+            }
+
+            // Barrel aging (I -> II -> III)
+            if (s.barrelFill >= 0.24f && s.barrelAgingTier < 3) {
+                s.barrelAgingTicks++;
+                if (s.barrelAgingTicks >= 1200 && s.barrelAgingTier == 0) s.barrelAgingTier = 1;
+                else if (s.barrelAgingTicks >= 3000 && s.barrelAgingTier == 1) s.barrelAgingTier = 2;
+                else if (s.barrelAgingTicks >= 5400 && s.barrelAgingTier == 2) s.barrelAgingTier = 3;
+            }
+
+            // Smoking rack infusion from steam
+            if (s.rackHerbs > 0 && (s.steamRate() > 0.05f || (rooms.roomForAnchor(s.anchor()) != null && rooms.roomForAnchor(s.anchor()).density > 0.15f))) {
+                s.rackInfuse = Math.min(1f, s.rackInfuse + 0.03f * dt);
+            }
+
+            // Accumulate into merged room
+            BrewRoomManager.Room r = rooms.roomForAnchor(s.anchor());
+            if (r != null) {
+                roomSteamSum.merge(r.id, s.steamRate(), Float::sum);
+                int[] acc = roomTintSum.computeIfAbsent(r.id, k -> new int[4]);
+                int t = s.mixTint;
+                acc[0] += (t >> 16) & 255;
+                acc[1] += (t >> 8) & 255;
+                acc[2] += t & 255;
+                acc[3]++;
+            }
+
+            if (now - s.lastSentTick >= 12) {
+                broadcastStill(s, false);
+                s.lastSentTick = now;
+            }
+        }
+
+        // Queue ruptures & 5-TNT detonations cleanly into the staggered cascade queue!
+        for (Still s : toDetonate) {
+            removeStill(s);
+            rooms.enqueueBlast(s.level, s.anchor(), 7.8f, true, now);
+        }
+        for (Still s : toRupture) {
+            removeStill(s);
+            rooms.enqueueBlast(s.level, s.anchor(), 4.0f, false, now);
+        }
+        for (Still s : toRemove) {
+            removeStill(s);
+        }
+
+        // 4. Step room density, residue deposits, effects, and 1-packet-per-room sync (every 20t)!
+        if (now % 20 == 0) {
+            for (BrewRoomManager.Room r : rooms.rooms()) {
+                float sum = roomSteamSum.getOrDefault(r.id, 0f);
+                float combined = BrewRoomManager.combinedSteamRate(sum, r.stillAnchors.size(), r.volume);
+                r.density = BrewRoomManager.stepDensity(r.density, combined, r.ventFactor, 1.0f);
+                int[] tc = roomTintSum.get(r.id);
+                if (tc != null && tc[3] > 0) {
+                    int nr = tc[0] / tc[3], ng = tc[1] / tc[3], nb = tc[2] / tc[3];
+                    r.mixTint = BrewPalette.blendTint(r.mixTint, (nr << 16) | (ng << 8) | nb, 0.25f);
+                }
+                if (r.density >= 0.42f && rng.nextFloat() < r.density * 0.45f) {
+                    rooms.maybeDepositResidue(r, rng);
+                }
+                applyRoomEffects(r);
+
+                boolean changed = Math.abs(r.density - r.lastSentDensity) >= 0.03f
+                    || r.residues.size() != r.lastSentResidue
+                    || now - r.lastSentTick >= 40;
+                if (changed) {
+                    broadcastRoom(r);
+                    r.lastSentTick = now;
+                    r.lastSentDensity = r.density;
+                    r.lastSentResidue = r.residues.size();
+                }
+                // Distant rooftop chimney plume clue (36..72 blocks) every 40t!
+                if (now % 40 == 0 && r.density > 0.12f) {
+                    for (int i = 0; i < r.exhausts.size(); i++) {
+                        if (r.exhaustTypes.get(i) == BrewGraph.EXHAUST_OUTDOOR) {
+                            sendFarPlume(r.level, r.exhausts.get(i), BrewPalette.steamTint(r.mixTint), r.density);
+                        }
+                    }
+                }
+            }
+            rooms.pruneIdleRooms();
+        }
+    }
+
+    private void absorbDroppedItems(Still s, long now) {
+        if (s.topo.vats().isEmpty()) return;
+        for (BlockPos v : s.topo.vats()) {
+            if (BrewGraph.waterLevel(s.level.getBlockState(v)) <= 0) continue;
+            AABB box = new AABB(v.getX(), v.getY(), v.getZ(), v.getX() + 1, v.getY() + 1.25, v.getZ() + 1);
+            List<ItemEntity> items = s.level.getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && !e.getItem().isEmpty());
+            for (ItemEntity ent : items) {
+                ItemStack st = ent.getItem();
+                if (st.is(Items.GLASS_BOTTLE) || st.is(Items.BUCKET) || st.is(Items.WATER_BUCKET) || BrewPalette.fuelTicks(st) > 0 && !st.is(Items.BLAZE_POWDER)) {
+                    continue;
+                }
+                if (s.ingredientKeys.size() >= 6) break;
+                ItemStack one = st.copyWithCount(1);
+                String key = BrewRecipeBridge.ingredientKey(one);
+                if (key.isEmpty()) continue;
+                int tint = BrewPalette.ingredientTint(one);
+                st.shrink(1);
+                if (st.isEmpty()) ent.discard();
+                s.ingredientKeys.add(key);
+                s.mixTint = BrewPalette.blendTint(s.mixTint, tint, 0.35f);
+                if (s.ingredientKeys.size() >= 3 && !s.active) {
+                    BrewRecipeBridge.MatchResult mr = BrewRecipeBridge.match(s.ingredientKeys, s.topo.soulMode());
+                    if (mr.known() && !mr.wrongHeat()) {
+                        s.recipeId = mr.id(); s.targetTint = BrewPalette.tint(mr.id());
+                        s.cookSeconds = mr.seconds(); s.yieldCap = mr.yieldLimit();
+                    } else {
+                        s.recipeId = BrewPalette.RAW_ID; s.targetTint = tint; s.cookSeconds = 42f;
+                    }
+                    s.active = true;
+                    s.batchTimestamp = System.currentTimeMillis();
+                }
+                s.level.playSound(null, v, SoundEvents.PLAYER_SPLASH, SoundSource.BLOCKS, 0.55f, 1.1f);
+                sendEvent(s.level, v, BrewWire.EV_DROP_IN, tint, 0.9f, 0);
+                broadcastStill(s, false);
+            }
+        }
+    }
+
+    private void evaporateOneLayer(Still s) {
+        for (BlockPos v : s.topo.vats()) {
+            BlockState bs = s.level.getBlockState(v);
+            if (!bs.is(Blocks.WATER_CAULDRON)) continue;
+            int lvl = bs.getValue(LayeredCauldronBlock.LEVEL);
+            if (lvl > 1) {
+                s.level.setBlock(v, bs.setValue(LayeredCauldronBlock.LEVEL, lvl - 1), 3);
+            } else {
+                s.level.setBlock(v, Blocks.CAULDRON.defaultBlockState(), 3);
+            }
+            return;
+        }
+    }
+
+    private void completeToPlayerOrCauldron(ServerLevel sl, ServerPlayer sp, Still s) {
+        ItemStack out = buildProductStack(s.recipeId, BrewGraph.OUT_BARREL, (byte) 0, s.quality, s.batchTimestamp);
+        out.setCount(Math.max(1, Math.min(s.yieldCap, Math.round(1 + s.quality * 1.4f))));
+        giveOrDrop(sp, out);
+        sl.playSound(null, s.anchor(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.9f, 1.35f);
+        sendHint(sp, "Партия готова: " + BrewPalette.displayName(s.recipeId) + " ×" + out.getCount());
+        finishBatchReset(sl, s);
+    }
+
+    private void finishBatchReset(ServerLevel sl, Still s) {
+        s.active = false;
+        s.progress = 0f;
+        s.ingredientKeys.clear();
+        s.wrongHeatWarned = false;
+        broadcastStill(s, false);
+    }
+
+    private void applyRoomEffects(BrewRoomManager.Room r) {
+        if (r.density < 0.22f) return;
+        AABB box = new AABB(r.minX - 0.5, r.minY - 0.5, r.minZ - 0.5, r.maxX + 1.5, r.maxY + 1.5, r.maxZ + 1.5);
+        for (ServerPlayer sp : r.level.getEntitiesOfClass(ServerPlayer.class, box, p -> p.isAlive() && !p.isSpectator())) {
+            boolean masked = hasMask(sp);
+            float eff = masked ? r.density * 0.42f : r.density;
+            if (eff >= 0.45f) {
+                sp.addEffect(new MobEffectInstance(MobEffects.NAUSEA, 90, 0, true, false, true));
+            }
+            if (eff >= 0.70f) {
+                sp.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 80, 0, true, false, true));
+                if (rng.nextFloat() < 0.45f) {
+                    sp.addEffect(new MobEffectInstance(MobEffects.POISON, 50, 0, true, false, true));
+                }
+            }
+            if (eff >= 0.94f) {
+                sp.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 80, 1, true, false, true));
+                sp.addEffect(new MobEffectInstance(MobEffects.HUNGER, 80, 1, true, false, true));
+            }
+        }
+    }
+
+    private static boolean hasMask(ServerPlayer sp) {
+        return BrewPalette.isMaskItem(sp.getOffhandItem())
+            || BrewPalette.isMaskItem(sp.getItemBySlot(EquipmentSlot.HEAD));
+    }
+
+    private boolean isProtectedFromBlast(ServerLevel level, BlockPos pos) {
+        if (OwnedSurfaces.owned(level, pos)) return true;
+        if (DungeonHabitat.prevents(level, MobCategory.MONSTER, pos)) return true;
+        for (Direction d : Direction.values()) {
+            if (OwnedSurfaces.owned(level, pos.relative(d, 4))) return true;
+        }
+        return false;
+    }
+
+    private void executeSafeBlast(BrewRoomManager.PendingBlast b) {
+        ServerLevel sl = b.level();
+        BlockPos pos = b.pos();
+        if (!sl.hasChunkAt(pos)) return;
+        boolean protectedZone = isProtectedFromBlast(sl, pos);
+        Level.ExplosionInteraction mode = protectedZone
+            ? Level.ExplosionInteraction.NONE
+            : Level.ExplosionInteraction.BLOCK;
+        // Remove cauldron core cleanly on rupture/detonation so it visually blows apart.
+        if (!protectedZone && (sl.getBlockState(pos).is(Blocks.WATER_CAULDRON) || sl.getBlockState(pos).is(Blocks.CAULDRON))) {
+            sl.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        }
+        sl.explode(null, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, b.power(),
+            b.fullMoonshine() && !protectedZone, mode);
+        sl.sendParticles(b.fullMoonshine() ? ParticleTypes.CAMPFIRE_SIGNAL_SMOKE : ParticleTypes.WHITE_SMOKE,
+            pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, b.fullMoonshine() ? 36 : 16, 1.5, 1.2, 1.5, 0.06);
+        sl.sendParticles(ParticleTypes.LAVA, pos.getX() + 0.5, pos.getY() + 0.8, pos.getZ() + 0.5,
+            b.fullMoonshine() ? 28 : 10, 1.2, 0.9, 1.2, 0.14);
+        sendEvent(sl, pos, b.fullMoonshine() ? BrewWire.EV_DETONATE : BrewWire.EV_RUPTURE, 0xFF6622, b.fullMoonshine() ? 2.2f : 1.1f, 0);
+        // Chain-react any neighboring active stills inside 5 blocks via staggered queue!
+        if (b.fullMoonshine()) {
+            var nearby = new ArrayList<Still>();
+            for (Still other : stills.values()) {
+                if (other.level == sl && other.anchor().distSqr(pos) <= 25.0) {
+                    other.pressure = Math.max(other.pressure, 1.05f);
+                    other.overstoke = 100f;
+                    nearby.add(other);
+                }
+            }
+            for (Still other : nearby) {
+                removeStill(other);
+                rooms.enqueueBlast(sl, other.anchor(), 7.8f, true, sl.getGameTime());
+            }
+        }
+        rooms.markDirtyNear(sl, pos);
+    }
+
+    private ItemStack buildProductStack(String id, byte outputKind, byte agingTier, float quality, long batchTs) {
+        ItemStack real = BrewRecipeBridge.createProduct(id, 1);
+        ItemStack stack = real.isEmpty() ? new ItemStack(Items.POTION, 1) : real;
+        String baseName = BrewPalette.displayName(id);
+        String suffix = BrewPalette.productSuffix(outputKind);
+        String age = agingTier > 0 ? " " + BrewPalette.agingRoman(agingTier) : "";
+        stack.set(DataComponents.CUSTOM_NAME, Component.literal(baseName + " (" + suffix + ")" + age));
+        int pct = Math.clamp(Math.round(quality * 100 + agingTier * 7), 15, 100);
+        String batchCode = Long.toHexString((batchTs == 0 ? System.currentTimeMillis() : batchTs) & 0xFFFFF).toUpperCase();
+        stack.set(DataComponents.LORE, new ItemLore(List.of(
+            Component.literal("Чистота: " + pct + "% · Партия #" + batchCode),
+            Component.literal("Форма: " + suffix + (agingTier > 0 ? " · выдержка " + age : ""))
+        )));
+        CompoundTag tag = new CompoundTag();
+        tag.putString("cm_brew_id", id == null ? BrewPalette.RAW_ID : id);
+        tag.putString("cm_brew_form", suffix);
+        tag.putInt("cm_brew_aging", agingTier);
+        tag.putInt("cm_brew_quality", pct);
+        tag.putString("cm_brew_batch", batchCode);
+        stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        return stack;
+    }
+
+    private static void giveOrDrop(ServerPlayer sp, ItemStack stack) {
+        if (!sp.getInventory().add(stack) && !stack.isEmpty()) {
+            ItemEntity drop = new ItemEntity(sp.level(), sp.getX(), sp.getY() + 0.3, sp.getZ(), stack);
+            drop.setTarget(sp.getUUID());
+            sp.level().addFreshEntity(drop);
+        }
+    }
+
+    private static String formatStatus(Still s) {
+        return BrewPalette.displayName(s.recipeId)
+            + " · " + Math.round(s.progress * 100) + "%"
+            + " · жар " + Math.round(Math.min(100, s.temperature * 100)) + "%"
+            + " · давл " + Math.round(Math.min(100, s.pressure * 100)) + "%";
+    }
+
+    private static void sendHint(ServerPlayer sp, String text) {
+        sp.sendSystemMessage(Component.literal(text), true);
+    }
+
+    private void broadcastRoom(BrewRoomManager.Room r) {
+        BrewWire.RoomFrame f = r.toFrame();
+        double cx = (r.minX + r.maxX) * 0.5, cy = (r.minY + r.maxY) * 0.5, cz = (r.minZ + r.maxZ) * 0.5;
+        for (ServerPlayer sp : r.level.players()) {
+            if (sp.distanceToSqr(cx, cy, cz) <= 36.0 * 36.0) {
+                ServerPlayNetworking.send(sp, f);
+            }
+        }
+    }
+
+    private void broadcastStill(Still s, boolean remove) {
+        BrewWire.StillFrame f = s.toFrame(remove);
+        BlockPos a = s.anchor();
+        for (ServerPlayer sp : s.level.players()) {
+            if (sp.distanceToSqr(a.getX() + 0.5, a.getY() + 0.5, a.getZ() + 0.5) <= 34.0 * 34.0) {
+                ServerPlayNetworking.send(sp, f);
+            }
+        }
+    }
+
+    private void sendEvent(ServerLevel sl, BlockPos pos, byte kind, int tint, float power, int dir) {
+        var f = new BrewWire.EventFrame(kind, pos.immutable(), tint, power, dir);
+        for (ServerPlayer sp : sl.players()) {
+            if (sp.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 40.0 * 40.0) {
+                ServerPlayNetworking.send(sp, f);
+            }
+        }
+    }
+
+    private void sendFarPlume(ServerLevel sl, BlockPos pos, int tint, float density) {
+        var f = new BrewWire.EventFrame(BrewWire.EV_PLUME_FAR, pos.immutable(), tint, density, 0);
+        for (ServerPlayer sp : sl.players()) {
+            double d2 = sp.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+            if (d2 >= 28.0 * 28.0 && d2 <= 72.0 * 72.0) {
+                ServerPlayNetworking.send(sp, f);
+            }
+        }
+    }
+
+    // Read-only accessors for headless tests
+    public int activeStillCount() { return stills.size(); }
+    public BrewRoomManager roomManager() { return rooms; }
+    public Still stillAt(BlockPos pos) {
+        BlockPos a = blockToAnchor.get(pos);
+        return a == null ? null : stills.get(a);
+    }
+}

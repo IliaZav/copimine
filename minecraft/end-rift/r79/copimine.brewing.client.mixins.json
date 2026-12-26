@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "me.copimine.client.brew.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "LabSteamWorldPass",
+    "LabSteamUniform"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,1100 @@
+mod anticheat;
+mod api;
+mod config;
+mod console;
+mod crash;
+mod installer;
+mod mc_runner;
+mod modrinth;
+mod oauth;
+mod p2p;
+mod updater;
+
+pub fn run_preflight_self_check() -> bool {
+    if !api::is_valid_semver(APP_VERSION) {
+        return false;
+    }
+    if reqwest::Client::builder().use_rustls_tls().build().is_err() {
+        return false;
+    }
+    if config::app_data_dir().as_os_str().is_empty() {
+        return false;
+    }
+    let test_val = serde_json::json!({ "ok": true, "v": APP_VERSION });
+    if serde_json::from_str::<serde_json::Value>(&test_val.to_string()).is_err() {
+        return false;
+    }
+    true
+}
+
+pub fn run_update_job(job_path: &std::path::Path) -> bool {
+    updater::run_update_job_file(job_path)
+}
+
+pub fn run_legacy_apply_update(pid: u32, src: std::path::PathBuf, dst: std::path::PathBuf) -> bool {
+    updater::run_legacy_apply_update(pid, src, dst)
+}
+
+pub fn run_quiet_uninstall(install_dir: &std::path::Path) -> bool {
+    installer::perform_uninstall(install_dir, false, false, false, None).is_ok()
+}
+
+pub fn run_headless_install_test(install_dir: &std::path::Path) -> Result<serde_json::Value, String> {
+    installer::perform_install(install_dir, true, true, false, None)
+}
+
+pub fn run_headless_uninstall_test(install_dir: &std::path::Path) -> Result<serde_json::Value, String> {
+    installer::perform_uninstall(install_dir, false, false, false, None)
+}
+
+use api::{is_newer_version, ApiClient};
+use config::{ConfigStore, APP_VERSION, TARGET_FABRIC_LOADER, TARGET_MC_VERSION};
+use console::DevConsole;
+use mc_runner::GameRunner;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+struct AppState {
+    config: Arc<ConfigStore>,
+    api: ApiClient,
+    console: DevConsole,
+    runner: GameRunner,
+    oauth: oauth::OAuthFlow,
+    p2p: p2p::P2pSeeder,
+    manifest: Arc<RwLock<serde_json::Value>>,
+}
+
+fn format_auth(profile: Option<&serde_json::Value>, api: &ApiClient) -> serde_json::Value {
+    let Some(raw_p) = profile else {
+        return serde_json::json!({
+            "authenticated": false,
+            "mcLinked": false,
+            "linked": false,
+            "userId": "",
+            "login": "",
+            "displayName": "Гость",
+            "mcName": "",
+            "mcUuid": "",
+            "skinHeadUrl": "assets/px/head-player.png",
+            "blocked": false,
+            "blockedReason": "",
+            "blockedUntil": 0
+        });
+    };
+    let p = raw_p
+        .get("account")
+        .filter(|x| x.is_object())
+        .unwrap_or(raw_p);
+    let mut obj = p.as_object().cloned().unwrap_or_default();
+    let head_raw = obj
+        .get("skinHeadUrl")
+        .or_else(|| obj.get("skinUrl"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("");
+    let head = if head_raw.starts_with('/') {
+        api.resolve_url(head_raw)
+    } else if head_raw.is_empty() {
+        "assets/px/head-player.png".to_string()
+    } else {
+        head_raw.to_string()
+    };
+    let mc_linked = obj.get("linked").and_then(|x| x.as_bool()).unwrap_or(false);
+    let authed = obj.get("userId").and_then(|x| x.as_str()).map(|s| !s.is_empty()).unwrap_or(false)
+        || obj.get("login").and_then(|x| x.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
+    obj.insert("skinHeadUrl".into(), serde_json::json!(head));
+    obj.insert("authenticated".into(), serde_json::json!(authed));
+    obj.insert("mcLinked".into(), serde_json::json!(mc_linked));
+    obj.insert("linked".into(), serde_json::json!(mc_linked));
+    serde_json::Value::Object(obj)
+}
+
+pub async fn enrich_auth_avatar(auth: &mut serde_json::Value, api: &ApiClient) {
+    let url = auth
+        .get("skinHeadUrl")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    if url.starts_with("https://") || url.starts_with("http://") {
+        if let Some(data_url) = api.fetch_avatar_data_url(&url).await {
+            if let Some(map) = auth.as_object_mut() {
+                map.insert("skinHeadUrl".into(), serde_json::json!(data_url));
+            }
+        }
+    }
+}
+
+fn register_self_launcher_for_p2p(
+    manifest: &serde_json::Value,
+    p2p: &p2p::P2pSeeder,
+    console: &DevConsole,
+) {
+    let Some(l) = manifest.get("launcher") else {
+        return;
+    };
+    let sha256 = l.get("sha256").and_then(|x| x.as_str()).unwrap_or("").trim().to_ascii_lowercase();
+    if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return;
+    }
+    let remote_ver = l.get("version").and_then(|x| x.as_str()).unwrap_or("");
+    if is_newer_version(remote_ver, APP_VERSION) {
+        return;
+    }
+    let Ok(exe_path) = std::env::current_exe() else {
+        return;
+    };
+    let Ok(meta) = std::fs::metadata(&exe_path) else {
+        return;
+    };
+    let expected_bytes = l.get("bytes").and_then(|x| x.as_u64()).unwrap_or(0);
+    if expected_bytes > 0 && meta.len() != expected_bytes {
+        return;
+    }
+    if p2p.shared_hashes().iter().any(|h| h == &sha256) {
+        return;
+    }
+    if anticheat::sha256_file(&exe_path).ok().as_deref() == Some(sha256.as_str()) {
+        let block_size = l.get("blockSize").and_then(|x| x.as_u64()).unwrap_or(2 * 1024 * 1024);
+        p2p.register_verified_file(&sha256, exe_path, meta.len(), block_size);
+        console.info("p2p", format!("Лаунчер v{} добавлен в P2P-раздачу.", APP_VERSION));
+    }
+}
+
+#[tauri::command]
+async fn get_bootstrap(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let settings = state.config.get();
+    let data_dir = state.config.data_dir();
+    updater::cleanup_stale_update_files(&data_dir);
+    let manifest = state.api.get_manifest().await;
+    *state.manifest.write().unwrap() = manifest.clone();
+    register_self_launcher_for_p2p(&manifest, &state.p2p, &state.console);
+    let (profile, bans) = state.api.fetch_profile_and_bans().await;
+    let flushed = state.api.flush_telemetry().await;
+    if flushed > 0 {
+        state.console.info("telemetry", format!("Отправлено отложенных событий: {}", flushed));
+    }
+    if settings.send_crash_reports {
+        let _ = crash::flush_pending_crashes(&state.api, &state.console).await;
+    }
+    let pending_consent_crash = if !settings.crash_consent_asked {
+        crash::load_pending_consent()
+    } else {
+        None
+    };
+    let server = state.api.get_public_status().await;
+    let update_status = updater::build_update_status(&manifest, &data_dir);
+    let rollback_notice = updater::consume_rollback_notice(&data_dir);
+    let mut auth = format_auth(profile.as_ref(), &state.api);
+    enrich_auth_avatar(&mut auth, &state.api).await;
+    Ok(serde_json::json!({
+        "ok": true,
+        "launcherVersion": APP_VERSION,
+        "engine": "rust-tauri2",
+        "settings": settings.to_ui_json(),
+        "auth": auth,
+        "manifest": manifest,
+        "server": server,
+        "bans": bans,
+        "updateStatus": update_status,
+        "rollbackNotice": rollback_notice,
+        "logs": state.console.get_logs(),
+        "pendingConsentCrash": pending_consent_crash,
+        "gameState": {
+            "state": if state.runner.is_running() { "running" } else { "idle" }
+        }
+    }))
+}
+
+#[tauri::command]
+async fn refresh_state(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let manifest = state.api.get_manifest().await;
+    *state.manifest.write().unwrap() = manifest.clone();
+    let (profile, bans) = state.api.fetch_profile_and_bans().await;
+    let server = state.api.get_public_status().await;
+    let mut auth = format_auth(profile.as_ref(), &state.api);
+    enrich_auth_avatar(&mut auth, &state.api).await;
+    state.console.emit_event("auth_state", auth.clone());
+    state.console.emit_event("bans_updated", bans.clone());
+    Ok(serde_json::json!({
+        "ok": true,
+        "manifest": manifest,
+        "auth": auth,
+        "server": server,
+        "bans": bans
+    }))
+}
+
+#[tauri::command]
+async fn start_oauth_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mode: Option<String>,
+) -> Result<serde_json::Value, String> {
+    state
+        .oauth
+        .start(
+            app,
+            state.api.clone(),
+            state.console.clone(),
+            mode.unwrap_or_else(|| "login".into()),
+            format_auth,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn cancel_oauth_login(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    state.oauth.cancel().await;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+#[tauri::command]
+async fn start_device_auth(state: State<'_, AppState>, mode: Option<String>) -> Result<serde_json::Value, String> {
+    let body = serde_json::json!({
+        "deviceName": "CopiMine Rust Launcher",
+        "osName": if cfg!(windows) { "Windows" } else { "Linux" },
+        "mode": mode.unwrap_or_else(|| "login".into()),
+    });
+    state.api.post_json("/api/v1/launcher/device/start", body, None).await
+}
+
+#[tauri::command]
+async fn poll_device_auth(state: State<'_, AppState>, device_code: String) -> Result<serde_json::Value, String> {
+    let res = state
+        .api
+        .post_json(
+            "/api/v1/launcher/device/poll",
+            serde_json::json!({ "deviceCode": device_code }),
+            None,
+        )
+        .await?;
+    if res.get("status").and_then(|x| x.as_str()) == Some("approved") {
+        let acc = res.get("accessToken").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let ref_tok = res.get("refreshToken").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        if !acc.is_empty() {
+            state.api.save_tokens(acc, ref_tok);
+        }
+        let (profile, bans) = state.api.fetch_profile_and_bans().await;
+        let mut auth = format_auth(profile.as_ref(), &state.api);
+        enrich_auth_avatar(&mut auth, &state.api).await;
+        state.console.emit_event("auth_state", auth.clone());
+        state.console.emit_event("bans_updated", bans.clone());
+        return Ok(serde_json::json!({ "ok": true, "status": "approved", "auth": auth, "bans": bans }));
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+async fn logout(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let tokens = state.api.get_tokens();
+    if !tokens.access_token.is_empty() {
+        let _ = state
+            .api
+            .post_json("/api/v1/launcher/logout", serde_json::json!({}), Some(&tokens.access_token))
+            .await;
+    }
+    state.api.clear_tokens();
+    let auth = format_auth(None, &state.api);
+    let bans = serde_json::json!({ "ok": true, "banned": false, "bans": [] });
+    state.console.emit_event("auth_state", auth.clone());
+    state.console.emit_event("bans_updated", bans.clone());
+    Ok(serde_json::json!({ "ok": true, "auth": auth, "bans": bans }))
+}
+
+#[tauri::command]
+async fn check_updates(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let settings = state.config.get();
+    let manifest = state.api.get_manifest().await;
+    *state.manifest.write().unwrap() = manifest.clone();
+    if manifest.get("ok").and_then(|x| x.as_bool()) == Some(false) {
+        state.console.error("updater", "Манифест недоступен.");
+        return Ok(serde_json::json!({
+            "ok": false,
+            "error": "manifest_unavailable",
+            "message": "Не удалось получить манифест с сервера."
+        }));
+    }
+    let gdir = PathBuf::from(&settings.game_dir);
+    let mods_updated = match mc_runner::sync_required_mods(&state.api, &gdir, &manifest, &state.console, &state.p2p, settings.p2p_enabled).await {
+        Ok(list) => list,
+        Err(e) => {
+            state.console.error("updater", format!("Ошибка обновления модов: {}", e));
+            let rep = crash::build_crash_report(
+                "update_error",
+                &e,
+                None,
+                manifest.get("mod").and_then(|m| m.get("version")).and_then(|x| x.as_str()).unwrap_or(""),
+                "",
+                "",
+                &state.console.format_tail(120),
+            );
+            let _ = crash::handle_crash_with_consent(&state.api, &state.console, &state.config, rep).await;
+            return Ok(serde_json::json!({ "ok": false, "error": "update_failed", "message": e }));
+        }
+    };
+    let update_status = updater::build_update_status(&manifest, &state.config.data_dir());
+    let launcher_avail = update_status
+        .get("launcherUpdateAvailable")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    let force_update = update_status
+        .get("forceUpdate")
+        .and_then(|x| x.as_bool())
+        .unwrap_or(false);
+    let remote_l_ver = manifest
+        .get("launcher")
+        .and_then(|l| l.get("version"))
+        .and_then(|x| x.as_str())
+        .unwrap_or(APP_VERSION);
+    if !launcher_avail {
+        register_self_launcher_for_p2p(&manifest, &state.p2p, &state.console);
+    }
+    let mod_ver = manifest.get("mod").and_then(|m| m.get("version")).and_then(|x| x.as_str()).unwrap_or("0.15.2");
+    let message = if launcher_avail {
+        if force_update {
+            format!("Требуется обязательное обновление лаунчера v{}.", remote_l_ver)
+        } else {
+            format!("Доступно обновление лаунчера v{}.", remote_l_ver)
+        }
+    } else if !mods_updated.is_empty() {
+        format!("Обновлено модов: {}", mods_updated.join(", "))
+    } else {
+        format!("Актуальная версия CopiMine {} (MC {}, Fabric {})", mod_ver, TARGET_MC_VERSION, TARGET_FABRIC_LOADER)
+    };
+    Ok(serde_json::json!({
+        "ok": true,
+        "modsUpdated": mods_updated,
+        "updateAvailable": !mods_updated.is_empty(),
+        "launcherUpdateAvailable": launcher_avail,
+        "forceUpdate": force_update,
+        "minLauncherVersion": update_status.get("minLauncherVersion"),
+        "updateMode": update_status.get("updateMode"),
+        "suppressedFailedVersion": update_status.get("suppressedFailedVersion"),
+        "failedReason": update_status.get("failedReason"),
+        "launcherRelease": manifest.get("launcher"),
+        "currentVersion": APP_VERSION,
+        "remoteVersion": remote_l_ver,
+        "message": message
+    }))
+}
+
+#[tauri::command]
+async fn apply_launcher_update(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let settings = state.config.get();
+    let data_dir = state.config.data_dir();
+    let manifest = state.api.get_manifest().await;
+    *state.manifest.write().unwrap() = manifest.clone();
+    let Some(spec) = updater::parse_release_spec(&manifest, APP_VERSION) else {
+        return Ok(serde_json::json!({ "ok": false, "message": "Нет корректных данных об обновлении лаунчера." }));
+    };
+    if !is_newer_version(&spec.version, APP_VERSION) {
+        return Ok(serde_json::json!({
+            "ok": true,
+            "started": false,
+            "message": format!("Установлена актуальная версия v{}.", APP_VERSION)
+        }));
+    }
+    let clean_ver = spec.version.clone();
+    if spec.url.is_empty() {
+        return Ok(serde_json::json!({ "ok": false, "message": "Ссылка на обновление отсутствует." }));
+    }
+    if spec.sha256.len() != 64 || !spec.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(serde_json::json!({ "ok": false, "message": "Обновление отклонено: отсутствует контрольный отпечаток SHA-256." }));
+    }
+    let filename = format!("CopimineLauncher-{}.exe", clean_ver);
+    let staged = data_dir.join(&filename);
+    let _ = std::fs::remove_file(&staged);
+
+    let peers = if settings.p2p_enabled && !spec.blocks.is_empty() {
+        p2p::fetch_peers(&state.api, &spec.sha256, state.p2p.local_port()).await
+    } else {
+        Vec::new()
+    };
+    let peer_count = peers.len();
+    if peer_count > 0 {
+        state.console.info("p2p", format!("Обновление лаунчера v{}: сервер + пиры ({}).", clean_ver, peer_count));
+    } else {
+        state.console.info("updater", format!("Загрузка обновления лаунчера v{} с сервера…", clean_ver));
+    }
+
+    let dl_res = p2p::download_hybrid_p2p(
+        &state.api,
+        &spec.url,
+        &staged,
+        &spec.sha256,
+        spec.bytes,
+        spec.block_size,
+        &spec.blocks,
+        &peers,
+        |dl, tot, mbps, pct, fp, fs_c| {
+            let eta_sec = if mbps > 0.05 && tot > dl {
+                ((tot - dl) as f64 / (1024.0 * 1024.0)) / mbps
+            } else {
+                0.0
+            };
+            state.console.emit_event(
+                "update_progress",
+                serde_json::json!({
+                    "active": true,
+                    "mode": "launcher",
+                    "pct": pct,
+                    "speedMbps": mbps,
+                    "etaSec": eta_sec.round(),
+                    "downloadedMb": (dl as f64 / 1048576.0 * 10.0).round() / 10.0,
+                    "totalMb": (tot as f64 / 1048576.0 * 10.0).round() / 10.0,
+                    "fromPeers": fp,
+                    "fromServer": fs_c,
+                    "peerCount": peer_count,
+                    "filename": filename,
+                    "version": clean_ver
+                }),
+            );
+        },
+    )
+    .await;
+
+    let (from_p, from_s) = match dl_res {
+        Ok((_sz, _s256, _s1, fp, fs_c)) => (fp, fs_c),
+        Err(primary_err) => {
+            updater::log_line(&data_dir, &format!("Primary/P2P download failed for v{}: {}", clean_ver, primary_err));
+            state.console.warn("updater", format!("Основная загрузка не удалась ({}). Пробуем резервные каналы…", primary_err));
+            let _ = std::fs::remove_file(&staged);
+
+            let mut candidates: Vec<String> = Vec::with_capacity(1 + spec.mirrors.len());
+            candidates.push(spec.url.clone());
+            candidates.extend(spec.mirrors.iter().cloned());
+
+            let mut last_err = primary_err;
+            let mut succeeded = false;
+            for (idx, candidate_url) in candidates.iter().enumerate() {
+                let _ = std::fs::remove_file(&staged);
+                state.console.info("updater", format!("Запасная загрузка ({}/{})…", idx + 1, candidates.len()));
+                let fallback_res = state
+                    .api
+                    .download_file(candidate_url, &staged, &spec.sha256, "", |dl, tot, mbps, pct| {
+                        let eta_sec = if mbps > 0.05 && tot > dl {
+                            ((tot - dl) as f64 / (1024.0 * 1024.0)) / mbps
+                        } else {
+                            0.0
+                        };
+                        state.console.emit_event(
+                            "update_progress",
+                            serde_json::json!({
+                                "active": true,
+                                "mode": "launcher",
+                                "pct": pct,
+                                "speedMbps": mbps,
+                                "etaSec": eta_sec.round(),
+                                "downloadedMb": (dl as f64 / 1048576.0 * 10.0).round() / 10.0,
+                                "totalMb": (tot as f64 / 1048576.0 * 10.0).round() / 10.0,
+                                "fromPeers": 0,
+                                "fromServer": 1,
+                                "peerCount": 0,
+                                "filename": filename,
+                                "version": clean_ver
+                            }),
+                        );
+                    })
+                    .await;
+                match fallback_res {
+                    Ok(_) => {
+                        succeeded = true;
+                        break;
+                    }
+                    Err(e) => {
+                        updater::log_line(&data_dir, &format!("Mirror {} failed: {}", candidate_url, e));
+                        last_err = e;
+                    }
+                }
+            }
+            if !succeeded {
+                let _ = std::fs::remove_file(&staged);
+                state.console.error("updater", last_err.clone());
+                state.console.emit_event(
+                    "update_progress",
+                    serde_json::json!({ "active": false, "mode": "launcher", "error": last_err }),
+                );
+                return Ok(serde_json::json!({ "ok": false, "message": last_err }));
+            }
+            (0, 1)
+        }
+    };
+
+    if let Err(pe_err) = updater::verify_pe_file(&staged) {
+        let _ = std::fs::remove_file(&staged);
+        updater::log_line(&data_dir, &format!("Staged PE check failed for v{}: {}", clean_ver, pe_err));
+        state.console.error("updater", pe_err.clone());
+        state.console.emit_event(
+            "update_progress",
+            serde_json::json!({ "active": false, "mode": "launcher", "error": pe_err }),
+        );
+        return Ok(serde_json::json!({ "ok": false, "message": pe_err }));
+    }
+
+    if let Some(ref flag) = spec.verify_flag {
+        state.console.emit_event(
+            "update_progress",
+            serde_json::json!({
+                "active": true,
+                "mode": "launcher",
+                "pct": 99,
+                "stage": "Самопроверка обновления…",
+                "fromPeers": from_p,
+                "fromServer": from_s,
+                "filename": filename,
+                "version": clean_ver
+            }),
+        );
+        let staged_chk = staged.clone();
+        let flag_chk = flag.clone();
+        let verify_res = tokio::task::spawn_blocking(move || {
+            updater::run_preflight_verify(&staged_chk, &flag_chk, std::time::Duration::from_secs(6))
+        })
+        .await
+        .map_err(|e| format!("Ошибка потока самопроверки: {}", e))?;
+        if let Err(ver_err) = verify_res {
+            let _ = std::fs::remove_file(&staged);
+            updater::log_line(&data_dir, &format!("Preflight verify failed for v{}: {}", clean_ver, ver_err));
+            state.console.error("updater", ver_err.clone());
+            state.console.emit_event(
+                "update_progress",
+                serde_json::json!({ "active": false, "mode": "launcher", "error": ver_err }),
+            );
+            return Ok(serde_json::json!({ "ok": false, "message": ver_err }));
+        }
+    }
+
+    state.console.info("p2p", format!("Лаунчер v{} проверен (пиры: {}, сервер: {}).", clean_ver, from_p, from_s));
+    state.console.emit_event(
+        "update_progress",
+        serde_json::json!({
+            "active": true,
+            "mode": "launcher",
+            "pct": 100,
+            "stage": "Перезапуск лаунчера…",
+            "fromPeers": from_p,
+            "fromServer": from_s,
+            "filename": filename,
+            "version": clean_ver
+        }),
+    );
+
+    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if let Err(e) = updater::spawn_detached_updater(&spec, &staged, &current_exe, &data_dir) {
+        let _ = std::fs::remove_file(&staged);
+        let msg = format!("Не удалось запустить помощник обновления: {}", e);
+        updater::log_line(&data_dir, &msg);
+        state.console.error("updater", msg.clone());
+        state.console.emit_event(
+            "update_progress",
+            serde_json::json!({ "active": false, "mode": "launcher", "error": msg }),
+        );
+        return Ok(serde_json::json!({ "ok": false, "message": msg }));
+    }
+
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(800),
+        state.p2p.announce_stopped(&state.api),
+    )
+    .await;
+    app.exit(0);
+    Ok(serde_json::json!({ "ok": true, "restarting": true, "fromPeers": from_p, "fromServer": from_s }))
+}
+
+#[tauri::command]
+async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.runner.is_running() {
+        return Ok(serde_json::json!({ "ok": false, "error": "already_running", "message": "Игра уже запущена." }));
+    }
+    let settings = state.config.get();
+    let (profile, bans) = state.api.fetch_profile_and_bans().await;
+    let Some(prof) = profile else {
+        return Ok(serde_json::json!({ "ok": false, "error": "auth_required", "message": "Сначала войдите через copimine.ru." }));
+    };
+    if bans.get("banned").and_then(|x| x.as_bool()) == Some(true)
+        || prof.get("blocked").and_then(|x| x.as_bool()) == Some(true)
+    {
+        return Ok(serde_json::json!({ "ok": false, "error": "account_banned", "message": "Аккаунт заблокирован." }));
+    }
+    let fresh_manifest = state.api.get_manifest().await;
+    let manifest = if fresh_manifest.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+        *state.manifest.write().unwrap() = fresh_manifest.clone();
+        state.console.emit_event("manifest_updated", fresh_manifest.clone());
+        fresh_manifest
+    } else {
+        state.manifest.read().unwrap().clone()
+    };
+    let runner = state.runner.clone();
+    let api = state.api.clone();
+    let console = state.console.clone();
+    let config = state.config.clone();
+    let p2p_seeder = state.p2p.clone();
+    let app_hide = app.clone();
+    let app_show = app.clone();
+    let app_err = app.clone();
+
+    tokio::spawn(async move {
+        let res = runner
+            .launch(
+                api,
+                console.clone(),
+                config,
+                p2p_seeder,
+                settings,
+                manifest,
+                prof,
+                move || {
+                    if let Some(w) = app_hide.get_webview_window("main") {
+                        let _ = w.hide();
+                    }
+                },
+                move || {
+                    if let Some(w) = app_show.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                },
+            )
+            .await;
+        // Auto-open Developer Console strictly when launch or game errors!
+        if let Err(err) = res {
+            console.error("launch", err.clone());
+            console.emit_event("game_state", serde_json::json!({ "state": "error", "sub": err }));
+            let _ = build_or_focus_console(&app_err);
+        }
+    });
+    Ok(serde_json::json!({ "ok": true, "started": true }))
+}
+
+#[tauri::command]
+fn get_pending_consent_crash(state: State<'_, AppState>) -> serde_json::Value {
+    let settings = state.config.get();
+    if settings.crash_consent_asked {
+        return serde_json::json!({ "ok": true, "report": null });
+    }
+    serde_json::json!({ "ok": true, "report": crash::load_pending_consent() })
+}
+
+#[tauri::command]
+async fn respond_crash_consent(
+    state: State<'_, AppState>,
+    send_now: bool,
+    remember_always: bool,
+) -> Result<serde_json::Value, String> {
+    let updated = state.config.update(&serde_json::json!({
+        "crashConsentAsked": true,
+        "sendCrashReports": remember_always && send_now,
+    }));
+    let pending = crash::load_pending_consent();
+    crash::clear_pending_consent();
+    let mut sent_id: Option<String> = None;
+    if send_now {
+        if let Some(rep) = pending {
+            sent_id = crash::send_crash_report(&state.api, &state.console, rep).await;
+        }
+    } else {
+        state.console.info("crash", "Пользователь отказался от отправки лога сбоя. Лог удалён из очереди.");
+    }
+    Ok(serde_json::json!({
+        "ok": true,
+        "sent": sent_id.is_some(),
+        "crashId": sent_id,
+        "settings": updated.to_ui_json()
+    }))
+}
+
+#[tauri::command]
+fn save_settings(state: State<'_, AppState>, patch: serde_json::Value) -> serde_json::Value {
+    let updated = state.config.update(&patch);
+    state.api.set_base_url(&updated.base_url);
+    state.p2p.set_enabled(updated.p2p_enabled);
+    state.p2p.set_upload_limit_mbps(updated.p2p_upload_mbps);
+    state.console.info("config", format!("Настройки сохранены (RAM {} ГБ, тема: {}, P2P: {})", updated.ram_gb, updated.theme_override, if updated.p2p_enabled { "вкл" } else { "выкл" }));
+    serde_json::json!({ "ok": true, "settings": updated.to_ui_json() })
+}
+
+#[tauri::command]
+fn choose_game_dir(state: State<'_, AppState>) -> serde_json::Value {
+    let cur = PathBuf::from(state.config.get().game_dir);
+    let picked = rfd::FileDialog::new().set_directory(cur).pick_folder();
+    if let Some(dir) = picked {
+        let p = dir.to_string_lossy().to_string();
+        let updated = state.config.update(&serde_json::json!({ "gameDir": p }));
+        return serde_json::json!({ "ok": true, "path": updated.game_dir });
+    }
+    serde_json::json!({ "ok": false, "cancelled": true })
+}
+
+#[tauri::command]
+fn open_path(state: State<'_, AppState>, target: String) -> serde_json::Value {
+    let gdir = PathBuf::from(state.config.get().game_dir);
+    let dest = match target.trim() {
+        "logs" | "logs_dir" => state.console.logs_dir(),
+        "mods" => gdir.join("mods"),
+        "shaderpacks" | "shaders" => gdir.join("shaderpacks"),
+        "resourcepacks" => gdir.join("resourcepacks"),
+        _ => gdir,
+    };
+    let _ = std::fs::create_dir_all(&dest);
+    match open::that(&dest) {
+        Ok(_) => serde_json::json!({ "ok": true, "path": dest.to_string_lossy() }),
+        Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+fn open_external(url: String) -> serde_json::Value {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return serde_json::json!({ "ok": false, "error": "invalid_url" });
+    }
+    match open::that(&url) {
+        Ok(_) => serde_json::json!({ "ok": true }),
+        Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+fn copy_text(text: String) -> serde_json::Value {
+    match arboard::Clipboard::new().and_then(|mut c| c.set_text(text)) {
+        Ok(_) => serde_json::json!({ "ok": true }),
+        Err(e) => serde_json::json!({ "ok": false, "error": e.to_string() }),
+    }
+}
+
+#[tauri::command]
+fn get_logs(state: State<'_, AppState>) -> Vec<console::LogEntry> {
+    state.console.get_logs()
+}
+
+#[tauri::command]
+fn clear_logs(state: State<'_, AppState>) -> serde_json::Value {
+    state.console.clear();
+    serde_json::json!({ "ok": true })
+}
+
+/// Separate native Developer Console window (`console.html`).
+/// MUST be async / off-main-thread: calling `WebviewWindowBuilder::build()` synchronously
+/// inside a Windows Tauri v2 command or tray callback deadlocks WebView2 (white frozen window).
+fn build_or_focus_console(app: &AppHandle) -> Result<serde_json::Value, String> {
+    if let Some(win) = app.get_webview_window("console") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        return Ok(serde_json::json!({ "ok": true, "focused": true }));
+    }
+    let mut builder = WebviewWindowBuilder::new(app, "console", WebviewUrl::App("console.html".into()))
+        .title("CopiMine — Консоль разработчика")
+        .inner_size(860.0, 480.0)
+        .min_inner_size(620.0, 320.0)
+        .resizable(true)
+        .decorations(true)
+        .center();
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon).map_err(|e| e.to_string())?;
+    }
+    let _win = builder.build().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true, "created": true }))
+}
+
+#[tauri::command]
+async fn open_console_window(app: AppHandle) -> Result<serde_json::Value, String> {
+    build_or_focus_console(&app)
+}
+
+#[tauri::command]
+async fn library_search(
+    state: State<'_, AppState>,
+    project_type: String,
+    query: String,
+    offset: Option<u32>,
+) -> Result<serde_json::Value, String> {
+    let settings = state.config.get();
+    modrinth::search_modrinth(
+        &state.api,
+        Path::new(&settings.game_dir),
+        &project_type,
+        &query,
+        offset.unwrap_or(0),
+        &settings.curseforge_api_key,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn library_install(
+    state: State<'_, AppState>,
+    project_id: String,
+    project_type: String,
+) -> Result<serde_json::Value, String> {
+    let gdir = PathBuf::from(state.config.get().game_dir);
+    modrinth::install_modrinth_project(&state.api, &gdir, &state.console, &project_id, &project_type).await
+}
+
+#[tauri::command]
+fn library_installed(state: State<'_, AppState>, project_type: String) -> serde_json::Value {
+    let gdir = PathBuf::from(state.config.get().game_dir);
+    let items = modrinth::list_installed(&gdir, &project_type);
+    serde_json::json!({ "ok": true, "items": items })
+}
+
+#[tauri::command]
+fn library_remove(state: State<'_, AppState>, project_type: String, filename: String) -> Result<serde_json::Value, String> {
+    let gdir = PathBuf::from(state.config.get().game_dir);
+    modrinth::remove_installed(&gdir, &project_type, &filename)?;
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+#[tauri::command]
+fn window_minimize(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.minimize();
+    }
+}
+
+#[tauri::command]
+fn window_toggle_maximize(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if w.is_maximized().unwrap_or(false) {
+            let _ = w.unmaximize();
+        } else {
+            let _ = w.maximize();
+        }
+    }
+}
+
+/// Seamless tray-mode close: while Minecraft is running, hide to system tray without interrupting anticheat!
+#[tauri::command]
+async fn window_close(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.runner.is_running() {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.hide();
+        }
+        state.console.info("tray", "Лаунчер свёрнут в трей — античит продолжает работать.");
+        return Ok(serde_json::json!({ "ok": true, "hiddenToTray": true }));
+    }
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(1200),
+        state.p2p.announce_stopped(&state.api),
+    )
+    .await;
+    app.exit(0);
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+#[tauri::command]
+async fn quit_launcher(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.runner.terminate();
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_millis(1200),
+        state.p2p.announce_stopped(&state.api),
+    )
+    .await;
+    app.exit(0);
+    Ok(())
+}
+
+pub fn run() {
+    let mode = installer::detect_app_mode();
+    if mode != installer::AppMode::Launcher {
+        let is_uninstall = mode == installer::AppMode::Uninstall;
+        let url = if is_uninstall { "uninstall.html" } else { "setup.html" };
+        let title = if is_uninstall {
+            "Удаление CopiMine Launcher"
+        } else {
+            "Установка CopiMine Launcher"
+        };
+        let win_h = if is_uninstall { 448.0 } else { 516.0 };
+
+        tauri::Builder::default()
+            .setup(move |app| {
+                let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
+                    .title(title)
+                    .inner_size(564.0, win_h)
+                    .resizable(false)
+                    .decorations(false)
+                    .center();
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    builder = builder.icon(icon)?;
+                }
+                let _win = builder.build()?;
+                Ok(())
+            })
+            .invoke_handler(tauri::generate_handler![
+                installer::installer_get_info,
+                installer::installer_pick_dir,
+                installer::installer_run,
+                installer::installer_finish,
+                installer::uninstaller_run,
+                installer::installer_open_site,
+                installer::installer_minimize,
+                installer::installer_close,
+            ])
+            .run(tauri::generate_context!())
+            .expect("error while running CopiMine Installer");
+        return;
+    }
+
+    crash::install_panic_hook();
+    let config = Arc::new(ConfigStore::load());
+    let settings = config.get();
+    let api = ApiClient::new(settings.base_url.clone());
+    let console = DevConsole::new(config.logs_dir());
+    let runner = GameRunner::new();
+    let manifest = Arc::new(RwLock::new(serde_json::json!({
+        "minecraft": TARGET_MC_VERSION,
+        "fabricLoader": TARGET_FABRIC_LOADER,
+        "javaMin": 25,
+        "serverAddress": "copimine.ru",
+        "styling": {}
+    })));
+
+    console.info("app", format!("Запуск CopiMine Launcher v{}", APP_VERSION));
+    console.anticheat("Проверка файлов активна.");
+
+    let p2p = p2p::P2pSeeder::new(settings.p2p_enabled, settings.p2p_upload_mbps);
+    let data_dir_boot = config.data_dir();
+
+    let state = AppState {
+        config,
+        api: api.clone(),
+        console: console.clone(),
+        runner,
+        oauth: oauth::OAuthFlow::new(),
+        p2p: p2p.clone(),
+        manifest,
+    };
+
+    tauri::Builder::default()
+        .manage(state)
+        .setup(move |app| {
+            p2p.ensure_started(api.clone(), console.clone());
+            let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("CopiMine Launcher")
+                .inner_size(960.0, 560.0)
+                .resizable(false)
+                .decorations(false)
+                .center();
+            if let Some(icon) = app.default_window_icon().cloned() {
+                builder = builder.icon(icon)?;
+            }
+            let _main_win = builder.build()?;
+
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(pos) = args.iter().position(|a| a == "--cm-post-update-check") {
+                if let Some(sentinel) = args.get(pos + 1) {
+                    updater::write_health_sentinel(&PathBuf::from(sentinel), APP_VERSION);
+                }
+            }
+            updater::record_healthy_version(&data_dir_boot, APP_VERSION);
+
+            console.attach_app(app.handle().clone());
+
+            // Build Windows System Tray Icon (no manual Console button — opens automatically on errors!)
+            let open_item = MenuItem::with_id(app, "open", "Открыть лаунчер", true, None::<&str>)?;
+            let folder_item = MenuItem::with_id(app, "folder", "Открыть папку игры", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Выйти (остановить игру)", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_item, &folder_item, &sep, &quit_item])?;
+
+            let mut tray = TrayIconBuilder::with_id("copimine-tray")
+                .tooltip("CopiMine Launcher — Античит готов")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, ev| match ev.id.as_ref() {
+                    "open" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "folder" => {
+                        let st = app.state::<AppState>();
+                        let gdir = PathBuf::from(st.config.get().game_dir);
+                        let _ = std::fs::create_dir_all(&gdir);
+                        let _ = open::that(gdir);
+                    }
+                    "quit" => {
+                        let app_c = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let st = app_c.state::<AppState>();
+                            st.runner.terminate();
+                            let _ = tokio::time::timeout(
+                                std::time::Duration::from_millis(1200),
+                                st.p2p.announce_stopped(&st.api),
+                            )
+                            .await;
+                            app_c.exit(0);
+                        });
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.unminimize();
+                            let _ = w.set_focus();
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray = tray.icon(icon);
+            }
+            tray.build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    let st = window.app_handle().state::<AppState>();
+                    if st.runner.is_running() {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        st.console.info("tray", "Окно скрыто в трей — античит продолжает работу.");
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_bootstrap,
+            refresh_state,
+            start_oauth_login,
+            cancel_oauth_login,
+            start_device_auth,
+            poll_device_auth,
+            logout,
+            check_updates,
+            apply_launcher_update,
+            launch_game,
+            get_pending_consent_crash,
+            respond_crash_consent,
+            save_settings,
+            choose_game_dir,
+            open_path,
+            open_external,
+            copy_text,
+            get_logs,
+            clear_logs,
+            open_console_window,
+            library_search,
+            library_install,
+            library_installed,
+            library_remove,
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
+            quit_launcher
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running CopiMine Launcher");
+}

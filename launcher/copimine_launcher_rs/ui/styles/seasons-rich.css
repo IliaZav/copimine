@@ -1,0 +1,758 @@
+/* ===== CopiMine Launcher v6: Artist Splash, Official Pixel Art Diorama, Real Discrete Pet Animations, Christmas Chest Play Button ===== */
+
+/* 1. Artist 3D animated splash screen (NO square grid!) */
+.cm-splash-artist-wrap {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+}
+.cm-splash-artist {
+  width: 520px;
+  max-width: 82vw;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 12px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 0 36px rgba(57, 208, 129, 0.42));
+}
+.cm-splash-skip {
+  position: absolute;
+  bottom: 14px;
+  right: 18px;
+  z-index: 4;
+  font: 400 10px/1 var(--font-tiny);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(180, 194, 212, 0.65);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.cm-splash-skip:hover { color: #fff; }
+
+/* 2. Hero animated logo Easter egg */
+.scene > img.bg { pointer-events: none; }
+.hero-center { z-index: 6 !important; }
+.hero-center img.logo {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.2, 1.4, 0.35, 1), filter 0.25s ease;
+}
+.hero-center img.logo:hover {
+  transform: scale(1.035) translateY(-2px);
+  filter: drop-shadow(0 10px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 0 22px rgba(57, 208, 129, 0.42));
+}
+.hero-center img.logo.is-boop {
+  animation: cmLogoBoop 0.48s cubic-bezier(0.2, 1.6, 0.35, 1);
+}
+@keyframes cmLogoBoop {
+  0% { transform: scale(1) rotate(0deg); }
+  25% { transform: scale(1.09, 0.91) rotate(-2deg); }
+  55% { transform: scale(0.95, 1.07) rotate(1.5deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* 3. Clickable IP copy plaque */
+.status-plaque {
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+.status-plaque:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.16);
+}
+.status-plaque:active { transform: translateY(1px); }
+.status-plaque.is-copied .ip {
+  color: #8eff38 !important;
+  text-shadow: 0 0 10px rgba(142, 255, 56, 0.55);
+}
+
+/* Hide redundant corner-tag (version is cleanly displayed in dock left block!) */
+.corner-tag { display: none !important; }
+
+/* 4. Dock Official Pixel Art Diorama (spruces, snowman, gifts, REAL animated cat & seasonal pets!) */
+.cm-dock-diorama {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 84px;
+  height: 112px;
+  pointer-events: none;
+  z-index: 7;
+  overflow: visible;
+  transition: opacity 0.25s ease;
+}
+.win.updating .cm-dock-diorama,
+body.cm-no-pets .cm-dock-diorama {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cm-prop {
+  position: absolute;
+  bottom: -2px;
+  height: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.45));
+  transform-origin: bottom center;
+}
+/* Static clean pixel-art dock diorama — no cat, no mobs, no animations! */
+.cm-pet, .cm-pet-heart { display: none !important; }
+.cm-prop {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+  pointer-events: none !important;
+  cursor: default !important;
+}
+.cm-prop.is-tree:hover,
+.cm-prop.is-gift:hover {
+  transform: translate3d(0, -3px, 0);
+}
+.cm-prop.is-glow {
+  animation: cmPropGlow 2.8s ease-in-out infinite;
+}
+.cm-prop.is-shake {
+  animation: cmPropShake 0.52s cubic-bezier(0.36, 0.07, 0.19, 0.97) 1 !important;
+}
+@keyframes cmPropGlow {
+  0%, 100% { opacity: 0.88; filter: drop-shadow(0 3px 0 rgba(0,0,0,0.45)) drop-shadow(0 0 6px rgba(255, 200, 92, 0.25)); }
+  50%      { opacity: 1;    filter: drop-shadow(0 3px 0 rgba(0,0,0,0.45)) drop-shadow(0 0 12px rgba(255, 214, 112, 0.52)); }
+}
+@keyframes cmPropShake {
+  0%, 100% { transform: rotate(0deg); }
+  20%      { transform: rotate(-6deg) translateY(-3px); }
+  48%      { transform: rotate(5deg) translateY(-1px); }
+  74%      { transform: rotate(-3deg); }
+}
+
+/* Base pet button — discrete sprite frames (ZERO scrolling!) */
+.cm-pet {
+  position: absolute;
+  bottom: -3px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  pointer-events: auto;
+  cursor: pointer;
+  outline: none;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.48));
+  transform-origin: bottom center;
+}
+.cm-pet:hover {
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.48)) brightness(1.08);
+}
+
+/* Floating pixel heart burst when petting the cat */
+.cm-pet-heart {
+  position: absolute;
+  top: 8px;
+  width: 10px;
+  height: 9px;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 6'%3E%3Cpath fill='%23ff4d7d' d='M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23ffc4d4'/%3E%3C/svg%3E") no-repeat center / contain;
+  image-rendering: pixelated;
+  animation: cmPetHeartRise 0.92s ease-out forwards;
+}
+@keyframes cmPetHeartRise {
+  0%   { opacity: 1; transform: translate3d(0, 0, 0) scale(0.8); }
+  60%  { opacity: 1; transform: translate3d(0, -26px, 0) scale(1.1); }
+  100% { opacity: 0; transform: translate3d(0, -40px, 0) scale(0.75); }
+}
+
+/* REAL discrete 8-frame Ginger Cat animation (80x75 per frame, 640x75 sheet — ONLY idles 0..4!) */
+.cm-pet.cm-cat-8 {
+  width: 80px;
+  height: 75px;
+  background-size: 640px 75px;
+  animation: cmCatRealIdle 6.4s steps(1) infinite;
+}
+@keyframes cmCatRealIdle {
+  0%, 17%   { background-position: 0 0; }      /* calm sitting */
+  18%, 32%  { background-position: -80px 0; }  /* inhale + tail sway right */
+  33%, 38%  { background-position: -160px 0; } /* natural blink */
+  39%, 55%  { background-position: -240px 0; } /* tail wag left */
+  56%, 68%  { background-position: -320px 0; } /* happy ^ ^ purr squint */
+  69%, 81%  { background-position: -80px 0; }  /* gentle sway */
+  82%, 87%  { background-position: -160px 0; } /* blink */
+  88%, 100% { background-position: 0 0; }      /* calm sitting */
+}
+.cm-pet.cm-cat-8.is-petted {
+  animation: cmCatPetHop 0.66s ease-out 1 forwards !important;
+}
+@keyframes cmCatPetHop {
+  0%   { background-position: -320px 0; transform: translate3d(0, 0, 0) scale(1.04, 0.94); }
+  35%  { background-position: -320px 0; transform: translate3d(0, -10px, 0) scale(0.98, 1.04); }
+  70%  { background-position: -320px 0; transform: translate3d(0, -2px, 0) scale(1.02, 0.98); }
+  100% { background-position: 0 0;      transform: translate3d(0, 0, 0); }
+}
+.cm-pet.cm-cat-8.is-wobble {
+  animation: cmCatWobble 0.34s ease-in-out infinite !important;
+}
+@keyframes cmCatWobble {
+  0%, 100% { background-position: -400px 0; transform: rotate(-6deg) translate3d(-3px, 0, 0); }
+  50%      { background-position: -400px 0; transform: rotate(6deg) translate3d(3px, -2px, 0); }
+}
+.cm-pet.cm-cat-8.is-fallen {
+  animation: cmCatFall 2.95s cubic-bezier(0.22, 0.61, 0.36, 1) 1 forwards !important;
+}
+@keyframes cmCatFall {
+  0%        { background-position: -400px 0; transform: translate3d(0, -4px, 0); }
+  12%       { background-position: -480px 0; transform: translate3d(-4px, -14px, 0); }
+  24%       { background-position: -480px 0; transform: translate3d(-2px, 2px, 0); }
+  32%, 82%  { background-position: -560px 0; transform: translate3d(0, 2px, 0); }
+  90%       { background-position: -480px 0; transform: translate3d(0, -5px, 0); }
+  96%       { background-position: -320px 0; transform: translate3d(0, -1px, 0); }
+  100%      { background-position: 0 0;      transform: translate3d(0, 0, 0); }
+}
+
+/* Other seasonal animals — strict discrete steps(1), ZERO scrolling! */
+.cm-pet.cm-bee-4 {
+  width: 64px; height: 64px; bottom: 18px;
+  background-size: 256px 64px;
+  animation: cmBeeHover 3.4s ease-in-out infinite, cmBeeFlap 0.28s steps(1) infinite;
+}
+@keyframes cmBeeFlap {
+  0%   { background-position: 0 0; }
+  33%  { background-position: -64px 0; }
+  66%  { background-position: -128px 0; }
+}
+@keyframes cmBeeHover {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(-3deg); }
+  50%      { transform: translate3d(6px, -14px, 0) rotate(4deg); }
+}
+.cm-pet.cm-bee-4.is-action { animation: cmBeeBonk 1.0s ease-out 1 !important; }
+@keyframes cmBeeBonk {
+  0%, 60% { background-position: -192px 0; transform: translate3d(0, 6px, 0) rotate(-10deg); }
+  100%    { background-position: 0 0; transform: translate3d(0, 0, 0); }
+}
+
+.cm-pet.cm-frog-4 {
+  width: 64px; height: 64px;
+  background-size: 256px 64px;
+  animation: cmFrogIdle 4.4s steps(1) infinite;
+}
+@keyframes cmFrogIdle {
+  0%, 34%  { background-position: 0 0; transform: translate3d(0, 0, 0); }
+  35%, 54% { background-position: -64px 0; transform: translate3d(0, 0, 0); }
+  55%, 70% { background-position: -128px 0; transform: translate3d(0, -14px, 0); }
+  71%, 82% { background-position: -192px 0; transform: translate3d(0, 0, 0); }
+  83%, 100%{ background-position: 0 0; transform: translate3d(0, 0, 0); }
+}
+
+.cm-pet.cm-fox-4 {
+  width: 68px; height: 68px;
+  background-size: 272px 68px;
+  animation: cmFoxIdle 4.8s steps(1) infinite;
+}
+@keyframes cmFoxIdle {
+  0%, 30%  { background-position: 0 0; }
+  31%, 58% { background-position: -68px 0; }
+  59%, 78% { background-position: -136px 0; }
+  79%, 100%{ background-position: 0 0; }
+}
+.cm-pet.cm-fox-4.is-action { animation: cmFoxPounce 1.0s ease-out 1 !important; }
+@keyframes cmFoxPounce {
+  0%   { background-position: -136px 0; transform: translate3d(0, 2px, 0); }
+  35%  { background-position: -204px 0; transform: translate3d(8px, -22px, 0); }
+  75%  { background-position: -204px 0; transform: translate3d(10px, 2px, 0); }
+  100% { background-position: 0 0; transform: translate3d(0, 0, 0); }
+}
+
+.cm-pet.cm-ghost-4 {
+  width: 64px; height: 72px; bottom: 8px;
+  background-size: 256px 72px;
+  animation: cmGhostFloat 3.6s ease-in-out infinite;
+}
+@keyframes cmGhostFloat {
+  0%, 100% { background-position: 0 0; transform: translate3d(0, 0, 0); }
+  50%      { background-position: -64px 0; transform: translate3d(0, -12px, 0); }
+}
+.cm-pet.cm-ghost-4.is-action { animation: cmGhostGlow 1.0s ease-in-out 1 !important; }
+@keyframes cmGhostGlow {
+  0%, 70% { background-position: -128px 0; transform: translate3d(0, -14px, 0); }
+  100%    { background-position: 0 0; transform: translate3d(0, 0, 0); }
+}
+
+.cm-pet.cm-axolotl-4 {
+  width: 68px; height: 68px;
+  background-size: 272px 68px;
+  animation: cmAxolotlIdle 3.8s steps(1) infinite;
+}
+@keyframes cmAxolotlIdle {
+  0%, 34%  { background-position: 0 0; }
+  35%, 66% { background-position: -68px 0; }
+  67%, 100%{ background-position: -136px 0; }
+}
+
+.cm-pet.cm-creeper-4 {
+  width: 58px; height: 72px;
+  background-size: 232px 72px;
+  animation: cmCreeperIdle 3.4s steps(1) infinite;
+}
+@keyframes cmCreeperIdle {
+  0%, 50%  { background-position: 0 0; }
+  51%, 64% { background-position: -58px 0; }
+  65%, 100%{ background-position: 0 0; }
+}
+.cm-pet.cm-creeper-4.is-action { animation: cmCreeperFlash 0.9s steps(1) 1 !important; }
+@keyframes cmCreeperFlash {
+  0%, 40% { background-position: -116px 0; }
+  41%, 85%{ background-position: -174px 0; transform: translateY(-6px); }
+  100%    { background-position: 0 0; }
+}
+
+.cm-pet.cm-rabbit-4 {
+  width: 60px; height: 68px;
+  background-size: 240px 68px;
+  animation: cmRabbitIdle 4.0s steps(1) infinite;
+}
+@keyframes cmRabbitIdle {
+  0%, 36%  { background-position: 0 0; }
+  37%, 58% { background-position: -60px 0; }
+  59%, 76% { background-position: -120px 0; transform: translateY(-10px); }
+  77%, 100%{ background-position: 0 0; }
+}
+
+/* 5. CLASSIC 3D RECTANGULAR SEASONAL PLAY BUTTONS (all 16 seasons & holidays, hover -> raised 3D lit!) */
+.chest-art { display: none !important; }
+
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):not(:disabled) {
+  min-width: 274px;
+  height: 62px;
+  margin-top: -16px;
+  padding: 0 34px 8px;
+  background-color: transparent !important;
+  background-position: center center !important;
+  background-repeat: no-repeat !important;
+  background-size: 100% 100% !important;
+  border: 0 !important;
+  border-image: none !important;
+  box-shadow: none !important;
+  image-rendering: pixelated;
+  color: #fffef6 !important;
+  text-shadow:
+    0 2px 0 var(--cm-btn-stroke, #174410),
+    0 -1px 0 var(--cm-btn-stroke, #174410),
+    2px 0 0 var(--cm-btn-stroke, #174410),
+    -2px 0 0 var(--cm-btn-stroke, #174410),
+    0 3px 6px rgba(0, 0, 0, 0.55) !important;
+  filter: drop-shadow(0 5px 0 rgba(8, 12, 18, 0.52));
+  transform-origin: center bottom;
+  transition: transform 0.16s cubic-bezier(0.22, 1.35, 0.36, 1), filter 0.16s ease, padding 0.16s ease;
+  background-image: var(--cm-btn-img) !important;
+}
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):not(:disabled)::before,
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):not(:disabled)::after {
+  display: none !important;
+}
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):hover:not(:disabled) {
+  background-image: var(--cm-btn-img-h) !important;
+  padding-bottom: 12px;
+  transform: perspective(480px) translateY(-4px) rotateX(9deg) scale(1.03);
+  filter:
+    drop-shadow(0 9px 0 rgba(8, 12, 18, 0.55))
+    drop-shadow(0 0 18px var(--cm-btn-glow, rgba(142, 255, 68, 0.55)));
+}
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):active:not(:disabled) {
+  padding-bottom: 4px;
+  transform: translateY(3px) scale(0.985);
+  filter: drop-shadow(0 2px 0 rgba(8, 12, 18, 0.6));
+}
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):not(:disabled) #play-txt {
+  position: relative;
+  z-index: 2;
+  font: 900 21px/1 var(--font-px);
+  letter-spacing: 0.07em;
+  pointer-events: none;
+}
+
+/* Per-theme Play button textures (Play button only; dialog Done/Confirm buttons use clean emerald) */
+#win[data-cm-theme="newyear"],       .play-btn[data-cm-theme="newyear"]       { --cm-btn-img: url('../assets/seasonal/buttons/btn-newyear.png');       --cm-btn-img-h: url('../assets/seasonal/buttons/btn-newyear-h.png');       --cm-btn-stroke: #3e0b0e; --cm-btn-glow: rgba(255, 204, 72, 0.58); }
+#win[data-cm-theme="winter"],        .play-btn[data-cm-theme="winter"]        { --cm-btn-img: url('../assets/seasonal/buttons/btn-winter.png');        --cm-btn-img-h: url('../assets/seasonal/buttons/btn-winter-h.png');        --cm-btn-stroke: #0b243f; --cm-btn-glow: rgba(128, 224, 255, 0.60); }
+#win[data-cm-theme="sakura"],        .play-btn[data-cm-theme="sakura"]        { --cm-btn-img: url('../assets/seasonal/buttons/btn-sakura.png');        --cm-btn-img-h: url('../assets/seasonal/buttons/btn-sakura-h.png');        --cm-btn-stroke: #47102a; --cm-btn-glow: rgba(255, 166, 214, 0.60); }
+#win[data-cm-theme="spring"],        .play-btn[data-cm-theme="spring"]        { --cm-btn-img: url('../assets/seasonal/buttons/btn-spring.png');        --cm-btn-img-h: url('../assets/seasonal/buttons/btn-spring-h.png');        --cm-btn-stroke: #133d1d; --cm-btn-glow: rgba(130, 242, 164, 0.58); }
+#win[data-cm-theme="summer"],        .play-btn[data-cm-theme="summer"]        { --cm-btn-img: url('../assets/seasonal/buttons/btn-summer.png');        --cm-btn-img-h: url('../assets/seasonal/buttons/btn-summer-h.png');        --cm-btn-stroke: #143b0d; --cm-btn-glow: rgba(142, 255, 68, 0.58); }
+#win[data-cm-theme="autumn"],        .play-btn[data-cm-theme="autumn"]        { --cm-btn-img: url('../assets/seasonal/buttons/btn-autumn.png');        --cm-btn-img-h: url('../assets/seasonal/buttons/btn-autumn-h.png');        --cm-btn-stroke: #431807; --cm-btn-glow: rgba(255, 156, 48, 0.60); }
+#win[data-cm-theme="autumn_eq"],     .play-btn[data-cm-theme="autumn_eq"]     { --cm-btn-img: url('../assets/seasonal/buttons/btn-autumn_eq.png');     --cm-btn-img-h: url('../assets/seasonal/buttons/btn-autumn_eq-h.png');     --cm-btn-stroke: #3e2006; --cm-btn-glow: rgba(255, 198, 68, 0.60); }
+#win[data-cm-theme="halloween"],     .play-btn[data-cm-theme="halloween"]     { --cm-btn-img: url('../assets/seasonal/buttons/btn-halloween.png');     --cm-btn-img-h: url('../assets/seasonal/buttons/btn-halloween-h.png');     --cm-btn-stroke: #22092e; --cm-btn-glow: rgba(255, 134, 28, 0.68); }
+#win[data-cm-theme="cosmo"],         .play-btn[data-cm-theme="cosmo"]         { --cm-btn-img: url('../assets/seasonal/buttons/btn-cosmo.png');         --cm-btn-img-h: url('../assets/seasonal/buttons/btn-cosmo-h.png');         --cm-btn-stroke: #0a1230; --cm-btn-glow: rgba(114, 198, 255, 0.64); }
+#win[data-cm-theme="meteors"],       .play-btn[data-cm-theme="meteors"]       { --cm-btn-img: url('../assets/seasonal/buttons/btn-meteors.png');       --cm-btn-img-h: url('../assets/seasonal/buttons/btn-meteors-h.png');       --cm-btn-stroke: #0d1532; --cm-btn-glow: rgba(255, 228, 118, 0.60); }
+#win[data-cm-theme="valentine"],     .play-btn[data-cm-theme="valentine"]     { --cm-btn-img: url('../assets/seasonal/buttons/btn-valentine.png');     --cm-btn-img-h: url('../assets/seasonal/buttons/btn-valentine-h.png');     --cm-btn-stroke: #460c20; --cm-btn-glow: rgba(255, 112, 162, 0.62); }
+#win[data-cm-theme="april1"],        .play-btn[data-cm-theme="april1"]        { --cm-btn-img: url('../assets/seasonal/buttons/btn-april1.png');        --cm-btn-img-h: url('../assets/seasonal/buttons/btn-april1-h.png');        --cm-btn-stroke: #1b4108; --cm-btn-glow: rgba(182, 255, 72, 0.60); }
+#win[data-cm-theme="earthday"],      .play-btn[data-cm-theme="earthday"]      { --cm-btn-img: url('../assets/seasonal/buttons/btn-earthday.png');      --cm-btn-img-h: url('../assets/seasonal/buttons/btn-earthday-h.png');      --cm-btn-stroke: #0a342a; --cm-btn-glow: rgba(96, 238, 172, 0.58); }
+#win[data-cm-theme="solstice"],      .play-btn[data-cm-theme="solstice"]      { --cm-btn-img: url('../assets/seasonal/buttons/btn-solstice.png');      --cm-btn-img-h: url('../assets/seasonal/buttons/btn-solstice-h.png');      --cm-btn-stroke: #462804; --cm-btn-glow: rgba(255, 228, 92, 0.64); }
+#win[data-cm-theme="copimine_bday"], .play-btn[data-cm-theme="copimine_bday"] { --cm-btn-img: url('../assets/seasonal/buttons/btn-copimine_bday.png'); --cm-btn-img-h: url('../assets/seasonal/buttons/btn-copimine_bday-h.png'); --cm-btn-stroke: #083024; --cm-btn-glow: rgba(78, 244, 178, 0.60); }
+#win[data-cm-theme="minecraft_day"], .play-btn[data-cm-theme="minecraft_day"] { --cm-btn-img: url('../assets/seasonal/buttons/btn-minecraft_day.png'); --cm-btn-img-h: url('../assets/seasonal/buttons/btn-minecraft_day-h.png'); --cm-btn-stroke: #103610; --cm-btn-glow: rgba(104, 242, 255, 0.58); }
+
+.play-btn[data-cm-theme="halloween"]:hover:not(:disabled) { transform: perspective(480px) translateY(-4px) rotateX(10deg) rotateZ(-0.6deg) scale(1.03); }
+.play-btn[data-cm-theme="april1"]:hover:not(:disabled)    { transform: perspective(480px) translateY(-5px) rotateX(6deg) rotateZ(1deg) scale(1.04); }
+.play-btn[data-cm-theme="cosmo"]:hover:not(:disabled),
+.play-btn[data-cm-theme="meteors"]:hover:not(:disabled)   { transform: perspective(480px) translateY(-6px) rotateX(11deg) scale(1.03); }
+body.cm-low-motion .play-btn[data-cm-theme]:hover:not(:disabled) { transform: none !important; }
+
+/* 6. Seasonal ambient backdrop tints per theme */
+#win[data-cm-theme="winter"] .scene-shade { background: linear-gradient(180deg, rgba(16, 36, 62, 0.56) 0%, rgba(28, 60, 96, 0.10) 35%, rgba(10, 20, 38, 0.62) 100%); }
+#win[data-cm-theme="newyear"] .scene-shade { background: linear-gradient(180deg, rgba(36, 12, 22, 0.48) 0%, rgba(20, 28, 44, 0.08) 38%, rgba(18, 12, 24, 0.62) 100%); }
+#win[data-cm-theme="sakura"] .scene-shade,
+#win[data-cm-theme="valentine"] .scene-shade { background: linear-gradient(180deg, rgba(56, 18, 38, 0.46) 0%, rgba(76, 26, 48, 0.08) 38%, rgba(36, 10, 24, 0.56) 100%); }
+#win[data-cm-theme="autumn"] .scene-shade,
+#win[data-cm-theme="autumn_eq"] .scene-shade { background: linear-gradient(180deg, rgba(52, 26, 10, 0.46) 0%, rgba(74, 34, 12, 0.08) 38%, rgba(30, 14, 6, 0.60) 100%); }
+#win[data-cm-theme="halloween"] .scene-shade { background: linear-gradient(180deg, rgba(34, 10, 44, 0.58) 0%, rgba(44, 18, 12, 0.16) 42%, rgba(24, 8, 28, 0.72) 100%); }
+#win[data-cm-theme="cosmo"] .scene-shade,
+#win[data-cm-theme="meteors"] .scene-shade { background: linear-gradient(180deg, rgba(10, 14, 42, 0.62) 0%, rgba(14, 22, 54, 0.16) 42%, rgba(8, 10, 28, 0.74) 100%); }
+#win[data-cm-theme="solstice"] .scene-shade { background: linear-gradient(180deg, rgba(58, 42, 8, 0.42) 0%, rgba(82, 54, 10, 0.06) 38%, rgba(26, 18, 6, 0.54) 100%); }
+
+/* 7. Update state artist backdrop */
+.win.updating .dock {
+  background-image: linear-gradient(rgba(16, 20, 26, 0.78), rgba(16, 20, 26, 0.88)), url('../assets/artist/update_bg.webp');
+  background-size: cover;
+  background-position: center bottom;
+}
+
+/* 8. Modrinth loading spinner using artist's 3D emerald C emblem */
+.lib-loading {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 16px 24px;
+  color: #b4c2d4;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.lib-loading img {
+  width: 42px;
+  height: 42px;
+  animation: cmEmblemSpin 1.2s ease-in-out infinite;
+  filter: drop-shadow(0 0 14px rgba(57, 208, 129, 0.5));
+}
+@keyframes cmEmblemSpin {
+  0%, 100% { transform: rotate(-10deg) translateY(0) scale(1); }
+  50% { transform: rotate(10deg) translateY(-6px) scale(1.08); }
+}
+
+/* 9. Library quick-filter chips */
+.lib-chips {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.lib-chip {
+  padding: 4px 8px;
+  font: 400 10px/1 var(--font-tiny);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #b8c5d6;
+  background: rgba(20, 25, 34, 0.85);
+  border: 1px solid #303948;
+  cursor: pointer;
+}
+.lib-chip:hover { color: #fff; border-color: #39d081; }
+.lib-chip.active { background: rgba(57, 208, 129, 0.22); border-color: #39d081; color: #b8ffd6; }
+
+/* 10. Modal smooth pop entrance */
+.overlay:not(.hidden) .dialog {
+  animation: cmModalPop 0.2s cubic-bezier(0.2, 1.25, 0.35, 1) both;
+}
+@keyframes cmModalPop {
+  from { opacity: 0; transform: scale(0.95) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* 11. RAM Advisor color hints */
+.ram-hint-ok { color: #7ee65e !important; }
+.ram-hint-warn { color: #f5b942 !important; }
+
+/* 12. Low-motion / Economy mode */
+body.cm-low-motion .cm-season-particles,
+body.cm-low-motion .motes,
+body.cm-low-motion .cm-splash-aura,
+body.cm-low-motion .cm-splash-voxels,
+body.cm-low-motion .play-btn::after { display: none !important; }
+body.cm-low-motion .cm-pet,
+body.cm-low-motion .overlay:not(.hidden) .dialog {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* 13. Crash Consent Modal sizing & summary box */
+#ov-crash-consent .dialog {
+  width: 560px;
+  max-width: calc(100% - 32px);
+}
+#ov-crash-consent .px-chk {
+  white-space: normal;
+  align-items: flex-start;
+  line-height: 1.3;
+  text-align: left;
+}
+#ov-crash-consent .px-chk .box { margin-top: 1px; flex-shrink: 0; }
+.cc-summary {
+  padding: 9px 11px;
+  background: #0d1218;
+  border: 2px solid #592e29;
+  color: #ffc8c2;
+  font: 600 11px/1.35 var(--font-px);
+  word-break: break-word;
+  max-height: 82px;
+  overflow-y: auto;
+}
+
+/* 14. Rich GPU-composited 3-layer Snowfall, Twinkle Stars & Seasonal Atmosphere over photo */
+.cm-sp.is-snow-far {
+  border-radius: 0;
+  background: rgba(235, 248, 255, 0.85);
+  box-shadow: 0 0 3px rgba(215, 240, 255, 0.45);
+  animation: cmSnowDrift var(--dur, 18s) linear var(--del, 0s) infinite;
+  will-change: transform;
+}
+.cm-sp.is-snow-mid {
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 0 5px rgba(205, 238, 255, 0.72);
+  animation: cmSnowSway var(--dur, 12s) linear var(--del, 0s) infinite;
+  will-change: transform;
+}
+.cm-sp.is-snow-near {
+  border-radius: 0;
+  background: #ffffff;
+  box-shadow:
+    0 0 7px rgba(220, 244, 255, 0.92),
+    -2px 0 0 -1px rgba(255, 255, 255, 0.8),
+    2px 0 0 -1px rgba(255, 255, 255, 0.8),
+    0 -2px 0 -1px rgba(255, 255, 255, 0.8),
+    0 2px 0 -1px rgba(255, 255, 255, 0.8);
+  animation: cmSnowSway var(--dur, 8s) linear var(--del, 0s) infinite;
+  will-change: transform;
+}
+.cm-sp.is-twinkle {
+  top: var(--y, 30%);
+  animation: cmStarTwinkle var(--dur, 4s) ease-in-out var(--del, 0s) infinite;
+  box-shadow: 0 0 6px currentColor;
+}
+.cm-sp.is-confetti {
+  width: 5px;
+  height: 3px;
+  animation: cmConfettiFall var(--dur, 9s) linear var(--del, 0s) infinite;
+}
+
+@keyframes cmSnowDrift {
+  0%   { transform: translate3d(0, -14px, 0); }
+  100% { transform: translate3d(var(--dx, 24px), 500px, 0); }
+}
+@keyframes cmSnowSway {
+  0%   { transform: translate3d(0, -18px, 0); }
+  25%  { transform: translate3d(calc(var(--dx, 26px) * 0.65), 115px, 0); }
+  55%  { transform: translate3d(calc(var(--dx, 26px) * -0.55), 255px, 0); }
+  80%  { transform: translate3d(calc(var(--dx, 26px) * 0.45), 390px, 0); }
+  100% { transform: translate3d(0, 510px, 0); }
+}
+@keyframes cmStarTwinkle {
+  0%, 100% { opacity: 0.16; transform: scale(0.75); }
+  50%      { opacity: var(--op, 0.9); transform: scale(1.25); }
+}
+@keyframes cmConfettiFall {
+  0%   { transform: translate3d(0, -14px, 0) rotate(0deg); }
+  100% { transform: translate3d(var(--dx, 24px), 510px, 0) rotate(360deg); }
+}
+
+/* 15. Complete Atmospheric Overlays for ALL 4 Seasons + Companion Events */
+#win[data-cm-theme="winter"] .scene::after,
+#win[data-cm-theme="newyear"] .scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(190, 232, 255, 0.22) 0%, transparent 55%),
+    radial-gradient(ellipse at 0% 100%, rgba(180, 224, 255, 0.18) 0%, transparent 38%),
+    radial-gradient(ellipse at 100% 100%, rgba(180, 224, 255, 0.18) 0%, transparent 38%);
+}
+#win[data-cm-theme="winter"] .player-chip,
+#win[data-cm-theme="newyear"] .player-chip,
+#win[data-cm-theme="winter"] .status-plaque,
+#win[data-cm-theme="newyear"] .status-plaque {
+  box-shadow: inset 0 2px 0 rgba(235, 248, 255, 0.72), 0 3px 0 rgba(8, 16, 30, 0.55);
+}
+#win[data-cm-theme="winter"] .scene > img.bg {
+  filter: contrast(1.06) saturate(0.88) brightness(1.03) hue-rotate(8deg);
+}
+#win[data-cm-theme="newyear"] .scene > img.bg {
+  filter: contrast(1.08) saturate(1.10) brightness(0.98);
+}
+
+.cm-sp.is-petal-far, .cm-sp.is-petal-near {
+  height: calc(var(--sz, 5px) * 0.75);
+  box-shadow: 0 0 6px rgba(255, 198, 224, 0.55);
+  animation: cmPetalFlutter var(--dur, 10s) ease-in-out var(--del, 0s) infinite;
+  will-change: transform;
+}
+@keyframes cmPetalFlutter {
+  0%   { transform: translate3d(0, -18px, 0) rotate(0deg); }
+  25%  { transform: translate3d(calc(var(--dx, 28px) * 0.7), 120px, 0) rotate(45deg); }
+  55%  { transform: translate3d(calc(var(--dx, 28px) * -0.5), 260px, 0) rotate(-30deg); }
+  82%  { transform: translate3d(calc(var(--dx, 28px) * 0.6), 400px, 0) rotate(70deg); }
+  100% { transform: translate3d(0, 515px, 0) rotate(120deg); }
+}
+#win[data-cm-theme="spring"] .scene::after,
+#win[data-cm-theme="sakura"] .scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(ellipse at 18% 0%, rgba(255, 206, 232, 0.24) 0%, transparent 52%),
+    radial-gradient(ellipse at 86% 12%, rgba(255, 244, 188, 0.18) 0%, transparent 48%),
+    radial-gradient(ellipse at 50% 100%, rgba(132, 238, 164, 0.14) 0%, transparent 44%);
+}
+#win[data-cm-theme="spring"] .scene > img.bg {
+  filter: contrast(1.06) saturate(1.18) brightness(1.06);
+}
+
+.cm-sp.is-firefly {
+  top: var(--y, 40%);
+  box-shadow: 0 0 8px currentColor, 0 0 14px rgba(255, 242, 130, 0.65);
+  animation: cmFireflyFloat var(--dur, 6s) ease-in-out var(--del, 0s) infinite;
+  will-change: transform, opacity;
+}
+@keyframes cmFireflyFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(0.8); opacity: 0.25; }
+  35%      { transform: translate3d(var(--dx, 18px), -22px, 0) scale(1.2); opacity: var(--op, 0.92); }
+  70%      { transform: translate3d(calc(var(--dx, 18px) * -0.5), 10px, 0) scale(0.95); opacity: 0.55; }
+}
+#win[data-cm-theme="summer"] .scene::after,
+#win[data-cm-theme="solstice"] .scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    linear-gradient(125deg, rgba(255, 232, 128, 0.20) 0%, rgba(255, 245, 180, 0.06) 28%, transparent 56%),
+    radial-gradient(ellipse at 85% 4%, rgba(255, 236, 130, 0.30) 0%, transparent 44%),
+    radial-gradient(ellipse at 50% 100%, rgba(88, 224, 112, 0.14) 0%, transparent 42%);
+}
+#win[data-cm-theme="summer"] .scene > img.bg,
+#win[data-cm-theme="solstice"] .scene > img.bg {
+  filter: contrast(1.08) saturate(1.24) brightness(1.07) sepia(0.06);
+}
+
+.cm-sp.is-leaf-far, .cm-sp.is-leaf-near {
+  width: var(--sz, 6px);
+  height: calc(var(--sz, 6px) * 0.7);
+  box-shadow: 0 2px 4px rgba(64, 24, 6, 0.45);
+  animation: cmLeafTumble var(--dur, 9.5s) ease-in-out var(--del, 0s) infinite;
+  will-change: transform;
+}
+@keyframes cmLeafTumble {
+  0%   { transform: translate3d(0, -18px, 0) rotate(0deg); }
+  25%  { transform: translate3d(var(--dx, 32px), 115px, 0) rotate(95deg); }
+  55%  { transform: translate3d(calc(var(--dx, 32px) * -0.65), 255px, 0) rotate(-60deg); }
+  80%  { transform: translate3d(calc(var(--dx, 32px) * 0.55), 395px, 0) rotate(135deg); }
+  100% { transform: translate3d(calc(var(--dx, 32px) * -0.2), 515px, 0) rotate(220deg); }
+}
+#win[data-cm-theme="autumn"] .scene::after,
+#win[data-cm-theme="autumn_eq"] .scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    radial-gradient(ellipse at 20% 0%, rgba(255, 168, 72, 0.24) 0%, transparent 56%),
+    radial-gradient(ellipse at 100% 100%, rgba(214, 92, 34, 0.22) 0%, transparent 45%),
+    radial-gradient(ellipse at 0% 100%, rgba(168, 66, 22, 0.20) 0%, transparent 45%);
+}
+#win[data-cm-theme="autumn"] .scene > img.bg,
+#win[data-cm-theme="autumn_eq"] .scene > img.bg {
+  filter: contrast(1.09) saturate(1.16) sepia(0.28) hue-rotate(-14deg) brightness(0.97);
+}
+
+/* Subtle seasonal shimmer sweep strictly inside standard Play buttons (never chest!) */
+.play-btn[data-cm-theme="spring"]:not(:disabled)::after,
+.play-btn[data-cm-theme="summer"]:not(:disabled)::after,
+.play-btn[data-cm-theme="autumn"]:not(:disabled)::after,
+.play-btn[data-cm-theme="sakura"]:not(:disabled)::after,
+.play-btn[data-cm-theme="solstice"]:not(:disabled)::after,
+.play-btn[data-cm-theme="autumn_eq"]:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 2px 2px 6px 2px;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 34%, rgba(255, 255, 255, 0.34) 48%, transparent 62%);
+  background-size: 240% 100%;
+  background-position: 140% 0;
+  animation: cmPlaySheen 4.4s ease-in-out infinite;
+}
+@keyframes cmPlaySheen {
+  0%, 58% { background-position: 140% 0; }
+  100%    { background-position: -60% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-sp, .play-btn::after, .cm-pet, .cm-prop.is-glow { animation: none !important; }
+  .cm-season-particles { display: none !important; }
+}
+
+/* ====== CLEAN UI: strip superfluous plaques, pills, and visual noise ====== */
+.cm-splash-badge,
+.corner-tag,
+.ver-pill,
+.play-season-badge,
+.lib-chips,
+.player-chip .p-sub {
+  display: none !important;
+}
+.status-plaque.status-clean,
+#win[data-cm-theme] .status-plaque.status-clean {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 4px 10px !important;
+  color: rgba(242, 248, 245, 0.92) !important;
+  font: 500 12px/1.2 var(--font-px) !important;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(0, 0, 0, 0.95) !important;
+  cursor: pointer;
+  transition: opacity 0.14s ease;
+}
+.status-plaque.status-clean:hover {
+  transform: none !important;
+  opacity: 1 !important;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.status-plaque.status-clean .sep {
+  width: 3px !important;
+  height: 3px !important;
+  background: rgba(255, 255, 255, 0.5) !important;
+  border: 0 !important;
+  margin: 0 4px !important;
+}
+.status-plaque.status-clean .ip {
+  color: #b7f5cf !important;
+}
+.player-chip {
+  padding: 5px 10px 5px 6px !important;
+  min-height: 38px !important;
+}
+.player-chip img.head,
+#settings-profile-head,
+#linked-head {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  object-fit: cover;
+}

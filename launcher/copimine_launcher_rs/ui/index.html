@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CopiMine Launcher</title>
+  <link rel="icon" href="assets/icon.webp">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="styles/launcher.css">
+  <link rel="stylesheet" href="styles/seasons.css">
+  <link rel="stylesheet" href="styles/features-v2.css">
+  <link rel="stylesheet" href="styles/seasons-rich.css">
+</head>
+<body>
+  <!-- Startup Splash -->
+  <div class="cm-splash" id="cm-splash" aria-hidden="true">
+    <div class="cm-splash-aura"></div>
+    <div class="cm-splash-voxels" id="cm-splash-voxels"></div>
+    <div class="cm-splash-artist-wrap">
+      <img class="cm-splash-artist" src="assets/artist/splash_anim.webp" alt="CopiMine">
+    </div>
+    <div class="cm-splash-bar-wrap">
+      <div class="cm-splash-xp"><div class="cm-splash-xp-fill" id="cm-splash-fill"></div></div>
+      <div class="cm-splash-stage" id="cm-splash-stage">Запуск…</div>
+    </div>
+    <button type="button" class="cm-splash-skip" id="cm-splash-skip">Пропустить ▸</button>
+  </div>
+  <!-- SVG Pixel Icon Sprite (100% crispEdges) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-play" viewBox="0 0 8 10">
+        <path d="M0 0h2v10H0zM2 1h2v8H2zM4 2h2v6H4zM6 4h2v2H6z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-gear" viewBox="0 0 12 12">
+        <path d="M5 0h2v2H5zM5 10h2v2H5zM0 5h2v2H0zM10 5h2v2h-2zM2 2h2v2H2zM8 2h2v2H8zM2 8h2v2H2zM8 8h2v2H8zM3 3h6v6H3z" fill="currentColor"/>
+        <path d="M5 5h2v2H5z" fill="#181c22"/>
+      </symbol>
+      <symbol id="i-globe" viewBox="0 0 12 12">
+        <path d="M3 1h6v1H3zM2 2h1v1H2zM9 2h1v1H9zM1 3h1v6H1zM10 3h1v6h-1zM2 9h1v1H2zM9 9h1v1H9zM3 10h6v1H3zM5 2h2v8H5zM2 5h8v2H2z" fill="currentColor"/>
+        <path d="M5 3h2v2H5zM5 7h2v2H5z" fill="rgba(0,0,0,0.22)"/>
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 12 12">
+        <path d="M3 2h5v2H3zM2 4h2v4H2zM8 1h2v4H8zM9 2h2v2H9zM4 8h5v2H4zM8 4h2v4H8zM2 8h2v3H2zM1 8h2v2H1z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 16 14">
+        <path d="M0 1h6v1h1v1h9v10H0z" fill="#0d0f12"/>
+        <path d="M1 2h4v1h1v1h9v8H1z" fill="#c98e26"/>
+        <path d="M1 2h4v1h1v1H1z" fill="#f3c654"/>
+        <path d="M1 4h14v1H1z" fill="#ffdf7e"/>
+        <path d="M1 5h14v6H1z" fill="#dba032"/>
+        <path d="M1 11h14v1H1z" fill="#9a6818"/>
+      </symbol>
+      <symbol id="i-sun" viewBox="0 0 12 12">
+        <path d="M5 0h2v2H5zM5 10h2v2H5zM0 5h2v2H0zM10 5h2v2h-2zM2 2h1v1H2zM9 2h1v1H9zM2 9h1v1H2zM9 9h1v1H9z" fill="#ffd95c"/>
+        <path d="M3 3h6v6H3z" fill="#ffcf3b"/>
+        <path d="M4 4h4v2H4z" fill="#fff099"/>
+      </symbol>
+      <symbol id="i-moon" viewBox="0 0 12 12">
+        <path d="M4 1h4v1H4zM2 2h4v2H2zM1 4h3v4H1zM2 8h4v2H2zM4 10h4v1H4zM8 9h2v1H8zM6 8h2v1H6z" fill="#dce8ff"/>
+        <path d="M3 3h2v2H3zM9 2h2v2H9z" fill="#9fb9ed"/>
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 10 10">
+        <path d="M8 1h2v2H8zM6 3h2v2H6zM4 5h2v2H4zM2 4h2v2H2zM0 4h2v2H0zM2 6h2v2H2z" fill="#ffffff"/>
+      </symbol>
+      <symbol id="i-link" viewBox="0 0 12 10">
+        <path d="M0 2h5v2H2v2h3v2H0zM7 2h5v6H7V6h3V4H7zM4 4h4v2H4z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 12 12">
+        <path d="M4 1h7v8H4z" fill="currentColor"/>
+        <path d="M5 2h5v6H5z" fill="#13161b"/>
+        <path d="M1 4h2v6h5v1H1z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-min" viewBox="0 0 10 10"><path d="M1 7h8v2H1z" fill="currentColor"/></symbol>
+      <symbol id="i-max" viewBox="0 0 10 10"><path d="M1 1h8v8H1V1zm2 2v4h4V3H3z" fill="currentColor"/></symbol>
+      <symbol id="i-x" viewBox="0 0 10 10"><path d="M1 1h2v2H1zM3 3h2v2H3zM5 5h2v2H5zM7 7h2v2H7zM7 1h2v2H7zM5 3h2v2H5zM3 5h2v2H3zM1 7h2v2H1z" fill="currentColor"/></symbol>
+      <symbol id="i-ping" viewBox="0 0 10 8">
+        <path d="M0 6h2v2H0zM3 4h2v4H3zM6 2h2v6H6zM9 0h1v8H9z" fill="#55e044"/>
+      </symbol>
+      <symbol id="i-ram" viewBox="0 0 12 10">
+        <path d="M1 2h10v6H1z" fill="currentColor"/>
+        <path d="M3 4h2v2H3zM7 4h2v2H7z" fill="#13161c"/>
+        <path d="M2 8h2v2H2zM5 8h2v2H5zM8 8h2v2H8z" fill="#ffd95c"/>
+      </symbol>
+      <symbol id="i-screen" viewBox="0 0 12 10">
+        <path d="M0 0h12v8H0z" fill="currentColor"/>
+        <path d="M2 2h8v4H2z" fill="#1a2630"/>
+        <path d="M4 8h4v1H4zM2 9h8v1H2z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-ext" viewBox="0 0 10 10"><path d="M4 1h5v5H7V4H6V3H4zM5 4h2v2H5zM3 6h2v2H3zM1 7h2v2H1z" fill="currentColor"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 12 10">
+        <path d="M0 0h12v10H0z" fill="currentColor" opacity="0.22"/>
+        <path d="M0 0h12v1H0zM0 9h12v1H0zM0 1h1v8H0zM11 1h1v8h-1z" fill="currentColor"/>
+        <path d="M2 3h1v1H2zM3 4h1v1H3zM4 5h1v1H4zM3 6h1v1H3zM2 7h1v1H2zM6 7h4v1H6z" fill="currentColor"/>
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 12 12">
+        <path d="M2 1h8v2h1v4H9v2H7v2H5V9H3V7H1V3h1z" fill="currentColor"/>
+        <path d="M5 3h2v4H5zM5 8h2v1H5z" fill="#13161b"/>
+      </symbol>
+      <symbol id="i-palette" viewBox="0 0 12 12">
+        <path d="M3 1h6v1h2v5H9v2H7v2H4v-1H2V8H1V3h2z" fill="currentColor"/>
+        <path d="M3 4h2v2H3z" fill="#ff7a99"/>
+        <path d="M6 3h2v2H6z" fill="#ffd95c"/>
+        <path d="M7 6h2v2H7z" fill="#70b8ff"/>
+      </symbol>
+      <symbol id="i-logout" viewBox="0 0 12 10">
+        <path d="M0 0h6v2H2v6h4v2H0zM5 4h5V2l2 3-2 3V6H5z" fill="currentColor"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div class="win" id="win" data-cm-theme="default">
+    <div class="scene" id="scene">
+      <img class="bg" id="scene-bg" src="assets/spawn.webp" alt="">
+      <div class="scene-shade"></div>
+
+      <!-- Ambient Pixel Motes -->
+      <div class="motes" id="motes" aria-hidden="true">
+        <i style="left:14%;top:64%;animation-delay:0s"></i>
+        <i class="sm" style="left:21%;top:32%;animation-delay:1.1s"></i>
+        <i style="left:28%;top:42%;animation-delay:2.1s"></i>
+        <i style="left:41%;top:72%;animation-delay:4.2s"></i>
+        <i class="sm" style="left:54%;top:28%;animation-delay:3.7s"></i>
+        <i style="left:66%;top:58%;animation-delay:1.4s"></i>
+        <i style="left:78%;top:36%;animation-delay:3.3s"></i>
+        <i class="sm" style="left:82%;top:74%;animation-delay:0.8s"></i>
+        <i style="left:87%;top:68%;animation-delay:5.6s"></i>
+      </div>
+
+      <!-- Seasonal Particle Layer & Click Burst Canvas -->
+      <div class="cm-season-particles" id="cm-season-particles" aria-hidden="true"></div>
+      <canvas class="cm-burst-canvas" id="cm-burst-canvas" width="960" height="560" aria-hidden="true"></canvas>
+
+      <!-- TOPBAR (pywebview-drag-region on non-button space) -->
+      <div class="topbar pywebview-drag-region" id="topbar">
+        <div class="top-left">
+          <button type="button" class="player-chip" id="player-chip" title="Профиль">
+            <img class="head" id="player-head" src="assets/px/head-player.png" alt="">
+            <span class="p-meta">
+              <span class="p-name-row">
+                <span id="player-name">Гость</span>
+                <span class="ban-chip hidden" id="player-ban-badge">БАН</span>
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <div class="top-spacer pywebview-drag-region"></div>
+
+        <div class="top-right">
+          <button type="button" class="top-act icon-only" id="time-toggle" title="День / Ночь" aria-label="День / Ночь">
+            <svg class="ico" width="14" height="14" id="time-ico"><use href="#i-moon"/></svg>
+          </button>
+          <button type="button" class="top-act discord-btn" id="btn-discord" title="Discord сервер CopiMine">
+            <img class="discord-ico px-img" src="assets/px/icon-discord.png" alt="">
+            <span>Discord</span>
+          </button>
+          <button type="button" class="top-act" id="btn-site" title="Открыть copimine.ru">
+            <svg class="ico" width="13" height="13"><use href="#i-globe"/></svg>
+            <span>copimine.ru</span>
+          </button>
+          <button type="button" class="top-act" id="btn-library" title="Библиотека модов, шейдеров и ресурспаков">
+            <svg class="ico" width="13" height="12"><use href="#i-palette"/></svg>
+            <span>Каталог</span>
+          </button>
+          <button type="button" class="top-act" id="btn-settings" title="Настройки лаунчера">
+            <svg class="ico" width="13" height="13"><use href="#i-gear"/></svg>
+            <span>Настройки</span>
+          </button>
+          <div class="win-ctrls">
+            <button type="button" class="w-btn" id="btn-win-min" title="Свернуть" aria-label="Свернуть">
+              <svg class="ico" width="10" height="10"><use href="#i-min"/></svg>
+            </button>
+            <button type="button" class="w-btn" id="btn-win-max" title="Развернуть" aria-label="Развернуть">
+              <svg class="ico" width="10" height="10"><use href="#i-max"/></svg>
+            </button>
+            <button type="button" class="w-btn x" id="btn-win-close" title="Закрыть" aria-label="Закрыть">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- HERO CENTER (artist's real animated looping logo!) -->
+      <div class="hero-center">
+        <img class="logo" src="assets/artist/logo_anim.webp" alt="CopiMine">
+        <button type="button" class="status-plaque status-clean" id="status-plaque" title="Нажми, чтобы скопировать адрес сервера">
+          <svg class="ico" width="12" height="10" aria-hidden="true"><use href="#i-ping"/></svg>
+          <span id="server-players">Проверка…</span>
+          <span class="sep"></span>
+          <span class="ip" id="server-address">copimine.ru</span>
+        </button>
+
+        <!-- Active Ban Banner -->
+        <div class="ban-banner hidden" id="ban-banner" role="alert">
+          <div class="ban-banner-main">
+            <svg class="ico" width="14" height="14"><use href="#i-shield"/></svg>
+            <div class="ban-banner-text">
+              <strong id="ban-banner-title">ДОСТУП ОГРАНИЧЕН: АКТИВНЫЙ БАН</strong>
+              <span id="ban-banner-reason">Причина не указана</span>
+            </div>
+          </div>
+          <button type="button" class="px-btn sm ban-details-btn" id="btn-ban-details">Подробнее</button>
+        </div>
+      </div>
+
+      <!-- Toast / Alert Stack -->
+      <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+      <!-- SETTINGS MODAL -->
+      <div class="overlay hidden" id="ov-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="dialog">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="settings-title">
+              <svg class="ico" width="14" height="14" style="color:var(--xp-hi)"><use href="#i-gear"/></svg>
+              <span>Настройки</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-settings" aria-label="Закрыть настройки">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body">
+            <div class="s-row">
+              <div class="s-label-wrap">
+                <span class="s-ico"><svg class="ico" width="14" height="12"><use href="#i-ram"/></svg></span>
+                <div class="s-label">Оперативная память<small id="ram-hint">Оптимально: 6 ГБ</small></div>
+              </div>
+              <div class="s-ctrl">
+                <div class="px-slider-wrap">
+                  <div class="px-slider-track"><div class="xp-segs" id="ram-segs"></div></div>
+                  <div class="px-slider-thumb" id="ram-thumb"></div>
+                  <input class="px-slider-input" type="range" min="2" max="12" step="1" value="6" id="ram">
+                </div>
+                <span class="ram-badge" id="ram-v">6 ГБ</span>
+              </div>
+            </div>
+
+            <div class="s-row">
+              <div class="s-label-wrap">
+                <span class="s-ico"><svg class="ico" width="14" height="12"><use href="#i-screen"/></svg></span>
+                <div class="s-label">Окно игры</div>
+              </div>
+              <div class="s-ctrl" style="gap:14px">
+                <select class="px-select" id="set-res">
+                  <option value="1280x720">1280 × 720</option>
+                  <option value="1920x1080" selected>1920 × 1080</option>
+                  <option value="2560x1440">2560 × 1440</option>
+                </select>
+                <label class="px-chk">
+                  <input type="checkbox" id="set-fullscreen">
+                  <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span>Полный экран</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="s-row">
+              <div class="s-label-wrap">
+                <span class="s-ico"><svg class="ico" width="14" height="12"><use href="#i-folder"/></svg></span>
+                <div class="s-label">Папка игры</div>
+              </div>
+              <div class="s-ctrl">
+                <input class="px-input" id="set-gamedir" value="D:\Games\CopiMine" readonly>
+                <button type="button" class="px-btn sm" id="btn-choose-dir">Изменить</button>
+                <button type="button" class="px-btn sm" id="btn-open-dir" aria-label="Открыть папку с игрой">
+                  <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
+                  <span>Открыть</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="s-row">
+              <div class="s-label-wrap">
+                <span class="s-ico"><svg class="ico" width="13" height="13"><use href="#i-refresh"/></svg></span>
+                <div class="s-label">Автообновление<small>Minecraft 26.4, моды и сам лаунчер</small></div>
+              </div>
+              <div class="s-ctrl" style="flex-direction:column;align-items:flex-end;gap:8px">
+                <label class="px-chk">
+                  <input type="checkbox" id="set-auto-game" checked>
+                  <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span>Обновлять игру и мод</span>
+                </label>
+                <label class="px-chk">
+                  <input type="checkbox" id="set-auto-launcher" checked>
+                  <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span>Обновлять лаунчер</span>
+                </label>
+                <label class="px-chk" title="Отправлять логи ошибок (токены и пароли вырезаются)">
+                  <input type="checkbox" id="set-send-crashes">
+                  <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span>Отправлять логи сбоев</span>
+                </label>
+                <label class="px-chk" title="Отмечать вход через лаунчер (без отправки логов)">
+                  <input type="checkbox" id="set-launcher-presence" checked>
+                  <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span>Отмечать вход с лаунчера</span>
+                </label>
+                <label class="px-chk" title="Качать и раздавать обновления параллельно с сервера и от игроков (на паузе во время игры; IP виден участникам раздачи)">
+                  <input type="checkbox" id="set-p2p-enabled" checked>
+                  <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                  <span>P2P-раздача обновлений</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="s-row">
+              <div class="s-label-wrap">
+                <span class="s-ico"><svg class="ico" width="13" height="13"><use href="#i-palette"/></svg></span>
+                <div class="s-label">Оформление<small>Сезоны и праздники</small></div>
+              </div>
+              <div class="s-ctrl" style="flex-direction:column;align-items:flex-end;gap:8px">
+                <select class="px-select" id="set-theme" style="min-width:240px">
+                  <option value="auto">Авто (с сайта)</option>
+                  <option value="winter">Зима</option>
+                  <option value="spring">Весна</option>
+                  <option value="summer">Лето</option>
+                  <option value="autumn">Осень</option>
+                  <option value="newyear">Новый год</option>
+                  <option value="valentine">День любви и дружбы</option>
+                  <option value="sakura">Фестиваль сакуры</option>
+                  <option value="april1">День смеха (1 апреля)</option>
+                  <option value="cosmo">День космоса</option>
+                  <option value="earthday">День Земли</option>
+                  <option value="solstice">Летнее солнцестояние</option>
+                  <option value="copimine_bday">День CopiMine</option>
+                  <option value="meteors">Звездопад Персеиды</option>
+                  <option value="autumn_eq">Осеннее равноденствие</option>
+                  <option value="halloween">Хэллоуин</option>
+                  <option value="minecraft_day">День рождения Minecraft</option>
+                  <option value="off">Стандартный</option>
+                </select>
+                <div style="display:flex;gap:14px">
+                  <label class="px-chk">
+                    <input type="checkbox" id="set-low-motion">
+                    <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                    <span>Меньше анимаций</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="s-row">
+              <div class="s-label-wrap">
+                <span class="s-ico"><svg class="ico" width="13" height="13"><use href="#i-palette"/></svg></span>
+                <div class="s-label">CurseForge API Key<small>Необязательно</small></div>
+              </div>
+              <div class="s-ctrl">
+                <input class="px-input" type="password" id="set-cf-key" placeholder="Необязательно" style="min-width:240px">
+              </div>
+            </div>
+
+            <div class="s-row">
+              <div class="s-label-wrap">
+                <span class="s-ico"><img id="settings-profile-head" src="assets/px/head-player.png" alt=""></span>
+                <div class="s-label" id="settings-profile-name">Профиль · Гость<small>Скин синхронизируется с copimine.ru</small></div>
+              </div>
+              <div class="s-ctrl">
+                <button type="button" class="px-btn sm" id="btn-change-skin">
+                  <span>Сменить скин</span>
+                  <svg class="ico" width="10" height="10"><use href="#i-ext"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="dlg-foot">
+            <span class="foot-meta">
+              <span id="settings-version">v2.0.0</span> ·
+              <a href="#" id="btn-open-logs">Папка логов</a>
+            </span>
+            <div class="s-ctrl">
+              <button type="button" class="px-btn sm" id="btn-settings-check">
+                <svg class="ico" width="12" height="12"><use href="#i-refresh"/></svg>
+                <span>Проверить</span>
+              </button>
+              <button type="button" class="px-btn-green" id="btn-save-settings"><span>Готово</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ACCOUNT / DEVICE LINK MODAL -->
+      <div class="overlay hidden" id="ov-link" role="dialog" aria-modal="true" aria-labelledby="link-title">
+        <div class="dialog narrow">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="link-title">
+              <svg class="ico" width="14" height="12" style="color:var(--emerald)"><use href="#i-link"/></svg>
+              <span>Вход через сайт</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-link" aria-label="Закрыть окно входа">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body link-body" id="link-unlinked-view">
+            <p class="link-desc" style="margin-bottom:14px">Откроется страница входа на <strong style="color:#fff">copimine.ru</strong>.</p>
+            <div class="link-actions">
+              <button type="button" class="px-btn-green link-main-btn" id="btn-open-login">
+                <svg class="ico" width="13" height="13"><use href="#i-globe"/></svg>
+                <span>Войти</span>
+              </button>
+              <button type="button" class="px-btn link-reg-btn" id="btn-open-register">
+                <span>Регистрация</span>
+                <svg class="ico" width="10" height="10"><use href="#i-ext"/></svg>
+              </button>
+            </div>
+            <p class="link-poll-line" id="link-poll-line"></p>
+          </div>
+
+          <div class="dlg-body link-body hidden" id="link-linked-view">
+            <div class="linked-card">
+              <img class="linked-head px-img" id="linked-head" src="assets/px/head-player.png" alt="">
+              <div class="linked-info">
+                <strong id="linked-name">Player</strong>
+                <span id="linked-sub">Привязан к copimine.ru</span>
+              </div>
+            </div>
+            <div class="link-actions" style="margin-top:14px">
+              <button type="button" class="px-btn" id="btn-profile-site">
+                <svg class="ico" width="13" height="13"><use href="#i-globe"/></svg>
+                <span>Профиль на copimine.ru</span>
+              </button>
+              <button type="button" class="px-btn" id="btn-profile-bans">
+                <svg class="ico" width="12" height="12"><use href="#i-shield"/></svg>
+                <span>Статус банов</span>
+              </button>
+              <button type="button" class="px-btn danger-btn" id="btn-logout">
+                <svg class="ico" width="12" height="10"><use href="#i-logout"/></svg>
+                <span>Выйти из аккаунта</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BANS MODAL -->
+      <div class="overlay hidden" id="ov-bans" role="dialog" aria-modal="true" aria-labelledby="bans-title">
+        <div class="dialog bans-dialog">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="bans-title">
+              <svg class="ico" width="14" height="14" style="color:#ff6b5b"><use href="#i-shield"/></svg>
+              <span>Ограничения и баны</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-bans" aria-label="Закрыть окно банов">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body bans-body">
+            <div class="bans-summary" id="bans-summary">Активных ограничений нет.</div>
+            <div class="bans-list" id="bans-list"></div>
+          </div>
+          <div class="dlg-foot">
+            <span class="foot-meta">copimine.ru</span>
+            <div class="s-ctrl">
+              <button type="button" class="px-btn sm" id="btn-refresh-bans">
+                <svg class="ico" width="12" height="12"><use href="#i-refresh"/></svg>
+                <span>Обновить</span>
+              </button>
+              <button type="button" class="px-btn-green" id="btn-bans-ok"><span>Закрыть</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONFIRM CLOSE MODAL (when game is running) -->
+      <div class="overlay hidden" id="ov-confirm-close" role="dialog" aria-modal="true" aria-labelledby="confirm-close-title">
+        <div class="dialog narrow">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="confirm-close-title">
+              <svg class="ico" width="14" height="14" style="color:var(--warn)"><use href="#i-shield"/></svg>
+              <span>Игра запущена</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-confirm-x" aria-label="Отмена">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body" style="padding:16px 20px 18px">
+            <p class="link-desc" id="confirm-close-msg" style="margin-bottom:16px">
+              Minecraft 26.4 ещё запущен. Закрыть лаунчер и остановить защиту античита?
+            </p>
+            <div style="display:flex;gap:10px;justify-content:center">
+              <button type="button" class="px-btn-green" id="btn-confirm-stay"><span>Остаться</span></button>
+              <button type="button" class="px-btn danger-btn" id="btn-confirm-force-close"><span>Закрыть</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TRANSPARENT CRASH LOG CONSENT MODAL (shown on first error before any upload!) -->
+      <div class="overlay hidden" id="ov-crash-consent" role="dialog" aria-modal="true" aria-labelledby="crash-consent-title">
+        <div class="dialog narrow">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="crash-consent-title">
+              <svg class="ico" width="14" height="14" style="color:var(--warn)"><use href="#i-shield"/></svg>
+              <span>Отправить отчёт о сбое?</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-consent" aria-label="Отказаться">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body" style="padding:16px 20px 18px">
+            <p class="link-desc" style="text-align:left;margin:0 0 10px">
+              Случился сбой. Отправить лог на <strong style="color:#fff">copimine.ru</strong>?
+            </p>
+            <div class="cc-summary" id="cc-summary">Ошибка запуска</div>
+            <p style="font:400 10.5px/1.4 var(--font-px);color:#9aa8b8;margin:8px 0 12px">
+              В отчёте: версии лаунчера/мода/Java, ОС, код выхода и хвост лога. Токены, пароли и имя пользователя вырезаются.
+            </p>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px">
+              <label class="px-chk">
+                <input type="checkbox" id="cc-send-now" checked>
+                <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                <span>Отправить этот лог</span>
+              </label>
+              <label class="px-chk">
+                <input type="checkbox" id="cc-remember">
+                <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+                <span>Всегда отправлять сбои (выключается в Настройках)</span>
+              </label>
+            </div>
+            <div style="display:flex;gap:10px;justify-content:flex-end">
+              <button type="button" class="px-btn" id="btn-cc-decline"><span>Не отправлять</span></button>
+              <button type="button" class="px-btn-green" id="btn-cc-confirm"><span>Подтвердить</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CONTENT LIBRARY MODAL (MODRINTH + OPTIONAL CURSEFORGE) -->
+      <div class="overlay hidden" id="ov-library" role="dialog" aria-modal="true" aria-labelledby="lib-title">
+        <div class="dialog lib-dialog">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="lib-title">
+              <svg class="ico" width="14" height="14" style="color:var(--emerald)"><use href="#i-palette"/></svg>
+              <span>Библиотека · Моды, Шейдеры, Ресурспаки</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-library" aria-label="Закрыть библиотеку">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body" style="display:flex;flex-direction:column;min-height:0">
+            <div class="lib-toolbar">
+              <div class="lib-tabs" id="lib-tabs">
+                <button type="button" class="px-btn sm active" data-lib-type="mod">Моды</button>
+                <button type="button" class="px-btn sm" data-lib-type="shader">Шейдеры</button>
+                <button type="button" class="px-btn sm" data-lib-type="resourcepack">Ресурспаки</button>
+                <button type="button" class="px-btn sm" data-lib-type="modpack">Модпаки</button>
+                <button type="button" class="px-btn sm" data-lib-mode="installed">Установлено</button>
+              </div>
+              <button type="button" class="px-btn sm" id="btn-lib-open-folder" title="Открыть папку текущей категории">
+                <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
+                <span>Папка</span>
+              </button>
+            </div>
+            <div class="lib-search-row">
+              <input class="px-input" id="lib-query" placeholder="Поиск (Sodium, Iris, Xaero)…">
+              <button type="button" class="px-btn sm" id="btn-lib-search">Найти</button>
+            </div>
+            <div class="lib-list" id="lib-list"></div>
+          </div>
+          <div class="dlg-foot">
+            <span class="foot-meta" id="lib-status">Готово</span>
+            <div class="s-ctrl">
+              <button type="button" class="px-btn-green" id="btn-lib-close-foot"><span>Готово</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- DEVELOPER CONSOLE DRAWER -->
+      <div class="dev-console hidden" id="dev-console" role="region" aria-label="Консоль разработчика">
+        <div class="console-head">
+          <div class="console-title">
+            <svg class="ico" width="13" height="11" style="color:var(--xp-hi)"><use href="#i-terminal"/></svg>
+            <span>Консоль разработчика</span>
+            <span class="console-count" id="console-count">0</span>
+          </div>
+          <div class="console-filters" id="console-filters">
+            <button type="button" class="px-btn sm active" data-lvl="ALL">ALL</button>
+            <button type="button" class="px-btn sm" data-lvl="INFO">INFO</button>
+            <button type="button" class="px-btn sm" data-lvl="WARN">WARN</button>
+            <button type="button" class="px-btn sm" data-lvl="ERROR">ERROR</button>
+            <button type="button" class="px-btn sm" data-lvl="ANTICHEAT">ANTICHEAT</button>
+            <button type="button" class="px-btn sm" data-lvl="GAME">GAME</button>
+          </div>
+          <div class="console-actions">
+            <label class="px-chk" style="font-size:10.5px">
+              <input type="checkbox" id="console-autoscroll" checked>
+              <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+              <span>Автоскролл</span>
+            </label>
+            <button type="button" class="px-btn sm" id="btn-console-copy" title="Копировать лог">Копировать</button>
+            <button type="button" class="px-btn sm" id="btn-console-clear" title="Очистить">Очистить</button>
+            <button type="button" class="px-btn sm" id="btn-console-logs-dir" title="Открыть папку логов">Папка логов</button>
+            <button type="button" class="px-btn dlg-x" id="btn-close-console" aria-label="Закрыть консоль">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="console-log" id="console-log"></div>
+      </div>
+    </div>
+
+    <!-- Animated Seasonal Dock Pet & Props Diorama -->
+    <div class="cm-dock-diorama" id="cm-dock-diorama" aria-hidden="true"></div>
+
+    <!-- SOLID TEXTURED MINECRAFT DOCK -->
+    <div class="dock">
+      <div class="grass-trim" id="grass-trim"></div>
+
+      <!-- Segmented XP Progress Bar (shown only on Updating state) -->
+      <div class="xp-dock" id="xp-dock">
+        <div class="xp-track-meta">
+          <span class="xp-speed" id="xp-speed">СК.: 0,0 МБ/С</span>
+          <span class="xp-label" id="xp-label">0% · 0,0 / 0,0 МБ</span>
+        </div>
+        <div class="xp-segs" id="dock-segs"></div>
+      </div>
+
+      <div class="ver-block">
+        <div class="ver-slot"><img id="ver-block-img" src="assets/px/mc-block-grass.png" alt=""></div>
+        <div class="ver-text">
+          <strong id="ver-title">
+            <span id="ver-name">CopiMine · 26.4</span>
+          </strong>
+          <small id="ver-sub">Fabric 0.20.1 · 0.15.2</small>
+        </div>
+      </div>
+
+      <button type="button" class="play-btn" id="play-btn" data-cm-theme="default">
+        <span class="chest-art" id="chest-art" aria-hidden="true"></span>
+        <svg class="ico" width="13" height="16" id="play-ico"><use href="#i-play"/></svg>
+        <span id="play-txt">ИГРАТЬ</span>
+      </button>
+
+      <div class="dock-right">
+        <button type="button" class="px-btn dock-folder-btn" id="btn-open-game-dir" title="Открыть папку с игрой" aria-label="Открыть папку с игрой">
+          <svg class="ico" width="18" height="16"><use href="#i-folder"/></svg>
+        </button>
+        <button type="button" class="px-btn" id="upd-btn">
+          <svg class="ico" width="12" height="12" id="upd-ico"><use href="#i-refresh"/></svg>
+          <span id="upd-txt">Проверить</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- FULL-SCREEN LAUNCHER UPDATE MODAL (direct child of .win — covers topbar, diorama, and dock!) -->
+    <div class="overlay upd-fullscreen hidden" id="ov-launcher-update" role="dialog" aria-modal="true" aria-labelledby="upd-modal-title">
+      <div class="upd-screen-top pywebview-drag-region">
+        <div class="win-ctrls">
+          <button type="button" class="w-btn" id="btn-upd-win-min" title="Свернуть" aria-label="Свернуть">
+            <svg class="ico" width="10" height="10"><use href="#i-min"/></svg>
+          </button>
+          <button type="button" class="w-btn x" id="btn-upd-win-close" title="Закрыть" aria-label="Закрыть">
+            <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="dialog upd-dialog">
+        <div class="dlg-head">
+          <h2 class="dlg-title" id="upd-modal-title">
+            <svg class="ico" width="14" height="14" style="color:var(--xp-hi)"><use href="#i-refresh"/></svg>
+            <span>Доступно обновление</span>
+          </h2>
+          <button type="button" class="px-btn dlg-x" id="btn-upd-close-x" aria-label="Отложить обновление">
+            <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+          </button>
+        </div>
+        <div class="dlg-body upd-body">
+          <div class="upd-hero">
+            <img class="upd-icon px-img" src="assets/icon.webp" alt="">
+            <div class="upd-hero-text">
+              <h3 class="upd-version-head" id="upd-new-version">CopiMine Launcher v2.0.1</h3>
+              <p class="upd-version-sub" id="upd-cur-meta">Сейчас стоит v2.0.0</p>
+            </div>
+          </div>
+
+          <div class="upd-notes-box">
+            <div class="upd-notes-label">Что изменилось</div>
+            <p class="upd-changelog" id="upd-changelog">Исправления ошибок и улучшение работы лаунчера.</p>
+          </div>
+
+          <div class="upd-source-line" id="upd-source-line">
+            <svg class="ico" width="12" height="12"><use href="#i-shield"/></svg>
+            <span id="upd-source-text">Загрузка: сервер и P2P (проверка SHA-256)</span>
+          </div>
+
+          <div class="upd-progress-wrap hidden" id="upd-progress-wrap" aria-live="polite">
+            <div class="upd-progress-meta">
+              <span id="upd-progress-stage">Загрузка обновления…</span>
+              <span id="upd-progress-nums">0%</span>
+            </div>
+            <div class="upd-xp-bar"><div class="xp-segs" id="upd-modal-segs"></div></div>
+            <div class="upd-progress-sub" id="upd-progress-sub">Подключение к серверу и пирам…</div>
+          </div>
+
+          <div class="upd-error-box hidden" id="upd-error-box" role="alert">
+            <span id="upd-error-text"></span>
+          </div>
+        </div>
+        <div class="dlg-foot upd-foot">
+          <button type="button" class="px-btn sm" id="btn-upd-site">
+            <span>Скачать с сайта</span>
+            <svg class="ico" width="10" height="10"><use href="#i-ext"/></svg>
+          </button>
+          <div class="s-ctrl">
+            <button type="button" class="px-btn" id="btn-upd-later"><span>Позже</span></button>
+            <button type="button" class="px-btn-green" id="btn-upd-now">
+              <svg class="ico" width="12" height="12"><use href="#i-refresh"/></svg>
+              <span id="btn-upd-now-txt">Обновить</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="scripts/tauri-bridge.js"></script>
+  <script src="scripts/seasons.js"></script>
+  <script src="scripts/launcher.js"></script>
+  <script src="scripts/features-v2.js"></script>
+  <script src="scripts/seasons-rich.js"></script>
+</body>
+</html>

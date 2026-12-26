@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Установка CopiMine Launcher</title>
+  <link rel="icon" href="assets/icon.webp">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="installer.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-play" viewBox="0 0 8 10"><path d="M0 0h2v10H0zM2 1h2v8H2zM4 2h2v6H4zM6 4h2v2H6z" fill="currentColor"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 12 10"><path d="M0 1h5v2h7v6H0z" fill="#e6b84c"/><path d="M0 3h12v1H0z" fill="#f7d675"/><path d="M0 8h12v1H0z" fill="#a87c24"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 12 12"><path d="M3 1h6v1H3zM2 2h1v1H2zM9 2h1v1H9zM1 3h1v6H1zM10 3h1v6h-1zM2 9h1v1H2zM9 9h1v1H9zM3 10h6v1H3zM5 2h2v8H5zM2 5h8v2H2z" fill="currentColor"/></symbol>
+      <symbol id="i-check" viewBox="0 0 10 10"><path d="M8 1h2v2H8zM6 3h2v2H6zM4 5h2v2H4zM2 4h2v2H2zM0 4h2v2H0zM2 6h2v2H2z" fill="#ffffff"/></symbol>
+      <symbol id="i-min" viewBox="0 0 10 10"><path d="M1 7h8v2H1z" fill="currentColor"/></symbol>
+      <symbol id="i-x" viewBox="0 0 10 10"><path d="M1 1h2v2H1zM3 3h2v2H3zM5 5h2v2H5zM7 7h2v2H7zM7 1h2v2H7zM5 3h2v2H5zM3 5h2v2H3zM1 7h2v2H1z" fill="currentColor"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="setup" id="setup">
+    <div class="setup-banner" id="drag-banner">
+      <div class="bg-wrap">
+        <img class="bg" src="assets/spawn.webp" alt="">
+        <div class="bg-aura"></div>
+      </div>
+      <div class="banner-snow" id="banner-snow" aria-hidden="true"></div>
+      <div class="brand-group">
+        <img class="lg" src="assets/artist/logo_anim.webp" alt="CopiMine">
+        <span class="brand-sub">Minecraft Java 26.4 · Fabric 0.20.1</span>
+      </div>
+      <div class="banner-right">
+        <span class="setup-tag" id="setup-tag">Установка v2.0</span>
+        <div class="win-ctrls">
+          <button type="button" class="w-btn" id="btn-min" title="Свернуть" aria-label="Свернуть"><svg class="ico" width="10" height="10"><use href="#i-min"/></svg></button>
+          <button type="button" class="w-btn x" id="btn-close" title="Закрыть" aria-label="Закрыть"><svg class="ico" width="10" height="10"><use href="#i-x"/></svg></button>
+        </div>
+      </div>
+      <div class="season-trim"></div>
+    </div>
+
+    <div class="setup-body">
+      <div class="setup-steps">
+        <span class="now" id="st-folder"><i class="dot"></i>1. Папка</span>
+        <span>›</span>
+        <span id="st-files"><i class="dot"></i>2. Файлы</span>
+        <span>›</span>
+        <span id="st-done"><i class="dot"></i>3. Готово</span>
+      </div>
+
+      <div id="view-active">
+        <p class="lead">Выберите папку для установки CopiMine Launcher.</p>
+        <div class="setup-row">
+          <input class="px-input" id="dir-input" value="" readonly>
+          <button type="button" class="px-btn sm" id="btn-browse">
+            <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
+            <span>Обзор…</span>
+          </button>
+        </div>
+
+        <div class="options-card">
+          <label class="px-chk">
+            <input type="checkbox" id="chk-desktop" checked>
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl">Ярлык на рабочем столе</span>
+          </label>
+          <label class="px-chk">
+            <input type="checkbox" id="chk-startmenu" checked>
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl">Ярлык в меню «Пуск»</span>
+          </label>
+          <label class="px-chk">
+            <input type="checkbox" id="chk-launch" checked>
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl">Запустить после установки</span>
+          </label>
+          <label class="px-chk highlight">
+            <input type="checkbox" id="chk-open-site" checked>
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl">Открыть сайт <strong>copimine.ru</strong></span>
+          </label>
+        </div>
+
+        <div class="xp-wrap">
+          <div class="xp-box"><div class="xp-segs" id="setup-segs"></div></div>
+          <div class="xp-meta">
+            <span id="xp-status">Готово к установке · <span class="hi" id="xp-pct">0%</span></span>
+            <span id="xp-bytes">0,0 / 13,6 МБ</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="view-done" class="hidden" style="display:flex;flex-direction:column;flex:1">
+        <div class="setup-done-box">
+          <img src="assets/icon.webp" width="42" height="42" class="px-img" alt="">
+          <div>
+            <strong>CopiMine Launcher установлен!</strong>
+            <span>Ярлыки и запись в «Программах и компонентах» созданы. При первом запуске игра и актуальный мод подтянутся автоматически.</span>
+          </div>
+        </div>
+        <div class="done-checks">
+          <label class="px-chk">
+            <input type="checkbox" id="chk-done-launch" checked>
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl">Запустить CopiMine Launcher</span>
+          </label>
+          <label class="px-chk highlight">
+            <input type="checkbox" id="chk-done-site" checked>
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl">Открыть сайт <strong>copimine.ru</strong> в браузере</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="setup-error hidden" id="setup-error"></div>
+    </div>
+
+    <div class="dlg-foot">
+      <span class="foot-meta"><span id="foot-meta">v2.0.0 · Windows x64</span> · <a href="#" id="link-site">copimine.ru</a></span>
+      <div class="s-ctrl">
+        <button type="button" class="px-btn sm" id="btn-cancel">Отмена</button>
+        <button type="button" class="px-btn-green" id="btn-install">
+          <svg class="ico" width="10" height="12"><use href="#i-play"/></svg>
+          <span>Установить</span>
+        </button>
+        <button type="button" class="px-btn-green hidden" id="btn-finish">
+          <svg class="ico" width="10" height="12"><use href="#i-play"/></svg>
+          <span>Готово</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="scripts/setup.js"></script>
+</body>
+</html>

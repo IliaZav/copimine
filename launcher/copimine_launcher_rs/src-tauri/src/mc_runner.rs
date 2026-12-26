@@ -1,0 +1,1095 @@
+use crate::anticheat::{
+    scan_prelaunch, validate_jvm_args, EventWatcherHandle, DANGEROUS_ENV_VARS,
+};
+use crate::api::ApiClient;
+use crate::config::{ConfigStore, LauncherSettings, APP_VERSION, MIN_JAVA_MAJOR, TARGET_FABRIC_LOADER, TARGET_MC_VERSION};
+use crate::console::DevConsole;
+use std::collections::HashSet;
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+const MOJANG_MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+const MOJANG_RESOURCES_URL: &str = "https://resources.download.minecraft.net";
+
+fn read_fabric_mod_id(path: &Path) -> Option<String> {
+    let f = fs::File::open(path).ok()?;
+    let mut z = zip::ZipArchive::new(f).ok()?;
+    let mut entry = z.by_name("fabric.mod.json").ok()?;
+    let mut txt = String::new();
+    std::io::Read::read_to_string(&mut entry, &mut txt).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
+    v.get("id").and_then(|x| x.as_str()).map(|s| s.to_string())
+}
+
+fn manifest_versions(manifest: &serde_json::Value) -> (String, String) {
+    let mc = manifest
+        .get("minecraft")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(TARGET_MC_VERSION)
+        .to_string();
+    let loader = manifest
+        .get("fabricLoader")
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(TARGET_FABRIC_LOADER)
+        .to_string();
+    (mc, loader)
+}
+
+pub async fn sync_required_mods(
+    api: &ApiClient,
+    game_dir: &Path,
+    manifest: &serde_json::Value,
+    console: &DevConsole,
+    p2p_seeder: &crate::p2p::P2pSeeder,
+    p2p_enabled: bool,
+) -> Result<Vec<String>, String> {
+    let mut updated = Vec::new();
+    let mods_dir = game_dir.join("mods");
+    fs::create_dir_all(&mods_dir).map_err(|e| e.to_string())?;
+    for (key, expected_mod_id) in [("mod", "copimine_rift"), ("voicechat", "voicechat")] {
+        if let Some(item) = manifest.get(key) {
+            let file = item.get("file").and_then(|x| x.as_str()).unwrap_or("");
+            let url = item.get("url").and_then(|x| x.as_str()).unwrap_or("");
+            let sha256 = item.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
+            let ver = item.get("version").and_then(|x| x.as_str()).unwrap_or("");
+            let total_bytes = item.get("bytes").and_then(|x| x.as_u64()).unwrap_or(0);
+            let block_size = item.get("blockSize").and_then(|x| x.as_u64()).unwrap_or(2 * 1024 * 1024);
+            let blocks: Vec<String> = item
+                .get("blocks")
+                .and_then(|x| x.as_array())
+                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+                .unwrap_or_default();
+            if file.is_empty() || url.is_empty() {
+                continue;
+            }
+            if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(format!("Отсутствует контрольный отпечаток для {}.", file));
+            }
+            let dest = safe_join_filename(&mods_dir, file)?;
+            let need_dl = if !dest.exists() {
+                true
+            } else {
+                crate::anticheat::sha256_file(&dest)
+                    .map(|a| a != sha256.to_ascii_lowercase())
+                    .unwrap_or(true)
+            };
+            if need_dl {
+                let peers = if p2p_enabled && sha256.len() == 64 {
+                    crate::p2p::fetch_peers(api, sha256, p2p_seeder.local_port()).await
+                } else {
+                    Vec::new()
+                };
+                if peers.is_empty() {
+                    console.info("updater", format!("Загрузка {} ({}) с сервера", file, ver));
+                } else {
+                    console.info("p2p", format!("Гибридная загрузка {} ({}): сервер + пиры ({})", file, ver, peers.len()));
+                }
+                let (_sz, _s256, _s1, from_p, from_s) = crate::p2p::download_hybrid_p2p(
+                    api,
+                    url,
+                    &dest,
+                    sha256,
+                    total_bytes,
+                    block_size,
+                    &blocks,
+                    &peers,
+                    |dl, tot, mbps, pct, fp, fs_c| {
+                        let label = if fp > 0 {
+                            format!("{} (пиры: {} / серв.: {})", file, fp, fs_c)
+                        } else {
+                            file.to_string()
+                        };
+                        console.emit_event(
+                            "update_progress",
+                            serde_json::json!({
+                                "active": true,
+                                "pct": pct,
+                                "speedMbps": mbps,
+                                "downloadedMb": (dl as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0,
+                                "totalMb": (tot as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0,
+                                "filename": label,
+                                "version": ver
+                            }),
+                        );
+                    },
+                )
+                .await
+                .map_err(|e| {
+                    console.error("updater", format!("Ошибка загрузки {}: {}", file, e));
+                    e
+                })?;
+                if from_p > 0 || from_s > 1 {
+                    console.info("p2p", format!("{} готов: блоков с пиров={}, с сервера={}.", file, from_p, from_s));
+                }
+                console.emit_event("update_progress", serde_json::json!({ "active": false }));
+                updated.push(file.to_string());
+            }
+
+            // Register verified local release JAR for P2P seeding (blocks paused while game runs!)
+            if !sha256.is_empty() && dest.is_file() {
+                let sz = fs::metadata(&dest).map(|m| m.len()).unwrap_or(total_bytes);
+                p2p_seeder.register_verified_file(sha256, dest.clone(), sz, block_size);
+            }
+
+            // Strictly remove superseded JARs sharing the exact same fabric.mod.json "id" (never touches other mods!)
+            if let Ok(entries) = fs::read_dir(&mods_dir) {
+                for ent in entries.flatten() {
+                    let p = ent.path();
+                    if !p.is_file() {
+                        continue;
+                    }
+                    let fname = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
+                    if !fname.to_ascii_lowercase().ends_with(".jar") || fname == file {
+                        continue;
+                    }
+                    if read_fabric_mod_id(&p).as_deref() == Some(expected_mod_id) {
+                        if fs::remove_file(&p).is_ok() {
+                            console.info("updater", format!("Удалена старая версия мода: {}", fname));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(updated)
+}
+
+#[derive(Clone)]
+pub struct GameRunner {
+    running: Arc<Mutex<bool>>,
+    child: Arc<Mutex<Option<Child>>>,
+}
+
+impl GameRunner {
+    pub fn new() -> Self {
+        Self {
+            running: Arc::new(Mutex::new(false)),
+            child: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        *self.running.lock().unwrap()
+    }
+
+    pub fn terminate(&self) {
+        if let Some(mut c) = self.child.lock().unwrap().take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
+    pub async fn launch(
+        &self,
+        api: ApiClient,
+        console: DevConsole,
+        config: Arc<ConfigStore>,
+        p2p_seeder: crate::p2p::P2pSeeder,
+        settings: LauncherSettings,
+        manifest: serde_json::Value,
+        profile: serde_json::Value,
+        on_hide_to_tray: impl Fn() + Send + 'static,
+        on_restore_from_tray: impl Fn() + Send + 'static,
+    ) -> Result<(), String> {
+        {
+            let mut flag = self.running.lock().unwrap();
+            if *flag {
+                return Err("Игра уже запущена.".into());
+            }
+            *flag = true;
+        }
+
+        let res = self
+            .launch_inner(
+                &api,
+                &console,
+                &config,
+                &p2p_seeder,
+                &settings,
+                &manifest,
+                &profile,
+                on_hide_to_tray,
+                on_restore_from_tray,
+            )
+            .await;
+
+        p2p_seeder.set_paused_for_game(false);
+        *self.child.lock().unwrap() = None;
+        *self.running.lock().unwrap() = false;
+        res
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn launch_inner(
+        &self,
+        api: &ApiClient,
+        console: &DevConsole,
+        config: &Arc<ConfigStore>,
+        p2p_seeder: &crate::p2p::P2pSeeder,
+        settings: &LauncherSettings,
+        manifest: &serde_json::Value,
+        profile: &serde_json::Value,
+        on_hide_to_tray: impl Fn() + Send + 'static,
+        on_restore_from_tray: impl Fn() + Send + 'static,
+    ) -> Result<(), String> {
+        let gdir = PathBuf::from(&settings.game_dir);
+        fs::create_dir_all(gdir.join("mods")).map_err(|e| e.to_string())?;
+        fs::create_dir_all(gdir.join("shaderpacks")).ok();
+        fs::create_dir_all(gdir.join("resourcepacks")).ok();
+
+        let (mc_version, fabric_loader) = manifest_versions(manifest);
+
+        // 1. Sync required CopiMine mod + voicechat FIRST (hybrid P2P + server WebSeed!)
+        if settings.auto_update_game {
+            console.emit_event(
+                "game_state",
+                serde_json::json!({ "state": "checking", "sub": format!("Обновление модов ({})…", mc_version) }),
+            );
+            sync_required_mods(api, &gdir, manifest, console, p2p_seeder, settings.p2p_enabled).await?;
+        }
+        // 1.5 Ensure required Fabric libraries exist for user-installed mods (e.g. YACL for Zoomify)
+        console.emit_event(
+            "game_state",
+            serde_json::json!({ "state": "checking", "sub": "Проверка библиотек модов…" }),
+        );
+        match crate::modrinth::ensure_missing_dependencies(api, &gdir, console).await {
+            Ok(installed) if !installed.is_empty() => {
+                console.info("library", format!("Доустановлены библиотеки: {}", installed.join(", ")));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                console.warn("library", format!("Не удалось проверить библиотеки: {}", e));
+            }
+        }
+        // Pause P2P seeding right before launching Minecraft so uplink ping stays pristine!
+        p2p_seeder.set_paused_for_game(true);
+
+        console.emit_event(
+            "game_state",
+            serde_json::json!({ "state": "checking", "sub": "Проверка файлов и античит…" }),
+        );
+
+        // 2. Pre-launch hybrid anticheat scan (allows UI/minimap/singleplayer, blocks cheat families + core mod tamper)
+        let scan = scan_prelaunch(&gdir, manifest, console);
+        if !scan.ok {
+            let msg = scan
+                .violations
+                .iter()
+                .map(|v| v.message.as_str())
+                .collect::<Vec<_>>()
+                .join("; ");
+            console.emit_event(
+                "anticheat_alert",
+                serde_json::json!({ "title": "Запуск остановлен античитом", "message": msg }),
+            );
+            console.emit_event("game_state", serde_json::json!({ "state": "error", "sub": msg }));
+            if settings.send_launcher_presence {
+                api.post_telemetry(
+                    "anticheat_violation",
+                    serde_json::json!({ "violations": scan.violations }),
+                )
+                .await;
+            }
+            return Err(msg);
+        }
+
+        // 3. Locate Java >= 25
+        let java_exe = find_java_25_plus(&gdir, &mc_version)?;
+        console.info("mc", format!("Используется Java: {}", java_exe.display()));
+
+        // 4. Resolve Mojang & Fabric profile dynamically from server manifest!
+        let (mojang_json, fabric_json) = resolve_version_jsons(api, &gdir, &mc_version, &fabric_loader, console).await?;
+        let cp = ensure_game_files(api, &gdir, &mc_version, &mojang_json, &fabric_json, console).await?;
+
+        let username = profile
+            .get("mcName")
+            .or_else(|| profile.get("login"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("Player");
+        let mc_uuid = profile
+            .get("mcUuid")
+            .and_then(|x| x.as_str())
+            .unwrap_or("00000000-0000-0000-0000-000000000000");
+
+        let (width, height) = settings.parse_resolution();
+        let natives_dir = gdir.join("natives").join(&mc_version);
+        fs::create_dir_all(&natives_dir).ok();
+        let asset_idx = mojang_json
+            .get("assetIndex")
+            .and_then(|a| a.get("id"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("36");
+        let main_class = fabric_json
+            .get("mainClass")
+            .and_then(|x| x.as_str())
+            .unwrap_or("net.fabricmc.loader.impl.launch.knot.KnotClient");
+
+        let jvm_args = settings.build_jvm_args(&natives_dir);
+        let bad_jvm = validate_jvm_args(&jvm_args);
+        if !bad_jvm.is_empty() {
+            let msg = bad_jvm[0].message.clone();
+            console.error("anticheat", msg.clone());
+            return Err(msg);
+        }
+        console.info("mc", format!("Память Java: {} {} (из настройки {} ГБ)", jvm_args[0], jvm_args[1], settings.ram_gb));
+
+        let mut cmd = Command::new(&java_exe);
+        cmd.current_dir(&gdir)
+            .args(&jvm_args)
+            .arg("-cp")
+            .arg(&cp)
+            .arg(main_class)
+            .arg("--username")
+            .arg(username)
+            .arg("--version")
+            .arg(format!("{}-fabric-{}", mc_version, fabric_loader))
+            .arg("--gameDir")
+            .arg(&gdir)
+            .arg("--assetsDir")
+            .arg(gdir.join("assets"))
+            .arg("--assetIndex")
+            .arg(asset_idx)
+            .arg("--uuid")
+            .arg(mc_uuid)
+            .arg("--accessToken")
+            .arg("0")
+            .arg("--userType")
+            .arg("legacy")
+            .arg("--width")
+            .arg(width.to_string())
+            .arg("--height")
+            .arg(height.to_string());
+        if settings.fullscreen {
+            cmd.arg("--fullscreen");
+        }
+        for var in DANGEROUS_ENV_VARS {
+            cmd.env_remove(var);
+        }
+        cmd.env("COPIMINE_LAUNCHER_VERSION", APP_VERSION);
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+
+        console.emit_event(
+            "game_state",
+            serde_json::json!({ "state": "launching", "sub": format!("Запуск Minecraft {}…", mc_version) }),
+        );
+        console.info("mc", format!("Запуск Minecraft {} (Fabric {}) для {}...", mc_version, fabric_loader, username));
+        let mod_ver_str = manifest
+            .get("mod")
+            .and_then(|m| m.get("version"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        if settings.send_launcher_presence {
+            if let Some(res) = api
+                .post_telemetry(
+                    "launch_start",
+                    serde_json::json!({
+                        "modVersion": mod_ver_str,
+                        "osInfo": crate::crash::os_info_string(),
+                        "details": {
+                            "mcVersion": mc_version,
+                            "fabricLoader": fabric_loader,
+                            "mcName": username,
+                            "ramGb": settings.ram_gb
+                        }
+                    }),
+                )
+                .await
+            {
+                if let Some(rew) = res.get("launcherRewardPromo") {
+                    let code = rew.get("code").and_then(|x| x.as_str()).unwrap_or("");
+                    if !code.is_empty() {
+                        console.info("promo", format!("Выдан личный промокод на 100 CM: {} (ввод в корзине на copimine.ru)", code));
+                        console.emit_event(
+                            "promo_reward",
+                            serde_json::json!({ "code": code, "rewardCm": 100 }),
+                        );
+                    }
+                }
+            }
+        }
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Не удалось запустить Java: {}", e))?;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let pid = child.id();
+        *self.child.lock().unwrap() = Some(child);
+
+        console.emit_event(
+            "game_state",
+            serde_json::json!({ "state": "running", "pid": pid, "sub": "В игре (античит активен в трее)" }),
+        );
+        on_hide_to_tray();
+
+        // Zero-CPU OS event-driven anticheat watcher running while game is active
+        let c_watch = console.clone();
+        let api_watch = api.clone();
+        let presence_on = settings.send_launcher_presence;
+        let watcher = EventWatcherHandle::start(gdir.clone(), console.clone(), move |v| {
+            c_watch.emit_event(
+                "anticheat_alert",
+                serde_json::json!({ "title": "Античит CopiMine", "message": v.message }),
+            );
+            if presence_on {
+                let a = api_watch.clone();
+                let v_json = serde_json::json!({ "violations": [v] });
+                tokio::spawn(async move {
+                    a.post_telemetry("anticheat_violation", v_json).await;
+                });
+            }
+        })
+        .ok();
+
+        // Log pumps -> separate Dev Console window + CopiMine mod error detector (consent-gated!)
+        let mod_err_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        // Capture Tokio runtime handle on the async task before entering raw OS thread
+        let rt_handle = tokio::runtime::Handle::current();
+        if let Some(out) = stdout {
+            let c = console.clone();
+            let api_m = api.clone();
+            let cfg_m = config.clone();
+            let mv_m = mod_ver_str.clone();
+            let jv_m = java_exe.display().to_string();
+            let un_m = username.to_string();
+            let cnt_m = mod_err_count.clone();
+            let rt_m = rt_handle.clone();
+            thread::Builder::new()
+                .name("cm-mc-stdout".into())
+                .spawn(move || {
+                    for line in BufReader::new(out).lines().flatten() {
+                        if line.trim().is_empty() {
+                            continue;
+                        }
+                        c.game(line.clone());
+                        let low = line.to_ascii_lowercase();
+                        let looks_mod_err = (low.contains("error") || low.contains("exception") || low.contains("caused by:"))
+                            && (low.contains("copimine") || low.contains("ru.copimine"));
+                        if looks_mod_err && cnt_m.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 {
+                            let rep = crate::crash::build_crash_report(
+                                "mod_error",
+                                &line,
+                                None,
+                                &mv_m,
+                                &jv_m,
+                                &un_m,
+                                &c.format_tail(90),
+                            );
+                            let a = api_m.clone();
+                            let cc = c.clone();
+                            let cg = cfg_m.clone();
+                            rt_m.spawn(async move {
+                                let _ = crate::crash::handle_crash_with_consent(&a, &cc, &cg, rep).await;
+                            });
+                        }
+                    }
+                })
+                .ok();
+        }
+        if let Some(err) = stderr {
+            let c = console.clone();
+            thread::Builder::new()
+                .name("cm-mc-stderr".into())
+                .spawn(move || {
+                    for line in BufReader::new(err).lines().flatten() {
+                        if !line.trim().is_empty() {
+                            c.warn("mc-stderr", line);
+                        }
+                    }
+                })
+                .ok();
+        }
+
+        // Wait loop + lightweight 45s heartbeat (uses exact server event name "heartbeat"!)
+        let started = Instant::now();
+        let started_epoch_s = crate::crash::now_s();
+        let mut last_hb = Instant::now();
+        let exit_code = loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if settings.send_launcher_presence && last_hb.elapsed() >= Duration::from_secs(45) {
+                last_hb = Instant::now();
+                api.post_telemetry(
+                    "heartbeat",
+                    serde_json::json!({
+                        "modVersion": mod_ver_str,
+                        "osInfo": crate::crash::os_info_string(),
+                        "details": { "mcVersion": mc_version, "inGame": true }
+                    }),
+                )
+                .await;
+            }
+            let status_opt = {
+                let mut guard = self.child.lock().unwrap();
+                match guard.as_mut() {
+                    Some(c) => match c.try_wait() {
+                        Ok(Some(st)) => Some(st.code().unwrap_or(0)),
+                        Ok(None) => None,
+                        Err(_) => Some(-1),
+                    },
+                    None => Some(0),
+                }
+            };
+            if let Some(code) = status_opt {
+                break code;
+            }
+        };
+
+        if let Some(w) = watcher {
+            w.stop();
+        }
+        let secs = started.elapsed().as_secs_f64();
+        console.info("mc26.4", format!("Игра завершилась с кодом {} ({:.1}с).", exit_code, secs));
+        if settings.send_launcher_presence {
+            api.post_telemetry(
+                "launch_exit",
+                serde_json::json!({
+                    "modVersion": mod_ver_str,
+                    "details": { "exitCode": exit_code, "durationSec": secs.round() }
+                }),
+            )
+            .await;
+        }
+
+        // Transparent consent-gated crash report handling (ZERO silent upload before consent!)
+        let mc_crash = crate::crash::read_latest_mc_crash_report(&gdir, started_epoch_s);
+        let crash_summary_opt = if exit_code != 0 || mc_crash.is_some() {
+            let summary = if let Some((ref name, _)) = mc_crash {
+                format!("Краш Minecraft ({}, код {})", name, exit_code)
+            } else {
+                format!("Аварийный выход Minecraft (код {})", exit_code)
+            };
+            let mut combined = console.format_tail(180);
+            if let Some((name, body)) = mc_crash {
+                combined.push_str(&format!("\n\n=== {} ===\n{}", name, body));
+            }
+            let rep = crate::crash::build_crash_report(
+                "game_crash",
+                &summary,
+                Some(exit_code),
+                &mod_ver_str,
+                &java_exe.display().to_string(),
+                username,
+                &combined,
+            );
+            let _ = crate::crash::handle_crash_with_consent(api, console, config, rep).await;
+            Some(summary)
+        } else {
+            None
+        };
+
+        on_restore_from_tray();
+        if let Some(summary) = crash_summary_opt {
+            return Err(summary);
+        }
+        console.emit_event("game_state", serde_json::json!({ "state": "idle", "exitCode": exit_code }));
+        Ok(())
+    }
+}
+
+fn find_java_25_plus(game_dir: &Path, mc_version: &str) -> Result<PathBuf, String> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let exe_name = if cfg!(windows) { "java.exe" } else { "java" };
+
+    if let Ok(jh) = std::env::var("JAVA_HOME") {
+        if !jh.trim().is_empty() {
+            candidates.push(PathBuf::from(jh.trim()).join("bin").join(exe_name));
+        }
+    }
+    if cfg!(windows) {
+        for root in [
+            r"C:\Program Files\Java",
+            r"C:\Program Files\Eclipse Adoptium",
+            r"C:\Program Files\Microsoft",
+            r"C:\Program Files\BellSoft",
+            r"C:\Program Files\Zulu",
+        ] {
+            let rp = Path::new(root);
+            if rp.exists() {
+                if let Ok(rd) = fs::read_dir(rp) {
+                    for e in rd.flatten() {
+                        candidates.push(e.path().join("bin").join(exe_name));
+                    }
+                }
+            }
+        }
+    }
+    let rt = game_dir.join("runtime");
+    if rt.exists() {
+        if let Ok(rd) = fs::read_dir(rt) {
+            for e in rd.flatten() {
+                candidates.push(e.path().join("bin").join(exe_name));
+            }
+        }
+    }
+    candidates.push(PathBuf::from(exe_name));
+
+    let mut best: Option<(u32, PathBuf)> = None;
+    for cand in candidates {
+        let mut cmd = Command::new(&cand);
+        cmd.arg("-version");
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        if let Ok(out) = cmd.output() {
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stderr),
+                String::from_utf8_lossy(&out.stdout)
+            );
+            let major = parse_java_major(&text);
+            if major >= MIN_JAVA_MAJOR && best.as_ref().map(|b| major > b.0).unwrap_or(true) {
+                best = Some((major, cand));
+            }
+        }
+    }
+    best.map(|b| b.1).ok_or_else(|| {
+        format!(
+            "Для Minecraft {} требуется Java >= {}. Установите JDK 25+.",
+            mc_version, MIN_JAVA_MAJOR
+        )
+    })
+}
+
+fn parse_java_major(text: &str) -> u32 {
+    if let Some(idx) = text.find('"') {
+        let rest = &text[idx + 1..];
+        let num_str: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let mut parts = num_str.split('.');
+        if let Some(first) = parts.next().and_then(|s| s.parse::<u32>().ok()) {
+            if first == 1 {
+                return parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+            }
+            return first;
+        }
+    }
+    0
+}
+
+fn is_safe_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && !s.contains("..")
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+}
+
+fn is_hex_sha1(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn safe_join_filename(base: &Path, name: &str) -> Result<PathBuf, String> {
+    if name.is_empty()
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains(':')
+        || name.contains('\0')
+    {
+        return Err(format!("Недопустимое имя файла: {}", name));
+    }
+    let mut comps = Path::new(name).components();
+    match (comps.next(), comps.next()) {
+        (Some(std::path::Component::Normal(c)), None) => Ok(base.join(c)),
+        _ => Err(format!("Недопустимое имя файла: {}", name)),
+    }
+}
+
+fn safe_join_relpath(base: &Path, rel: &str) -> Result<PathBuf, String> {
+    if rel.is_empty() || rel.contains('\\') || rel.contains(':') || rel.contains('\0') {
+        return Err(format!("Недопустимый путь: {}", rel));
+    }
+    let mut out = base.to_path_buf();
+    let mut count = 0usize;
+    for comp in Path::new(rel).components() {
+        match comp {
+            std::path::Component::Normal(c) => {
+                out.push(c);
+                count += 1;
+            }
+            _ => return Err(format!("Недопустимый сегмент пути: {}", rel)),
+        }
+    }
+    if count == 0 {
+        return Err(format!("Пустой путь: {}", rel));
+    }
+    Ok(out)
+}
+
+fn maven_to_path(coord: &str) -> String {
+    let base = coord.split('@').next().unwrap_or(coord);
+    let ext = coord.split('@').nth(1).unwrap_or("jar");
+    let parts: Vec<&str> = base.split(':').collect();
+    if parts.len() < 3 {
+        return String::new();
+    }
+    let grp = parts[0].replace('.', "/");
+    let art = parts[1];
+    let ver = parts[2];
+    let cls = parts.get(3).copied().unwrap_or("");
+    let fname = if cls.is_empty() {
+        format!("{}-{}.{}", art, ver, ext)
+    } else {
+        format!("{}-{}-{}.{}", art, ver, cls, ext)
+    };
+    format!("{}/{}/{}/{}", grp, art, ver, fname)
+}
+
+async fn resolve_version_jsons(
+    api: &ApiClient,
+    game_dir: &Path,
+    mc_version: &str,
+    fabric_loader: &str,
+    console: &DevConsole,
+) -> Result<(serde_json::Value, serde_json::Value), String> {
+    if !is_safe_id(mc_version) || !is_safe_id(fabric_loader) {
+        return Err("Некорректная версия Minecraft или Fabric.".into());
+    }
+    let v_json = game_dir
+        .join("versions")
+        .join(mc_version)
+        .join(format!("{}.json", mc_version));
+    let f_id = format!("{}-fabric-{}", mc_version, fabric_loader);
+    let f_json = game_dir.join("versions").join(&f_id).join(format!("{}.json", f_id));
+
+    let mojang_val = if v_json.exists() {
+        serde_json::from_str(&fs::read_to_string(&v_json).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?
+    } else {
+        console.info("mc", format!("Загрузка манифеста Mojang {}…", mc_version));
+        let manifest: serde_json::Value = api
+            .http()
+            .get(MOJANG_MANIFEST_URL)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .json()
+            .await
+            .map_err(|e| e.to_string())?;
+        let entry = manifest
+            .get("versions")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.iter().find(|e| e.get("id").and_then(|x| x.as_str()) == Some(mc_version)))
+            .ok_or_else(|| format!("Версия {} не найдена в манифесте Mojang.", mc_version))?;
+        let url = entry.get("url").and_then(|x| x.as_str()).unwrap_or("");
+        let sha1 = entry.get("sha1").and_then(|x| x.as_str()).unwrap_or("");
+        api.download_file(url, &v_json, "", sha1, |_, _, _, _| {}).await?;
+        serde_json::from_str(&fs::read_to_string(&v_json).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?
+    };
+
+    let fabric_val = if f_json.exists() {
+        serde_json::from_str(&fs::read_to_string(&f_json).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?
+    } else {
+        console.info("mc", format!("Загрузка профиля Fabric {}…", fabric_loader));
+        let f_url = format!(
+            "https://meta.fabricmc.net/v2/versions/loader/{}/{}/profile/json",
+            mc_version, fabric_loader
+        );
+        api.download_file(&f_url, &f_json, "", "", |_, _, _, _| {}).await?;
+        serde_json::from_str(&fs::read_to_string(&f_json).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?
+    };
+
+    Ok((mojang_val, fabric_val))
+}
+
+async fn ensure_game_files(
+    api: &ApiClient,
+    game_dir: &Path,
+    mc_version: &str,
+    mojang: &serde_json::Value,
+    fabric: &serde_json::Value,
+    console: &DevConsole,
+) -> Result<String, String> {
+    // 1. Client JAR + 2. Libraries + 3. Asset index — prepare & download concurrently!
+    let client_jar = game_dir
+        .join("versions")
+        .join(mc_version)
+        .join(format!("{}.jar", mc_version));
+    let client_dl = if !client_jar.exists() {
+        let info = mojang.get("downloads").and_then(|d| d.get("client"));
+        let url = info.and_then(|i| i.get("url")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let sha1 = info.and_then(|i| i.get("sha1")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+        if !url.is_empty() {
+            Some((url, sha1))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    // Collect libraries (Fabric + Mojang)
+    let libs_root = game_dir.join("libraries");
+    let mut cp: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut missing_libs: Vec<(String, PathBuf, String)> = Vec::new();
+
+    for lib in fabric.get("libraries").and_then(|x| x.as_array()).into_iter().flatten() {
+        let coord = lib.get("name").and_then(|x| x.as_str()).unwrap_or("");
+        let rel = maven_to_path(coord);
+        if rel.is_empty() {
+            continue;
+        }
+        let dest = safe_join_relpath(&libs_root, &rel)?;
+        let base_url = lib.get("url").and_then(|x| x.as_str()).unwrap_or("https://maven.fabricmc.net/");
+        if !base_url.starts_with("https://") {
+            return Err(format!("Небезопасный Maven-источник: {}", base_url));
+        }
+        if !dest.exists() {
+            let url = format!("{}/{}", base_url.trim_end_matches('/'), rel);
+            missing_libs.push((url, dest.clone(), String::new()));
+        }
+        seen.insert(coord.split(':').take(2).collect::<Vec<_>>().join(":"));
+        cp.push(dest.to_string_lossy().to_string());
+    }
+
+    for lib in mojang.get("libraries").and_then(|x| x.as_array()).into_iter().flatten() {
+        let coord = lib.get("name").and_then(|x| x.as_str()).unwrap_or("");
+        let key = coord.split(':').take(2).collect::<Vec<_>>().join(":");
+        if seen.contains(&key) {
+            continue;
+        }
+        if let Some(rules) = lib.get("rules").and_then(|x| x.as_array()) {
+            let mut allow = false;
+            for r in rules {
+                let matches_os = r
+                    .get("os")
+                    .and_then(|o| o.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(|n| n == if cfg!(windows) { "windows" } else { "linux" })
+                    .unwrap_or(true);
+                if matches_os {
+                    allow = r.get("action").and_then(|x| x.as_str()) == Some("allow");
+                }
+            }
+            if !allow {
+                continue;
+            }
+        }
+        if let Some(art) = lib.get("downloads").and_then(|d| d.get("artifact")) {
+            let rel = art.get("path").and_then(|x| x.as_str()).unwrap_or("");
+            let url = art.get("url").and_then(|x| x.as_str()).unwrap_or("");
+            let sha1 = art.get("sha1").and_then(|x| x.as_str()).unwrap_or("");
+            if !rel.is_empty() && !url.is_empty() {
+                let dest = safe_join_relpath(&libs_root, rel)?;
+                if !dest.exists() {
+                    missing_libs.push((url.to_string(), dest.clone(), sha1.to_string()));
+                }
+                seen.insert(key);
+                cp.push(dest.to_string_lossy().to_string());
+            }
+        }
+    }
+
+    let idx_job = if let Some(ai) = mojang.get("assetIndex") {
+        let id = ai.get("id").and_then(|x| x.as_str()).unwrap_or("36").to_string();
+        if !is_safe_id(&id) {
+            return Err("Некорректный идентификатор индекса ресурсов.".into());
+        }
+        let idx_path = game_dir.join("assets").join("indexes").join(format!("{}.json", id));
+        let url = ai.get("url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        let sha1 = ai.get("sha1").and_then(|x| x.as_str()).unwrap_or("").to_string();
+        Some((id, idx_path, url, sha1))
+    } else {
+        None
+    };
+
+    let client_fut = async {
+        if let Some((url, sha1)) = client_dl {
+            console.info("mc", format!("Загрузка client.jar ({})…", mc_version));
+            api.download_file(&url, &client_jar, "", &sha1, |dl, tot, mbps, pct| {
+                console.emit_event(
+                    "update_progress",
+                    serde_json::json!({
+                        "active": true, "pct": pct, "speedMbps": mbps,
+                        "downloadedMb": (dl as f64 / 1048576.0 * 10.0).round() / 10.0,
+                        "totalMb": (tot as f64 / 1048576.0 * 10.0).round() / 10.0,
+                        "filename": format!("{}.jar", mc_version), "version": mc_version
+                    }),
+                );
+            })
+            .await?;
+        }
+        Ok::<(), String>(())
+    };
+
+    let libs_fut = async {
+        if !missing_libs.is_empty() {
+            use futures_util::stream::{self, StreamExt as _};
+            let lib_total = missing_libs.len();
+            let lib_done = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let lib_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let started = Instant::now();
+            console.info("mc", format!("Загрузка библиотек ({}) в 20 потоков…", lib_total));
+            let results: Vec<Result<(), String>> = stream::iter(missing_libs.into_iter().map(|(url, dest, sha1)| {
+                let api = api.clone();
+                let lib_done = lib_done.clone();
+                let lib_bytes = lib_bytes.clone();
+                let console = console.clone();
+                async move {
+                    let (sz, _, _) = api.download_file(&url, &dest, "", &sha1, |_, _, _, _| {}).await?;
+                    let d = lib_done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    let b = lib_bytes.fetch_add(sz, std::sync::atomic::Ordering::Relaxed) + sz;
+                    if d % 4 == 0 || d == lib_total {
+                        let secs = started.elapsed().as_secs_f64().max(0.05);
+                        let mbps = (b as f64 / secs) / 1048576.0;
+                        console.emit_event(
+                            "update_progress",
+                            serde_json::json!({
+                                "active": true,
+                                "pct": (d as f64 * 100.0 / lib_total.max(1) as f64).round(),
+                                "speedMbps": (mbps * 10.0).round() / 10.0,
+                                "downloadedMb": (b as f64 / 1048576.0 * 10.0).round() / 10.0,
+                                "totalMb": 0.0,
+                                "filename": format!("Библиотеки ({}/{})", d, lib_total),
+                                "version": mc_version
+                            }),
+                        );
+                    }
+                    Ok(())
+                }
+            }))
+            .buffer_unordered(20)
+            .collect()
+            .await;
+            for r in results {
+                r?;
+            }
+        }
+        Ok::<(), String>(())
+    };
+
+    let idx_fut = async {
+        if let Some((_, ref idx_path, ref url, ref sha1)) = idx_job {
+            if !idx_path.exists() && !url.is_empty() {
+                api.download_file(url, idx_path, "", sha1, |_, _, _, _| {}).await?;
+            }
+        }
+        Ok::<(), String>(())
+    };
+
+    tokio::try_join!(client_fut, libs_fut, idx_fut)?;
+
+    // 3. Assets index — download missing assets in 32 parallel keep-alive streams with real MB/s!
+    if let Some((id, idx_path, _, _)) = idx_job {
+        if let Ok(raw) = fs::read_to_string(&idx_path) {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(objs) = parsed.get("objects").and_then(|x| x.as_object()) {
+                    let mut total_expected_bytes: u64 = 0;
+                    let missing: Vec<(String, PathBuf, u64)> = objs
+                        .values()
+                        .filter_map(|m| {
+                            let h = m.get("hash").and_then(|x| x.as_str())?;
+                            if !is_hex_sha1(h) {
+                                return None;
+                            }
+                            let h_low = h.to_ascii_lowercase();
+                            let sz = m.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
+                            let p = game_dir.join("assets").join("objects").join(&h_low[..2]).join(&h_low);
+                            if p.exists() {
+                                None
+                            } else {
+                                total_expected_bytes += sz;
+                                Some((h_low, p, sz))
+                            }
+                        })
+                        .collect();
+                    let total = missing.len();
+                    if total > 0 {
+                        use futures_util::stream::{self, StreamExt as _};
+                        let done_cnt = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+                        let done_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+                        let started = Instant::now();
+                        console.info("mc", format!("Загрузка ресурсов ({} файлов, {:.1} МБ) в 32 потока…", total, total_expected_bytes as f64 / 1048576.0));
+                        let asset_results: Vec<Result<(), String>> = stream::iter(missing.into_iter().map(|(h, p, _sz)| {
+                            let api = api.clone();
+                            let done_cnt = done_cnt.clone();
+                            let done_bytes = done_bytes.clone();
+                            let console = console.clone();
+                            let id_s = id.clone();
+                            async move {
+                                let url = format!("{}/{}/{}", MOJANG_RESOURCES_URL, &h[..2], h);
+                                let mut got_res = Err(String::new());
+                                for attempt in 0..2 {
+                                    match api.download_file(&url, &p, "", &h, |_, _, _, _| {}).await {
+                                        Ok((bytes, _, _)) => {
+                                            got_res = Ok(bytes);
+                                            break;
+                                        }
+                                        Err(e) => {
+                                            got_res = Err(e);
+                                            if attempt == 0 {
+                                                tokio::time::sleep(Duration::from_millis(200)).await;
+                                            }
+                                        }
+                                    }
+                                }
+                                let got = got_res.map_err(|e| format!("Ошибка ресурса {}: {}", &h[..8], e))?;
+                                let d = done_cnt.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                                let b = done_bytes.fetch_add(got, std::sync::atomic::Ordering::Relaxed) + got;
+                                if d % 24 == 0 || d == total {
+                                    let secs = started.elapsed().as_secs_f64().max(0.05);
+                                    let mbps = (b as f64 / secs) / 1048576.0;
+                                    let pct = if total_expected_bytes > 0 {
+                                        (b as f64 * 100.0 / total_expected_bytes as f64).min(100.0)
+                                    } else {
+                                        (d as f64 * 100.0 / total.max(1) as f64).min(100.0)
+                                    };
+                                    console.emit_event(
+                                        "update_progress",
+                                        serde_json::json!({
+                                            "active": true,
+                                            "pct": pct.round(),
+                                            "speedMbps": (mbps * 10.0).round() / 10.0,
+                                            "downloadedMb": (b as f64 / 1048576.0 * 10.0).round() / 10.0,
+                                            "totalMb": (total_expected_bytes as f64 / 1048576.0 * 10.0).round() / 10.0,
+                                            "filename": format!("Ресурсы ({}/{})", d, total),
+                                            "version": id_s
+                                        }),
+                                    );
+                                }
+                                Ok(())
+                            }
+                        }))
+                        .buffer_unordered(32)
+                        .collect()
+                        .await;
+                        let mut failed_assets = 0usize;
+                        let mut first_err = String::new();
+                        for r in asset_results {
+                            if let Err(e) = r {
+                                failed_assets += 1;
+                                if first_err.is_empty() {
+                                    first_err = e;
+                                }
+                            }
+                        }
+                        if failed_assets > 0 {
+                            return Err(format!("Не удалось загрузить {} файл(ов) ресурсов ({}).", failed_assets, first_err));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    console.emit_event("update_progress", serde_json::json!({ "active": false }));
+    cp.push(client_jar.to_string_lossy().to_string());
+    Ok(cp.join(if cfg!(windows) { ";" } else { ":" }))
+}

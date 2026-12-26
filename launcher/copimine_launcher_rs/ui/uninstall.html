@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Удаление CopiMine Launcher</title>
+  <link rel="icon" href="assets/icon.webp">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="installer.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-check" viewBox="0 0 10 10"><path d="M8 1h2v2H8zM6 3h2v2H6zM4 5h2v2H4zM2 4h2v2H2zM0 4h2v2H0zM2 6h2v2H2z" fill="#ffffff"/></symbol>
+      <symbol id="i-min" viewBox="0 0 10 10"><path d="M1 7h8v2H1z" fill="currentColor"/></symbol>
+      <symbol id="i-x" viewBox="0 0 10 10"><path d="M1 1h2v2H1zM3 3h2v2H3zM5 5h2v2H5zM7 7h2v2H7zM7 1h2v2H7zM5 3h2v2H5zM3 5h2v2H3zM1 7h2v2H1z" fill="currentColor"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="setup is-uninstall" id="uninstall">
+    <div class="setup-banner" id="drag-banner">
+      <div class="bg-wrap">
+        <img class="bg" src="assets/spawn.webp" alt="">
+        <div class="bg-aura"></div>
+      </div>
+      <div class="brand-group">
+        <img class="lg" src="assets/artist/logo_anim.webp" alt="CopiMine">
+        <span class="brand-sub">Деинсталляция · Windows x64</span>
+      </div>
+      <div class="banner-right">
+        <span class="setup-tag warn" id="uninst-tag">Удаление v2.0</span>
+        <div class="win-ctrls">
+          <button type="button" class="w-btn" id="btn-min" title="Свернуть" aria-label="Свернуть"><svg class="ico" width="10" height="10"><use href="#i-min"/></svg></button>
+          <button type="button" class="w-btn x" id="btn-close" title="Закрыть" aria-label="Закрыть"><svg class="ico" width="10" height="10"><use href="#i-x"/></svg></button>
+        </div>
+      </div>
+      <div class="season-trim"></div>
+    </div>
+
+    <div class="setup-body">
+      <div class="setup-steps">
+        <span class="now" id="st-confirm"><i class="dot"></i>1. Подтверждение</span>
+        <span>›</span>
+        <span id="st-remove"><i class="dot"></i>2. Удаление</span>
+        <span>›</span>
+        <span id="st-done"><i class="dot"></i>3. Готово</span>
+      </div>
+
+      <div id="view-confirm">
+        <p class="lead">Удалить CopiMine Launcher из указанной папки?</p>
+        <div class="setup-row">
+          <input class="px-input" id="dir-input" value="" readonly>
+        </div>
+
+        <div class="options-card single-col">
+          <label class="px-chk">
+            <input type="checkbox" id="chk-purge-appdata">
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl">Удалить настройки, логи и кэш (%AppData%)</span>
+          </label>
+          <label class="px-chk">
+            <input type="checkbox" id="chk-purge-game">
+            <span class="box"><svg class="ico" width="10" height="10"><use href="#i-check"/></svg></span>
+            <span class="lbl" id="lbl-purge-game">Удалить папку игры и моды</span>
+          </label>
+        </div>
+
+        <div class="xp-wrap">
+          <div class="xp-box"><div class="xp-segs" id="uninst-segs"></div></div>
+          <div class="xp-meta">
+            <span id="xp-status">Ожидание подтверждения · <span class="hi">0%</span></span>
+            <span id="xp-stage">Ярлыки и реестр будут очищены</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="view-done" class="hidden" style="display:flex;flex-direction:column;flex:1">
+        <div class="setup-done-box">
+          <img src="assets/icon.webp" width="42" height="42" class="px-img" alt="">
+          <div>
+            <strong>CopiMine Launcher удалён!</strong>
+            <span>Ярлыки, запись удаления и файлы программы очищены. Вернуться можно в любой момент — скачав свежий установщик на copimine.ru.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="setup-error hidden" id="uninst-error"></div>
+    </div>
+
+    <div class="dlg-foot">
+      <span class="foot-meta"><span id="foot-meta">v2.0.0 · Windows x64</span> · <a href="#" id="link-site">copimine.ru</a></span>
+      <div class="s-ctrl">
+        <button type="button" class="px-btn sm" id="btn-cancel">Отмена</button>
+        <button type="button" class="px-btn sm danger" id="btn-uninstall">Удалить</button>
+        <button type="button" class="px-btn-green hidden" id="btn-finish"><span>Готово</span></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="scripts/uninstall.js"></script>
+</body>
+</html>

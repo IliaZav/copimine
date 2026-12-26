@@ -1,0 +1,501 @@
+/* CopiMine Launcher — 4 Seasons + 12 Neutral Events Play Button Themes & 16 Unique Click Animations */
+
+.cm-season-particles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+}
+.cm-sp {
+  position: absolute;
+  top: -12px;
+  left: var(--x, 50%);
+  width: var(--sz, 4px);
+  height: var(--sz, 4px);
+  opacity: var(--op, 0.72);
+  image-rendering: pixelated;
+  animation: cmSeasonFall var(--dur, 11s) linear var(--del, 0s) infinite;
+}
+.cm-sp.is-rise {
+  top: auto;
+  bottom: -12px;
+  animation-name: cmSeasonRise;
+}
+.cm-sp.is-sway {
+  animation-name: cmSeasonSway;
+}
+.cm-sp.is-diag {
+  animation-name: cmSeasonDiag;
+}
+
+@keyframes cmSeasonFall {
+  0%   { transform: translate3d(0, -16px, 0); }
+  100% { transform: translate3d(var(--dx, 18px), 510px, 0); }
+}
+@keyframes cmSeasonRise {
+  0%   { transform: translate3d(0, 16px, 0); }
+  100% { transform: translate3d(var(--dx, -16px), -510px, 0); }
+}
+@keyframes cmSeasonSway {
+  0%   { transform: translate3d(0, -16px, 0); }
+  35%  { transform: translate3d(var(--dx, 24px), 175px, 0); }
+  70%  { transform: translate3d(calc(var(--dx, 24px) * -0.7), 350px, 0); }
+  100% { transform: translate3d(calc(var(--dx, 24px) * 0.4), 510px, 0); }
+}
+@keyframes cmSeasonDiag {
+  0%   { transform: translate3d(-40px, -20px, 0); opacity: 0; }
+  15%  { opacity: var(--op, 0.85); }
+  100% { transform: translate3d(260px, 340px, 0); opacity: 0; }
+}
+
+/* ===== Play Button Seasonal Badge ===== */
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]) .play-season-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 24px;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.72));
+}
+.play-btn:disabled .play-season-badge { display: none !important; }
+
+/* Shared helper for themed pixel bevel buttons */
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):not(:disabled) {
+  border-image: none;
+  border-style: solid;
+  border-width: 3px;
+  padding: 0 36px 4px;
+}
+.play-btn[data-cm-theme]:not([data-cm-theme="default"]):not(:disabled)::before {
+  inset: 0 0 4px 0;
+  opacity: 0.24;
+  mix-blend-mode: overlay;
+}
+
+/* =====================================================================
+   4 CORE SEASONS
+   ===================================================================== */
+
+/* 1. WINTER */
+.play-btn[data-cm-theme="winter"]:not(:disabled) {
+  background: linear-gradient(180deg, #74c2ff 0%, #3d8bd9 55%, #2763ad 100%);
+  border-color: #163763;
+  color: #f4fbff;
+  text-shadow: 0 3px 0 #183d6e;
+  box-shadow:
+    inset 0 3px 0 #d6f1ff,
+    inset 0 -5px 0 #1b4b85,
+    0 5px 0 #091322,
+    0 0 14px rgba(130, 212, 255, 0.35);
+}
+.play-btn[data-cm-theme="winter"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #8fd0ff 0%, #4b9ae8 55%, #2e71c2 100%);
+}
+
+/* 2. SPRING */
+.play-btn[data-cm-theme="spring"]:not(:disabled) {
+  background: linear-gradient(180deg, #63de7c 0%, #38b35a 55%, #248543 100%);
+  border-color: #134a25;
+  color: #ffffff;
+  text-shadow: 0 3px 0 #155228;
+  box-shadow:
+    inset 0 3px 0 #c6ffd0,
+    inset 0 -5px 0 #196131,
+    0 5px 0 #091c0f,
+    0 0 12px rgba(126, 245, 154, 0.32);
+}
+.play-btn[data-cm-theme="spring"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #78eb90 0%, #42c767 55%, #2a994d 100%);
+}
+
+/* 3. SUMMER */
+.play-btn[data-cm-theme="summer"]:not(:disabled) {
+  background: linear-gradient(180deg, #69e854 0%, #3bb82f 55%, #25871e 100%);
+  border-color: #12470e;
+  color: #fffde8;
+  text-shadow: 0 3px 0 #185412;
+  box-shadow:
+    inset 0 3px 0 #fff18f,
+    inset 0 -5px 0 #196114,
+    0 5px 0 #0c1f09,
+    0 0 14px rgba(255, 224, 92, 0.34);
+}
+.play-btn[data-cm-theme="summer"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #7ef569 0%, #48cc3b 55%, #2c9c24 100%);
+}
+
+/* 4. AUTUMN */
+.play-btn[data-cm-theme="autumn"]:not(:disabled) {
+  background: linear-gradient(180deg, #f59c38 0%, #d46a1c 55%, #a14311 100%);
+  border-color: #4f1d06;
+  color: #fff7e6;
+  text-shadow: 0 3px 0 #5c2208;
+  box-shadow:
+    inset 0 3px 0 #ffd782,
+    inset 0 -5px 0 #752c09,
+    0 5px 0 #1f0a03,
+    0 0 12px rgba(245, 156, 56, 0.34);
+}
+.play-btn[data-cm-theme="autumn"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffad4d 0%, #e67824 55%, #b34d16 100%);
+}
+
+/* =====================================================================
+   12 NEUTRAL EVENTS (Zero religious / political themes)
+   ===================================================================== */
+
+/* 5. NEW YEAR */
+.play-btn[data-cm-theme="newyear"]:not(:disabled) {
+  background: linear-gradient(180deg, #f24b59 0%, #c42333 55%, #8f1422 100%);
+  border-color: #4a0910;
+  color: #fff7d6;
+  text-shadow: 0 3px 0 #520a12;
+  box-shadow:
+    inset 0 3px 0 #ffe380,
+    inset 0 -5px 0 #660d18,
+    0 5px 0 #1f0508,
+    0 0 16px rgba(255, 219, 102, 0.42);
+}
+.play-btn[data-cm-theme="newyear"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff5e6c 0%, #d92e3e 55%, #a31928 100%);
+}
+
+/* 6. VALENTINE */
+.play-btn[data-cm-theme="valentine"]:not(:disabled) {
+  background: linear-gradient(180deg, #ff709e 0%, #d93b71 55%, #a82050 100%);
+  border-color: #540b25;
+  color: #fff5f8;
+  text-shadow: 0 3px 0 #5e0d2a;
+  box-shadow:
+    inset 0 3px 0 #ffd1e1,
+    inset 0 -5px 0 #7a1439,
+    0 5px 0 #240510,
+    0 0 15px rgba(255, 112, 158, 0.42);
+}
+.play-btn[data-cm-theme="valentine"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff85ad 0%, #eb4980 55%, #bd285c 100%);
+}
+
+/* 7. SAKURA */
+.play-btn[data-cm-theme="sakura"]:not(:disabled) {
+  background: linear-gradient(180deg, #ffb0d0 0%, #e872a4 55%, #bd4b7e 100%);
+  border-color: #5c1c39;
+  color: #fffafd;
+  text-shadow: 0 3px 0 #6b2243;
+  box-shadow:
+    inset 0 3px 0 #ffe6f1,
+    inset 0 -5px 0 #8a3159,
+    0 5px 0 #260a17,
+    0 0 15px rgba(255, 176, 208, 0.44);
+}
+.play-btn[data-cm-theme="sakura"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffc2db 0%, #f582b2 55%, #cf578d 100%);
+}
+
+/* 8. APRIL 1 */
+.play-btn[data-cm-theme="april1"]:not(:disabled) {
+  background: linear-gradient(90deg, #ff5e7e 0%, #ffb84d 28%, #63e66e 56%, #4cb8ff 80%, #b46cff 100%);
+  border-color: #24193d;
+  color: #ffffff;
+  text-shadow: 0 3px 0 #1f1433;
+  box-shadow:
+    inset 0 3px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -5px 0 rgba(16, 12, 34, 0.45),
+    0 5px 0 #110b1f,
+    0 0 14px rgba(180, 108, 255, 0.38);
+}
+.play-btn[data-cm-theme="april1"]:hover:not(:disabled) {
+  filter: brightness(1.08) saturate(1.1);
+}
+
+/* 9. COSMO */
+.play-btn[data-cm-theme="cosmo"]:not(:disabled) {
+  background: linear-gradient(180deg, #4b70e8 0%, #2d44a8 55%, #1a266b 100%);
+  border-color: #0b1138;
+  color: #e6f4ff;
+  text-shadow: 0 3px 0 #0f1747;
+  box-shadow:
+    inset 0 3px 0 #9cd5ff,
+    inset 0 -5px 0 #11184d,
+    0 5px 0 #06091f,
+    0 0 16px rgba(112, 184, 255, 0.44);
+}
+.play-btn[data-cm-theme="cosmo"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #5d82fa 0%, #3751bd 55%, #223080 100%);
+}
+
+/* 10. EARTH DAY */
+.play-btn[data-cm-theme="earthday"]:not(:disabled) {
+  background: linear-gradient(180deg, #59d988 0%, #2ea86f 52%, #1d758c 100%);
+  border-color: #0c3b45;
+  color: #f2fff7;
+  text-shadow: 0 3px 0 #0d453f;
+  box-shadow:
+    inset 0 3px 0 #b8ffe0,
+    inset 0 -5px 0 #135263,
+    0 5px 0 #071e24,
+    0 0 14px rgba(89, 217, 136, 0.38);
+}
+.play-btn[data-cm-theme="earthday"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #6eeb9c 0%, #38bd7e 52%, #2487a1 100%);
+}
+
+/* 11. SOLSTICE */
+.play-btn[data-cm-theme="solstice"]:not(:disabled) {
+  background: linear-gradient(180deg, #ffde59 0%, #f2a922 55%, #c7760e 100%);
+  border-color: #5e3404;
+  color: #261402;
+  text-shadow: 0 2px 0 #fff0a6;
+  box-shadow:
+    inset 0 3px 0 #fff7bf,
+    inset 0 -5px 0 #945206,
+    0 5px 0 #261402,
+    0 0 16px rgba(255, 222, 89, 0.48);
+}
+.play-btn[data-cm-theme="solstice"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffe77a 0%, #ffba36 55%, #db8516 100%);
+}
+
+/* 12. COPIMINE BDAY */
+.play-btn[data-cm-theme="copimine_bday"]:not(:disabled) {
+  background: linear-gradient(180deg, #42eb99 0%, #1ea866 55%, #117347 100%);
+  border-color: #083b24;
+  color: #fffde6;
+  text-shadow: 0 3px 0 #0a472b;
+  box-shadow:
+    inset 0 3px 0 #ffe97d,
+    inset 0 -5px 0 #0c5434,
+    0 5px 0 #041c11,
+    0 0 18px rgba(66, 235, 153, 0.48);
+}
+.play-btn[data-cm-theme="copimine_bday"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #57f7a9 0%, #27bd75 55%, #168754 100%);
+}
+
+/* 13. METEORS */
+.play-btn[data-cm-theme="meteors"]:not(:disabled) {
+  background: linear-gradient(180deg, #5c7aff 0%, #3743b8 55%, #1f2270 100%);
+  border-color: #0e1038;
+  color: #f0f6ff;
+  text-shadow: 0 3px 0 #13164d;
+  box-shadow:
+    inset 0 3px 0 #ffe17d,
+    inset 0 -5px 0 #161852,
+    0 5px 0 #07081c,
+    0 0 16px rgba(138, 174, 255, 0.44);
+}
+.play-btn[data-cm-theme="meteors"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #708bff 0%, #4452cf 55%, #282c8a 100%);
+}
+
+/* 14. AUTUMN EQUINOX */
+.play-btn[data-cm-theme="autumn_eq"]:not(:disabled) {
+  background: linear-gradient(180deg, #f0b24d 0%, #c96f24 55%, #8c3d15 100%);
+  border-color: #451c07;
+  color: #fff8eb;
+  text-shadow: 0 3px 0 #522009;
+  box-shadow:
+    inset 0 3px 0 #ffe299,
+    inset 0 -5px 0 #66290c,
+    0 5px 0 #1c0a03,
+    0 0 14px rgba(240, 178, 77, 0.38);
+}
+.play-btn[data-cm-theme="autumn_eq"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffc15e 0%, #db7c2c 55%, #9e471b 100%);
+}
+
+/* 15. HALLOWEEN */
+.play-btn[data-cm-theme="halloween"]:not(:disabled) {
+  background: linear-gradient(180deg, #ff8524 0%, #d44d15 55%, #73236e 100%);
+  border-color: #360b38;
+  color: #fff5e6;
+  text-shadow: 0 3px 0 #3d0c3d;
+  box-shadow:
+    inset 0 3px 0 #ffd073,
+    inset 0 -5px 0 #4f144f,
+    0 5px 0 #17041a,
+    0 0 16px rgba(255, 133, 36, 0.45);
+}
+.play-btn[data-cm-theme="halloween"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff9942 0%, #e85a1c 55%, #872b82 100%);
+}
+
+/* 16. MINECRAFT DAY */
+.play-btn[data-cm-theme="minecraft_day"]:not(:disabled) {
+  background: linear-gradient(180deg, #7be645 0%, #44b526 52%, #7a5230 52%, #59391f 100%);
+  border-color: #29190d;
+  color: #ffffff;
+  text-shadow: 0 3px 0 #29190d;
+  box-shadow:
+    inset 0 3px 0 #c9ff8f,
+    inset 0 -5px 0 #3d2513,
+    0 5px 0 #120b05,
+    0 0 16px rgba(123, 230, 69, 0.42);
+}
+.play-btn[data-cm-theme="minecraft_day"]:hover:not(:disabled) {
+  background: linear-gradient(180deg, #8ef558 0%, #4fcc2d 52%, #8a5d37 52%, #694426 100%);
+}
+
+/* =====================================================================
+   16 UNIQUE PLAY BUTTON CLICK ANIMATIONS (plus default)
+   ===================================================================== */
+
+.play-btn.is-clicking[data-cm-theme="default"] {
+  animation: cm-play-anim-default 420ms steps(6) 1;
+}
+.play-btn.is-clicking[data-cm-theme="winter"] {
+  animation: cm-play-anim-winter 520ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.play-btn.is-clicking[data-cm-theme="spring"] {
+  animation: cm-play-anim-spring 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+}
+.play-btn.is-clicking[data-cm-theme="summer"] {
+  animation: cm-play-anim-summer 480ms ease-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="autumn"] {
+  animation: cm-play-anim-autumn 560ms ease-in-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="newyear"] {
+  animation: cm-play-anim-newyear 580ms ease-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="valentine"] {
+  animation: cm-play-anim-valentine 560ms ease-in-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="sakura"] {
+  animation: cm-play-anim-sakura 600ms ease-in-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="april1"] {
+  animation: cm-play-anim-april1 540ms steps(8) 1;
+}
+.play-btn.is-clicking[data-cm-theme="cosmo"] {
+  animation: cm-play-anim-cosmo 520ms cubic-bezier(0.16, 1, 0.3, 1) 1;
+}
+.play-btn.is-clicking[data-cm-theme="earthday"] {
+  animation: cm-play-anim-earthday 520ms ease-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="solstice"] {
+  animation: cm-play-anim-solstice 560ms ease-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="copimine_bday"] {
+  animation: cm-play-anim-copimine_bday 580ms cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+}
+.play-btn.is-clicking[data-cm-theme="meteors"] {
+  animation: cm-play-anim-meteors 480ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+.play-btn.is-clicking[data-cm-theme="autumn_eq"] {
+  animation: cm-play-anim-autumn_eq 560ms ease-in-out 1;
+}
+.play-btn.is-clicking[data-cm-theme="halloween"] {
+  animation: cm-play-anim-halloween 540ms steps(7) 1;
+}
+.play-btn.is-clicking[data-cm-theme="minecraft_day"] {
+  animation: cm-play-anim-minecraft_day 460ms steps(5) 1;
+}
+
+@keyframes cm-play-anim-default {
+  0%   { transform: translateY(3px) scale(0.98); }
+  50%  { transform: translateY(-2px) scale(1.02); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes cm-play-anim-winter {
+  0%   { transform: scale(1); filter: brightness(1); }
+  25%  { transform: translateY(2px) scale(0.97); filter: brightness(1.35) saturate(1.2); }
+  60%  { transform: translateY(-3px) scale(1.03); filter: brightness(1.18); }
+  100% { transform: translateY(0) scale(1); filter: brightness(1); }
+}
+@keyframes cm-play-anim-spring {
+  0%   { transform: translateY(0) scale(1); }
+  30%  { transform: translateY(4px) scale(1.04, 0.92); }
+  65%  { transform: translateY(-6px) scale(0.97, 1.05); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes cm-play-anim-summer {
+  0%   { transform: translateY(0); filter: brightness(1); }
+  35%  { transform: translateY(-5px) scale(1.04); filter: brightness(1.28); }
+  70%  { transform: translateY(2px) scale(0.99); }
+  100% { transform: translateY(0) scale(1); filter: brightness(1); }
+}
+@keyframes cm-play-anim-autumn {
+  0%   { transform: rotate(0deg) translateY(0); }
+  25%  { transform: rotate(-2.5deg) translateY(2px); }
+  55%  { transform: rotate(2.5deg) translateY(-2px); }
+  80%  { transform: rotate(-1deg) translateY(0); }
+  100% { transform: rotate(0deg) translateY(0); }
+}
+@keyframes cm-play-anim-newyear {
+  0%   { transform: scale(1); filter: brightness(1); }
+  20%  { transform: scale(0.95) translateY(3px); filter: brightness(1.45); }
+  55%  { transform: scale(1.06) translateY(-4px); filter: brightness(1.25); }
+  100% { transform: scale(1) translateY(0); filter: brightness(1); }
+}
+@keyframes cm-play-anim-valentine {
+  0%   { transform: scale(1); }
+  20%  { transform: scale(1.07); }
+  40%  { transform: scale(0.96); }
+  65%  { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+@keyframes cm-play-anim-sakura {
+  0%   { transform: translateY(0) rotate(0deg) scale(1); }
+  30%  { transform: translateY(-4px) rotate(-1.8deg) scale(1.03); }
+  65%  { transform: translateY(1px) rotate(1.8deg) scale(1.01); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+@keyframes cm-play-anim-april1 {
+  0%   { transform: translate(0, 0) rotate(0deg); }
+  20%  { transform: translate(-4px, 2px) rotate(-3deg); }
+  45%  { transform: translate(5px, -4px) rotate(3.5deg); }
+  70%  { transform: translate(-3px, -2px) rotate(-2deg); }
+  100% { transform: translate(0, 0) rotate(0deg); }
+}
+@keyframes cm-play-anim-cosmo {
+  0%   { transform: scale(1); filter: brightness(1); }
+  28%  { transform: scale(0.92, 1.06); filter: brightness(1.5) hue-rotate(12deg); }
+  65%  { transform: scale(1.06, 0.96) translateY(-3px); filter: brightness(1.2); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+@keyframes cm-play-anim-earthday {
+  0%   { transform: translateY(0) scale(1); }
+  35%  { transform: translateY(-6px) scale(1.03); }
+  70%  { transform: translateY(2px) scale(0.98); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes cm-play-anim-solstice {
+  0%   { transform: scale(1); filter: brightness(1); }
+  35%  { transform: scale(1.06) translateY(-2px); filter: brightness(1.4); }
+  70%  { transform: scale(0.99); filter: brightness(1.15); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+@keyframes cm-play-anim-copimine_bday {
+  0%   { transform: translateY(0) scale(1); }
+  25%  { transform: translateY(3px) scale(0.96); }
+  55%  { transform: translateY(-7px) scale(1.06); }
+  80%  { transform: translateY(1px) scale(0.99); }
+  100% { transform: translateY(0) scale(1); }
+}
+@keyframes cm-play-anim-meteors {
+  0%   { transform: translate(0, 0); }
+  25%  { transform: translate(-5px, 2px) skewX(-4deg); }
+  60%  { transform: translate(6px, -3px) skewX(3deg); }
+  100% { transform: translate(0, 0) skewX(0deg); }
+}
+@keyframes cm-play-anim-autumn_eq {
+  0%   { transform: rotate(0deg) scale(1); }
+  30%  { transform: rotate(2.5deg) translateX(3px); }
+  65%  { transform: rotate(-2.5deg) translateX(-3px); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+@keyframes cm-play-anim-halloween {
+  0%   { transform: translateX(0); filter: brightness(1); }
+  20%  { transform: translateX(-5px) rotate(-1.5deg); filter: brightness(1.3); }
+  45%  { transform: translateX(5px) rotate(1.5deg); filter: brightness(0.9); }
+  70%  { transform: translateX(-3px) translateY(-3px); filter: brightness(1.25); }
+  100% { transform: translateX(0) rotate(0deg); filter: brightness(1); }
+}
+@keyframes cm-play-anim-minecraft_day {
+  0%   { transform: translateY(0); }
+  25%  { transform: translateY(5px) scale(1.03, 0.94); }
+  55%  { transform: translateY(-5px) scale(0.98, 1.03); }
+  100% { transform: translateY(0) scale(1); }
+}

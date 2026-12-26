@@ -1,0 +1,8 @@
+{
+  "priorId": "6a9380b3ca2f437f",
+  "old": "38abd232d1c7ee7db15eb07fc3b3921e30d64c3d092169065f6e48e1ec9c2f5f",
+  "sha": "0afd13456778cfa3dcb6d5f31b29bd436f453c630f59b3704d1ca9e2000963f6",
+  "filename": "CopiMine-0.15.2-rift-R77-26.4.jar",
+  "commit": "r77-event-anim-physics-overhaul",
+  "changelog": "CopiMine R77: переработка анимаций, физики и механик ивента Разлом Энда (все 25 классов единой казны и civic-моста R76 сохранены без изменений)."
+}

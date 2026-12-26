@@ -1,0 +1,9 @@
+{
+  "priorId": "64b3ce466c1546dc",
+  "old": "d2b0e5fc99f83f495b4bede150c854c343720fc8f7c8ef87f1589d439f1188f7",
+  "version": "0.15.2-rift-r80",
+  "sha": "32b2dcfd775d238179819ec78cb06ff6a6d39ab2bc7532263646263be30a04ef",
+  "filename": "CopiMine-0.15.2-rift-R80-26.4.jar",
+  "commit": "r80-end-rift",
+  "changelog": "CopiMine R80 · Разлом Энда. Обновлены анимации Стража, атаки Печи, эффекты большой арены и финального портала."
+}

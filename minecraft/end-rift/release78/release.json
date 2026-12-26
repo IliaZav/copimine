@@ -1,0 +1,8 @@
+{
+  "priorId": "6db7be73b3bc4d72",
+  "old": "0afd13456778cfa3dcb6d5f31b29bd436f453c630f59b3704d1ca9e2000963f6",
+  "sha": "22326fcd499eb201b4e520d612e4ac26fc5c638d01bd90f2f5aef2745165e725",
+  "filename": "CopiMine-0.15.2-rift-R78-26.4.jar",
+  "commit": "r78-p3-p4-scale-rift-animatics",
+  "changelog": "CopiMine R78: переработка фазы III, масштаба фазы IV и аниматиков Разлома Энда (все 25 классов единой казны и civic-моста R76 сохранены без изменений)."
+}

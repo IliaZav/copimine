@@ -1,0 +1,643 @@
+package me.copimine.fabric.brew;
+
+import net.minecraft.world.item.*;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.phys.*;
+import me.copimine.fabric.narcotics.BrewRecipeBridge;
+import io.netty.buffer.Unpooled;
+import java.util.*;
+import net.fabricmc.api.DedicatedServerModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LayeredCauldronBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+
+/** Headless MC 26.4 Fabric server test & 20-still Room Merge benchmark for R79 Brewing Lab. */
+public final class BrewLabTrial implements DedicatedServerModInitializer {
+    private boolean started = false;
+    private int waitTicks = 0;
+
+    @Override
+    public void onInitializeServer() {
+        ServerLifecycleEvents.SERVER_STARTED.register(s -> started = true);
+        ServerTickEvents.END_SERVER_TICK.register(srv -> {
+            if (!started) return;
+            if (++waitTicks < 10) return;
+            started = false;
+            int code = 1;
+            try {
+                runAll(srv);
+                System.out.println("BREW_LAB_TRIAL PASS");
+                code = 0;
+            } catch (Throwable t) {
+                t.printStackTrace(System.out);
+                System.out.println("BREW_LAB_TRIAL FAIL: " + t);
+            } finally {
+                srv.halt(false);
+                Runtime.getRuntime().halt(code);
+            }
+        });
+    }
+
+    private static void req(boolean ok, String msg) {
+        if (!ok) throw new AssertionError(msg);
+    }
+
+    private static void fillBox(ServerLevel w, BlockPos a, BlockPos b, BlockState state) {
+        for (int x = a.getX(); x <= b.getX(); x++) {
+            for (int y = a.getY(); y <= b.getY(); y++) {
+                for (int z = a.getZ(); z <= b.getZ(); z++) {
+                    w.setBlock(new BlockPos(x, y, z), state, 2);
+                }
+            }
+        }
+    }
+
+    private static void buildShell(ServerLevel w, int x0, int y0, int z0, int x1, int y1, int z1, BlockState wall) {
+        fillBox(w, new BlockPos(x0, y0, z0), new BlockPos(x1, y1, z1), wall);
+        fillBox(w, new BlockPos(x0 + 1, y0 + 1, z0 + 1), new BlockPos(x1 - 1, y1 - 1, z1 - 1), Blocks.AIR.defaultBlockState());
+    }
+
+    private static BlockState vanilla(String id) {
+        return BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:" + id)).defaultBlockState();
+    }
+
+    private static void runAll(MinecraftServer srv) throws Exception {
+        ServerLevel w = srv.overworld();
+        // Force chunks loaded at high sky-clear coordinate
+        int ox = 200, oy = 120, oz = 200;
+        for (int cx = (ox - 16) >> 4; cx <= (ox + 64) >> 4; cx++) {
+            for (int cz = (oz - 16) >> 4; cz <= (oz + 64) >> 4; cz++) {
+                w.setChunkForced(cx, cz, true);
+            }
+        }
+
+        // 1. Cold vanilla cauldron -> no heat beds!
+        BlockPos cold = new BlockPos(ox, oy, oz);
+        w.setBlock(cold, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+        BrewGraph.Topology tCold = BrewGraph.scan(w, cold);
+        req(tCold != null && tCold.heatBeds().isEmpty() && tCold.vatCount() == 1, "Cold cauldron failed");
+
+        // 2. Starter 1-cauldron still with campfire + lightning rod elbow + lever + barrel + powder tray + rack + press
+        BlockPos s1 = new BlockPos(ox + 6, oy + 1, oz);
+        w.setBlock(s1.below(), Blocks.CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT, true), 2);
+        w.setBlock(s1, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+        w.setBlock(s1.east(), vanilla("lightning_rod"), 2);
+        w.setBlock(s1.east().above(), vanilla("lightning_rod"), 2);
+        w.setBlock(s1.east(2).above(), vanilla("lightning_rod"), 2);
+        w.setBlock(s1.east(2).above().south(), Blocks.LEVER.defaultBlockState(), 2);
+        w.setBlock(s1.east(3).above(), Blocks.BARREL.defaultBlockState(), 2);
+        w.setBlock(s1.west(), Blocks.IRON_TRAPDOOR.defaultBlockState(), 2);
+        w.setBlock(s1.north(), Blocks.ANVIL.defaultBlockState(), 2);
+        w.setBlock(s1.above(2), Blocks.IRON_BARS.defaultBlockState(), 2);
+        BrewGraph.Topology t1 = BrewGraph.scan(w, s1);
+        req(t1 != null, "Starter scan null");
+        req(t1.vatCount() == 1 && t1.heatPower() >= 0.8f, "Starter vat/heat mismatch: " + t1.heatPower());
+        req(t1.pipes().size() >= 3 && !t1.joints().isEmpty(), "Starter pipes/joints missing: " + t1.pipes().size());
+        req(t1.hasPhysicalValve(), "Starter physical lever valve missing");
+        req(t1.barrelPos() != null && t1.powderPos() != null && t1.rackPos() != null && t1.pressPos() != null,
+            "Starter swappable modules missing: barrel=" + t1.barrelPos() + " powder=" + t1.powderPos() + " rack=" + t1.rackPos() + " press=" + t1.pressPos());
+        System.out.println("TEST_STARTER PASS pipes=" + t1.pipes().size() + " joints=" + t1.joints().size());
+
+        // 3. 3x3 multiblock industrial vat (9 cauldrons) with obsidian collars + soul fire + outdoor exhaust
+        int vx = ox + 20, vy = oy + 1, vz = oz;
+        for (int dx = 0; dx < 3; dx++) {
+            for (int dz = 0; dz < 3; dz++) {
+                BlockPos p = new BlockPos(vx + dx, vy, vz + dz);
+                w.setBlock(p.below(2), Blocks.SOUL_SAND.defaultBlockState(), 2);
+                w.setBlock(p.below(), Blocks.SOUL_FIRE.defaultBlockState(), 2);
+                w.setBlock(p, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+            }
+        }
+        w.setBlock(new BlockPos(vx - 1, vy, vz), Blocks.OBSIDIAN.defaultBlockState(), 2);
+        w.setBlock(new BlockPos(vx - 1, vy, vz + 1), vanilla("copper_block"), 2);
+        // Tall chimney up to sky air
+        for (int h = 1; h <= 6; h++) {
+            w.setBlock(new BlockPos(vx + 3, vy + h - 1, vz + 1), vanilla("oxidized_copper_grate"), 2);
+        }
+        BrewGraph.Topology tBig = BrewGraph.scan(w, new BlockPos(vx + 1, vy, vz + 1));
+        req(tBig != null && tBig.vatCount() == 9, "3x3 vat failed: " + (tBig == null ? "null" : tBig.vatCount()));
+        req(tBig.soulMode(), "3x3 soulMode not detected");
+        req(tBig.shellBonus() > 0.05f, "3x3 shellBonus missing: " + tBig.shellBonus());
+        req(tBig.oxidation() > 0.5f, "3x3 oxidation missing: " + tBig.oxidation());
+        req(tBig.hasOutdoorExhaust(), "3x3 sky chimney exhaust missing");
+        System.out.println("TEST_MULTIBLOCK_9 PASS heat=" + tBig.heatPower() + " shell=" + tBig.shellBonus() + " ox=" + tBig.oxidation());
+
+        // 4. Submerged water scrubber exhaust
+        BlockPos sw = new BlockPos(ox + 20, oy + 1, oz + 12);
+        w.setBlock(sw.below(2), Blocks.NETHERRACK.defaultBlockState(), 2);
+        w.setBlock(sw.below(), Blocks.FIRE.defaultBlockState(), 2);
+        w.setBlock(sw, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+        w.setBlock(sw.east(), vanilla("lightning_rod"), 2);
+        w.setBlock(sw.east(2), Blocks.WATER.defaultBlockState(), 2);
+        BrewGraph.Topology tSub = BrewGraph.scan(w, sw);
+        req(tSub != null && tSub.hasWaterScrubber(), "Submerged water scrubber not detected");
+        System.out.println("TEST_WATER_SCRUBBER PASS");
+
+        // 5. Room Merge: closed cellar (5x5x4) vs roof-hole vented cellar
+        int cx = ox, cy = oy + 10, cz = oz + 20;
+        buildShell(w, cx, cy, cz, cx + 6, cy + 4, cz + 6, Blocks.STONE_BRICKS.defaultBlockState());
+        BrewRoomManager.ScanMetrics closedM = BrewRoomManager.scanEnclosure(w, new BlockPos(cx + 3, cy + 1, cz + 3), List.of());
+        req(closedM.skyOpenings() == 0 && closedM.ventFactor() < 0.1f, "Closed cellar vented unexpectedly: " + closedM.ventFactor());
+        // Punch 1x1 roof hole!
+        w.setBlock(new BlockPos(cx + 3, cy + 4, cz + 3), Blocks.AIR.defaultBlockState(), 2);
+        BrewRoomManager.ScanMetrics ventedM = BrewRoomManager.scanEnclosure(w, new BlockPos(cx + 3, cy + 1, cz + 3), List.of());
+        req(ventedM.ventFactor() > closedM.ventFactor() + 0.15f, "Roof hole did not increase ventFactor");
+        float dClosed = 0f, dVented = 0f;
+        for (int s = 0; s < 20; s++) {
+            float rate = BrewRoomManager.combinedSteamRate(1.0f, 1, closedM.volume());
+            dClosed = BrewRoomManager.stepDensity(dClosed, rate, closedM.ventFactor(), 1.0f);
+            dVented = BrewRoomManager.stepDensity(dVented, rate, ventedM.ventFactor(), 1.0f);
+        }
+        req(dClosed > dVented * 1.4f, "Closed room should accumulate far denser steam than vented: " + dClosed + " vs " + dVented);
+        System.out.println("TEST_VENTING PASS closed=" + dClosed + " vented=" + dVented + " skyHoles=" + ventedM.skyOpenings());
+
+        // 6. 20-still hangar Room Merge & TPS/packet benchmark!
+        int hx = ox + 16, hy = oy + 10, hz = oz + 20;
+        buildShell(w, hx, hy, hz, hx + 14, hy + 5, hz + 14, Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+        BrewRoomManager mgr = new BrewRoomManager();
+        long t0 = System.nanoTime();
+        var anchors = new ArrayList<BlockPos>(20);
+        for (int i = 0; i < 20; i++) {
+            int sx = hx + 2 + (i % 5) * 2;
+            int sz = hz + 2 + (i / 5) * 2;
+            BlockPos ap = new BlockPos(sx, hy + 1, sz);
+            w.setBlock(ap.below(), Blocks.CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT, true), 2);
+            w.setBlock(ap, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+            anchors.add(ap);
+            mgr.attachOrMerge(w, ap, List.of(), i);
+        }
+        double attachMs = (System.nanoTime() - t0) / 1e6;
+        req(mgr.rooms().size() == 1, "Expected 20 stills to merge into 1 room, got " + mgr.rooms().size());
+        BrewRoomManager.Room hangar = mgr.rooms().iterator().next();
+        req(hangar.stillAnchors.size() == 20, "Hangar room missing merged stills: " + hangar.stillAnchors.size());
+
+        // Benchmark 200 ticks of round-robin budget
+        long t1ns = System.nanoTime();
+        int maxScansPerTick = 0;
+        for (int tk = 0; tk < 200; tk++) {
+            int sc = mgr.refreshBudget(tk, a -> List.of());
+            if (sc > maxScansPerTick) maxScansPerTick = sc;
+        }
+        double benchMs = (System.nanoTime() - t1ns) / 1e6;
+        req(maxScansPerTick <= BrewRoomManager.MAX_SCANS_PER_TICK, "Scan budget violated: " + maxScansPerTick);
+
+        // Soft damping curve: 20 stills should NOT produce 20x the fog rate of 1 still.
+        float r1 = BrewRoomManager.combinedSteamRate(1.0f, 1, hangar.volume);
+        float r20 = BrewRoomManager.combinedSteamRate(20.0f, 20, hangar.volume);
+        req(r20 > r1 * 4f && r20 < r1 * 10f, "Soft 20-still damping out of range: r1=" + r1 + " r20=" + r20);
+        System.out.println("TEST_ROOM_MERGE_20 PASS rooms=" + mgr.rooms().size()
+            + " mergedStills=" + hangar.stillAnchors.size()
+            + " attachMs=" + String.format("%.2f", attachMs)
+            + " phaseScanMsPerTick="+(benchMs/200) + " bench200tMs=" + String.format("%.2f", benchMs)
+            + " r1=" + String.format("%.3f", r1) + " r20=" + String.format("%.3f", r20)
+            + " maxScansTick=" + maxScansPerTick);
+
+        // 7. Staggered 5-TNT cascade blast queue (max 1 per 8 ticks!)
+        for (int i = 0; i < 5; i++) mgr.enqueueBlast(w, anchors.get(i), 7.8f, true, 100);
+        req(mgr.pollReadyBlast(100) != null, "First blast should fire immediately");
+        req(mgr.pollReadyBlast(103) == null, "Second blast must wait >=8 ticks");
+        req(mgr.pollReadyBlast(108) != null, "Second blast should fire at +8 ticks");
+        req(mgr.queuedBlastCount() == 3, "Expected 3 queued blasts left");
+        System.out.println("TEST_CASCADE_QUEUE PASS gap=8t");
+
+        // 8. Wire codec round-trips (RoomFrame, StillFrame, EventFrame)
+        var rf = hangar.toFrame();
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), srv.registryAccess());
+        BrewWire.RoomFrame.CODEC.encode(buf, rf);
+        var rf2 = BrewWire.RoomFrame.CODEC.decode(buf);
+        req(rf2.roomId() == rf.roomId() && rf2.stillCount() == 20, "RoomFrame codec mismatch");
+
+        var sf = new BrewWire.StillFrame(s1, t1.vats(), t1.pipes(), t1.joints(),
+            t1.shell(), t1.glass(), t1.cask(), t1.valvePos(), t1.tapPos(),
+            true, true, t1.barrelPos(), BrewGraph.OUT_BARREL, 0.75f, (byte) 2, 0.8f, 0.6f, 0.5f,
+            0.9f, 0.3f, 0x45D9C4, 4, true, true, false, 2, 1, 3, 7, 5,
+            t1.frontFace(), t1.styleKind(), t1.hasMixer(), 9,
+            List.of(new BrewWire.Receiver(t1.barrelPos(),BrewGraph.OUT_BARREL,.75f,0x45D9C4)));
+        buf.clear();
+        BrewWire.StillFrame.CODEC.encode(buf, sf);
+        var sf2 = BrewWire.StillFrame.CODEC.decode(buf);
+        req(sf2.accents()==5 && sf2.receivers().equals(sf.receivers()) && sf2.anchor().equals(s1)
+            && sf2.agingTier() == 2 && sf2.mixTint() == 0x45D9C4 && sf2.rackCount() == 2
+            && sf2.portions()==9 && sf2.ingredients()==sf.ingredients() && sf2.frontFace() == sf.frontFace() && sf2.styleKind() == sf.styleKind() && sf2.hasMixer() == sf.hasMixer()
+            && sf2.shell().equals(sf.shell()) && sf2.glass().equals(sf.glass()) && sf2.cask().equals(sf.cask()),
+            "StillFrame codec mismatch");
+
+        var ef = new BrewWire.EventFrame(BrewWire.EV_VALVE_BLAST, s1, 0xFFFFFF, 1.4f, 2);
+        buf.clear();
+        BrewWire.EventFrame.CODEC.encode(buf, ef);
+        var ef2 = BrewWire.EventFrame.CODEC.decode(buf);
+        req(ef2.kind() == BrewWire.EV_VALVE_BLAST && ef2.pos().equals(s1), "EventFrame codec mismatch");
+        buf.clear();
+        var clock=new me.copimine.fabric.event.ArenaFrame(51,999,"minecraft:overworld",11,3,8,7,30,15,2,70,
+            Vec3.ZERO,58,List.of(new Vec3(45,0,0),new Vec3(0,0,45)),1,9);
+        me.copimine.fabric.event.ArenaFrame.CODEC.encode(buf,clock);
+        req(me.copimine.fabric.event.ArenaFrame.CODEC.decode(buf).equals(clock)&&buf.readableBytes()==0,"vault clock codec");
+        buf.release();
+        System.out.println("TEST_WIRE_CODECS PASS");
+
+        // 9. Verify BrewLabModule loaded as DedicatedServerModInitializer
+        req(BrewLabModule.instance() != null, "BrewLabModule.instance() is null!");
+        System.out.println("TEST_MODULE_LOADED PASS activeStills=" + BrewLabModule.instance().activeStillCount());
+
+        // 10. R83 Sculptural Copper/Blackstone Boiler + Sight Glass + Mixer + Banded Chimney!
+        int bx = ox + 36, by = oy + 1, bz = oz;
+        w.setBlock(new BlockPos(bx, by, bz), Blocks.BLAST_FURNACE.defaultBlockState().setValue(BlockStateProperties.LIT, true), 2);
+        w.setBlock(new BlockPos(bx + 1, by, bz), Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+        w.setBlock(new BlockPos(bx + 1, by - 1, bz), Blocks.FIRE.defaultBlockState(), 2);
+        for (int dy = 1; dy <= 3; dy++) {
+            w.setBlock(new BlockPos(bx, by + dy, bz), vanilla("copper_block"), 2);
+            w.setBlock(new BlockPos(bx, by + dy, bz + 1), vanilla("cut_copper"), 2);
+        }
+        w.setBlock(new BlockPos(bx, by + 1, bz - 1), Blocks.SHROOMLIGHT.defaultBlockState(), 2);
+        w.setBlock(new BlockPos(bx, by + 1, bz + 2), vanilla("orange_stained_glass"), 2);
+        w.setBlock(new BlockPos(bx, by + 2, bz + 2), vanilla("orange_stained_glass"), 2);
+        w.setBlock(new BlockPos(bx + 1, by + 2, bz), Blocks.IRON_BARS.defaultBlockState(), 2);
+        w.setBlock(new BlockPos(bx, by + 4, bz), vanilla("copper_trapdoor"), 2);
+        w.setBlock(new BlockPos(bx, by + 5, bz), vanilla("lightning_rod"), 2);
+        w.setBlock(new BlockPos(bx - 1, by + 1, bz), Blocks.LEVER.defaultBlockState(), 2);
+        BrewGraph.Topology tBoiler = BrewGraph.scan(w, new BlockPos(bx + 1, by, bz));
+        req(tBoiler != null && tBoiler.isSculptural(), "Sculptural boiler not recognized!");
+        req(tBoiler.shell().size() >= 6, "Expected shell>=6, got " + tBoiler.shell().size());
+        req(tBoiler.glass().size() >= 2, "Expected sight glass>=2, got " + tBoiler.glass().size());
+        req(tBoiler.hasMixer(), "Expected overhead mixer frame");
+        req(tBoiler.hasPhysicalValve(), "Expected boiler lever");
+        req(tBoiler.styleKind() == BrewGraph.STYLE_COPPER, "Expected copper style, got " + tBoiler.styleKind());
+        System.out.println("TEST_R83_SCULPTURAL_BOILER PASS shell=" + tBoiler.shell().size()
+            + " glass=" + tBoiler.glass().size() + " pipes=" + tBoiler.pipes().size()
+            + " bonus=" + String.format("%.3f", tBoiler.shellBonus()) + " style=" + tBoiler.styleKind());
+
+        // 11. R83 Giant Wooden Cask + Tripwire Hook Pouring Tap (-Barrel- ref!)
+        int kx = ox + 46, ky = oy + 1, kz = oz;
+        w.setBlock(new BlockPos(kx, ky - 1, kz), Blocks.CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT, true), 2);
+        w.setBlock(new BlockPos(kx, ky, kz), Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+        w.setBlock(new BlockPos(kx + 1, ky, kz), Blocks.BARREL.defaultBlockState(), 2);
+        for (int dx = 1; dx <= 2; dx++) for (int dy = 0; dy <= 2; dy++) {
+            if (dx == 1 && dy == 0) continue;
+            w.setBlock(new BlockPos(kx + dx, ky + dy, kz), Blocks.SPRUCE_PLANKS.defaultBlockState(), 2);
+        }
+        w.setBlock(new BlockPos(kx, ky + 1, kz), Blocks.TRIPWIRE_HOOK.defaultBlockState(), 2);
+        BrewGraph.Topology tCask = BrewGraph.scan(w, new BlockPos(kx, ky, kz));
+        req(tCask != null && tCask.cask().size() >= 5, "Expected cask>=5, got " + (tCask == null ? "null" : tCask.cask().size()));
+        req(tCask.tapPos() != null, "Expected tripwire_hook tapPos");
+        req(tCask.styleKind() == BrewGraph.STYLE_CASK, "Expected STYLE_CASK, got " + tCask.styleKind());
+        System.out.println("TEST_R83_CASK_TAP PASS cask=" + tCask.cask().size() + " tap=" + tCask.tapPos());
+
+        // 12. R83 House-wall bleed guard: huge deepslate wall touching plain cauldron stays compact!
+        int wx = ox + 56, wy = oy + 1, wz = oz;
+        fillBox(w, new BlockPos(wx - 4, wy, wz - 1), new BlockPos(wx + 4, wy + 5, wz - 1), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+        w.setBlock(new BlockPos(wx, wy - 1, wz), Blocks.CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT, true), 2);
+        w.setBlock(new BlockPos(wx, wy, wz), Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), 2);
+        BrewGraph.Topology tWall = BrewGraph.scan(w, new BlockPos(wx, wy, wz));
+        req(tWall != null && tWall.shell().isEmpty(), "Masonry house wall MUST NOT be swallowed! got=" + (tWall == null ? -1 : tWall.shell().size()));
+        System.out.println("TEST_R83_NO_WALL_BLEED PASS shell=0");
+
+            interact(srv,s1,t1,cold);
+    }
+    static ServerPlayer brewer;
+    static ServerLevel level;
+    static BrewLabModule lab;
+    static java.lang.reflect.Method tick;
+    static ServerPlayer connect(MinecraftServer server,String name,BlockPos near) {
+        var profile=new com.mojang.authlib.GameProfile(UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)),name);
+        var cookie=net.minecraft.server.network.CommonListenerCookie.createInitial(profile,false);
+        var p=new ServerPlayer(server,level,profile,cookie.clientInformation());
+        var conn=new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
+        var channel=new io.netty.channel.embedded.EmbeddedChannel(conn);
+        server.getPlayerList().placeNewPlayer(conn,p,cookie);
+        p.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        p.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());
+        p.connection.teleport(near.getX()+.5,near.getY()+1,near.getZ()+.5,0,0);
+        return p;
+    }
+    static void clock(int n){
+        var data=(net.minecraft.world.level.storage.ServerLevelData)level.getLevelData();
+        data.setGameTime(level.getGameTime()+n);
+    }
+    static void advance(int count)throws Exception{
+        for(int i=0;i<count;i++){clock(1);tick.invoke(lab,level.getServer());}
+    }
+    static InteractionResult click(BlockPos p,ItemStack stack) {
+        clock(12);
+        brewer.setItemInHand(InteractionHand.MAIN_HAND,stack);
+        return net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.invoker().interact(brewer,level,InteractionHand.MAIN_HAND,
+            new BlockHitResult(Vec3.atCenterOf(p),net.minecraft.core.Direction.UP,p,false));
+    }
+    static void use(BlockPos p,Item item){
+        var result=click(p,item==Items.AIR?ItemStack.EMPTY:new ItemStack(item));
+        req(result.consumesAction(),"not handled "+p+" "+item);
+    }
+    static ItemStack output(long stamp, String form){
+        for(int i=0;i<brewer.getInventory().getContainerSize();i++){
+            var stack=brewer.getInventory().getItem(i);
+            var custom=stack.get(DataComponents.CUSTOM_DATA);
+            if(custom==null)continue;
+            var tag=custom.copyTag();
+            if(tag.getLongOr("cm_brew_timestamp",0L)==stamp&&tag.getStringOr("cm_brew_form","").equals(form)
+                &&tag.getStringOr("cm_brew_batch","").equals(BrewLabModule.batch(stamp)))return stack;
+        }
+        throw new AssertionError("missing trace "+form+" stamp="+stamp);
+    }
+    static void interact(MinecraftServer server, BlockPos vat,BrewGraph.Topology topo,BlockPos cold)throws Exception{
+        level=server.overworld();lab=BrewLabModule.instance();
+        tick=BrewLabModule.class.getDeclaredMethod("onTick",MinecraftServer.class);tick.setAccessible(true);
+        brewer=connect(server,"BrewTrialA",vat);
+        var other=connect(server,"BrewTrialB",vat);
+        // Replay the Wave V airborne exit in a clear column, then obstruct it.
+        var column=cold.north(7);
+        var landing=me.copimine.fabric.event.FogEgress.class.getDeclaredMethod("landing",ServerLevel.class,
+            net.minecraft.world.entity.Entity.class,Vec3.class,net.minecraft.world.phys.AABB.class);
+        landing.setAccessible(true);
+        var feet=new Vec3(column.getX()+.5,column.getY()+1.13804579054164,column.getZ()+.5);
+        var shape=new net.minecraft.world.phys.AABB(feet.x-.325,feet.y,feet.z-.325,feet.x+.325,feet.y+2.6,feet.z+.325);
+        for(int i=0;i<5;i++)level.setBlock(column.above(i),Blocks.AIR.defaultBlockState(),2);
+        level.setBlock(column.below(),Blocks.STONE.defaultBlockState(),2);
+        var down=(Vec3)landing.invoke(null,level,brewer,feet,shape);
+        req(down.y==column.getY()&&down.x==feet.x&&down.z==feet.z,"mid-air egress");
+        for(var hazard:List.of(Blocks.MAGMA_BLOCK,Blocks.CAMPFIRE,Blocks.WATER)){
+            level.setBlock(column.below(),hazard.defaultBlockState(),2);
+            req(landing.invoke(null,level,brewer,feet,shape).equals(feet),"unsafe landing "+hazard);
+        }
+        level.setBlock(column.below(),Blocks.STONE.defaultBlockState(),2);
+        level.setBlock(column,Blocks.WATER.defaultBlockState(),2);
+        req(landing.invoke(null,level,brewer,feet,shape).equals(feet),"wet sweep");
+        level.setBlock(column,Blocks.AIR.defaultBlockState(),2);
+        System.out.println("R82_EGRESS PASS drop=1.138 width=.65 height=2.6 blocked=4");
+        for(var block:List.of(Blocks.ANVIL,Blocks.BARREL,Blocks.LEVER,Blocks.IRON_TRAPDOOR)){
+            level.setBlock(cold,block.defaultBlockState(),2);
+            req(click(cold,ItemStack.EMPTY)==InteractionResult.PASS,"vanilla click "+block);
+        }
+        use(vat,Items.COAL_BLOCK);
+        var s=lab.stillAt(vat);
+        req(s!=null&&s.fuelTicks>0,"fuel");
+        var potion=net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.POTION,net.minecraft.world.item.alchemy.Potions.WEAKNESS);
+        for(var item:List.of(BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("white_dye")),Items.GLOWSTONE_DUST,Items.RABBIT_FOOT))use(vat,item);
+        req(click(vat,potion).consumesAction()&&brewer.getInventory().contains(new ItemStack(Items.GLASS_BOTTLE)),"bottle returned");
+        var recipe=BrewRecipeBridge.match(s.ingredientKeys,false);
+        req(recipe.known()&&!recipe.wrongHeat()&&s.recipeId.equals(recipe.id())&&s.cookSeconds==recipe.seconds()&&s.yieldCap==recipe.yieldLimit(),"catalog recipe mismatch "+s.ingredientKeys);
+        req(BrewRecipeBridge.match(s.ingredientKeys,true).wrongHeat(),"wrong heat not detected");
+        for(int depth=1;depth<=2;depth++){
+            var soul=cold.east(2);
+            level.setBlock(soul,Blocks.WATER_CAULDRON.defaultBlockState(),2);
+            level.setBlock(soul.below(depth+1),Blocks.SOUL_SOIL.defaultBlockState(),2); level.setBlock(soul.below(depth),Blocks.SOUL_FIRE.defaultBlockState(),2);
+            if(depth==2)level.setBlock(soul.below(),Blocks.SOUL_SAND.defaultBlockState(),2);
+            req(BrewGraph.scan(level,soul).soulMode(),"soul heat tier "+depth);
+        }
+        var fire=level.getBlockState(vat.below());
+        level.setBlock(vat.below(),Blocks.SOUL_CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT,true),2);
+        brewer.setShiftKeyDown(true);
+        use(vat,Items.AIR);
+        req(s.wrongHeatWarned && s.yieldCap==1 && s.stirNonce==0,"wrong heat reaction");
+        level.setBlock(vat.below(),Blocks.AIR.defaultBlockState(),2);
+        use(vat,Items.AIR);
+        level.setBlock(vat.below(),fire,2);
+        use(vat,Items.AIR);
+        brewer.setShiftKeyDown(false);
+        req(!s.wrongHeatWarned && s.recipeId.equals(recipe.id()) && s.cookSeconds==recipe.seconds()
+            && s.yieldCap==recipe.yieldLimit() && s.stirNonce==0,"recover after extinguished soul fire");
+        System.out.println("R81_HEAT_RESTORE PASS");
+        use(vat,Items.STICK);req(s.stirNonce==1,"stir "+s.active+" water="+BrewLabModule.water(s)+" nonce="+s.stirNonce+" last="+s.lastStirTick+" pressure="+s.pressure+" keys="+s.ingredientKeys.size()+" same="+(s==lab.stillAt(vat))+" fuel="+s.fuelTicks+" valve="+s.topo.valvePos());
+        var lever=topo.valvePos();
+        boolean before=s.valveOpen;
+        req(click(lever,ItemStack.EMPTY)==InteractionResult.PASS&&s.valveOpen==before,"early lever toggle");
+        ((net.minecraft.world.level.block.LeverBlock)Blocks.LEVER).pull(level.getBlockState(lever),level,lever,brewer);
+        advance(1);
+        req(s.valveOpen&&level.getBlockState(lever).getValue(BlockStateProperties.POWERED),"valve sync");
+        use(topo.rackPos(),Items.KELP);
+        long batch=s.batchTimestamp;
+        for(int i=1;i<=3;i++){
+            for(int j=0;j<1250 && s.active && s.progress<i*.25f;j++)advance(1);
+            float prior=s.quality;
+            use(vat,Items.STICK);
+            req(s.accents==(1<<i)-1 && (prior>=1 || s.quality>prior),"missed stir "+i);
+            float q=s.quality,p=s.progress;
+            var operator=brewer;
+            brewer=other;
+            use(vat,Items.STICK);
+            brewer=operator;
+            req(s.quality==q&&s.progress==p,"duplicate stir");
+        }
+        advance(1250);
+        req(!s.active&&s.barrelFill>=.25f&&s.powderFill>=.5f&&s.rackInfuse>=.65f,"cook "+s.progress+" "+s.barrelFill+" "+s.powderFill+" "+s.rackInfuse);
+        req(s.rackReady==1&&s.toFrame(false).receivers().size()==4&&s.barrelFill*4+s.powderFill*2+s.rackReady<=recipe.yieldLimit(),"yield overflow");
+        for(int i=1;i<=3;i++){
+            int until=new int[]{0,1200,3000,5400}[i];
+            advance(Math.max(0,until-s.barrelAgingTicks));
+            req(s.barrelAgingTier==i,"aging "+i);
+        }
+        brewer.setShiftKeyDown(true);
+        var fill=s.barrelFill;
+        use(topo.barrelPos(),Items.AIR);
+        use(topo.powderPos(),Items.AIR);
+        brewer.setShiftKeyDown(false);
+        req(fill==s.barrelFill && s.powderFill>=.5f && s.accents==0,"inspection consumed items or stale cues");
+        use(topo.barrelPos(),Items.GLASS_BOTTLE);
+        var bottle=output(batch,BrewPalette.productSuffix(BrewGraph.OUT_BARREL));
+        req(bottle.get(DataComponents.CUSTOM_DATA).copyTag().getIntOr("cm_brew_aging",0)==3,"bottle age");
+        float remaining=s.barrelFill;
+        var first=brewer; brewer=other;
+        click(topo.barrelPos(),new ItemStack(Items.GLASS_BOTTLE));
+        req(s.barrelFill==Math.max(0,remaining-.25f),"concurrent withdrawal");
+        brewer=first;
+        use(topo.powderPos(),Items.BRUSH);
+        var powder=output(batch,BrewPalette.productSuffix(BrewGraph.OUT_POWDER));
+        use(topo.rackPos(),Items.PAPER);
+        output(batch,BrewPalette.productSuffix(BrewGraph.OUT_RACK));
+        use(topo.rackPos(),Items.KELP);
+        advance(600);req(s.rackReady==0,"spent batch reused by fresh herb");
+        req(click(topo.pressPos(),powder.split(1)).consumesAction()&&s.pressLoaded,"load powder");
+        brewer.setShiftKeyDown(true);
+        use(topo.pressPos(),Items.AIR);
+        req(s.pressLoaded&&s.pressHits==0,"inspection struck press");
+        brewer.setShiftKeyDown(false);
+        for(int j=0;j<3;j++)use(topo.pressPos(),Items.AIR);
+        req(!s.pressLoaded,"press stuck");
+        output(batch,BrewPalette.productSuffix(BrewGraph.OUT_PRESS));
+        var room=lab.roomManager().roomForAnchor(s.anchor());
+        var stain=cold.west();
+        level.setBlock(stain,Blocks.STONE.defaultBlockState(),2);
+        room.residues.add(new BrewRoomManager.Residue(stain,(byte)1,batch,s.recipeId));
+        lab.roomManager().changed=true;lab.roomManager().save(server);
+        var reload=new BrewRoomManager();reload.restore(server);
+        req(reload.sample(level,stain)!=null,"persistence");
+        use(stain,Items.BRUSH);output(batch,"residue");
+        req(lab.roomManager().sample(level,stain)==null,"sample duplication");
+        room.residues.add(new BrewRoomManager.Residue(stain,(byte)1,batch,s.recipeId));
+        use(stain,Items.SPONGE);
+        req(lab.roomManager().sample(level,stain)==null,"wash");
+        System.out.println("TEST_PLAYER PASS catalog=true seconds="+recipe.seconds()+" limit="+recipe.yieldLimit()+" wrongHeat=true bottle=true valve=true aging=III forms=4 evidence=true");
+        use(vat,Items.COAL); s=lab.stillAt(vat);req(s!=null&&s.topo.barrelPos()!=null,"before disconnect");
+        level.setBlock(vat.east(),Blocks.AIR.defaultBlockState(),2);
+        advance(65);
+        req(s.topo.barrelPos()==null&&lab.stillAt(topo.barrelPos())==null,"disconnected pipe");
+        level.setBlock(vat,Blocks.AIR.defaultBlockState(),2);
+        advance(65);req(lab.stillAt(vat)==null,"removed vat");
+        twin(new BlockPos(218,147,189));
+        factory(new BlockPos(202,170,194));
+        blasts(server,new BlockPos(241,147,207));
+    }
+    static void twin(BlockPos p)throws Exception{
+        var wet=Blocks.WATER_CAULDRON.defaultBlockState().setValue(net.minecraft.world.level.block.LayeredCauldronBlock.LEVEL,3);
+        level.setBlock(p,wet,2);
+        level.setBlock(p.below(),Blocks.MAGMA_BLOCK.defaultBlockState(),2);
+        use(p,Items.COAL_BLOCK);
+        var s=lab.stillAt(p);
+        level.setBlock(p.west(),wet,2);
+        var ingredients=List.of(BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("white_dye")),Items.GLOWSTONE_DUST,Items.RABBIT_FOOT);
+        for(var item:ingredients)use(p.west(),item);
+        var potion=net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.POTION,net.minecraft.world.item.alchemy.Potions.WEAKNESS);
+        click(p,potion.copy());
+        req(lab.stillAt(p.west())==s&&s.samples.size()==4&&s.topo.vatCount()==2,"live enlargement");
+        var inv=brewer.getInventory();
+        for(int i=0;i<3;i++)inv.setItem(20+i,new ItemStack(ingredients.get(i),2));
+        inv.setItem(23,net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.POTION,net.minecraft.world.item.alchemy.Potions.WATER));
+        brewer.setShiftKeyDown(true);
+        use(p,Items.STICK);
+        req(s.portions==1&&inv.getItem(20).getCount()==2&&!inv.getItem(23).isEmpty(),"wrong potion charged");
+        inv.setItem(23,potion);
+        use(p,Items.STICK);
+        req(s.portions==2&&inv.getItem(20).getCount()==1&&inv.getItem(23).isEmpty(),"atomic portion");
+        use(p,Items.STICK);
+        brewer.setShiftKeyDown(false);
+        req(s.portions==2&&inv.getItem(20).getCount()==1,"over capacity");
+        use(p,Items.COPPER_INGOT);
+        req(s.valveOpen,"relief");
+        advance(1800);
+        req(s.active&&s.progress==1,"double completion "+s.progress);
+        use(p,Items.GLASS_BOTTLE);
+        req(s.active&&s.portions==1&&s.progress==1,"lost second portion");
+        use(p.west(),Items.GLASS_BOTTLE);
+        req(!s.active&&s.samples.isEmpty(),"duplicate output");
+        var shell=p.east();
+        var tail=shell.east(2);
+        var pipe=StillFlow.trace(List.of(p,shell),List.of(tail,tail.west(),tail.north(),tail.above()),List.of(tail.above(2)));
+        req(tail.above().equals(pipe.spout())&&pipe.edges().stream().filter(StillFlow.Edge::carries).count()==4,"pipe route");
+        System.out.println("R85_BATCH PASS liveResize=true atomic=true wrongPotion=true portions=2 deliveries=2 branch=true");
+    }
+    static void factory(BlockPos p)throws Exception{
+        var wet=Blocks.WATER_CAULDRON.defaultBlockState().setValue(net.minecraft.world.level.block.LayeredCauldronBlock.LEVEL,3);
+        for(int x=0;x<3;x++)for(int z=0;z<3;z++)level.setBlock(p.offset(x,0,z),wet,2);
+        level.setBlock(p.below(),Blocks.MAGMA_BLOCK.defaultBlockState(),2);
+        var collar=p.west();
+        level.setBlock(collar,vanilla("copper_block"),2);
+        for(int i=1;i<=64;i++)level.setBlock(collar.above(i),Blocks.IRON_BARS.defaultBlockState(),2);
+        var barrel=collar.above(65);
+        level.setBlock(barrel,Blocks.BARREL.defaultBlockState(),2);
+        use(p,Items.COAL_BLOCK);
+        var s=lab.stillAt(p);
+        var flow=StillFlow.trace(s.toFrame(false));
+        req(s.topo.pipes().size()==64&&s.jacket==16&&barrel.below().equals(flow.spout()),"stack "+s.topo.pipes().size()+" depth="+s.jacket);
+        use(p,Items.COAL_BLOCK);
+        use(s.topo.valvePos(),Items.COPPER_INGOT);
+        req(s.valveOpen,"factory relief");
+        var ingredients=List.of(BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("white_dye")),Items.GLOWSTONE_DUST,Items.RABBIT_FOOT);
+        for(var item:ingredients)use(p,item);
+        var potion=net.minecraft.world.item.alchemy.PotionContents.createItemStack(Items.POTION,net.minecraft.world.item.alchemy.Potions.WEAKNESS);
+        click(p,potion.copy());
+        for(int i=0;i<3;i++)brewer.getInventory().setItem(20+i,new ItemStack(ingredients.get(i),9));
+        brewer.setShiftKeyDown(true);
+        for(int i=0;i<9;i++){
+            brewer.getInventory().setItem(23,potion.copy());
+            use(p,Items.STICK);
+        }
+        brewer.setShiftKeyDown(false);
+        req(s.portions==9&&brewer.getInventory().getItem(20).getCount()==1&&!brewer.getInventory().getItem(23).isEmpty(),"nine portion cap");
+        int elapsed=0;
+        while(s.barrelFill==0&&elapsed<4600){advance(1);elapsed++;}
+        req(s.barrelFill>0&&s.portions==8,"first discharge "+s.progress+" "+s.portions);
+        advance(100);
+        req(s.portions==8,"backpressure");
+        for(int i=0;i<9;i++){
+            req(s.barrelFill==.75f,"barrel "+i+" level="+s.barrelFill);
+            for(int j=0;j<3;j++)use(barrel,Items.GLASS_BOTTLE);
+            advance(2);
+        }
+        req(!s.active&&s.barrelFill==0&&s.samples.isEmpty(),"factory duplicate");
+        System.out.println("R85_FACTORY PASS wet=9 chimney=64 paid=9 output=27 blocked=true elapsed="+elapsed);
+    }
+    static BrewLabModule.Still hot(BlockPos p){
+        level.setBlock(p,Blocks.CAULDRON.defaultBlockState(),2);
+        level.setBlock(p.below(),Blocks.MAGMA_BLOCK.defaultBlockState(),2);
+        use(p,Items.COAL_BLOCK);
+        var s=lab.stillAt(p);
+        s.active=true;s.temperature=1;s.pressure=.81f;s.fuelTicks=1800;
+        return s;
+    }
+    static void blasts(MinecraftServer server,BlockPos a)throws Exception{
+        var cold=hot(a);
+        use(a,Items.COPPER_INGOT);
+        req(cold.valveOpen&&cold.pressure<.8f,"standalone relief");
+        use(a,Items.COPPER_INGOT);
+        req(!cold.valveOpen,"standalone close");
+        System.out.println("R81_INSPECTION PASS relief=true rhythm=3 duplicate=false");
+        level.setBlock(a.below(),Blocks.AIR.defaultBlockState(),2);
+        cold.pressure=1.1f;cold.overstoke=100;
+        advance(400);
+        req(level.getBlockState(a).is(Blocks.CAULDRON)&&lab.roomManager().queuedBlastCount()==0,"cold explosion");
+        var ready=hot(a.west(6));
+        var pot=ready.anchor();
+        level.setBlock(pot,Blocks.WATER_CAULDRON.defaultBlockState(),2);
+        ready.progress=1;ready.waterBoilTicks=639;ready.pressure=.93f;
+        advance(400);
+        req(ready.active&&ready.pressure<.1&&BrewLabModule.water(ready)==1&&ready.steamRate()==0,"waiting for pickup boiled dry");
+        req(ready.boilTimer==0&&lab.roomManager().queuedBlastCount()==0,"idle detonation");
+        use(pot,Items.GLASS_BOTTLE);
+        req(!ready.active&&ready.steamRate()==0,"finished steam");
+        System.out.println("R82_COOK PASS pickupWait=400 residualSteam=0");
+        BlockPos b=a.east(4);
+        var boiling=hot(b);
+        level.setBlock(b,Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,1),2);
+        boiling.waterBoilTicks=639;advance(1);
+        req(BrewLabModule.water(boiling)==0,"boil dry");
+        advance(298);req(lab.stillAt(b)!=null,"early rupture");
+        advance(61);
+        req(lab.roomManager().queuedBlastCount()==1,"rupture queue "+boiling.boilTimer+" "+boiling.pressure);
+        advance(1);req(level.getBlockState(b).isAir(),"rupture blast");
+        var d=a.south(25);
+        var f=hot(d);
+        advance(305);
+        var neighbor=hot(d.east(4));
+        use(d,Items.COAL);use(d,Items.COAL);
+        advance(35);
+        req(lab.roomManager().queuedBlastCount()==1&&f.overstoke>=100,"manual stoke "+f.boilTimer+" "+f.overstoke);
+        advance(1);
+        req(level.getBlockState(d).isAir()&&lab.roomManager().queuedBlastCount()==1,"first detonation and cascade");
+        advance(7);req(lab.roomManager().queuedBlastCount()==1,"cascade early");
+        advance(1);req(lab.roomManager().queuedBlastCount()==0,"cascade late");
+        // Seed an actual OwnedSurfaces lease on the disposable fixture, then execute a real blast beside it.
+        var pos=a.north(12);
+        var owned=me.copimine.fabric.event.OwnedSurfaces.class;
+        var live=owned.getDeclaredField("live");live.setAccessible(true);
+        var plan=owned.getDeclaredField("plan");plan.setAccessible(true);
+        var old=live.get(null);var oldPlan=plan.get(null);
+        try{
+            var ctor=live.getType().getDeclaredConstructors()[0];ctor.setAccessible(true);
+            var lease=ctor.newInstance(4,1L,1L);
+            var set=live.getType().getDeclaredField("applied");set.setAccessible(true);
+            ((Set<BlockPos>)set.get(lease)).add(pos.east(2));
+            var pc=plan.getType().getDeclaredConstructors()[0];pc.setAccessible(true);
+            var ar=new me.copimine.fabric.event.ArenaConfig("minecraft:overworld",.5,72,.5,26,.5,72,.5);
+            plan.set(null,pc.newInstance(java.nio.file.Path.of("."),"test",ar,Map.of(),Map.of()));
+            live.set(null,lease);
+            level.setBlock(pos,Blocks.CAULDRON.defaultBlockState(),2);
+            level.setBlock(pos.east(2),Blocks.GLASS.defaultBlockState(),2);
+            req(me.copimine.fabric.event.OwnedSurfaces.owned(level,pos.east(2)),"missing lease");
+            lab.roomManager().enqueueBlast(level,pos,7.8f,true,level.getGameTime());
+            advance(9);
+            req(level.getBlockState(pos).is(Blocks.CAULDRON)&&level.getBlockState(pos.east(2)).is(Blocks.GLASS)&&lab.roomManager().queuedBlastCount()==0,"arena damage");
+        }finally{live.set(null,old);plan.set(null,oldPlan);}
+        System.out.println("TEST_BLASTS PASS coldSafe=true dry=true grace=360 rupture=4.0 manual=7.8 cascade=8t owned=true");
+    }
+
+}

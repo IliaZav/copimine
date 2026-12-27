@@ -60,6 +60,7 @@
     forceUpdate: false,
     suppressedFailedVersion: false,
     failedUpdateReason: '',
+    dismissedLauncherVersion: '',
     logs: [],
     consoleOpen: false,
     consoleLevel: 'ALL',
@@ -744,6 +745,10 @@
     if (state.forceUpdate && !$('ov-launcher-update')?.classList.contains('hidden')) {
       return;
     }
+    if (!$('ov-launcher-update')?.classList.contains('hidden') && !state.forceUpdate) {
+      const ver = String(state.manifest?.launcher?.version || '');
+      if (ver) state.dismissedLauncherVersion = ver;
+    }
     ALL_MODALS.forEach(m => $(m)?.classList.add('hidden'));
     stopDeviceAuthPolling();
   }
@@ -1132,6 +1137,7 @@
       return;
     }
     if (state.launcherUpdateReady) {
+      state.dismissedLauncherVersion = '';
       showLauncherUpdateModal('');
       return;
     }
@@ -1250,6 +1256,35 @@
         window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride);
         renderServerInfo();
         renderDock();
+        break;
+      case 'launcher_update_available': {
+        if (data.launcherRelease) {
+          state.manifest = { ...state.manifest, launcher: data.launcherRelease };
+        }
+        state.launcherUpdateReady = true;
+        state.forceUpdate = Boolean(data.forceUpdate);
+        state.suppressedFailedVersion = Boolean(data.suppressedFailedVersion);
+        state.failedUpdateReason = String(data.failedReason || '');
+        renderDock();
+        if (state.updateProgress?.active) break;
+        const newVer = String(data.remoteVersion || data.launcherRelease?.version || '');
+        const modalOpen = !$('ov-launcher-update')?.classList.contains('hidden');
+        if (modalOpen) {
+          renderLauncherUpdateModal(state.suppressedFailedVersion && state.failedUpdateReason ? state.failedUpdateReason : '');
+        } else if (state.forceUpdate) {
+          showLauncherUpdateModal('');
+        } else if (state.suppressedFailedVersion) {
+          showToast('warn', 'Обновление пропущено после сбоя', `Версия v${newVer} — нажмите «Обновить», чтобы повторить.`, 10000);
+        } else if (state.settings.autoUpdateLauncher !== false && state.dismissedLauncherVersion !== newVer) {
+          showLauncherUpdateModal('');
+        } else if (state.dismissedLauncherVersion !== newVer) {
+          showToast('warn', 'Доступно обновление лаунчера', `Вышла v${newVer}. Нажмите «Обновить».`, 10000);
+        }
+        break;
+      }
+      case 'mod_update_available':
+        renderDock();
+        showToast('info', 'Доступно обновление мода', `CopiMine ${data.version || ''} — нажмите «Проверить» или «Играть».`, 10000);
         break;
       case 'crash_consent_needed':
         openCrashConsentModal(data);

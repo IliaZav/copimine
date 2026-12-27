@@ -962,7 +962,7 @@ mod tests {
             backup_path: backup,
             sentinel_path: dir.join("sentinel.txt"),
             data_dir: dir.clone(),
-            target_version: "2.0.9".into(),
+            target_version: "9.9.9".into(),
             from_version: "2.0.3".into(),
             expected_sha256: "deadbeef".into(),
             update_mode: "replace".into(),
@@ -973,13 +973,13 @@ mod tests {
         record_failure_and_rollback(&job, "crash_on_boot").unwrap();
         assert_eq!(fs::read(&target).unwrap(), orig);
         let st = load_update_state(&dir);
-        assert_eq!(st.failed_version, "2.0.9");
+        assert_eq!(st.failed_version, "9.9.9");
         assert!(!st.pending_rollback_notice.is_empty());
 
         // Suppress infinite update loop on the failed build
         let manifest = serde_json::json!({
             "launcher": {
-                "version": "2.0.9",
+                "version": "9.9.9",
                 "sha256": "deadbeef",
                 "bytes": 100,
                 "url": "https://copimine.ru/x.exe"

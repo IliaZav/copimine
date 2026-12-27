@@ -147,6 +147,15 @@ pub fn png_to_data_url(bytes: &[u8]) -> Option<String> {
     Some(format!("data:image/png;base64,{}", encode_base64(bytes)))
 }
 
+pub enum ManifestFetchResult {
+    NotModified,
+    Updated {
+        manifest: serde_json::Value,
+        etag: Option<String>,
+    },
+    Error(String),
+}
+
 #[derive(Clone)]
 pub struct ApiClient {
     http: Client,
@@ -384,6 +393,41 @@ impl ApiClient {
                 "serverAddress": "copimine.ru",
                 "styling": {}
             }),
+        }
+    }
+
+    pub async fn fetch_manifest_if_changed(&self, if_none_match: Option<&str>) -> ManifestFetchResult {
+        let mut req = self
+            .http
+            .get(self.resolve_url("/api/v1/launcher/manifest"))
+            .timeout(Duration::from_secs(12));
+        if let Some(etag) = if_none_match {
+            let trimmed = etag.trim();
+            if !trimmed.is_empty() {
+                req = req.header(reqwest::header::IF_NONE_MATCH, trimmed);
+            }
+        }
+        let resp = match req.send().await {
+            Ok(r) => r,
+            Err(e) => return ManifestFetchResult::Error(e.to_string()),
+        };
+        if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+            return ManifestFetchResult::NotModified;
+        }
+        if !resp.status().is_success() {
+            return ManifestFetchResult::Error(format!("HTTP {}", resp.status().as_u16()));
+        }
+        let etag = resp
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string());
+        match resp.json::<serde_json::Value>().await {
+            Ok(v) if v.get("ok").and_then(|x| x.as_bool()) == Some(true) => {
+                ManifestFetchResult::Updated { manifest: v, etag }
+            }
+            Ok(_) => ManifestFetchResult::Error("invalid_manifest".to_string()),
+            Err(e) => ManifestFetchResult::Error(e.to_string()),
         }
     }
 

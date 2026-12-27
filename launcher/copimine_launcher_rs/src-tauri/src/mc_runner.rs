@@ -417,6 +417,18 @@ impl GameRunner {
             Ok(false) => {}
             Err(e) => console.warn("mc", format!("Не удалось обновить servers.dat: {}", e)),
         }
+        if !settings.default_lang_applied {
+            match ensure_default_russian_lang(&gdir) {
+                Ok(true) => {
+                    console.info("mc", "Язык Minecraft по умолчанию установлен: Русский (ru_ru).");
+                    config.update(&serde_json::json!({ "defaultLangApplied": true }));
+                }
+                Ok(false) => {
+                    config.update(&serde_json::json!({ "defaultLangApplied": true }));
+                }
+                Err(e) => console.warn("mc", format!("Не удалось обновить язык в options.txt: {}", e)),
+            }
+        }
         if settings.send_launcher_presence {
             if let Some(res) = api
                 .post_telemetry(
@@ -1175,6 +1187,65 @@ fn is_classifier_for_current_arch(coord: &str) -> bool {
     true
 }
 
+fn write_options_atomic(path: &Path, content: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create game dir: {e}"))?;
+    }
+    let tmp = path.with_extension("txt.cm_tmp");
+    fs::write(&tmp, content).map_err(|e| format!("write options tmp: {e}"))?;
+    if fs::rename(&tmp, path).is_err() {
+        if let Err(e) = fs::copy(&tmp, path) {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("replace options.txt: {e}"));
+        }
+        let _ = fs::remove_file(&tmp);
+    }
+    Ok(())
+}
+
+/// Ensures Minecraft starts in Russian (`lang:ru_ru`) on the player's very first launch
+/// without ever overwriting an existing non-empty `lang:` choice.
+pub fn ensure_default_russian_lang(game_dir: &Path) -> Result<bool, String> {
+    let options_path = game_dir.join("options.txt");
+    if !options_path.exists() {
+        write_options_atomic(&options_path, "lang:ru_ru\n")?;
+        return Ok(true);
+    }
+    let raw = fs::read_to_string(&options_path).map_err(|e| format!("read options.txt: {e}"))?;
+    let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+    let ends_with_nl = raw.ends_with('\n');
+    let mut found = false;
+    let mut changed = false;
+    let mut lines: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("lang:") {
+            found = true;
+            if rest.trim().is_empty() {
+                lines.push("lang:ru_ru".to_string());
+                changed = true;
+            } else {
+                // Respect any existing player language selection verbatim.
+                return Ok(false);
+            }
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    if !found {
+        lines.push("lang:ru_ru".to_string());
+        changed = true;
+    }
+    if !changed {
+        return Ok(false);
+    }
+    let mut out = lines.join(eol);
+    if ends_with_nl || out.is_empty() {
+        out.push_str(eol);
+    }
+    write_options_atomic(&options_path, &out)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1204,5 +1275,40 @@ mod tests {
         assert!(!is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows-x86"));
         assert!(!is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-linux"));
         assert!(!is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-macos-arm64"));
+    }
+
+    #[test]
+    fn default_russian_lang_respects_existing_choice_and_initializes_fresh_dir() {
+        let base = std::env::temp_dir().join(format!("cm_lang_test_{}", uuid::Uuid::new_v4()));
+        let fresh = base.join("fresh");
+        assert_eq!(ensure_default_russian_lang(&fresh).unwrap(), true);
+        assert_eq!(fs::read_to_string(fresh.join("options.txt")).unwrap(), "lang:ru_ru\n");
+
+        let keep_en = base.join("keep_en");
+        fs::create_dir_all(&keep_en).unwrap();
+        let en_txt = "renderDistance:12\nlang:en_us\nsoundCategory_master:0.5\n";
+        fs::write(keep_en.join("options.txt"), en_txt).unwrap();
+        assert_eq!(ensure_default_russian_lang(&keep_en).unwrap(), false);
+        assert_eq!(fs::read_to_string(keep_en.join("options.txt")).unwrap(), en_txt);
+
+        let missing_key = base.join("missing_key");
+        fs::create_dir_all(&missing_key).unwrap();
+        fs::write(missing_key.join("options.txt"), "renderDistance:8\r\nfov:0.0\r\n").unwrap();
+        assert_eq!(ensure_default_russian_lang(&missing_key).unwrap(), true);
+        assert_eq!(
+            fs::read_to_string(missing_key.join("options.txt")).unwrap(),
+            "renderDistance:8\r\nfov:0.0\r\nlang:ru_ru\r\n"
+        );
+
+        let empty_key = base.join("empty_key");
+        fs::create_dir_all(&empty_key).unwrap();
+        fs::write(empty_key.join("options.txt"), "lang:  \nrenderDistance:10\n").unwrap();
+        assert_eq!(ensure_default_russian_lang(&empty_key).unwrap(), true);
+        assert_eq!(
+            fs::read_to_string(empty_key.join("options.txt")).unwrap(),
+            "lang:ru_ru\nrenderDistance:10\n"
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

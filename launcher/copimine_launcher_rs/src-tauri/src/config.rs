@@ -56,6 +56,9 @@ pub struct LauncherSettings {
     /// Gentle upload cap in MiB/s so seeding never lags other apps.
     #[serde(default = "default_p2p_cap")]
     pub p2p_upload_mbps: u32,
+    /// Tracks whether initial Russian default language check for options.txt already ran.
+    #[serde(default)]
+    pub default_lang_applied: bool,
     /// Preserve unknown fields written by future or legacy launcher versions across migrations.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -161,6 +164,7 @@ impl Default for LauncherSettings {
             send_launcher_presence: true,
             p2p_enabled: true,
             p2p_upload_mbps: 2,
+            default_lang_applied: false,
             extra: serde_json::Map::new(),
         };
         s.normalize();
@@ -398,6 +402,9 @@ impl ConfigStore {
             }
             if let Some(v) = obj.get("p2pUploadMbps").and_then(|x| x.as_u64()) {
                 cfg.p2p_upload_mbps = (v as u32).clamp(1, 50);
+            }
+            if let Some(v) = obj.get("defaultLangApplied").and_then(|x| x.as_bool()) {
+                cfg.default_lang_applied = v;
             }
         }
         cfg.normalize();

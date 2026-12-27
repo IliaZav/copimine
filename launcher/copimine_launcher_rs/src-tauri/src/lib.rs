@@ -1210,17 +1210,27 @@ pub fn run() {
 
     let p2p = p2p::P2pSeeder::new(settings.p2p_enabled, settings.p2p_upload_mbps);
     let data_dir_boot = config.data_dir();
+    let moving_game_dir = Arc::new(AtomicBool::new(false));
 
     let state = AppState {
-        config,
+        config: config.clone(),
         api: api.clone(),
         console: console.clone(),
-        runner,
+        runner: runner.clone(),
         oauth: oauth::OAuthFlow::new(),
         p2p: p2p.clone(),
-        manifest,
-        moving_game_dir: Arc::new(AtomicBool::new(false)),
+        manifest: manifest.clone(),
+        moving_game_dir: moving_game_dir.clone(),
     };
+
+    let bg_config = config;
+    let bg_api = api.clone();
+    let bg_console = console.clone();
+    let bg_runner = runner;
+    let bg_manifest = manifest;
+    let bg_moving = moving_game_dir;
+    let bg_p2p = p2p.clone();
+    let bg_data_dir = data_dir_boot.clone();
 
     tauri::Builder::default()
         .manage(state)
@@ -1246,6 +1256,130 @@ pub fn run() {
             updater::record_healthy_version(&data_dir_boot, APP_VERSION);
 
             console.attach_app(app.handle().clone());
+
+            // Gentle background manifest check (12-15 min + jitter, exponential backoff on errors,
+            // skipped while MC runs or moving game_dir, respects ETag/304 if enabled on server).
+            tauri::async_runtime::spawn(async move {
+                let base_secs: u64 = 12 * 60;
+                let max_backoff: u64 = 4; // up to ~48-60 min on errors
+                let mut backoff: u64 = 1;
+                let mut last_etag: Option<String> = None;
+                let mut last_notified_launcher: Option<(String, bool)> = None;
+                let mut last_notified_mod_sha = String::new();
+                loop {
+                    let jitter_secs = (uuid::Uuid::new_v4().as_bytes()[0] as u64) % 180;
+                    let wait_secs = base_secs.saturating_mul(backoff) + jitter_secs;
+                    tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
+
+                    if bg_runner.is_running() || bg_moving.load(Ordering::SeqCst) {
+                        continue;
+                    }
+                    let cfg = bg_config.get();
+                    if !cfg.auto_update_launcher && !cfg.auto_update_game {
+                        continue;
+                    }
+
+                    match bg_api.fetch_manifest_if_changed(last_etag.as_deref()).await {
+                        api::ManifestFetchResult::NotModified => {
+                            backoff = 1;
+                        }
+                        api::ManifestFetchResult::Error(_) => {
+                            backoff = (backoff.saturating_mul(2)).min(max_backoff);
+                        }
+                        api::ManifestFetchResult::Updated { manifest: fresh, etag } => {
+                            backoff = 1;
+                            if etag.is_some() {
+                                last_etag = etag;
+                            }
+                            let (prev_mod_sha, manifest_changed) = {
+                                let mut guard = bg_manifest.write().unwrap();
+                                let prev_sha = guard
+                                    .get("mod")
+                                    .and_then(|m| m.get("sha256"))
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase();
+                                let changed = *guard != fresh;
+                                *guard = fresh.clone();
+                                (prev_sha, changed)
+                            };
+                            if manifest_changed {
+                                bg_console.emit_event("manifest_updated", fresh.clone());
+                            }
+                            let status = updater::build_update_status(&fresh, &bg_data_dir);
+                            let launcher_avail = status
+                                .get("launcherUpdateAvailable")
+                                .and_then(|x| x.as_bool())
+                                .unwrap_or(false);
+                            let force_update = status
+                                .get("forceUpdate")
+                                .and_then(|x| x.as_bool())
+                                .unwrap_or(false);
+                            if launcher_avail {
+                                let remote_ver = fresh
+                                    .get("launcher")
+                                    .and_then(|l| l.get("version"))
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let key = (remote_ver.clone(), force_update);
+                                if last_notified_launcher.as_ref() != Some(&key) {
+                                    last_notified_launcher = Some(key);
+                                    bg_console.info(
+                                        "updater",
+                                        format!("Обнаружено обновление лаунчера v{}.", remote_ver),
+                                    );
+                                    bg_console.emit_event(
+                                        "launcher_update_available",
+                                        serde_json::json!({
+                                            "launcherRelease": fresh.get("launcher"),
+                                            "launcherUpdateAvailable": true,
+                                            "forceUpdate": force_update,
+                                            "suppressedFailedVersion": status.get("suppressedFailedVersion"),
+                                            "failedReason": status.get("failedReason"),
+                                            "remoteVersion": remote_ver,
+                                        }),
+                                    );
+                                }
+                            } else {
+                                last_notified_launcher = None;
+                                register_self_launcher_for_p2p(&fresh, &bg_p2p, &bg_console);
+                                if cfg.auto_update_game {
+                                    let new_mod_sha = fresh
+                                        .get("mod")
+                                        .and_then(|m| m.get("sha256"))
+                                        .and_then(|x| x.as_str())
+                                        .unwrap_or("")
+                                        .to_ascii_lowercase();
+                                    let new_mod_ver = fresh
+                                        .get("mod")
+                                        .and_then(|m| m.get("version"))
+                                        .and_then(|x| x.as_str())
+                                        .unwrap_or("");
+                                    if new_mod_sha.len() == 64
+                                        && !prev_mod_sha.is_empty()
+                                        && new_mod_sha != prev_mod_sha
+                                        && new_mod_sha != last_notified_mod_sha
+                                    {
+                                        last_notified_mod_sha = new_mod_sha.clone();
+                                        bg_console.info(
+                                            "updater",
+                                            format!("Доступно обновление мода CopiMine {}.", new_mod_ver),
+                                        );
+                                        bg_console.emit_event(
+                                            "mod_update_available",
+                                            serde_json::json!({
+                                                "version": new_mod_ver,
+                                                "sha256": new_mod_sha,
+                                            }),
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            });
 
             // Build Windows System Tray Icon (no manual Console button — opens automatically on errors!)
             let open_item = MenuItem::with_id(app, "open", "Открыть лаунчер", true, None::<&str>)?;

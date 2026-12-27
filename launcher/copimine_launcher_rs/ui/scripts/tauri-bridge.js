@@ -39,6 +39,7 @@
       library_install: (projectId, projectType) => invoke('library_install', { projectId, projectType }),
       library_installed: (projectType) => invoke('library_installed', { projectType }),
       library_remove: (projectType, filename) => invoke('library_remove', { projectType, filename }),
+      get_mc_block_textures: (mcVersion) => invoke('get_mc_block_textures', { mcVersion: mcVersion || null }),
       window_minimize: () => invoke('window_minimize'),
       window_toggle_maximize: () => invoke('window_toggle_maximize'),
       window_close: () => invoke('window_close'),

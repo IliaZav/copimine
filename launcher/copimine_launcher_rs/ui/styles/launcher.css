@@ -647,9 +647,10 @@ svg.ico {
   image-rendering: pixelated;
 }
 .ver-slot img {
-  width: 34px;
-  height: 34px;
-  image-rendering: pixelated;
+  width: 36px;
+  height: 36px;
+  image-rendering: auto;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55));
   display: block;
 }
 .ver-text { min-width: 0; }

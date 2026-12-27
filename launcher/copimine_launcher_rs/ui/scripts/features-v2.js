@@ -79,9 +79,10 @@
     img.className = 'lib-icon';
     img.loading = 'lazy';
     img.referrerPolicy = 'no-referrer';
-    img.src = item.iconUrl || 'assets/px/mc-block-grass.png';
+    const grassFallback = () => window.__CMRich?.getBlockUrl?.('grass') || 'assets/px/mc-block-grass.png';
+    img.src = item.iconUrl || grassFallback();
     img.alt = '';
-    img.onerror = () => { img.onerror = null; img.src = 'assets/px/mc-block-grass.png'; };
+    img.onerror = () => { img.onerror = null; img.src = grassFallback(); };
 
     const meta = document.createElement('div');
     meta.className = 'lib-meta';
@@ -252,7 +253,7 @@
       img.loading = 'lazy';
       const fallbackIcon = /copimine/i.test(row.filename || '')
         ? 'assets/icon.webp'
-        : 'assets/px/mc-block-grass.png';
+        : (window.__CMRich?.getBlockUrl?.('grass') || 'assets/px/mc-block-grass.png');
       img.src = row.iconDataUrl || fallbackIcon;
       img.alt = '';
       img.onerror = () => { img.onerror = null; img.src = fallbackIcon; };

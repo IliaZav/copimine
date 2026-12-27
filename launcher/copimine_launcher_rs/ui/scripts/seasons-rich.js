@@ -253,6 +253,251 @@
     });
   }
 
+  /* Real Minecraft block textures rendered client-side from the player's own client jar */
+  const REAL_BLOCKS = {};
+  let realBlocksLoading = false;
+  let realBlocksLoadedFor = '';
+
+  const THEME_BLOCK_KEY = {
+    newyear: 'snow',
+    winter: 'snow',
+    sakura: 'sakura',
+    valentine: 'sakura',
+    autumn: 'autumn',
+    autumn_eq: 'autumn',
+    halloween: 'pumpkin',
+    cosmo: 'obsidian',
+    meteors: 'obsidian',
+  };
+
+  const FALLBACK_BLOCK_MAP = {
+    grass: 'assets/px/mc-block-grass.png',
+    snow: 'assets/px/mc-block-snow.png',
+    sakura: 'assets/px/mc-block-sakura.png',
+    autumn: 'assets/px/mc-block-autumn.png',
+    pumpkin: 'assets/px/mc-block-pumpkin.png',
+    obsidian: 'assets/px/mc-block-obsidian.png',
+  };
+
+  function getBlockUrl(key) {
+    const k = key || 'grass';
+    return REAL_BLOCKS[k] || FALLBACK_BLOCK_MAP[k] || FALLBACK_BLOCK_MAP.grass;
+  }
+
+  function loadImg(src) {
+    return new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = reject;
+      im.src = src;
+    });
+  }
+
+  function readFacePixels(img, tintRgb, overlayImg, overlayTintRgb, tintGain) {
+    const w = img.naturalWidth || img.width || 16;
+    const h = img.naturalHeight || img.height || 16;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const gain = tintGain || 1;
+    if (tintRgb) {
+      const [tr, tg, tb] = tintRgb;
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = Math.min(255, (data[i] * tr * gain) / 255);
+        data[i + 1] = Math.min(255, (data[i + 1] * tg * gain) / 255);
+        data[i + 2] = Math.min(255, (data[i + 2] * tb * gain) / 255);
+      }
+    }
+    if (overlayImg) {
+      const oc = document.createElement('canvas');
+      oc.width = w;
+      oc.height = h;
+      const octx = oc.getContext('2d', { willReadFrequently: true });
+      octx.imageSmoothingEnabled = false;
+      octx.drawImage(overlayImg, 0, 0, w, h);
+      const odata = octx.getImageData(0, 0, w, h).data;
+      const [otr, otg, otb] = overlayTintRgb || [255, 255, 255];
+      for (let i = 0; i < data.length; i += 4) {
+        const oa = odata[i + 3] / 255;
+        if (oa <= 0) continue;
+        const or = Math.min(255, (odata[i] * otr * gain) / 255);
+        const og = Math.min(255, (odata[i + 1] * otg * gain) / 255);
+        const ob = Math.min(255, (odata[i + 2] * otb * gain) / 255);
+        const inv = 1 - oa;
+        data[i] = or * oa + data[i] * inv;
+        data[i + 1] = og * oa + data[i + 1] * inv;
+        data[i + 2] = ob * oa + data[i + 2] * inv;
+        data[i + 3] = Math.min(255, odata[i + 3] + data[i + 3] * inv);
+      }
+    }
+    return { w, h, data };
+  }
+
+  // Exact Minecraft GUI orthographic cube projection (rotY=45 deg, rotX=30 deg)
+  function renderIsoBlock(topFace, leftFace, rightFace, shade) {
+    const size = 144;
+    const ss = 2;
+    const c45 = Math.SQRT1_2;
+    const c30 = Math.cos(Math.PI / 6);
+    const s30 = 0.5;
+    const [lt, ll, lr] = shade || [1.0, 0.80, 0.60];
+    const scale = (size * 0.94) / (2 * (0.5 * c30 + c45 * s30));
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const invSs = 1 / ss;
+    const invN = 1 / (ss * ss);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    const out = ctx.createImageData(size, size);
+    const dst = out.data;
+
+    for (let oy = 0; oy < size; oy++) {
+      for (let ox = 0; ox < size; ox++) {
+        let ar = 0, ag = 0, ab = 0, aa = 0;
+        for (let j = 0; j < ss; j++) {
+          for (let i = 0; i < ss; i++) {
+            const sx = (ox + (i + 0.5) * invSs - cx) / scale;
+            const sy = (cy - (oy + (j + 0.5) * invSs)) / scale;
+            const A = sx / c45;
+            const B = (0.5 * c30 - sy) / (c45 * s30);
+            let face = null;
+            let u = 0, v = 0, mul = 1;
+
+            const tdx = 0.5 * (A + B);
+            const tdz = 0.5 * (B - A);
+            if (tdx >= -0.5 && tdx < 0.5 && tdz >= -0.5 && tdz < 0.5) {
+              face = topFace;
+              u = tdx + 0.5;
+              v = tdz + 0.5;
+              mul = lt;
+            } else {
+              const ldx = A + 0.5;
+              if (ldx >= -0.5 && ldx < 0.5) {
+                const ldy = (sy + (ldx + 0.5) * c45 * s30) / c30;
+                if (ldy >= -0.5 && ldy < 0.5) {
+                  face = leftFace;
+                  u = ldx + 0.5;
+                  v = 0.5 - ldy;
+                  mul = ll;
+                }
+              }
+              if (!face) {
+                const rdz = 0.5 - A;
+                if (rdz >= -0.5 && rdz < 0.5) {
+                  const rdy = (sy + (0.5 + rdz) * c45 * s30) / c30;
+                  if (rdy >= -0.5 && rdy < 0.5) {
+                    face = rightFace;
+                    u = 0.5 - rdz;
+                    v = 0.5 - rdy;
+                    mul = lr;
+                  }
+                }
+              }
+            }
+
+            if (face) {
+              const tx = Math.min(face.w - 1, Math.max(0, Math.floor(u * face.w)));
+              const ty = Math.min(face.h - 1, Math.max(0, Math.floor(v * face.h)));
+              const p = (ty * face.w + tx) * 4;
+              ar += face.data[p] * mul;
+              ag += face.data[p + 1] * mul;
+              ab += face.data[p + 2] * mul;
+              aa += face.data[p + 3];
+            }
+          }
+        }
+        if (aa > 0) {
+          const idx = (oy * size + ox) * 4;
+          const norm = aa / 255;
+          dst[idx] = Math.min(255, Math.round(ar / norm));
+          dst[idx + 1] = Math.min(255, Math.round(ag / norm));
+          dst[idx + 2] = Math.min(255, Math.round(ab / norm));
+          dst[idx + 3] = Math.min(255, Math.round(aa * invN));
+        }
+      }
+    }
+    ctx.putImageData(out, 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+
+  async function refreshMcBlocks(force) {
+    const api = window.pywebview?.api;
+    if (!api?.get_mc_block_textures || realBlocksLoading) return false;
+    const mcVer = window.__CMLauncher?.getState?.()?.manifest?.minecraft || '26.4';
+    if (!force && realBlocksLoadedFor === mcVer && REAL_BLOCKS.grass) return true;
+    realBlocksLoading = true;
+    try {
+      const res = await api.get_mc_block_textures(mcVer);
+      if (!res || !res.ok || !res.textures) return false;
+      const t = res.textures;
+      const loadOpt = async (k) => (t[k] ? loadImg(t[k]).catch(() => null) : null);
+      const [gTop, gSide, gOv, gSnow, snow, pTop, pSide, pJack, cry] = await Promise.all([
+        loadOpt('grass_block_top'),
+        loadOpt('grass_block_side'),
+        loadOpt('grass_block_side_overlay'),
+        loadOpt('grass_block_snow'),
+        loadOpt('snow'),
+        loadOpt('pumpkin_top'),
+        loadOpt('pumpkin_side'),
+        loadOpt('jack_o_lantern'),
+        loadOpt('crying_obsidian'),
+      ]);
+      if (gTop && gSide) {
+        const grassTint = [121, 192, 90];
+        const gt = readFacePixels(gTop, grassTint);
+        const gs = readFacePixels(gSide, null, gOv, grassTint);
+        REAL_BLOCKS.grass = renderIsoBlock(gt, gs, gs);
+
+        const sakuraTint = [255, 178, 214];
+        const st = readFacePixels(gTop, sakuraTint, null, null, 1.42);
+        const ss = readFacePixels(gSide, null, gOv, sakuraTint, 1.42);
+        REAL_BLOCKS.sakura = renderIsoBlock(st, ss, ss);
+
+        const autumnTint = [245, 148, 44];
+        const at = readFacePixels(gTop, autumnTint, null, null, 1.38);
+        const as = readFacePixels(gSide, null, gOv, autumnTint, 1.38);
+        REAL_BLOCKS.autumn = renderIsoBlock(at, as, as);
+      }
+      if (snow && gSnow) {
+        const snT = readFacePixels(snow);
+        const snS = readFacePixels(gSnow);
+        REAL_BLOCKS.snow = renderIsoBlock(snT, snS, snS);
+      }
+      if (pTop && pSide && pJack) {
+        REAL_BLOCKS.pumpkin = renderIsoBlock(
+          readFacePixels(pTop),
+          readFacePixels(pJack),
+          readFacePixels(pSide),
+        );
+      }
+      if (cry) {
+        const cf = readFacePixels(cry);
+        REAL_BLOCKS.obsidian = renderIsoBlock(cf, cf, cf, [1.0, 0.86, 0.72]);
+      }
+      realBlocksLoadedFor = res.mcVersion || mcVer;
+      const win = $('win');
+      applySeasonDiorama(win?.getAttribute('data-cm-theme') || 'newyear');
+      // Refresh any already-mounted library cards that fell back to the static grass icon
+      if (REAL_BLOCKS.grass) {
+        document.querySelectorAll('img.lib-icon[src$="mc-block-grass.png"]').forEach((el) => {
+          el.src = REAL_BLOCKS.grass;
+        });
+      }
+      return Boolean(REAL_BLOCKS.grass);
+    } catch {
+      return false;
+    } finally {
+      realBlocksLoading = false;
+    }
+  }
+
   function applySeasonDiorama(themeId) {
     const meta = SEASON_META[themeId] || (themeId === 'default' ? null : SEASON_META.summer);
     const win = $('win');
@@ -265,18 +510,7 @@
 
     const blk = $('ver-block-img');
     if (blk) {
-      const blkMap = {
-        newyear: 'assets/px/mc-block-snow.png',
-        winter: 'assets/px/mc-block-snow.png',
-        sakura: 'assets/px/mc-block-sakura.png',
-        valentine: 'assets/px/mc-block-sakura.png',
-        autumn: 'assets/px/mc-block-autumn.png',
-        autumn_eq: 'assets/px/mc-block-autumn.png',
-        halloween: 'assets/px/mc-block-pumpkin.png',
-        cosmo: 'assets/px/mc-block-obsidian.png',
-        meteors: 'assets/px/mc-block-obsidian.png',
-      };
-      blk.src = blkMap[themeId] || 'assets/px/mc-block-grass.png';
+      blk.src = getBlockUrl(THEME_BLOCK_KEY[themeId] || 'grass');
     }
 
     const dio = $('cm-dock-diorama');
@@ -379,10 +613,14 @@
     setTimeout(() => {
       updateRamAdvisor();
       applyPerfToggles();
+      refreshMcBlocks(false);
     }, 320);
+    setTimeout(() => {
+      if (!REAL_BLOCKS.grass) refreshMcBlocks(false);
+    }, 2800);
   }
 
-  window.__CMRich = { applySeasonDiorama, updateRamAdvisor };
+  window.__CMRich = { applySeasonDiorama, updateRamAdvisor, refreshMcBlocks, getBlockUrl };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, { once: true });
   else wire();
 })();

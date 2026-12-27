@@ -5,6 +5,7 @@ mod console;
 mod crash;
 mod game_move;
 mod installer;
+mod mc_blocks;
 mod mc_runner;
 mod modrinth;
 mod oauth;
@@ -1053,6 +1054,30 @@ async fn library_install(
 }
 
 #[tauri::command]
+async fn get_mc_block_textures(
+    state: State<'_, AppState>,
+    mc_version: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let settings = state.config.get();
+    let manifest_ver = state
+        .manifest
+        .read()
+        .unwrap()
+        .get("minecraft")
+        .and_then(|x| x.as_str())
+        .unwrap_or(TARGET_MC_VERSION)
+        .to_string();
+    let ver = mc_version
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(manifest_ver);
+    let game_dir = PathBuf::from(settings.game_dir);
+    tokio::task::spawn_blocking(move || mc_blocks::load_mc_block_textures_json(&game_dir, &ver))
+        .await
+        .map_err(|e| format!("block textures task failed: {e}"))
+}
+
+#[tauri::command]
 fn library_installed(state: State<'_, AppState>, project_type: String) -> serde_json::Value {
     let gdir = PathBuf::from(state.config.get().game_dir);
     let items = modrinth::list_installed(&gdir, &project_type);
@@ -1329,6 +1354,7 @@ pub fn run() {
             library_install,
             library_installed,
             library_remove,
+            get_mc_block_textures,
             window_minimize,
             window_toggle_maximize,
             window_close,

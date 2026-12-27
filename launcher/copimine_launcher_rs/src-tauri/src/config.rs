@@ -317,6 +317,22 @@ impl ConfigStore {
         self.inner.read().unwrap().clone()
     }
 
+    pub fn set_game_dir(&self, new_dir: &str) -> Result<LauncherSettings, String> {
+        let clean = new_dir.trim();
+        if clean.is_empty() {
+            return Err("Пустой путь папки игры.".into());
+        }
+        let mut cfg = self.inner.write().unwrap();
+        let prev = cfg.game_dir.clone();
+        cfg.game_dir = clean.to_string();
+        cfg.normalize();
+        if let Err(e) = Self::write_file(&self.path, &cfg) {
+            cfg.game_dir = prev;
+            return Err(format!("Не удалось сохранить settings.json: {}", e));
+        }
+        Ok(cfg.clone())
+    }
+
     pub fn update(&self, patch: &serde_json::Value) -> LauncherSettings {
         let mut cfg = self.inner.write().unwrap();
         if let Some(obj) = patch.as_object() {

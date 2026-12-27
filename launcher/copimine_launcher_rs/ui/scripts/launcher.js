@@ -54,6 +54,8 @@
     bans: { banned: false, bans: [] },
     gameState: { state: 'idle', title: '', sub: '' },
     updateProgress: { active: false, pct: 0, speedMbps: 0, etaSec: 0, downloadedMb: 0, totalMb: 0, filename: '', version: '' },
+    moveProgress: { active: false, stage: '', pct: 0, filesDone: 0, filesTotal: 0, bytesDone: 0, bytesTotal: 0, speedMbps: 0, currentFile: '' },
+    movePreview: null,
     launcherUpdateReady: false,
     forceUpdate: false,
     suppressedFailedVersion: false,
@@ -193,6 +195,16 @@
       },
       async choose_game_dir() {
         return { ok: true, path: mockSettings.gameDir };
+      },
+      async get_game_dir_info() {
+        return { ok: true, info: { path: mockSettings.gameDir, exists: true, hasFiles: true, fileCount: 120, totalBytes: 850 * 1048576, freeBytes: 120 * 1073741824, driveLabel: 'D:' } };
+      },
+      async pick_move_target() {
+        return { ok: true, preview: { ok: true, src: mockSettings.gameDir, dst: 'E:\\Games\\CopiMine', suggestedSubfolder: false, sameDrive: false, fileCount: 120, totalBytes: 850 * 1048576, requiredBytes: 980 * 1048576, freeBytes: 80 * 1073741824, hasEnoughSpace: true, error: '' } };
+      },
+      async move_game_dir(targetDir) {
+        mockSettings.gameDir = targetDir;
+        return { ok: true, result: { ok: true, oldDir: DEFAULT_SETTINGS.gameDir, newDir: targetDir, mode: 'verified_move', filesMoved: 120, bytesMoved: 850 * 1048576, warning: '', message: 'Перенесено (demo).' }, settings: { ...mockSettings } };
       },
       async open_path(target) {
         return { ok: true, target };
@@ -709,17 +721,23 @@
     if (next) renderConsole();
   }
 
-  const ALL_MODALS = ['ov-settings', 'ov-link', 'ov-bans', 'ov-confirm-close', 'ov-crash-consent', 'ov-library', 'ov-launcher-update'];
+  const ALL_MODALS = ['ov-settings', 'ov-move-game', 'ov-link', 'ov-bans', 'ov-confirm-close', 'ov-crash-consent', 'ov-library', 'ov-launcher-update'];
   function openModal(id) {
     ALL_MODALS.forEach(m => {
       $(m)?.classList.toggle('hidden', m !== id);
     });
-    if (id === 'ov-settings') populateSettingsForm();
+    if (id === 'ov-settings') {
+      populateSettingsForm();
+      refreshGameDirInfo();
+    }
     if (id === 'ov-bans') renderBansModal();
     if (id === 'ov-launcher-update') renderLauncherUpdateModal();
   }
 
   function closeModals() {
+    if (state.moveProgress?.active) {
+      return;
+    }
     if (state.updateProgress?.active && state.updateProgress?.mode === 'launcher') {
       return;
     }
@@ -728,6 +746,128 @@
     }
     ALL_MODALS.forEach(m => $(m)?.classList.add('hidden'));
     stopDeviceAuthPolling();
+  }
+
+  function fmtBytesRu(bytes) {
+    const b = Math.max(0, Number(bytes || 0));
+    if (b >= 1073741824) return `${(b / 1073741824).toFixed(2).replace('.', ',')} ГБ`;
+    if (b >= 1048576) return `${(b / 1048576).toFixed(1).replace('.', ',')} МБ`;
+    if (b >= 1024) return `${Math.round(b / 1024)} КБ`;
+    return `${Math.round(b)} Б`;
+  }
+
+  async function refreshGameDirInfo() {
+    const metaEl = $('gamedir-meta');
+    if (!metaEl) return;
+    try {
+      const res = await getApi().get_game_dir_info?.();
+      const info = res?.info;
+      if (!info) return;
+      const freeText = info.freeBytes ? `свободно на ${info.driveLabel || 'диске'} ${fmtBytesRu(info.freeBytes)}` : '';
+      const sizeText = info.hasFiles ? `${fmtBytesRu(info.totalBytes)} (${info.fileCount} ф.)` : 'Файлы игры ещё не скачаны';
+      metaEl.textContent = [sizeText, freeText].filter(Boolean).join(' · ');
+    } catch {
+      metaEl.textContent = '';
+    }
+  }
+
+  function renderMoveModal(errText) {
+    const p = state.movePreview;
+    const mp = state.moveProgress || {};
+    const busy = Boolean(mp.active);
+    if (p) {
+      if ($('move-src-val')) $('move-src-val').textContent = p.src || '—';
+      if ($('move-dst-val')) $('move-dst-val').textContent = p.dst || '—';
+      if ($('move-size-val')) $('move-size-val').textContent = p.fileCount ? `${fmtBytesRu(p.totalBytes)} · ${p.fileCount} ф.` : 'Пустая папка';
+      if ($('move-free-val')) $('move-free-val').textContent = p.freeBytes ? fmtBytesRu(p.freeBytes) : '—';
+      if ($('move-mode-val')) {
+        $('move-mode-val').textContent = p.sameDrive
+          ? 'Быстрый перенос на том же диске'
+          : 'Копирование, проверка SHA-256 и удаление старой папки';
+      }
+      const subNote = $('move-subfolder-note');
+      if (subNote) subNote.hidden = !p.suggestedSubfolder;
+    }
+    const shownErr = errText || (p && !p.ok ? p.error : '');
+    const errBox = $('move-error-box');
+    if (errBox) errBox.classList.toggle('hidden', !shownErr);
+    if (shownErr && $('move-error-text')) $('move-error-text').textContent = shownErr;
+
+    const wrap = $('move-progress-wrap');
+    if (wrap) wrap.classList.toggle('hidden', !busy);
+    if (busy) {
+      const pct = Math.max(0, Math.min(100, Number(mp.pct || 0)));
+      fillSegs('move-segs', 28, Math.round((pct / 100) * 28));
+      if ($('move-progress-stage')) $('move-progress-stage').textContent = mp.stage || 'Перенос…';
+      if ($('move-progress-nums')) $('move-progress-nums').textContent = `${Math.round(pct)}%`;
+      const parts = [];
+      if (mp.filesTotal > 0) parts.push(`${mp.filesDone || 0}/${mp.filesTotal} ф.`);
+      if (mp.bytesTotal > 0) parts.push(`${fmtBytesRu(mp.bytesDone)} / ${fmtBytesRu(mp.bytesTotal)}`);
+      if (mp.speedMbps > 0) parts.push(`${Number(mp.speedMbps).toFixed(1).replace('.', ',')} МБ/с`);
+      if (mp.currentFile) parts.push(String(mp.currentFile).slice(-36));
+      if ($('move-progress-sub')) $('move-progress-sub').textContent = parts.join(' · ') || 'Выполняется…';
+    } else {
+      fillSegs('move-segs', 28, 0);
+    }
+
+    const canConfirm = Boolean(p && p.ok && !busy);
+    if ($('btn-move-confirm')) $('btn-move-confirm').disabled = !canConfirm;
+    if ($('btn-move-cancel')) $('btn-move-cancel').disabled = busy;
+    if ($('btn-close-move')) $('btn-close-move').disabled = busy;
+    if ($('move-foot-meta')) $('move-foot-meta').textContent = busy ? 'Не закрывайте лаунчер до завершения' : 'Minecraft должен быть закрыт';
+  }
+
+  async function startPickMoveTarget() {
+    if (state.moveProgress?.active) return;
+    try {
+      const res = await getApi().pick_move_target?.();
+      if (!res || res.cancelled) return;
+      if (!res.preview) {
+        showToast('error', 'Перенос недоступен', res.message || 'Не удалось проверить выбранную папку.');
+        return;
+      }
+      state.movePreview = res.preview;
+      state.moveProgress = { active: false, stage: '', pct: 0, filesDone: 0, filesTotal: 0, bytesDone: 0, bytesTotal: 0, speedMbps: 0, currentFile: '' };
+      openModal('ov-move-game');
+      renderMoveModal('');
+    } catch (err) {
+      showToast('error', 'Ошибка выбора папки', err?.message || String(err));
+    }
+  }
+
+  async function confirmMoveGameDir() {
+    const p = state.movePreview;
+    if (!p || !p.ok || state.moveProgress?.active) return;
+    state.moveProgress = {
+      active: true,
+      stage: 'Подготовка переноса…',
+      pct: 2,
+      filesDone: 0,
+      filesTotal: p.fileCount || 0,
+      bytesDone: 0,
+      bytesTotal: p.totalBytes || 0,
+      speedMbps: 0,
+      currentFile: '',
+    };
+    renderMoveModal('');
+    try {
+      const res = await getApi().move_game_dir(p.dst);
+      state.moveProgress = { ...state.moveProgress, active: false };
+      if (res && res.ok) {
+        const newDir = res.result?.newDir || res.settings?.gameDir || p.dst;
+        state.settings.gameDir = newDir;
+        if ($('set-gamedir')) $('set-gamedir').value = newDir;
+        openModal('ov-settings');
+        await refreshGameDirInfo();
+        const warn = res.result?.warning;
+        showToast(warn ? 'warn' : 'success', warn ? 'Перенесено с замечанием' : 'Игра перенесена', res.result?.message || newDir, warn ? 10000 : 6000);
+      } else {
+        renderMoveModal(res?.message || 'Перенос не выполнен. Старая папка не тронута.');
+      }
+    } catch (err) {
+      state.moveProgress = { ...state.moveProgress, active: false };
+      renderMoveModal(err?.message || String(err));
+    }
   }
 
   function renderLauncherUpdateModal(errText) {
@@ -914,7 +1054,6 @@
       width: Number(resVal[0]) || 1920,
       height: Number(resVal[1]) || 1080,
       fullscreen: !!$('set-fullscreen')?.checked,
-      gameDir: $('set-gamedir')?.value || state.settings.gameDir,
       autoUpdateGame: !!$('set-auto-game')?.checked,
       autoUpdateLauncher: !!$('set-auto-launcher')?.checked,
       themeOverride: $('set-theme')?.value || 'auto',
@@ -1054,6 +1193,24 @@
         }
         renderDock();
         break;
+      case 'move_progress':
+        state.moveProgress = data.active === false
+          ? { active: false, stage: '', pct: Number(data.pct || 0), filesDone: 0, filesTotal: 0, bytesDone: 0, bytesTotal: 0, speedMbps: 0, currentFile: '' }
+          : {
+              active: true,
+              stage: String(data.stage || ''),
+              pct: Number(data.pct || 0),
+              filesDone: Number(data.filesDone || 0),
+              filesTotal: Number(data.filesTotal || 0),
+              bytesDone: Number(data.bytesDone || 0),
+              bytesTotal: Number(data.bytesTotal || 0),
+              speedMbps: Number(data.speedMbps || 0),
+              currentFile: String(data.currentFile || ''),
+            };
+        if (!$('ov-move-game')?.classList.contains('hidden')) {
+          renderMoveModal(data.active === false && data.error ? String(data.error) : '');
+        }
+        break;
       case 'game_state':
         state.gameState = { ...state.gameState, ...data };
         if (data.state === 'error' && (data.message || data.error)) {
@@ -1188,11 +1345,30 @@
     $('btn-choose-dir')?.addEventListener('click', async () => {
       try {
         const res = await getApi().choose_game_dir();
-        if (res?.path && $('set-gamedir')) {
+        if (res && res.cancelled) return;
+        if (res?.ok && res.path && $('set-gamedir')) {
           $('set-gamedir').value = res.path;
           state.settings.gameDir = res.path;
+          refreshGameDirInfo();
+          if (res.hadPreviousFiles) {
+            showToast('info', 'Папка изменена', 'Старые файлы остались на прежнем месте. Для переноса используйте «Перенести».', 7000);
+          } else {
+            showToast('success', 'Папка выбрана', res.path);
+          }
+        } else if (res?.message) {
+          showToast('error', 'Не удалось выбрать папку', res.message);
         }
-      } catch {}
+      } catch (err) {
+        showToast('error', 'Ошибка выбора папки', err?.message || String(err));
+      }
+    });
+    $('btn-move-dir')?.addEventListener('click', startPickMoveTarget);
+    $('btn-move-confirm')?.addEventListener('click', confirmMoveGameDir);
+    $('btn-move-cancel')?.addEventListener('click', () => {
+      if (!state.moveProgress?.active) openModal('ov-settings');
+    });
+    $('btn-close-move')?.addEventListener('click', () => {
+      if (!state.moveProgress?.active) openModal('ov-settings');
     });
     $('btn-open-dir')?.addEventListener('click', () => getApi().open_path($('set-gamedir')?.value || 'game_dir'));
     $('btn-open-logs')?.addEventListener('click', (e) => {
@@ -1217,7 +1393,9 @@
     $('btn-win-close')?.addEventListener('click', async () => {
       try {
         const res = await getApi().window_close();
-        if (res && res.confirmNeeded) {
+        if (res && res.moving) {
+          showToast('warn', 'Перенос ещё идёт', res.message || 'Дождитесь завершения переноса.');
+        } else if (res && res.confirmNeeded) {
           if ($('confirm-close-msg') && res.message) $('confirm-close-msg').textContent = res.message;
           openModal('ov-confirm-close');
         }

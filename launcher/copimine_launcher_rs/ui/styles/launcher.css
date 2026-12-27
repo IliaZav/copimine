@@ -1345,6 +1345,73 @@ svg.ico {
   filter: grayscale(0.35);
 }
 
+/* ===== Game Dir Controls & Safe Move Modal ===== */
+.s-row-gamedir {
+  align-items: flex-start;
+}
+.s-ctrl-gamedir {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.gamedir-input {
+  width: 344px;
+  font-size: 10px;
+}
+.gamedir-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dialog.move-dialog {
+  width: 560px;
+  max-width: calc(100% - 16px);
+}
+.move-body {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.move-facts {
+  margin: 0;
+  padding: 10px 12px;
+  background: #12151a;
+  border: 2px solid #2b303a;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.move-facts > div {
+  display: grid;
+  grid-template-columns: 82px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font: 400 11px/1.35 var(--font-px);
+}
+.move-facts dt {
+  color: var(--text-muted);
+}
+.move-facts dd {
+  margin: 0;
+  color: #f0f4f8;
+  word-break: break-all;
+  font-variant-numeric: tabular-nums;
+}
+.move-note {
+  margin: 0;
+  padding: 7px 10px;
+  background: #16231c;
+  border: 2px solid #2f6c47;
+  font: 400 10.5px/1.35 var(--font-px);
+  color: #c8f5d6;
+}
+.move-warn {
+  margin: 0;
+  font: 400 10.5px/1.35 var(--font-px);
+  color: #ffd98a;
+}
+
 /* === 2026-12-24: Anti-slop UI Floor (keyboard focus rings, contain scroll, balance titles, reduced motion) === */
 :is(button, a, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
   outline: 2px solid #4be07d !important;

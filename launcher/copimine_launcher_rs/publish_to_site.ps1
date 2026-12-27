@@ -105,7 +105,7 @@ $ScpArgs = @("-P", "$SshPort", "-o", "HostKeyAlias=$HostKeyAlias", "-o", "BatchM
 $SshArgs = @("-p", "$SshPort", "-o", "HostKeyAlias=$HostKeyAlias", "-o", "BatchMode=yes")
 if ($UseBind) {
   $ScpArgs += @("-o", "BindAddress=$BindIp")
-  $SshArgs += @("-b", $BindIp)
+  $SshArgs += @("-o", "BindAddress=$BindIp")
 }
 
 $RemoteTmp = "/tmp/CopimineLauncher-$Version-upload.exe"

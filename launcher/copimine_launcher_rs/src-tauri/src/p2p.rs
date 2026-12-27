@@ -129,6 +129,10 @@ impl P2pSeeder {
         self.files.read().unwrap().keys().cloned().collect()
     }
 
+    pub fn clear_files(&self) {
+        self.files.write().unwrap().clear();
+    }
+
     /// Starts the embedded read-only piece server (idempotent) + periodic announce task.
     pub fn ensure_started(&self, api: ApiClient, console: DevConsole) {
         if self.started.swap(true, Ordering::SeqCst) {

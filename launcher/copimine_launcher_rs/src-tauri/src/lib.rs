@@ -3,6 +3,7 @@ mod api;
 mod config;
 mod console;
 mod crash;
+mod game_move;
 mod installer;
 mod mc_runner;
 mod modrinth;
@@ -52,6 +53,7 @@ use config::{ConfigStore, APP_VERSION, TARGET_FABRIC_LOADER, TARGET_MC_VERSION};
 use console::DevConsole;
 use mc_runner::GameRunner;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -65,6 +67,42 @@ struct AppState {
     oauth: oauth::OAuthFlow,
     p2p: p2p::P2pSeeder,
     manifest: Arc<RwLock<serde_json::Value>>,
+    moving_game_dir: Arc<AtomicBool>,
+}
+
+struct MoveFlagGuard(Arc<AtomicBool>);
+impl Drop for MoveFlagGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+fn reregister_p2p_after_dir_change(
+    manifest: &serde_json::Value,
+    game_dir: &Path,
+    p2p: &p2p::P2pSeeder,
+    console: &DevConsole,
+) {
+    register_self_launcher_for_p2p(manifest, p2p, console);
+    let mods_dir = game_dir.join("mods");
+    for key in ["mod", "voicechat"] {
+        let Some(item) = manifest.get(key) else {
+            continue;
+        };
+        let file = item.get("file").and_then(|x| x.as_str()).unwrap_or("");
+        let sha256 = item.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
+        let block_size = item.get("blockSize").and_then(|x| x.as_u64()).unwrap_or(2 * 1024 * 1024);
+        if file.is_empty() || sha256.len() != 64 {
+            continue;
+        }
+        let dest = mods_dir.join(file);
+        if dest.is_file() && anticheat::sha256_file(&dest).ok().as_deref() == Some(sha256.to_ascii_lowercase().as_str()) {
+            let sz = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+            if sz > 0 {
+                p2p.register_verified_file(sha256, dest, sz, block_size);
+            }
+        }
+    }
 }
 
 fn format_auth(profile: Option<&serde_json::Value>, api: &ApiClient) -> serde_json::Value {
@@ -305,6 +343,13 @@ async fn logout(state: State<'_, AppState>) -> Result<serde_json::Value, String>
 
 #[tauri::command]
 async fn check_updates(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "error": "moving_game_dir",
+            "message": "Идёт перенос папки игры. Дождитесь завершения."
+        }));
+    }
     let settings = state.config.get();
     let manifest = state.api.get_manifest().await;
     *state.manifest.write().unwrap() = manifest.clone();
@@ -382,6 +427,12 @@ async fn check_updates(state: State<'_, AppState>) -> Result<serde_json::Value, 
 
 #[tauri::command]
 async fn apply_launcher_update(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "message": "Идёт перенос папки игры. Обновите лаунчер после завершения."
+        }));
+    }
     let settings = state.config.get();
     let data_dir = state.config.data_dir();
     let manifest = state.api.get_manifest().await;
@@ -605,6 +656,13 @@ async fn apply_launcher_update(app: AppHandle, state: State<'_, AppState>) -> Re
 
 #[tauri::command]
 async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "error": "moving_game_dir",
+            "message": "Идёт перенос папки игры. Дождитесь завершения."
+        }));
+    }
     if state.runner.is_running() {
         return Ok(serde_json::json!({ "ok": false, "error": "already_running", "message": "Игра уже запущена." }));
     }
@@ -706,7 +764,13 @@ async fn respond_crash_consent(
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, patch: serde_json::Value) -> serde_json::Value {
+fn save_settings(state: State<'_, AppState>, mut patch: serde_json::Value) -> serde_json::Value {
+    let locked_dir = state.runner.is_running() || state.moving_game_dir.load(Ordering::SeqCst);
+    if locked_dir {
+        if let Some(obj) = patch.as_object_mut() {
+            obj.remove("gameDir");
+        }
+    }
     let updated = state.config.update(&patch);
     state.api.set_base_url(&updated.base_url);
     state.p2p.set_enabled(updated.p2p_enabled);
@@ -716,15 +780,167 @@ fn save_settings(state: State<'_, AppState>, patch: serde_json::Value) -> serde_
 }
 
 #[tauri::command]
-fn choose_game_dir(state: State<'_, AppState>) -> serde_json::Value {
+fn get_game_dir_info(state: State<'_, AppState>) -> serde_json::Value {
     let cur = PathBuf::from(state.config.get().game_dir);
-    let picked = rfd::FileDialog::new().set_directory(cur).pick_folder();
-    if let Some(dir) = picked {
-        let p = dir.to_string_lossy().to_string();
-        let updated = state.config.update(&serde_json::json!({ "gameDir": p }));
-        return serde_json::json!({ "ok": true, "path": updated.game_dir });
+    let info = game_move::inspect_game_dir(&cur);
+    serde_json::json!({ "ok": true, "info": info })
+}
+
+#[tauri::command]
+fn choose_game_dir(state: State<'_, AppState>) -> serde_json::Value {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return serde_json::json!({ "ok": false, "error": "moving", "message": "Дождитесь завершения переноса." });
+    }
+    if state.runner.is_running() {
+        return serde_json::json!({ "ok": false, "error": "running", "message": "Закройте Minecraft перед сменой папки." });
+    }
+    let cur = PathBuf::from(state.config.get().game_dir);
+    let mut dlg = rfd::FileDialog::new();
+    if let Some(start) = game_move::nearest_existing_ancestor(&cur) {
+        dlg = dlg.set_directory(start);
+    }
+    if let Some(picked) = dlg.pick_folder() {
+        let dest = game_move::strip_verbatim_prefix(&picked);
+        if game_move::is_forbidden_root(&dest) {
+            return serde_json::json!({
+                "ok": false,
+                "error": "forbidden_root",
+                "message": "Выберите отдельную папку, например E:\\Games\\CopiMine."
+            });
+        }
+        if let Err(err) = game_move::probe_dir_writable(&dest) {
+            return serde_json::json!({ "ok": false, "error": "not_writable", "message": err });
+        }
+        let had_files = game_move::inspect_game_dir(&cur).has_files;
+        let p = dest.to_string_lossy().to_string();
+        match state.config.set_game_dir(&p) {
+            Ok(updated) => {
+                let info = game_move::inspect_game_dir(&dest);
+                let manifest = state.manifest.read().unwrap().clone();
+                state.p2p.clear_files();
+                reregister_p2p_after_dir_change(&manifest, &dest, &state.p2p, &state.console);
+                state.console.info("config", format!("Папка игры изменена на {}", updated.game_dir));
+                return serde_json::json!({
+                    "ok": true,
+                    "path": updated.game_dir,
+                    "info": info,
+                    "hadPreviousFiles": had_files && !game_move::is_child_or_same(&cur, &dest) && cur != dest
+                });
+            }
+            Err(e) => {
+                return serde_json::json!({ "ok": false, "error": "save_failed", "message": e });
+            }
+        }
     }
     serde_json::json!({ "ok": false, "cancelled": true })
+}
+
+#[tauri::command]
+async fn pick_move_target(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Ok(serde_json::json!({ "ok": false, "message": "Перенос уже идёт." }));
+    }
+    if state.runner.is_running() {
+        return Ok(serde_json::json!({ "ok": false, "message": "Закройте Minecraft перед переносом папки игры." }));
+    }
+    let cur = PathBuf::from(state.config.get().game_dir);
+    let picked = tokio::task::spawn_blocking(move || {
+        let mut dlg = rfd::FileDialog::new();
+        if let Some(start) = game_move::nearest_existing_ancestor(&cur).and_then(|p| p.parent().map(Path::to_path_buf).or(Some(p))) {
+            dlg = dlg.set_directory(start);
+        }
+        dlg.pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(dir) = picked else {
+        return Ok(serde_json::json!({ "ok": false, "cancelled": true }));
+    };
+    let src = PathBuf::from(state.config.get().game_dir);
+    let preview = tokio::task::spawn_blocking(move || game_move::preview_move(&src, &dir))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": preview.ok, "preview": preview }))
+}
+
+#[tauri::command]
+async fn move_game_dir(state: State<'_, AppState>, target_dir: String) -> Result<serde_json::Value, String> {
+    if state.runner.is_running() {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "message": "Закройте Minecraft перед переносом папки игры."
+        }));
+    }
+    if state
+        .moving_game_dir
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "message": "Перенос уже выполняется."
+        }));
+    }
+    let _guard = MoveFlagGuard(state.moving_game_dir.clone());
+    let src = PathBuf::from(state.config.get().game_dir);
+    let dst = PathBuf::from(target_dir.trim());
+
+    // Pause P2P and drop references to old game_dir so Windows never keeps file handles locked!
+    let p2p_was_paused = state.runner.is_running();
+    state.p2p.set_paused_for_game(true);
+    state.p2p.clear_files();
+    tokio::time::sleep(std::time::Duration::from_millis(160)).await;
+
+    let config = state.config.clone();
+    let console = state.console.clone();
+    console.info("move", format!("Перенос папки игры: {} -> {}", src.display(), dst.display()));
+
+    let move_res = tokio::task::spawn_blocking(move || {
+        game_move::execute_game_move(
+            &src,
+            &dst,
+            false,
+            |new_path| config.set_game_dir(new_path).map(|_| ()),
+            |progress| {
+                console.emit_event(
+                    "move_progress",
+                    serde_json::to_value(&progress).unwrap_or_else(|_| serde_json::json!({})),
+                );
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("Ошибка потока переноса: {}", e))?;
+
+    let new_gdir = PathBuf::from(state.config.get().game_dir);
+    let manifest = state.manifest.read().unwrap().clone();
+    reregister_p2p_after_dir_change(&manifest, &new_gdir, &state.p2p, &state.console);
+    state.p2p.set_paused_for_game(p2p_was_paused);
+
+    match move_res {
+        Ok(res) => {
+            if !res.warning.is_empty() {
+                state.console.warn("move", res.warning.clone());
+            } else {
+                state.console.info("move", res.message.clone());
+            }
+            let info = game_move::inspect_game_dir(&new_gdir);
+            Ok(serde_json::json!({
+                "ok": true,
+                "result": res,
+                "settings": state.config.get().to_ui_json(),
+                "info": info
+            }))
+        }
+        Err(err) => {
+            state.console.error("move", format!("Перенос отменён: {}", err));
+            state.console.emit_event(
+                "move_progress",
+                serde_json::json!({ "active": false, "error": err }),
+            );
+            Ok(serde_json::json!({ "ok": false, "message": err }))
+        }
+    }
 }
 
 #[tauri::command]
@@ -828,6 +1044,9 @@ async fn library_install(
     project_id: String,
     project_type: String,
 ) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Err("Идёт перенос папки игры. Дождитесь завершения.".into());
+    }
     let gdir = PathBuf::from(state.config.get().game_dir);
     modrinth::install_modrinth_project(&state.api, &gdir, &state.console, &project_id, &project_type).await
 }
@@ -841,6 +1060,9 @@ fn library_installed(state: State<'_, AppState>, project_type: String) -> serde_
 
 #[tauri::command]
 fn library_remove(state: State<'_, AppState>, project_type: String, filename: String) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Err("Идёт перенос папки игры. Дождитесь завершения.".into());
+    }
     let gdir = PathBuf::from(state.config.get().game_dir);
     modrinth::remove_installed(&gdir, &project_type, &filename)?;
     Ok(serde_json::json!({ "ok": true }))
@@ -867,6 +1089,13 @@ fn window_toggle_maximize(app: AppHandle) {
 /// Seamless tray-mode close: while Minecraft is running, hide to system tray without interrupting anticheat!
 #[tauri::command]
 async fn window_close(app: AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Ok(serde_json::json!({
+            "ok": false,
+            "moving": true,
+            "message": "Идёт перенос папки игры. Дождитесь завершения, чтобы не потерять файлы."
+        }));
+    }
     if state.runner.is_running() {
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.hide();
@@ -964,6 +1193,7 @@ pub fn run() {
         oauth: oauth::OAuthFlow::new(),
         p2p: p2p.clone(),
         manifest,
+        moving_game_dir: Arc::new(AtomicBool::new(false)),
     };
 
     tauri::Builder::default()
@@ -1057,6 +1287,11 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     let st = window.app_handle().state::<AppState>();
+                    if st.moving_game_dir.load(Ordering::SeqCst) {
+                        api.prevent_close();
+                        st.console.warn("move", "Окно не закрыто: идёт перенос папки игры.");
+                        return;
+                    }
                     if st.runner.is_running() {
                         api.prevent_close();
                         let _ = window.hide();
@@ -1079,7 +1314,10 @@ pub fn run() {
             get_pending_consent_crash,
             respond_crash_consent,
             save_settings,
+            get_game_dir_info,
             choose_game_dir,
+            pick_move_target,
+            move_game_dir,
             open_path,
             open_external,
             copy_text,

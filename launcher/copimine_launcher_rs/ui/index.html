@@ -253,18 +253,21 @@
               </div>
             </div>
 
-            <div class="s-row">
+            <div class="s-row s-row-gamedir">
               <div class="s-label-wrap">
                 <span class="s-ico"><svg class="ico" width="14" height="12"><use href="#i-folder"/></svg></span>
-                <div class="s-label">Папка игры</div>
+                <div class="s-label">Папка игры<small id="gamedir-meta">Загрузка размера…</small></div>
               </div>
-              <div class="s-ctrl">
-                <input class="px-input" id="set-gamedir" value="D:\Games\CopiMine" readonly>
-                <button type="button" class="px-btn sm" id="btn-choose-dir">Изменить</button>
-                <button type="button" class="px-btn sm" id="btn-open-dir" aria-label="Открыть папку с игрой">
-                  <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
-                  <span>Открыть</span>
-                </button>
+              <div class="s-ctrl s-ctrl-gamedir">
+                <input class="px-input gamedir-input" id="set-gamedir" value="D:\Games\CopiMine" readonly>
+                <div class="gamedir-actions">
+                  <button type="button" class="px-btn sm" id="btn-choose-dir">Выбрать</button>
+                  <button type="button" class="px-btn sm" id="btn-move-dir">Перенести</button>
+                  <button type="button" class="px-btn sm" id="btn-open-dir" aria-label="Открыть папку с игрой">
+                    <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
+                    <span>Открыть</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -454,6 +457,50 @@
                 <span>Обновить</span>
               </button>
               <button type="button" class="px-btn-green" id="btn-bans-ok"><span>Закрыть</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SAFE MOVE GAME DIR MODAL -->
+      <div class="overlay hidden" id="ov-move-game" role="dialog" aria-modal="true" aria-labelledby="move-game-title">
+        <div class="dialog move-dialog">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="move-game-title">
+              <svg class="ico" width="14" height="12" style="color:var(--xp-hi)"><use href="#i-folder"/></svg>
+              <span>Перенос папки игры</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-move" aria-label="Отменить перенос">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body move-body">
+            <dl class="move-facts">
+              <div><dt>Откуда</dt><dd id="move-src-val">—</dd></div>
+              <div><dt>Куда</dt><dd id="move-dst-val">—</dd></div>
+              <div><dt>Размер</dt><dd id="move-size-val">—</dd></div>
+              <div><dt>Свободно</dt><dd id="move-free-val">—</dd></div>
+              <div><dt>Способ</dt><dd id="move-mode-val">—</dd></div>
+            </dl>
+            <p class="move-note" id="move-subfolder-note" hidden>В выбранной папке есть другие файлы — игра ляжет в подпапку <strong>CopiMine</strong>.</p>
+            <p class="move-warn">Это перенос, а не копия: после проверки SHA-256 старая папка удалится.</p>
+            <div class="upd-progress-wrap hidden" id="move-progress-wrap" aria-live="polite">
+              <div class="upd-progress-meta">
+                <span id="move-progress-stage">Перенос файлов…</span>
+                <span id="move-progress-nums">0%</span>
+              </div>
+              <div class="upd-xp-bar"><div class="xp-segs" id="move-segs"></div></div>
+              <div class="upd-progress-sub" id="move-progress-sub">Подготовка…</div>
+            </div>
+            <div class="upd-error-box hidden" id="move-error-box" role="alert">
+              <span id="move-error-text"></span>
+            </div>
+          </div>
+          <div class="dlg-foot">
+            <span class="foot-meta" id="move-foot-meta">Minecraft должен быть закрыт</span>
+            <div class="s-ctrl">
+              <button type="button" class="px-btn sm" id="btn-move-cancel">Отмена</button>
+              <button type="button" class="px-btn-green" id="btn-move-confirm"><span>Перенести</span></button>
             </div>
           </div>
         </div>
@@ -667,8 +714,8 @@
           <div class="upd-hero">
             <img class="upd-icon px-img" src="assets/icon.webp" alt="">
             <div class="upd-hero-text">
-              <h3 class="upd-version-head" id="upd-new-version">CopiMine Launcher v2.0.1</h3>
-              <p class="upd-version-sub" id="upd-cur-meta">Сейчас стоит v2.0.0</p>
+              <h3 class="upd-version-head" id="upd-new-version">CopiMine Launcher v2.0.4</h3>
+              <p class="upd-version-sub" id="upd-cur-meta">Сейчас стоит v2.0.3</p>
             </div>
           </div>
 

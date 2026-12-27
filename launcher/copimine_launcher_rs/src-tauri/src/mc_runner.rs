@@ -24,7 +24,7 @@ fn read_fabric_mod_id(path: &Path) -> Option<String> {
     let mut z = zip::ZipArchive::new(f).ok()?;
     let mut entry = z.by_name("fabric.mod.json").ok()?;
     let mut txt = String::new();
-    std::io::Read::read_to_string(&mut entry, &mut txt).ok()?;
+    std::io::Read::read_to_string(&mut std::io::Read::take(&mut entry, 256 * 1024), &mut txt).ok()?;
     let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
     v.get("id").and_then(|x| x.as_str()).map(|s| s.to_string())
 }
@@ -243,7 +243,9 @@ impl GameRunner {
         on_restore_from_tray: impl Fn() + Send + 'static,
     ) -> Result<(), String> {
         let gdir = PathBuf::from(&settings.game_dir);
-        fs::create_dir_all(gdir.join("mods")).map_err(|e| e.to_string())?;
+        fs::create_dir_all(gdir.join("mods"))
+            .map_err(|e| format!("Папка игры недоступна ({}): {}", gdir.display(), e))?;
+        crate::game_move::probe_dir_writable(&gdir)?;
         fs::create_dir_all(gdir.join("shaderpacks")).ok();
         fs::create_dir_all(gdir.join("resourcepacks")).ok();
 
@@ -688,6 +690,10 @@ fn is_safe_id(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
 }
 
+fn is_non_empty_file(path: &Path) -> bool {
+    fs::metadata(path).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)
+}
+
 fn is_hex_sha1(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -821,7 +827,7 @@ async fn ensure_game_files(
         .join("versions")
         .join(mc_version)
         .join(format!("{}.jar", mc_version));
-    let client_dl = if !client_jar.exists() {
+    let client_dl = if !is_non_empty_file(&client_jar) {
         let info = mojang.get("downloads").and_then(|d| d.get("client"));
         let url = info.and_then(|i| i.get("url")).and_then(|x| x.as_str()).unwrap_or("").to_string();
         let sha1 = info.and_then(|i| i.get("sha1")).and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -851,7 +857,7 @@ async fn ensure_game_files(
         if !base_url.starts_with("https://") {
             return Err(format!("Небезопасный Maven-источник: {}", base_url));
         }
-        if !dest.exists() {
+        if !is_non_empty_file(&dest) {
             let url = format!("{}/{}", base_url.trim_end_matches('/'), rel);
             missing_libs.push((url, dest.clone(), String::new()));
         }
@@ -888,7 +894,7 @@ async fn ensure_game_files(
             let sha1 = art.get("sha1").and_then(|x| x.as_str()).unwrap_or("");
             if !rel.is_empty() && !url.is_empty() {
                 let dest = safe_join_relpath(&libs_root, rel)?;
-                if !dest.exists() {
+                if !is_non_empty_file(&dest) {
                     missing_libs.push((url.to_string(), dest.clone(), sha1.to_string()));
                 }
                 seen.insert(key);
@@ -1002,7 +1008,7 @@ async fn ensure_game_files(
                             let h_low = h.to_ascii_lowercase();
                             let sz = m.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
                             let p = game_dir.join("assets").join("objects").join(&h_low[..2]).join(&h_low);
-                            if p.exists() {
+                            if is_non_empty_file(&p) {
                                 None
                             } else {
                                 total_expected_bytes += sz;

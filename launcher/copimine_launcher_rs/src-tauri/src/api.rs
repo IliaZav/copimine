@@ -310,8 +310,11 @@ impl ApiClient {
         }
         if let Ok(json) = serde_json::to_string(&t) {
             let tmp = self.tokens_path.with_extension("json.tmp");
-            if fs::write(&tmp, json).is_ok() {
-                let _ = fs::rename(&tmp, &self.tokens_path);
+            if fs::write(&tmp, &json).is_ok() {
+                if fs::rename(&tmp, &self.tokens_path).is_err() {
+                    let _ = fs::copy(&tmp, &self.tokens_path);
+                    let _ = fs::remove_file(&tmp);
+                }
             }
         }
     }

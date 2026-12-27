@@ -7,6 +7,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  margin-top: -128px;
   min-height: 140px;
 }
 .cm-splash-artist {
@@ -14,6 +15,8 @@
   max-width: 82vw;
   height: auto;
   display: block;
+  /* splash_anim.webp settled wordmark spans x=61..570 on 760px canvas (center 315.5 vs 380.0). */
+  transform: translateX(8.49%);
   filter: drop-shadow(0 12px 0 rgba(0, 0, 0, 0.55)) drop-shadow(0 0 36px rgba(57, 208, 129, 0.42));
 }
 .cm-splash-skip {

@@ -261,6 +261,13 @@
   const THEME_BLOCK_KEY = {
     newyear: 'snow',
     winter: 'snow',
+    spring: 'spring',
+    earthday: 'spring',
+    summer: 'grass',
+    solstice: 'grass',
+    copimine_bday: 'grass',
+    minecraft_day: 'grass',
+    april1: 'grass',
     sakura: 'sakura',
     valentine: 'sakura',
     autumn: 'autumn',
@@ -270,8 +277,19 @@
     meteors: 'obsidian',
   };
 
+  const BLOCK_TITLES = {
+    snow: 'Зима · Снежный дёрн',
+    spring: 'Весна · Цветущий дёрн',
+    grass: 'Лето · Блок дёрна',
+    autumn: 'Осень · Подзол',
+    sakura: 'Сакура · Цветущий блок',
+    pumpkin: 'Хэллоуин · Светильник Джека',
+    obsidian: 'Космос · Плачущий обсидиан',
+  };
+
   const FALLBACK_BLOCK_MAP = {
     grass: 'assets/px/mc-block-grass.png',
+    spring: 'assets/px/mc-block-grass.png',
     snow: 'assets/px/mc-block-snow.png',
     sakura: 'assets/px/mc-block-sakura.png',
     autumn: 'assets/px/mc-block-autumn.png',
@@ -279,8 +297,31 @@
     obsidian: 'assets/px/mc-block-obsidian.png',
   };
 
+  function calendarSeasonBlockKey(date) {
+    let month = 1;
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Moscow',
+        month: '2-digit',
+      }).formatToParts(date || new Date());
+      month = Number(parts.find(p => p.type === 'month')?.value || 1);
+    } catch {
+      month = (date || new Date()).getMonth() + 1;
+    }
+    if (month === 12 || month === 1 || month === 2) return 'snow';
+    if (month >= 3 && month <= 5) return 'spring';
+    if (month >= 6 && month <= 8) return 'grass';
+    return 'autumn';
+  }
+
+  function getActiveBlockKey(themeId) {
+    const tid = themeId || $('win')?.getAttribute('data-cm-theme') || 'default';
+    if (THEME_BLOCK_KEY[tid]) return THEME_BLOCK_KEY[tid];
+    return calendarSeasonBlockKey();
+  }
+
   function getBlockUrl(key) {
-    const k = key || 'grass';
+    const k = key || calendarSeasonBlockKey();
     return REAL_BLOCKS[k] || FALLBACK_BLOCK_MAP[k] || FALLBACK_BLOCK_MAP.grass;
   }
 
@@ -438,12 +479,15 @@
       if (!res || !res.ok || !res.textures) return false;
       const t = res.textures;
       const loadOpt = async (k) => (t[k] ? loadImg(t[k]).catch(() => null) : null);
-      const [gTop, gSide, gOv, gSnow, snow, pTop, pSide, pJack, cry] = await Promise.all([
+      const [gTop, gSide, gOv, gSnow, snow, podTop, podSide, petals, pTop, pSide, pJack, cry] = await Promise.all([
         loadOpt('grass_block_top'),
         loadOpt('grass_block_side'),
         loadOpt('grass_block_side_overlay'),
         loadOpt('grass_block_snow'),
         loadOpt('snow'),
+        loadOpt('podzol_top'),
+        loadOpt('podzol_side'),
+        loadOpt('pink_petals'),
         loadOpt('pumpkin_top'),
         loadOpt('pumpkin_side'),
         loadOpt('jack_o_lantern'),
@@ -455,15 +499,27 @@
         const gs = readFacePixels(gSide, null, gOv, grassTint);
         REAL_BLOCKS.grass = renderIsoBlock(gt, gs, gs);
 
+        const springTint = [138, 224, 94];
+        const spt = readFacePixels(gTop, springTint, petals, [255, 255, 255]);
+        const sps = readFacePixels(gSide, null, gOv, springTint);
+        REAL_BLOCKS.spring = renderIsoBlock(spt, sps, sps);
+
         const sakuraTint = [255, 178, 214];
-        const st = readFacePixels(gTop, sakuraTint, null, null, 1.42);
-        const ss = readFacePixels(gSide, null, gOv, sakuraTint, 1.42);
+        const st = readFacePixels(gTop, sakuraTint, petals, [255, 255, 255], 1.38);
+        const ss = readFacePixels(gSide, null, gOv, sakuraTint, 1.38);
         REAL_BLOCKS.sakura = renderIsoBlock(st, ss, ss);
 
-        const autumnTint = [245, 148, 44];
-        const at = readFacePixels(gTop, autumnTint, null, null, 1.38);
-        const as = readFacePixels(gSide, null, gOv, autumnTint, 1.38);
-        REAL_BLOCKS.autumn = renderIsoBlock(at, as, as);
+        if (!podTop || !podSide) {
+          const autumnTint = [245, 148, 44];
+          const at = readFacePixels(gTop, autumnTint, null, null, 1.38);
+          const as = readFacePixels(gSide, null, gOv, autumnTint, 1.38);
+          REAL_BLOCKS.autumn = renderIsoBlock(at, as, as);
+        }
+      }
+      if (podTop && podSide) {
+        const pt = readFacePixels(podTop);
+        const ps = readFacePixels(podSide);
+        REAL_BLOCKS.autumn = renderIsoBlock(pt, ps, ps);
       }
       if (snow && gSnow) {
         const snT = readFacePixels(snow);
@@ -483,11 +539,12 @@
       }
       realBlocksLoadedFor = res.mcVersion || mcVer;
       const win = $('win');
-      applySeasonDiorama(win?.getAttribute('data-cm-theme') || 'newyear');
+      applySeasonDiorama(win?.getAttribute('data-cm-theme') || 'default');
       // Refresh any already-mounted library cards that fell back to the static grass icon
-      if (REAL_BLOCKS.grass) {
+      const curFallback = getBlockUrl(getActiveBlockKey());
+      if (curFallback && curFallback.startsWith('data:image/')) {
         document.querySelectorAll('img.lib-icon[src$="mc-block-grass.png"]').forEach((el) => {
-          el.src = REAL_BLOCKS.grass;
+          el.src = curFallback;
         });
       }
       return Boolean(REAL_BLOCKS.grass);
@@ -510,7 +567,9 @@
 
     const blk = $('ver-block-img');
     if (blk) {
-      blk.src = getBlockUrl(THEME_BLOCK_KEY[themeId] || 'grass');
+      const blkKey = getActiveBlockKey(themeId);
+      blk.src = getBlockUrl(blkKey);
+      blk.title = BLOCK_TITLES[blkKey] || 'CopiMine · 26.4';
     }
 
     const dio = $('cm-dock-diorama');
@@ -620,7 +679,7 @@
     }, 2800);
   }
 
-  window.__CMRich = { applySeasonDiorama, updateRamAdvisor, refreshMcBlocks, getBlockUrl };
+  window.__CMRich = { applySeasonDiorama, updateRamAdvisor, refreshMcBlocks, getBlockUrl, calendarSeasonBlockKey, getActiveBlockKey };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire, { once: true });
   else wire();
 })();

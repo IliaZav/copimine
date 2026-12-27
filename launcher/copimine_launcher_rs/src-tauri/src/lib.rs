@@ -1089,10 +1089,14 @@ async fn get_mc_block_textures(
 }
 
 #[tauri::command]
-fn library_installed(state: State<'_, AppState>, project_type: String) -> serde_json::Value {
+async fn library_installed(
+    state: State<'_, AppState>,
+    project_type: Option<String>,
+) -> Result<serde_json::Value, String> {
     let gdir = PathBuf::from(state.config.get().game_dir);
-    let items = modrinth::list_installed(&gdir, &project_type);
-    serde_json::json!({ "ok": true, "items": items })
+    let ptype = project_type.unwrap_or_else(|| "all".into());
+    let (items, counts) = modrinth::list_installed_enriched(&state.api, &gdir, &ptype).await;
+    Ok(serde_json::json!({ "ok": true, "items": items, "counts": counts }))
 }
 
 #[tauri::command]

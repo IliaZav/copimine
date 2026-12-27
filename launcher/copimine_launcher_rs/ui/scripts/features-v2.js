@@ -5,7 +5,42 @@
   const $ = id => document.getElementById(id);
   let currentType = 'mod';
   let currentMode = 'browse'; // 'browse' | 'installed'
+  let installedFilter = 'all'; // 'all' | 'mod' | 'shader' | 'resourcepack' | 'modpack'
+  let installedItemsCache = [];
+  let installedCountsCache = { all: 0, mod: 0, shader: 0, resourcepack: 0, modpack: 0 };
   let busyIds = new Set();
+
+  const INSTALLED_CAT_LABEL = {
+    mod: 'МОД',
+    shader: 'ШЕЙДЕР',
+    resourcepack: 'РЕСУРСПАК',
+    modpack: 'МОДПАК',
+  };
+
+  function fmtSize(bytes) {
+    const n = Number(bytes || 0);
+    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} МБ`;
+    return `${(n / 1024).toFixed(1)} КБ`;
+  }
+
+  function updateInstalledFilterBar() {
+    const bar = $('lib-installed-filters');
+    if (!bar) return;
+    bar.classList.toggle('hidden', currentMode !== 'installed');
+    const c = installedCountsCache || {};
+    const labels = {
+      all: `Все (${c.all ?? installedItemsCache.length})`,
+      mod: `Моды (${c.mod ?? 0})`,
+      shader: `Шейдеры (${c.shader ?? 0})`,
+      resourcepack: `Ресурспаки (${c.resourcepack ?? 0})`,
+      modpack: `Модпаки (${c.modpack ?? 0})`,
+    };
+    bar.querySelectorAll('[data-inst-filter]').forEach((btn) => {
+      const k = btn.dataset.instFilter;
+      if (labels[k]) btn.textContent = labels[k];
+      btn.classList.toggle('active', k === installedFilter);
+    });
+  }
   let browseOffset = 0;
   let browseTotal = 0;
   let browseHasMore = false;
@@ -233,30 +268,58 @@
 
   function renderInstalledItems(items) {
     const list = $('lib-list');
+    const st = $('lib-status');
     if (!list) return;
     disconnectSentinel();
     list.innerHTML = '';
     list.scrollTop = 0;
-    if (!items || !items.length) {
+
+    const q = ($('lib-query')?.value || '').trim().toLowerCase();
+    const filtered = (items || []).filter((row) => {
+      if (installedFilter !== 'all' && row.projectType !== installedFilter) return false;
+      if (!q) return true;
+      const hay = `${row.displayName || ''} ${row.filename || ''} ${row.slug || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    if (!filtered.length) {
       const em = document.createElement('div');
       em.className = 'lib-empty';
-      em.textContent = 'В этой папке пока пусто.';
+      em.textContent = q
+        ? 'Среди установленных ничего не найдено по запросу.'
+        : (installedFilter === 'all' ? 'Пока ничего не установлено.' : 'В этой категории пока пусто.');
       list.appendChild(em);
+      if (st) st.textContent = `Установлено: 0 (всего: ${(items || []).length})`;
       return;
     }
-    for (const row of items) {
+
+    const activeSeasonBlock = () =>
+      window.__CMRich?.getBlockUrl?.(window.__CMRich?.getActiveBlockKey?.() || 'grass')
+      || 'assets/px/mc-block-grass.png';
+
+    for (const row of filtered) {
       const card = document.createElement('div');
       card.className = 'lib-card';
 
       const img = document.createElement('img');
       img.className = 'lib-icon';
       img.loading = 'lazy';
-      const fallbackIcon = /copimine/i.test(row.filename || '')
-        ? 'assets/icon.webp'
-        : (window.__CMRich?.getBlockUrl?.('grass') || 'assets/px/mc-block-grass.png');
-      img.src = row.iconDataUrl || fallbackIcon;
+      img.referrerPolicy = 'no-referrer';
+      const isCopiMine = /copimine/i.test(row.filename || '');
+      const chain = isCopiMine
+        ? ['assets/icon.webp']
+        : [row.iconUrl, row.iconDataUrl, activeSeasonBlock()].filter(Boolean);
+      let idx = 0;
+      img.src = chain[0] || activeSeasonBlock();
       img.alt = '';
-      img.onerror = () => { img.onerror = null; img.src = fallbackIcon; };
+      img.onerror = () => {
+        idx += 1;
+        if (idx < chain.length) {
+          img.src = chain[idx];
+        } else {
+          img.onerror = null;
+        }
+      };
 
       const meta = document.createElement('div');
       meta.className = 'lib-meta';
@@ -264,12 +327,20 @@
       title.className = 'lib-title';
       title.textContent = row.displayName || row.filename;
       title.title = row.filename;
+
       const sub = document.createElement('div');
       sub.className = 'lib-sub';
-      const kb = `${((row.sizeBytes || 0) / 1024).toFixed(1)} КБ`;
-      sub.textContent = row.displayName && row.displayName !== row.filename
-        ? `${row.filename} · ${kb}`
-        : kb;
+      const badge = document.createElement('span');
+      badge.className = 'lib-cat-badge';
+      badge.textContent = INSTALLED_CAT_LABEL[row.projectType] || 'ФАЙЛ';
+      const sizeStr = fmtSize(row.sizeBytes);
+      const textNode = document.createTextNode(
+        row.displayName && row.displayName !== row.filename
+          ? `${row.filename} · ${sizeStr}`
+          : sizeStr
+      );
+      sub.append(badge, textNode);
+
       meta.append(title, sub);
       const rm = document.createElement('button');
       rm.type = 'button';
@@ -277,11 +348,22 @@
       rm.textContent = '×';
       rm.title = 'Удалить файл';
       rm.addEventListener('click', async () => {
-        await window.__CMNative.libraryRemove(row.projectType, row.filename);
-        loadLibrary();
+        rm.disabled = true;
+        try {
+          await window.__CMNative.libraryRemove(row.projectType, row.filename);
+          loadLibrary();
+        } finally {
+          rm.disabled = false;
+        }
       });
       card.append(img, meta, rm);
       list.appendChild(card);
+    }
+
+    if (st) {
+      st.textContent = installedFilter === 'all' && !q
+        ? `Установлено всего: ${filtered.length}`
+        : `Показано: ${filtered.length} из ${(items || []).length}`;
     }
   }
 
@@ -329,13 +411,24 @@
     browseHasMore = false;
     browseLoading = false;
     browseSeenIds = new Set();
-    list.innerHTML = '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Загрузка из каталога Modrinth…</span></div>';
+    list.innerHTML = currentMode === 'installed'
+      ? '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Сканирование установленных файлов…</span></div>'
+      : '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Загрузка из каталога Modrinth…</span></div>';
+    updateInstalledFilterBar();
     try {
       if (currentMode === 'installed') {
-        const res = await window.__CMNative.libraryInstalled(currentType);
-        if (gen !== browseReqGen) return;
-        renderInstalledItems(res?.items || []);
-        if (st) st.textContent = `Установлено: ${(res?.items || []).length}`;
+        const res = await window.__CMNative.libraryInstalled('all');
+        if (gen !== browseReqGen || currentMode !== 'installed') return;
+        installedItemsCache = res?.items || [];
+        installedCountsCache = res?.counts || {
+          all: installedItemsCache.length,
+          mod: installedItemsCache.filter(x => x.projectType === 'mod').length,
+          shader: installedItemsCache.filter(x => x.projectType === 'shader').length,
+          resourcepack: installedItemsCache.filter(x => x.projectType === 'resourcepack').length,
+          modpack: installedItemsCache.filter(x => x.projectType === 'modpack').length,
+        };
+        updateInstalledFilterBar();
+        renderInstalledItems(installedItemsCache);
       } else {
         browseQuery = ($('lib-query')?.value || '').trim();
         browseLoading = true;
@@ -412,23 +505,45 @@
       $('ov-library')?.classList.add('hidden');
     });
     $('btn-lib-open-folder')?.addEventListener('click', () => {
-      window.pywebview?.api?.open_path(currentType === 'shader' ? 'shaderpacks' : currentType === 'resourcepack' ? 'resourcepacks' : 'mods');
+      const t = currentMode === 'installed'
+        ? (installedFilter === 'all' ? 'mod' : installedFilter)
+        : currentType;
+      window.pywebview?.api?.open_path(t === 'shader' ? 'shaderpacks' : t === 'resourcepack' ? 'resourcepacks' : 'mods');
     });
     $('btn-lib-search')?.addEventListener('click', () => {
-      currentMode = 'browse';
-      loadLibrary();
+      if (currentMode === 'installed') {
+        renderInstalledItems(installedItemsCache);
+      } else {
+        loadLibrary();
+      }
+    });
+    $('lib-query')?.addEventListener('input', () => {
+      if (currentMode === 'installed') {
+        renderInstalledItems(installedItemsCache);
+      }
     });
     $('lib-query')?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
-        currentMode = 'browse';
-        loadLibrary();
+        if (currentMode === 'installed') {
+          renderInstalledItems(installedItemsCache);
+        } else {
+          loadLibrary();
+        }
       }
+    });
+    $('lib-installed-filters')?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-inst-filter]');
+      if (!b) return;
+      installedFilter = b.dataset.instFilter || 'all';
+      updateInstalledFilterBar();
+      renderInstalledItems(installedItemsCache);
     });
     $('lib-tabs')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-lib-type],[data-lib-mode]');
       if (!b) return;
       if (b.dataset.libMode === 'installed') {
         currentMode = 'installed';
+        installedFilter = 'all';
       } else {
         currentMode = 'browse';
         currentType = b.dataset.libType || 'mod';

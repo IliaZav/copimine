@@ -4,7 +4,7 @@ use crate::config::TARGET_MC_VERSION;
 use crate::console::DevConsole;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha512};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -729,6 +729,87 @@ pub struct InstalledItem {
     pub size_bytes: u64,
     pub display_name: Option<String>,
     pub icon_data_url: Option<String>,
+    pub icon_url: Option<String>,
+    pub project_id: Option<String>,
+    pub slug: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InstalledMetaCacheEntry {
+    size_bytes: u64,
+    mtime_ms: u64,
+    sha512: String,
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default)]
+    slug: Option<String>,
+    #[serde(default)]
+    display_name: Option<String>,
+    #[serde(default)]
+    icon_url: Option<String>,
+    #[serde(default)]
+    checked_at_unix: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct InstalledMetaCache {
+    #[serde(default)]
+    entries: HashMap<String, InstalledMetaCacheEntry>,
+}
+
+const ALL_PROJECT_TYPES: &[&str] = &["mod", "shader", "resourcepack", "modpack"];
+const MISS_RECHECK_SECS: u64 = 7 * 24 * 3600;
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn file_mtime_ms(meta: &fs::Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn installed_cache_path() -> PathBuf {
+    crate::config::app_data_dir().join("installed_meta_cache.json")
+}
+
+fn load_installed_cache() -> InstalledMetaCache {
+    let p = installed_cache_path();
+    fs::read_to_string(p)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_installed_cache(cache: &InstalledMetaCache) {
+    let p = installed_cache_path();
+    if let Some(parent) = p.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(cache) {
+        let tmp = p.with_extension("json.tmp");
+        if fs::write(&tmp, json).is_ok() {
+            let _ = fs::rename(&tmp, &p);
+        }
+    }
+}
+
+fn cache_key(ptype: &str, filename: &str) -> String {
+    format!("{}/{}", ptype, filename)
+}
+
+fn normalize_alnum(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
 }
 
 pub fn folder_for_type(game_dir: &Path, project_type: &str) -> PathBuf {
@@ -807,6 +888,24 @@ pub async fn search_modrinth(
                 .collect()
         })
         .unwrap_or_default();
+    let meta_cache = load_installed_cache();
+    let existing_set: HashSet<String> = existing_files.iter().cloned().collect();
+    let mut by_project_id: HashMap<String, String> = HashMap::new();
+    let mut by_slug: HashMap<String, String> = HashMap::new();
+    for fname in &existing_files {
+        if let Some(ent) = meta_cache.entries.get(&cache_key(ptype, fname)) {
+            if let Some(pid) = &ent.project_id {
+                by_project_id.insert(pid.to_ascii_lowercase(), fname.clone());
+            }
+            if let Some(sl) = &ent.slug {
+                by_slug.insert(sl.to_ascii_lowercase(), fname.clone());
+            }
+        }
+    }
+    let existing_norm: Vec<(String, String)> = existing_files
+        .iter()
+        .map(|f| (f.clone(), normalize_alnum(f)))
+        .collect();
 
     let mut items: Vec<LibraryItem> = Vec::new();
     if let Some(hits) = data.get("hits").and_then(|x| x.as_array()) {
@@ -826,11 +925,46 @@ pub async fn search_modrinth(
                 None
             };
 
+            let id_low = id.to_ascii_lowercase();
             let slug_low = slug.to_ascii_lowercase();
-            let installed_file = existing_files
-                .iter()
-                .find(|f| f.to_ascii_lowercase().contains(&slug_low))
-                .cloned();
+            let slug_norm = normalize_alnum(&slug);
+            let title_norm = normalize_alnum(&title);
+            let installed_file = by_project_id
+                .get(&id_low)
+                .filter(|f| existing_set.contains(*f))
+                .cloned()
+                .or_else(|| {
+                    by_slug
+                        .get(&slug_low)
+                        .filter(|f| existing_set.contains(*f))
+                        .cloned()
+                })
+                .or_else(|| {
+                    existing_files
+                        .iter()
+                        .find(|f| f.to_ascii_lowercase().contains(&slug_low))
+                        .cloned()
+                })
+                .or_else(|| {
+                    if slug_norm.len() >= 4 {
+                        existing_norm
+                            .iter()
+                            .find(|(_, nf)| nf.contains(&slug_norm))
+                            .map(|(f, _)| f.clone())
+                    } else {
+                        None
+                    }
+                })
+                .or_else(|| {
+                    if title_norm.len() >= 5 {
+                        existing_norm
+                            .iter()
+                            .find(|(_, nf)| nf.contains(&title_norm))
+                            .map(|(f, _)| f.clone())
+                    } else {
+                        None
+                    }
+                });
 
             items.push(LibraryItem {
                 id,
@@ -1028,7 +1162,27 @@ fn read_zip_entry_capped(
 ) -> Option<Vec<u8>> {
     use std::io::Read;
     let clean = entry_name.trim_start_matches("./").trim_start_matches('/');
-    let f = archive.by_name(clean).ok()?;
+    if let Ok(f) = archive.by_name(clean) {
+        let mut buf = Vec::new();
+        f.take(max_bytes + 1).read_to_end(&mut buf).ok()?;
+        if buf.len() as u64 <= max_bytes {
+            return Some(buf);
+        }
+        return None;
+    }
+    // Case-insensitive fallback for zips/jars with different capitalization
+    let target_low = clean.to_ascii_lowercase();
+    let mut matched_idx = None;
+    for i in 0..archive.len() {
+        if let Ok(entry) = archive.by_index(i) {
+            if entry.name().trim_start_matches("./").trim_start_matches('/').to_ascii_lowercase() == target_low {
+                matched_idx = Some(i);
+                break;
+            }
+        }
+    }
+    let idx = matched_idx?;
+    let f = archive.by_index(idx).ok()?;
     let mut buf = Vec::new();
     f.take(max_bytes + 1).read_to_end(&mut buf).ok()?;
     if buf.len() as u64 > max_bytes {
@@ -1037,11 +1191,20 @@ fn read_zip_entry_capped(
     Some(buf)
 }
 
-fn png_icon_data_url(bytes: &[u8]) -> Option<String> {
-    if bytes.len() < 33 || bytes.len() > 256 * 1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+fn image_icon_data_url(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 16 || bytes.len() > 512 * 1024 {
         return None;
     }
-    Some(format!("data:image/png;base64,{}", crate::api::encode_base64(bytes)))
+    let mime = if bytes.len() >= 33 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return None;
+    };
+    Some(format!("data:{};base64,{}", mime, crate::api::encode_base64(bytes)))
 }
 
 fn read_installed_visual(path: &Path) -> (Option<String>, Option<String>) {
@@ -1070,48 +1233,317 @@ fn read_installed_visual(path: &Path) -> (Option<String>, Option<String>) {
                     .map(|s| s.to_string());
                 let icon_path = match meta.get("icon") {
                     Some(serde_json::Value::String(s)) => Some(s.as_str()),
-                    Some(serde_json::Value::Object(map)) => ["64", "128", "48", "32"]
+                    Some(serde_json::Value::Object(map)) => ["128", "96", "64", "48", "32", "256"]
                         .iter()
                         .find_map(|k| map.get(*k).and_then(|v| v.as_str()))
                         .or_else(|| map.values().find_map(|v| v.as_str())),
                     _ => None,
                 };
                 let icon_data_url = icon_path
-                    .and_then(|ip| read_zip_entry_capped(&mut archive, ip, 256 * 1024))
-                    .and_then(|b| png_icon_data_url(&b));
+                    .and_then(|ip| read_zip_entry_capped(&mut archive, ip, 512 * 1024))
+                    .and_then(|b| image_icon_data_url(&b))
+                    .or_else(|| {
+                        read_zip_entry_capped(&mut archive, "icon.png", 512 * 1024)
+                            .and_then(|b| image_icon_data_url(&b))
+                    })
+                    .or_else(|| {
+                        read_zip_entry_capped(&mut archive, "pack.png", 512 * 1024)
+                            .and_then(|b| image_icon_data_url(&b))
+                    });
                 return (display_name, icon_data_url);
             }
         }
-        return (None, None);
+        let fallback = read_zip_entry_capped(&mut archive, "icon.png", 512 * 1024)
+            .and_then(|b| image_icon_data_url(&b));
+        return (None, fallback);
     }
-    // Resourcepacks / shaderpacks often ship pack.png
-    let icon_data_url = read_zip_entry_capped(&mut archive, "pack.png", 256 * 1024)
-        .and_then(|b| png_icon_data_url(&b));
+    // Resourcepacks / shaderpacks / modpacks may ship pack.png or icon.png
+    let icon_data_url = read_zip_entry_capped(&mut archive, "pack.png", 512 * 1024)
+        .and_then(|b| image_icon_data_url(&b))
+        .or_else(|| {
+            read_zip_entry_capped(&mut archive, "icon.png", 512 * 1024)
+                .and_then(|b| image_icon_data_url(&b))
+        });
     (None, icon_data_url)
 }
 
-pub fn list_installed(game_dir: &Path, project_type: &str) -> Vec<InstalledItem> {
-    let dir = folder_for_type(game_dir, project_type);
+fn list_installed_for_types(game_dir: &Path, types: &[&str]) -> Vec<InstalledItem> {
     let mut out = Vec::new();
-    if let Ok(entries) = fs::read_dir(&dir) {
-        for ent in entries.flatten() {
-            let p = ent.path();
-            if p.is_file() {
-                let filename = ent.file_name().to_string_lossy().to_string();
-                let size_bytes = ent.metadata().map(|m| m.len()).unwrap_or(0);
-                let (display_name, icon_data_url) = read_installed_visual(&p);
-                out.push(InstalledItem {
-                    project_type: project_type.into(),
-                    filename,
-                    size_bytes,
-                    display_name,
-                    icon_data_url,
-                });
+    for ptype in types {
+        let dir = folder_for_type(game_dir, ptype);
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for ent in entries.flatten() {
+                let p = ent.path();
+                if p.is_file() {
+                    let filename = ent.file_name().to_string_lossy().to_string();
+                    let size_bytes = ent.metadata().map(|m| m.len()).unwrap_or(0);
+                    let (display_name, icon_data_url) = read_installed_visual(&p);
+                    out.push(InstalledItem {
+                        project_type: (*ptype).into(),
+                        filename,
+                        size_bytes,
+                        display_name,
+                        icon_data_url,
+                        icon_url: None,
+                        project_id: None,
+                        slug: None,
+                    });
+                }
             }
         }
     }
-    out.sort_by(|a, b| a.filename.to_ascii_lowercase().cmp(&b.filename.to_ascii_lowercase()));
+    out.sort_by(|a, b| {
+        let ord_a = ALL_PROJECT_TYPES.iter().position(|t| *t == a.project_type).unwrap_or(9);
+        let ord_b = ALL_PROJECT_TYPES.iter().position(|t| *t == b.project_type).unwrap_or(9);
+        ord_a
+            .cmp(&ord_b)
+            .then_with(|| a.filename.to_ascii_lowercase().cmp(&b.filename.to_ascii_lowercase()))
+    });
     out
+}
+
+pub fn list_installed(game_dir: &Path, project_type: &str) -> Vec<InstalledItem> {
+    if project_type == "all" || project_type.trim().is_empty() {
+        list_installed_for_types(game_dir, ALL_PROJECT_TYPES)
+    } else {
+        list_installed_for_types(game_dir, &[project_type])
+    }
+}
+
+/// Scans installed files (single category or `"all"`) and enriches official Modrinth titles & icons
+/// via cached SHA-512 hash lookup (single batch API call for uncached files, instant thereafter).
+pub async fn list_installed_enriched(
+    api: &ApiClient,
+    game_dir: &Path,
+    project_type: &str,
+) -> (Vec<InstalledItem>, serde_json::Value) {
+    let gdir = game_dir.to_path_buf();
+    let ptype_owned = if project_type.trim().is_empty() {
+        "all".to_string()
+    } else {
+        project_type.to_string()
+    };
+
+    let scan = tokio::task::spawn_blocking(move || {
+        let types: Vec<&str> = if ptype_owned == "all" {
+            ALL_PROJECT_TYPES.to_vec()
+        } else {
+            vec![match ptype_owned.as_str() {
+                "shader" => "shader",
+                "resourcepack" => "resourcepack",
+                "modpack" => "modpack",
+                _ => "mod",
+            }]
+        };
+        let cache = load_installed_cache();
+        let now = now_unix_secs();
+        let mut items: Vec<InstalledItem> = Vec::new();
+        let mut pending_hashes: Vec<(usize, String, u64, u64, String)> = Vec::new();
+
+        for pt in &types {
+            let dir = folder_for_type(&gdir, pt);
+            let Ok(rd) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let filename = ent.file_name().to_string_lossy().to_string();
+                let meta = ent.metadata().ok();
+                let size_bytes = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+                let mtime_ms = meta.as_ref().map(file_mtime_ms).unwrap_or(0);
+                let (emb_name, icon_data_url) = read_installed_visual(&p);
+                let ckey = cache_key(pt, &filename);
+
+                let mut display_name = emb_name;
+                let mut icon_url = None;
+                let mut project_id = None;
+                let mut slug = None;
+                let mut need_lookup = !filename.to_ascii_lowercase().contains("copimine");
+
+                if let Some(ce) = cache.entries.get(&ckey) {
+                    if ce.size_bytes == size_bytes && ce.mtime_ms == mtime_ms {
+                        if ce.project_id.is_some() {
+                            if ce.display_name.is_some() {
+                                display_name = ce.display_name.clone();
+                            }
+                            icon_url = ce.icon_url.clone();
+                            project_id = ce.project_id.clone();
+                            slug = ce.slug.clone();
+                            need_lookup = false;
+                        } else if now.saturating_sub(ce.checked_at_unix) < MISS_RECHECK_SECS {
+                            need_lookup = false;
+                        }
+                    }
+                }
+
+                let idx = items.len();
+                items.push(InstalledItem {
+                    project_type: (*pt).into(),
+                    filename: filename.clone(),
+                    size_bytes,
+                    display_name,
+                    icon_data_url,
+                    icon_url,
+                    project_id,
+                    slug,
+                });
+
+                if need_lookup {
+                    if let Ok(h) = sha512_file(&p) {
+                        pending_hashes.push((idx, ckey, size_bytes, mtime_ms, h));
+                    }
+                }
+            }
+        }
+
+        // Compute per-category counts across all 4 folders so tabs always show accurate totals
+        let mut counts = serde_json::Map::new();
+        let mut total_all = 0usize;
+        for pt in ALL_PROJECT_TYPES {
+            let dir = folder_for_type(&gdir, pt);
+            let cnt = fs::read_dir(&dir)
+                .ok()
+                .map(|rd| rd.flatten().filter(|e| e.path().is_file()).count())
+                .unwrap_or(0);
+            total_all += cnt;
+            counts.insert((*pt).to_string(), serde_json::json!(cnt));
+        }
+        counts.insert("all".to_string(), serde_json::json!(total_all));
+
+        (items, pending_hashes, cache, serde_json::Value::Object(counts))
+    })
+    .await;
+
+    let Ok((mut items, pending_hashes, mut cache, counts)) = scan else {
+        return (Vec::new(), serde_json::json!({"all":0,"mod":0,"shader":0,"resourcepack":0,"modpack":0}));
+    };
+
+    if !pending_hashes.is_empty() {
+        let hashes: Vec<String> = pending_hashes.iter().map(|x| x.4.clone()).collect();
+        let lookup_res = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let body = serde_json::json!({
+                "hashes": hashes,
+                "algorithm": "sha512",
+            });
+            let resp = api
+                .http()
+                .post("https://api.modrinth.com/v2/version_files")
+                .header("User-Agent", "CopiMineLauncher/2.0 (copimine.ru)")
+                .json(&body)
+                .send()
+                .await
+                .ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let ver_map = resp.json::<serde_json::Map<String, serde_json::Value>>().await.ok()?;
+            let mut pids: Vec<String> = ver_map
+                .values()
+                .filter_map(|v| v.get("project_id").and_then(|x| x.as_str()).map(|s| s.to_string()))
+                .collect();
+            pids.sort();
+            pids.dedup();
+            let mut proj_map: HashMap<String, serde_json::Value> = HashMap::new();
+            if !pids.is_empty() {
+                let ids_json = serde_json::to_string(&pids).ok()?;
+                let url = format!(
+                    "https://api.modrinth.com/v2/projects?ids={}",
+                    urlencoding::encode(&ids_json)
+                );
+                if let Ok(pr) = api
+                    .http()
+                    .get(&url)
+                    .header("User-Agent", "CopiMineLauncher/2.0 (copimine.ru)")
+                    .send()
+                    .await
+                {
+                    if pr.status().is_success() {
+                        if let Ok(arr) = pr.json::<Vec<serde_json::Value>>().await {
+                            for p in arr {
+                                if let Some(id) = p.get("id").and_then(|x| x.as_str()) {
+                                    proj_map.insert(id.to_string(), p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Some((ver_map, proj_map))
+        })
+        .await;
+
+        if let Ok(Some((ver_map, proj_map))) = lookup_res {
+            let now = now_unix_secs();
+            for (idx, ckey, size_bytes, mtime_ms, sha) in pending_hashes {
+                let (pid, slug, title, icon_url) = if let Some(ver) = ver_map.get(&sha) {
+                    let pid = ver.get("project_id").and_then(|x| x.as_str()).map(|s| s.to_string());
+                    let proj = pid.as_deref().and_then(|id| proj_map.get(id));
+                    let slug = proj
+                        .and_then(|p| p.get("slug"))
+                        .and_then(|x| x.as_str())
+                        .map(|s| s.to_string());
+                    let title = proj
+                        .and_then(|p| p.get("title"))
+                        .and_then(|x| x.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(|s| s.to_string());
+                    let icon = proj
+                        .and_then(|p| p.get("icon_url"))
+                        .and_then(|x| x.as_str())
+                        .map(str::trim)
+                        .filter(|s| s.starts_with("https://"))
+                        .map(|s| s.to_string());
+                    (pid, slug, title, icon)
+                } else {
+                    (None, None, None, None)
+                };
+
+                if let Some(item) = items.get_mut(idx) {
+                    if let Some(t) = &title {
+                        item.display_name = Some(t.clone());
+                    }
+                    if let Some(ic) = &icon_url {
+                        item.icon_url = Some(ic.clone());
+                    }
+                    item.project_id = pid.clone();
+                    item.slug = slug.clone();
+                }
+
+                cache.entries.insert(
+                    ckey,
+                    InstalledMetaCacheEntry {
+                        size_bytes,
+                        mtime_ms,
+                        sha512: sha,
+                        project_id: pid,
+                        slug,
+                        display_name: title,
+                        icon_url,
+                        checked_at_unix: now,
+                    },
+                );
+            }
+            let _ = tokio::task::spawn_blocking(move || save_installed_cache(&cache)).await;
+        }
+    }
+
+    items.sort_by(|a, b| {
+        let ord_a = ALL_PROJECT_TYPES.iter().position(|t| *t == a.project_type).unwrap_or(9);
+        let ord_b = ALL_PROJECT_TYPES.iter().position(|t| *t == b.project_type).unwrap_or(9);
+        ord_a
+            .cmp(&ord_b)
+            .then_with(|| {
+                let na = a.display_name.as_deref().unwrap_or(&a.filename).to_ascii_lowercase();
+                let nb = b.display_name.as_deref().unwrap_or(&b.filename).to_ascii_lowercase();
+                na.cmp(&nb)
+            })
+    });
+
+    (items, counts)
 }
 
 pub fn remove_installed(game_dir: &Path, project_type: &str, filename: &str) -> Result<(), String> {
@@ -1121,6 +1553,10 @@ pub fn remove_installed(game_dir: &Path, project_type: &str, filename: &str) -> 
     let path = folder_for_type(game_dir, project_type).join(filename);
     if path.exists() {
         fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    let mut cache = load_installed_cache();
+    if cache.entries.remove(&cache_key(project_type, filename)).is_some() {
+        save_installed_cache(&cache);
     }
     Ok(())
 }
@@ -1231,6 +1667,7 @@ mod tests {
 
         let mods = list_installed(&tmp_dir, "mod");
         let rps = list_installed(&tmp_dir, "resourcepack");
+        let all = list_installed(&tmp_dir, "all");
         let _ = fs::remove_dir_all(&tmp_dir);
 
         assert_eq!(mods.len(), 1);
@@ -1238,5 +1675,15 @@ mod tests {
         assert!(mods[0].icon_data_url.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
         assert_eq!(rps.len(), 1);
         assert!(rps[0].icon_data_url.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].project_type, "mod");
+        assert_eq!(all[1].project_type, "resourcepack");
+    }
+
+    #[test]
+    fn normalizes_filenames_for_installed_matching() {
+        assert_eq!(normalize_alnum("ComplementaryReimagined_r5.10.1.zip"), "complementaryreimaginedr5101zip");
+        assert!(normalize_alnum("ComplementaryReimagined_r5.10.1.zip").contains(&normalize_alnum("complementary-reimagined")));
+        assert!(normalize_alnum("Faithful 32x - 26.4.zip").contains(&normalize_alnum("faithful-32x")));
     }
 }

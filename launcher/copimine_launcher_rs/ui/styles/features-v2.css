@@ -194,6 +194,29 @@
   flex-wrap: wrap;
 }
 .lib-tabs { display: flex; gap: 5px; flex-wrap: wrap; }
+.lib-subfilters {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: -4px 0 9px;
+}
+.lib-subfilters.hidden { display: none !important; }
+.lib-subfilters .px-btn.sm {
+  font-size: 10px;
+  padding: 4px 8px;
+  opacity: 0.84;
+}
+.lib-subfilters .px-btn.sm.active { opacity: 1; }
+.lib-cat-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  margin-right: 5px;
+  background: rgba(115, 224, 148, 0.14);
+  border: 1px solid rgba(115, 224, 148, 0.36);
+  color: #9bf2b3;
+  font: 700 9px/1.2 var(--font-tiny);
+  vertical-align: middle;
+}
 .lib-search-row {
   display: flex;
   gap: 8px;

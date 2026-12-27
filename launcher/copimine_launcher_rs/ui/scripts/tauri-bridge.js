@@ -37,7 +37,7 @@
       open_console_window: () => invoke('open_console_window'),
       library_search: (projectType, query, offset) => invoke('library_search', { projectType, query, offset: offset || 0 }),
       library_install: (projectId, projectType) => invoke('library_install', { projectId, projectType }),
-      library_installed: (projectType) => invoke('library_installed', { projectType }),
+      library_installed: (projectType) => invoke('library_installed', { projectType: projectType || 'all' }),
       library_remove: (projectType, filename) => invoke('library_remove', { projectType, filename }),
       get_mc_block_textures: (mcVersion) => invoke('get_mc_block_textures', { mcVersion: mcVersion || null }),
       window_minimize: () => invoke('window_minimize'),
@@ -117,8 +117,8 @@
       return { ok: true, filename: `${projectId}.jar`, simulated: true };
     },
     libraryInstalled: async (projectType) => {
-      if (hasTauri) return invoke('library_installed', { projectType });
-      return { ok: true, items: [] };
+      if (hasTauri) return invoke('library_installed', { projectType: projectType || 'all' });
+      return { ok: true, items: [], counts: { all: 0, mod: 0, shader: 0, resourcepack: 0, modpack: 0 } };
     },
     libraryRemove: async (projectType, filename) => {
       if (hasTauri) return invoke('library_remove', { projectType, filename });

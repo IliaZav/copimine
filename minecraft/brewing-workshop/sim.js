@@ -16,7 +16,7 @@ const ROOMS=[
 ];
 
 const sim={
- running:true,commissioned:true,commissionAnim:0,autoMixer:true,ruined:false,waterLevel:3,
+ running:true,commissioned:true,commissionAnim:0,dangerTime:0,forced:false,autoMixer:false,ruined:false,waterLevel:3,
  recipe:0,room:0,exploded:false,explodeT:0,
  fuel:65,temp:88,pressure:24,progress:32,portions:1,maxPortions:3,
  stirs:[false,false,false],stirHits:0,stirAnim:0,valveOpen:0,
@@ -233,7 +233,7 @@ function simLog(text){
  const t=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
  sim.log.unshift(t+' · '+text);if(sim.log.length>14)sim.log.length=14;
 }
-function simActive(){return simMode&&!document.hidden}
+function simActive(){return (simMode||performance.now()-assemblyStart<830)&&!document.hidden}
 function restoreVanillaColors(){
  for(const mesh of objects.values()){
   if(mesh.userData.base&&mesh.material?.color)mesh.material.color.copy(mesh.userData.base);
@@ -247,48 +247,102 @@ function setSimMode(v){
  }
 }
 function simResetOnLoad(){
- sim.exploded=false;sim.explodeT=0;sim.room=kind===3?2:0;
+ sim.exploded=false;sim.explodeT=0;sim.room=kind===3?2:0;sim.dangerTime=0;sim.forced=false;sim.blocked=false;sim.valveOpen=0;
  simLog('Загружена схема: '+presets[kind]+'.');
 }
 
-function analyzeRig(){
- const mapB=new Map(blocks.map(b=>[at(b),b]));
+function analyzeRig(parts=blocks){
+ const mapB=new Map(parts.map(b=>[at(b),b])), around=b=>Object.values(DIR).map(d=>mapB.get(next(b,d))).filter(Boolean);
  const isScrubber=b=>b.t==='water_cauldron'&&!heat(mapB.get(next(b,DIR.down))?.t)&&/grate|wall|bars/.test(mapB.get(next(b,DIR.up))?.t||'');
- const vats=blocks.filter(b=>b.t==='water_cauldron'&&!isScrubber(b));
- const scrubbers=blocks.filter(isScrubber);
- const heaters=vats.map(v=>mapB.get(next(v,DIR.down))).filter(Boolean).filter(b=>heat(b.t));
+ const raw=parts.filter(b=>vat(b.t)&&!isScrubber(b)),source=raw.find(b=>heat(mapB.get(next(b,DIR.down))?.t))||raw[0];
+ const vats=source?[source]:[];
+ for(let i=0;i<vats.length;i++)for(const n of around(vats[i]))if(vats.length<9&&n.y===source.y&&raw.includes(n)&&!vats.includes(n))vats.push(n);
+ const heaters=vats.map(v=>mapB.get(next(v,DIR.down))).filter(b=>b&&heat(b.t));
  const hasSoul=heaters.some(h=>h.t==='soul_campfire');
  const casing=t=>/copper_block|cut_copper|chiseled_copper|iron_block|furnace|glass|blackstone/.test(t);
  const pipeT=t=>/grate|chain|rod|bars|wall/.test(t);
- const queue=vats.concat(heaters),seen=new Set(queue.map(at));
+ const queue=vats.concat(heaters),seen=new Set(queue.map(at)),prev=new Map();
  const shells=[],pipes=[],exhausts=[];
  for(let i=0;i<queue.length;i++){
   const b=queue[i];
-  for(const d of Object.values(DIR)){
-   const n=mapB.get(next(b,d));if(!n||seen.has(at(n)))continue;
-   if(casing(n.t)){seen.add(at(n));queue.push(n);shells.push(n)}
-   else if(pipeT(n.t)){seen.add(at(n));queue.push(n);pipes.push(n)}
+  for(const n of around(b)){
+   if(seen.has(at(n)))continue;
+   if(pipeT(n.t)&&pipes.length<64)pipes.push(n);
+   else if(casing(n.t)&&shells.length<48)shells.push(n);
+   else continue;
+   prev.set(n,b);seen.add(at(n));queue.push(n)
   }
  }
- for(const p of pipes){
-  const deg=Object.values(DIR).filter(d=>mapB.has(next(p,d))).length;
-  if(!mapB.has(next(p,DIR.up))&&(deg<=1||p.y>=5))exhausts.push(p);
- }
- const levers=blocks.filter(b=>b.t==='lever');
- const barrels=blocks.filter(b=>b.t==='barrel');
- const trays=blocks.filter(b=>b.t==='smooth_quartz_slab');
- const racks=blocks.filter(b=>b.t==='spruce_planks'&&!mapB.has(next(b,DIR.up)));
- const presses=blocks.filter(b=>b.t==='anvil'||b.t==='smithing_table');
- const glasses=blocks.filter(b=>b.t.includes('glass'));
- const chains=blocks.filter(b=>b.t.includes('chain'));
+ const linked=b=>around(b).some(n=>seen.has(at(n)));
+ const levers=parts.filter(b=>b.t==='lever'&&linked(b));
+ const barrels=parts.filter(b=>b.t==='barrel'&&linked(b));
+ const trays=parts.filter(b=>b.t==='smooth_quartz_slab'&&linked(b));
+ const racks=parts.filter(b=>b.t==='spruce_planks'&&!mapB.has(next(b,DIR.up))&&linked(b));
+ const hanging=pipes.find(p=>p.y>=3&&!mapB.has(next(p,DIR.down))&&!mapB.has(key(p.x,p.y-2,p.z)))||parts.find(p=>/chain|bars/.test(p.t)&&vats.some(v=>p.x===v.x&&p.z===v.z&&p.y>v.y&&p.y-v.y<=3));
+ const presses=parts.filter(b=>/^(anvil|smithing_table)$/.test(b.t)&&linked(b));
+ const glasses=shells.filter(b=>b.t.includes('glass')),chains=pipes.filter(b=>b.t.includes('chain'));
+ const scrubbers=parts.filter(b=>isScrubber(b)&&linked(b));
  const hasScrubber=scrubbers.length>0;
- const cooling=Math.min(0.45,pipes.length*0.012);
- const purity=Math.min(0.12,pipes.length*0.004);
- const fuelSave=Math.min(0.30,shells.length*0.017);
- const hasWorldAutoMixer=blocks.some(b=>/gold_block|diamond_block|netherite_block|heavy_core/.test(b.t))&&blocks.some(b=>/redstone_block|piston|observer|copper_bulb/.test(b.t));
- return {mapB,vats,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer};
+ for(const p of pipes)if(!mapB.has(next(p,DIR.up))&&(around(p).length<=1||p.y>=5))exhausts.push(p);
+ const pathTo=out=>{
+  if(!out)return [];
+  const paths=around(out).filter(n=>seen.has(at(n))).map(n=>{
+   const arr=[];for(let p=n;p;p=prev.get(p))arr.unshift(p);return [...arr,out]
+  });
+  return paths.sort((a,b)=>a.length-b.length)[0]||[]
+ };
+ const receiver=[barrels[0],trays[0],racks[0]||hanging,presses[0]][sim.recipe];
+ const route=pathTo(receiver);
+ const cooling=Math.min(.45,pipes.length*.012),purity=Math.min(.12,pipes.length*.004);
+ const collars=new Set(vats.flatMap(around).filter(n=>/copper|iron_block/.test(n.t)));
+ const fuelSave=Math.min(.30,Math.min(.45,collars.size*.045+shells.length*.025)*.68);
+ const axles=vats.flatMap(v=>[1,2,3].map(h=>mapB.get(key(v.x,v.y+h,v.z)))).filter(b=>b&&/chain|bars|rod/.test(b.t));
+ const hasWorldAutoMixer=axles.some(b=>around(b).some(c=>/gold_block|diamond_block|netherite_block|heavy_core/.test(c.t)&&[...around(b),...around(c)].some(d=>/redstone_block|piston|observer|copper_bulb/.test(d.t))));
+ const assembled=heaters.length>0&&(vats.length>1||shells.length>=2||pipes.length>0||levers.length>0||barrels.length>0);
+ return {hanging,receiver,mapB,vats,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled,loose:raw.length-vats.length};
 }
-
+function mountInstruments(){
+ const {levers,vats,shells,mapB}=rigInfo;
+ const lv=levers[0],front=lv?.r||0;
+ const mount=(b,dir,depth)=>{
+  const g=new T.Group();g.rotation.y=-dir*Math.PI/2;
+  g.position.copy(vec(b)).addScaledVector(V(...sides[dir]),depth);simFx.add(g);return g
+ };
+ if(lv){
+  const group=mount(lv,front,-.28);
+  buildVoxelValveWheel(group,0,0,0);
+  addVox(simRefs.valveWheel,1.8/16,1.8/16,3/16,0,4/16,.08,pxMat('brass'));
+  simRefs.valveWheel.rotation.z=sim.valveOpen*Math.PI;
+ }
+ let best=Infinity,seat;
+ const target=lv?vec(lv).sub(V(...sides[front])).add(V(0,1,0)):vec(vats[0]).add(V(0,1,0));
+ for(const b of [...shells,...vats])for(let n=0;n<4;n++){
+  const dir=(front+n)%4;
+  if(mapB.has(next(b,sides[dir]))||b.t.includes('glass'))continue;
+  const cost=vec(b).distanceToSquared(target)+(n?40:0)+(vats.includes(b)?6:0);
+  if(cost<best){best=cost;seat={b,dir}}
+ }
+ if(seat){
+  const {b,dir}=seat,group=mount(b,dir,.51);
+  buildVoxelBarometer(group,0,0,.19);
+  simRefs.needle.rotation.z=1.18;
+  simRefs.gaugeGroup.userData.on=at(b);
+  simRefs.gaugeGroup.scale.setScalar(.38);
+ }
+}
+let assemblyStart=0;
+function previewShell(){
+ const iron=pxMat('iron'),gold=pxMat('brass'),inside=new Set(rigInfo.vats.map(at));
+ for(const v of rigInfo.vats)for(const d of sides){
+  if(inside.has(next(v,d)))continue;
+  const [x,,z]=d,cx=v.x+x*.519,cz=v.z+z*.519;
+  for(const yy of [-.32,.37])addVox(simFx,x?.089:1.04,.137,z?.089:1.04,cx,v.y+yy,cz,iron);
+  for(const k of [-.41,.41]){
+   addVox(simFx,.095,.792,.095,cx+z*k,v.y+.025,cz+x*k,iron);
+   for(const yy of [-.31,.37])addVox(simFx,.116,.11,.116,cx+z*k,v.y+yy,cz+x*k,gold);
+  }
+ }
+}
 let rigInfo=analyzeRig();
 const simRefs={
  liquidMat:null,liquidMeshes:[],foamCubes:[],bubbles:[],morsels:[],
@@ -572,9 +626,13 @@ function buildMonolithicPipingAndCasings(rec){
    addVox(simFx,4/16,2/16,4/16,p.x,p.y+0.42,p.z,brassM);
   }
   // Animated glowing pressure/vapor bead pulsing inside the pipe duct
-  if(isGrate||isWall){
+  if(rigInfo.route.includes(p)){
    const pulse=addVox(simFx,4.5/16,4.5/16,4.5/16,p.x,p.y,p.z,pxMat(null,rec.color,0.0,true),0);
-   pulse.userData={idx:simRefs.pipePulses.length,pos:V(p.x,p.y,p.z)};
+   const index=rigInfo.route.indexOf(p);
+   const exit=sides.find(d=>!rigInfo.mapB.has(next(p,d)))||DIR.up;
+   pulse.position.addScaledVector(V(...exit),isGrate?.5:.23);
+   pulse.scale.setScalar(.60);
+   pulse.userData={idx:index,pos:pulse.position.clone(),axis:vec(rigInfo.route[index+1]).sub(vec(p))};
    simRefs.pipePulses.push(pulse);
   }
  }
@@ -670,7 +728,7 @@ function buildVoxelOutputs(rec){
 
  // 3. Herb Drying Rack: mount on clear spruce block OR hang cleanly under overhead copper pipe arch (ZERO lantern clipping!)
  const rackAnchor=rigInfo.racks[0];
- const pipeHang=!rackAnchor&&rigInfo.pipes.find(p=>p.y>=3&&!rigInfo.mapB.has(next(p,DIR.down))&&!rigInfo.mapB.has(key(p.x,p.y-2,p.z)));
+ const pipeHang=!rackAnchor&&rigInfo.hanging;
  if(rackAnchor||pipeHang){
   const rx=rackAnchor?rackAnchor.x:pipeHang.x;
   const ry=rackAnchor?rackAnchor.y+1.20:pipeHang.y-0.52;
@@ -726,39 +784,23 @@ function buildVoxelOutputs(rec){
 
 function simRebuild(){
  clearSimFx();restoreVanillaColors();
- rigInfo=analyzeRig();
+ rigInfo=analyzeRig(simMode?blocks:[...world.values()]);
  sim.maxPortions=Math.max(1,Math.min(9,rigInfo.vats.length||1));
  if(sim.portions>sim.maxPortions)sim.portions=sim.maxPortions;
- if(!simMode||spread)return;
- if(!sim.commissioned)return; // Dormant vanilla decor mode: zero mod overlays until commissioned!
+ if(spread||!simStitch||!rigInfo.assembled)return;
+ assemblyStart=performance.now();
  ensurePxTextures();
  const rec=RECIPES[sim.recipe];
 
+ if(!simMode||!sim.commissioned){
+  previewShell();buildMonolithicPipingAndCasings(rec);mountInstruments();
+  return;
+ }
  if(!sim.exploded){
   buildMonolithicBoiler(rec);
   buildMonolithicPipingAndCasings(rec);
 
-  // Mount Minecraft-style Voxel Barometer cleanly onto copper boiler block ABOVE the lever (never floating on lever stick!)
-  if(rigInfo.levers.length||rigInfo.shells.length){
-   const lv=rigInfo.levers[0];
-   if(lv){
-    // Valve wheel right over the lever block face
-    buildVoxelValveWheel(simFx,lv.x,lv.y,lv.z-0.28);
-    // Barometer bolted cleanly onto the copper block directly above the lever's backing block (lv.z - 1)
-    const backAbove=rigInfo.mapB.get(key(lv.x,lv.y+1,lv.z-1));
-    if(backAbove&&!rigInfo.mapB.has(key(lv.x,lv.y+1,lv.z))){
-     buildVoxelBarometer(simFx,lv.x,lv.y+1,lv.z-0.46);
-     // Short vertical copper manifold tube linking valve bonnet up to the barometer!
-     addVox(simFx,2.4/16,12/16,2.4/16,lv.x,lv.y+0.52,lv.z-0.44,pxMat('copper',0xffffff,1));
-    }else{
-     buildVoxelBarometer(simFx,lv.x,lv.y+0.78,lv.z-0.26);
-    }
-   }else{
-    const sh=rigInfo.shells[0];
-    buildVoxelBarometer(simFx,sh.x,sh.y,sh.z+0.55);
-   }
-  }
-
+  mountInstruments();
   // Steam exhaust jets + room ceiling clouds + pixel-textured wall soot stains
   const exhaustPts=rigInfo.exhausts.length?rigInfo.exhausts:rigInfo.vats;
   for(const e of exhaustPts.slice(0,3)){
@@ -794,15 +836,17 @@ function simRebuild(){
  }
 }
 
-function triggerExplosion(){
+function triggerExplosion(heavy=false){
+ if(sim.valveOpen||!sim.waterLevel||sim.fuel<=0||!sim.commissioned||sim.exploded)return;
+ sim.heavy=heavy;
  sim.exploded=true;sim.explodeT=0;sim.pressure=100;sim.temp=180;sim.roomSteam=100;sim.residue=100;
- simLog('КРИТИЧЕСКИЙ ПЕРЕГРЕВ! Взрыв установки (эквивалент 5 TNT).');
- notify('Взрыв установки! Давление превысило предел (5 TNT).');
+ simLog(heavy?'Повторная подача топлива при закрытом клапане. Взрыв мощностью 5 ТНТ.':'После 18 секунд перегрева лопнул котёл.');
+ notify(heavy?'Взрыв установки · 5 ТНТ':'Разрыв котла · 1 ТНТ');
  simRebuild();simPanel();
 }
 function repairRig(){
  sim.exploded=false;sim.explodeT=0;sim.commissioned=true;sim.ruined=false;sim.waterLevel=3;
- sim.fuel=60;sim.temp=82;sim.pressure=18;sim.progress=15;
+ sim.valveOpen=0;sim.dangerTime=0;sim.forced=false;sim.fuel=60;sim.temp=82;sim.pressure=18;sim.progress=15;
  sim.stirs=[false,false,false];sim.stirHits=0;sim.roomSteam=8;
  simLog('Цех восстановлен. Котлы заполнены водой.');
  simRebuild();simPanel();
@@ -811,16 +855,17 @@ function repairRig(){
 function simAction(kindAct){
  if(sim.exploded&&kindAct!=='repair')return notify('Установка разрушена. Нажмите «Восстановить цех».');
  const rec=RECIPES[sim.recipe];
+ if(!rigInfo.assembled)return notify('Соедините чан с нагревателем и трубой.');
  if(kindAct==='commission'){
-  sim.commissioned=!sim.commissioned;
+  sim.commissioned=!sim.commissioned;sim.dangerTime=0;sim.forced=false;
   if(sim.commissioned){
    sim.commissionAnim=1;
    if(sim.waterLevel<=0)sim.waterLevel=3;
-   simLog('⚙ Завод запущен (ПКМ медным слитком / Shift+ПКМ): сшивка и приборы активны!');
+   simLog('⚙ Завод запущен. Приборы показывают давление и жар.');
    notify('Завод введён в строй!');
   }else{
-   simLog('Завод переведён в режим декора (0 нагрузки на сервер, только ванильные блоки).');
-   notify('Режим обычного декора');
+   simLog('Завод остановлен. Корпус и приборы остаются на месте.');
+   notify('Завод остановлен');
   }
   simRebuild();simPanel();return;
  }
@@ -856,7 +901,8 @@ function simAction(kindAct){
  if(kindAct==='stoke'){
   sim.fuel=Math.min(100,sim.fuel+28);sim.temp=Math.min(185,sim.temp+24);sim.pressure=Math.min(105,sim.pressure+19);
   simLog('Подкинуто топливо · жар '+Math.round(sim.temp)+'°C, давление '+Math.round(sim.pressure)+'%.');
-  if(sim.pressure>=100)return triggerExplosion();
+  if(sim.pressure>=90&&!sim.valveOpen&&sim.dangerTime>=15)sim.forced=true;
+  sim.pressure=Math.min(sim.pressure,sim.valveOpen?74:94);
  }else if(kindAct==='portion'){
   if(sim.progress>50)return notify('Догрузить порции можно только до 50% варки.');
   if(sim.portions>=sim.maxPortions)return notify('Все котлы заняты ('+sim.maxPortions+'/'+sim.maxPortions+').');
@@ -874,16 +920,17 @@ function simAction(kindAct){
    simLog('Помешивание вне золотого окна (ловите 25%, 50% или 75%).');
   }
  }else if(kindAct==='valve'){
-  sim.valveOpen=1;
-  const drop=Math.min(sim.pressure,36+rigInfo.cooling*18);
-  sim.pressure=Math.max(4,sim.pressure-drop);
-  const rm=ROOMS[sim.room];
-  if(rm.id==='closed')sim.roomSteam=Math.min(100,sim.roomSteam+22);
-  else if(rm.id==='hangar')sim.roomSteam=Math.min(100,sim.roomSteam+8);
-  simLog('Клапан открыт · сброшено '+Math.round(drop)+'% давления по медной трубе.');
-  notify('Сброс пара через клапан!');
+  sim.valveOpen=sim.valveOpen?0:1;
+  if(sim.valveOpen){
+   sim.dangerTime=0;sim.forced=false;
+   const drop=Math.min(sim.pressure,24+Math.min(18,sim.pressure*.22));
+   sim.pressure-=drop;
+   sim.roomSteam=Math.min(100,sim.roomSteam+drop*([.53,.03,.01,.19][sim.room]));
+   simLog('Клапан открыт · сброшено '+Math.round(drop)+'% давления.');
+   notify('Клапан открыт');
+  }else{simLog('Клапан закрыт.');notify('Клапан закрыт')}
  }else if(kindAct==='overstoke'){
-  sim.fuel=100;sim.temp=176;sim.pressure=94;
+  sim.valveOpen=0;sim.forced=false;sim.dangerTime=0;sim.fuel=100;sim.temp=176;sim.pressure=94;
   simLog('ОПАСНЫЙ ПЕРЕТОП! Давление 94% — откройте клапан или произойдёт взрыв.');
   notify('Критическое давление 94%! Сбросьте клапан или ждите взрыва.');
  }else if(kindAct==='sample'){
@@ -896,6 +943,7 @@ function simAction(kindAct){
   simLog('Мокрая губка: конденсат и копоть со стен полностью смыты.');
   notify('Стены отмыты мокрой губкой.');
  }else if(kindAct==='collect'){
+  rigInfo=analyzeRig();if(!rigInfo.route.length)return notify('Этот приёмник не подключён к установке.');
   if(sim.recipe===0){
    if(sim.barrelFill<1)return notify('Бочка пуста — дождитесь завершения варки.');
    if(sim.barrelAge<3){sim.barrelAge++;simLog('Выдержка в бочке повышена до ступени '+'I'.repeat(sim.barrelAge)+'.');notify('Выдержка '+'I'.repeat(sim.barrelAge))}
@@ -919,6 +967,9 @@ function simAction(kindAct){
 
 function simClickBlock(b){
  if(sim.exploded)return repairRig();
+ if(simMode&&rigInfo.hanging&&at(b)===at(rigInfo.hanging)){sim.recipe=2;simRebuild();return simAction('collect')}
+ if(!sim.commissioned)return simAction('commission');
+ if(simRefs.gaugeGroup?.userData.on===at(b))return notify('Давление '+Math.round(sim.pressure)+'% · жар '+Math.round(sim.temp)+'% · клапан '+(sim.valveOpen?'открыт':'закрыт'));
  if(b.t==='water_cauldron'||b.t==='cauldron'){
   const nearWin=[25,50,75].some((p,i)=>!sim.stirs[i]&&Math.abs(sim.progress-p)<=11);
   simAction(nearWin?'stir':'portion');
@@ -951,14 +1002,20 @@ function liveSteamHex(rec,prog,press){
 }
 
 function simTick(time){
- if(!simMode)return;
+ const gauge=simRefs.gaugeGroup;
+ if(gauge){
+  const u=clamp((time-assemblyStart)/710,0,1),k=u*u*(3-2*u);
+  gauge.scale.setScalar(.38+.62*k);
+  gauge.position.z=.036+.154*k;
+ }
+ if(!simMode||!rigInfo.assembled)return;
  const dt=sim.lastTime?Math.min(.08,(time-sim.lastTime)/1000):.016;
  sim.lastTime=time;
  if(!sim.commissioned)return;
  const rec=RECIPES[sim.recipe],rm=ROOMS[sim.room];
  const useAuto=sim.autoMixer||rigInfo.hasWorldAutoMixer;
 
- if(sim.running&&!sim.exploded&&sim.waterLevel>0){
+ if(sim.running&&!sim.exploded&&sim.waterLevel>0&&rigInfo.assembled){
   const heatBase=rigInfo.heaters.length?38+rigInfo.heaters.length*9:20;
   const fuelBurn=1.5*(1-rigInfo.fuelSave)*(useAuto?1.20:1.0);
   sim.fuel=Math.max(0,sim.fuel-dt*fuelBurn);
@@ -968,7 +1025,7 @@ function simTick(time){
   if(sim.temp>70){
    sim.pressure+=dt*(0.16*(sim.temp-68)-coolFactor*5.2);
    const speed=(3.8+(sim.temp-70)*.09)*(1+rigInfo.cooling*.30)*(useAuto?1.14:1.0);
-   sim.progress+=dt*speed;
+   if(sim.fuel>0)sim.progress+=dt*speed/(1+.22*(sim.portions-1));
    // Auto-stirrer catches golden windows automatically!
    if(useAuto&&!sim.ruined){
     const targets=[25,50,75];
@@ -987,8 +1044,18 @@ function simTick(time){
    sim.roomSteam=Math.max(0,sim.roomSteam-dt*(4+rm.vent*9));
   }
   sim.pressure=clamp(sim.pressure,0,104);
-  if(sim.pressure>=100){triggerExplosion();return}
-  if(sim.progress>=100){
+  if(sim.valveOpen)sim.pressure=Math.max(0,sim.pressure-dt*22);
+  if(!sim.valveOpen&&sim.pressure>=80&&sim.fuel>0){
+   sim.dangerTime+=dt;
+   sim.pressure=Math.min(sim.pressure,94+sim.dangerTime/18);
+   if(sim.forced&&sim.dangerTime>=17){triggerExplosion(true);return}
+   if(sim.dangerTime>=18&&sim.pressure>=95){triggerExplosion(false);return}
+  }else{sim.dangerTime=0;sim.forced=false}
+  if(sim.progress>=100&&(!rigInfo.route.length&&!sim.ruined)){
+   sim.progress=100;
+   if(!sim.blocked){simLog('Нет соединения с модулем «'+rec.out+'». Подведите трубу или перестройте выход.');sim.blocked=true}
+  }else if(sim.progress>=100){
+   sim.blocked=false;
    sim.progress=0;
    if(sim.ruined){
     sim.ruinedCount++;
@@ -1009,7 +1076,7 @@ function simTick(time){
  }
  if(sim.stirAnim>0)sim.stirAnim=Math.max(0,sim.stirAnim-dt*1.9);
  if(sim.commissionAnim>0)sim.commissionAnim=Math.max(0,sim.commissionAnim-dt*1.4);
- if(sim.valveOpen>0)sim.valveOpen=Math.max(0,sim.valveOpen-dt*1.3);
+
  if(sim.pressAnim>0)sim.pressAnim=Math.max(0,sim.pressAnim-dt*3.0);
 
  const boil=sim.waterLevel>0?clamp((sim.temp-55)/70,0,1.5):0;
@@ -1058,7 +1125,7 @@ function simTick(time){
   simRefs.agitator.position.y=(rigInfo.vats[0]?.y||2)+0.42-Math.sin(sim.stirAnim*Math.PI)*0.09;
  }
  if(simRefs.cogwheel){
-  simRefs.cogwheel.rotation.y-=0.025*(0.6+boil+sim.stirAnim*4.5);
+  if(sim.running&&sim.fuel>0&&sim.temp>=30&&sim.waterLevel>0)simRefs.cogwheel.rotation.y-=dt*(.6+boil+sim.stirAnim*4.5);
  }
  if(simRefs.manualLadle){
   simRefs.manualLadle.visible=sim.waterLevel>0&&sim.stirAnim>0.03;
@@ -1086,16 +1153,17 @@ function simTick(time){
  const dangerP=sim.pressure>80?0.5+0.5*Math.sin(time*0.02):0;
  for(const w of simRefs.gaugeWarn)w.material.opacity=dangerP;
  if(simRefs.valveWheel){
-  simRefs.valveWheel.rotation.z=sim.valveOpen*Math.PI*2;
+  simRefs.valveWheel.rotation.z+=(sim.valveOpen*Math.PI-simRefs.valveWheel.rotation.z)*(1-Math.exp(-dt*9));
  }
 
  // 5. Animated Pipe Pressure/Vapor Pulses + Sight-Glass Color & Level
- const nPipes=Math.max(1,simRefs.pipePulses.length);
+ const nPipes=Math.max(1,rigInfo.route.length);
  const flowIdx=(time*0.0045*(0.7+boil))%nPipes;
  for(const pp of simRefs.pipePulses){
   const dist=Math.min(Math.abs(pp.userData.idx-flowIdx),nPipes-Math.abs(pp.userData.idx-flowIdx));
   const glow=dist<1.3?(1-dist/1.3)*clamp(boil*0.75,0.12,0.85):0;
-  pp.material.opacity=glow;
+  pp.material.opacity=sim.running&&sim.fuel>0&&sim.waterLevel>0&&sim.temp>30?glow:0;
+  pp.position.copy(pp.userData.pos).addScaledVector(pp.userData.axis,clamp(flowIdx-pp.userData.idx,0,.48));
   pp.material.color.setHex(sim.pressure>80?0xff5b2e:brewHex);
  }
  for(const col of simRefs.sightCols){
@@ -1131,7 +1199,7 @@ function simTick(time){
   if(obj.userData?.smoke&&obj.material?.color)obj.material.color.setHex(steamHex);
   if(obj.userData?.glow&&obj.material)obj.material.opacity=0.22+heatPulse*0.36*flicker;
  }
- const jetStr=clamp(sim.valveOpen*1.35+rm.smokeOut*(sim.temp>65?.82:0)+sim.pressure/135,0,1.45);
+ const jetStr=clamp(sim.valveOpen*Math.min(1.35,sim.pressure/30+boil*.36)+rm.smokeOut*(sim.temp>65?.82:0)+sim.pressure/135,0,1.45);
  for(const s of simRefs.steamJets){
   const u=((time/(1750-jetStr*520))+s.userData.i/6)%1;
   s.position.copy(s.userData.base).add(V(Math.sin(u*5+s.userData.i)*.22,u*(1.25+jetStr*1.85),u*.18));
@@ -1213,6 +1281,12 @@ function updateSimMeters(){
  $('#bTemp').style.width=clamp(sim.temp/1.8,0,100)+'%';
  $('#bTemp').style.background=sim.temp>135?'#ff624a':sim.temp>85?'#f7a53b':'#5ec9ff';
  $('#mPres').textContent=Math.round(sim.pressure)+'%';
+ const control=$('#quickValve');
+ if(control){
+  control.classList.toggle('venting',!!sim.valveOpen);
+  control.classList.toggle('alarm',sim.dangerTime>0);
+  control.textContent=(sim.valveOpen?'Закрыть':'Открыть')+' клапан · '+Math.round(sim.pressure)+'%'+(sim.dangerTime>0?' · '+Math.max(0,Math.ceil(18-sim.dangerTime))+' с':'');
+ }
  $('#bPres').style.width=clamp(sim.pressure,0,100)+'%';
  $('#bPres').style.background=sim.pressure>82?'#ff5247':sim.pressure>60?'#ffb84d':'#b0f46c';
  $('#mProg').textContent=Math.round(sim.progress)+'%';
@@ -1231,8 +1305,8 @@ function simPanel(){
  rigInfo=analyzeRig();
  const rec=RECIPES[sim.recipe],rm=ROOMS[sim.room];
  const useAuto=sim.autoMixer||rigInfo.hasWorldAutoMixer;
- $('#editHint').textContent=sim.exploded?'Установка взорвана · нажмите на модель или «Восстановить цех»':(!sim.commissioned?'Режим декора (0 нагрузки) · нажмите «Запустить завод (слиток)»':'Кликайте по 3D-блокам: котёл, печь, рычаг, бочка, лоток, пресс');
- const statusTag=sim.exploded?'<span class="simTag bad">ВЗРЫВ · 5 TNT</span>':!sim.commissioned?'<span class="simTag">ДЕКОР (ВЫКЛ)</span>':sim.ruined?'<span class="simTag warn">ЖУЖЕВО (БРАК)</span>':sim.pressure>=82?'<span class="simTag bad">ПЕРЕГРЕВ!</span>':sim.roomSteam>=60?'<span class="simTag warn">УГАР В КОМНАТЕ</span>':'<span class="simTag ok">ЗАВОД · #'+sim.batchId+'</span>';
+ $('#editHint').textContent=sim.exploded?'Установка взорвана · нажмите на модель или «Восстановить цех»':(!sim.commissioned?'Завод собран · нажмите «Запустить слитком»':'Нажмите на котёл, топку или приёмник. Рычаг сбрасывает давление.');
+ const statusTag=!rigInfo.assembled?'<span class="simTag warn">НЕТ СВЯЗИ</span>':sim.exploded?'<span class="simTag bad">ВЗРЫВ · '+(sim.heavy?5:1)+' ТНТ</span>':!sim.commissioned?'<span class="simTag">ОСТАНОВЛЕН</span>':sim.ruined?'<span class="simTag warn">БРАК</span>':sim.pressure>=82?'<span class="simTag bad">ПЕРЕГРЕВ!</span>':sim.roomSteam>=60?'<span class="simTag warn">УГАР В КОМНАТЕ</span>':'<span class="simTag ok">ЗАВОД · #'+sim.batchId+'</span>';
  const collectLbl=sim.recipe===0?(sim.barrelAge<3?'Выдержать бочку ('+'I'.repeat(Math.max(1,sim.barrelAge))+')':'Разлить дистиллят III'):sim.recipe===1?'Собрать кристаллы ('+sim.trayCrystals+')':sim.recipe===2?'Скрутить смесь ('+sim.rackHerbs+')':'Ударить прессом ('+sim.pressStage+'/3)';
 
  panel.innerHTML=
@@ -1243,7 +1317,9 @@ function simPanel(){
  '<span>Охлажд. / Чистота<b>+'+Math.round(rigInfo.cooling*100)+'% / +'+Math.round(rigInfo.purity*100)+'%</b></span>'+
  '<span>Топливо / Мешалка<b>-'+Math.round(rigInfo.fuelSave*100)+'% · '+(useAuto?'Авто':'Ручная')+'</b></span>'+
  '</div>'+
- '<div class="simRow"><button id="actCommission" class="'+(sim.commissioned?'':'go')+'">'+(sim.commissioned?'Режим декора (выкл)':'Запустить завод (слиток)')+'</button><button id="actAuto">'+(useAuto?'Автомешалка: ВКЛ':'Мешалка: Палка')+'</button></div>'+
+ (sim.commissioned&&rigInfo.assembled&&!sim.exploded?'<button id="quickValve">Клапан</button>':'')+
+ '<div class="routeInfo">'+(rigInfo.loose?'Отключено котлов — '+rigInfo.loose+' · ':'')+(rigInfo.route.length?'До модуля «'+rec.out+'» — '+(rigInfo.route.length-1)+' бл.':'Подключите модуль «'+rec.out+'»')+'</div>'+
+ '<div class="simRow"><button id="actCommission" class="'+(sim.commissioned?'':'go')+'">'+(sim.commissioned?'Остановить':'Запустить слитком')+'</button><button id="actAuto">'+(useAuto?'Автомешалка':'Ручная мешалка')+'</button></div>'+
  '</div>'+
 
  '<div class="simCard"><h3><span>Продукт и модуль выдачи</span><span class="simTag">Готово: '+sim.produced+(sim.ruinedCount?' · Жужево: '+sim.ruinedCount:'')+'</span></h3>'+
@@ -1253,7 +1329,7 @@ function simPanel(){
  '<div class="simCard"><h3><span>Параметры варки</span><span class="simTag">Вода: '+sim.waterLevel+'/3 · ×'+sim.portions+'/'+sim.maxPortions+'</span></h3>'+
  '<div class="simMeters">'+
  '<div class="meterRow"><div class="between"><span>Температура и топливо</span><b id="mTemp">'+Math.round(sim.temp)+'°C</b></div><div class="bar"><i id="bTemp"></i></div></div>'+
- '<div class="meterRow"><div class="between"><span>Давление (взрыв на 100%)</span><b id="mPres">'+Math.round(sim.pressure)+'%</b></div><div class="bar"><i id="bPres"></i></div></div>'+
+ '<div class="meterRow"><div class="between"><span>Давление в котле</span><b id="mPres">'+Math.round(sim.pressure)+'%</b></div><div class="bar"><i id="bPres"></i></div></div>'+
  '<div class="meterRow"><div class="between"><span>Готовность (цвет воды и пара)</span><b id="mProg">'+Math.round(sim.progress)+'%</b></div><div class="bar"><i id="bProg"></i><span class="mark" style="left:25%"></span><span class="mark" style="left:50%"></span><span class="mark" style="left:75%"></span></div></div>'+
  '<div class="meterRow"><div class="between"><span>Пар в помещении и улики</span><b id="mSteam">'+Math.round(sim.roomSteam)+'%</b></div><div class="bar"><i id="bSteam"></i></div></div>'+
  '</div>'+
@@ -1279,6 +1355,7 @@ function simPanel(){
  action('actDrain',()=>simAction('drain'));
  action('actRuin',()=>simAction('ruin'));
  action('actStoke',()=>simAction('stoke'));
+ action('quickValve',()=>simAction('valve'));
  action('actValve',()=>simAction('valve'));
  action('actPortion',()=>simAction('portion'));
  action('actStir',()=>simAction('stir'));
@@ -1296,7 +1373,7 @@ function simPanel(){
 
 action('sim',()=>{
  cursor=0;editing=false;setSimMode(true);spin=false;step=0;layer=99;spread=false;
- if(!sim.log.length)simLog('Установка запущена · '+presets[kind]+' (котлов: '+analyzeRig().vats.length+').');
+ if(!sim.log.length&&analyzeRig().assembled)simLog('Установка запущена · '+presets[kind]+' (котлов: '+analyzeRig().vats.length+').');
  update();window.scrollTo(0,0);
 });
 action('stitchBtn',()=>{simStitch=!simStitch;$('#stitchBtn').classList.toggle('on',simStitch);simRebuild();needsDraw=true});

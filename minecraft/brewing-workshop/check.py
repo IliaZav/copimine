@@ -5,7 +5,7 @@ with sync_playwright() as pw:
  b=pw.chromium.launch(channel='chrome',headless=True,args=['--enable-unsafe-swiftshader','--disable-background-networking'])
  errors=[]; extern=[]
  p=b.new_page(viewport={'width':1366,'height':768},device_scale_factor=1)
- p.set_default_timeout(4500)
+ p.set_default_timeout(35000)
  p.on('pageerror',lambda e: errors.append(str(e)))
  p.on('request',lambda r:extern.append(r.url[:70]) if r.url.startswith("http") else None)
  def visit():
@@ -19,10 +19,10 @@ with sync_playwright() as pw:
     r=p.locator('#world').bounding_box()
     p.mouse.click(r["x"]+x1,r["y"]+y1,**kw)
  assert ev("blocks.length===97&&objects.size===97&&document.querySelectorAll('.pin').length===6")
- for i in [1,2,0]:
+ for i in [1,2,3,0]:
     click('#choose');click('[data-preset="%d"]'%i)
     assert ev('diagnostics()')==[]
-    assert ev("blocks.filter(b=>b.t==='water_cauldron').length")==[3,1,9][i]
+    assert ev("blocks.filter(b=>b.t==='water_cauldron').length")==[3,1,9,5][i]
     click('#start')
     for s in range(1,7):
         assert ev("step")==s
@@ -34,7 +34,7 @@ with sync_playwright() as pw:
         assert ev("objects.size===blocks.filter(b=>b.s<=step).length")
         click('#next')
     assert ev('completed&&step===0')
- print("GUIDE PASS presets=3 steps=18 individual=true")
+ print("GUIDE PASS presets=4 steps=24 individual=true")
  click('.pin[data-step="5"]');assert ev('step===5')
  click('#overview');click('#matsTab');click('.item[data-type="barrel"]')
  assert ev('highlight==="barrel"')

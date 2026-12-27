@@ -1,0 +1,52 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+with sync_playwright() as pw:
+ b=pw.chromium.launch(channel='chrome',headless=True,args=['--enable-unsafe-swiftshader','--disable-background-networking'])
+ p=b.new_page(viewport={'width':1366,'height':810})
+ p.set_default_timeout(45000)
+ errors=[]
+ p.on('pageerror',lambda e: errors.append(str(e)))
+ p.goto(Path('CopiMine.html').resolve().as_uri())
+ p.wait_for_selector('#loading',state='hidden')
+ ev=p.evaluate
+ p.click('#sim')
+ p.wait_for_timeout(1300)
+ p.screenshot(path='r91-preview.png')
+ data=ev("[0,1,2,3].map(buildPreset)")
+ import json
+ Path('presets.json').write_text(json.dumps(data,separators=(',',':'))+'\n',encoding='utf-8')
+ for i in range(4):
+  ev("loadPreset("+str(i)+")")
+  r=ev("({assembled:rigInfo.assembled,vats:rigInfo.vats.length,route:rigInfo.route.length,gauge:!!simRefs.gaugeGroup,lever:!!simRefs.valveWheel,modules:[rigInfo.barrels.length,rigInfo.trays.length,rigInfo.racks.length,rigInfo.presses.length],scrubber:rigInfo.hasScrubber})")
+  print(i,r,flush=True)
+  assert r['assembled'] and r['vats']>0 and r['gauge'] and r['lever']
+  if i==0:
+   assert r['route']>1
+   assert ev("analyzeRig([...blocks,{t:'water_cauldron',x:42,y:2,z:23}]).loose>=1")
+   assert ev("analyzeRig(blocks.filter(b=>b.t!=='barrel')).route.length===0")
+   ev("sim.pressure=76;sim.running=false")
+   p.click('#quickValve')
+   assert ev("sim.valveOpen===1&&sim.pressure<60")
+   p.click('#quickValve')
+   assert ev("sim.valveOpen===0")
+   ev("simAction('commission')")
+   assert ev("!sim.commissioned&&!!simRefs.gaugeGroup")
+   ev("simAction('commission');sim.running=true;simAction('overstoke');simTick(performance.now()+50)")
+   assert ev("sim.dangerTime>0&&!sim.exploded")
+   ev("sim.dangerTime=15.5;simAction('stoke');sim.dangerTime=17;simTick(performance.now()+100)")
+   assert ev('sim.exploded&&sim.heavy')
+   ev("repairRig()")
+ p.click('#edit')
+ assert ev("editing&&!!simRefs.gaugeGroup")
+ p.click('#stitchBtn')
+ assert ev("simFx.children.length===0")
+ p.click('#stitchBtn')
+ assert ev("simFx.children.length>0")
+ p.set_viewport_size({'width':390,'height':844})
+ p.click('#sim')
+ p.wait_for_timeout(700)
+ p.screenshot(path='r91-mobile.png')
+ assert ev("document.documentElement.scrollWidth<=innerWidth")
+ assert not errors,errors
+ print('WORKSHOP_91 PASS')
+ b.close()

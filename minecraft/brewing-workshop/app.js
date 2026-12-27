@@ -206,7 +206,7 @@ function diagnostics(){
 }
 function dim(n){return [n.x,n.z,n.y].join(' × ')}
 function setStats(){
- const {size}=bounds(blocks),n=blocks.filter(b=>b.t==='water_cauldron').length;
+ const {size}=bounds(blocks),n=analyzeRig().vats.filter(b=>b.t==='water_cauldron').length;
  $('#choose span').textContent=presets[kind]+(dirty?' *':'');
  $('#stats').innerHTML='<span>'+icon('box')+countLabel(blocks.length)+'</span><em></em><span>'+icon('scaling')+(blocks.length?dim(size):'0 × 0 × 0')+'</span><em></em><span>'+icon('droplet')+countLabel(n,'порция','порции','порций')+'</span>';
  $('#choose').title='Сменить конструкцию';$('#stats').title='Количество блоков • Ширина × глубина × высота • Вместимость';
@@ -338,7 +338,7 @@ function editorPanel(){
 function controls(){
  const inSim=typeof simMode!=='undefined'&&simMode;
  $('#labels').hidden=editing||inSim||!!step;$('#labels').classList.toggle('on',labels);
- if($('#stitchBtn')){$('#stitchBtn').hidden=!inSim;$('#stitchBtn').classList.toggle('on',typeof simStitch!=='undefined'&&simStitch);}
+ if($('#stitchBtn')){$('#stitchBtn').hidden=!!spread;$('#stitchBtn').classList.toggle('on',typeof simStitch!=='undefined'&&simStitch);}
  $('#orbit').classList.toggle('on',spin);$('#pct').textContent=Math.round(zoom*100)+'%';
  $('#explode').classList.toggle('on',spread);$('#explode').disabled=editing||inSim;
  const top=bounds(step?blocks.filter(b=>b.s<=step):blocks).b.y;

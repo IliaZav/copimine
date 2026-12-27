@@ -69,6 +69,7 @@ struct AppState {
     oauth: oauth::OAuthFlow,
     p2p: p2p::P2pSeeder,
     manifest: Arc<RwLock<serde_json::Value>>,
+    last_manifest_ok_at: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     moving_game_dir: Arc<AtomicBool>,
 }
 
@@ -209,6 +210,9 @@ async fn get_bootstrap(state: State<'_, AppState>) -> Result<serde_json::Value, 
     updater::cleanup_stale_update_files(&data_dir);
     let manifest = state.api.get_manifest().await;
     *state.manifest.write().unwrap() = manifest.clone();
+    if manifest.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+        *state.last_manifest_ok_at.lock().unwrap() = Some(std::time::Instant::now());
+    }
     register_self_launcher_for_p2p(&manifest, &state.p2p, &state.console);
     let (profile, bans) = state.api.fetch_profile_and_bans().await;
     let flushed = state.api.flush_telemetry().await;
@@ -251,6 +255,9 @@ async fn get_bootstrap(state: State<'_, AppState>) -> Result<serde_json::Value, 
 async fn refresh_state(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let manifest = state.api.get_manifest().await;
     *state.manifest.write().unwrap() = manifest.clone();
+    if manifest.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+        *state.last_manifest_ok_at.lock().unwrap() = Some(std::time::Instant::now());
+    }
     let (profile, bans) = state.api.fetch_profile_and_bans().await;
     let server = state.api.get_public_status().await;
     let mut auth = format_auth(profile.as_ref(), &state.api);
@@ -363,6 +370,7 @@ async fn check_updates(state: State<'_, AppState>) -> Result<serde_json::Value, 
             "message": "Не удалось получить манифест с сервера."
         }));
     }
+    *state.last_manifest_ok_at.lock().unwrap() = Some(std::time::Instant::now());
     let gdir = PathBuf::from(&settings.game_dir);
     let mods_updated = match mc_runner::sync_required_mods(&state.api, &gdir, &manifest, &state.console, &state.p2p, settings.p2p_enabled).await {
         Ok(list) => list,
@@ -1211,6 +1219,7 @@ pub fn run() {
     let p2p = p2p::P2pSeeder::new(settings.p2p_enabled, settings.p2p_upload_mbps);
     let data_dir_boot = config.data_dir();
     let moving_game_dir = Arc::new(AtomicBool::new(false));
+    let last_manifest_ok_at = Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
 
     let state = AppState {
         config: config.clone(),
@@ -1220,6 +1229,7 @@ pub fn run() {
         oauth: oauth::OAuthFlow::new(),
         p2p: p2p.clone(),
         manifest: manifest.clone(),
+        last_manifest_ok_at: last_manifest_ok_at.clone(),
         moving_game_dir: moving_game_dir.clone(),
     };
 
@@ -1228,6 +1238,7 @@ pub fn run() {
     let bg_console = console.clone();
     let bg_runner = runner;
     let bg_manifest = manifest;
+    let bg_last_manifest_ok_at = last_manifest_ok_at;
     let bg_moving = moving_game_dir;
     let bg_p2p = p2p.clone();
     let bg_data_dir = data_dir_boot.clone();
@@ -1257,8 +1268,9 @@ pub fn run() {
 
             console.attach_app(app.handle().clone());
 
-            // Gentle background manifest check (12-15 min + jitter, exponential backoff on errors,
-            // skipped while MC runs or moving game_dir, respects ETag/304 if enabled on server).
+            // Immediate startup update check (reusing get_bootstrap()'s fresh manifest when <20s old
+            // to avoid duplicate requests), then gentle periodic polling (12-15 min + jitter,
+            // exponential backoff on errors, ETag/304, skipped while MC runs or moving game_dir).
             tauri::async_runtime::spawn(async move {
                 let base_secs: u64 = 12 * 60;
                 let max_backoff: u64 = 4; // up to ~48-60 min on errors
@@ -1266,10 +1278,18 @@ pub fn run() {
                 let mut last_etag: Option<String> = None;
                 let mut last_notified_launcher: Option<(String, bool)> = None;
                 let mut last_notified_mod_sha = String::new();
+                let mut first_tick = true;
+
                 loop {
-                    let jitter_secs = (uuid::Uuid::new_v4().as_bytes()[0] as u64) % 180;
-                    let wait_secs = base_secs.saturating_mul(backoff) + jitter_secs;
-                    tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
+                    if first_tick {
+                        first_tick = false;
+                        // Give the webview ~2s to attach event listeners and finish get_bootstrap().
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    } else {
+                        let jitter_secs = (uuid::Uuid::new_v4().as_bytes()[0] as u64) % 180;
+                        let wait_secs = base_secs.saturating_mul(backoff) + jitter_secs;
+                        tokio::time::sleep(std::time::Duration::from_secs(wait_secs)).await;
+                    }
 
                     if bg_runner.is_running() || bg_moving.load(Ordering::SeqCst) {
                         continue;
@@ -1279,7 +1299,26 @@ pub fn run() {
                         continue;
                     }
 
-                    match bg_api.fetch_manifest_if_changed(last_etag.as_deref()).await {
+                    let recent_boot_manifest = {
+                        let ts = *bg_last_manifest_ok_at.lock().unwrap();
+                        if let Some(at) = ts {
+                            if at.elapsed() < std::time::Duration::from_secs(20) {
+                                Some(bg_manifest.read().unwrap().clone())
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    };
+
+                    let fetched = if let Some(cached) = recent_boot_manifest {
+                        api::ManifestFetchResult::Updated { manifest: cached, etag: last_etag.clone() }
+                    } else {
+                        bg_api.fetch_manifest_if_changed(last_etag.as_deref()).await
+                    };
+
+                    match fetched {
                         api::ManifestFetchResult::NotModified => {
                             backoff = 1;
                         }
@@ -1291,6 +1330,7 @@ pub fn run() {
                             if etag.is_some() {
                                 last_etag = etag;
                             }
+                            *bg_last_manifest_ok_at.lock().unwrap() = Some(std::time::Instant::now());
                             let (prev_mod_sha, manifest_changed) = {
                                 let mut guard = bg_manifest.write().unwrap();
                                 let prev_sha = guard

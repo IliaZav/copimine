@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CopiMine • Варочная установка</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header>
+<div class="brand"><img id="logo" alt=""><b>Copi<span>Mine</span></b></div>
+<nav><button id="guide" class="selected"><i data-i="book-open"></i>Инструкция</button><button id="edit"><i data-i="pencil-ruler"></i>Редактор</button><button id="sim"><i data-i="flask-conical"></i>Симуляция</button></nav>
+<div class="headtools">
+<button id="help" class="bare" title="Справка" aria-label="Справка"><i data-i="circle-help"></i></button>
+<button id="load" class="bare" title="Загрузить схему" aria-label="Загрузить схему"><i data-i="folder-open"></i></button>
+<button id="save"><i data-i="download"></i><span>Сохранить схему</span></button>
+<input type="file" id="file" hidden accept=".json,application/json">
+</div>
+</header>
+<main>
+<section id="stage" aria-label="Интерактивная модель">
+<canvas id="world" aria-label="Вращайте модель мышью или пальцем"></canvas>
+<div id="hazeOverlay" aria-hidden="true"></div>
+<div id="marks"></div>
+<div class="stageTitle">
+<button class="title" id="choose"><span>Варочная установка</span> <i data-i="chevron-down"></i></button>
+<div id="stats"></div>
+<div class="popover" id="presets" hidden></div>
+</div>
+<div id="toggles"><button id="stitchBtn" class="tool on" title="Визуальная сшивка и эффекты мода" hidden><i data-i="sparkles"></i><span>Сшивка мода</span></button><button id="labels" class="tool on" title="Номера этапов"><i data-i="circle-dot"></i><span>Метки</span></button>
+<button id="levels" class="tool" title="Показать слои"><i data-i="layers"></i><span>Слои</span><i data-i="chevron-down"></i></button></div>
+<div class="popover" id="levelMenu" hidden><div class="between"><b>Видимые слои</b><span id="height"></span></div><input type="range" id="cut" min="0" max="6"><button id="top"><i data-i="grid-3x3"></i>Вид сверху</button><button id="explode"><i data-i="layers"></i>Раздвинуть слои</button></div>
+<div class="tip" id="tooltip" hidden></div>
+<div id="editHint" hidden></div>
+<div class="bottom">
+<div id="cameraBar">
+<button id="out" title="Отдалить"><i data-i="minus"></i></button>
+<button id="pct" title="Масштаб 100%">100%</button>
+<button id="in" title="Приблизить"><i data-i="plus"></i></button><em></em>
+<button id="orbit" title="Автовращение"><i data-i="orbit"></i></button>
+<button id="home" title="Вернуть исходный ракурс"><i data-i="rotate-ccw"></i></button><em></em>
+<button id="screen" title="На весь экран"><i data-i="maximize"></i></button>
+</div>
+<div id="gestures"><span><i data-i="mouse"></i>ЛКМ — вращение</span><span><i data-i="hand"></i>ПКМ — перемещение</span><span><i data-i="move-3d"></i>Колесо — масштаб</span></div>
+</div>
+<div id="axis" title="Оси мира"><svg viewBox="-45 -45 90 90"></svg></div>
+<div id="loading">Загружаем блоки…</div>
+</section>
+<aside>
+<div id="tabs"><button class="selected" id="stepsTab"><i data-i="list-ordered"></i>Этапы сборки</button><button id="matsTab"><i data-i="box"></i>Материалы</button></div>
+<div id="panel"></div>
+<div id="foot"></div>
+</aside>
+</main>
+<dialog id="modal"><div id="body"></div><button id="close" class="bare" aria-label="Закрыть"><i data-i="x"></i></button></dialog>
+<div id="notice" hidden role="status"></div>
+<script>/*THREE*/</script>
+<script>/*DATA*/</script>
+<script>/*APP*/</script>
+</body></html>

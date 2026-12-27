@@ -71,6 +71,18 @@ elif cmd in ('activate', 'rollback'):
         chosen = db.execute("SELECT sha256,storage_path FROM cm_launcher_releases WHERE kind='mod' AND id=%s FOR UPDATE", (current,)).fetchone()
         assert chosen['sha256'] == (sha if cmd == 'activate' else old)
         assert hashlib.sha256(Path(chosen['storage_path']).read_bytes()).hexdigest() == chosen['sha256']
+        if cmd == 'activate':
+            # The public download handler serves the manifest basename directly.
+            import os
+            src=Path(chosen['storage_path'])
+            name=info['filename']
+            assert re.fullmatch(r'CopiMine-[A-Za-z0-9._-]+[.]jar',name)
+            assert src.is_file() and not src.is_symlink()
+            public=src.with_name(name)
+            if not public.exists():
+                os.link(src,public)
+            assert not public.is_symlink() and public.samefile(src)
+            assert hashlib.sha256(public.read_bytes()).hexdigest()==sha
         db.execute("UPDATE cm_launcher_releases SET is_active=0 WHERE kind='mod' AND id=%s", (previous,))
         db.execute("UPDATE cm_launcher_releases SET is_active=1 WHERE kind='mod' AND id=%s", (current,))
         assert active(db)[0]['id'] == current

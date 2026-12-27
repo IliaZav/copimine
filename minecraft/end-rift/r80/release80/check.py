@@ -35,6 +35,12 @@ elif mode in ('pre','post'):
     else:
         assert mod['version']==info['version'] and mod['sha256']==info['sha'] and mod['id']==json.load(open('stage.json'))['id']
         assert mod['bytes']==Path(info['filename']).stat().st_size
+        import hashlib
+        direct=urllib.parse.urljoin(site+'/',mod['url'])
+        assert direct==site+'/api/v1/launcher/files/mod/'+info['filename']
+        with urllib.request.urlopen(direct,timeout=45) as res:
+            assert res.status==200 and hashlib.file_digest(res,'sha256').hexdigest()==info['sha']
+        print('DIRECT_DOWNLOAD_OK 200 sha256=match')
     assert req['sha256']==mod['sha256'] and req['bytes']==mod['bytes']
     assert mod['mcVersion']=='26.4' and mod['loaderVersion']=='0.20.1'
     url=urllib.parse.urljoin(site+'/',mod['torrentUrl'])

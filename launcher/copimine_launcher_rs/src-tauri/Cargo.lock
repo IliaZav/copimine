@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "copimine-launcher-rs"
-version = "2.0.10"
+version = "2.0.11"
 dependencies = [
  "arboard",
  "chrono",

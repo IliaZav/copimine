@@ -283,6 +283,21 @@ fn set_string_field(fields: &mut Vec<(String, Tag)>, key: &str, value: String) -
     }
 }
 
+fn set_byte_field(fields: &mut Vec<(String, Tag)>, key: &str, value: i8) -> bool {
+    if let Some((_, existing)) = fields.iter_mut().find(|(k, _)| k == key) {
+        if let Tag::Byte(b) = existing {
+            if *b == value {
+                return false;
+            }
+        }
+        *existing = Tag::Byte(value);
+        true
+    } else {
+        fields.push((key.to_string(), Tag::Byte(value)));
+        true
+    }
+}
+
 /// Ensures `<game_dir>/servers.dat` contains the official CopiMine server with its green icon.
 /// Returns `Ok(true)` if the file was created or updated, `Ok(false)` if already up to date.
 pub fn ensure_official_server(game_dir: &Path, raw_addr: &str) -> Result<bool, String> {
@@ -333,6 +348,9 @@ pub fn ensure_official_server(game_dir: &Path, raw_addr: &str) -> Result<bool, S
                 if set_string_field(fields, "icon", icon_b64.to_string()) {
                     changed = true;
                 }
+                if set_byte_field(fields, "acceptTextures", 1) {
+                    changed = true;
+                }
                 break;
             }
         }
@@ -345,6 +363,7 @@ pub fn ensure_official_server(game_dir: &Path, raw_addr: &str) -> Result<bool, S
                 ("name".to_string(), Tag::String(OFFICIAL_SERVER_NAME.to_string())),
                 ("ip".to_string(), Tag::String(addr.to_string())),
                 ("icon".to_string(), Tag::String(icon_b64.to_string())),
+                ("acceptTextures".to_string(), Tag::Byte(1)),
             ]),
         );
         changed = true;
@@ -407,6 +426,7 @@ mod tests {
             assert_eq!(get_string_field(s, "name"), Some(OFFICIAL_SERVER_NAME));
             assert_eq!(get_string_field(s, "ip"), Some("copimine.ru"));
             assert_eq!(get_string_field(s, "icon"), Some(SERVER_ICON_B64.trim()));
+            assert!(s.iter().any(|(k, v)| k == "acceptTextures" && *v == Tag::Byte(1)));
         } else {
             panic!("expected compound");
         }

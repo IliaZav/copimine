@@ -45,6 +45,92 @@ fn manifest_versions(manifest: &serde_json::Value) -> (String, String) {
     (mc, loader)
 }
 
+fn file_sig(path: &Path) -> Option<(u64, u128)> {
+    let m = fs::metadata(path).ok()?;
+    let mt = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((m.len(), mt))
+}
+
+fn mods_dir_fingerprint(mods_dir: &Path) -> String {
+    let Ok(rd) = fs::read_dir(mods_dir) else {
+        return String::new();
+    };
+    let mut rows: Vec<String> = Vec::new();
+    for ent in rd.flatten() {
+        let p = ent.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if !name.to_ascii_lowercase().ends_with(".jar") {
+            continue;
+        }
+        if let Some((sz, mt)) = file_sig(&p) {
+            rows.push(format!("{}:{}:{}", name, sz, mt / 1_000_000));
+        }
+    }
+    rows.sort();
+    rows.join("|")
+}
+
+fn read_json_map(path: &Path) -> serde_json::Map<String, serde_json::Value> {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+fn write_json_value(path: &Path, val: &serde_json::Value) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if let Ok(raw) = serde_json::to_string(val) {
+        if fs::write(&tmp, raw).is_ok() {
+            if fs::rename(&tmp, path).is_err() {
+                let _ = fs::copy(&tmp, path);
+                let _ = fs::remove_file(&tmp);
+            }
+        }
+    }
+}
+
+fn cached_sha256_matches(cache_path: &Path, dest: &Path, expected_hex: &str) -> bool {
+    let Some((sz, mt)) = file_sig(dest) else {
+        return false;
+    };
+    let key = dest.to_string_lossy().to_string();
+    let expected = expected_hex.to_ascii_lowercase();
+    let mut map = read_json_map(cache_path);
+    if let Some(entry) = map.get(&key).and_then(|v| v.as_object()) {
+        if entry.get("size").and_then(|x| x.as_u64()) == Some(sz)
+            && entry.get("mtime").and_then(|x| x.as_str()) == Some(mt.to_string().as_str())
+            && entry.get("sha256").and_then(|x| x.as_str()) == Some(expected.as_str())
+        {
+            return true;
+        }
+    }
+    let Ok(actual) = crate::anticheat::sha256_file(dest) else {
+        return false;
+    };
+    map.insert(
+        key,
+        serde_json::json!({
+            "size": sz,
+            "mtime": mt.to_string(),
+            "sha256": actual,
+        }),
+    );
+    write_json_value(cache_path, &serde_json::Value::Object(map));
+    actual == expected
+}
+
 pub async fn sync_required_mods(
     api: &ApiClient,
     game_dir: &Path,
@@ -76,12 +162,11 @@ pub async fn sync_required_mods(
                 return Err(format!("Отсутствует контрольный отпечаток для {}.", file));
             }
             let dest = safe_join_filename(&mods_dir, file)?;
+            let hash_cache = crate::config::app_data_dir().join("hash_cache.json");
             let need_dl = if !dest.exists() {
                 true
             } else {
-                crate::anticheat::sha256_file(&dest)
-                    .map(|a| a != sha256.to_ascii_lowercase())
-                    .unwrap_or(true)
+                !cached_sha256_matches(&hash_cache, &dest, sha256)
             };
             if need_dl {
                 let peers = if p2p_enabled && sha256.len() == 64 {
@@ -242,6 +327,7 @@ impl GameRunner {
         on_hide_to_tray: impl Fn() + Send + 'static,
         on_restore_from_tray: impl Fn() + Send + 'static,
     ) -> Result<(), String> {
+        let prep_started = Instant::now();
         let gdir = PathBuf::from(&settings.game_dir);
         fs::create_dir_all(gdir.join("mods"))
             .map_err(|e| format!("Папка игры недоступна ({}): {}", gdir.display(), e))?;
@@ -259,18 +345,30 @@ impl GameRunner {
             );
             sync_required_mods(api, &gdir, manifest, console, p2p_seeder, settings.p2p_enabled).await?;
         }
-        // 1.5 Ensure required Fabric libraries exist for user-installed mods (e.g. YACL for Zoomify)
-        console.emit_event(
-            "game_state",
-            serde_json::json!({ "state": "checking", "sub": "Проверка библиотек модов…" }),
-        );
-        match crate::modrinth::ensure_missing_dependencies(api, &gdir, console).await {
-            Ok(installed) if !installed.is_empty() => {
-                console.info("library", format!("Доустановлены библиотеки: {}", installed.join(", ")));
-            }
-            Ok(_) => {}
-            Err(e) => {
-                console.warn("library", format!("Не удалось проверить библиотеки: {}", e));
+        // 1.5 Ensure required Fabric libraries exist for user-installed mods (skip Modrinth API if mods/ unchanged!)
+        let mods_fp = mods_dir_fingerprint(&gdir.join("mods"));
+        let deps_cache_path = config.data_dir().join("deps_cache.json");
+        let deps_cache_ok = !mods_fp.is_empty()
+            && read_json_map(&deps_cache_path)
+                .get("modsFp")
+                .and_then(|v| v.as_str())
+                == Some(mods_fp.as_str());
+        if !deps_cache_ok {
+            console.emit_event(
+                "game_state",
+                serde_json::json!({ "state": "checking", "sub": "Проверка библиотек модов…" }),
+            );
+            match crate::modrinth::ensure_missing_dependencies(api, &gdir, console).await {
+                Ok(installed) => {
+                    if !installed.is_empty() {
+                        console.info("library", format!("Доустановлены библиотеки: {}", installed.join(", ")));
+                    }
+                    let new_fp = mods_dir_fingerprint(&gdir.join("mods"));
+                    write_json_value(&deps_cache_path, &serde_json::json!({ "modsFp": new_fp }));
+                }
+                Err(e) => {
+                    console.warn("library", format!("Не удалось проверить библиотеки: {}", e));
+                }
             }
         }
         // Pause P2P seeding right before launching Minecraft so uplink ping stays pristine!
@@ -430,35 +528,45 @@ impl GameRunner {
             }
         }
         if settings.send_launcher_presence {
-            if let Some(res) = api
-                .post_telemetry(
-                    "launch_start",
-                    serde_json::json!({
-                        "modVersion": mod_ver_str,
-                        "osInfo": crate::crash::os_info_string(),
-                        "details": {
-                            "mcVersion": mc_version,
-                            "fabricLoader": fabric_loader,
-                            "mcName": username,
-                            "ramGb": settings.ram_gb
+            let api_t = api.clone();
+            let con_t = console.clone();
+            let mv_t = mod_ver_str.clone();
+            let mc_t = mc_version.clone();
+            let fl_t = fabric_loader.clone();
+            let un_t = username.to_string();
+            let ram_t = settings.ram_gb;
+            tokio::spawn(async move {
+                if let Some(res) = api_t
+                    .post_telemetry(
+                        "launch_start",
+                        serde_json::json!({
+                            "modVersion": mv_t,
+                            "osInfo": crate::crash::os_info_string(),
+                            "details": {
+                                "mcVersion": mc_t,
+                                "fabricLoader": fl_t,
+                                "mcName": un_t,
+                                "ramGb": ram_t
+                            }
+                        }),
+                    )
+                    .await
+                {
+                    if let Some(rew) = res.get("launcherRewardPromo") {
+                        let code = rew.get("code").and_then(|x| x.as_str()).unwrap_or("");
+                        if !code.is_empty() {
+                            con_t.info("promo", format!("Выдан личный промокод на 100 CM: {} (ввод в корзине на copimine.ru)", code));
+                            con_t.emit_event(
+                                "promo_reward",
+                                serde_json::json!({ "code": code, "rewardCm": 100 }),
+                            );
                         }
-                    }),
-                )
-                .await
-            {
-                if let Some(rew) = res.get("launcherRewardPromo") {
-                    let code = rew.get("code").and_then(|x| x.as_str()).unwrap_or("");
-                    if !code.is_empty() {
-                        console.info("promo", format!("Выдан личный промокод на 100 CM: {} (ввод в корзине на copimine.ru)", code));
-                        console.emit_event(
-                            "promo_reward",
-                            serde_json::json!({ "code": code, "rewardCm": 100 }),
-                        );
                     }
                 }
-            }
+            });
         }
 
+        console.info("mc", format!("Подготовка заняла {:.2}с.", prep_started.elapsed().as_secs_f64()));
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("Не удалось запустить Java: {}", e))?;
@@ -638,6 +746,18 @@ impl GameRunner {
 }
 
 fn find_java_25_plus(game_dir: &Path, mc_version: &str) -> Result<PathBuf, String> {
+    let java_cache_path = crate::config::app_data_dir().join("java_cache.json");
+    let cached_map = read_json_map(&java_cache_path);
+    if let (Some(p_str), Some(maj)) = (
+        cached_map.get("path").and_then(|x| x.as_str()),
+        cached_map.get("major").and_then(|x| x.as_u64()),
+    ) {
+        let p = PathBuf::from(p_str);
+        if maj as u32 >= MIN_JAVA_MAJOR && p.is_file() {
+            return Ok(p);
+        }
+    }
+
     let mut candidates: Vec<PathBuf> = Vec::new();
     let exe_name = if cfg!(windows) { "java.exe" } else { "java" };
 
@@ -692,12 +812,18 @@ fn find_java_25_plus(game_dir: &Path, mc_version: &str) -> Result<PathBuf, Strin
             }
         }
     }
-    best.map(|b| b.1).ok_or_else(|| {
-        format!(
+    if let Some((major, cand)) = best {
+        write_json_value(
+            &java_cache_path,
+            &serde_json::json!({ "path": cand.to_string_lossy(), "major": major }),
+        );
+        Ok(cand)
+    } else {
+        Err(format!(
             "Для Minecraft {} требуется Java >= {}. Установите JDK 25+.",
             mc_version, MIN_JAVA_MAJOR
-        )
-    })
+        ))
+    }
 }
 
 fn parse_java_major(text: &str) -> u32 {
@@ -1041,102 +1167,121 @@ async fn ensure_game_files(
 
     tokio::try_join!(client_fut, libs_fut, idx_fut)?;
 
-    // 3. Assets index — download missing assets in 32 parallel keep-alive streams with real MB/s!
+    // 3. Assets index — skip stat-ing 4,000+ objects when this exact asset index already verified!
     if let Some((id, idx_path, _, _)) = idx_job {
-        if let Ok(raw) = fs::read_to_string(&idx_path) {
-            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
-                if let Some(objs) = parsed.get("objects").and_then(|x| x.as_object()) {
-                    let mut total_expected_bytes: u64 = 0;
-                    let missing: Vec<(String, PathBuf, u64)> = objs
-                        .values()
-                        .filter_map(|m| {
-                            let h = m.get("hash").and_then(|x| x.as_str())?;
-                            if !is_hex_sha1(h) {
-                                return None;
-                            }
-                            let h_low = h.to_ascii_lowercase();
-                            let sz = m.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
-                            let p = game_dir.join("assets").join("objects").join(&h_low[..2]).join(&h_low);
-                            if is_non_empty_file(&p) {
-                                None
-                            } else {
-                                total_expected_bytes += sz;
-                                Some((h_low, p, sz))
-                            }
-                        })
-                        .collect();
-                    let total = missing.len();
-                    if total > 0 {
-                        use futures_util::stream::{self, StreamExt as _};
-                        let done_cnt = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-                        let done_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
-                        let started = Instant::now();
-                        console.info("mc", format!("Загрузка ресурсов ({} файлов, {:.1} МБ) в 32 потока…", total, total_expected_bytes as f64 / 1048576.0));
-                        let asset_results: Vec<Result<(), String>> = stream::iter(missing.into_iter().map(|(h, p, _sz)| {
-                            let api = api.clone();
-                            let done_cnt = done_cnt.clone();
-                            let done_bytes = done_bytes.clone();
-                            let console = console.clone();
-                            let id_s = id.clone();
-                            async move {
-                                let url = format!("{}/{}/{}", MOJANG_RESOURCES_URL, &h[..2], h);
-                                let mut got_res = Err(String::new());
-                                for attempt in 0..2 {
-                                    match api.download_file(&url, &p, "", &h, |_, _, _, _| {}).await {
-                                        Ok((bytes, _, _)) => {
-                                            got_res = Ok(bytes);
-                                            break;
-                                        }
-                                        Err(e) => {
-                                            got_res = Err(e);
-                                            if attempt == 0 {
-                                                tokio::time::sleep(Duration::from_millis(200)).await;
+        let idx_sig = file_sig(&idx_path);
+        let marker = game_dir
+            .join("assets")
+            .join(format!(".cm_verified_{}.json", id));
+        let already_ok = if let Some((sz, mt)) = idx_sig {
+            let m = read_json_map(&marker);
+            m.get("size").and_then(|x| x.as_u64()) == Some(sz)
+                && m.get("mtime").and_then(|x| x.as_str()) == Some(mt.to_string().as_str())
+        } else {
+            false
+        };
+        if !already_ok {
+            if let Ok(raw) = fs::read_to_string(&idx_path) {
+                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(objs) = parsed.get("objects").and_then(|x| x.as_object()) {
+                        let mut total_expected_bytes: u64 = 0;
+                        let missing: Vec<(String, PathBuf, u64)> = objs
+                            .values()
+                            .filter_map(|m| {
+                                let h = m.get("hash").and_then(|x| x.as_str())?;
+                                if !is_hex_sha1(h) {
+                                    return None;
+                                }
+                                let h_low = h.to_ascii_lowercase();
+                                let sz = m.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
+                                let p = game_dir.join("assets").join("objects").join(&h_low[..2]).join(&h_low);
+                                if is_non_empty_file(&p) {
+                                    None
+                                } else {
+                                    total_expected_bytes += sz;
+                                    Some((h_low, p, sz))
+                                }
+                            })
+                            .collect();
+                        let total = missing.len();
+                        if total > 0 {
+                            use futures_util::stream::{self, StreamExt as _};
+                            let done_cnt = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+                            let done_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+                            let started = Instant::now();
+                            console.info("mc", format!("Загрузка ресурсов ({} файлов, {:.1} МБ) в 32 потока…", total, total_expected_bytes as f64 / 1048576.0));
+                            let asset_results: Vec<Result<(), String>> = stream::iter(missing.into_iter().map(|(h, p, _sz)| {
+                                let api = api.clone();
+                                let done_cnt = done_cnt.clone();
+                                let done_bytes = done_bytes.clone();
+                                let console = console.clone();
+                                let id_s = id.clone();
+                                async move {
+                                    let url = format!("{}/{}/{}", MOJANG_RESOURCES_URL, &h[..2], h);
+                                    let mut got_res = Err(String::new());
+                                    for attempt in 0..2 {
+                                        match api.download_file(&url, &p, "", &h, |_, _, _, _| {}).await {
+                                            Ok((bytes, _, _)) => {
+                                                got_res = Ok(bytes);
+                                                break;
+                                            }
+                                            Err(e) => {
+                                                got_res = Err(e);
+                                                if attempt == 0 {
+                                                    tokio::time::sleep(Duration::from_millis(200)).await;
+                                                }
                                             }
                                         }
                                     }
+                                    let got = got_res.map_err(|e| format!("Ошибка ресурса {}: {}", &h[..8], e))?;
+                                    let d = done_cnt.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                                    let b = done_bytes.fetch_add(got, std::sync::atomic::Ordering::Relaxed) + got;
+                                    if d % 24 == 0 || d == total {
+                                        let secs = started.elapsed().as_secs_f64().max(0.05);
+                                        let mbps = (b as f64 / secs) / 1048576.0;
+                                        let pct = if total_expected_bytes > 0 {
+                                            (b as f64 * 100.0 / total_expected_bytes as f64).min(100.0)
+                                        } else {
+                                            (d as f64 * 100.0 / total.max(1) as f64).min(100.0)
+                                        };
+                                        console.emit_event(
+                                            "update_progress",
+                                            serde_json::json!({
+                                                "active": true,
+                                                "pct": pct.round(),
+                                                "speedMbps": (mbps * 10.0).round() / 10.0,
+                                                "downloadedMb": (b as f64 / 1048576.0 * 10.0).round() / 10.0,
+                                                "totalMb": (total_expected_bytes as f64 / 1048576.0 * 10.0).round() / 10.0,
+                                                "filename": format!("Ресурсы ({}/{})", d, total),
+                                                "version": id_s
+                                            }),
+                                        );
+                                    }
+                                    Ok(())
                                 }
-                                let got = got_res.map_err(|e| format!("Ошибка ресурса {}: {}", &h[..8], e))?;
-                                let d = done_cnt.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                                let b = done_bytes.fetch_add(got, std::sync::atomic::Ordering::Relaxed) + got;
-                                if d % 24 == 0 || d == total {
-                                    let secs = started.elapsed().as_secs_f64().max(0.05);
-                                    let mbps = (b as f64 / secs) / 1048576.0;
-                                    let pct = if total_expected_bytes > 0 {
-                                        (b as f64 * 100.0 / total_expected_bytes as f64).min(100.0)
-                                    } else {
-                                        (d as f64 * 100.0 / total.max(1) as f64).min(100.0)
-                                    };
-                                    console.emit_event(
-                                        "update_progress",
-                                        serde_json::json!({
-                                            "active": true,
-                                            "pct": pct.round(),
-                                            "speedMbps": (mbps * 10.0).round() / 10.0,
-                                            "downloadedMb": (b as f64 / 1048576.0 * 10.0).round() / 10.0,
-                                            "totalMb": (total_expected_bytes as f64 / 1048576.0 * 10.0).round() / 10.0,
-                                            "filename": format!("Ресурсы ({}/{})", d, total),
-                                            "version": id_s
-                                        }),
-                                    );
+                            }))
+                            .buffer_unordered(32)
+                            .collect()
+                            .await;
+                            let mut failed_assets = 0usize;
+                            let mut first_err = String::new();
+                            for r in asset_results {
+                                if let Err(e) = r {
+                                    failed_assets += 1;
+                                    if first_err.is_empty() {
+                                        first_err = e;
+                                    }
                                 }
-                                Ok(())
                             }
-                        }))
-                        .buffer_unordered(32)
-                        .collect()
-                        .await;
-                        let mut failed_assets = 0usize;
-                        let mut first_err = String::new();
-                        for r in asset_results {
-                            if let Err(e) = r {
-                                failed_assets += 1;
-                                if first_err.is_empty() {
-                                    first_err = e;
-                                }
+                            if failed_assets > 0 {
+                                return Err(format!("Не удалось загрузить {} файл(ов) ресурсов ({}).", failed_assets, first_err));
                             }
                         }
-                        if failed_assets > 0 {
-                            return Err(format!("Не удалось загрузить {} файл(ов) ресурсов ({}).", failed_assets, first_err));
+                        if let Some((sz, mt)) = idx_sig {
+                            write_json_value(
+                                &marker,
+                                &serde_json::json!({ "size": sz, "mtime": mt.to_string(), "count": objs.len() }),
+                            );
                         }
                     }
                 }

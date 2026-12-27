@@ -225,14 +225,31 @@ impl LauncherSettings {
         (1920, 1080)
     }
 
-    /// Build exact JVM memory + library arguments matching the user's RAM slider setting 1:1.
+    /// Build fast-startup JVM memory + library arguments matching the user's RAM slider setting.
     pub fn build_jvm_args(&self, natives_dir: &Path) -> Vec<String> {
         let xmx = self.ram_gb.max(2);
-        let xms = xmx.min(2);
+        let xms = xmx.min(1);
         vec![
             format!("-Xmx{}G", xmx),
             format!("-Xms{}G", xms),
             format!("-Djava.library.path={}", natives_dir.display()),
+            "-XX:+UseG1GC".to_string(),
+            "-XX:+ParallelRefProcEnabled".to_string(),
+            "-XX:MaxGCPauseMillis=100".to_string(),
+            "-XX:+UnlockExperimentalVMOptions".to_string(),
+            "-XX:+DisableExplicitGC".to_string(),
+            "-XX:G1NewSizePercent=30".to_string(),
+            "-XX:G1MaxNewSizePercent=40".to_string(),
+            "-XX:G1HeapRegionSize=8M".to_string(),
+            "-XX:G1ReservePercent=20".to_string(),
+            "-XX:G1HeapWastePercent=5".to_string(),
+            "-XX:G1MixedGCCountTarget=4".to_string(),
+            "-XX:InitiatingHeapOccupancyPercent=15".to_string(),
+            "-XX:G1MixedGCLiveThresholdPercent=90".to_string(),
+            "-XX:G1RSetUpdatingPauseTimePercent=5".to_string(),
+            "-XX:SurvivorRatio=32".to_string(),
+            "-XX:+PerfDisableSharedMem".to_string(),
+            "-XX:MaxTenuringThreshold=1".to_string(),
         ]
     }
 
@@ -432,21 +449,23 @@ mod tests {
         assert_eq!(cfg.ram_gb, 10);
         let args = cfg.build_jvm_args(Path::new(r"D:\Games\CopiMine\natives\26.4"));
         assert_eq!(args[0], "-Xmx10G");
-        assert_eq!(args[1], "-Xms2G");
+        assert_eq!(args[1], "-Xms1G");
+        assert!(args.iter().any(|a| a == "-XX:+UseG1GC"));
+        assert!(!args.iter().any(|a| a.contains("AlwaysPreTouch")));
 
         cfg.ram_gb = 64;
         cfg.normalize_with_total(32);
         assert_eq!(cfg.ram_gb, 30);
         let args30 = cfg.build_jvm_args(Path::new(r"D:\Games\CopiMine\natives\26.4"));
         assert_eq!(args30[0], "-Xmx30G");
-        assert_eq!(args30[1], "-Xms2G");
+        assert_eq!(args30[1], "-Xms1G");
 
         cfg.ram_gb = 1;
         cfg.normalize_with_total(8);
         assert_eq!(cfg.ram_gb, 2);
         let args2 = cfg.build_jvm_args(Path::new(r"D:\Games\CopiMine\natives\26.4"));
         assert_eq!(args2[0], "-Xmx2G");
-        assert_eq!(args2[1], "-Xms2G");
+        assert_eq!(args2[1], "-Xms1G");
     }
 
     #[test]

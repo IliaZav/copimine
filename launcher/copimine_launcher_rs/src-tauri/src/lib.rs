@@ -677,7 +677,10 @@ async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<serde
         return Ok(serde_json::json!({ "ok": false, "error": "already_running", "message": "Игра уже запущена." }));
     }
     let settings = state.config.get();
-    let (profile, bans) = state.api.fetch_profile_and_bans().await;
+    let ((profile, bans), fresh_manifest) = tokio::join!(
+        state.api.fetch_profile_and_bans(),
+        state.api.get_manifest()
+    );
     let Some(prof) = profile else {
         return Ok(serde_json::json!({ "ok": false, "error": "auth_required", "message": "Сначала войдите через copimine.ru." }));
     };
@@ -686,9 +689,9 @@ async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<serde
     {
         return Ok(serde_json::json!({ "ok": false, "error": "account_banned", "message": "Аккаунт заблокирован." }));
     }
-    let fresh_manifest = state.api.get_manifest().await;
     let manifest = if fresh_manifest.get("ok").and_then(|x| x.as_bool()) == Some(true) {
         *state.manifest.write().unwrap() = fresh_manifest.clone();
+        *state.last_manifest_ok_at.lock().unwrap() = Some(std::time::Instant::now());
         state.console.emit_event("manifest_updated", fresh_manifest.clone());
         fresh_manifest
     } else {

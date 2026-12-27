@@ -727,6 +727,8 @@ pub struct InstalledItem {
     pub project_type: String,
     pub filename: String,
     pub size_bytes: u64,
+    pub display_name: Option<String>,
+    pub icon_data_url: Option<String>,
 }
 
 pub fn folder_for_type(game_dir: &Path, project_type: &str) -> PathBuf {
@@ -849,9 +851,10 @@ pub async fn search_modrinth(
         }
     }
 
-    // Optional CurseForge enrichment when user supplies an API key in Settings
+    // Optional CurseForge enrichment on first page only when user supplies an API key in Settings
     let cf_enabled = !curseforge_key.trim().is_empty();
-    if cf_enabled && items.len() < 16 {
+    let raw_modrinth_hits = data.get("hits").and_then(|x| x.as_array()).map(|a| a.len()).unwrap_or(0);
+    if cf_enabled && offset == 0 && items.len() < 16 {
         let class_id = match ptype {
             "shader" => 6552,
             "resourcepack" => 12,
@@ -919,10 +922,15 @@ pub async fn search_modrinth(
     }
 
     let total_hits = data.get("total_hits").and_then(|x| x.as_u64()).unwrap_or(items.len() as u64);
+    let next_offset = (offset as u64) + (raw_modrinth_hits as u64);
+    let has_more = raw_modrinth_hits > 0 && next_offset < total_hits;
     Ok(serde_json::json!({
         "ok": true,
         "items": items,
         "totalHits": total_hits,
+        "offset": offset,
+        "nextOffset": next_offset,
+        "hasMore": has_more,
         "mcVersion": TARGET_MC_VERSION,
         "curseforgeEnabled": cf_enabled,
     }))
@@ -1013,6 +1021,75 @@ pub async fn install_modrinth_project(
     }))
 }
 
+fn read_zip_entry_capped(
+    archive: &mut zip::ZipArchive<fs::File>,
+    entry_name: &str,
+    max_bytes: u64,
+) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let clean = entry_name.trim_start_matches("./").trim_start_matches('/');
+    let f = archive.by_name(clean).ok()?;
+    let mut buf = Vec::new();
+    f.take(max_bytes + 1).read_to_end(&mut buf).ok()?;
+    if buf.len() as u64 > max_bytes {
+        return None;
+    }
+    Some(buf)
+}
+
+fn png_icon_data_url(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 33 || bytes.len() > 256 * 1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return None;
+    }
+    Some(format!("data:image/png;base64,{}", crate::api::encode_base64(bytes)))
+}
+
+fn read_installed_visual(path: &Path) -> (Option<String>, Option<String>) {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "jar" && ext != "zip" {
+        return (None, None);
+    }
+    let Ok(file) = fs::File::open(path) else {
+        return (None, None);
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(file) else {
+        return (None, None);
+    };
+    if ext == "jar" {
+        if let Some(meta_bytes) = read_zip_entry_capped(&mut archive, "fabric.mod.json", 256 * 1024) {
+            if let Ok(meta) = serde_json::from_slice::<serde_json::Value>(&meta_bytes) {
+                let display_name = meta
+                    .get("name")
+                    .and_then(|x| x.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
+                let icon_path = match meta.get("icon") {
+                    Some(serde_json::Value::String(s)) => Some(s.as_str()),
+                    Some(serde_json::Value::Object(map)) => ["64", "128", "48", "32"]
+                        .iter()
+                        .find_map(|k| map.get(*k).and_then(|v| v.as_str()))
+                        .or_else(|| map.values().find_map(|v| v.as_str())),
+                    _ => None,
+                };
+                let icon_data_url = icon_path
+                    .and_then(|ip| read_zip_entry_capped(&mut archive, ip, 256 * 1024))
+                    .and_then(|b| png_icon_data_url(&b));
+                return (display_name, icon_data_url);
+            }
+        }
+        return (None, None);
+    }
+    // Resourcepacks / shaderpacks often ship pack.png
+    let icon_data_url = read_zip_entry_capped(&mut archive, "pack.png", 256 * 1024)
+        .and_then(|b| png_icon_data_url(&b));
+    (None, icon_data_url)
+}
+
 pub fn list_installed(game_dir: &Path, project_type: &str) -> Vec<InstalledItem> {
     let dir = folder_for_type(game_dir, project_type);
     let mut out = Vec::new();
@@ -1022,10 +1099,13 @@ pub fn list_installed(game_dir: &Path, project_type: &str) -> Vec<InstalledItem>
             if p.is_file() {
                 let filename = ent.file_name().to_string_lossy().to_string();
                 let size_bytes = ent.metadata().map(|m| m.len()).unwrap_or(0);
+                let (display_name, icon_data_url) = read_installed_visual(&p);
                 out.push(InstalledItem {
                     project_type: project_type.into(),
                     filename,
                     size_bytes,
+                    display_name,
+                    icon_data_url,
                 });
             }
         }
@@ -1119,5 +1199,44 @@ mod tests {
         assert!(!deps.contains("fabricloader"));
         assert!(!deps.contains("minecraft"));
         assert!(!deps.contains("java"));
+    }
+
+    #[test]
+    fn extracts_display_name_and_icon_from_installed_jar_and_zip() {
+        let mut fake_png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        fake_png.extend_from_slice(&[0u8; 40]);
+
+        let tmp_dir = std::env::temp_dir().join(format!("cm_icon_test_{}", uuid::Uuid::new_v4()));
+        let mods_dir = tmp_dir.join("mods");
+        let rp_dir = tmp_dir.join("resourcepacks");
+        fs::create_dir_all(&mods_dir).unwrap();
+        fs::create_dir_all(&rp_dir).unwrap();
+
+        {
+            let f = fs::File::create(mods_dir.join("cool.jar")).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            zw.start_file("fabric.mod.json", SimpleFileOptions::default()).unwrap();
+            zw.write_all(br#"{"id":"cool","name":"Cool Mod","icon":"assets/cool/icon.png"}"#).unwrap();
+            zw.start_file("assets/cool/icon.png", SimpleFileOptions::default()).unwrap();
+            zw.write_all(&fake_png).unwrap();
+            zw.finish().unwrap();
+        }
+        {
+            let f = fs::File::create(rp_dir.join("pack.zip")).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            zw.start_file("pack.png", SimpleFileOptions::default()).unwrap();
+            zw.write_all(&fake_png).unwrap();
+            zw.finish().unwrap();
+        }
+
+        let mods = list_installed(&tmp_dir, "mod");
+        let rps = list_installed(&tmp_dir, "resourcepack");
+        let _ = fs::remove_dir_all(&tmp_dir);
+
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].display_name.as_deref(), Some("Cool Mod"));
+        assert!(mods[0].icon_data_url.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
+        assert_eq!(rps.len(), 1);
+        assert!(rps[0].icon_data_url.as_deref().unwrap_or("").starts_with("data:image/png;base64,"));
     }
 }

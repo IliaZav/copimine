@@ -89,10 +89,11 @@
       const facets = [[`project_type:${projectType}`]];
       if (projectType === 'mod' || projectType === 'modpack') facets.push(['categories:fabric']);
       if (projectType === 'mod') facets.push(['versions:26.4']);
-      const u = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(query || '')}&limit=16&offset=${offset || 0}&facets=${encodeURIComponent(JSON.stringify(facets))}`;
+      const u = `https://api.modrinth.com/v2/search?query=${encodeURIComponent(query || '')}&limit=20&offset=${offset || 0}&facets=${encodeURIComponent(JSON.stringify(facets))}`;
       const r = await fetch(u);
       const d = await r.json();
-      const items = (d.hits || []).map(h => ({
+      const hits = d.hits || [];
+      const items = hits.map(h => ({
         id: h.project_id,
         slug: h.slug,
         source: 'modrinth',
@@ -106,7 +107,9 @@
         blocked: /xray|wurst|meteor|liquidbounce|baritone|seedcracker/i.test(`${h.slug} ${h.title}`),
         blockedReason: 'Запрещённая категория (античит)',
       }));
-      return { ok: true, items, totalHits: d.total_hits || items.length, mcVersion: '26.4', curseforgeEnabled: false };
+      const totalHits = d.total_hits || items.length;
+      const nextOffset = (offset || 0) + hits.length;
+      return { ok: true, items, totalHits, offset: offset || 0, nextOffset, hasMore: hits.length > 0 && nextOffset < totalHits, mcVersion: '26.4', curseforgeEnabled: false };
     },
     libraryInstall: async (projectId, projectType) => {
       if (hasTauri) return invoke('library_install', { projectId, projectType });

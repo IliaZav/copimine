@@ -6,6 +6,15 @@
   let currentType = 'mod';
   let currentMode = 'browse'; // 'browse' | 'installed'
   let busyIds = new Set();
+  let browseOffset = 0;
+  let browseTotal = 0;
+  let browseHasMore = false;
+  let browseLoading = false;
+  let browseQuery = '';
+  let browseMcVer = '26.4';
+  let browseSeenIds = new Set();
+  let browseReqGen = 0;
+  let scrollObserver = null;
 
   /* ===== 1. Startup Pixel Splash Animation ===== */
   function runStartupSplash() {
@@ -62,118 +71,171 @@
     return String(v);
   }
 
-  function renderBrowseItems(items, mcVer) {
+  function buildBrowseCard(item, mcVer) {
+    const card = document.createElement('div');
+    card.className = `lib-card${item.blocked ? ' is-blocked' : ''}`;
+
+    const img = document.createElement('img');
+    img.className = 'lib-icon';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.src = item.iconUrl || 'assets/px/mc-block-grass.png';
+    img.alt = '';
+    img.onerror = () => { img.onerror = null; img.src = 'assets/px/mc-block-grass.png'; };
+
+    const meta = document.createElement('div');
+    meta.className = 'lib-meta';
+
+    const title = document.createElement('div');
+    title.className = 'lib-title';
+    title.textContent = item.title || item.slug;
+
+    const desc = document.createElement('div');
+    desc.className = 'lib-desc';
+    desc.textContent = item.description || '';
+
+    const sub = document.createElement('div');
+    sub.className = 'lib-sub';
+    sub.textContent = item.blocked
+      ? item.blockedReason
+      : `${(item.source || 'modrinth').toUpperCase()} · ${fmtDownloads(item.downloads)} ↓ · MC ${mcVer || '26.4'}`;
+
+    meta.append(title, desc, sub);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `px-btn sm lib-add-btn${item.installedFile ? ' active' : ''}`;
+    if (item.blocked) {
+      btn.textContent = '×';
+      btn.disabled = true;
+      btn.title = item.blockedReason;
+    } else if (item.installedFile) {
+      btn.textContent = '✓';
+      btn.title = `Установлено: ${item.installedFile} (нажмите, чтобы удалить)`;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          await window.__CMNative.libraryRemove(item.projectType, item.installedFile);
+          item.installedFile = null;
+          btn.classList.remove('active');
+          btn.textContent = '+';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    } else if (item.source === 'curseforge') {
+      btn.textContent = '↗';
+      btn.title = 'Открыть на CurseForge';
+      btn.addEventListener('click', () => {
+        const url = `https://www.curseforge.com/minecraft/search?search=${encodeURIComponent(item.slug || item.title)}`;
+        window.pywebview?.api?.open_external(url);
+      });
+    } else {
+      btn.textContent = busyIds.has(item.id) ? '…' : '+';
+      btn.title = 'Установить в игру';
+      btn.addEventListener('click', async () => {
+        if (busyIds.has(item.id)) return;
+        busyIds.add(item.id);
+        btn.disabled = true;
+        btn.textContent = '…';
+        try {
+          const res = await window.__CMNative.libraryInstall(item.id, item.projectType);
+          if (res && res.ok) {
+            item.installedFile = res.filename;
+            btn.classList.add('active');
+            btn.textContent = '✓';
+            const deps = Array.isArray(res.dependenciesInstalled) ? res.dependenciesInstalled : [];
+            $('lib-status').textContent = deps.length
+              ? `Установлено: ${res.filename} (+${deps.length} библ.)`
+              : `Установлено: ${res.filename}`;
+          } else {
+            btn.textContent = '!';
+            $('lib-status').textContent = res?.error || 'Не удалось установить';
+          }
+        } catch (err) {
+          btn.textContent = '!';
+          $('lib-status').textContent = String(err?.message || err);
+        } finally {
+          busyIds.delete(item.id);
+          btn.disabled = false;
+        }
+      });
+    }
+
+    card.append(img, meta, btn);
+    return card;
+  }
+
+  function disconnectSentinel() {
+    if (scrollObserver) {
+      scrollObserver.disconnect();
+      scrollObserver = null;
+    }
+    $('lib-sentinel')?.remove();
+  }
+
+  function updateSentinel(list) {
+    disconnectSentinel();
+    if (currentMode !== 'browse') return;
+    if (!browseHasMore) {
+      if (browseSeenIds.size > 0) {
+        const endEl = document.createElement('div');
+        endEl.className = 'lib-sentinel';
+        endEl.id = 'lib-sentinel';
+        endEl.textContent = `Показаны все: ${browseSeenIds.size}`;
+        list.appendChild(endEl);
+      }
+      return;
+    }
+    const sentinel = document.createElement('div');
+    sentinel.className = 'lib-sentinel';
+    sentinel.id = 'lib-sentinel';
+    sentinel.textContent = browseLoading ? 'Загрузка ещё…' : `Загружено ${browseSeenIds.size} из ${browseTotal} · прокрутите ниже`;
+    list.appendChild(sentinel);
+
+    if ('IntersectionObserver' in window) {
+      scrollObserver = new IntersectionObserver((entries) => {
+        if (entries.some(e => e.isIntersecting)) {
+          loadMoreLibrary();
+        }
+      }, { root: list, rootMargin: '180px' });
+      scrollObserver.observe(sentinel);
+    }
+  }
+
+  function appendBrowseItems(items, mcVer, reset) {
     const list = $('lib-list');
-    if (!list) return;
-    list.innerHTML = '';
-    if (!items || !items.length) {
+    if (!list) return 0;
+    if (reset) {
+      disconnectSentinel();
+      list.innerHTML = '';
+      list.scrollTop = 0;
+    } else {
+      disconnectSentinel();
+    }
+    let added = 0;
+    for (const item of (items || [])) {
+      const key = `${item.source || 'modrinth'}:${item.id || item.slug}`;
+      if (browseSeenIds.has(key)) continue;
+      browseSeenIds.add(key);
+      list.appendChild(buildBrowseCard(item, mcVer));
+      added++;
+    }
+    if (reset && added === 0) {
       const em = document.createElement('div');
       em.className = 'lib-empty';
       em.textContent = 'Ничего не найдено.';
       list.appendChild(em);
-      return;
     }
-
-    for (const item of items) {
-      const card = document.createElement('div');
-      card.className = `lib-card${item.blocked ? ' is-blocked' : ''}`;
-
-      const img = document.createElement('img');
-      img.className = 'lib-icon';
-      img.loading = 'lazy';
-      img.referrerPolicy = 'no-referrer';
-      img.src = item.iconUrl || 'assets/px/mc-block-grass.png';
-      img.alt = '';
-      img.onerror = () => { img.onerror = null; img.src = 'assets/px/mc-block-grass.png'; };
-
-      const meta = document.createElement('div');
-      meta.className = 'lib-meta';
-
-      const title = document.createElement('div');
-      title.className = 'lib-title';
-      title.textContent = item.title || item.slug;
-
-      const desc = document.createElement('div');
-      desc.className = 'lib-desc';
-      desc.textContent = item.description || '';
-
-      const sub = document.createElement('div');
-      sub.className = 'lib-sub';
-      sub.textContent = item.blocked
-        ? item.blockedReason
-        : `${(item.source || 'modrinth').toUpperCase()} · ${fmtDownloads(item.downloads)} ↓ · MC ${mcVer || '26.4'}`;
-
-      meta.append(title, desc, sub);
-
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `px-btn sm lib-add-btn${item.installedFile ? ' active' : ''}`;
-      if (item.blocked) {
-        btn.textContent = '×';
-        btn.disabled = true;
-        btn.title = item.blockedReason;
-      } else if (item.installedFile) {
-        btn.textContent = '✓';
-        btn.title = `Установлено: ${item.installedFile} (нажмите, чтобы удалить)`;
-        btn.addEventListener('click', async () => {
-          btn.disabled = true;
-          try {
-            await window.__CMNative.libraryRemove(item.projectType, item.installedFile);
-            item.installedFile = null;
-            btn.classList.remove('active');
-            btn.textContent = '+';
-          } finally {
-            btn.disabled = false;
-          }
-        });
-      } else if (item.source === 'curseforge') {
-        btn.textContent = '↗';
-        btn.title = 'Открыть на CurseForge';
-        btn.addEventListener('click', () => {
-          const url = `https://www.curseforge.com/minecraft/search?search=${encodeURIComponent(item.slug || item.title)}`;
-          window.pywebview?.api?.open_external(url);
-        });
-      } else {
-        btn.textContent = busyIds.has(item.id) ? '…' : '+';
-        btn.title = 'Установить в игру';
-        btn.addEventListener('click', async () => {
-          if (busyIds.has(item.id)) return;
-          busyIds.add(item.id);
-          btn.disabled = true;
-          btn.textContent = '…';
-          try {
-            const res = await window.__CMNative.libraryInstall(item.id, item.projectType);
-            if (res && res.ok) {
-              item.installedFile = res.filename;
-              btn.classList.add('active');
-              btn.textContent = '✓';
-              const deps = Array.isArray(res.dependenciesInstalled) ? res.dependenciesInstalled : [];
-              $('lib-status').textContent = deps.length
-                ? `Установлено: ${res.filename} (+${deps.length} библ.)`
-                : `Установлено: ${res.filename}`;
-            } else {
-              btn.textContent = '!';
-              $('lib-status').textContent = res?.error || 'Не удалось установить';
-            }
-          } catch (err) {
-            btn.textContent = '!';
-            $('lib-status').textContent = String(err?.message || err);
-          } finally {
-            busyIds.delete(item.id);
-            btn.disabled = false;
-          }
-        });
-      }
-
-      card.append(img, meta, btn);
-      list.appendChild(card);
-    }
+    return added;
   }
 
   function renderInstalledItems(items) {
     const list = $('lib-list');
     if (!list) return;
+    disconnectSentinel();
     list.innerHTML = '';
+    list.scrollTop = 0;
     if (!items || !items.length) {
       const em = document.createElement('div');
       em.className = 'lib-empty';
@@ -184,14 +246,29 @@
     for (const row of items) {
       const card = document.createElement('div');
       card.className = 'lib-card';
+
+      const img = document.createElement('img');
+      img.className = 'lib-icon';
+      img.loading = 'lazy';
+      const fallbackIcon = /copimine/i.test(row.filename || '')
+        ? 'assets/icon.webp'
+        : 'assets/px/mc-block-grass.png';
+      img.src = row.iconDataUrl || fallbackIcon;
+      img.alt = '';
+      img.onerror = () => { img.onerror = null; img.src = fallbackIcon; };
+
       const meta = document.createElement('div');
       meta.className = 'lib-meta';
       const title = document.createElement('div');
       title.className = 'lib-title';
-      title.textContent = row.filename;
+      title.textContent = row.displayName || row.filename;
+      title.title = row.filename;
       const sub = document.createElement('div');
       sub.className = 'lib-sub';
-      sub.textContent = `${((row.sizeBytes || 0) / 1024).toFixed(1)} КБ`;
+      const kb = `${((row.sizeBytes || 0) / 1024).toFixed(1)} КБ`;
+      sub.textContent = row.displayName && row.displayName !== row.filename
+        ? `${row.filename} · ${kb}`
+        : kb;
       meta.append(title, sub);
       const rm = document.createElement('button');
       rm.type = 'button';
@@ -202,8 +279,41 @@
         await window.__CMNative.libraryRemove(row.projectType, row.filename);
         loadLibrary();
       });
-      card.append(meta, rm);
+      card.append(img, meta, rm);
       list.appendChild(card);
+    }
+  }
+
+  async function loadMoreLibrary() {
+    if (currentMode !== 'browse' || browseLoading || !browseHasMore) return;
+    const list = $('lib-list');
+    const st = $('lib-status');
+    if (!list) return;
+    const gen = browseReqGen;
+    browseLoading = true;
+    const sEl = $('lib-sentinel');
+    if (sEl) sEl.textContent = 'Загрузка ещё…';
+    try {
+      const res = await window.__CMNative.librarySearch(currentType, browseQuery, browseOffset);
+      if (gen !== browseReqGen || currentMode !== 'browse') return;
+      const items = res?.items || [];
+      browseMcVer = res?.mcVersion || browseMcVer;
+      browseTotal = Number(res?.totalHits ?? browseTotal);
+      const prevOffset = browseOffset;
+      browseOffset = Number(res?.nextOffset ?? (browseOffset + items.length));
+      const added = appendBrowseItems(items, browseMcVer, false);
+      const serverMore = typeof res?.hasMore === 'boolean'
+        ? res.hasMore
+        : (items.length > 0 && browseOffset < browseTotal);
+      browseHasMore = serverMore && browseOffset > prevOffset && (added > 0 || items.length > 0);
+      browseLoading = false;
+      updateSentinel(list);
+      if (st) st.textContent = `Показано: ${browseSeenIds.size} из ${browseTotal}`;
+    } catch (err) {
+      if (gen !== browseReqGen) return;
+      browseLoading = false;
+      if (st) st.textContent = `Ошибка подгрузки: ${err?.message || err}`;
+      updateSentinel(list);
     }
   }
 
@@ -211,21 +321,42 @@
     const list = $('lib-list');
     const st = $('lib-status');
     if (!list) return;
+    const gen = ++browseReqGen;
+    disconnectSentinel();
+    browseOffset = 0;
+    browseTotal = 0;
+    browseHasMore = false;
+    browseLoading = false;
+    browseSeenIds = new Set();
     list.innerHTML = '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Загрузка из каталога Modrinth…</span></div>';
     try {
       if (currentMode === 'installed') {
         const res = await window.__CMNative.libraryInstalled(currentType);
+        if (gen !== browseReqGen) return;
         renderInstalledItems(res?.items || []);
         if (st) st.textContent = `Установлено: ${(res?.items || []).length}`;
       } else {
-        const q = ($('lib-query')?.value || '').trim();
-        const res = await window.__CMNative.librarySearch(currentType, q, 0);
-        renderBrowseItems(res?.items || [], res?.mcVersion || '26.4');
+        browseQuery = ($('lib-query')?.value || '').trim();
+        browseLoading = true;
+        const res = await window.__CMNative.librarySearch(currentType, browseQuery, 0);
+        if (gen !== browseReqGen || currentMode !== 'browse') return;
+        const items = res?.items || [];
+        browseMcVer = res?.mcVersion || '26.4';
+        browseTotal = Number(res?.totalHits ?? items.length);
+        browseOffset = Number(res?.nextOffset ?? items.length);
+        browseHasMore = typeof res?.hasMore === 'boolean'
+          ? res.hasMore
+          : (items.length > 0 && browseOffset < browseTotal);
+        appendBrowseItems(items, browseMcVer, true);
+        browseLoading = false;
+        updateSentinel(list);
         if (st) {
-          st.textContent = `Найдено: ${res?.totalHits || 0}`;
+          st.textContent = `Показано: ${browseSeenIds.size} из ${browseTotal}`;
         }
       }
     } catch (err) {
+      if (gen !== browseReqGen) return;
+      browseLoading = false;
       list.innerHTML = '';
       const em = document.createElement('div');
       em.className = 'lib-empty';
@@ -259,15 +390,24 @@
     }, true);
 
     // Library Modal
+    $('lib-list')?.addEventListener('scroll', () => {
+      const el = $('lib-list');
+      if (!el || currentMode !== 'browse' || browseLoading || !browseHasMore) return;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 180) {
+        loadMoreLibrary();
+      }
+    }, { passive: true });
     $('btn-library')?.addEventListener('click', () => {
       window.__CMLauncher?.closeModals();
       $('ov-library')?.classList.remove('hidden');
       loadLibrary();
     });
     $('btn-close-library')?.addEventListener('click', () => {
+      disconnectSentinel();
       $('ov-library')?.classList.add('hidden');
     });
     $('btn-lib-close-foot')?.addEventListener('click', () => {
+      disconnectSentinel();
       $('ov-library')?.classList.add('hidden');
     });
     $('btn-lib-open-folder')?.addEventListener('click', () => {

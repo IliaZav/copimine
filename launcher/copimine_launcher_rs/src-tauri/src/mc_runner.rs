@@ -325,7 +325,13 @@ impl GameRunner {
 
         let (width, height) = settings.parse_resolution();
         let natives_dir = gdir.join("natives").join(&mc_version);
-        fs::create_dir_all(&natives_dir).ok();
+        let natives_java = natives_dir.join("java");
+        let natives_jna = natives_dir.join("jna");
+        let natives_lwjgl = natives_dir.join("lwjgl");
+        let natives_netty = natives_dir.join("netty");
+        for d in [&natives_dir, &natives_java, &natives_jna, &natives_lwjgl, &natives_netty] {
+            fs::create_dir_all(d).ok();
+        }
         let asset_idx = mojang_json
             .get("assetIndex")
             .and_then(|a| a.get("id"))
@@ -336,7 +342,16 @@ impl GameRunner {
             .and_then(|x| x.as_str())
             .unwrap_or("net.fabricmc.loader.impl.launch.knot.KnotClient");
 
-        let jvm_args = settings.build_jvm_args(&natives_dir);
+        let mut jvm_args = settings.build_jvm_args(&natives_java);
+        jvm_args.extend([
+            "-XX:StackShadowPages=32".to_string(),
+            "--enable-native-access=ALL-UNNAMED".to_string(),
+            "--add-exports".to_string(),
+            "java.base/jdk.internal.misc=ALL-UNNAMED".to_string(),
+            format!("-Djna.tmpdir={}", natives_jna.display()),
+            format!("-Dorg.lwjgl.system.SharedLibraryExtractPath={}", natives_lwjgl.display()),
+            format!("-Dio.netty.native.workdir={}", natives_netty.display()),
+        ]);
         let bad_jvm = validate_jvm_args(&jvm_args);
         if !bad_jvm.is_empty() {
             let msg = bad_jvm[0].message.clone();
@@ -870,26 +885,39 @@ async fn ensure_game_files(
             let url = format!("{}/{}", base_url.trim_end_matches('/'), rel);
             missing_libs.push((url, dest.clone(), String::new()));
         }
-        seen.insert(coord.split(':').take(2).collect::<Vec<_>>().join(":"));
+        seen.insert(lib_dedup_key(coord));
         cp.push(dest.to_string_lossy().to_string());
     }
 
     for lib in mojang.get("libraries").and_then(|x| x.as_array()).into_iter().flatten() {
         let coord = lib.get("name").and_then(|x| x.as_str()).unwrap_or("");
-        let key = coord.split(':').take(2).collect::<Vec<_>>().join(":");
+        if !is_classifier_for_current_arch(coord) {
+            continue;
+        }
+        let key = lib_dedup_key(coord);
         if seen.contains(&key) {
             continue;
         }
         if let Some(rules) = lib.get("rules").and_then(|x| x.as_array()) {
             let mut allow = false;
             for r in rules {
-                let matches_os = r
-                    .get("os")
+                let os_obj = r.get("os");
+                let matches_os = os_obj
                     .and_then(|o| o.get("name"))
                     .and_then(|n| n.as_str())
-                    .map(|n| n == if cfg!(windows) { "windows" } else { "linux" })
+                    .map(|n| n == if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "osx" } else { "linux" })
                     .unwrap_or(true);
-                if matches_os {
+                let matches_arch = os_obj
+                    .and_then(|o| o.get("arch"))
+                    .and_then(|a| a.as_str())
+                    .map(|a| match a {
+                        "x86" => cfg!(target_arch = "x86"),
+                        "x64" | "amd64" | "x86_64" => cfg!(target_arch = "x86_64"),
+                        "arm64" | "aarch64" => cfg!(target_arch = "aarch64"),
+                        _ => false,
+                    })
+                    .unwrap_or(true);
+                if matches_os && matches_arch {
                     allow = r.get("action").and_then(|x| x.as_str()) == Some("allow");
                 }
             }
@@ -1107,4 +1135,74 @@ async fn ensure_game_files(
     console.emit_event("update_progress", serde_json::json!({ "active": false }));
     cp.push(client_jar.to_string_lossy().to_string());
     Ok(cp.join(if cfg!(windows) { ";" } else { ":" }))
+}
+
+/// Include the Maven classifier in the dedup key so LWJGL 3.4+ `:natives-windows` JARs
+/// are NOT dropped when the base Java JAR with the same `group:artifact` appears first.
+fn lib_dedup_key(coord: &str) -> String {
+    let parts: Vec<&str> = coord.split(':').collect();
+    if parts.len() >= 4 && !parts[3].is_empty() {
+        format!("{}:{}:{}", parts[0], parts[1], parts[3])
+    } else if parts.len() >= 2 {
+        format!("{}:{}", parts[0], parts[1])
+    } else {
+        coord.to_string()
+    }
+}
+
+fn is_classifier_for_current_arch(coord: &str) -> bool {
+    let parts: Vec<&str> = coord.split(':').collect();
+    if parts.len() < 4 {
+        return true;
+    }
+    let cls = parts[3].to_ascii_lowercase();
+    if !cls.starts_with("natives-") {
+        return true;
+    }
+    if cfg!(windows) {
+        if !cls.starts_with("natives-windows") {
+            return false;
+        }
+        if cls.ends_with("-arm64") {
+            return cfg!(target_arch = "aarch64");
+        }
+        if cls.ends_with("-x86") {
+            return cfg!(target_arch = "x86");
+        }
+        // Plain `natives-windows` is x86_64 in Mojang 26.x manifests.
+        return cfg!(target_arch = "x86_64");
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dedup_key_keeps_native_classifier_distinct_from_java_jar() {
+        let base = lib_dedup_key("org.lwjgl:lwjgl:3.4.3-mojang");
+        let nat = lib_dedup_key("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows");
+        let arm = lib_dedup_key("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows-arm64");
+        assert_eq!(base, "org.lwjgl:lwjgl");
+        assert_eq!(nat, "org.lwjgl:lwjgl:natives-windows");
+        assert_ne!(base, nat);
+        assert_ne!(nat, arm);
+        // Fabric overrides of plain Java libs still share the same key.
+        assert_eq!(
+            lib_dedup_key("org.ow2.asm:asm:9.10"),
+            lib_dedup_key("org.ow2.asm:asm:9.8")
+        );
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn classifier_filter_selects_only_windows_x64_natives() {
+        assert!(is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang"));
+        assert!(is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows"));
+        assert!(!is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows-arm64"));
+        assert!(!is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows-x86"));
+        assert!(!is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-linux"));
+        assert!(!is_classifier_for_current_arch("org.lwjgl:lwjgl:3.4.3-mojang:natives-macos-arm64"));
+    }
 }

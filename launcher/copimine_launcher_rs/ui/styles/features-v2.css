@@ -270,6 +270,15 @@
   color: #8c98a8;
   font-size: 12px;
 }
+.lib-sentinel {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 12px 10px 8px;
+  color: #8c98a8;
+  font: 400 10.5px/1.2 var(--font-tiny);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .cm-splash, .cm-splash-aura, .cm-splash-voxels i, .cm-splash-logo-wrap, .cm-splash-logo-wrap::after {

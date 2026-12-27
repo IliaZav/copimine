@@ -9,6 +9,7 @@ mod mc_runner;
 mod modrinth;
 mod oauth;
 mod p2p;
+mod servers_dat;
 mod updater;
 
 pub fn run_preflight_self_check() -> bool {

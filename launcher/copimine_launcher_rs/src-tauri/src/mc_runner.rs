@@ -393,6 +393,15 @@ impl GameRunner {
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_string();
+        let server_addr = manifest
+            .get("serverAddress")
+            .and_then(|x| x.as_str())
+            .unwrap_or(crate::servers_dat::DEFAULT_SERVER_ADDR);
+        match crate::servers_dat::ensure_official_server(&gdir, server_addr) {
+            Ok(true) => console.info("mc", format!("Сервер {} добавлен в «Сетевая игра» с иконкой CopiMine.", server_addr)),
+            Ok(false) => {}
+            Err(e) => console.warn("mc", format!("Не удалось обновить servers.dat: {}", e)),
+        }
         if settings.send_launcher_presence {
             if let Some(res) = api
                 .post_telemetry(

@@ -252,9 +252,10 @@ public final class BrewGolemManager {
                 notifyNearby(sl, golem.blockPosition(), "Медный голем снова может работать.");
             }
 
-            if (still == null || still.level!=sl || !still.commissioned || !BrewLabModule.loaded(still)) {
+            if (still == null || still.level!=sl || (!still.commissioned||still.boundsProblem!=null) || !BrewLabModule.loaded(still)) {
                 golem.setState(CopperGolemState.IDLE);
                 golem.clearOpenedChestPos();
+                golem.getNavigation().stop();
                 continue;
             }
 

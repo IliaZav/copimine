@@ -10,6 +10,7 @@ assets={'icons':json.loads((here/'icons.json').read_text()),'blocks':db,'models'
 def uri(kind,data):
     return 'data:'+kind+';base64,'+base64.b64encode(data).decode()
 assets['pressureScale']=uri('image/png',(here/'pressure_scale.png').read_bytes())
+assets['brewRecipes']=json.loads((here/'brew-recipes.json').read_text(encoding='utf-8'))
 def read(path):
     return json.loads(z.read('assets/minecraft/'+path+'.json'))
 def clean(n):

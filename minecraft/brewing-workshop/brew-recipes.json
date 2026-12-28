@@ -1,0 +1,127 @@
+{
+  "feta": {
+    "seconds": 55,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "white_dye",
+      "glowstone_dust",
+      "rabbit_foot",
+      "potion_weakness"
+    ]
+  },
+  "kola": {
+    "seconds": 50,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "sugar",
+      "cocoa_beans",
+      "sweet_berries",
+      "honeycomb"
+    ]
+  },
+  "girion": {
+    "seconds": 60,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "slime_block",
+      "chorus_fruit",
+      "turtle_scute",
+      "emerald"
+    ]
+  },
+  "sbp": {
+    "seconds": 60,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "gold_ingot",
+      "golden_carrot",
+      "glow_ink_sac",
+      "emerald"
+    ]
+  },
+  "sos": {
+    "seconds": 60,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "iron_block",
+      "bone",
+      "ghast_tear",
+      "copper_ingot"
+    ]
+  },
+  "drun": {
+    "seconds": 65,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "amethyst_block",
+      "prismarine_crystals",
+      "fermented_spider_eye",
+      "pufferfish"
+    ]
+  },
+  "chups": {
+    "seconds": 55,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "blue_stained_glass",
+      "potion_speed",
+      "cocoa_beans",
+      "glow_berries"
+    ]
+  },
+  "borshevik": {
+    "seconds": 50,
+    "yield": 3,
+    "soul": false,
+    "ingredients": [
+      "large_fern",
+      "dried_kelp_block",
+      "red_mushroom",
+      "spore_blossom"
+    ]
+  },
+  "ashveil": {
+    "seconds": 75,
+    "yield": 2,
+    "soul": true,
+    "ingredients": [
+      "ancient_debris",
+      "magma_cream",
+      "crying_obsidian",
+      "blaze_rod",
+      "quartz"
+    ]
+  },
+  "soulfire": {
+    "seconds": 75,
+    "yield": 2,
+    "soul": true,
+    "ingredients": [
+      "wither_skeleton_skull",
+      "blaze_powder",
+      "soul_lantern",
+      "gold_block",
+      "lapis_block"
+    ]
+  },
+  "voidtear": {
+    "seconds": 80,
+    "yield": 2,
+    "soul": true,
+    "ingredients": [
+      "netherite_scrap",
+      "ender_eye",
+      "echo_shard",
+      "ghast_tear",
+      "dragon_breath",
+      "amethyst_shard"
+    ]
+  }
+}

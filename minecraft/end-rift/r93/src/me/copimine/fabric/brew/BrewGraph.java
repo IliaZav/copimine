@@ -417,6 +417,18 @@ public final class BrewGraph {
         return null;
     }
 
+    /** A capped BFS alone makes one long line of vats look like distinct factories depending on the clicked end.
+     * Inspect only the bounded, already-loaded fringe. Never load a remote chunk just to show a warning. */
+    public static String limitReason(Level world,Topology topology){
+        if(topology==null)return null;
+        if(topology.vatCount()==MAX_VATS){var counted=new HashSet<>(topology.vats());
+            for(var p:counted)for(var d:HORIZONTAL){var n=p.relative(d);if(!counted.contains(n)&&world.hasChunkAt(n)&&isCauldron(world.getBlockState(n)))
+                return "Предел: 9 связанных чанов · отдели лишний чан зазором";}}
+        if(topology.pipeSpan()==MAX_PIPES){var counted=new HashSet<>(topology.pipes());var known=new HashSet<BlockPos>(topology.shell());known.addAll(topology.vats());known.addAll(topology.collars());
+            for(var p:counted)for(var d:Direction.values()){var n=p.relative(d);if(!counted.contains(n)&&!known.contains(n)&&world.hasChunkAt(n)){
+               var b=world.getBlockState(n);if(isPipeBlock(b)&&!isPhysicalValve(b))return "Предел: 64 блока труб · отсоедини лишнюю секцию";}}}
+        return null;
+    }
     public static Topology scan(Level level, BlockPos seed) {
         if (!level.hasChunkAt(seed) || !isCauldron(level.getBlockState(seed))) return null;
 

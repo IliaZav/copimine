@@ -109,6 +109,7 @@ public final class BrewEngineering implements ModInitializer {
            var b=l.getBlockState(after);if(!BrewGraph.isThinPipe(b)&&!BrewGraph.isBarrel(b)&&!BrewGraph.isPressBlock(b))continue;
            node(nodes,known,l,after,"broken","Модуль отделён одним пропущенным блоком");node(nodes,known,l,gap,"gap","Нужен соединитель, например громоотвод");errors++;}}
         if(s!=null)for(var g:l.getEntitiesOfClass(CopperGolem.class,new AABB(a).inflate(16))){var ws=BrewLabModule.instance().golemManager().workerState(g.getUUID());if(ws!=null&&a.equals(ws.anchor)){o.addProperty("golem",g.blockPosition().asLong());o.addProperty("job",ws.task.name());if(ws.workPos!=null)o.addProperty("work",ws.workPos.asLong());break;}}
-        o.addProperty("why",!suspension.isEmpty()?suspension:supply==null?(suggestion==null?"Нет места для сундука: освободи прямую линию в 1–3 блоках":"Нет назначения. Железом: голем, котёл, подача, выход, голем"):errors>0?"Есть неподключённые или резервные элементы":wet==0?"Для работы налей воду в котёл":outs.isEmpty()?"Нет выхода для продукта":"Связи исправны");}
+        String sizeIssue=s!=null?s.boundsProblem:BrewGraph.limitReason(l,t);
+        o.addProperty("why",sizeIssue!=null?sizeIssue:!suspension.isEmpty()?suspension:supply==null?(suggestion==null?"Нет места для сундука: освободи прямую линию в 1–3 блоках":"Нет назначения. Железом: голем, котёл, подача, выход, голем"):errors>0?"Есть неподключённые или резервные элементы":wet==0?"Для работы налей воду в котёл":outs.isEmpty()?"Нет выхода для продукта":"Связи исправны");}
     static boolean validChest(ServerLevel l,BlockPos q){return l.getBlockState(q).is(Blocks.CHEST)&&l.getBlockEntity(q) instanceof ChestBlockEntity b&&!b.isLocked()&&b.getLootTable()==null;}
 }

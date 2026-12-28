@@ -141,6 +141,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         public int yieldCap = 2;
         public boolean active = false;
         public boolean commissioned = false;
+        public String boundsProblem; // rechecked from loaded physical blocks, never persisted
         BlockPos commissionedLeverPos;
         BlockState commissionedLeverState;
         public boolean ruined = false;
@@ -523,6 +524,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             removeStill(s);
             return;
         }
+        s.boundsProblem=BrewGraph.limitReason(s.level,next);
+        if(s.boundsProblem!=null){s.lastTopologyTick=nowTick;return;} // keep original identity, ingredients and output buffers
         BlockPos oldAnchor = s.anchor();
         if(!Objects.equals(s.topo.barrelPos(),next.barrelPos())){s.barrelFill=0;s.barrelAgingTicks=0;s.barrelAgingTier=0;}
         if(!Objects.equals(s.topo.powderPos(),next.powderPos()))s.powderFill=0;
@@ -572,11 +575,20 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         return handleInteract(sp,world,pos,hand,held);
     }
 
-    static boolean copperIngredient(Still s){
-        if(s.ingredientKeys.isEmpty()||s.ingredientKeys.contains("copper_ingot")||s.progress>.2f)return false;
-        for(var keys:me.copimine.fabric.narcotics.BrewCatalogLookup.enabledRecipes(s.topo.soulMode()))
-            if(keys.contains("copper_ingot")&&keys.containsAll(s.ingredientKeys))return true;
+    /** A dual-purpose item takes the ingredient port when it extends the *actual* paid recipe.
+     * E.g. the fourth component of Ashveil must not be interpreted as a stirring tool. */
+    static boolean nextIngredient(Still s,String key){
+        if(s==null||key==null||key.isEmpty()||s.ingredientKeys.isEmpty()||s.portions!=1||s.progress>=1)return false;
+        for(var keys:me.copimine.fabric.narcotics.BrewCatalogLookup.enabledRecipes(s.topo.soulMode())){
+            var left=new ArrayList<>(keys);boolean prefix=true;for(String used:s.ingredientKeys)if(!left.remove(used)){prefix=false;break;}
+            if(prefix&&left.contains(key))return true;
+        }
         return false;
+    }
+    static boolean copperIngredient(Still s){return nextIngredient(s,"copper_ingot");}
+    static int completedUnits(Still s){
+        int magma=s.heatKind==BrewPalette.HEAT_MAGMA&&s.heatCharge>=.25f&&!s.ruined&&Integer.bitCount(s.accents)>=2?1:0;
+        return s.pendingUnits>0?s.pendingUnits:Math.clamp(s.yieldCap+magma,1,7);
     }
 
     static boolean recipeInput(ItemStack stack){
@@ -649,6 +661,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         if(s!=null){
             if(!loaded(s))return InteractionResult.FAIL;
             if(s.lastTopologyTick!=nowTick)refreshTopology(s,nowTick);
+            if(s.boundsProblem!=null){sendHint(sp,s.boundsProblem);return InteractionResult.SUCCESS;}
             s=findStillAt(sl,pos);
         }
         if (s != null) {
@@ -820,6 +833,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             if (seed != null) {
                 BrewGraph.Topology probe = BrewGraph.scan(sl, seed);
                 if (probe != null) {
+                    String overflow=BrewGraph.limitReason(sl,probe);
+                    if(overflow!=null){sendHint(sp,overflow);return InteractionResult.SUCCESS;}
                     boolean directCauldron = BrewGraph.isCauldron(state);
                     boolean onRigBlock = directCauldron || probe.shell().contains(pos) || probe.pipes().contains(pos)
                         || probe.collars().contains(pos) || probe.glass().contains(pos) || probe.cask().contains(pos);
@@ -900,7 +915,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 }
             }
             // Stir active brew with tool or empty hand!
-            if (s != null && s.active && water(s)>0 && (stack.isEmpty() || BrewPalette.isStirTool(stack))) {
+            if (s != null && s.active && water(s)>0 && (stack.isEmpty() || BrewPalette.isStirTool(stack) && !nextIngredient(s,BrewRecipeBridge.ingredientKey(stack)))) {
                 lastFxActionTick.put(sp.getUUID(), (int) nowTick);
                 if(nowTick-s.lastStirTick<12)return InteractionResult.SUCCESS;
                 s.stirNonce++;
@@ -922,7 +937,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 sl.playSound(null, pos, SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, SoundSource.BLOCKS, 0.6f, 0.95f + rng.nextFloat() * 0.2f);
                 sendEvent(sl, pos, BrewWire.EV_STIR, s.mixTint, 1.0f, 0);
                 if (s.progress >= 1f && s.topo.barrelPos()==null&&s.topo.powderPos()==null&&s.rackHerbs==0) {
-                    completeToPlayerOrCauldron(sl, sp, s);
+                    sendHint(sp,"Замес готов: "+completedUnits(s)+" порц. · ПКМ по чану пустой бутылкой");
                 } else if (s.ruined) {
                     sendHint(sp, "Смесь свернулась в Жужево · слей котёл (Shift+ПКМ пустым ведром) или смени жар");
                 } else {
@@ -931,15 +946,18 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 broadcastStill(s, false);
                 return InteractionResult.SUCCESS;
             }
-            // Glass bottle on finished brew with no barrel attached: direct siphon fallback!
-            if (s != null && s.active && s.topo.barrelPos()==null&&s.topo.powderPos()==null&&s.rackHerbs==0 && stack.is(Items.GLASS_BOTTLE) && s.progress >= 1f) {
-                lastFxActionTick.put(sp.getUUID(), (int) nowTick);
-                if (!sp.getAbilities().instabuild) stack.shrink(1);
-                ItemStack out = buildProductStack(s.recipeId, BrewGraph.OUT_BARREL, (byte) 0, s.quality, s.batchTimestamp);
-                giveOrDrop(sp, out);
-                sl.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 0.95f, 1.0f);
-                sendEvent(sl, pos, BrewWire.EV_BOTTLE, s.mixTint, 0.9f, 0);
-                finishBatchReset(sl, s);
+            // Hand bottling follows exactly the same paid yield as a barrel. One real bottle, one real unit;
+            // the rest, signed with the same batch, remains in the vat and survives a restart.
+            if(s.active&&s.progress>=1&&s.topo.barrelPos()==null&&s.topo.powderPos()==null
+               &&s.rackHerbs==0&&stack.is(Items.GLASS_BOTTLE)){
+                lastFxActionTick.put(sp.getUUID(),(int)nowTick);
+                int ready=completedUnits(s);
+                if(!sp.getAbilities().instabuild)stack.shrink(1);
+                giveOrDrop(sp,buildProductStack(s.recipeId,BrewGraph.OUT_BARREL,(byte)0,s.quality,s.batchTimestamp));
+                s.pendingUnits=ready-1;
+                sl.playSound(null,pos,SoundEvents.BOTTLE_FILL,SoundSource.BLOCKS,.95f,1.05f);
+                sendEvent(sl,pos,BrewWire.EV_BOTTLE,s.mixTint,1,0);
+                if(s.pendingUnits==0)finishBatchReset(sl,s);else{broadcastStill(s,false);sendHint(sp,"В чане осталось: "+s.pendingUnits);}
                 return InteractionResult.SUCCESS;
             }
             // Adding an ingredient (requires water in vat!) wakes/creates the still!
@@ -1397,6 +1415,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 refreshTopology(s, now);
                 if (stills.get(s.anchor())!=s) continue;
             }
+            if(s.boundsProblem!=null)continue;
             if (s.isSleeping()) {
                 toRemove.add(s);
                 continue;
@@ -1555,8 +1574,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
 
                 // Only commit a completed batch once. Full receivers apply back-pressure.
                 if(s.progress>=1f&&water>0&&s.topo.primaryOutputKind()!=BrewGraph.OUT_NONE){
-                    int magmaBonus = (s.heatKind == BrewPalette.HEAT_MAGMA && s.heatCharge >= 0.25f && !s.ruined && Integer.bitCount(s.accents) >= 2) ? 1 : 0;
-                    int units=s.pendingUnits>0?s.pendingUnits:(s.yieldCap + magmaBonus);
+                    int units=completedUnits(s);
                     boolean accepted=false;
                     // Reserve real units for cured herbs. Ambient steam alone must never mint extra products.
                     if(s.topo.rackPos()!=null&&s.rackReady==0&&s.rackHerbs>0&&units>0){
@@ -1582,7 +1600,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
 
                     if(accepted){
                         BlockPos outP = s.topo.primaryOutputPos();
-                        if(units>0&&(s.topo.barrelPos()!=null||s.topo.powderPos()!=null))s.pendingUnits=units;
+                        if(units>0)s.pendingUnits=units;
                         else finishBatchReset(s.level,s);
                         s.level.playSound(null,outP!=null?outP:s.anchor(),SoundEvents.POINTED_DRIPSTONE_DRIP_WATER_INTO_CAULDRON,SoundSource.BLOCKS,.8f,1.05f);
                         s.level.playSound(null,s.anchor(),SoundEvents.BREWING_STAND_BREW,SoundSource.BLOCKS,.7f,1.25f);
@@ -1760,16 +1778,6 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         }
     }
 
-    private void completeToPlayerOrCauldron(ServerLevel sl, ServerPlayer sp, Still s) {
-        ItemStack out = buildProductStack(s.recipeId, BrewGraph.OUT_BARREL, (byte) 0, s.quality, s.batchTimestamp);
-        out.setCount(Math.max(1, Math.min(s.pendingUnits>0?s.pendingUnits:s.yieldCap, Math.round(1 + s.quality * 1.4f))));
-        int count=out.getCount();
-        giveOrDrop(sp, out);
-        sl.playSound(null, s.anchor(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.9f, 1.35f);
-        sendHint(sp, "Партия готова: " + BrewPalette.displayName(s.recipeId) + " ×" + count);
-        finishBatchReset(sl, s);
-    }
-
     private void finishBatchReset(ServerLevel sl, Still s) {
         s.pendingUnits=0;
         if(s.portions>1){
@@ -1922,6 +1930,10 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     }
 
     static String inspect(Still s,BlockPos pos) {
+        if(s.boundsProblem!=null)return s.boundsProblem;
+        if(s.progress>=1&&s.active&&s.topo.vats().contains(pos)&&s.topo.barrelPos()==null&&s.topo.powderPos()==null&&s.rackHerbs==0)
+            return "Готово: "+completedUnits(s)+" порц. · ПКМ пустой бутылкой или подвесь пучок на сушилку";
+
         String valve=s.topo.hasPhysicalValve()?"рычаг":s.anchor().equals(s.topo.valvePos())?"ПКМ медным слитком по чану":"ПКМ по вентилю";
         if(s.pressure>=.8f&&!s.valveOpen)return "Давление "+Math.round(100*s.pressure)+"% · открой клапан · "+valve;
         String exhaustLabel=s.topo.hasOutdoorExhaust()?"улица":s.topo.hasWaterScrubber()?"скруббер":"внутри!";

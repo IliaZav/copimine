@@ -17,7 +17,7 @@ const ROOMS=[
 
 const sim={
  running:true,commissioned:true,commissionAnim:0,dangerTime:0,forced:false,autoMixer:false,ruined:false,waterLevel:3,
- recipe:0,room:0,exploded:false,explodeT:0,
+ recipe:0,product:0,handRemaining:0,waitingUnits:0,waitingForm:0,room:0,exploded:false,explodeT:0,
  fuel:65,temp:88,pressure:24,progress:32,portions:1,maxPortions:3,
  stirs:[false,false,false],stirHits:0,stirAnim:0,valveOpen:0,
  roomSteam:0,residue:0,airTick:0,airCells:new Map(),filmByFace:new Map(),batchId:'7A4F',
@@ -306,8 +306,19 @@ function analyzeRig(parts=blocks){
  const axles=vats.flatMap(v=>[1,2,3].map(h=>mapB.get(key(v.x,v.y+h,v.z)))).filter(b=>b&&/chain|bars|rod/.test(b.t));
  const hasWorldAutoMixer=axles.some(b=>around(b).some(c=>/gold_block|diamond_block|netherite_block|heavy_core/.test(c.t)&&[...around(b),...around(c)].some(d=>/redstone_block|piston|observer|copper_bulb/.test(d.t))));
  const assembled=heaters.length>0&&(vats.length>1||shells.length>=2||pipes.length>0||levers.length>0||barrels.length>0);
- return {hanging,receiver,mapB,vats,wetCapacity,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled,loose:raw.length-vats.length};
+ const limit=routeBounds(vats,around,raw,pipes,pipeT);
+ return {limit,hanging,receiver,mapB,vats,wetCapacity,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled:assembled&&!limit,loose:raw.length-vats.length};
 }
+// Numeric bounds mirror the game recipe book shipped with this standalone Workshop snapshot.
+function recipeProfile(index=sim.product){return Object.values(DB.brewRecipes)[index]||Object.values(DB.brewRecipes)[0]}
+function routeBounds(vats,around,raw,pipes,pipeT){if(vats.length===9&&vats.some(v=>around(v).some(n=>n.y===v.y&&raw.includes(n)&&!vats.includes(n))))return 'Предел: 9 связанных чанов · отделите лишний чан зазором';
+ if(pipes.length===64&&pipes.some(v=>around(v).some(n=>pipeT(n.t)&&!pipes.includes(n)&&n.t!=='lever')))return 'Предел: 64 блока труб · отсоедините лишнюю секцию';
+ return ''}
+function handOutlet(){return sim.recipe===0&&!rigInfo.barrels.length&&!rigInfo.trays.length&&!rigInfo.racks.length&&!rigInfo.hanging}
+function flushPaidReceivers(){let still=sim.waitingUnits||0;if(still<=0)return;
+ const key=['barrelFill','trayCrystals','rackHerbs','trayCrystals'][sim.waitingForm],cap=[4,2,4,2][sim.waitingForm];
+ const n=Math.max(0,Math.min(still,cap-sim[key]));sim[key]+=n;sim.waitingUnits-=n;if(key==='barrelFill'&&n>0&&!sim.barrelAge)sim.barrelAge=1;}
+function portionYield(){const cfg=recipeProfile();return (cfg.yield+(burner()[0]==='Магма'&&worker.charge>=.25&&sim.stirHits>=2&&!sim.ruined?1:0))*sim.portions}
 const worker={enabled:false,wax:0,rust:0,soot:0,brush:null,assignment:null,clock:0,charge:1,body:null,valveOwned:false,valveNext:0};
 const catalog93=[
  [
@@ -1134,7 +1145,7 @@ function simAction(kindAct,byWorker=false){
   if(sim.pressure>=90&&!sim.valveOpen&&sim.dangerTime>=15)sim.forced=true;
   sim.pressure=Math.min(sim.pressure,sim.valveOpen?74:94);
  }else if(kindAct==='portion'){
-  if(sim.progress>50)return notify('Догрузить порции можно только до 50% варки.');
+  if(sim.progress>=50)return notify('Догрузить порции можно только до 50% варки.');
   if(sim.portions>=sim.maxPortions)return notify('Все котлы заняты ('+sim.maxPortions+'/'+sim.maxPortions+').');
   sim.portions++;sim.pressure=Math.min(99,sim.pressure+6);
   simLog('Shift + ПКМ палкой: добавлена порция ('+sim.portions+'/'+sim.maxPortions+').');
@@ -1173,23 +1184,23 @@ function simAction(kindAct,byWorker=false){
   simLog('Мокрая губка: конденсат и копоть со стен полностью смыты.');
   notify('Стены отмыты мокрой губкой.');
  }else if(kindAct==='collect'){
-  rigInfo=analyzeRig();if(!rigInfo.route.length)return notify('Этот приёмник не подключён к установке.');
+  rigInfo=analyzeRig();if(handOutlet()&&sim.handRemaining>0){sim.handRemaining--;sim.produced++;simLog('Пустая бутылка → одна порция; в чане осталось: '+sim.handRemaining);simPanel();return;}
+  if(!rigInfo.route.length)return notify('Этот приёмник не подключён к установке.');
   if(sim.recipe===0){
    if(sim.barrelFill<1)return notify('Бочка пуста — дождитесь завершения варки.');
-   if(sim.barrelAge<3){sim.barrelAge++;simLog('Выдержка в бочке повышена до ступени '+'I'.repeat(sim.barrelAge)+'.');notify('Выдержка '+'I'.repeat(sim.barrelAge))}
-   else{sim.produced+=sim.barrelFill;sim.barrelFill=0;sim.barrelAge=0;simLog('Разлито по бутылкам (выдержка III). Партия #'+sim.batchId+'.');notify('Дистиллят III разлит в бутылки!')}
+   sim.barrelFill--;sim.produced++;simLog('Одна бутылка наполнена; в бочке осталось: '+sim.barrelFill+'. Выдержка не обязательна для розлива.');if(!sim.barrelFill)sim.barrelAge=0;notify('Бутылка наполнена!');
   }else if(sim.recipe===1){
    if(sim.trayCrystals<1)return notify('На кварцевой плите ещё нет кристаллов.');
-   sim.produced+=sim.trayCrystals;sim.trayCrystals=0;simLog('Кристаллический порошок собран с кварцевого лотка.');notify('Порошок собран!');
+   sim.produced++;sim.trayCrystals--;simLog('Кристаллический порошок собран с кварцевого лотка.');notify('Порошок собран!');
   }else if(sim.recipe===2){
    if(sim.rackHerbs<1)return notify('Сушилка пуста — дождитесь пропитки.');
-   sim.produced+=sim.rackHerbs;sim.rackHerbs=0;simLog('Курительная смесь высушена и скручена.');notify('Смесь готова!');
+   sim.produced++;sim.rackHerbs--;simLog('Курительная смесь высушена и скручена.');notify('Смесь готова!');
   }else{
    if(sim.pressStage<=0&&sim.trayCrystals<1)return notify('Загрузите порошок — дождитесь цикла варки.');
    sim.pressAnim=1;
    if(sim.pressStage===0){sim.trayCrystals=Math.max(0,sim.trayCrystals-1);sim.pressStage=1;simLog('Пресс: удар 1 из 3.')}
    else if(sim.pressStage<3){sim.pressStage++;simLog('Пресс: удар '+sim.pressStage+' из 3.')}
-   if(sim.pressStage>=3){sim.produced+=sim.portions;sim.pressStage=0;simLog('Партия таблеток отштампована (3/3 удара)!');notify('Таблетки отпрессованы!')}
+   if(sim.pressStage>=3){sim.produced++;sim.pressStage=0;simLog('Партия таблеток отштампована (3/3 удара)!');notify('Таблетки отпрессованы!')}
   }
  }else if(kindAct==='repair'){repairRig();return}
  simPanel();
@@ -1246,11 +1257,13 @@ function simTick(time){
  sim.lastTime=time;airUpdate(dt);
  if(!sim.commissioned)return;
  const rec=RECIPES[sim.recipe],rm=ROOMS[sim.room];
+ if(sim.progress>0&&recipeProfile().soul!==rigInfo.hasSoul&&!sim.ruined){sim.ruined=true;simLog("Состав не подходит для этого жара: замес свернулся.")}
  const useAuto=sim.autoMixer||rigInfo.hasWorldAutoMixer;
 
  operate(dt);
  if(!sim.running&&sim.valveOpen)sim.pressure=Math.max(0,sim.pressure-dt*9.5);
- if(sim.running&&!sim.exploded&&sim.waterLevel>0&&rigInfo.assembled){
+ flushPaidReceivers();
+ if(sim.running&&!sim.exploded&&sim.handRemaining===0&&sim.waitingUnits===0&&sim.waterLevel>0&&rigInfo.assembled){
   worker.charge=Math.max(0,worker.charge-dt/burner()[2]);
   if(worker.charge<=0){sim.fuel=0;sim.running=false;simLog('Источник погас. Восстановите жар и заправьте установку.');simPanel();return}
   const heatBase=rigInfo.heaters.length?38+rigInfo.heaters.length*9:20;
@@ -1261,7 +1274,7 @@ function simTick(time){
   const coolFactor=0.22+rigInfo.cooling*0.65;
   if(sim.temp>70){
    sim.pressure+=dt*(0.16*(sim.temp-68)-coolFactor*5.2);
-   const speed=burner()[1]*(3.8+(sim.temp-70)*.09)*(1+rigInfo.cooling*.30)*(useAuto?1.14:1.0);
+   const speed=100/Math.max(18,recipeProfile().seconds)*(.65+.7*clamp((sim.temp-24)/100,0,1))*burner()[1]*(useAuto?1.14:1.0);
    if(sim.fuel>0)sim.progress+=dt*speed/(1+.22*(sim.portions-1));
    // Auto-stirrer catches golden windows automatically!
    if(useAuto&&!sim.ruined){
@@ -1288,7 +1301,7 @@ function simTick(time){
    if(sim.forced&&sim.dangerTime>=17){triggerExplosion(true);return}
    if(sim.dangerTime>=18&&sim.pressure>=95){triggerExplosion(false);return}
   }else{sim.dangerTime=0;sim.forced=false}
-  if(sim.progress>=100&&(!rigInfo.route.length&&!sim.ruined)){
+  if(sim.progress>=100&&(!rigInfo.route.length&&!handOutlet()&&!sim.ruined)){
    sim.progress=100;
    if(!sim.blocked){simLog('Нет соединения с модулем «'+rec.out+'». Подведите трубу или перестройте выход.');sim.blocked=true}
   }else if(sim.progress>=100){
@@ -1300,11 +1313,9 @@ function simTick(time){
     sim.stirs=[false,false,false];sim.stirHits=0;
     simLog('Партия #'+sim.batchId+' свернулась → получено «Жужево» (брак ×1).');
    }else{
-    const yieldCount=sim.portions*(sim.stirHits>=2?2:1);
-    if(sim.recipe===0){sim.barrelFill=Math.min(18,sim.barrelFill+yieldCount);if(sim.barrelAge===0)sim.barrelAge=1}
-    else if(sim.recipe===1){sim.trayCrystals=Math.min(18,sim.trayCrystals+yieldCount)}
-    else if(sim.recipe===2){sim.rackHerbs=Math.min(18,sim.rackHerbs+yieldCount)}
-    else{sim.trayCrystals=Math.min(18,sim.trayCrystals+yieldCount)}
+    const yieldCount=portionYield();
+    if(handOutlet()){sim.handRemaining=yieldCount;}
+    else {sim.waitingUnits+=yieldCount;sim.waitingForm=sim.recipe;flushPaidReceivers();}
     sim.batchId=Math.floor(0x1000+Math.random()*0xEFFF).toString(16).toUpperCase();
     sim.stirs=[false,false,false];sim.stirHits=0;
     simLog('Партия #'+sim.batchId+' готова → '+rec.out+' (+'+yieldCount+' ед., чистота +'+Math.round(rigInfo.purity*100)+'%).');
@@ -1528,7 +1539,7 @@ function updateSimMeters(){
  $('#bProg').style.width=clamp(sim.progress,0,100)+'%';
  $('#bProg').style.background='#'+brewHex.toString(16).padStart(6,'0');
  $('#mSteam').textContent=Math.round(sim.roomSteam)+'% · налёт '+Math.round(sim.residue)+'%';
- if(rigInfo.vats[0]){const v=rigInfo.vats[0],n=airAt(v.x,v.y,v.z);$('#mSteam').textContent+=' · воздух '+Math.round(n*100)+'% · рост '+Math.round(airCrop(n)*100)+'%';}
+
  $('#bSteam').style.width=clamp(sim.roomSteam,0,100)+'%';
  if(rigInfo.vats[0]){const v=rigInfo.vats[0],n=airAt(v.x,v.y,v.z);$('#mSteam').textContent+=' · воздух '+Math.round(n*100)+'% · рост '+Math.round(airCrop(n)*100)+'%';}
  $('#bSteam').style.background='#'+liveSteamHex(rec,sim.progress,sim.pressure).toString(16).padStart(6,'0');
@@ -1555,7 +1566,7 @@ function simPanel(){
  '<span>Топливо / Мешалка<b>-'+Math.round(rigInfo.fuelSave*100)+'% · '+(useAuto?'Авто':'Ручная')+'</b></span>'+
  '</div>'+
  (sim.commissioned&&rigInfo.assembled&&!sim.exploded?'<button id="quickValve">Клапан</button>':'')+
- '<div class="routeInfo">'+(rigInfo.loose?'Отключено котлов — '+rigInfo.loose+' · ':'')+(rigInfo.route.length?'До модуля «'+rec.out+'» — '+(rigInfo.route.length-1)+' бл.':'Подключите модуль «'+rec.out+'»')+'</div>'+
+  '<div class="routeInfo">'+(rigInfo.limit?escaped(rigInfo.limit)+' · ':'')+(rigInfo.loose?'Отключено котлов — '+rigInfo.loose+' · ':'')+(handOutlet()?'Ручной розлив в пустую бутылку'+(sim.handRemaining?' · в чане осталось '+sim.handRemaining:''):rigInfo.route.length?'До модуля «'+rec.out+'» — '+(rigInfo.route.length-1)+' бл.':'Подключите модуль «'+rec.out+'»')+'</div>'+
  '<div class="simRow"><button id="actCommission" class="'+(sim.commissioned?'':'go')+'">'+(sim.commissioned?'Разобрать':'Собрать')+'</button><button id="actAuto">'+(useAuto?'Автомешалка':'Ручная мешалка')+'</button></div>'+
  '</div>'+
 
@@ -1568,6 +1579,8 @@ function simPanel(){
  catalog93.map(r=>'<details style="margin-top:10px"><summary style="cursor:pointer;color:#fbc981">'+escaped(r[0])+'</summary><p class="muted">'+escaped(r[1])+'</p><p>'+escaped(r[2])+'</p><p class="muted">'+escaped(r[3])+'</p></details>').join('')+
  '<p class="muted">Жужево получается при ошибке в составе или нагреве. Цвет и голос меняются 3–5 раз за 12–20 с. Слиток меди добавляйте после остальных ингредиентов.</p></details></div>'+
  '<div class="simCard"><h3><span>Продукт и модуль выдачи</span><span class="simTag">Готово: '+sim.produced+(sim.ruinedCount?' · Жужево: '+sim.ruinedCount:'')+'</span></h3>'+
+  '<label style="display:grid;gap:4px;margin:6px 0 10px">Игровой рецепт<select id="simProduct" aria-label="Игровой рецепт">'+catalog93.map((r,i)=>'<option value="'+i+'"'+(i===sim.product?' selected':'')+'>'+escaped(r[0])+'</option>').join('')+'</select></label>'+
+ '<p class="muted" id="recipeQuote">'+(recipeProfile().soul?'Огонь душ':'Обычный жар')+' · базовая длительность '+recipeProfile().seconds+' с · выход '+recipeProfile().yield+' шт. за оплаченную порцию. '+(rigInfo.hasSoul!==recipeProfile().soul?'Этот источник жара не подходит.':'Жар подходит.')+(sim.waitingUnits?' В чане ждёт выдачи: '+sim.waitingUnits+'.':'')+'</p>'+
  '<div class="simGrid">'+RECIPES.map((r,i)=>'<button data-rec="'+i+'" class="'+(i===sim.recipe?'sel':'')+'">'+r.name+'</button>').join('')+'</div>'+
  '<p class="muted" style="margin-top:8px">'+rec.desc+'</p></div>'+
 
@@ -1593,7 +1606,8 @@ function simPanel(){
 
  '<div class="simCard"><h3><span>Журнал цеха</span></h3><div class="simLog">'+(sim.log.length?sim.log.map(l=>'<div>'+escaped(l)+'</div>').join(''):'<div>Подкиньте топливо, следите за давлением и помешивайте в золотых окнах.</div>')+'</div></div>';
 
- $$('[data-rec]').forEach(b=>b.onclick=()=>{sim.recipe=+b.dataset.rec;simRebuild();simPanel()});
+ $('#simProduct').onchange=e=>{if(sim.progress>0||sim.handRemaining>0||sim.waitingUnits>0||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0){e.target.value=String(sim.product);return notify('Сначала завершите и заберите текущий замес.')}sim.product=+e.target.value;simPanel()};
+ $$('[data-rec]').forEach(b=>b.onclick=()=>{if(sim.waitingUnits>0||sim.handRemaining>0||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0)return notify('Сначала заберите готовые предметы из текущего модуля.');sim.recipe=+b.dataset.rec;simRebuild();simPanel()});
  $$('[data-rm]').forEach(b=>b.onclick=()=>{sim.room=+b.dataset.rm;simPanel()});
  action('operatorAssign',()=>{const a=rigInfo.vats[0],find=id=>blocks.find(b=>at(b)===document.querySelector(id)?.value);if(!appoint(a,find('#opInput'),find('#opOut')))return notify('Выбери два допустимых сундука.');simPanel();});action('operator',()=>{worker.enabled=false;worker.assignment=null;worker.body=null;worker.brush=null;simRebuild();simPanel()});action('opExample',chooseExamples);
  const brush=document.querySelector('#opBrush');if(brush){brush.onpointerdown=e=>{brush.setPointerCapture?.(e.pointerId);startBrush()};brush.onpointerup=brush.onpointercancel=()=>{brushClock(performance.now());worker.brush=null};brush.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();startBrush()}};brush.onkeyup=()=>{brushClock(performance.now());worker.brush=null};}action('opAxe',()=>{if(worker.soot>0)return notify('Сначала полностью очисти голема от копоти.');worker.rust=Math.max(0,worker.rust-.34);simPanel()});

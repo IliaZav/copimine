@@ -100,7 +100,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         var state=s.level.getBlockState(pos);
         if(!BrewGraph.isPhysicalValve(state)||!state.hasProperty(BlockStateProperties.POWERED))return;
         var id=pendingLever.remove(pos);
-        boolean powered=state.getValue(BlockStateProperties.POWERED);
+        var support=FactoryFittings.support(pos,state);boolean powered=state.getValue(BlockStateProperties.POWERED)||FactoryFittings.driven(s.level,support,pos);
         if(powered==s.valveOpen)return;
         s.valveOpen=powered;
         // Vanilla player or external block change: user/redstone owns the resulting position.
@@ -111,10 +111,19 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     public static final class Still {
         public final ServerLevel level;
         public BrewGraph.Topology topo;
-        int portions=1, pendingUnits, jacket;
+        int portions=1, pendingUnits, jacket; final BranchSlots branch=new BranchSlots(); final java.util.Map<BlockPos,InlineTaps.Seat> inlineValves=new java.util.LinkedHashMap<>();
+        StillCircuit circuit;
+        List<FactoryHoppers.Port> hopperPorts=List.of();List<BlockPos> flues=List.of();
+        StillCircuit.Port mouth,wheel; List<ModuleCasings.Skin> sleeves=List.of();
+        ModuleCasings.Skin housing(BlockPos p){for(var h:sleeves)if(h.casing().contains(p))return h;return null;}
+        BlockPos actionValve(){return wheel==null?topo.valvePos():wheel.pos();}
+        BlockPos atMachine(BlockPos core){if(core!=null)for(var h:sleeves)if(core.equals(h.core())&&h.hatch()!=null)return h.hatch().pos();return core;}
+        boolean ownsWork(BlockPos p){return topo.containsStructureBlock(p)||housing(p)!=null;}
+        BlockPos workMouth(){return mouth==null?anchor():mouth.pos();}
         void manifold(BrewGraph.Topology layout){
             topo=layout;
-            jacket=0;
+            sleeves=ModuleCasings.views(level,StillCircuit.nodes(layout));gates=InlineTaps.frames(this,layout,sleeves);circuit=StillCircuit.trace(level,layout,sleeves,gates);mouth=StillCircuit.service(level,layout.vats(),layout.shell(),layout.pipes(),layout.valvePos());wheel=StillCircuit.remoteWheel(level,layout.valvePos(),layout.shell(),mouth);
+            hopperPorts=FactoryHoppers.locate(this);flues=BrewFlues.find(level,layout.vats(),layout.shell());jacket=0;
             if(layout.pipes().isEmpty())return;
             var frame=toFrame(false);
             if(frame.receivers().isEmpty())return;
@@ -126,6 +135,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         public String recipeId = BrewPalette.RAW_ID;
         public int mixTint = 0x5E9AC7;
         public int targetTint = 0x6AA86D;
+        boolean legacyPaidRoute;
         public int fuelTicks = 0;
         public int maxFuelTicks = 2400;
         public float temperature = 0.08f; // 0..1.2
@@ -140,8 +150,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         public long autoValveNext=0;
         public int yieldCap = 2;
         public boolean active = false;
-        public boolean commissioned = false;
-        public String boundsProblem; // rechecked from loaded physical blocks, never persisted
+        public boolean commissioned = false; boolean legacyLongBank;Set<BlockPos> legacyVats=Set.of();
+        List<FactoryFittings.Gate> gates=List.of(); List<FactoryFittings.Meter> lastGauges=List.of(); public String boundsProblem; // rechecked from loaded physical blocks, never persisted
         BlockPos commissionedLeverPos;
         BlockState commissionedLeverState;
         public boolean ruined = false;
@@ -207,7 +217,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         public BlockPos anchor() { return topo.anchor(); }
 
         public boolean isSleeping() {
-            boolean idle = ingredientKeys.isEmpty() && !active && fuelTicks <= 0 && temperature <= 0.14f && pressure <= 0.01f
+            boolean idle = branch.empty()&&ingredientKeys.isEmpty() && !active && fuelTicks <= 0 && temperature <= 0.14f && pressure <= 0.01f
                 && barrelFill <= 0.001f && powderFill <= 0.001f && rackHerbs <= 0 && !pressLoaded;
             if (!idle) return false;
             if (commissioned && lit(this) && water(this) > 0) return false;
@@ -242,7 +252,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             var modules=new ArrayList<BrewWire.Receiver>(4);
             if(topo.barrelPos()!=null)modules.add(new BrewWire.Receiver(topo.barrelPos(),BrewGraph.OUT_BARREL,barrelFill,barrelFill>0?barrelTint:mixTint));
             if(topo.powderPos()!=null)modules.add(new BrewWire.Receiver(topo.powderPos(),BrewGraph.OUT_POWDER,powderFill,powderTint));
-            if(topo.rackPos()!=null)modules.add(new BrewWire.Receiver(topo.rackPos(),BrewGraph.OUT_RACK,rackInfuse,rackTint));
+            if((BrewGraph.offersHerbs()||rackHerbs>0)&&topo.rackPos()!=null)modules.add(new BrewWire.Receiver(topo.rackPos(),BrewGraph.OUT_RACK,rackInfuse,rackTint));
             if(topo.pressPos()!=null)modules.add(new BrewWire.Receiver(topo.pressPos(),BrewGraph.OUT_PRESS,pressLoaded?.25f+.25f*pressHits:0f,pressTint));
             return new BrewWire.StillFrame(
                 topo.anchor(),
@@ -347,7 +357,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                         if (s.temperature > 0.25f) {
                             sl.playSound(null, s.anchor(), SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.55f, 1.35f);
                         }
-                        boolean hasOutputs = s.barrelFill > 0.001f || s.powderFill > 0.001f || s.rackHerbs > 0 || s.pressLoaded;
+                        boolean hasOutputs = !s.branch.empty() || s.barrelFill > 0.001f || s.powderFill > 0.001f || s.rackHerbs > 0 || s.pressLoaded;
                         if (!s.active && !hasOutputs) {
                             s.fuelTicks = 0;
                             removeStill(s);
@@ -405,12 +415,20 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         return null;
     }
 
+    /** Shared *functional* cells are a build error, not authorization for whichever anchor was ticked last. */
+    private boolean sharesCircuit(ServerLevel level,BrewGraph.Topology t,Still self) {
+        if(stills.size()< (self==null?1:2))return false;
+        var cells=new HashSet<BlockPos>(t.pipes());cells.addAll(t.vats());cells.addAll(StillCircuit.nodes(t).values());
+        for(var p:cells){var owner=findStillAt(level,p);if(owner!=null&&owner!=self&&owner.commissioned&&(owner.topo.pipes().contains(p)||owner.topo.vats().contains(p)||StillCircuit.nodes(owner.topo).containsValue(p)||owner.housing(p)!=null))return true;}
+        return false;
+    }
+
     private Still getOrCreateStill(ServerLevel level, BlockPos cauldronPos, long nowTick) {
         Still existing = findStillAt(level, cauldronPos);
         if (existing != null) return existing;
         if(checkpoint.reserved(level,cauldronPos))return null;
         BrewGraph.Topology topo = BrewGraph.scan(level, cauldronPos);
-        if (topo == null || topo.heatBeds().isEmpty()) return null;
+        if (topo == null || topo.heatBeds().isEmpty() || sharesCircuit(level,topo,null)) return null;
         for(var vat:topo.vats()){
             var existingVat=findStillAt(level,vat);
             if(existingVat!=null){
@@ -436,7 +454,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     }
 
     boolean installCheckpoint(Still s){
-        if(stills.containsKey(s.anchor())||!loaded(s))return false;
+        if(stills.containsKey(s.anchor())||!loaded(s)||sharesCircuit(s.level,s.topo,null))return false;
         stills.put(s.anchor(),s);indexStill(s);rooms.attachOrMerge(s.level,s.anchor(),s.topo.exhausts(),s.level.getGameTime());
         sequence.accumulateAndGet(Math.max(Math.max(s.batchTimestamp,s.barrelStamp),Math.max(Math.max(s.rackStamp,s.powderStamp),s.pressStamp)),Math::max);return true;
     }
@@ -451,6 +469,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         for (BlockPos p : s.topo.glass()) blockToAnchor.put(p, s.anchor());
         for (BlockPos p : s.topo.cask()) blockToAnchor.put(p, s.anchor());
         for (BlockPos p : s.topo.heatBeds()) blockToAnchor.put(p, s.anchor());
+        for(var a:s.topo.branches())blockToAnchor.putIfAbsent(a.core(),s.anchor());
+        for (var h:s.sleeves) for(var p:h.casing())blockToAnchor.putIfAbsent(p,s.anchor());
         if (s.topo.valvePos() != null) blockToAnchor.put(s.topo.valvePos(), s.anchor());
         if (s.topo.tapPos() != null) blockToAnchor.put(s.topo.tapPos(), s.anchor());
         if (s.topo.barrelPos() != null) blockToAnchor.put(s.topo.barrelPos(), s.anchor());
@@ -462,7 +482,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     record Reserve(byte kind,float charge,int fuel){}
     private final Map<Site,Reserve> reserves=new LinkedHashMap<>();
     private boolean dismantle(ServerPlayer player,Still s){
-        if(s.active||s.pendingUnits>0||s.rackReady>0||!s.ingredientKeys.isEmpty()||s.barrelFill>.001f||s.powderFill>.001f||s.rackHerbs>0||s.pressLoaded){
+        if(!s.branch.empty()||s.active||s.pendingUnits>0||s.rackReady>0||!s.ingredientKeys.isEmpty()||s.barrelFill>.001f||s.powderFill>.001f||s.rackHerbs>0||s.pressLoaded){
             sendHint(player,"Сначала забери продукцию или слей смесь ведром с Shift");
             return false;
         }
@@ -473,6 +493,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         }
         // Return the original lever (side, attachment and powered state). Never overwrite a builder's replacement.
         restoreOwnedValve(s);
+        InlineTaps.refund(player,s);
         golems.detach(s);
         removeStill(s);
         s.level.playSound(null,s.anchor(),SoundEvents.COPPER_BULB_TURN_OFF,SoundSource.BLOCKS,.75f,.9f);
@@ -524,8 +545,14 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             removeStill(s);
             return;
         }
-        s.boundsProblem=BrewGraph.limitReason(s.level,next);
+        s.boundsProblem=sharesCircuit(s.level,next,s)?"Одна труба у двух заводов · раздели линии":BrewGraph.limitReason(s.level,next,s.legacyLongBank&&s.legacyVats.equals(Set.copyOf(next.vats())));
         if(s.boundsProblem!=null){s.lastTopologyTick=nowTick;return;} // keep original identity, ingredients and output buffers
+        if(!s.branch.valid(next)||(s.barrelFill>.001f&&!Objects.equals(s.topo.barrelPos(),next.barrelPos())) ||
+           (s.powderFill>.001f&&!Objects.equals(s.topo.powderPos(),next.powderPos())) ||
+           (s.pressLoaded&&!Objects.equals(s.topo.pressPos(),next.pressPos())) ||
+           ((s.rackHerbs>0||s.rackReady>0)&&!Objects.equals(s.topo.rackPos(),next.rackPos()))){
+            s.boundsProblem="Партия сохранена · восстанови трубу к загруженному модулю";s.lastTopologyTick=nowTick;return;
+        }
         BlockPos oldAnchor = s.anchor();
         if(!Objects.equals(s.topo.barrelPos(),next.barrelPos())){s.barrelFill=0;s.barrelAgingTicks=0;s.barrelAgingTier=0;}
         if(!Objects.equals(s.topo.powderPos(),next.powderPos()))s.powderFill=0;
@@ -565,7 +592,10 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         var held=sp.getItemInHand(hand);
         var world=(ServerLevel)level;
         if(BrewBlueprintModule.isBlueprintItem(held))return InteractionResult.PASS;
-        boolean input=BrewGraph.isCauldron(level.getBlockState(pos))&&findStillAt(world,pos)!=null&&recipeInput(held);
+        var physical=findStillAt(world,pos);
+        if(physical!=null&&physical.commissioned&&(held.isEmpty()||held.is(Items.LEVER))&&InlineTaps.candidate(physical,pos)){
+            var res=InlineTaps.interact(sp,world,hit,physical,held);if(res!=InteractionResult.PASS){if(res==InteractionResult.SUCCESS){physical.manifold(physical.topo);broadcastStill(physical,false);}return res;}}
+        boolean input=physical!=null && (BrewGraph.isCauldron(level.getBlockState(pos)) || physical.mouth!=null&&physical.mouth.pos().equals(pos)) && recipeInput(held);
         if(!input&&(held.is(Items.CAULDRON)||(held.getItem() instanceof net.minecraft.world.item.BlockItem item && component(item.getBlock().defaultBlockState())))){
             changed(world,pos.relative(hit.getDirection()));
             changed(world,pos);
@@ -611,6 +641,33 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
 
         BlockState state = sl.getBlockState(pos);
 
+        var housingOwner=findStillAt(sl,pos);
+        if(housingOwner!=null&&!BrewGraph.isCauldron(state)){
+            var part=housingOwner.housing(pos);
+            if(part!=null){
+                if(housingOwner.lastTopologyTick!=nowTick)refreshTopology(housingOwner,nowTick);
+                if(housingOwner.boundsProblem!=null){sendHint(sp,housingOwner.boundsProblem);return InteractionResult.SUCCESS;}
+                part=housingOwner.housing(pos);if(part==null)return InteractionResult.PASS;
+                if(part.hatch()!=null && pos.equals(part.hatch().pos())&&!stack.is(Items.IRON_INGOT))return handleInteract(sp,sl,part.core(),hand,stack);
+                if(stack.isEmpty() && (part.windows().containsKey(pos) || part.hatch()!=null&&pos.equals(part.hatch().pos()))){sendHint(sp,inspect(housingOwner,part.core()));return InteractionResult.SUCCESS;}
+                return InteractionResult.PASS;
+            }
+        }
+        if(!BrewGraph.isCauldron(state) && !stack.isEmpty() && !stack.is(Items.BRUSH) && !stack.is(Items.PAPER)) {
+            var owner=findStillAt(sl,pos);
+            if(owner!=null && owner.mouth!=null && pos.equals(owner.mouth.pos())){
+                if(owner.lastTopologyTick!=nowTick)refreshTopology(owner,nowTick);
+                if(owner.boundsProblem!=null){sendHint(sp,owner.boundsProblem);return InteractionResult.SUCCESS;}
+                if(owner.mouth!=null && pos.equals(owner.mouth.pos())){
+                    if(!sp.isShiftKeyDown()&&BrewPalette.heatChargeGain(owner.heatKind,stack)>0&&!nextIngredient(owner,BrewRecipeBridge.ingredientKey(stack)) && !owner.topo.heatBeds().isEmpty())
+                        return handleInteract(sp,sl,owner.topo.heatBeds().getFirst(),hand,stack);
+                    return handleInteract(sp,sl,owner.anchor(),hand,stack);
+                }
+            }else if(owner==null && sp.isShiftKeyDown()&&stack.is(Items.IRON_INGOT)&&BrewGraph.isStrongShell(state)){
+                var vat=BrewGraph.findNearbyCauldronSeed(sl,pos);if(vat!=null){var t=BrewGraph.scan(sl,vat);
+                  if(t!=null){var m=StillCircuit.service(sl,t.vats(),t.shell(),t.pipes(),t.valvePos());if(m!=null&&pos.equals(m.pos()))return handleInteract(sp,sl,vat,hand,stack);}}
+            }
+        }
         // 1. Wash soot/condensation with wet sponge / sponge / water bucket on any stained wall.
         if((stack.is(Items.BRUSH)||stack.is(Items.PAPER))&&!BrewGraph.isCauldron(state)){
             var res=rooms.sample(sl,pos);
@@ -654,7 +711,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         if(s==null&&stack.isEmpty()&&!sp.isShiftKeyDown()){
             var preview=previewAt(sl,pos);
             if(preview!=null&&preview.topo.shell().contains(pos)&&!pos.equals(preview.topo.valvePos())){
-                sendHint(sp,"Собрано · чаны "+preview.topo.vatCount()+"/9 · трубы "+preview.topo.pipeSpan()+"/64 · "+(water(preview)==0?"Налей воду":"Shift+ПКМ железным слитком по котлу"));
+                sendHint(sp,"Собрано · чаны "+preview.topo.vatCount()+"/25 · трубы "+preview.topo.pipeSpan()+"/64 · "+(water(preview)==0?"Налей воду":"Shift+ПКМ железным слитком по котлу"));
                 return InteractionResult.SUCCESS;
             }
         }
@@ -665,10 +722,13 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             s=findStillAt(sl,pos);
         }
         if (s != null) {
-            if(sp.isShiftKeyDown()&&stack.is(Items.IRON_INGOT)&&s.commissioned){
+            if(sp.isShiftKeyDown()&&stack.is(Items.IRON_INGOT)&&s.commissioned && (s.topo.vats().contains(pos)||s.mouth!=null&&s.mouth.pos().equals(pos))){
                 lastFxActionTick.put(sp.getUUID(),(int)nowTick);
                 dismantle(sp,s);
                 return InteractionResult.SUCCESS;
+            }
+            if(s.wheel!=null&&pos.equals(s.wheel.pos())&&(stack.isEmpty()||BrewPalette.isWrenchOrValveItem(stack))&&!sp.isShiftKeyDown()){
+                golemSetValve(s,!s.valveOpen);s.autoValveOwned=false;lastFxActionTick.put(sp.getUUID(),(int)nowTick);return InteractionResult.SUCCESS;
             }
             if (s.topo.hasPhysicalValve() && pos.equals(s.topo.valvePos())) {
                 pendingLever.put(pos,sp.getUUID());
@@ -699,6 +759,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                     +"% · клапан "+(s.valveOpen?"открыт":"закрыт")+" · готовность "+Math.round(100*s.progress)+"%");
                 return InteractionResult.SUCCESS;
             }
+            if(s.topo.branches().stream().anyMatch(edge->pos.equals(edge.core()))){if(!currentRoute(s,nowTick))return InteractionResult.FAIL;
+                var rr=s.branch.use(this,s,pos,sp,stack,nowTick);if(rr!=InteractionResult.PASS)broadcastStill(s,false);return rr;}
             // Barrel output: bottle finished distillate with aging bonus!
             if (pos.equals(s.topo.barrelPos())) {
                 if (stack.is(Items.GLASS_BOTTLE) && s.barrelFill >= 0.24f) {
@@ -735,8 +797,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 return InteractionResult.SUCCESS;
             }
             // Smoking rack: hang herbs, or roll infused herbs with paper!
-            if (pos.equals(s.topo.rackPos())) {
-                if (BrewPalette.isSmokeHerb(stack) && s.rackHerbs < 4 && s.rackReady==0) {
+            if (pos.equals(s.topo.rackPos())&&(BrewGraph.offersHerbs()||s.rackHerbs>0)) {
+                if (BrewGraph.offersHerbs() && BrewPalette.isSmokeHerb(stack) && s.rackHerbs < 4 && s.rackReady==0) {
                     lastFxActionTick.put(sp.getUUID(), (int) nowTick);
                     if (!sp.getAbilities().instabuild) stack.shrink(1);
                     s.rackHerbs++;
@@ -763,9 +825,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             }
             // Tablet press (anvil / smithing table): load binder/powder, then 3 manual hammer strikes!
             if (pos.equals(s.topo.pressPos())) {
-                if (!s.pressLoaded && !stack.isEmpty() && (stack.is(Items.SUGAR) || stack.is(Items.GLOWSTONE_DUST)
-                    || stack.is(Items.QUARTZ) || isBrewPowder(stack)
-                    || BrewPalette.isSmokeHerb(stack) || stack.is(Items.BONE_MEAL))) {
+                if (!s.pressLoaded && pressInput(stack)) {
                     lastFxActionTick.put(sp.getUUID(), (int) nowTick);
                     s.pressLoaded = true;
                     s.pressHits = 0;
@@ -783,6 +843,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                     return InteractionResult.SUCCESS;
                 }
                 if (s.pressLoaded) {
+                    if(s.pressHits>=2&&FactoryHoppers.presentOutput(s,4)&&!FactoryHoppers.room(s,4,buildProductStack(s.pressRecipeId,BrewGraph.OUT_PRESS,(byte)0,s.pressQuality,s.pressStamp))){sendHint(sp,"Выход пресса заполнен или заблокирован");return InteractionResult.SUCCESS;}
                     lastFxActionTick.put(sp.getUUID(), (int) nowTick);
                     if(nowTick-s.lastPress<9)return InteractionResult.SUCCESS;
                     s.lastPress=nowTick;
@@ -794,7 +855,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                         s.pressHits = 0;
                         ItemStack pills = buildProductStack(s.pressRecipeId, BrewGraph.OUT_PRESS, (byte) 0, s.pressQuality, s.pressStamp);
                         pills.setCount(1);
-                        int produced=pills.getCount();giveOrDrop(sp, pills);
+                        int produced=pills.getCount();if(!FactoryHoppers.emit(s,4,pills))giveOrDrop(sp,pills);
                         sl.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.9f, 1.4f);
                         sendHint(sp, "Отпрессовано таблеток: " + produced);
                     } else {
@@ -833,7 +894,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             if (seed != null) {
                 BrewGraph.Topology probe = BrewGraph.scan(sl, seed);
                 if (probe != null) {
-                    String overflow=BrewGraph.limitReason(sl,probe);
+                    String overflow=sharesCircuit(sl,probe,null)?"Линия уже принадлежит соседнему заводу · раздели трубы":BrewGraph.limitReason(sl,probe);
                     if(overflow!=null){sendHint(sp,overflow);return InteractionResult.SUCCESS;}
                     boolean directCauldron = BrewGraph.isCauldron(state);
                     boolean onRigBlock = directCauldron || probe.shell().contains(pos) || probe.pipes().contains(pos)
@@ -948,16 +1009,13 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             }
             // Hand bottling follows exactly the same paid yield as a barrel. One real bottle, one real unit;
             // the rest, signed with the same batch, remains in the vat and survives a restart.
-            if(s.active&&s.progress>=1&&s.topo.barrelPos()==null&&s.topo.powderPos()==null
-               &&s.rackHerbs==0&&stack.is(Items.GLASS_BOTTLE)){
-                lastFxActionTick.put(sp.getUUID(),(int)nowTick);
-                int ready=completedUnits(s);
-                if(!sp.getAbilities().instabuild)stack.shrink(1);
-                giveOrDrop(sp,buildProductStack(s.recipeId,BrewGraph.OUT_BARREL,(byte)0,s.quality,s.batchTimestamp));
-                s.pendingUnits=ready-1;
-                sl.playSound(null,pos,SoundEvents.BOTTLE_FILL,SoundSource.BLOCKS,.95f,1.05f);
-                sendEvent(sl,pos,BrewWire.EV_BOTTLE,s.mixTint,1,0);
-                if(s.pendingUnits==0)finishBatchReset(sl,s);else{broadcastStill(s,false);sendHint(sp,"В чане осталось: "+s.pendingUnits);}
+            if (canBottleVat(s) && stack.is(Items.GLASS_BOTTLE)) {
+                ItemStack out = collectVatBottle(s, pos);
+                if (out.isEmpty()) return InteractionResult.PASS;
+                lastFxActionTick.put(sp.getUUID(), (int)nowTick);
+                if (!sp.getAbilities().instabuild) stack.shrink(1);
+                giveOrDrop(sp, out);
+                if (s.pendingUnits > 0) sendHint(sp, "В чане осталось: " + s.pendingUnits);
                 return InteractionResult.SUCCESS;
             }
             // Adding an ingredient (requires water in vat!) wakes/creates the still!
@@ -1004,7 +1062,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         int purPct = Math.round(s.topo.pipePurityBonus() * 100f);
         int fuelPct = Math.round(s.topo.fuelEfficiency() * 100f);
         String heatTag = BrewPalette.heatSourceLabel(s.heatKind) + " " + Math.round(s.heatCharge * 100f) + "%";
-        String summary = "Завод запущен · " + heatTag + " · чаны " + s.topo.vatCount() + "/9 · трубы " + s.topo.pipeSpan()
+        String summary = "Завод запущен · " + heatTag + " · чаны " + s.topo.vatCount() + "/25 · трубы " + s.topo.pipeSpan()
             + "/64 (охл. +" + coolPct + "%, чист. +" + purPct + "%) · топливо -" + fuelPct + "% · "
             + mixer + " · пар: " + exhaust;
         sendHint(sp, summary);
@@ -1193,7 +1251,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     private void repeat(ServerPlayer sp,Still s){
         int cap=capacity(s);
         if(s.progress>=.5f){sendHint(sp,"Добавлять порции можно до 50% варки");return;}
-        if(s.portions>=cap){sendHint(sp,"Порций "+s.portions+" · "+(cap>=9?"котёл полон":"добавь рядом чан с водой"));return;}
+        if(s.portions>=cap){sendHint(sp,"Порций "+s.portions+" · "+(cap>=25?"котёл полон":"добавь рядом чан с водой"));return;}
         if(BrewPalette.isRuinedId(s.recipeId)||s.ruined||s.samples.size()!=s.ingredientKeys.size()||s.samples.isEmpty()){
             sendHint(sp,"Сначала собери подходящий рецепт и проверь жар");return;
         }
@@ -1416,6 +1474,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 if (stills.get(s.anchor())!=s) continue;
             }
             if(s.boundsProblem!=null)continue;
+            FactoryHoppers.update(this,s,now);
             if (s.isSleeping()) {
                 toRemove.add(s);
                 continue;
@@ -1476,7 +1535,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                     s.commissioned = false;
                     // Preserve paid inputs until the owner relights and recommissions or flushes.
                     if(!s.ingredientKeys.isEmpty())continue;
-                    boolean hasOutputs = s.barrelFill > 0.001f || s.powderFill > 0.001f || s.rackHerbs > 0 || s.pressLoaded;
+                    boolean hasOutputs = !s.branch.empty() || s.barrelFill > 0.001f || s.powderFill > 0.001f || s.rackHerbs > 0 || s.pressLoaded;
                     if (!hasOutputs) {
                         toRemove.add(s);
                         continue;
@@ -1573,27 +1632,29 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 }
 
                 // Only commit a completed batch once. Full receivers apply back-pressure.
-                if(s.progress>=1f&&water>0&&s.topo.primaryOutputKind()!=BrewGraph.OUT_NONE){
+                if(s.progress>=1f&&water>0&&(s.topo.primaryOutputKind()!=BrewGraph.OUT_NONE||s.rackHerbs>0&&s.topo.rackPos()!=null)&&currentRoute(s,now)){
                     int units=completedUnits(s);
                     boolean accepted=false;
                     // Reserve real units for cured herbs. Ambient steam alone must never mint extra products.
-                    if(s.topo.rackPos()!=null&&s.rackReady==0&&s.rackHerbs>0&&units>0){
+                    if((s.circuit.rootFeeds(BrewGraph.OUT_RACK)||!BrewGraph.offersHerbs()&&s.rackHerbs>0)&&s.topo.rackPos()!=null&&s.rackReady==0&&s.rackHerbs>0&&units>0){
                         int reserve=(s.topo.barrelPos()!=null&&s.barrelFill<.001f?1:0)+(s.topo.powderPos()!=null&&s.powderFill<.001f?1:0);
                         s.rackReady=Math.min(s.rackHerbs,Math.max(1,units-reserve));
                         units-=s.rackReady;
                         s.rackStamp=s.batchTimestamp;s.rackRecipe=s.recipeId;s.rackQuality=s.quality;
                         s.rackTint=s.targetTint;accepted=true;
                     }
-                    if(s.topo.barrelPos()!=null&&s.barrelFill<.001f&&units>0){
-                        int take=Math.min(s.topo.powderPos()==null?4:Math.max(1,units-1),Math.min(4,units));
-                        s.barrelFill=take*.25f;units-=take;
+                    boolean bank=!s.legacyPaidRoute&&!s.topo.branches().isEmpty();
+                    if(bank){int taken=s.branch.distribute(s,units);units-=taken;accepted|=taken>0;}
+                    if(!bank&&(s.legacyPaidRoute||BrewGraph.finalForm(s.recipeId)==BrewGraph.OUT_BARREL)&&s.circuit.rootFeeds(BrewGraph.OUT_BARREL)&&s.topo.barrelPos()!=null&&(s.barrelFill<.001f||!s.legacyPaidRoute&&s.barrelStamp==s.batchTimestamp&&s.barrelFill<.999f)&&units>0){
+                        int take=Math.min(s.legacyPaidRoute&&s.topo.powderPos()!=null?Math.max(1,units-1):4,Math.min(4-Math.round(s.barrelFill*4),units));
+                        s.barrelFill+=take*.25f;units-=take;
                         s.barrelStamp=s.batchTimestamp;s.barrelQuality=s.quality;
                         s.barrelRecipeId=s.recipeId;s.barrelTint=s.targetTint;
                         s.barrelAgingTicks=0;s.barrelAgingTier=0;accepted=true;
                     }
-                    if(s.topo.powderPos()!=null&&s.powderFill<.001f&&units>0){
-                        int take=Math.min(2,units);
-                        s.powderFill=take*.5f;units-=take;
+                    if(!bank&&(s.legacyPaidRoute||BrewGraph.finalForm(s.recipeId)!=BrewGraph.OUT_BARREL)&&s.circuit.rootFeeds(BrewGraph.OUT_POWDER)&&s.topo.powderPos()!=null&&(s.powderFill<.001f||!s.legacyPaidRoute&&s.powderStamp==s.batchTimestamp&&s.powderFill<.999f)&&units>0){
+                        int take=Math.min(2-Math.round(s.powderFill*2),units);
+                        s.powderFill+=take*.5f;units-=take;
                         s.powderStamp=s.batchTimestamp;s.powderQuality=s.quality;
                         s.powderRecipeId=s.recipeId;s.powderTint=BrewPalette.blendTint(s.targetTint,0xF5F8FC,.45f);accepted=true;
                     }
@@ -1644,6 +1705,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 } else {s.boilTimer=0;s.overstoke=0;}
             }
 
+            // Run downstream first: no unit can cross two machines on the same tick.
+            if(now%20==0)stepCircuit(s,now);
             // Barrel aging (I -> II -> III)
             if (s.barrelFill >= 0.24f && s.barrelAgingTier < 3) {
                 s.barrelAgingTicks++;
@@ -1786,6 +1849,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             broadcastStill(s,false);
             return;
         }
+        s.legacyPaidRoute=false;
         s.samples.clear();
         s.active = false;
         s.ruined = false;
@@ -1862,7 +1926,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         return tag.getLongOr("cm_brew_timestamp",0)>0 && BrewPalette.productSuffix(BrewGraph.OUT_POWDER).equals(tag.getStringOr("cm_brew_form",""));
     }
 
-    private ItemStack buildProductStack(String id, byte outputKind, byte agingTier, float quality, long batchTs) {
+    ItemStack buildProductStack(String id, byte outputKind, byte agingTier, float quality, long batchTs) {
         String resolvedId = BrewPalette.isRuinedId(id) ? BrewPalette.ZHUZEVO_ID : id;
         boolean isZhuzevo = BrewPalette.ZHUZEVO_ID.equals(resolvedId);
         ItemStack real = BrewRecipeBridge.createProduct(resolvedId, 1);
@@ -1884,16 +1948,17 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         var existing = stack.get(DataComponents.CUSTOM_DATA);
         CompoundTag tag = existing == null ? new CompoundTag() : existing.copyTag();
         tag.putString("cm_brew_id", resolvedId);
-        tag.putString("cm_brew_form", suffix);
+        tag.putString("cm_brew_form", suffix);tag.putInt("cm_brew_route_version",1);
         tag.putInt("cm_brew_aging", isZhuzevo ? 0 : agingTier);
         tag.putInt("cm_brew_quality", pct);
         tag.putString("cm_brew_batch", batchCode);tag.putLong("cm_brew_timestamp",batchTs);
+        if(outputKind==BrewGraph.OUT_POWDER&&BrewGraph.finalForm(resolvedId)==BrewGraph.OUT_PRESS){tag.putBoolean("cm_brew_intermediate",true);stack.set(DataComponents.CUSTOM_NAME,Component.literal(baseName+" (гранулят для пресса)"));}
         if (isZhuzevo) tag.putBoolean("cm_brew_ruined", true);
         stack.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
         return stack;
     }
 
-    private static void giveOrDrop(ServerPlayer sp, ItemStack stack) {
+    static void giveOrDrop(ServerPlayer sp, ItemStack stack) {
         if (!sp.getInventory().add(stack) && !stack.isEmpty()) {
             ItemEntity drop = new ItemEntity(sp.level(), sp.getX(), sp.getY() + 0.3, sp.getZ(), stack);
             drop.setTarget(sp.getUUID());
@@ -1930,6 +1995,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     }
 
     static String inspect(Still s,BlockPos pos) {
+        for(var b:s.topo.branches())if(b.core().equals(pos))return s.branch.description(s,pos);
         if(s.boundsProblem!=null)return s.boundsProblem;
         if(s.progress>=1&&s.active&&s.topo.vats().contains(pos)&&s.topo.barrelPos()==null&&s.topo.powderPos()==null&&s.rackHerbs==0)
             return "Готово: "+completedUnits(s)+" порц. · ПКМ пустой бутылкой или подвесь пучок на сушилку";
@@ -1949,7 +2015,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 case BrewGraph.STYLE_CASK -> "Дубовая бочка";
                 default -> "Медный котёл";
             };
-            return kind+" · чаны "+s.topo.vatCount()+"/9 · корпус "+s.topo.shell().size()+" · трубы "+s.topo.pipes().size()+"/64"+extras+" · жар "+Math.round(Math.min(100,s.temperature*100))+"% · давл. "+Math.round(Math.min(100,s.pressure*100))+"%";
+            return kind+" · чаны "+s.topo.vatCount()+"/25 · корпус "+s.topo.shell().size()+" · трубы "+s.topo.pipes().size()+"/64"+extras+" · жар "+Math.round(Math.min(100,s.temperature*100))+"% · давл. "+Math.round(Math.min(100,s.pressure*100))+"%";
         }
         if(pos.equals(s.topo.barrelPos())){
             if(s.barrelFill<.24f)return "Бочка пуста · дождись окончания варки";
@@ -1959,7 +2025,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 +(tier<3?" · до "+BrewPalette.agingRoman((byte)(tier+1))+" "+Math.max(0,(next-s.barrelAgingTicks+19)/20)+" с":"")+" · ПКМ бутылкой";
         }
         if(pos.equals(s.topo.powderPos()))return s.powderFill>=.45f?"Кристаллы ×"+Math.round(2*s.powderFill)+" · соскобли щёткой":"Лоток пуст · дождись кристаллов";
-        if(pos.equals(s.topo.rackPos()))return s.rackHerbs==0?"Сушилка · подвесь ламинарию":s.rackReady==0?"Пучки "+s.rackHerbs+"/4 · заверши варку":
+        if((BrewGraph.offersHerbs()||s.rackHerbs>0)&&pos.equals(s.topo.rackPos()))return s.rackHerbs==0?"Сушилка · подвесь ламинарию":s.rackReady==0?"Пучки "+s.rackHerbs+"/4 · заверши варку":
             s.rackInfuse>=.65f?"Готово ×"+s.rackReady+" · оберни бумагой":"Пропитка "+Math.round(s.rackInfuse*100)+"% · жди 65%";
         if(pos.equals(s.topo.pressPos()))return s.pressLoaded?"Пресс · "+s.pressHits+"/3 · ударь ПКМ":"Пресс · загрузи порошок, затем три удара ПКМ";
         if(s.topo.pipes().contains(pos))return "Трубы "+s.topo.pipeSpan()+"/64 · охл. +"+coolPct+"% · чист. +"+purPct+"% · клапан "+(s.valveOpen?"открыт":"закрыт")+" · "+valve;
@@ -1996,13 +2062,24 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         }
     }
 
+    private static boolean near(ServerPlayer p,BlockPos a) {
+        return p.distanceToSqr(a.getX()+.5,a.getY()+.5,a.getZ()+.5)<=34.0*34.0;
+    }
+    private static boolean nearVisiblePart(ServerPlayer p,BrewGraph.Topology t){
+        if(near(p,t.anchor()) || t.valvePos()!=null && near(p,t.valvePos()))return true;
+        for(var cell:t.pipes())if(near(p,cell))return true;
+        return false;
+    }
+
     private void broadcastStill(Still s, boolean remove) {
         BrewWire.StillFrame f = s.toFrame(remove);
-        BlockPos a = s.anchor();
-        for (ServerPlayer sp : s.level.players()) {
-            if (sp.distanceToSqr(a.getX() + 0.5, a.getY() + 0.5, a.getZ() + 0.5) <= 34.0 * 34.0) {
-                if(ServerPlayNetworking.canSend(sp,f.type()))ServerPlayNetworking.send(sp, f);
-            }
+        var gauges=remove?List.<FactoryFittings.Meter>of():FactoryFittings.instruments(s.level,s);
+        if(!gauges.equals(s.lastGauges)){Set<BlockPos> changed=new HashSet<>();for(var a:s.lastGauges)changed.add(a.backing());for(var a:gauges)changed.add(a.backing());s.lastGauges=gauges;
+            for(var q:changed)if(s.level.hasChunkAt(q))s.level.updateNeighbourForOutputSignal(q,s.level.getBlockState(q).getBlock());}
+        var panel=new FactoryFittings.Frame(s.anchor(),remove?List.of():s.gates,gauges);var forks=new BrewWire.BranchFrame(s.anchor(),remove?List.of():s.branch.readouts(s));
+        for(ServerPlayer sp:s.level.players())if(nearVisiblePart(sp,s.topo)){
+            if(!remove&&s.topo.vatCount()>9&&ServerPlayNetworking.canSend(sp,BrewWire.BankFrame.ID))ServerPlayNetworking.send(sp,new BrewWire.BankFrame(f));
+            else if(ServerPlayNetworking.canSend(sp,f.type()))ServerPlayNetworking.send(sp,f);if(ServerPlayNetworking.canSend(sp,FactoryFittings.Frame.ID))ServerPlayNetworking.send(sp,panel);if(ServerPlayNetworking.canSend(sp,BrewWire.BranchFrame.ID))ServerPlayNetworking.send(sp,forks);
         }
     }
 
@@ -2119,8 +2196,33 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         broadcastStill(s, false);
     }
 
+    boolean currentRoute(Still s,long now){
+        if(!loaded(s))return false;
+        if(s.lastTopologyTick!=now)refreshTopology(s,now);
+        return stills.get(s.anchor())==s && s.boundsProblem==null && s.commissioned;
+    }
+    void stepCircuit(Still s,long now){
+        if(!s.commissioned||s.boundsProblem!=null||s.suspended)return;
+        if((s.powderFill>=.49f && !s.pressLoaded || s.barrelFill>=.249f&&s.powderFill<=.501f) && !currentRoute(s,now))return;
+        if(!s.topo.branches().isEmpty()&&!s.legacyPaidRoute){if(currentRoute(s,now)&&s.branch.advance(s,now))broadcastStill(s,false);return;}
+        // Tube travel is paced by real length. Only equivalent units from the same signed batch may share a buffer.
+        int toPress=s.circuit.distance(BrewGraph.OUT_POWDER,BrewGraph.OUT_PRESS);
+        if(BrewGraph.finalForm(s.powderRecipeId)==BrewGraph.OUT_PRESS&&toPress>0 && now/20%Math.max(1,(toPress+3)/4)==0 && !s.pressLoaded && s.powderFill>=.49f){
+            s.powderFill=Math.max(0,s.powderFill-.5f);s.pressLoaded=true;s.pressHits=0;
+            s.pressStamp=s.powderStamp;s.pressTint=s.powderTint;s.pressRecipeId=s.powderRecipeId;s.pressQuality=s.powderQuality;
+            sendEvent(s.level,s.topo.pressPos(),BrewWire.EV_DROP_IN,s.pressTint,.45f,0);broadcastStill(s,false);
+        }
+        int toTray=s.circuit.distance(BrewGraph.OUT_BARREL,BrewGraph.OUT_POWDER);
+        if(s.legacyPaidRoute&&toTray>0 && now/20%Math.max(1,(toTray+3)/4)==0 && s.barrelFill>=.249f && s.powderFill<=.501f && (s.powderFill<.001f || s.powderStamp==s.barrelStamp)){
+            s.barrelFill=Math.max(0,s.barrelFill-.25f);s.powderFill=Math.min(1,s.powderFill+.5f);
+            s.powderStamp=s.barrelStamp;s.powderTint=BrewPalette.blendTint(s.barrelTint,0xF5F8FC,.45f);s.powderRecipeId=s.barrelRecipeId;s.powderQuality=s.barrelQuality;
+            sendEvent(s.level,s.topo.powderPos(),BrewWire.EV_SPLASH,s.powderTint,.4f,0);broadcastStill(s,false);
+        }
+    }
+
     static boolean wantsAutoValve(Still s,long now,boolean open) {
         if(!s.commissioned||s.topo.valvePos()==null||s.valveOpen==open)return false;
+        if(!open&&FactoryFittings.driven(s.level,FactoryFittings.support(s.topo.valvePos(),s.level.getBlockState(s.topo.valvePos())),s.topo.valvePos()))return false;
         if(open&&s.pressure>=.70f)return true; // emergency only; ignore the normal hold-off.
         if(now<s.autoValveNext)return false;
         return open ? s.pressure >= (s.active&&s.progress<1 ? .28f : .18f)
@@ -2133,6 +2235,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         if (s.topo.hasPhysicalValve()) {
             BlockState st = s.level.getBlockState(vp);
             if (!BrewGraph.isPhysicalValve(st)||!st.hasProperty(BlockStateProperties.POWERED))return;
+            if(!open&&FactoryFittings.driven(s.level,FactoryFittings.support(vp,st),vp))return;
             if (st.getValue(BlockStateProperties.POWERED)!=open) {
                 if(st.getBlock() instanceof net.minecraft.world.level.block.LeverBlock lever)lever.pull(st,s.level,vp,null);
                 else s.level.setBlock(vp,st.setValue(BlockStateProperties.POWERED,open),3);
@@ -2143,6 +2246,27 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         s.autoValveOwned=open;
         s.autoValveNext=s.level.getGameTime()+(open?80:60);
         onValveToggle(s.level, null, s, vp);
+    }
+
+    static boolean pressInput(ItemStack stack){if(!isBrewPowder(stack))return false;
+        var t=stack.get(DataComponents.CUSTOM_DATA).copyTag();return t.getBooleanOr("cm_brew_intermediate",false)||!t.contains("cm_brew_route_version")&&BrewGraph.finalForm(t.getStringOr("cm_brew_id",""))==BrewGraph.OUT_PRESS;
+    }
+    static boolean canBottleVat(Still s) {
+        return s.active && s.progress>=1f && (s.legacyPaidRoute?s.topo.barrelPos()==null&&s.topo.powderPos()==null:BrewGraph.finalForm(s.recipeId)==BrewGraph.OUT_BARREL) && s.rackHerbs==0;
+    }
+
+    /** One server-thread settlement shared by right click and the worker's completed pouring motion.
+     * Revalidate at contact: another player may have claimed the final unit while the worker walked. */
+    ItemStack collectVatBottle(Still s, BlockPos at) {
+        if (!canBottleVat(s)) return ItemStack.EMPTY;
+        int ready = completedUnits(s);
+        ItemStack out = buildProductStack(s.recipeId, BrewGraph.OUT_BARREL, (byte)0, s.quality, s.batchTimestamp);
+        if (out.isEmpty()) return ItemStack.EMPTY;
+        s.pendingUnits = ready - 1;
+        s.level.playSound(null, at, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, .95f, 1.05f);
+        sendEvent(s.level, at, BrewWire.EV_BOTTLE, s.mixTint, 1, 0);
+        if (s.pendingUnits == 0) finishBatchReset(s.level, s); else broadcastStill(s, false);
+        return out;
     }
 
     ItemStack golemCollectBarrel(Still s, ItemStack bottle) {
@@ -2179,7 +2303,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     }
 
     void golemLoadPress(Still s, ItemStack powder) {
-        if (s.pressLoaded || s.topo.pressPos() == null || !isBrewPowder(powder)) return;
+        if (s.pressLoaded || s.topo.pressPos() == null || !pressInput(powder)) return;
         s.pressLoaded = true;
         s.pressHits = 0;
         var material = powder.get(DataComponents.CUSTOM_DATA);
@@ -2196,6 +2320,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     ItemStack golemStrikePress(Still s, long nowTick) {
         if (!s.pressLoaded || s.topo.pressPos() == null) return ItemStack.EMPTY;
         if (nowTick - s.lastPress < 9) return ItemStack.EMPTY;
+        if(s.pressHits>=2&&FactoryHoppers.presentOutput(s,4)&&!FactoryHoppers.room(s,4,buildProductStack(s.pressRecipeId,BrewGraph.OUT_PRESS,(byte)0,s.pressQuality,s.pressStamp)))return ItemStack.EMPTY;
         s.lastPress = nowTick;
         s.pressHits++;
         s.level.playSound(null, s.topo.pressPos(), SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.85f, 0.9f + s.pressHits * 0.16f);
@@ -2206,7 +2331,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             ItemStack pills = buildProductStack(s.pressRecipeId, BrewGraph.OUT_PRESS, (byte) 0, s.pressQuality, s.pressStamp);
             s.level.playSound(null, s.topo.pressPos(), SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.BLOCKS, 0.85f, 1.4f);
             broadcastStill(s, false);
-            return pills;
+            return FactoryHoppers.emit(s,4,pills)?ItemStack.EMPTY:pills;
         }
         broadcastStill(s, false);
         return ItemStack.EMPTY;

@@ -1,6 +1,11 @@
 #version 330
 #extension GL_ARB_separate_shader_objects : require
-#moj_import <minecraft:globals.glsl>
+// Post-chain shaders are compiled by RenderPearl without the core shader import preprocessor.
+layout(std140) uniform Globals {
+    ivec3 CameraBlockPos; float GlintAlpha;
+    vec3 CameraOffset; float GameTime;
+    vec2 ScreenSize; int MenuBlurRadius; int UseRgss;
+};
 
 uniform sampler2D InSampler;
 layout(std140) uniform TripConfig {

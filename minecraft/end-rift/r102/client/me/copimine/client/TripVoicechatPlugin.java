@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Real-time Simple Voice Chat PCM DSP effects for all 12 elixirs (48 kHz mono 16-bit PCM):
  * - Chipmunk helium, Abyssal titan bass, Dalek 8-bit robot ring-mod, underwater jelly wobble,
- *   cathedral slapback echo, megaphone radio crunch, drunk pitch rollercoaster, ghostly chorus,
+ *   cathedral slapback echo, subtle harmonic warmth, drunk pitch rollercoaster, ghostly chorus,
  *   crackling fire demon, alien reverse-time glitch, fizzy bubble vibrato, and swamp frog croak!
  */
 public final class TripVoicechatPlugin implements VoicechatPlugin {
@@ -24,7 +24,7 @@ public final class TripVoicechatPlugin implements VoicechatPlugin {
         float lpState = 0.0f;
         float hpPrevIn = 0.0f;
         float hpPrevOut = 0.0f;
-        long lastUsedMs = System.currentTimeMillis();
+        String mode="";long lastUsedMs = System.currentTimeMillis();
     }
 
     private static final Map<UUID, SpeakerDsp> SPEAKERS = new ConcurrentHashMap<>();
@@ -36,30 +36,50 @@ public final class TripVoicechatPlugin implements VoicechatPlugin {
 
     @Override
     public void registerEvents(EventRegistration registration) {
-        registration.registerEvent(ClientReceiveSoundEvent.EntitySound.class, event -> {
-            UUID id = event.getEntityId();
-            String mode = TripVisuals.modeFor(id);
-            if (mode.isEmpty()) return;
-            short[] raw = event.getRawAudio();
-            if (raw == null || raw.length == 0) return;
-            SpeakerDsp dsp = SPEAKERS.computeIfAbsent(id, k -> new SpeakerDsp());
-            dsp.lastUsedMs = System.currentTimeMillis();
-            if (SPEAKERS.size() > 64) {
-                long cutoff = dsp.lastUsedMs - 30_000L;
-                SPEAKERS.entrySet().removeIf(e -> e.getValue().lastUsedMs < cutoff);
-            }
-            short[] processed = processFrame(raw, mode, dsp);
-            event.setRawAudio(processed);
+        registerIncoming(registration, () -> {
+            var player = net.minecraft.client.Minecraft.getInstance().player;
+            return player == null ? null : player.getUUID();
         });
     }
 
+    /** Local listener only. Remote players keep hearing the consumer's ordinary voice. */
+    static void registerIncoming(EventRegistration registration, java.util.function.Supplier<UUID> localPlayer) {
+        TripVisuals.onFinish(who->{if(who==null)SPEAKERS.clear();else SPEAKERS.remove(who);});
+        registration.registerEvent(ClientReceiveSoundEvent.EntitySound.class, event -> {
+            UUID speaker = event.getEntityId();
+            UUID listener = localPlayer.get();
+            if (listener == null || speaker == null) return;
+            String mode = TripVisuals.modeFor(speaker);
+            boolean euphoria = !listener.equals(speaker) && "SBP".equals(TripVisuals.modeFor(listener));
+            // Other elixirs retain their original per-speaker transforms. СБП is deliberately not transmitted.
+            if (mode.equals("SBP")) mode = "";
+            if (mode.isEmpty()) SPEAKERS.remove(speaker);
+            if (mode.isEmpty() && !euphoria) return;
+            short[] raw = event.getRawAudio();
+            if (raw == null || raw.length == 0) return;
+            short[] out = raw;
+            if (!mode.isEmpty()) {
+                String currentMode=mode;SpeakerDsp dsp=SPEAKERS.compute(speaker,(id,old)->{if(old!=null&&old.mode.equals(currentMode))return old;var d=new SpeakerDsp();d.mode=currentMode;return d;});
+                dsp.lastUsedMs = System.currentTimeMillis();
+                if (SPEAKERS.size() > 64) {
+                    long cutoff = dsp.lastUsedMs - 30_000L;
+                    SPEAKERS.entrySet().removeIf(entry -> entry.getValue().lastUsedMs < cutoff);
+                }
+                out = blend(raw,processFrame(raw,mode,dsp),TripVisuals.dspDepth(speaker));
+            }
+            // Stateless harmonic colouring has no residual audio on disconnect, expiry or level change.
+            event.setRawAudio(euphoria ? blend(out,EuphoriaTimbre.process(out),TripVisuals.dspDepth(listener)) : out);
+        });
+    }
+
+    static short[] blend(short[] dry,short[] fx,float value){if(Math.abs(value-1f)<.001f)return fx;if(value<=0)return dry;short[] m=new short[dry.length];for(int i=0;i<m.length;i++)m[i]=(short)Math.clamp(Math.round(dry[i]+(fx[i]-dry[i])*value),-32768,32767);return m;}
     static short[] processFrame(short[] in, String mode, SpeakerDsp dsp) {
         return switch (mode) {
             case "FETA", "TINY" -> resample(in, 1.56f); // Squeaky helium chipmunk!
             case "SOS", "GIANT" -> bassBoost(resample(in, 0.58f), dsp, 0.45f); // Giant booming bass demon!
             case "KOLA" -> tremolo(resample(in, 1.24f), dsp, 16.0, 0.52); // Fizzy bubbling chirp!
             case "GIRION" -> underwaterWobble(in, dsp); // Underwater jelly wobble!
-            case "SBP" -> megaphone(resample(in, 1.14f), dsp); // Punchy auctioneer megaphone radio!
+            case "SBP" -> in; // A listener-local effect; never colour the remote consumer as a speaker.
             case "DRUN", "RAINBOW" -> {
                 float p = 1.06f + 0.38f * (float) Math.sin(dsp.phase * 2.6);
                 dsp.phase += in.length / SAMPLE_RATE;

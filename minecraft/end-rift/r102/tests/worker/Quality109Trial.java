@@ -1,0 +1,22 @@
+package me.copimine.fabric.brew;
+import java.util.*;import me.copimine.fabric.narcotics.*;import me.copimine.fabric.auth.AuthModule;import net.fabricmc.api.DedicatedServerModInitializer;import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.world.item.*;import net.minecraft.world.effect.*;import net.minecraft.world.InteractionHand;import net.minecraft.core.*;import net.minecraft.server.level.*;import net.minecraft.server.*;
+/** Server-issued stacks consumed through real Survival game-mode input. Three individuals, one working batch
+ * at each quality. No cooldown, renderer nonce or tolerance shortcut. The gap allows natural decay. */
+public class Quality109Trial implements DedicatedServerModInitializer{
+ public static final String[] IDS={"feta","kola","girion","sbp","sos","drun","chups","borshevik","ashveil","soulfire","voidtear"};static int[] grades={20,50,95};ServerPlayer[] p=new ServerPlayer[3];boolean stop;int tick;Set<String> errors=new LinkedHashSet<>();
+ void ok(boolean b,String m){if(!b&&errors.add(m))System.out.println("QUALITY109_FAIL "+m);}
+ static Object tr(ServerPlayer p)throws Exception{var f=NarcoticsModule.class.getDeclaredField("trips");f.setAccessible(true);return ((Map<?,?>)f.get(null)).get(p.getUUID());}
+ static int attr(Object obj,String name)throws Exception{var f=obj.getClass().getDeclaredMethod(name);f.setAccessible(true);return (int)f.invoke(obj);}
+ static int dur(ServerPlayer p,net.minecraft.core.Holder<MobEffect> what){var a=p.getEffect(what);return a==null?0:a.getDuration();}
+ void go(MinecraftServer s)throws Exception{if(p[0]==null){s.getCommands().performPrefixedCommand(s.createCommandSourceStack(),"tick rate 160");for(int i=0;i<3;i++){p[i]=MatrixHeadless.connect(s,"GradeLab"+i,new BlockPos(145+i*3,166,145));p[i].setNoGravity(true);}}
+    if(!AuthModule.isAuthenticated(p[2]))return;for(var o:p)o.doTick();int i=tick/715,m=tick%715;if("mixedExamples".equals(System.getenv("LAB_QUALITY_FOCUS")))i+=4;tick++;if(i>=IDS.length||("mixedExamples".equals(System.getenv("LAB_QUALITY_FOCUS"))&&i>=6)){System.out.println("QUALITY109_FINISH profiles=11 grades=33 errors="+errors);stop=true;s.halt(false);return;}var id=IDS[i];var lab=BrewLabModule.instance();
+    if(m==2)for(int j=0;j<3;j++){var o=p[j];ok(ElixirTolerance.load(o)==0&&!o.hasEffect(MobEffects.HASTE),"reset "+id+"/"+j);var item=lab.buildProductStack(id,BrewGraph.finalForm(id),(byte)0,grades[j]/100f,700000L+i*10+j);item.setCount(2);o.setItemInHand(InteractionHand.MAIN_HAND,item);o.gameMode.useItem(o,o.level(),o.getMainHandItem(),InteractionHand.MAIN_HAND);}
+    if(m==45){int[] nums=new int[3],pos=new int[3],neg=new int[3];for(int j=0;j<3;j++){var o=p[j];var trip=tr(o);ok(trip!=null&&attr(trip,"grade")==grades[j]&&ElixirTolerance.load(o)==3&&o.getMainHandItem().getCount()==1,"grade/one item "+id+"/"+j);if(trip!=null)nums[j]=attr(trip,"length");
+       if(id.equals("sos")||id.equals("drun")||id.equals("sbp")){pos[j]=id.equals("sos")?dur(o,MobEffects.STRENGTH):id.equals("sbp")?dur(o,MobEffects.REGENERATION):dur(o,MobEffects.SPEED);neg[j]=id.equals("sos")?dur(o,MobEffects.SLOWNESS):id.equals("drun")?dur(o,MobEffects.NAUSEA):dur(o,MobEffects.HASTE);}
+     if(id.equals("sos")||id.equals("drun")){var good=o.getEffect(id.equals("sos")?MobEffects.STRENGTH:MobEffects.SPEED);var bad=o.getEffect(id.equals("sos")?MobEffects.SLOWNESS:MobEffects.NAUSEA);if(good!=null&&bad!=null)System.out.println("QUALITY109_MIX "+id+" q="+grades[j]+" positive=level"+(1+good.getAmplifier())+"/"+good.getDuration()+" negative=level"+(1+bad.getAmplifier())+"/"+bad.getDuration());}
+    }ok(nums[0]>0&&nums[0]<nums[1]&&nums[1]<nums[2],"lifetime "+id+Arrays.toString(nums));if(pos[1]>0){ok(pos[0]<pos[1]&&pos[1]<pos[2]&&neg[0]<neg[1]&&neg[1]<neg[2],"buff/debuff durations "+id+"+"+Arrays.toString(pos)+" -"+Arrays.toString(neg));}System.out.println("QUALITY109_PROFILE "+id+" duration="+Arrays.toString(nums)+" pair="+Arrays.toString(pos)+"/"+Arrays.toString(neg));}
+    if(m==675){for(int j=0;j<3;j++){var o=p[j];ok(tr(o)==null&&o.getActiveEffects().isEmpty()&&ElixirTolerance.load(o)==0,"cleanup "+id+"/"+j+" statuses="+o.getActiveEffects());}}
+ }
+ public void onInitializeServer(){ServerTickEvents.END_SERVER_TICK.register(s->{if(stop)return;try{go(s);}catch(Throwable e){e.printStackTrace();stop=true;System.out.println("QUALITY109_ERROR "+e);s.halt(false);}});}
+}

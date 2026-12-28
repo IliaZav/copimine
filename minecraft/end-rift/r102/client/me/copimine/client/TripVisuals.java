@@ -12,7 +12,7 @@ import net.minecraft.resources.Identifier;
  *   dynamic player scale deformations, psychedelic skin overlays, color tints, and VoiceChat DSP modes!
  */
 public final class TripVisuals {
-    public record Visual(UUID uuid, String mode, long start, long until) {}
+    public record Visual(UUID uuid, String mode, long start, long until,int grade) {public Visual(UUID uuid,String mode,long start,long until){this(uuid,mode,start,until,50);}}
 
     private static final Map<Integer, Visual> VISUALS = new ConcurrentHashMap<>();
 
@@ -42,6 +42,10 @@ public final class TripVisuals {
     private static final Identifier FX_ZHUZEVO   = fx("trip_zhuzevo");
 
     private TripVisuals() {}
+    // Make optional voice support observe the same authoritative end as visuals. The client core never loads Voice Chat classes.
+    private static volatile java.util.function.Consumer<UUID> finishAudio=unused->{};
+    static void onFinish(java.util.function.Consumer<UUID> sink){finishAudio=java.util.Objects.requireNonNull(sink);}
+    private static void forget(int entity,Visual v){if(v!=null&&VISUALS.remove(entity,v))finishAudio.accept(v.uuid());}
 
     private static Identifier tex(String path) {
         return Identifier.fromNamespaceAndPath("copimineclient", path);
@@ -53,13 +57,18 @@ public final class TripVisuals {
 
     public static void accept(Protocol.TripVisual pkt) {
         if (pkt.ticks() <= 0 || "NONE".equals(pkt.mode())) {
-            VISUALS.remove(pkt.entityId());
+            Visual previous=VISUALS.get(pkt.entityId());if(previous!=null&&previous.uuid().equals(pkt.uuid()))forget(pkt.entityId(),previous);
             return;
         }
         long now = System.currentTimeMillis();
-        VISUALS.put(pkt.entityId(), new Visual(pkt.uuid(), pkt.mode(), now, now + pkt.ticks() * 50L));
+        Visual old=VISUALS.put(pkt.entityId(),new Visual(pkt.uuid(),pkt.mode(),now,now+pkt.ticks()*50L));if(old!=null)finishAudio.accept(old.uuid());
     }
 
+    public static void grade(me.copimine.fabric.narcotics.ElixirQuality.Frame g){VISUALS.computeIfPresent(g.entity(),(i,v)->v.uuid().equals(g.who())&&v.mode().equals(g.mode())?new Visual(v.uuid(),v.mode(),v.start(),v.until(),g.grade()):v);}
+    public static float intensity(int entity){var v=VISUALS.get(entity);if(v==null)return 0;long now=System.currentTimeMillis();if(now>=v.until())return 0;return me.copimine.fabric.narcotics.ElixirQuality.strength(v.grade())*strength(v,now);}
+    public static float dspDepth(UUID who){if(who==null)return 0;long now=System.currentTimeMillis();for(var v:VISUALS.values())if(who.equals(v.uuid())&&now<v.until())return .78f+.44f*v.grade()/100f;return 0;}
+    public static String action(int entity){return mode(entity);}
+    public static float visualTime(int id){var v=VISUALS.get(id);return v==null?0:(System.currentTimeMillis()-v.start())*.001f;}
     public static Identifier localEffect(int entityId, UUID uuid) {
         Visual v = VISUALS.get(entityId);
         if (v == null || !uuid.equals(v.uuid())) return null;
@@ -85,14 +94,14 @@ public final class TripVisuals {
     }
 
     public static void clear() {
-        VISUALS.clear();
+        VISUALS.clear();finishAudio.accept(null);
     }
 
     private static String mode(int entityId) {
         Visual v = VISUALS.get(entityId);
         if (v == null) return "";
         if (System.currentTimeMillis() >= v.until()) {
-            VISUALS.remove(entityId);
+            forget(entityId,v);
             return "";
         }
         return v.mode();
@@ -103,9 +112,9 @@ public final class TripVisuals {
         if (uuid == null) return "";
         long now = System.currentTimeMillis();
         for (var it = VISUALS.entrySet().iterator(); it.hasNext(); ) {
-            Visual v = it.next().getValue();
+            var entry=it.next(); Visual v=entry.getValue();
             if (now >= v.until()) {
-                it.remove();
+                forget(entry.getKey(),v);
                 continue;
             }
             if (uuid.equals(v.uuid())) return v.mode();
@@ -118,7 +127,7 @@ public final class TripVisuals {
         if (v == null) return 1.0f;
         long now = System.currentTimeMillis();
         if (now >= v.until()) {
-            VISUALS.remove(entityId);
+            forget(entityId,v);
             return 1.0f;
         }
         double t = (now - v.start()) / 1000.0;
@@ -129,7 +138,7 @@ public final class TripVisuals {
             case "TINY" -> 0.55f;
             case "KOLA" -> 1.00f + 0.22f * (float) Math.sin(t * 5.2);
             case "GIRION" -> 1.05f + 0.36f * (float) Math.sin(t * 2.8);
-            case "SBP" -> 1.14f + 0.06f * (float) Math.sin(t * 8.0);
+            case "SBP" -> 1.0f;
             case "BORSHEVIK" -> 1.28f;
             case "ASHVEIL", "ASH" -> 1.52f;
             case "SOULFIRE", "SOUL" -> 1.24f;
@@ -138,7 +147,7 @@ public final class TripVisuals {
             case "ZHUZEVO" -> 0.85f + 0.30f * (float) Math.sin(t * 4.6);
             default -> 1.0f;
         };
-        return 1.0f + (target - 1.0f) * strength(v, now);
+        return 1.0f+(target-1f)*Math.min(1.12f,intensity(entityId));
     }
 
     private static float strength(Visual v, long now) {
@@ -152,7 +161,7 @@ public final class TripVisuals {
 
     public static Identifier texture(int entityId) {
         return switch (mode(entityId)) {
-            case "RAINBOW", "DRUN", "CHUPS", "SBP" -> RAINBOW;
+            case "RAINBOW", "DRUN", "CHUPS" -> RAINBOW;
             case "SOUL", "SOULFIRE" -> SOUL;
             case "VOID", "VOIDTEAR" -> VOID;
             case "ASH", "ASHVEIL" -> ASH;
@@ -170,7 +179,7 @@ public final class TripVisuals {
             case "FETA" -> argb(190, 245, 255);
             case "KOLA" -> argb(255, 165, 115);
             case "GIRION" -> argb(130, 255, 145);
-            case "SBP" -> argb(255, 224, 95);
+            case "SBP" -> 0; // No flashing overlay on the player skin.
             case "SOS", "GIANT" -> argb(255, 128, 102);
             case "BORSHEVIK" -> argb(122, 232, 118);
             case "ASH", "ASHVEIL" -> argb(255, 152, 92);
@@ -197,7 +206,7 @@ public final class TripVisuals {
             case "FETA", "TINY" -> 1.56f;
             case "KOLA" -> 1.24f;
             case "GIRION" -> 0.90f;
-            case "SBP" -> 1.15f;
+            case "SBP" -> 1.0f;
             case "SOS", "GIANT" -> 0.58f;
             case "DRUN", "RAINBOW" -> 1.08f + 0.36f * (float) Math.sin(System.currentTimeMillis() * 0.0028);
             case "CHUPS" -> 1.28f;

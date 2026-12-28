@@ -16,7 +16,7 @@ public final class FactoryBatchMatrix implements DedicatedServerModInitializer{
   var cat=JsonParser.parseString(Files.readString(Path.of("config/copimine/alchemy.json"))).getAsJsonObject().getAsJsonObject("recipes");
   for(int x=8;x<=18;x++)for(int z=8;z<=18;z++)w.setChunkForced(x,z,true);
   int i=0;for(var ent:cat.entrySet()){var v=ent.getValue().getAsJsonObject();if(!v.get("enabled").getAsBoolean())continue;var c=new Case();c.id=ent.getKey();c.index=i;c.soul=v.get("nether").getAsBoolean();c.seconds=v.get("seconds").getAsInt();c.cap=v.get("yieldLimit").getAsInt();for(var a:v.getAsJsonArray("ingredients"))c.keys.add(a.getAsString());
-   c.vat=base.offset((i%4)*14,0,(i/4)*14);c.out=Exit.values()[i%5];cases.add(c);i++;}
+   c.vat=base.offset((i%4)*14,0,(i/4)*14);c.out=switch(BrewGraph.finalForm(c.id)){case BrewGraph.OUT_POWDER->Exit.TRAY;case BrewGraph.OUT_PRESS->Exit.PRESS;default->i%2==0?Exit.DIRECT:Exit.BARREL;};cases.add(c);i++;}
   ensure(cases.size()==11,"expected 11 catalog recipes");p.setGameMode(GameType.SURVIVAL);
   for(var c:cases){var v=c.vat;
    for(int x=-4;x<=4;x++)for(int z=-3;z<=4;z++)set(w,v.offset(x,-2,z),b("polished_andesite"));set(w,v.below(2),b("netherrack"));
@@ -50,14 +50,14 @@ public final class FactoryBatchMatrix implements DedicatedServerModInitializer{
  }
  static void geom(ServerLevel w){
   if(geomV==0){geomV=1;for(int z=0;z<5;z++)w.setChunkForced(bay.getX()>>4,(bay.getZ()>>4)+z,true);}
-  if(geomV>9)return;int v=geomV,p=geomP;if(p==0){for(int n=1;n<=64;n++)set(w,bay.south(n),b("air"));set(w,bay.east(v-1),b("water_cauldron").setValue(LayeredCauldronBlock.LEVEL,3));}
+  if(geomV>9)return;int v=geomV,p=geomP;if(p==0){for(int n=1;n<=64;n++)set(w,bay.south(n),b("air"));set(w,bay.offset((v-1)%3,0,-((v-1)/3)),b("water_cauldron").setValue(LayeredCauldronBlock.LEVEL,3));}
   else set(w,bay.south(p),b("lightning_rod"));var topology=BrewGraph.scan(w,bay);if(topology==null||topology.vatCount()!=v||topology.pipeSpan()!=p)throw new AssertionError("topology "+v+"x"+p+" != "+(topology==null?"null":topology.vatCount()+"/"+topology.pipeSpan()));
   topoCount++;if(++geomP>64){geomV++;geomP=0;if(geomV==10){System.out.println("MATRIX_TOPOLOGY_PASS actual native blocks 9*65="+topoCount+" maxWaters=9 maxPipes=64");
    try{var limit=BrewGraph.class.getMethod("limitReason",Level.class,BrewGraph.Topology.class);
    ensure(limit.invoke(null,w,BrewGraph.scan(w,bay))==null,"valid 9x64 rejected");
-   set(w,bay.east(9),b("cauldron"));ensure(String.valueOf(limit.invoke(null,w,BrewGraph.scan(w,bay))).contains("9"),"10th vat not detected");set(w,bay.east(9),b("air"));
+   for(int j=3;j<=5;j++)set(w,bay.east(j),b("cauldron"));ensure(String.valueOf(limit.invoke(null,w,BrewGraph.scan(w,bay))).contains("5×5"),"overwide bank not detected");for(int j=3;j<=5;j++)set(w,bay.east(j),b("air"));
    set(w,bay.south(65),b("lightning_rod"));ensure(String.valueOf(limit.invoke(null,w,BrewGraph.scan(w,bay))).contains("64"),"65th pipe not detected");set(w,bay.south(65),b("air"));
-   ensure(limit.invoke(null,w,BrewGraph.scan(w,bay))==null,"repair did not clear invalid graph");System.out.println("MATRIX_BOUNDS_PASS 9x64,10x64 rejects,9x65 rejects,9x64 repair");}catch(NoSuchMethodException legacy){}catch(ReflectiveOperationException e){throw new AssertionError(e);}}}
+   ensure(limit.invoke(null,w,BrewGraph.scan(w,bay))==null,"repair did not clear invalid graph");System.out.println("MATRIX_BOUNDS_PASS 9x64,6-wide rejects,9x65 rejects,9x64 repair");}catch(NoSuchMethodException legacy){}catch(ReflectiveOperationException e){throw new AssertionError(e);}}}
  }
  static int collect(ServerPlayer p,Case c,String expected){// All actual nether/overworld inventory given to player; no creation of fabricated product samples.
   int n=0;for(int i=0;i<p.getInventory().getContainerSize();i++){ItemStack st=p.getInventory().getItem(i);var d=st.get(DataComponents.CUSTOM_DATA);if(d==null)continue;var tag=d.copyTag();if(tag.getLongOr("cm_brew_timestamp",0)!=c.stamp)continue;

@@ -12,6 +12,11 @@ public record StillFlow(List<Edge> edges, BlockPos spout){
         roots.addAll(frame.shell());
         return trace(roots,frame.pipes(),frame.receivers().stream().map(BrewWire.Receiver::pos).toList());
     }
+    public static StillFlow trace(BrewWire.StillFrame f,List<ModuleCasings.Skin> skins){
+        var roots=new ArrayList<>(f.vats());roots.addAll(f.shell());var all=new HashSet<>(f.pipes());
+        var outlets=f.receivers().stream().map(BrewWire.Receiver::pos).toList();all.addAll(outlets);
+        for(var s:skins)all.addAll(s.casing());return trace(roots,List.copyOf(all),outlets);
+    }
     public static StillFlow trace(List<BlockPos> vats,List<BlockPos> pipes,List<BlockPos> outlets){
         var nodes=new HashSet<>(pipes);
         Map<BlockPos,BlockPos> parent=new HashMap<>();

@@ -37,6 +37,7 @@
 <button id="in" title="Приблизить"><i data-i="plus"></i></button><em></em>
 <button id="orbit" title="Автовращение"><i data-i="orbit"></i></button>
 <button id="home" title="Вернуть исходный ракурс"><i data-i="rotate-ccw"></i></button><em></em>
+<button id="readBook" title="Открыть справочник по заводу" aria-label="Открыть справочник по заводу"><i data-i="book-open"></i></button>
 <button id="screen" title="На весь экран"><i data-i="maximize"></i></button>
 </div>
 <div id="gestures"><span><i data-i="mouse"></i>ЛКМ — вращение</span><span><i data-i="hand"></i>ПКМ — перемещение</span><span><i data-i="move-3d"></i>Колесо — масштаб</span></div>
@@ -51,6 +52,7 @@
 </aside>
 </main>
 <dialog id="modal"><div id="body"></div><button id="close" class="bare" aria-label="Закрыть"><i data-i="x"></i></button></dialog>
+<dialog id="mechanicsHelp" aria-labelledby="bookTitle"><article class="worksBook"><div class="bookHeader"><strong id="bookTitle">Справочник цеха · R103</strong><button type="button" class="bare" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button></div><div id="bookText"></div></article></dialog>
 <div id="notice" hidden role="status"></div>
 <script>/*THREE*/</script>
 <script>/*DATA*/</script>

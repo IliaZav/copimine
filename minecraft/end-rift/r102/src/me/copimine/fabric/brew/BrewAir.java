@@ -73,7 +73,7 @@ public final class BrewAir {
    Map<Long,Double> next=new HashMap<>();
    for(var en:s.cells.entrySet()){long k=en.getKey();double v=en.getValue();BlockPos pos=center(k);
     if(!w.hasChunkAt(pos)){add(next,k,v*.91);continue;}
-    boolean outside=w.canSeeSky(pos);double remaining=v*(outside?.84:.935),flux=remaining*.055;
+    boolean outside=w.canSeeSky(pos)&&BrewRoomManager.isOpenToSky(w,pos);double remaining=v*(outside?.84:.935),flux=remaining*.055;
     for(var d:DIRECTIONS){long to=neighbor(k,d);if(!pass(s,w,k,d,now))continue;double share=flux*(d==Direction.UP?1.50:d==Direction.DOWN?.70:1.);remaining-=share;add(next,to,share);}
     add(next,k,remaining);}
    int budget=Math.min(MAX_SOURCES,sources.size()),base=sources.size()>MAX_SOURCES?(int)Math.floorMod(now/20*MAX_SOURCES,sources.size()):0;for(int slot=0;slot<budget;slot++){var t=sources.get((base+slot)%sources.size());BlockPos at=t.anchor();var room=lab.roomManager().roomForAnchor(at);
@@ -81,7 +81,17 @@ public final class BrewAir {
     double emission=Math.min(.57,(.055+.16*hot+.13*steam+.045*Math.sqrt(Math.max(1,t.topo.vatCount())))*(burning(t)?1.0:.54));
     double filtered=t.topo.hasWaterScrubber()?.31:1.,flue=t.topo.hasOutdoorExhaust()?.40:1.;
     emission*=filtered*flue*(1-.46*Math.clamp(vent,0f,1f));
-    BlockPos mouth=at.above();add(next,cell(mouth),emission);add(next,cell(at),emission*.17);
+    BlockPos mouth=BrewFlues.leak(t);var flues=t.flues;
+    if(flues.isEmpty()){add(next,cell(mouth),emission);add(next,cell(mouth.above()),emission*.24);}
+    else{boolean exterior=flues.stream().anyMatch(cap->BrewRoomManager.isOpenToSky(w,cap.above()));add(next,cell(mouth),emission*(exterior?.09:.20));
+         for(var cap:flues){var lip=cap.above();boolean out=BrewRoomManager.isOpenToSky(w,lip);double discharge=(out?.21:1.55)*emission/flues.size();add(next,cell(lip),discharge);add(next,cell(lip.above()),discharge*.28);
+              if(!out){double reserve=concentration(w,lip);if(reserve>.04){int deposit=2+(int)Math.round(8*Math.min(1.,reserve));for(var side:Direction.Plane.HORIZONTAL){
+               var wall=cap.relative(side);if(w.getBlockState(wall).isSolidRender())mark(s,w,wall,side.getOpposite(),deposit);
+               var p=cap;for(int back=1;back<=4;back++){p=p.below();if(w.getBlockState(p).isSolidRender()&&clear(w,p.relative(side)))mark(s,w,p,side,deposit);}}
+               for(int j=1;j<=7;j++){var ceil=lip.above(j);if(w.getBlockState(ceil).isSolidRender()){mark(s,w,ceil,Direction.DOWN,deposit);for(var side:Direction.Plane.HORIZONTAL)mark(s,w,ceil.relative(side),Direction.DOWN,Math.max(1,deposit/2));break;}}}}}}
+    if(flues.isEmpty()||!flues.stream().allMatch(cap->BrewRoomManager.isOpenToSky(w,cap.above()))){double nearLip=concentration(w,mouth);if(nearLip>.04&&t.mouth!=null){
+        var wall=t.mouth.pos();for(var p:new BlockPos[]{wall,wall.above(),wall.below(),wall.east(),wall.west(),wall.north(),wall.south()})mark(s,w,p,t.mouth.face(),2+(int)(nearLip*6));}}
+
     if(t.topo.hasOutdoorExhaust()&&room!=null&&!room.exhausts.isEmpty())for(int i=0;i<Math.min(3,room.exhausts.size());i++)if(room.exhaustTypes.get(i)==BrewGraph.EXHAUST_OUTDOOR){var ep=room.exhausts.get(i).above();if(w.hasChunkAt(ep))add(next,cell(ep),emission*.36);}
     double near=s.cells.getOrDefault(cell(mouth),0.)+emission*.5;if(near>.12)deposit(s,w,t,Math.min(1.,near),now);
    }
@@ -95,7 +105,7 @@ public final class BrewAir {
  static void mark(State s,ServerLevel w,BlockPos pos,Direction face,int increment){if(!w.hasChunkAt(pos)||!clear(w,pos.relative(face)))return;BlockState bs=w.getBlockState(pos);if(!bs.isSolidRender())return;
   Face k=new Face(pos.asLong(),(byte)face.get3DDataValue());Film old=s.films.get(k);int kind=BuiltInRegistries.BLOCK.getId(bs.getBlock());if(old==null&&s.films.size()>=MAX_MARKS)return;
   int original=old==null||old.block!=kind?0:old.amount;int n=Math.min(100,original+increment);if(n==original)return;s.films.put(k,new Film(kind,n));dirty=true;}
- static void deposit(State s,ServerLevel w,BrewLabModule.Still t,double value,long now){int growth=Math.max(1,(int)Math.round(4*value));BlockPos at=t.anchor();
+ static void deposit(State s,ServerLevel w,BrewLabModule.Still t,double value,long now){int growth=Math.max(2,(int)Math.round(7*value));BlockPos at=t.anchor();
   // Prefer existing full faces on the casing and actual surrounding blocks. No block writes, never replace authored material.
   var shell=t.topo.shell();if(!shell.isEmpty()){int i=(int)Math.floorMod(now/20+at.asLong(),shell.size());BlockPos q=shell.get(i);for(Direction f:DIRECTIONS)if(f!=Direction.DOWN)mark(s,w,q,f,growth+1);}
   int r=1+(int)Math.floorMod(now/20+at.asLong(),5);int rot=(int)Math.floorMod(now/20+at.getX(),4);Direction outward=dir4(rot);BlockPos foot=at.relative(outward,r);
@@ -116,6 +126,7 @@ public final class BrewAir {
   int n=Math.max(0,v.amount-25);if(n==0)s.films.remove(f);else s.films.put(f,new Film(v.block,n));dirty=true;
   w.playSound(null,q,SoundEvents.BRUSH_GENERIC,SoundSource.BLOCKS,.58f,1f);var hit=h.getLocation();w.sendParticles(ParticleTypes.ASH,hit.x,hit.y,hit.z,5,.08,.08,.08,.012);if(n==0)p.getItemInHand(hand).hurtAndBreak(1,p,hand);return true;}
  public static void replaced(ServerLevel w,BlockPos pos,BlockState old,BlockState next){if(old==null||old.getBlock()==next.getBlock())return;State s=worlds.get(w);if(s==null||s.films.isEmpty())return;for(var d:DIRECTIONS)if(s.films.remove(new Face(pos.asLong(),(byte)d.get3DDataValue()))!=null)dirty=true;}
+ static final int[][] PUFF_PROBES={{0,0,0},{-1,1,-1},{1,1,1},{-1,0,1},{1,0,-1},{0,1,0},{0,-1,0},{-2,0,0}};
  static boolean visible(ServerLevel w,ServerPlayer p,Vec3 q){return w.clip(new ClipContext(p.getEyePosition(),q,ClipContext.Block.COLLIDER,ClipContext.Fluid.NONE,p)).getType()==HitResult.Type.MISS;}
  static void updatePlayer(State s,ServerLevel w,ServerPlayer p,long now){double raw=concentration(w,p.blockPosition()),x=raw*(BrewPalette.isMaskItem(p.getItemBySlot(EquipmentSlot.HEAD))?.25:1);
   if(!p.isCreative()&&!p.isSpectator()&&p.isAlive()&&x>.28&&now>=s.symptoms.getOrDefault(p.getUUID(),0L)&&me.copimine.fabric.auth.AuthModule.isAuthenticated(p)){
@@ -126,8 +137,14 @@ public final class BrewAir {
   int casts=0;for(var e:s.films.entrySet()){if(marks.size()>=BrewAirFrame.MARKS||casts>=86)break;var k=e.getKey();BlockPos q=BlockPos.of(k.pos);if(!w.hasChunkAt(q)||q.distSqr(pp)>17*17)continue;
    var d=Direction.from3DDataValue(k.side);Vec3 front=Vec3.atCenterOf(q).add(d.getStepX()*.526,d.getStepY()*.526,d.getStepZ()*.526);
    if(eye.subtract(front).dot(new Vec3(d.getStepX(),d.getStepY(),d.getStepZ()))<=0)continue;casts++;if(!visible(w,p,front))continue;Film f=e.getValue();marks.add(new BrewAirFrame.Mark(k.pos,k.side,(byte)Math.clamp((f.amount+13)/14,1,7),f.block));}
-  for(var e:s.cells.entrySet()){if(puffs.size()>=BrewAirFrame.PUFFS)break;if(e.getValue()<.075)continue;BlockPos q=center(e.getKey());if(q.distSqr(pp)>14*14||!w.hasChunkAt(q)||!visible(w,p,Vec3.atCenterOf(q)))continue;
-   puffs.add(new BrewAirFrame.Puff(q.asLong(),(byte)Math.round(100*e.getValue())));}
+  // Quantized cells can be half shell and half open room. Never drop a real cloud just because
+  // its mathematical centre falls inside copper (nor draw a cloud on the other side of a wall).
+  int rays=0;var cells=s.cells.entrySet().stream().filter(e->e.getValue()>=.028)
+    .sorted(Comparator.comparingDouble(e->center(e.getKey()).distSqr(pp))).toList();
+  for(var e:cells){if(puffs.size()>=BrewAirFrame.PUFFS||rays>=72)break;BlockPos c=center(e.getKey());if(c.distSqr(pp)>14*14)break;
+   for(var ofs:PUFF_PROBES){var q=c.offset(ofs[0],ofs[1],ofs[2]);if(!clear(w,q))continue;if(++rays>72)break;
+    if(visible(w,p,Vec3.atCenterOf(q))){puffs.add(new BrewAirFrame.Puff(q.asLong(),(byte)Math.round(100*e.getValue())));break;}}
+  }
   int concentration=(int)Math.round(100*raw);var frame=new BrewAirFrame(w.dimension().identifier().toString(),concentration,List.copyOf(marks),List.copyOf(puffs));
   if(concentration==0&&marks.isEmpty()&&puffs.isEmpty()&&!s.fingerprints.containsKey(p.getUUID()))return;
   int hash=frame.hashCode();Integer previous=s.fingerprints.put(p.getUUID(),hash);if(now%120==0||!Objects.equals(previous,hash))ServerPlayNetworking.send(p,frame);

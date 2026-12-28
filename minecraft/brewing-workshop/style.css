@@ -97,3 +97,7 @@ body.wide header,body.wide aside{display:none}body.wide main{height:100dvh;displ
  aside:has(#simPause) #panel{min-height:0;overflow:auto;overscroll-behavior:contain}
  #foot:has(#simPause){position:static;flex:none;padding-bottom:max(12px,env(safe-area-inset-bottom))}
 }
+
+#mechanicsHelp{width:min(720px,94vw);max-height:86vh;padding:0;overflow:auto;border:1px solid #495247;border-radius:12px;background:#1a2222;color:#eeeee3}
+#mechanicsHelp::backdrop{background:rgba(5,10,12,.73)}.worksBook{padding:20px 24px}.bookHeader{position:sticky;top:0;background:#1a2222;display:flex;justify-content:space-between;align-items:center;padding:6px 0 12px;border-bottom:1px solid #414a42}.bookHeader button{font-size:23px}
+#bookText h3{margin:20px 0 6px;font-size:16px;color:#edc798}#bookText p{font-size:14px;line-height:1.55;margin:5px 0}#readBook::after{content:"?";font-weight:700}#readBook i{display:none}

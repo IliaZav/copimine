@@ -1,1 +1,20 @@
-{"required":true,"minVersion":"0.8","package":"me.copimine.client.brew.mixin","compatibilityLevel":"JAVA_25","client":["WorkerRenderMixin","WorkerModelMixin"],"injectors":{"defaultRequire":1}}
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.client.brew.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "WorkerRenderMixin",
+    "WorkerModelMixin",
+    "AdminEngineerMenuMixin",
+    "WorkerLayerAccess",
+    "FactoryTerrainMixin",
+    "FactoryGaugeMixin",
+    "WorkshopAirFogMixin",
+    "BatchGradePostMixin",
+    "ElixirAvatarMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,14 +1,19 @@
 import json, os, shutil, socket, subprocess, sys
 from pathlib import Path
 
-JDK25_BIN = Path(r"C:\Program Files\Eclipse Adoptium\jdk-25.0.2.10-hotspot\bin")
-JAVA = str(JDK25_BIN / "java.exe")
-JAVAC = str(JDK25_BIN / "javac.exe")
-JAR = str(JDK25_BIN / "jar.exe")
+jdk = Path(os.environ.get("JAVA_HOME", r"C:\Program Files\Eclipse Adoptium\jdk-25.0.2.10-hotspot")) / "bin"
+suffix = ".exe" if os.name=="nt" else ""
+JAVA,JAVAC,JAR = [str(jdk/(cmd+suffix)) if (jdk/(cmd+suffix)).is_file() else shutil.which(cmd) for cmd in ("java","javac","jar")]
+if not all((JAVA,JAVAC,JAR)): raise SystemExit("JDK 25 with java/javac/jar required")
+JDK25_BIN=Path(JAVA).resolve().parent
+
+scene = sys.argv[1]
+assert scene in ("recipes", "capacity", "cold", "vat", "press", "race", "euphoria", "modular", "enclosed", "enclosedValve")
+worker_scene = scene in ("vat", "press", "race")
 
 root = Path(__file__).resolve().parents[2]
 os.chdir(root)
-mod = root / "CopiMine-R102.jar"
+mod = Path(os.environ.get("BREW_TEST_MOD", root / "CopiMine-R102.jar")).resolve()
 assert mod.is_file()
 
 cp = [p for d in ("versions", "libraries", "api") for p in sorted((root / "lab" / d).rglob("*.jar"))]
@@ -22,7 +27,8 @@ subprocess.run(
     [JAVAC, "--release", "25", "-proc:none", "-encoding", "UTF-8",
      "-cp", os.pathsep.join(map(str, [mod, *cp])),
      "-d", str(qa),
-     *["r102/tests/matrix/"+n+".java" for n in ("MatrixHeadless","FactoryBatchMatrix","CapacityMatrix","ColdRemaining")]],
+     *["r102/tests/matrix/"+n+".java" for n in ("MatrixHeadless","FactoryBatchMatrix","CapacityMatrix","ColdRemaining")],
+     "r102/tests/worker/WorkerSettlement.java", "r102/tests/worker/EuphoriaTrial.java", "r102/tests/worker/ModularPlantTrial.java"],
     check=True,
 )
 (qa / "fabric.mod.json").write_text(
@@ -31,15 +37,13 @@ subprocess.run(
         "id": "brew_lab_trial_fixture",
         "version": "0.1.0",
         "environment": "server",
-        "entrypoints": {"server": ["me.copimine.fabric.brew.MatrixHeadless"]},
+        "entrypoints": {"server": ["me.copimine.fabric.brew." + ("ModularPlantTrial" if scene in ("modular","enclosed","enclosedValve") else "EuphoriaTrial" if scene == "euphoria" else "WorkerSettlement" if worker_scene else "MatrixHeadless")]},
     }),
     encoding="utf-8",
 )
 brew_jar = root / "matrix-only.jar"
 subprocess.run([JAR, "cf", str(brew_jar), "-C", str(qa), "."], check=True)
 
-scene=sys.argv[1]
-assert scene in ("recipes","capacity","cold")
 trial = root / ("matrix102"+scene)
 if trial.exists():
     assert not trial.is_symlink() and trial.resolve().parent==root and (trial/'loopback-fixture.marker').is_file(), 'Refusing to overwrite an unmarked directory'
@@ -47,7 +51,6 @@ if trial.exists():
 (trial / "mods").mkdir(parents=True)
 (trial/'loopback-fixture.marker').touch()
 (trial / "config/copimine").mkdir(parents=True)
-(trial / "config/copimine/auth.properties").write_text("enabled=false\n")
 shutil.copy("lab/eula.txt", trial)
 shutil.copy(os.getenv("BREW_TEST_CATALOG","release102/alchemy-r93.json"),trial/"config/copimine/alchemy.json")
 shutil.copy(mod, trial / "mods/CopiMine.jar")
@@ -58,7 +61,9 @@ with socket.socket() as s:
     port = s.getsockname()[1]
 
 props = next(Path("source/R61").rglob("run-phase3-native.sh")).read_text().split("<<EOFPROP\n")[1].split("EOFPROP")[0].replace("$port", str(port))
-(trial / "server.properties").write_text(props)
+# Local synthetic peers run through the shipped test listener, not an offline public service.
+props = "\n".join(line for line in props.splitlines() if not line.startswith(("online-mode=", "server-ip=")))
+(trial / "server.properties").write_text(props+"\nserver-ip=127.0.0.1\nonline-mode=true\n")
 
 run_cp = [p for d in ("versions", "libraries") for p in (root / "lab" / d).rglob("*.jar")]
 cmd = [
@@ -89,6 +94,13 @@ for boot in range(1,4 if scene=='cold' else 2):
             raise
     log=path.read_text(encoding="utf-8",errors="replace")
     for line in log.splitlines():
-        if any(tag in line for tag in ('MATRIX_DONE','MATRIX_DEFECT','CAPACITY_DONE','COLD_PAYLOAD','AssertionError','HEADLESS_MATRIX')):
+        if any(tag in line for tag in ('MATRIX_DONE','MATRIX_DEFECT','CAPACITY_DONE','COLD_PAYLOAD','AssertionError','HEADLESS_MATRIX','WORKER_SETTLE','WORKER_WITNESS_FAILURE','EUPHORIA_SETTLE','MODULAR_SETTLE','MODULAR_FATAL')):
             print(line)
-    assert rc==0 and "HEADLESS_MATRIX "+scene+" errors=0" in log
+    if scene in ("modular","enclosed","enclosedValve"):
+        assert rc==0 and any("MODULAR_SETTLE" in l and "failure=[]" in l for l in log.splitlines())
+    elif scene=="euphoria":
+        assert rc==0 and any("EUPHORIA_SETTLE" in l and ("failures=[]" in l or "failure=[]" in l or "defects=[]" in l) for l in log.splitlines())
+    elif worker_scene:
+        assert rc == 0 and any("WORKER_SETTLE mode="+scene+" " in line and "defects=[]" in line for line in log.splitlines())
+    else:
+        assert rc==0 and "HEADLESS_MATRIX "+scene+" errors=0" in log

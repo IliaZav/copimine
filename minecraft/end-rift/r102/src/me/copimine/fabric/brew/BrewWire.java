@@ -181,6 +181,8 @@ public final class BrewWire {
                 frontFace, styleKind, hasMixer, portions, receivers, false, false, 1.0f,List.of());
         }
 
+        /** Client-side combined view; never encode extra ports in the old four-receiver frame. */
+        public StillFrame receivers(List<Receiver> r){return new StillFrame(anchor,vats,pipes,joints,shell,glass,cask,valvePos,tapPos,valveOpen,hasPhysicalValve,outputPos,outputKind,outputFill,agingTier,temp,pressure,progress,fuelRatio,oxidation,mixTint,ingredients,soulMode,active,remove,rackCount,pressHits,waterLevel,stirNonce,accents,frontFace,styleKind,hasMixer,portions,List.copyOf(r),hasAutoMixer,ruined,heatCharge,ingredientModels);}
         public static final Type<StillFrame> ID =
             new Type<>(Identifier.fromNamespaceAndPath("copimine", "brew_still_v4"));
 
@@ -199,7 +201,7 @@ public final class BrewWire {
             int flags2 = (f.hasMixer ? 1 : 0) | ((f.styleKind & 3) << 1) | ((f.frontFace & 7) << 3)
                 | (f.hasAutoMixer ? 64 : 0) | (f.ruined ? 128 : 0);
             b.writeByte(flags2);
-            writePosList(b, f.vats, BrewGraph.MAX_VATS);
+            writePosList(b, f.vats, 9);
             writePosList(b, f.pipes, BrewGraph.MAX_PIPES);
             writePosList(b, f.joints, 8);
             writePosList(b, f.shell, BrewGraph.MAX_SHELL);
@@ -254,7 +256,7 @@ public final class BrewWire {
             byte frontFace = (byte) Math.clamp((flags2 >>> 3) & 7, 2, 5);
             boolean hasAutoMixer = (flags2 & 64) != 0;
             boolean ruined = (flags2 & 128) != 0;
-            List<BlockPos> vats = readPosList(b, BrewGraph.MAX_VATS);
+            List<BlockPos> vats = readPosList(b, 9);
             List<BlockPos> pipes = readPosList(b, BrewGraph.MAX_PIPES);
             List<BlockPos> joints = readPosList(b, 8);
             List<BlockPos> shell = readPosList(b, BrewGraph.MAX_SHELL);
@@ -311,6 +313,30 @@ public final class BrewWire {
         }
     }
 
+    /** Optional negotiated extended bank frame; old brew_still_v4 stays byte-for-byte wire compatible. */
+    public record BankFrame(StillFrame frame) implements CustomPacketPayload {
+        public static final Type<BankFrame> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","brew_bank_25"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,BankFrame> CODEC=StreamCodec.of(BankFrame::encode,BankFrame::decode);
+        public Type<? extends CustomPacketPayload> type(){return ID;}
+        static void encode(RegistryFriendlyByteBuf b,BankFrame p){var f=p.frame;StillFrame.encode(b,f);
+            if(f.remove())return;StillFrame.writePosList(b,f.vats,BrewGraph.MAX_VATS);b.writeVarInt(Math.clamp(f.portions,1,BrewGraph.MAX_VATS));}
+        static BankFrame decode(RegistryFriendlyByteBuf b){var f=StillFrame.decode(b);if(f.remove)return new BankFrame(f);
+            int n=b.readVarInt();if(n<1||n>BrewGraph.MAX_VATS)throw new IllegalArgumentException("Invalid brew bank size");
+            var vats=new ArrayList<BlockPos>(n);for(int i=0;i<n;i++)vats.add(b.readBlockPos());int port=b.readVarInt();
+            if(port<1||port>n||!vats.contains(f.anchor)||new java.util.HashSet<>(vats).size()!=n)throw new IllegalArgumentException("Invalid brew bank");
+            return new BankFrame(new StillFrame(f.anchor,List.copyOf(vats),f.pipes,f.joints,f.shell,f.glass,f.cask,f.valvePos,f.tapPos,f.valveOpen,f.hasPhysicalValve,
+                f.outputPos,f.outputKind,f.outputFill,f.agingTier,f.temp,f.pressure,f.progress,f.fuelRatio,f.oxidation,f.mixTint,f.ingredients,f.soulMode,f.active,false,
+                f.rackCount,f.pressHits,f.waterLevel,f.stirNonce,f.accents,f.frontFace,f.styleKind,f.hasMixer,port,f.receivers,f.hasAutoMixer,f.ruined,f.heatCharge,f.ingredientModels));}
+    }
+
+    /** Optional physical receiver telemetry; includes no inventories/owner data. Never turns location into a C2S action. */
+    public record BranchFrame(BlockPos anchor,List<Receiver> receivers) implements CustomPacketPayload{
+      public static final Type<BranchFrame> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","brew_branch_ports"));
+      public static final StreamCodec<RegistryFriendlyByteBuf,BranchFrame> CODEC=StreamCodec.of(BranchFrame::write,BranchFrame::read);
+      public Type<? extends CustomPacketPayload> type(){return ID;}
+      static void write(RegistryFriendlyByteBuf b,BranchFrame f){if(f.receivers.size()>12)throw new IllegalArgumentException("branch ports");b.writeBlockPos(f.anchor);b.writeVarInt(f.receivers.size());for(var a:f.receivers){b.writeBlockPos(a.pos);b.writeByte(a.kind);b.writeFloat(a.fill);b.writeInt(a.tint);}}
+      static BranchFrame read(RegistryFriendlyByteBuf b){var anchor=b.readBlockPos();int n=b.readVarInt();if(n<0||n>12)throw new IllegalArgumentException("branch count");var list=new ArrayList<Receiver>();var seen=new java.util.HashSet<BlockPos>();for(int i=0;i<n;i++){var p=b.readBlockPos();byte role=b.readByte();float fill=b.readFloat();int tint=b.readInt()&0xffffff;if(!seen.add(p)||anchor.distSqr(p)>128*128||role!=1&&role!=2&&role!=4||!Float.isFinite(fill)||fill<0||fill>1)throw new IllegalArgumentException("invalid branch");list.add(new Receiver(p,role,fill,tint));}return new BranchFrame(anchor,List.copyOf(list));}
+    }
     /** Instant tactile animation/VFX event. */
     public record EventFrame(
         byte kind,
@@ -347,8 +373,8 @@ public final class BrewWire {
             var reg = PayloadTypeRegistry.clientboundPlay();
             reg.register(RoomFrame.ID, RoomFrame.CODEC);
             reg.register(BrewWork.ID,BrewWork.CODEC);
-            reg.register(BrewAirFrame.ID,BrewAirFrame.CODEC);
-            reg.register(StillFrame.ID, StillFrame.CODEC);
+            reg.register(BrewAirFrame.ID,BrewAirFrame.CODEC);reg.register(me.copimine.fabric.narcotics.ElixirQuality.Frame.ID,me.copimine.fabric.narcotics.ElixirQuality.Frame.CODEC);
+            reg.register(StillFrame.ID, StillFrame.CODEC);reg.register(BankFrame.ID,BankFrame.CODEC);reg.register(BranchFrame.ID,BranchFrame.CODEC);reg.register(FactoryFittings.Frame.ID,FactoryFittings.Frame.CODEC);
             reg.register(EventFrame.ID, EventFrame.CODEC);
         }
     }

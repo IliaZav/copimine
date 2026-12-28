@@ -36,7 +36,7 @@ final class BrewCheckpoint {
     static JsonObject capture(BrewLabModule.Still s){
         JsonObject o=new JsonObject();o.addProperty("dimension",s.level.dimension().identifier().toString());o.addProperty("anchor",s.anchor().asLong());o.add("layout",layout(s.topo));
         var ops=s.level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
-        o.addProperty("portions",s.portions);o.addProperty("pendingUnits",s.pendingUnits);o.addProperty("mixTint",s.mixTint);
+        o.addProperty("legacyPaidRoute",s.legacyPaidRoute);o.addProperty("legacyLongBank",s.legacyLongBank);o.addProperty("portions",s.portions);o.addProperty("pendingUnits",s.pendingUnits);o.addProperty("mixTint",s.mixTint);
         o.addProperty("targetTint",s.targetTint);o.addProperty("fuelTicks",s.fuelTicks);o.addProperty("maxFuelTicks",s.maxFuelTicks);
         o.addProperty("yieldCap",s.yieldCap);o.addProperty("warnCooldown",s.warnCooldown);o.addProperty("boilTimer",s.boilTimer);
         o.addProperty("waterBoilTicks",s.waterBoilTicks);o.addProperty("autoStirDelay",s.autoStirDelay);o.addProperty("fuelSaveAccum",s.fuelSaveAccum);
@@ -63,11 +63,11 @@ final class BrewCheckpoint {
         var ingredients=new JsonArray();s.ingredientKeys.forEach(ingredients::add);o.add("ingredients",ingredients);
         var samples=new JsonArray();for(var item:s.samples)samples.add(ItemStack.CODEC.encodeStart(ops,item).getOrThrow());o.add("samples",samples);
         if(s.commissionedLeverState!=null&&s.commissionedLeverPos!=null){o.addProperty("originalValveAt",s.commissionedLeverPos.asLong());o.add("originalValve",BlockState.CODEC.encodeStart(ops,s.commissionedLeverState).getOrThrow());}
-        return o;
+        s.branch.save(o);InlineTaps.save(s,o);return o;
     }
     static BrewLabModule.Still decode(ServerLevel w,BrewGraph.Topology t,JsonObject o){
         var s=new BrewLabModule.Still(w,t);var ops=w.registryAccess().createSerializationContext(JsonOps.INSTANCE);
-        s.portions=integer(o,"portions");s.pendingUnits=integer(o,"pendingUnits");s.mixTint=integer(o,"mixTint");
+        s.legacyLongBank=legacyLine(t,o);if(s.legacyLongBank)s.legacyVats=Set.copyOf(t.vats());s.portions=integer(o,"portions");s.pendingUnits=integer(o,"pendingUnits");s.mixTint=integer(o,"mixTint");
         s.targetTint=integer(o,"targetTint");s.fuelTicks=integer(o,"fuelTicks");s.maxFuelTicks=integer(o,"maxFuelTicks");
         s.yieldCap=integer(o,"yieldCap");s.warnCooldown=integer(o,"warnCooldown");s.boilTimer=integer(o,"boilTimer");
         s.waterBoilTicks=integer(o,"waterBoilTicks");s.autoStirDelay=integer(o,"autoStirDelay");s.fuelSaveAccum=integer(o,"fuelSaveAccum");
@@ -85,7 +85,7 @@ final class BrewCheckpoint {
         s.pressQuality=decimal(o,"pressQuality");s.rackQuality=decimal(o,"rackQuality");s.barrelFill=decimal(o,"barrelFill");
         s.powderFill=decimal(o,"powderFill");s.rackInfuse=decimal(o,"rackInfuse");
         s.autoValveOwned=o.has("autoValveOwned")&&flag(o,"autoValveOwned");s.autoValveNext=o.has("autoValveNext")?whole(o,"autoValveNext"):0;
-        s.valveOpen=flag(o,"valveOpen");s.active=flag(o,"active");s.commissioned=flag(o,"commissioned");
+        s.valveOpen=flag(o,"valveOpen");s.active=flag(o,"active");s.legacyPaidRoute=o.has("legacyPaidRoute")?flag(o,"legacyPaidRoute"):s.active||integer(o,"pendingUnits")>0;s.commissioned=flag(o,"commissioned");
         s.ruined=flag(o,"ruined");s.wrongHeatWarned=flag(o,"wrongHeatWarned");s.recipeSoul=flag(o,"recipeSoul");
         s.pressLoaded=flag(o,"pressLoaded");
         s.heatKind=small(o,"heatKind");s.barrelAgingTier=small(o,"barrelAgingTier");
@@ -94,9 +94,9 @@ final class BrewCheckpoint {
         var ks=o.getAsJsonArray("ingredients");var items=o.getAsJsonArray("samples");if(ks.size()>6||items.size()!=ks.size())throw new IllegalArgumentException("inputs");
         for(var e:ks){String id=e.getAsString();if(id.length()>128)throw new IllegalArgumentException("ingredient");s.ingredientKeys.add(id);}
         for(var e:items){var stack=ItemStack.CODEC.parse(ops,e).getOrThrow();if(stack.isEmpty()||stack.getCount()!=1)throw new IllegalArgumentException("sample");s.samples.add(stack);}
-        if(s.portions<1||s.portions>9||s.progress<0||s.progress>1.001||s.fuelTicks<0||s.pressHits<0||s.pressHits>3||s.barrelFill<0||s.barrelFill>1.001||s.powderFill<0||s.powderFill>1.001)throw new IllegalArgumentException("factory limits");
+        if(s.portions<1||s.portions>BrewGraph.MAX_VATS||s.progress<0||s.progress>1.001||s.fuelTicks<0||s.pressHits<0||s.pressHits>3||s.barrelFill<0||s.barrelFill>1.001||s.powderFill<0||s.powderFill>1.001)throw new IllegalArgumentException("factory limits");
         if(o.has("originalValve")){s.commissionedLeverPos=BlockPos.of(whole(o,"originalValveAt"));s.commissionedLeverState=BlockState.CODEC.parse(ops,o.get("originalValve")).getOrThrow();if(!s.commissionedLeverState.is(Blocks.LEVER))throw new IllegalArgumentException("valve type");}
-        s.lastTopologyTick=w.getGameTime();return s;
+        s.branch.load(o);InlineTaps.load(s,o);s.manifold(t);if(!s.branch.valid(t))throw new IllegalArgumentException("missing paid branch");s.lastTopologyTick=w.getGameTime();return s;
     }
     void open(MinecraftServer server,Map<BrewLabModule.Site,BrewLabModule.Reserve> reserves){
         online=true;invalid=false;pending.clear();warned.clear();Path file=file(server);if(!Files.exists(file))return;
@@ -126,13 +126,25 @@ final class BrewCheckpoint {
         for(var entry:pending.entrySet())if(q.dimension.equals(entry.getKey().dimension))for(var v:entry.getValue().getAsJsonObject("layout").getAsJsonArray("vats"))if(v.getAsLong()==q.anchor)return true;return false;
     }
     boolean isAreaReady(ServerLevel w,JsonObject o){var l=o.getAsJsonObject("layout");for(String name:new String[]{"vats","beds","pipes","modules"})for(var el:l.getAsJsonArray(name))if(!el.isJsonNull()&&!w.hasChunkAt(BlockPos.of(el.getAsLong())))return false;return true;}
+    static boolean legacyLine(BrewGraph.Topology t,JsonObject record){
+        if(t==null||t.vatCount()>9||(record.has("legacyLongBank")&&!flag(record,"legacyLongBank")))return false;
+        int rangeX=t.vats().stream().mapToInt(BlockPos::getX).max().orElse(0)-t.vats().stream().mapToInt(BlockPos::getX).min().orElse(0);
+        int rangeZ=t.vats().stream().mapToInt(BlockPos::getZ).max().orElse(0)-t.vats().stream().mapToInt(BlockPos::getZ).min().orElse(0);
+        return (rangeX>=5||rangeZ>=5)&&layout(t).get("vats").equals(record.getAsJsonObject("layout").get("vats"));
+    }
+    private static boolean sameHardware(ServerLevel w,BlockPos anchor,BrewGraph.Topology t,JsonObject record){
+        if(BrewGraph.limitReason(w,t,legacyLine(t,record))!=null)return false;
+        if(layout(t).equals(record.get("layout")))return true;
+        // Exact old topology must match a real signature, not just a nearby anchor or count.
+        var old=BrewGraph.legacyScan(w,anchor);return old!=null && layout(old).equals(record.get("layout"));
+    }
     void restore(MinecraftServer srv,BrewLabModule lab){
         if(invalid||pending.isEmpty())return;
         // Limit scans per tick. Unloaded chunks are rotated to the back so they cannot starve the rest.
         int limit=Math.min(pending.size(),6);
         for(int i=0;i<limit;i++){var it=pending.entrySet().iterator();var entry=it.next();Key k=entry.getKey();var o=entry.getValue();it.remove();
             try{var w=world(srv,k);var anchor=BlockPos.of(k.anchor);if(w!=null&&w.hasChunkAt(anchor)&&isAreaReady(w,o)){
-                var t=BrewGraph.scan(w,anchor);if(t!=null&&t.anchor().equals(anchor)&&layout(t).equals(o.get("layout"))){
+                var t=BrewGraph.scan(w,anchor);if(t!=null&&t.anchor().equals(anchor)&&sameHardware(w,anchor,t,o)){
                     var restored=decode(w,t,o);if(lab.installCheckpoint(restored)){warned.remove(k);continue;}
                 }
                 if(warned.add(k))System.err.println("COPIMINE_FACTORY_RETAINED dimension="+k.dimension+" anchor="+k.anchor+" (layout changed or occupied)");

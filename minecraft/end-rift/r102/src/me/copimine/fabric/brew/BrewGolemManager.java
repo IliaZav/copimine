@@ -37,6 +37,8 @@ import net.minecraft.world.phys.AABB;
  *       wears away the wax and begins oxidizing the copper until scraped with an Axe and re-waxed!
  */
 public final class BrewGolemManager {
+    // A one-item loan stays tied to the input chest across retries and cold restarts.
+    private static final String TAG_INPUT_CARGO = "cm_brew_input_cargo";
     private static final String TAG_BIND_PREFIX = "cm_brew_golem:";
     private static final String TAG_WAX_PREFIX = "cm_golem_wax:";
     private static final String TAG_RUST_PREFIX = "cm_golem_rust:";
@@ -55,6 +57,7 @@ public final class BrewGolemManager {
         PRESS_STRIKE,
         PRESS_LOAD,
         COLLECT_BARREL,
+        COLLECT_VAT,
         COLLECT_POWDER,
         COLLECT_RACK,
         DEPOSIT_CARRY
@@ -73,9 +76,10 @@ public final class BrewGolemManager {
         public ItemStack carry = ItemStack.EMPTY;
         public int timer = 0, workTotal = 1;
         public int moveTicks = 0;
+        private BlockPos approach;
         public int workRetries = 0;
         public BrewContracts.Card assignment;
-        public String suspended = "";
+        public String suspended = "";long leaseTick;
         public int waxDurability = MAX_WAX_DURABILITY;
         public int rustAccum = 0;
         public boolean wasWaxed = false;
@@ -163,7 +167,7 @@ public final class BrewGolemManager {
 
     public boolean unbind(CopperGolem golem) {
         boolean had=BrewContracts.managed(golem);workers.remove(golem.getUUID());BrewContracts.clear(golem);
-        clearPrefixTag(golem, TAG_BIND_PREFIX);
+        clearPrefixTag(golem, TAG_BIND_PREFIX);golem.removeTag(TAG_INPUT_CARGO);
         golem.getNavigation().stop();
         golem.clearOpenedChestPos();
         golem.setState(CopperGolemState.IDLE);
@@ -226,7 +230,7 @@ public final class BrewGolemManager {
             ws.wasWaxed = waxedNow;
 
             BrewLabModule.Still still = lab.stillAt(ws.anchor);
-            String invalid=BrewContracts.check(ws.assignment,sl,still);
+            String invalid=BrewContracts.check(ws.assignment,sl,still);if(invalid.isEmpty()&&still.boundsProblem!=null)invalid=still.boundsProblem;
             if(!invalid.isEmpty()){suspend(golem,ws,invalid);continue;}
             if(BrewSoot.cleaning(golem)){suspend(golem,ws,"Очистка топором");continue;}
             ws.suspended="";
@@ -333,10 +337,11 @@ public final class BrewGolemManager {
     }
 
     private void stepWorker(ServerLevel sl, CopperGolem golem, WorkerState ws, BrewLabModule.Still still, long now) {
+        ws.leaseTick=now;
         if (ws.phase == Phase.IDLE) {
             if (ws.timer > 0) { ws.timer--; return; }
             if (!ws.carry.isEmpty()) {
-                BlockPos chest = outputChest(sl,ws);
+                BlockPos chest = depositChest(sl,ws,golem);
                 if (chest != null) {
                     ws.task = TaskKind.DEPOSIT_CARRY;
                     ws.chestPos = chest;
@@ -379,6 +384,7 @@ public final class BrewGolemManager {
                     return;
                 }
                 ws.carry = pulled;
+                golem.addTag(TAG_INPUT_CARGO);
                 golem.setItemInHand(InteractionHand.MAIN_HAND, ws.carry.copy());
                 golem.setState(CopperGolemState.IDLE);
                 ws.phase = Phase.MOVE_WORK;
@@ -399,7 +405,7 @@ public final class BrewGolemManager {
                 }
             }
             case DO_WORK -> {
-                if(!still.topo.containsStructureBlock(ws.workPos)){BrewWork.send(sl,golem,ws.workPos,BrewWork.CANCEL,1,0);resetTask(golem,ws);return;}
+                if(!still.ownsWork(ws.workPos)){BrewWork.send(sl,golem,ws.workPos,BrewWork.CANCEL,1,0);resetTask(golem,ws);return;}
                 if(!canUseFace(golem,ws.workPos,2.20)){
                     BrewWork.send(sl,golem,ws.workPos,BrewWork.CANCEL,1,0);
                     if(++ws.workRetries>3){resetTask(golem,ws);ws.timer=25;return;}
@@ -408,13 +414,16 @@ public final class BrewGolemManager {
                 braceFeet(golem);
                 lookAtWork(golem,ws);
                 if (--ws.timer > 0) return;
-                if(!canUseFace(golem,ws.workPos,2.75)||!still.topo.containsStructureBlock(ws.workPos)){resetTask(golem,ws);return;}
+                if(!lab.currentRoute(still,now)||!canUseFace(golem,ws.workPos,2.75)||!still.ownsWork(ws.workPos)){resetTask(golem,ws);return;}
+                ItemStack before = ws.carry;
                 ItemStack returned = executeWork(sl, golem, ws, still, now);
+                if (returned.isEmpty() || returned != before) golem.removeTag(TAG_INPUT_CARGO);
                 golem.setState(CopperGolemState.IDLE);
                 if (!returned.isEmpty()) {
                     ws.carry = returned;
                     golem.setItemInHand(InteractionHand.MAIN_HAND, ws.carry.copy());
-                    BlockPos chest = outputChest(sl,ws);
+                    if (ws.task == TaskKind.COLLECT_POWDER && routePowderToPress(ws, still)) return;
+                    BlockPos chest = depositChest(sl,ws,golem);
                     if (chest != null) {
                         ws.chestPos = chest;
                         ws.phase = Phase.MOVE_DEPOSIT;
@@ -441,10 +450,12 @@ public final class BrewGolemManager {
             }
             case DEPOSIT_CHEST -> {
                 if (--ws.timer > 0) return;
-                Container c = ws.chestPos == null ? null : BrewContracts.store(ws.assignment,sl,ws.chestPos,true);
+                boolean returnToInput = golem.entityTags().contains(TAG_INPUT_CARGO);
+                Container c = ws.chestPos == null ? null : BrewContracts.store(ws.assignment,sl,ws.chestPos,!returnToInput);
                 if (c != null && canUseFace(golem,ws.chestPos,2.50) && !ws.carry.isEmpty()) {
                     ItemStack rem = HopperBlockEntity.addItem(null, c, ws.carry.copy(), null);
                     ws.carry = rem;
+                    if (rem.isEmpty()) golem.removeTag(TAG_INPUT_CARGO);
                     golem.setItemInHand(InteractionHand.MAIN_HAND, rem.copy());
                     sl.playSound(null, ws.chestPos, SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 0.45f, 1.15f);
                 }
@@ -457,29 +468,52 @@ public final class BrewGolemManager {
         }
     }
 
+    /** Carry the actual signed powder from the tray to this plant's press; never read the output
+     * chest as an input. An occupied press falls back to the assigned output without losing cargo. */
+    private boolean routePowderToPress(WorkerState ws, BrewLabModule.Still still) {
+        if(!BrewLabModule.pressInput(ws.carry)||ws.workPos==null)return false;
+        BlockPos tray=still.branch.extraForWork(still,ws.workPos);if(tray==null&&still.topo.powderPos()!=null&&ws.workPos.equals(still.atMachine(still.topo.powderPos())))tray=still.topo.powderPos();
+        if(tray==null)return false;int from=StillCircuit.node(still.topo,tray);
+        BlockPos press=still.branch.nodes(still,BrewGraph.OUT_PRESS,from).stream()
+           .filter(e->still.branch.qty(still,e.getValue())==0&&free(ws,still.atMachine(e.getValue()),still.level.getGameTime()))
+           .sorted(java.util.Comparator.<java.util.Map.Entry<Integer,BlockPos>>comparingInt(e->still.circuit.distance(from,e.getKey())).thenComparingInt(java.util.Map.Entry::getKey))
+           .map(java.util.Map.Entry::getValue).findFirst().orElse(null);if(press==null)return false;
+        ws.task = TaskKind.PRESS_LOAD;
+        ws.workPos = still.atMachine(press);
+        ws.phase = Phase.MOVE_WORK;
+        ws.moveTicks = ws.workRetries = 0;
+        return true;
+    }
+
+    /** Main-thread leases are for actual occupied hands/workpoints. They expire on unload without consuming or spawning cargo. */
+    private boolean free(WorkerState me,BlockPos pos, long tick){if(pos==null)return false;
+        for(var other:workers.values()){if(other==me||other.assignment==null||me.assignment==null||other.phase==Phase.IDLE||tick-other.leaseTick>80||!me.assignment.station().equals(other.assignment.station()))continue;
+            if(pos.equals(other.workPos)&&other.phase!=Phase.MOVE_DEPOSIT&&other.phase!=Phase.DEPOSIT_CHEST)return false;
+        }return true;}
+    private boolean safeFoot(WorkerState me,BlockPos pos,long tick){for(var other:workers.values())if(other!=me&&other.phase!=Phase.IDLE&&other.assignment!=null&&me.assignment!=null&&me.assignment.station().equals(other.assignment.station())&&tick-other.leaseTick<=80&&pos.equals(other.approach))return false;return true;}
     private void pickNextTask(ServerLevel sl, CopperGolem golem, WorkerState ws, BrewLabModule.Still still) {
         // 1. Pressure safety valve management!
-        if (BrewLabModule.wantsAutoValve(still,sl.getGameTime(),true)) {
+        if (free(ws,still.actionValve(),sl.getGameTime())&&BrewLabModule.wantsAutoValve(still,sl.getGameTime(),true)) {
             ws.task = TaskKind.VALVE_OPEN;
-            ws.workPos = still.topo.valvePos();
+            ws.workPos = still.actionValve();
             ws.phase = Phase.MOVE_WORK;
             ws.moveTicks = 0;
             return;
         }
-        if (BrewLabModule.wantsAutoValve(still,sl.getGameTime(),false)) {
+        if (free(ws,still.actionValve(),sl.getGameTime())&&BrewLabModule.wantsAutoValve(still,sl.getGameTime(),false)) {
             ws.task = TaskKind.VALVE_CLOSE;
-            ws.workPos = still.topo.valvePos();
+            ws.workPos = still.actionValve();
             ws.phase = Phase.MOVE_WORK;
             ws.moveTicks = 0;
             return;
         }
 
         // 2. Golden beat stirring!
-        if (still.active && !still.ruined && still.progress < 1f && BrewLabModule.water(still) > 0 && !still.topo.hasAutoMixer()) {
+        if (free(ws,still.workMouth(),sl.getGameTime())&&still.active && !still.ruined && still.progress < 1f && BrewLabModule.water(still) > 0 && !still.topo.hasAutoMixer()) {
             int beat = lab.windowForStill(still);
             if (beat != 0 && (still.accents & beat) == 0 && still.fuelTicks > 0 && still.temperature >= 0.30f) {
                 ws.task = TaskKind.STIR;
-                ws.workPos = still.anchor();
+                ws.workPos = still.workMouth();
                 ws.phase = Phase.MOVE_WORK;
                 ws.moveTicks = 0;
                 return;
@@ -487,7 +521,7 @@ public final class BrewGolemManager {
         }
 
         // 3. Refuel heat source / firebox if heatCharge < 40% or fuelTicks < 360!
-        if ((still.active || still.heatCharge<.4f || !still.ingredientKeys.isEmpty() || findNextNeededIngredientKey(sl,still,ws)!=null) && (still.heatCharge < 0.40f || still.fuelTicks < 360)) {
+        if (free(ws,still.workMouth(),sl.getGameTime())&&(still.active || still.heatCharge<.4f || !still.ingredientKeys.isEmpty() || findNextNeededIngredientKey(sl,still,ws)!=null) && (still.heatCharge < 0.40f || still.fuelTicks < 360)) {
             BlockPos chest = findChestWithFuel(sl,still,ws);
             if (chest != null) {
                 ws.task = TaskKind.REFUEL;
@@ -495,29 +529,40 @@ public final class BrewGolemManager {
                 // Fuel a buried hearth at its connected vat's visible loading mouth;
                 // targeting the middle of solid masonry makes the worker climb then lose sight.
                 BlockPos bed = still.topo.heatBeds().isEmpty() ? still.anchor() : still.topo.heatBeds().getFirst();
-                ws.workPos = still.topo.vats().contains(bed.above()) ? bed.above() : bed;
+                ws.workPos = still.topo.vats().contains(bed.above()) ? still.workMouth() : bed;
                 ws.phase = Phase.MOVE_CHEST;
                 ws.moveTicks = 0;
                 return;
             }
         }
 
+        // Use the physical public-facing hatch of THIS branch. Jobs are leased by that exact hatch,
+        // not by product type, so three registered workers may operate different simultaneous presses.
+        for(var port:still.topo.branches()){BlockPos core=port.core(),work=still.atMachine(core);if(!free(ws,work,sl.getGameTime()))continue;
+          int role=port.kind(),qty=still.branch.qty(still,core);TaskKind job=null;BlockPos store=null;
+          if(role==4&&qty>0)job=TaskKind.PRESS_STRIKE;
+          else if(role==1&&qty>0){store=findChestWithItem(sl,still,ws,x->x.is(Items.GLASS_BOTTLE));if(store!=null)job=TaskKind.COLLECT_BARREL;}
+          else if(role==2&&qty>0){var b=still.branch.batch(still,core);if(b!=null&&(BrewGraph.finalForm(b.name())!=4||!still.branch.connectedPress(still,core)))job=TaskKind.COLLECT_POWDER;}
+          else if(role==4&&qty==0){store=findChestWithItem(sl,still,ws,BrewLabModule::pressInput);if(store!=null)job=TaskKind.PRESS_LOAD;}
+          if(job!=null){ws.task=job;ws.chestPos=store;ws.workPos=work;ws.phase=store==null?Phase.MOVE_WORK:Phase.MOVE_CHEST;ws.moveTicks=0;return;}
+        }
         // 4. Strike loaded tablet press (3 hammer blows)!
-        if (still.pressLoaded && still.topo.pressPos() != null) {
+        if (free(ws,still.atMachine(still.topo.pressPos()),sl.getGameTime())&&still.pressLoaded && still.topo.pressPos() != null) {
             ws.task = TaskKind.PRESS_STRIKE;
-            ws.workPos = still.topo.pressPos();
+            ws.workPos = still.atMachine(still.topo.pressPos());
             ws.phase = Phase.MOVE_WORK;
             ws.moveTicks = 0;
             return;
         }
 
         // 5. Bottle finished distillate from barrel (if chest has glass bottles)!
-        if (still.barrelFill >= 0.24f && still.topo.barrelPos() != null) {
+        boolean fromVat = BrewLabModule.canBottleVat(still);
+        if (free(ws,fromVat?still.workMouth():still.atMachine(still.topo.barrelPos()),sl.getGameTime())&&(fromVat || (still.barrelFill >= 0.24f && still.topo.barrelPos() != null))) {
             BlockPos chest = findChestWithItem(sl,still,ws, s -> s.is(Items.GLASS_BOTTLE));
             if (chest != null) {
-                ws.task = TaskKind.COLLECT_BARREL;
+                ws.task = fromVat ? TaskKind.COLLECT_VAT : TaskKind.COLLECT_BARREL;
                 ws.chestPos = chest;
-                ws.workPos = still.topo.barrelPos();
+                ws.workPos = fromVat ? still.workMouth() : still.atMachine(still.topo.barrelPos());
                 ws.phase = Phase.MOVE_CHEST;
                 ws.moveTicks = 0;
                 return;
@@ -525,21 +570,21 @@ public final class BrewGolemManager {
         }
 
         // 6. Scrape crystallized powder from tray!
-        if (still.powderFill >= 0.45f && still.topo.powderPos() != null) {
+        if (free(ws,still.atMachine(still.topo.powderPos()),sl.getGameTime())&&still.powderFill >= 0.45f && still.topo.powderPos() != null && (BrewGraph.finalForm(still.powderRecipeId)!=BrewGraph.OUT_PRESS||!still.branch.connectedPress(still,still.topo.powderPos()))) {
             ws.task = TaskKind.COLLECT_POWDER;
-            ws.workPos = still.topo.powderPos();
+            ws.workPos = still.atMachine(still.topo.powderPos());
             ws.phase = Phase.MOVE_WORK;
             ws.moveTicks = 0;
             return;
         }
 
         // 7. Load brewed powder from chest onto Anvil Press (if press exists and is empty)!
-        if (!still.pressLoaded && still.topo.pressPos() != null) {
-            BlockPos chest = findChestWithItem(sl,still,ws, BrewLabModule::isBrewPowderStack);
+        if (free(ws,still.atMachine(still.topo.pressPos()),sl.getGameTime())&&!still.pressLoaded && still.topo.pressPos() != null) {
+            BlockPos chest = findChestWithItem(sl,still,ws, BrewLabModule::pressInput);
             if (chest != null) {
                 ws.task = TaskKind.PRESS_LOAD;
                 ws.chestPos = chest;
-                ws.workPos = still.topo.pressPos();
+                ws.workPos = still.atMachine(still.topo.pressPos());
                 ws.phase = Phase.MOVE_CHEST;
                 ws.moveTicks = 0;
                 return;
@@ -547,12 +592,12 @@ public final class BrewGolemManager {
         }
 
         // 8. Harvest cured herbs from drying rack (if chest has paper)!
-        if (still.rackReady > 0 && still.rackInfuse >= 0.65f && still.topo.rackPos() != null) {
+        if (free(ws,still.atMachine(still.topo.rackPos()),sl.getGameTime())&&still.rackReady > 0 && still.rackInfuse >= 0.65f && still.topo.rackPos() != null) {
             BlockPos chest = findChestWithItem(sl,still,ws, s -> s.is(Items.PAPER));
             if (chest != null) {
                 ws.task = TaskKind.COLLECT_RACK;
                 ws.chestPos = chest;
-                ws.workPos = still.topo.rackPos();
+                ws.workPos = still.atMachine(still.topo.rackPos());
                 ws.phase = Phase.MOVE_CHEST;
                 ws.moveTicks = 0;
                 return;
@@ -560,12 +605,12 @@ public final class BrewGolemManager {
         }
 
         // 9. Refill water cauldron if low (< 2)!
-        if (BrewLabModule.water(still) < 2) {
+        if (free(ws,still.workMouth(),sl.getGameTime())&&BrewLabModule.water(still) < 2) {
             BlockPos chest = findChestWithItem(sl,still,ws, s -> s.is(Items.WATER_BUCKET));
             if (chest != null) {
                 ws.task = TaskKind.REFILL_WATER;
                 ws.chestPos = chest;
-                ws.workPos = still.anchor();
+                ws.workPos = still.workMouth();
                 ws.phase = Phase.MOVE_CHEST;
                 ws.moveTicks = 0;
                 return;
@@ -573,7 +618,7 @@ public final class BrewGolemManager {
         }
 
         // 10. Load ingredients for next recipe from nearby chests!
-        if ((!still.active || still.progress<.24f) && still.fuelTicks>0 && BrewLabModule.water(still) > 0 && still.heatCharge > 0.15f && still.ingredientKeys.size() < 6) {
+        if (free(ws,still.workMouth(),sl.getGameTime())&&(!still.active || still.progress<.24f) && still.fuelTicks>0 && BrewLabModule.water(still) > 0 && still.heatCharge > 0.15f && still.ingredientKeys.size() < 6) {
             String nextKey = findNextNeededIngredientKey(sl,still,ws);
             if (nextKey != null) {
                 BlockPos chest = findChestWithItem(sl,still,ws, s -> nextKey.equals(BrewRecipeBridge.ingredientKey(s)));
@@ -581,7 +626,7 @@ public final class BrewGolemManager {
                     ws.task = TaskKind.LOAD_INGREDIENT;
                     ws.wantedIngredient = nextKey;
                     ws.chestPos = chest;
-                    ws.workPos = still.anchor();
+                    ws.workPos = still.workMouth();
                     ws.phase = Phase.MOVE_CHEST;
                     ws.moveTicks = 0;
                 }
@@ -594,9 +639,9 @@ public final class BrewGolemManager {
         if (c == null) return ItemStack.EMPTY;
         return switch (ws.task) {
             case REFUEL -> takeFirstMatching(c, st -> BrewPalette.heatChargeGain(still.heatKind, st) > 0f && !BrewLabModule.recipeInput(st));
-            case COLLECT_BARREL -> takeFirstMatching(c, st -> st.is(Items.GLASS_BOTTLE));
+            case COLLECT_BARREL, COLLECT_VAT -> takeFirstMatching(c, st -> st.is(Items.GLASS_BOTTLE));
             case COLLECT_RACK -> takeFirstMatching(c, st -> st.is(Items.PAPER));
-            case PRESS_LOAD -> takeFirstMatching(c, BrewLabModule::isBrewPowderStack);
+            case PRESS_LOAD -> takeFirstMatching(c, BrewLabModule::pressInput);
             case REFILL_WATER -> takeFirstMatching(c, st -> st.is(Items.WATER_BUCKET));
             case LOAD_INGREDIENT -> takeFirstMatching(c, st -> ws.wantedIngredient != null && ws.wantedIngredient.equals(BrewRecipeBridge.ingredientKey(st)));
             default -> ItemStack.EMPTY;
@@ -607,6 +652,8 @@ public final class BrewGolemManager {
         ItemStack carried = ws.carry;
         ws.carry = ItemStack.EMPTY;
         golem.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        BlockPos ext=still.branch.extraForWork(still,ws.workPos);
+        if(ext!=null)return still.branch.worker(lab,still,ext,ws.task,carried,now);
         return switch (ws.task) {
             case VALVE_OPEN -> { if(BrewLabModule.wantsAutoValve(still,now,true))lab.golemSetValve(still, true); yield ItemStack.EMPTY; }
             case VALVE_CLOSE -> { if(BrewLabModule.wantsAutoValve(still,now,false))lab.golemSetValve(still, false); yield ItemStack.EMPTY; }
@@ -615,6 +662,11 @@ public final class BrewGolemManager {
             case REFILL_WATER -> lab.golemFillWater(still, carried);
             case LOAD_INGREDIENT -> lab.golemAddIngredient(still, carried);
             case COLLECT_BARREL -> lab.golemCollectBarrel(still, carried);
+            case COLLECT_VAT -> {
+                if (!carried.is(Items.GLASS_BOTTLE) || carried.getCount() != 1) yield carried;
+                ItemStack out = lab.collectVatBottle(still, still.anchor());
+                yield out.isEmpty() ? carried : out;
+            }
             case COLLECT_POWDER -> lab.golemCollectPowder(still);
             case COLLECT_RACK -> lab.golemCollectRack(still, carried);
             case PRESS_LOAD -> {
@@ -670,8 +722,8 @@ public final class BrewGolemManager {
     }
 
     /** Vanilla arm poses with a short, mechanically distinct follow-through, in world space. */
-    static int duration(TaskKind k){return switch(k){case STIR->34;case VALVE_OPEN,VALVE_CLOSE->38;case REFILL_WATER,REFUEL,COLLECT_BARREL->26;case PRESS_STRIKE->18;default->18;};}
-    static int action(WorkerState w){return switch(w.task){case STIR->BrewWork.STIR;case VALVE_OPEN->BrewWork.VALVE_OPEN;case VALVE_CLOSE->BrewWork.VALVE_CLOSE;case PRESS_STRIKE->BrewWork.PRESS;case REFUEL,REFILL_WATER->BrewWork.POUR;case COLLECT_BARREL->BrewWork.BOTTLE;case COLLECT_POWDER,COLLECT_RACK->BrewWork.SCRAPE;case LOAD_INGREDIENT->w.carry.is(Items.POTION)?BrewWork.POUR:BrewWork.LOAD;default->BrewWork.LOAD;};}
+    static int duration(TaskKind k){return switch(k){case STIR->34;case VALVE_OPEN,VALVE_CLOSE->38;case REFILL_WATER,REFUEL,COLLECT_BARREL,COLLECT_VAT->26;case PRESS_STRIKE->18;default->18;};}
+    static int action(WorkerState w){return switch(w.task){case STIR->BrewWork.STIR;case VALVE_OPEN->BrewWork.VALVE_OPEN;case VALVE_CLOSE->BrewWork.VALVE_CLOSE;case PRESS_STRIKE->BrewWork.PRESS;case REFUEL,REFILL_WATER->BrewWork.POUR;case COLLECT_BARREL,COLLECT_VAT->BrewWork.BOTTLE;case COLLECT_POWDER,COLLECT_RACK->BrewWork.SCRAPE;case LOAD_INGREDIENT->w.carry.is(Items.POTION)?BrewWork.POUR:BrewWork.LOAD;default->BrewWork.LOAD;};}
     private static void lookAtWork(CopperGolem golem, WorkerState ws) {
         var p=ws.workPos;if(p==null)return;
         double dx=0,dy=.63,dz=0,a=1.0-(double)Math.clamp(ws.timer,0,Math.max(1,ws.workTotal))/Math.max(1,ws.workTotal);
@@ -701,8 +753,9 @@ public final class BrewGolemManager {
         // blocks away reads as waving. Walk right up to the grip before broadcasting the cue.
         double px=target.getX()+.5+(front==null?0:.86*front.getStepX()),pz=target.getZ()+.5+(front==null?0:.86*front.getStepZ());
         double dx=px-golem.getX(),dz=pz-golem.getZ();
-        double service=turn?(front==null?.76:.17):ws.phase==Phase.MOVE_WORK?1.72:1.84;
-        if(golem.onGround()&&dx*dx+dz*dz<=service*service&&canUseFace(golem,target,Math.min(reach,turn?1.55:ws.phase==Phase.MOVE_WORK?2.08:2.40)))return true;
+        double service=turn?(front==null?1.27:.23):ws.phase==Phase.MOVE_WORK?1.72:1.84;
+        double contactReach=Math.min(reach,turn?1.62:ws.phase==Phase.MOVE_WORK?2.08:2.40);
+        if(golem.onGround()&&dx*dx+dz*dz<=service*service&&canUseFace(golem,target,contactReach))return true;
         ws.moveTicks++;
         // PathNavigation may stop up to one voxel short of an adjacent service tile. Walk the last
         // fraction at normal ground speed. Test the next swept box and its support; never teleport or cross a wall.
@@ -717,7 +770,7 @@ public final class BrewGolemManager {
         }
         if(ws.moveTicks==1||ws.moveTicks%15==0){
             // Aim at a real walkable service face, not the solid machine centre. No teleport.
-            var w=(ServerLevel)golem.level();var valid=new java.util.LinkedHashSet<BlockPos>();
+            var w=(ServerLevel)golem.level();var valid=new java.util.ArrayList<BlockPos>();
             double eye=golem.getEyeY()-golem.getY();
             for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){if(x==0&&z==0||x*x+z*z>3)continue;
                 if(front!=null&&(x!=front.getStepX()||z!=front.getStepZ()))continue;
@@ -727,12 +780,35 @@ public final class BrewGolemManager {
                     double surface=foot.getY()-1+support.max(net.minecraft.core.Direction.Axis.Y);
                     var center=new net.minecraft.world.phys.Vec3(foot.getX()+.5,surface,foot.getZ()+.5);
                     if(!w.noCollision(golem,golem.getBoundingBox().move(center.subtract(golem.position()))))continue;
-                    var sight=center.add(0,eye,0);if(sight.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target))>4.70)continue;
+                    double ax=center.x-px,az=center.z-pz;
+                    if(ax*ax+az*az>service*service)continue;
+                    var sight=center.add(0,eye,0);
+                    if(sight.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target))>contactReach*contactReach)continue;
                     var ray=w.clip(new net.minecraft.world.level.ClipContext(sight,net.minecraft.world.phys.Vec3.atCenterOf(target),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,golem));
                     if(ray.getType()==net.minecraft.world.phys.HitResult.Type.MISS||target.equals(ray.getBlockPos()))valid.add(foot);
                 }}
-            // A single multi-target search avoids repeatedly choosing the nearest obstructed face.
-            if(!valid.isEmpty()){var path=golem.getNavigation().createPath(valid,0);if(path!=null&&path.canReach())golem.getNavigation().moveTo(path,1.05*BrewAir.workRate((ServerLevel)golem.level(),golem.blockPosition()));}
+            // Prefer a real aisle on the working level. A shortest path to the top of an
+            // adjacent pipe or valve gave an apparently reachable path but not a reachable handle.
+            int serviceY=turn&&front==null?target.getY()-1:target.getY();
+            valid.sort(java.util.Comparator.comparingDouble(p -> 48*Math.abs(p.getY()-serviceY)
+                    + golem.distanceToSqr(net.minecraft.world.phys.Vec3.atBottomCenterOf(p))));
+            ws.approach=null;
+            for(var foot:valid){
+                var path=golem.getNavigation().createPath(foot,0);
+                if(path!=null&&path.canReach()&&safeFoot(ws,foot,w.getGameTime())){ws.approach=foot;golem.getNavigation().moveTo(path,1.05*BrewAir.workRate(w,golem.blockPosition()));break;}
+            }
+        }
+        // Vanilla pathfinding accepts the edge of a cell. In that last cell, step to its
+        // centre on the real floor rather than trying the same already-complete path forever.
+        if(ws.approach!=null&&golem.blockPosition().equals(ws.approach)&&golem.onGround()){
+            var center=net.minecraft.world.phys.Vec3.atBottomCenterOf(ws.approach);
+            var delta=center.subtract(golem.position());var len=Math.hypot(delta.x,delta.z);
+            if(len>.04){double f=Math.min(.072,len)/len,sx=f*delta.x,sz=f*delta.z;
+                if(golem.level().noCollision(golem,golem.getBoundingBox().move(sx,0,sz))){
+                    golem.getMoveControl().setWantedPosition(center.x,golem.getY(),center.z,.8);
+                    var old=golem.getDeltaMovement();golem.setDeltaMovement(sx,old.y,sz);
+                }
+            }
         }
         golem.getLookControl().setLookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
         // Gentle fallback if trapped by custom basement geometry while still inside factory area
@@ -749,6 +825,7 @@ public final class BrewGolemManager {
         ws.phase = Phase.IDLE;
         ws.chestPos = null;
         ws.workPos = null;
+        ws.approach = null;
         ws.wantedIngredient = null;
         ws.workRetries=0;
         ws.moveTicks = 0;
@@ -758,6 +835,11 @@ public final class BrewGolemManager {
 
     private static List<BlockPos> inputChests(ServerLevel world,WorkerState worker){
         if(worker.assignment==null)return List.of();var p=BlockPos.of(worker.assignment.input());return BrewContracts.store(worker.assignment,world,p,false)==null?List.of():List.of(p);
+    }
+    private static BlockPos depositChest(ServerLevel world, WorkerState worker, CopperGolem golem) {
+        if (!golem.entityTags().contains(TAG_INPUT_CARGO)) return outputChest(world, worker);
+        var inputs = inputChests(world,worker);
+        return inputs.isEmpty() ? null : inputs.getFirst();
     }
     private static BlockPos outputChest(ServerLevel world,WorkerState worker){
         if(worker.assignment==null)return null;var p=BlockPos.of(worker.assignment.output());return BrewContracts.store(worker.assignment,world,p,true)==null?null:p;

@@ -33,8 +33,25 @@ public final class BrewSteamState {
     }
 
     public static final class StillView {
-        public BrewWire.StillFrame frame;
+        public BrewWire.StillFrame frame;List<BrewWire.Receiver> extra=List.of(),basePorts=List.of();final Map<BlockPos,Float> outputLevels=new HashMap<>();
         public long receivedTick;
+        List<me.copimine.fabric.brew.ModuleCasings.Skin> sleeves=List.of();
+        me.copimine.fabric.brew.StillCircuit.Port hatch,wheel;
+        Map<BlockPos,Integer> socketMasks=Map.of();
+        List<BlockPos> boilerWindows=List.of(),flues=List.of();List<me.copimine.fabric.brew.BrewFlues.Run> smokeRuns=List.of();
+        long lastGeometry;
+        void geometry(ClientLevel level,BrewWire.StillFrame f,long tick){
+            var stage=new HashMap<Integer,BlockPos>();int i=0;for(var r:f.receivers())stage.put(i++,r.pos());
+            sleeves=me.copimine.fabric.brew.ModuleCasings.views(level,stage);smokeRuns=me.copimine.fabric.brew.BrewFlues.routes(level,f.vats(),f.shell());flues=smokeRuns.stream().map(me.copimine.fabric.brew.BrewFlues.Run::cap).toList();FactorySkin.chimneys(level,f.anchor(),smokeRuns);
+            hatch=me.copimine.fabric.brew.StillCircuit.service(level,f.vats(),f.shell(),f.pipes(),f.valvePos());wheel=me.copimine.fabric.brew.StillCircuit.remoteWheel(level,f.valvePos(),f.shell(),hatch);
+            var adjacent=new HashSet<BlockPos>(f.pipes());adjacent.addAll(f.vats());adjacent.addAll(f.shell());
+            if(f.valvePos()!=null)adjacent.add(f.valvePos());adjacent.addAll(stage.values());for(var sk:sleeves)adjacent.addAll(sk.casing());
+            var masks=new HashMap<BlockPos,Integer>();for(var p:f.pipes()){
+                int m=0;for(var d:net.minecraft.core.Direction.values())if(adjacent.contains(p.relative(d)))m|=1<<d.ordinal();masks.put(p,m);
+            }socketMasks=Map.copyOf(masks);
+            var windows=new LinkedHashSet<BlockPos>();for(var vat:f.vats())for(var d:net.minecraft.core.Direction.values()){var p=vat.relative(d);if(level.hasChunkAt(p)&&me.copimine.fabric.brew.BrewGraph.isSightGlass(level.getBlockState(p)))windows.add(p);}
+            boilerWindows=List.copyOf(windows);flow=me.copimine.fabric.brew.StillFlow.trace(f,sleeves);lastGeometry=tick;
+        }
         public double orbit,speed;
         public long installedAt;
         public float prevAngle,angular;
@@ -53,9 +70,9 @@ public final class BrewSteamState {
         public int dropTint = 0xFFFFFF;
         public int lastStirNonce;
         public StillView(BrewWire.StillFrame frame, long tick) {
-            this.frame = frame;
+            this.frame = frame; this.basePorts=frame.receivers();
             this.receivedTick = tick;
-            this.flow=me.copimine.fabric.brew.StillFlow.trace(frame);
+            geometry(Minecraft.getInstance().level,frame,tick);
             this.smoothPressure = frame.pressure();
             this.smoothProgress=frame.progress();
             this.smoothTemp = frame.temp();
@@ -83,6 +100,7 @@ public final class BrewSteamState {
     }
 
     public static void clear() {
+        FactorySkin.clear();
         ROOMS.clear();
         STILLS.clear();
         BURSTS.clear();
@@ -103,10 +121,13 @@ public final class BrewSteamState {
         }
     }
 
+    static BrewWire.StillFrame merged(BrewWire.StillFrame f,List<BrewWire.Receiver> base,List<BrewWire.Receiver> extra){var q=new java.util.LinkedHashMap<BlockPos,BrewWire.Receiver>();for(var a:base)q.put(a.pos(),a);for(var a:extra)q.putIfAbsent(a.pos(),a);return f.receivers(List.copyOf(q.values()));}
+    static void acceptBranches(BrewWire.BranchFrame br){var world=Minecraft.getInstance().level;if(world==null)return;ensureWorld(world);var v=STILLS.get(br.anchor());if(v==null)return;boolean change=!v.extra.stream().map(BrewWire.Receiver::pos).toList().equals(br.receivers().stream().map(BrewWire.Receiver::pos).toList());v.extra=br.receivers();v.frame=merged(v.frame,v.basePorts,v.extra);if(change){v.geometry(world,v.frame,world.getGameTime());var known=v.frame.receivers().stream().map(BrewWire.Receiver::pos).toList();v.outputLevels.keySet().removeIf(p->!known.contains(p));}}
     public static void acceptStill(BrewWire.StillFrame f) {
         Minecraft m = Minecraft.getInstance();
         if (m == null || m.level == null) return;
         ensureWorld(m.level);
+        FactorySkin.update(m.level,f);
         if (f.remove()) {
             STILLS.remove(f.anchor());
             return;
@@ -116,10 +137,9 @@ public final class BrewSteamState {
         if (v == null) {
             STILLS.put(f.anchor(), new StillView(f, now));
         } else {
-            if(!f.shell().equals(v.frame.shell())||!f.vats().equals(v.frame.vats())||
+            v.basePorts=f.receivers();f=merged(f,v.basePorts,v.extra);if(!f.shell().equals(v.frame.shell())||!f.vats().equals(v.frame.vats())||
                 !java.util.Objects.equals(f.valvePos(),v.frame.valvePos())||f.frontFace()!=v.frame.frontFace())v.installedAt=now;
-            if(!f.shell().equals(v.frame.shell())||!f.pipes().equals(v.frame.pipes())||!f.vats().equals(v.frame.vats())||!f.receivers().equals(v.frame.receivers()))
-                v.flow=me.copimine.fabric.brew.StillFlow.trace(f);
+            if(now-v.lastGeometry>=40 || !f.shell().equals(v.frame.shell())||!f.pipes().equals(v.frame.pipes())||!f.vats().equals(v.frame.vats())||!java.util.Objects.equals(f.valvePos(),v.frame.valvePos())||!f.receivers().stream().map(BrewWire.Receiver::pos).toList().equals(v.frame.receivers().stream().map(BrewWire.Receiver::pos).toList()))v.geometry(m.level,f,now);
             if (f.stirNonce() != v.lastStirNonce) {
                 v.lastStirNonce = f.stirNonce();
                 v.stirPulse = 1.0f;

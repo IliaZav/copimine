@@ -8,7 +8,8 @@
       "glowstone_dust",
       "rabbit_foot",
       "potion_weakness"
-    ]
+    ],
+    "form": "powder"
   },
   "kola": {
     "seconds": 50,
@@ -19,7 +20,8 @@
       "cocoa_beans",
       "sweet_berries",
       "honeycomb"
-    ]
+    ],
+    "form": "liquid"
   },
   "girion": {
     "seconds": 60,
@@ -30,7 +32,8 @@
       "chorus_fruit",
       "turtle_scute",
       "emerald"
-    ]
+    ],
+    "form": "tablet"
   },
   "sbp": {
     "seconds": 60,
@@ -41,7 +44,8 @@
       "golden_carrot",
       "glow_ink_sac",
       "emerald"
-    ]
+    ],
+    "form": "liquid"
   },
   "sos": {
     "seconds": 60,
@@ -52,7 +56,8 @@
       "bone",
       "ghast_tear",
       "copper_ingot"
-    ]
+    ],
+    "form": "tablet"
   },
   "drun": {
     "seconds": 65,
@@ -63,7 +68,8 @@
       "prismarine_crystals",
       "fermented_spider_eye",
       "pufferfish"
-    ]
+    ],
+    "form": "liquid"
   },
   "chups": {
     "seconds": 55,
@@ -74,7 +80,8 @@
       "potion_speed",
       "cocoa_beans",
       "glow_berries"
-    ]
+    ],
+    "form": "tablet"
   },
   "borshevik": {
     "seconds": 50,
@@ -85,7 +92,8 @@
       "dried_kelp_block",
       "red_mushroom",
       "spore_blossom"
-    ]
+    ],
+    "form": "powder"
   },
   "ashveil": {
     "seconds": 75,
@@ -97,7 +105,8 @@
       "crying_obsidian",
       "blaze_rod",
       "quartz"
-    ]
+    ],
+    "form": "powder"
   },
   "soulfire": {
     "seconds": 75,
@@ -109,7 +118,8 @@
       "soul_lantern",
       "gold_block",
       "lapis_block"
-    ]
+    ],
+    "form": "tablet"
   },
   "voidtear": {
     "seconds": 80,
@@ -122,6 +132,7 @@
       "ghast_tear",
       "dragon_breath",
       "amethyst_shard"
-    ]
+    ],
+    "form": "liquid"
   }
 }

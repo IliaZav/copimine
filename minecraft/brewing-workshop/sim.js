@@ -2,6 +2,7 @@
 let simMode=false,simStitch=true;
 const simFx=new T.Group();scene.add(simFx);
 
+const HERB_LINES_ENABLED=false; // old saves keep their indices; a retired form is never offered for a new batch.
 const RECIPES=[
  {id:'distill',name:'Дистиллят',out:'Бочка',color:0x4ce07a,mid:0x3f8f72,foam:0xc2ffd4,steam:0x9cf0b8,heatReq:'any',need:'barrel',desc:'Жидкость в бочку · выдержка I → III повышает чистоту.'},
  {id:'powder',name:'Кристалл-порошок',out:'Кварцевый лоток',color:0x5ce1ff,mid:0x4698ba,foam:0xdbf9ff,steam:0x9ceaff,heatReq:'high',need:'smooth_quartz_slab',desc:'Выпаривание на кварцевой плите · рост кристаллов.'},
@@ -262,7 +263,7 @@ function analyzeRig(parts=blocks){
  const isScrubber=b=>b.t==='water_cauldron'&&!heat(mapB.get(next(b,DIR.down))?.t)&&/grate|wall|bars/.test(mapB.get(next(b,DIR.up))?.t||'');
  const raw=parts.filter(b=>vat(b.t)&&!isScrubber(b)),source=raw.find(b=>heat(mapB.get(next(b,DIR.down))?.t))||raw[0];
  const vats=source?[source]:[];
- for(let i=0;i<vats.length;i++)for(const n of around(vats[i]))if(vats.length<9&&n.y===source.y&&raw.includes(n)&&!vats.includes(n))vats.push(n);
+ for(let i=0;i<vats.length;i++)for(const n of around(vats[i]))if(vats.length<25&&n.y===source.y&&raw.includes(n)&&!vats.includes(n))vats.push(n);
  const heaters=vats.map(v=>mapB.get(next(v,DIR.down))).filter(b=>b&&heat(b.t));
  const hasSoul=heaters.some(h=>h.t==='soul_campfire'||h.t==='soul_fire');
  const wetCapacity=vats.filter(v=>v.t==='water_cauldron').length;
@@ -310,11 +311,12 @@ function analyzeRig(parts=blocks){
  return {limit,hanging,receiver,mapB,vats,wetCapacity,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled:assembled&&!limit,loose:raw.length-vats.length};
 }
 // Numeric bounds mirror the game recipe book shipped with this standalone Workshop snapshot.
+function finalExit(){return ({liquid:0,powder:1,tablet:3})[recipeProfile().form]??0}
 function recipeProfile(index=sim.product){return Object.values(DB.brewRecipes)[index]||Object.values(DB.brewRecipes)[0]}
-function routeBounds(vats,around,raw,pipes,pipeT){if(vats.length===9&&vats.some(v=>around(v).some(n=>n.y===v.y&&raw.includes(n)&&!vats.includes(n))))return 'Предел: 9 связанных чанов · отделите лишний чан зазором';
+function routeBounds(vats,around,raw,pipes,pipeT){if(vats.length&&(Math.max(...vats.map(v=>v.x))-Math.min(...vats.map(v=>v.x))>4||Math.max(...vats.map(v=>v.z))-Math.min(...vats.map(v=>v.z))>4))return "Котлы должны помещаться в квадрат 5×5";if(vats.length===25&&vats.some(v=>around(v).some(n=>n.y===v.y&&raw.includes(n)&&!vats.includes(n))))return 'Предел: 25 связанных чанов · отделите лишний чан зазором';
  if(pipes.length===64&&pipes.some(v=>around(v).some(n=>pipeT(n.t)&&!pipes.includes(n)&&n.t!=='lever')))return 'Предел: 64 блока труб · отсоедините лишнюю секцию';
  return ''}
-function handOutlet(){return sim.recipe===0&&!rigInfo.barrels.length&&!rigInfo.trays.length&&!rigInfo.racks.length&&!rigInfo.hanging}
+function handOutlet(){return recipeProfile().form==="liquid"&&!rigInfo.barrels.length}
 function flushPaidReceivers(){let still=sim.waitingUnits||0;if(still<=0)return;
  const key=['barrelFill','trayCrystals','rackHerbs','trayCrystals'][sim.waitingForm],cap=[4,2,4,2][sim.waitingForm];
  const n=Math.max(0,Math.min(still,cap-sim[key]));sim[key]+=n;sim.waitingUnits-=n;if(key==='barrelFill'&&n>0&&!sim.barrelAge)sim.barrelAge=1;}
@@ -343,7 +345,7 @@ const catalog93=[
   "СБП",
   "Обычный жар · 60 с · базовый выход 3 шт.",
   "Золотой слиток, Золотая морковь, Светящийся чернильный мешок, Изумруд",
-  "Золотое диско · голос-мегафон · фантомный звон монет · 20 с"
+  "Эйфория (20 с): регенерация I первые 6 с, спешка I на 20 с. Цвета сочнее, голоса вокруг звучат мягче только для тебя. Не заменяет обычные зелья и маяк."
  ],
  [
   "СОС",
@@ -392,7 +394,7 @@ const catalog93=[
 // cannot authorize a replacement; editing a block with the same type produces a new id.
 function isStore(b){return b&&(b.t==='chest'||b.t==='copper_chest')}
 function ident(b){if(!b)return '';if(!b.brewInstance)b.brewInstance=self.crypto?.randomUUID?.()||('local-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));return b.brewInstance}
-function fitsStore(a,b){if(!a||!isStore(b)||a.y!==b.y)return false;const x=Math.abs(a.x-b.x),z=Math.abs(a.z-b.z);return (x===0||z===0)&&x+z>=1&&x+z<=3}
+function fitsStore(a,b){if(!a||!isStore(b)||Math.abs(a.y-b.y)>1)return false;const x=a.x-b.x,z=a.z-b.z;return x*x+z*z+(a.y-b.y)**2<=36&&a!==b}
 function assignedParts(){const c=worker.assignment;if(!c)return null;const pick=e=>{const b=blocks.find(b=>at(b)===e.pos);return b&&ident(b)===e.id?b:null},a=pick(c.a),i=pick(c.i),o=pick(c.o);return rigInfo.vats.includes(a)&&fitsStore(a,i)&&fitsStore(a,o)?{a,i,o}:null}
 function appoint(a,i,o){if(!rigInfo.vats.includes(a)||!fitsStore(a,i)||!fitsStore(a,o))return false;const mark=b=>({pos:at(b),id:ident(b)});worker.assignment={a:mark(a),i:mark(i),o:mark(o)};worker.enabled=true;worker.brush=null;simRebuild();return true}
 function chestChoices(a){return blocks.filter(b=>fitsStore(a,b))}
@@ -961,7 +963,7 @@ function buildVoxelOutputs(rec){
  // 3. Herb Drying Rack: mount on clear spruce block OR hang cleanly under overhead copper pipe arch (ZERO lantern clipping!)
  const rackAnchor=rigInfo.racks[0];
  const pipeHang=!rackAnchor&&rigInfo.hanging;
- if(rackAnchor||pipeHang){
+ if(HERB_LINES_ENABLED&&(rackAnchor||pipeHang)){
   const rx=rackAnchor?rackAnchor.x:pipeHang.x;
   const ry=rackAnchor?rackAnchor.y+1.20:pipeHang.y-0.52;
   const rz=rackAnchor?rackAnchor.z:pipeHang.z;
@@ -1208,7 +1210,7 @@ function simAction(kindAct,byWorker=false){
 
 function simClickBlock(b){
  if(sim.exploded)return repairRig();
- if(simMode&&rigInfo.hanging&&at(b)===at(rigInfo.hanging)){sim.recipe=2;simRebuild();return simAction('collect')}
+ if(HERB_LINES_ENABLED&&simMode&&rigInfo.hanging&&at(b)===at(rigInfo.hanging)){sim.recipe=2;simRebuild();return simAction('collect')}
  if(!sim.commissioned)return simAction('commission');
  if(simRefs.gaugeGroup?.userData.on===at(b))return notify('Давление '+Math.round(sim.pressure)+'% · жар '+Math.round(sim.temp)+'% · клапан '+(sim.valveOpen?'открыт':'закрыт'));
  if(b.t==='water_cauldron'||b.t==='cauldron'){
@@ -1216,10 +1218,10 @@ function simClickBlock(b){
   simAction(nearWin?'stir':'portion');
  }else if(b.t==='lever'){simAction('valve')}
  else if(heat(b.t)){simAction('stoke')}
- else if(b.t==='barrel'){sim.recipe=0;simAction('collect')}
- else if(isTrayMaterial(b.t)){sim.recipe=1;simAction('collect')}
- else if(b.t==='anvil'||b.t==='smithing_table'){sim.recipe=3;simAction('collect')}
- else if(b.t==='spruce_planks'){sim.recipe=2;simAction('collect')}
+ else if(b.t==='barrel'){if(finalExit()!==0)return notify('Для этого продукта нужен другой аппарат');sim.recipe=0;simAction('collect')}
+ else if(isTrayMaterial(b.t)){if(finalExit()!==1&&finalExit()!==3)return notify('Для этого продукта нужен другой аппарат');sim.recipe=1;simAction('collect')}
+ else if(b.t==='anvil'||b.t==='smithing_table'){if(finalExit()!==3)return notify('Не таблеточный рецепт');sim.recipe=3;simAction('collect')}
+ else if(HERB_LINES_ENABLED&&b.t==='spruce_planks'){sim.recipe=2;simAction('collect')}
  else if(/copper/.test(b.t)){simAction(sim.residue>=15?'sample':'wash')}
 }
 
@@ -1581,7 +1583,7 @@ function simPanel(){
  '<div class="simCard"><h3><span>Продукт и модуль выдачи</span><span class="simTag">Готово: '+sim.produced+(sim.ruinedCount?' · Жужево: '+sim.ruinedCount:'')+'</span></h3>'+
   '<label style="display:grid;gap:4px;margin:6px 0 10px">Игровой рецепт<select id="simProduct" aria-label="Игровой рецепт">'+catalog93.map((r,i)=>'<option value="'+i+'"'+(i===sim.product?' selected':'')+'>'+escaped(r[0])+'</option>').join('')+'</select></label>'+
  '<p class="muted" id="recipeQuote">'+(recipeProfile().soul?'Огонь душ':'Обычный жар')+' · базовая длительность '+recipeProfile().seconds+' с · выход '+recipeProfile().yield+' шт. за оплаченную порцию. '+(rigInfo.hasSoul!==recipeProfile().soul?'Этот источник жара не подходит.':'Жар подходит.')+(sim.waitingUnits?' В чане ждёт выдачи: '+sim.waitingUnits+'.':'')+'</p>'+
- '<div class="simGrid">'+RECIPES.map((r,i)=>'<button data-rec="'+i+'" class="'+(i===sim.recipe?'sel':'')+'">'+r.name+'</button>').join('')+'</div>'+
+ '<div class="simGrid">'+RECIPES.map((r,i)=>i===2&&!HERB_LINES_ENABLED?'':'<button data-rec="'+i+'" class="'+(i===sim.recipe?'sel':'')+'">'+r.name+'</button>').join('')+'</div>'+
  '<p class="muted" style="margin-top:8px">'+rec.desc+'</p></div>'+
 
  '<div class="simCard"><h3><span>Параметры варки</span><span class="simTag">Вода: '+sim.waterLevel+'/3 · ×'+sim.portions+'/'+sim.maxPortions+'</span></h3>'+
@@ -1606,8 +1608,8 @@ function simPanel(){
 
  '<div class="simCard"><h3><span>Журнал цеха</span></h3><div class="simLog">'+(sim.log.length?sim.log.map(l=>'<div>'+escaped(l)+'</div>').join(''):'<div>Подкиньте топливо, следите за давлением и помешивайте в золотых окнах.</div>')+'</div></div>';
 
- $('#simProduct').onchange=e=>{if(sim.progress>0||sim.handRemaining>0||sim.waitingUnits>0||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0){e.target.value=String(sim.product);return notify('Сначала завершите и заберите текущий замес.')}sim.product=+e.target.value;simPanel()};
- $$('[data-rec]').forEach(b=>b.onclick=()=>{if(sim.waitingUnits>0||sim.handRemaining>0||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0)return notify('Сначала заберите готовые предметы из текущего модуля.');sim.recipe=+b.dataset.rec;simRebuild();simPanel()});
+ $('#simProduct').onchange=e=>{if(sim.progress>0||sim.handRemaining>0||sim.waitingUnits>0||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0){e.target.value=String(sim.product);return notify('Сначала завершите и заберите текущий замес.')}sim.product=+e.target.value;sim.recipe=finalExit();simPanel()};
+ $$('[data-rec]').forEach(b=>b.onclick=()=>{if(Number(b.dataset.rec)!==finalExit())return notify('У этого продукта свой способ приготовления: '+['розлив во флакон','выпариватель','','выпариватель → пресс'][finalExit()]);if(sim.waitingUnits>0||sim.handRemaining>0||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0)return notify('Сначала заберите готовые предметы из текущего модуля.');sim.recipe=+b.dataset.rec;simRebuild();simPanel()});
  $$('[data-rm]').forEach(b=>b.onclick=()=>{sim.room=+b.dataset.rm;simPanel()});
  action('operatorAssign',()=>{const a=rigInfo.vats[0],find=id=>blocks.find(b=>at(b)===document.querySelector(id)?.value);if(!appoint(a,find('#opInput'),find('#opOut')))return notify('Выбери два допустимых сундука.');simPanel();});action('operator',()=>{worker.enabled=false;worker.assignment=null;worker.body=null;worker.brush=null;simRebuild();simPanel()});action('opExample',chooseExamples);
  const brush=document.querySelector('#opBrush');if(brush){brush.onpointerdown=e=>{brush.setPointerCapture?.(e.pointerId);startBrush()};brush.onpointerup=brush.onpointercancel=()=>{brushClock(performance.now());worker.brush=null};brush.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();startBrush()}};brush.onkeyup=()=>{brushClock(performance.now());worker.brush=null};}action('opAxe',()=>{if(worker.soot>0)return notify('Сначала полностью очисти голема от копоти.');worker.rust=Math.max(0,worker.rust-.34);simPanel()});

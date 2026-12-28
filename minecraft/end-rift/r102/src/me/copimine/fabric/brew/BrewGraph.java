@@ -21,18 +21,26 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
  *  - Zero house-wall swallowing: masonry blocks join only above/beside active core or copper/furnace blocks.
  */
 public final class BrewGraph {
-    public static final int MAX_VATS = 9;
+    public static final int MAX_VATS = 25;
     public static final int MAX_PIPES = 64;
     public static final int MAX_SHELL = 48;
     public static final int MAX_GLASS = 16;
     public static final int MAX_CASK = 24;
 
+    /** Optional historical herb form. Existing save buffers/items are preserved and can be collected once. */
+    public static boolean offersHerbs(){return false;}
     public static final byte OUT_NONE = 0;
     public static final byte OUT_BARREL = 1;
     public static final byte OUT_POWDER = 2;
     public static final byte OUT_RACK = 3;
     public static final byte OUT_PRESS = 4;
 
+    /** New cooked batches have a single recipe form. Existing inventory has no forced migration. */
+    public static byte finalForm(String id){return switch(id==null?"":id){
+        case "feta","borshevik","ashveil" -> OUT_POWDER;
+        case "girion","sos","chups","soulfire" -> OUT_PRESS;
+        default -> OUT_BARREL; // Kola, SBP, Drun, Voidtear and the ruined fallback.
+    };}
     public static final byte EXHAUST_INDOOR = 0;
     public static final byte EXHAUST_OUTDOOR = 1;
     public static final byte EXHAUST_WATER = 2;
@@ -50,6 +58,7 @@ public final class BrewGraph {
 
     public record Exhaust(BlockPos pos, byte kind) {}
 
+    public record Branch(BlockPos core,int kind){}
     public record Topology(
         BlockPos anchor,
         List<BlockPos> vats,
@@ -77,8 +86,38 @@ public final class BrewGraph {
         byte frontFace,
         byte styleKind,
         boolean hasMixer,
-        boolean hasAutoMixer
+        boolean hasAutoMixer,
+        List<Branch> branches
     ) {
+        /** Original public ABI for callers built against R102. */
+        public Topology(
+        BlockPos anchor,
+        List<BlockPos> vats,
+        List<BlockPos> heatBeds,
+        List<BlockPos> collars,
+        List<BlockPos> pipes,
+        List<BlockPos> joints,
+        List<BlockPos> shell,
+        List<BlockPos> glass,
+        List<BlockPos> cask,
+        BlockPos valvePos,
+        BlockPos tapPos,
+        boolean hasPhysicalValve,
+        boolean valveOpenFromWorld,
+        List<Exhaust> exhausts,
+        BlockPos barrelPos,
+        BlockPos powderPos,
+        BlockPos rackPos,
+        BlockPos pressPos,
+        float heatPower,
+        float shellBonus,
+        float oxidation,
+        boolean soulMode,
+        int waterLevelMax,
+        byte frontFace,
+        byte styleKind,
+        boolean hasMixer,
+        boolean hasAutoMixer) { this(anchor,vats,heatBeds,collars,pipes,joints,shell,glass,cask,valvePos,tapPos,hasPhysicalValve,valveOpenFromWorld,exhausts,barrelPos,powderPos,rackPos,pressPos,heatPower,shellBonus,oxidation,soulMode,waterLevelMax,frontFace,styleKind,hasMixer,hasAutoMixer,List.of()); }
         public int vatCount() { return vats.size(); }
 
         public int pipeSpan() { return pipes.size(); }
@@ -100,7 +139,7 @@ public final class BrewGraph {
         public BlockPos primaryOutputPos() {
             if (barrelPos != null) return barrelPos;
             if (powderPos != null) return powderPos;
-            if (rackPos != null) return rackPos;
+            if (offersHerbs()&&rackPos != null) return rackPos;
             if (pressPos != null) return pressPos;
             return null;
         }
@@ -108,7 +147,7 @@ public final class BrewGraph {
         public byte primaryOutputKind() {
             if (barrelPos != null) return OUT_BARREL;
             if (powderPos != null) return OUT_POWDER;
-            if (rackPos != null) return OUT_RACK;
+            if (offersHerbs()&&rackPos != null) return OUT_RACK;
             if (pressPos != null) return OUT_PRESS;
             return OUT_NONE;
         }
@@ -124,7 +163,7 @@ public final class BrewGraph {
         }
 
         public boolean containsStructureBlock(BlockPos p) {
-            return vats.contains(p) || pipes.contains(p) || collars.contains(p)
+            return branches.stream().anyMatch(x->x.core().equals(p))||vats.contains(p) || pipes.contains(p) || collars.contains(p)
                 || shell.contains(p) || glass.contains(p) || cask.contains(p)
                 || (valvePos != null && valvePos.equals(p))
                 || (tapPos != null && tapPos.equals(p))
@@ -241,7 +280,7 @@ public final class BrewGraph {
         }
         String p = blockPath(s);
         return p.contains("copper_block") || p.contains("cut_copper") || p.contains("chiseled_copper")
-            || p.contains("copper_bulb")
+            || p.contains("copper_bulb") || p.endsWith("copper_grate")
             || p.equals("chiseled_polished_blackstone") || p.startsWith("chiseled_tuff");
     }
 
@@ -419,17 +458,26 @@ public final class BrewGraph {
 
     /** A capped BFS alone makes one long line of vats look like distinct factories depending on the clicked end.
      * Inspect only the bounded, already-loaded fringe. Never load a remote chunk just to show a warning. */
-    public static String limitReason(Level world,Topology topology){
+    public static String limitReason(Level world,Topology topology){return limitReason(world,topology,false);}
+    static String limitReason(Level world,Topology topology,boolean commissionedLegacyLine){
         if(topology==null)return null;
+        // Never allow two separately heated roots to share a pipe or processing endpoint. Do not follow/load a neighbouring chunk.
+        var ends=new HashSet<BlockPos>(topology.pipes()); for(var p:new BlockPos[]{topology.barrelPos(),topology.powderPos(),topology.pressPos()})if(p!=null)ends.add(p);
+        for(var p:ends)for(var d:Direction.values()){var n=p.relative(d);if(!topology.vats().contains(n)&&world.hasChunkAt(n)&&isCauldron(world.getBlockState(n))&&world.hasChunkAt(n.below())&&isHeatBlock(world.getBlockState(n.below())))return "Одна линия соединяет два нагреваемых завода · раздели трубопроводы";}
+        int x0=Integer.MAX_VALUE,z0=x0,x1=Integer.MIN_VALUE,z1=x1;
+        for(var v:topology.vats()){x0=Math.min(x0,v.getX());x1=Math.max(x1,v.getX());z0=Math.min(z0,v.getZ());z1=Math.max(z1,v.getZ());}
+        if((x1-x0>=5||z1-z0>=5)&&!(commissionedLegacyLine&&topology.vatCount()<=9))return "Котельная выходит за 5×5 · оставь между установками зазор";
         if(topology.vatCount()==MAX_VATS){var counted=new HashSet<>(topology.vats());
             for(var p:counted)for(var d:HORIZONTAL){var n=p.relative(d);if(!counted.contains(n)&&world.hasChunkAt(n)&&isCauldron(world.getBlockState(n)))
-                return "Предел: 9 связанных чанов · отдели лишний чан зазором";}}
+                return "Предел: 25 связанных чанов в 5×5 · отдели лишний чан зазором";}}
         if(topology.pipeSpan()==MAX_PIPES){var counted=new HashSet<>(topology.pipes());var known=new HashSet<BlockPos>(topology.shell());known.addAll(topology.vats());known.addAll(topology.collars());
             for(var p:counted)for(var d:Direction.values()){var n=p.relative(d);if(!counted.contains(n)&&!known.contains(n)&&world.hasChunkAt(n)){
                var b=world.getBlockState(n);if(isPipeBlock(b)&&!isPhysicalValve(b))return "Предел: 64 блока труб · отсоедини лишнюю секцию";}}}
         return null;
     }
-    public static Topology scan(Level level, BlockPos seed) {
+    public static Topology scan(Level level, BlockPos seed) { return scan(level,seed,true); }
+    static Topology legacyScan(Level level,BlockPos seed){return scan(level,seed,false);}
+    private static Topology scan(Level level,BlockPos seed,boolean modules) {
         if (!level.hasChunkAt(seed) || !isCauldron(level.getBlockState(seed))) return null;
 
         // 1. Flood-fill horizontally connected cauldron vat (1..9 blocks).
@@ -513,6 +561,7 @@ public final class BrewGraph {
                 sq.add(c);
             }
         }
+        if(modules)for(var vat:vats){var cap=vat.above();if(level.hasChunkAt(cap)&&isStrongShell(level.getBlockState(cap))&&shellSet.size()<MAX_SHELL&&shellSet.add(cap))sq.add(cap);}
         for (BlockPos hb : heatBeds) {
             BlockState hs = level.getBlockState(hb);
             if (isFurnaceBlock(hs) && shellSet.size() < MAX_SHELL && shellSet.add(hb)) {
@@ -592,6 +641,7 @@ public final class BrewGraph {
             }
         }
 
+        if(modules){var hull=ModuleCasings.envelope(level,vats);if(!hull.isEmpty()){shellSet.clear();shellSet.addAll(hull.stream().sorted().toList());for(var p:hull)if(isSightGlass(level.getBlockState(p))&&glassSet.size()<MAX_GLASS)glassSet.add(p);}}
         float heatPower = heatSum / Math.max(1f, (float) Math.sqrt(vats.size()));
         float shellBonus = Math.min(0.45f, collarSet.size() * 0.045f + shellSet.size() * 0.025f);
 
@@ -609,6 +659,7 @@ public final class BrewGraph {
             }
         }
         for (BlockPos c : collarSet) {
+            if(modules&&!isStrongShell(level.getBlockState(c)))continue;
             if (pipeSet.size() >= MAX_PIPES) break;
             for (Direction d : Direction.values()) {
                 BlockPos n = c.relative(d);
@@ -619,6 +670,7 @@ public final class BrewGraph {
             }
         }
         for (BlockPos s : shellSet) {
+            if(modules&&!isStrongShell(level.getBlockState(s)))continue;
             if (pipeSet.size() >= MAX_PIPES) break;
             for (Direction d : Direction.values()) {
                 BlockPos n = s.relative(d);
@@ -638,6 +690,13 @@ public final class BrewGraph {
         boolean valveOpenFromWorld = false;
         BlockPos barrelPos = null, powderPos = null, pressPos = null;
 
+        // A barrel, tray or press can be wired on either side. Traverse the opposite socket
+        // only through a deliberately attached pipe; a row of barrels is not a free conduit.
+        var crossed=new HashSet<BlockPos>();
+        if(modules){var starts=new ArrayList<>(vats);starts.addAll(shellSet);for(var p:starts)for(var d:Direction.values()){
+            var n=p.relative(d);if(level.hasChunkAt(n)&&StillCircuit.bridge(level.getBlockState(n))&&crossed.size()<16&&crossed.add(n))pq.add(n);}}
+        var shellSearch=new ModuleCasings.Scan(level,vats);
+        var stageSleeves=new HashSet<BlockPos>(); var housed=new HashSet<BlockPos>();
         while (!pq.isEmpty()) {
             BlockPos cur = pq.poll();
             BlockState cs = level.getBlockState(cur);
@@ -646,6 +705,13 @@ public final class BrewGraph {
                 BlockPos n = cur.relative(d);
                 if (vatSet.contains(n) || collarSet.contains(n) || shellSet.contains(n) || !level.hasChunkAt(n)) continue;
                 BlockState ns = level.getBlockState(n);
+                if(modules && !crossed.contains(cur) && !stageSleeves.contains(cur)){
+                    var sk=shellSearch.touching(n);if(sk!=null){if(housed.size()<12 && housed.add(sk.core())){
+                        var mc=sk.core();switch(sk.kind()){case OUT_BARREL->{if(barrelPos==null)barrelPos=mc;}case OUT_POWDER->{if(powderPos==null)powderPos=mc;}case OUT_PRESS->{if(pressPos==null)pressPos=mc;}case OUT_RACK->{if(rackPos==null)rackPos=mc;}}
+                        crossed.add(mc);for(var skin:sk.casing())if(ModuleCasings.metal(level.getBlockState(skin))&&stageSleeves.add(skin))pq.add(skin);
+                    }continue;}
+                }
+                if(modules && stageSleeves.contains(cur) && (!isThinPipe(ns)||ModuleCasings.part(ns)||stageSleeves.contains(n)))continue;
                 if (isPhysicalValve(ns)) {
                     if (!physValve) {
                         valvePos = n.immutable();
@@ -658,6 +724,8 @@ public final class BrewGraph {
                 if (barrelPos == null && isBarrel(ns)) barrelPos = n.immutable();
                 if (powderPos == null && isPowderTray(ns)) powderPos = n.immutable();
                 if (pressPos == null && isPressBlock(ns)) pressPos = n.immutable();
+                if(modules && StillCircuit.bridge(ns) && !crossed.contains(cur) && crossed.size()<16 && crossed.add(n))pq.add(n);
+                if(modules && crossed.contains(cur) && !isThinPipe(ns) && !blockPath(ns).contains("trapdoor") && !blockPath(ns).contains("grate"))continue;
                 if (!pipeSet.contains(n) && isPipeBlock(ns) && pipeSet.size() < MAX_PIPES) {
                     pipeSet.add(n.immutable());
                     pq.add(n.immutable());
@@ -807,6 +875,11 @@ public final class BrewGraph {
             if (score > bestScore) { bestScore = score; bestFront = d; }
         }
 
+        if(modules){
+            valvePos=FactoryFittings.safety(level,vats,shellSet,valvePos);
+            physValve=valvePos!=null;
+            valveOpenFromWorld=physValve&&level.getBlockState(valvePos).getOptionalValue(BlockStateProperties.POWERED).orElse(false);
+        }
         if(physValve&&valvePos!=null){
             var mount=level.getBlockState(valvePos);
             if(mount.hasProperty(BlockStateProperties.HORIZONTAL_FACING))bestFront=mount.getValue(BlockStateProperties.HORIZONTAL_FACING);
@@ -824,10 +897,19 @@ public final class BrewGraph {
         var glass = new ArrayList<>(glassSet);
         var cask = new ArrayList<>(caskSet);
 
+        var branches=new ArrayList<Branch>();
+        if(modules){
+            var declared=new HashSet<BlockPos>(crossed);declared.addAll(housed);var sorted=declared.stream().sorted().toList();
+            for(var p:sorted){if(branches.size()>=12||!level.hasChunkAt(p)||p.equals(barrelPos)||p.equals(powderPos)||p.equals(pressPos)||p.equals(rackPos))continue;
+                var st=level.getBlockState(p);int k=ModuleCasings.kind(st);if(k!=OUT_BARREL&&k!=OUT_POWDER&&k!=OUT_PRESS)continue;
+                boolean joined=housed.contains(p);for(var dir:Direction.values()){var n=p.relative(dir);if(!pipeSet.contains(n))continue;var ns=level.getBlockState(n);
+                 if(!ns.is(Blocks.HOPPER)&&isThinPipe(ns)&&!ModuleCasings.part(ns)){joined=true;break;}}
+                if(joined)branches.add(new Branch(p.immutable(),k));}
+        }
         return new Topology(anchor, vats, heatBeds, collars, pipes, joints, shell, glass, cask,
             valvePos, tapPos, physValve, valveOpenFromWorld, exhausts,
             barrelPos, powderPos, rackPos, pressPos,
             heatPower, shellBonus, ox, soul, maxWater,
-            (byte) bestFront.get3DDataValue(), styleKind, hasMixer, hasAutoMixer);
+            (byte) bestFront.get3DDataValue(), styleKind, hasMixer, hasAutoMixer,List.copyOf(branches));
     }
 }

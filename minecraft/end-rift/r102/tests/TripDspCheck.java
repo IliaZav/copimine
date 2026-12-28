@@ -32,7 +32,9 @@ public final class TripDspCheck {
             effects.add(fx.toString());
             float sc = TripVisuals.scale(eid);
             if (!Float.isFinite(sc) || sc < 0.3f || sc > 2.5f) throw new AssertionError("Bad scale for " + mode + ": " + sc);
-            if (TripVisuals.tint(eid) == 0) throw new AssertionError("Missing tint for " + mode);
+            if ("SBP".equals(mode)) {
+                if (TripVisuals.tint(eid) != 0 || TripVisuals.scale(eid) != 1.0f || TripVisuals.texture(eid) != null) throw new AssertionError("Euphoria changed the player silhouette");
+            } else if (TripVisuals.tint(eid) == 0) throw new AssertionError("Missing tint for " + mode);
 
             Object dsp = ctor.newInstance();
             short[] out = (short[]) proc.invoke(null, sine, mode, dsp);

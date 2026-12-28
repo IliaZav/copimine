@@ -358,7 +358,7 @@ public final class BrewGolemManager {
                     golem.getLookControl().setLookAt(ws.chestPos.getX() + 0.5, ws.chestPos.getY() + 0.5, ws.chestPos.getZ() + 0.5);
                 }
                 if (--ws.timer > 0) return;
-                if(ws.chestPos==null||golem.distanceToSqr(ws.chestPos.getX()+.5,ws.chestPos.getY()+.5,ws.chestPos.getZ()+.5)>6.25){resetTask(golem,ws);return;}
+                if(!canUseFace(golem,ws.chestPos,2.50)){resetTask(golem,ws);return;}
                 ItemStack pulled = extractForTask(sl, ws, still);
                 golem.clearOpenedChestPos();
                 if (pulled.isEmpty()) {
@@ -381,15 +381,16 @@ public final class BrewGolemManager {
                     golem.setState(CopperGolemState.IDLE);
                     golem.setState(CopperGolemState.DROPPING_ITEM);
                     ws.phase = Phase.DO_WORK;
-                    ws.timer = 12;
+                    ws.timer=duration(ws.task);
+                    int tint=ws.task==TaskKind.REFILL_WATER?0x58a8df:ws.task==TaskKind.REFUEL?0xff9a34:still.mixTint;
+                    BrewWork.send(sl,golem,ws.workPos,action(ws),ws.timer,tint);
                 }
             }
             case DO_WORK -> {
-                if (ws.workPos != null) {
-                    golem.getLookControl().setLookAt(ws.workPos.getX() + 0.5, ws.workPos.getY() + 0.65, ws.workPos.getZ() + 0.5);
-                }
+                if(!canUseFace(golem,ws.workPos,2.1)||!still.topo.containsStructureBlock(ws.workPos)){BrewWork.send(sl,golem,ws.workPos,BrewWork.CANCEL,1,0);resetTask(golem,ws);return;}
+                lookAtWork(golem,ws);
                 if (--ws.timer > 0) return;
-                if(ws.workPos==null||!still.topo.containsStructureBlock(ws.workPos)||golem.distanceToSqr(ws.workPos.getX()+.5,ws.workPos.getY()+.5,ws.workPos.getZ()+.5)>7.56){resetTask(golem,ws);return;}
+                if(!canUseFace(golem,ws.workPos,2.75)||!still.topo.containsStructureBlock(ws.workPos)){resetTask(golem,ws);return;}
                 ItemStack returned = executeWork(sl, golem, ws, still, now);
                 golem.setState(CopperGolemState.IDLE);
                 if (!returned.isEmpty()) {
@@ -423,7 +424,7 @@ public final class BrewGolemManager {
             case DEPOSIT_CHEST -> {
                 if (--ws.timer > 0) return;
                 Container c = ws.chestPos == null ? null : supply(sl,ws.chestPos,still);
-                if (c != null && golem.distanceToSqr(ws.chestPos.getX()+.5,ws.chestPos.getY()+.5,ws.chestPos.getZ()+.5)<=6.25 && !ws.carry.isEmpty()) {
+                if (c != null && canUseFace(golem,ws.chestPos,2.50) && !ws.carry.isEmpty()) {
                     ItemStack rem = HopperBlockEntity.addItem(null, c, ws.carry.copy(), null);
                     ws.carry = rem;
                     golem.setItemInHand(InteractionHand.MAIN_HAND, rem.copy());
@@ -637,17 +638,63 @@ public final class BrewGolemManager {
         return null;
     }
 
-    private boolean moveToward(CopperGolem golem, BlockPos target, WorkerState ws, double reach) {
-        double distSq = golem.distanceToSqr(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
-        if (distSq <= reach * reach){
-            var level=golem.level();
-            var hit=level.clip(new net.minecraft.world.level.ClipContext(golem.getEyePosition(),net.minecraft.world.phys.Vec3.atCenterOf(target),
-                net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,golem));
-            if(hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS||target.equals(hit.getBlockPos()))return true;
+    /** Both the navigation and the actual hand action use the same physical line-of-sight test. */
+    static boolean canUseFace(CopperGolem golem, BlockPos target, double reach) {
+        if(target==null||!golem.level().hasChunkAt(target)||
+            golem.getEyePosition().distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target))>reach*reach)return false;
+        var hit=golem.level().clip(new net.minecraft.world.level.ClipContext(golem.getEyePosition(),
+            net.minecraft.world.phys.Vec3.atCenterOf(target),net.minecraft.world.level.ClipContext.Block.COLLIDER,
+            net.minecraft.world.level.ClipContext.Fluid.NONE,golem));
+        return hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS||target.equals(hit.getBlockPos());
+    }
+
+    /** Vanilla arm poses with a short, mechanically distinct follow-through, in world space. */
+    static int duration(TaskKind k){return switch(k){case STIR->34;case VALVE_OPEN,VALVE_CLOSE->26;case REFILL_WATER,REFUEL,COLLECT_BARREL->26;case PRESS_STRIKE->18;default->18;};}
+    static int action(WorkerState w){return switch(w.task){case STIR->BrewWork.STIR;case VALVE_OPEN->BrewWork.VALVE_OPEN;case VALVE_CLOSE->BrewWork.VALVE_CLOSE;case PRESS_STRIKE->BrewWork.PRESS;case REFUEL,REFILL_WATER->BrewWork.POUR;case COLLECT_BARREL->BrewWork.BOTTLE;case COLLECT_POWDER,COLLECT_RACK->BrewWork.SCRAPE;case LOAD_INGREDIENT->w.carry.is(Items.POTION)?BrewWork.POUR:BrewWork.LOAD;default->BrewWork.LOAD;};}
+    private static void lookAtWork(CopperGolem golem, WorkerState ws) {
+        var p=ws.workPos;if(p==null)return;
+        double dx=0,dy=.63,dz=0,a=1.0-(double)Math.clamp(ws.timer,0,duration(ws.task))/duration(ws.task);
+        switch(ws.task){
+            case STIR -> {dx=.22*Math.cos(a*2*Math.PI);dz=.22*Math.sin(a*2*Math.PI);dy+=.07*Math.sin(a*2*Math.PI);}
+            case PRESS_STRIKE -> dy+=.43*Math.max(0,1-Math.abs(a-.34)*2.8)-.24*Math.max(0,1-Math.abs(a-.72)*4);
+            case REFILL_WATER, REFUEL, LOAD_INGREDIENT, PRESS_LOAD -> dy+=.15*Math.sin(Math.PI*a);
+            default -> {}
         }
+        float yaw=(float)(Math.toDegrees(Math.atan2(p.getZ()+.5-golem.getZ(),p.getX()+.5-golem.getX()))-90.0);
+        golem.yBodyRot+=Math.clamp(net.minecraft.util.Mth.wrapDegrees(yaw-golem.yBodyRot),-12f,12f);
+        golem.getLookControl().setLookAt(p.getX()+.5+dx,p.getY()+dy,p.getZ()+.5+dz);
+    }
+
+    private boolean moveToward(CopperGolem golem, BlockPos target, WorkerState ws, double reach) {
+        double dx=target.getX()+.5-golem.getX(),dz=target.getZ()+.5-golem.getZ();
+        double service=ws.phase==Phase.MOVE_WORK?1.72:1.78;
+        if(dx*dx+dz*dz<=service*service&&canUseFace(golem,target,Math.min(reach,2.08)))return true;
         ws.moveTicks++;
-        if (ws.moveTicks == 1 || ws.moveTicks % 15 == 0) {
-            golem.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 1.05);
+        // PathNavigation may stop up to one voxel short of an adjacent service tile. Walk the last
+        // fraction at normal ground speed. Test the next swept box and its support; never teleport or cross a wall.
+        double range=Math.hypot(dx,dz);
+        if(range>service&&range<2.65&&golem.onGround()&&canUseFace(golem,target,2.80)){
+            var sl=(ServerLevel)golem.level();double step=Math.min(.09,range-service+.025),sx=step*dx/range,sz=step*dz/range;
+            var floor=BlockPos.containing(golem.getX()+sx,golem.getY()-.07,golem.getZ()+sz);
+            if(!sl.getBlockState(floor).getCollisionShape(sl,floor).isEmpty()&&sl.noCollision(golem,golem.getBoundingBox().move(sx,0,sz))){
+                golem.getMoveControl().setWantedPosition(golem.getX()+sx*4,golem.getY(),golem.getZ()+sz*4,.85);
+                var speed=golem.getDeltaMovement();golem.setDeltaMovement(sx,speed.y,sz);
+            }
+        }
+        if(ws.moveTicks==1||ws.moveTicks%15==0){
+            // Aim at a real walkable service face, not the solid machine centre. No teleport.
+            var w=(ServerLevel)golem.level();BlockPos best=null;double cost=Double.MAX_VALUE;
+            for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL){for(int dy=-1;dy<=1;dy++){
+                var foot=target.relative(side).offset(0,dy,0);
+                if(!w.hasChunkAt(foot)||!w.getBlockState(foot).getCollisionShape(w,foot).isEmpty()||!w.getBlockState(foot.above()).getCollisionShape(w,foot.above()).isEmpty()||w.getBlockState(foot.below()).getCollisionShape(w,foot.below()).isEmpty())continue;
+                var sight=net.minecraft.world.phys.Vec3.atBottomCenterOf(foot).add(0,golem.getEyeY()-golem.getY(),0);
+                var from=w.clip(new net.minecraft.world.level.ClipContext(sight,net.minecraft.world.phys.Vec3.atCenterOf(target),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,golem));
+                if(from.getType()!=net.minecraft.world.phys.HitResult.Type.MISS&&!from.getBlockPos().equals(target))continue;
+                double n=golem.distanceToSqr(foot.getX()+.5,foot.getY(),foot.getZ()+.5);
+                if(n<cost){best=foot;cost=n;}
+            }}
+            if(best!=null)golem.getNavigation().moveTo(best.getX()+.5+.18*(target.getX()-best.getX()),best.getY(),best.getZ()+.5+.18*(target.getZ()-best.getZ()),1.05);
+            else golem.getNavigation().moveTo(target.getX()+.5,target.getY(),target.getZ()+.5,1.05);
         }
         golem.getLookControl().setLookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
         // Gentle fallback if trapped by custom basement geometry while still inside factory area

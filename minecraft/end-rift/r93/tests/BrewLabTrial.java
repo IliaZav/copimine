@@ -664,6 +664,46 @@ public final class BrewLabTrial implements DedicatedServerModInitializer {
         System.out.println("R90_MECHANICS PASS commission=true scrubberCauldron=true drainFlush=true zhuzevoItem="+zItem.getItem()+" autoMixerAccents="+am.accents+" heatShutdown=true");
         r93Mechanics(h.south(10));
     }
+    static void r94Capacity(BlockPos p){
+        var wet=Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,3);
+        level.setBlock(p.below(),Blocks.MAGMA_BLOCK.defaultBlockState(),2);level.setBlock(p,wet,2);
+        level.setBlock(p.north(),vanilla("copper_block"),2);
+        level.setBlock(p.north(2),Blocks.LEVER.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE,net.minecraft.world.level.block.state.properties.AttachFace.WALL).setValue(BlockStateProperties.HORIZONTAL_FACING,net.minecraft.core.Direction.NORTH),2);
+        level.setBlock(p.east(),vanilla("lightning_rod"),2);level.setBlock(p.east(2),vanilla("lightning_rod"),2);
+        for(int variant=0;variant<3;variant++){
+            if(variant==1)level.setBlock(p.west(),Blocks.CAULDRON.defaultBlockState(),2);
+            if(variant==2){level.setBlock(p.west(),wet,2);for(int d=3;d<=6;d++)level.setBlock(p.east(d),vanilla("lightning_rod"),2);}
+            var top=BrewGraph.scan(level,p);req(top!=null,"parity scan");
+            var st=new BrewLabModule.Still(level,top);
+            req(top.vatCount()==(variant==0?1:2)&&BrewLabModule.capacity(st)==(variant<2?1:2)&&top.pipeSpan()==(variant<2?2:6),"topology parity "+variant+" "+top.vatCount()+"/"+BrewLabModule.capacity(st)+"/"+top.pipeSpan());
+            req(Math.abs(top.pipeCoolingBonus()-.012*top.pipeSpan())<.00001&&Math.abs(top.pipePurityBonus()-.004*top.pipeSpan())<.00001,"pipe benefit parity");
+            System.out.printf(java.util.Locale.ROOT,"R94_PARITY %d vats=%d wet=%d pipes=%d cool=%.3f purity=%.3f%n",variant,top.vatCount(),BrewLabModule.capacity(st),top.pipeSpan(),top.pipeCoolingBonus(),top.pipePurityBonus());
+        }
+    }
+    static void r94Valves(BlockPos p){
+        var wet=Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,3);
+        int n=0;
+        for(var face:net.minecraft.core.Direction.values()){
+            var base=p.above(n++*4);var support=base.east();var v=support.relative(face);
+            // Put a second connected copper block on the inner side so WEST is also a free face.
+            if(face==net.minecraft.core.Direction.WEST){support=base.west();v=support.west();}
+            level.setBlock(base.below(),Blocks.MAGMA_BLOCK.defaultBlockState(),2);level.setBlock(base,wet,2);
+            level.setBlock(support,vanilla("copper_block"),2);
+            var attachment=face==net.minecraft.core.Direction.UP?net.minecraft.world.level.block.state.properties.AttachFace.FLOOR:
+                face==net.minecraft.core.Direction.DOWN?net.minecraft.world.level.block.state.properties.AttachFace.CEILING:net.minecraft.world.level.block.state.properties.AttachFace.WALL;
+            var orientation=face.getAxis().isVertical()?net.minecraft.core.Direction.NORTH:face;
+            var original=Blocks.LEVER.defaultBlockState().setValue(BlockStateProperties.ATTACH_FACE,attachment).setValue(BlockStateProperties.HORIZONTAL_FACING,orientation).setValue(BlockStateProperties.POWERED,n%2==0);
+            level.setBlock(v,original,2);assemble(base);var st=lab.stillAt(base);
+            req(st.topo.hasPhysicalValve()&&v.equals(st.commissionedLeverPos),"missed mounted valve "+face);
+            ((net.minecraft.world.level.block.LeverBlock)original.getBlock()).pull(original,level,v,null);
+            brewer.setShiftKeyDown(true);use(base,Items.IRON_INGOT);brewer.setShiftKeyDown(false);
+            req(lab.stillAt(base)==null&&level.getBlockState(v).equals(original),"incorrectly restored "+face+" "+level.getBlockState(v));
+            if(n==3){assemble(base);level.setBlock(v,vanilla("copper_block"),2);
+                brewer.setShiftKeyDown(true);use(base,Items.IRON_INGOT);brewer.setShiftKeyDown(false);
+                req(level.getBlockState(v).is(vanilla("copper_block").getBlock()),"builder replacement changed");}
+        }
+        System.out.println("R94_VALVES PASS sixMounts=6 restoredOriginalPower=true replacementPreserved=true");
+    }
     static void r93Mechanics(BlockPos p)throws Exception{
         var wet=Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,3);
         // 1. Shift+ПКМ Iron Ingot commissioning + Magma lava refueling + cooling into NETHERRACK!
@@ -739,7 +779,7 @@ public final class BrewLabTrial implements DedicatedServerModInitializer {
             advance(1);
 
             golem.tick();
-            if(t<480 && t%40==0)System.out.println("TEST_WORKER t="+t+" entity="+(level.getEntity(golem.getUUID())!=null)+" task="+ws.task+" phase="+ws.phase+" hand="+ws.carry+" charge="+gs.heatCharge+" still="+(lab.stillAt(gp)==gs)+" loaded="+BrewLabModule.loaded(gs)+" active="+gs.active+" count="+gs.ingredientKeys.size());
+            if(t<480 && t%40==0)System.out.println("TEST_WORKER t="+t+" pos="+golem.position()+" eye="+golem.getEyePosition()+" goal="+ws.workPos+" sight="+(ws.workPos!=null&&BrewGolemManager.canUseFace(golem,ws.workPos,2.1))+" nav="+golem.getNavigation().isDone()+" task="+ws.task+" phase="+ws.phase+" hand="+ws.carry+" charge="+gs.heatCharge+" still="+(lab.stillAt(gp)==gs)+" loaded="+BrewLabModule.loaded(gs)+" active="+gs.active+" count="+gs.ingredientKeys.size());
             for(int slot=0;slot<chest.getContainerSize();slot++){
                 var it=chest.getItem(slot);
                 if(!it.isEmpty() && it.get(DataComponents.CUSTOM_DATA)!=null && "feta".equals(it.get(DataComponents.CUSTOM_DATA).copyTag().getStringOr("cm_brew_id",""))){
@@ -763,6 +803,7 @@ public final class BrewLabTrial implements DedicatedServerModInitializer {
         int strikes=0,previous=0;
         for(int j=0;j<2400&&!tablet;j++){
             advance(1);golem.tick();
+            if(j%360==0)System.out.println("LAB_PRESS_ROUTE at="+golem.position()+" goal="+ws.workPos+" phase="+ws.phase+" seen="+(ws.workPos!=null&&BrewGolemManager.canUseFace(golem,ws.workPos,2.1)));
             if(gs.pressHits!=previous){strikes++;previous=gs.pressHits;}
             for(int i=0;i<chest.getContainerSize();i++){
                 var custom=chest.getItem(i).get(DataComponents.CUSTOM_DATA);
@@ -773,6 +814,20 @@ public final class BrewLabTrial implements DedicatedServerModInitializer {
         }
         req(tablet&&strikes==3&&gs.powderFill==0&&!gs.pressLoaded,"worker press "+strikes+" "+ws.phase+" "+ws.task+" "+golem.position());
         System.out.println("R93_OPERATOR PASS stirring=true press=3 deposited=true trace=true");
+        // An ordinary worker cannot move supplies through a wall that the builder adds mid-action.
+        var qq=gp.above(8);var obstruction=qq.east();
+        level.setBlock(qq,Blocks.CHEST.defaultBlockState(),2);
+        level.setBlock(obstruction,Blocks.AIR.defaultBlockState(),2);
+        golem.setPos(qq.getX()+2.1,qq.getY(),qq.getZ()+.5);
+        req(BrewGolemManager.canUseFace(golem,qq,2.50),"visible chest not usable");
+        level.setBlock(obstruction,Blocks.STONE.defaultBlockState(),2);
+        req(!BrewGolemManager.canUseFace(golem,qq,2.50),"worker reaches through a closed wall");
+        level.setBlock(obstruction,Blocks.AIR.defaultBlockState(),2);
+        req(BrewGolemManager.canUseFace(golem,qq,2.50),"worker cannot resume when path clears");
+        r94Valves(gp.above(16));
+        r94Capacity(gp.above(47));
+        System.out.println("R94_WORKER PASS open=true closed=false reopened=true");
+
         // Heavy-steam oxidation: unwaxed rusts to OXIDIZED much faster than waxed, and waxed eventually wears out too!
         var waxedGolem=net.minecraft.world.entity.EntityTypes.COPPER_GOLEM.create(level,net.minecraft.world.entity.EntitySpawnReason.COMMAND);
         waxedGolem.setPos(gp.getX()+1.5,gp.getY(),gp.getZ()+1.2);

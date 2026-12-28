@@ -61,6 +61,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
 
     private final Map<BlockPos, Still> stills = new LinkedHashMap<>();
     private final Map<BlockPos, BlockPos> blockToAnchor = new HashMap<>();
+    private final BrewCheckpoint checkpoint = new BrewCheckpoint();
     private final BrewRoomManager rooms = new BrewRoomManager();
     private final BrewGolemManager golems = new BrewGolemManager(this);
     private final Random rng = new Random();
@@ -135,6 +136,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         public int yieldCap = 2;
         public boolean active = false;
         public boolean commissioned = false;
+        BlockPos commissionedLeverPos;
+        BlockState commissionedLeverState;
         public boolean ruined = false;
         public boolean wrongHeatWarned = false, recipeSoul;
         public int warnCooldown = 0;
@@ -307,8 +310,10 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     @Override
     public void onInitializeServer() {
         INSTANCE = this;
-        ServerLifecycleEvents.SERVER_STARTED.register(s -> {this.server=s;rooms.restore(s);});
+        ServerLifecycleEvents.SERVER_STARTED.register(s -> {this.server=s;rooms.restore(s);checkpoint.open(s,reserves);});
+        ServerLifecycleEvents.AFTER_SAVE.register((s,flush,force)->checkpoint.save(s,stills.values(),reserves));
         ServerLifecycleEvents.SERVER_STOPPING.register(s -> {
+            checkpoint.save(s,stills.values(),reserves);checkpoint.online=false;
             rooms.save(s);hintTicks.clear();pendingLever.clear();
             stills.clear();
             blockToAnchor.clear();
@@ -396,6 +401,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     private Still getOrCreateStill(ServerLevel level, BlockPos cauldronPos, long nowTick) {
         Still existing = findStillAt(level, cauldronPos);
         if (existing != null) return existing;
+        if(checkpoint.reserved(level,cauldronPos))return null;
         BrewGraph.Topology topo = BrewGraph.scan(level, cauldronPos);
         if (topo == null || topo.heatBeds().isEmpty()) return null;
         for(var vat:topo.vats()){
@@ -422,6 +428,12 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         return s;
     }
 
+    boolean installCheckpoint(Still s){
+        if(stills.containsKey(s.anchor())||!loaded(s))return false;
+        stills.put(s.anchor(),s);indexStill(s);rooms.attachOrMerge(s.level,s.anchor(),s.topo.exhausts(),s.level.getGameTime());
+        sequence.accumulateAndGet(Math.max(Math.max(s.batchTimestamp,s.barrelStamp),Math.max(Math.max(s.rackStamp,s.powderStamp),s.pressStamp)),Math::max);return true;
+    }
+
     private void indexStill(Still s) {
         forget(s);
         blockToAnchor.entrySet().removeIf(e -> e.getValue().equals(s.anchor()));
@@ -440,10 +452,10 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         if (s.topo.pressPos() != null) blockToAnchor.put(s.topo.pressPos(), s.anchor());
     }
 
-    private record Reserve(byte kind,float charge,int fuel){}
+    record Reserve(byte kind,float charge,int fuel){}
     private final Map<Site,Reserve> reserves=new LinkedHashMap<>();
     private boolean dismantle(ServerPlayer player,Still s){
-        if(s.active||!s.ingredientKeys.isEmpty()||s.barrelFill>.001f||s.powderFill>.001f||s.rackHerbs>0||s.pressLoaded){
+        if(s.active||s.pendingUnits>0||s.rackReady>0||!s.ingredientKeys.isEmpty()||s.barrelFill>.001f||s.powderFill>.001f||s.rackHerbs>0||s.pressLoaded){
             sendHint(player,"Сначала забери продукцию или слей смесь ведром с Shift");
             return false;
         }
@@ -452,11 +464,34 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             if(reserves.size()>=1024)reserves.remove(reserves.keySet().iterator().next());
             reserves.put(new Site(s.level,s.topo.heatBeds().getFirst()),new Reserve(s.heatKind,s.heatCharge,s.fuelTicks));
         }
+        // Return the original lever (side, attachment and powered state). Never overwrite a builder's replacement.
+        restoreOwnedValve(s);
         golems.detach(s);
         removeStill(s);
         s.level.playSound(null,s.anchor(),SoundEvents.COPPER_BULB_TURN_OFF,SoundSource.BLOCKS,.75f,.9f);
         sendHint(player,"Разобрано · перестрой блоки и нажми Shift + ПКМ железным слитком по котлу");
         return true;
+    }
+
+    static void rememberValve(Still s) {
+        BlockPos p=s.topo.valvePos();
+        if (!s.topo.hasPhysicalValve() || p==null || !s.level.hasChunkAt(p)) return;
+        var state=s.level.getBlockState(p);
+        if (!state.is(Blocks.LEVER)) return;
+        s.commissionedLeverPos=p.immutable();
+        s.commissionedLeverState=state;
+    }
+    static void restoreOwnedValve(Still s) {
+        var p=s.commissionedLeverPos;
+        var initial=s.commissionedLeverState;
+        if(p==null||initial==null||!s.level.hasChunkAt(p))return;
+        var current=s.level.getBlockState(p);
+        if(!current.is(Blocks.LEVER)||!initial.is(Blocks.LEVER))return;
+        var power=BlockStateProperties.POWERED;
+        if(current.getValue(power).equals(initial.getValue(power)))return;
+        if(!current.setValue(power,initial.getValue(power)).equals(initial))return;
+        // LeverBlock.pull (not just setBlock) also notifies the attached support/redstone.
+        ((net.minecraft.world.level.block.LeverBlock)current.getBlock()).pull(current,s.level,p,null);
     }
 
     private void removeStill(Still s) {
@@ -930,6 +965,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     }
 
     private void commissionStill(ServerPlayer sp, ServerLevel sl, Still s, BlockPos pos) {
+        rememberValve(s);
         s.commissioned = true;
         s.temperature = Math.max(s.temperature, 0.22f);
         sl.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.65f, 1.18f);
@@ -1318,6 +1354,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     }
     private void onTick(MinecraftServer srv) {
         long now = srv.overworld().getGameTime();
+        if(now%10==0)checkpoint.restore(srv,this);
         // 1. Execute queued staggered explosions (max 1 per 8 ticks!).
         BrewRoomManager.PendingBlast blast = rooms.pollReadyBlast(now);
         if (blast != null) {
@@ -2085,8 +2122,10 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         BlockPos vp = s.topo.valvePos() != null ? s.topo.valvePos() : s.anchor();
         if (s.topo.hasPhysicalValve()) {
             BlockState st = s.level.getBlockState(vp);
-            if (BrewGraph.isPhysicalValve(st) && st.hasProperty(BlockStateProperties.POWERED)) {
-                s.level.setBlock(vp, st.setValue(BlockStateProperties.POWERED, open), 3);
+            if (!BrewGraph.isPhysicalValve(st)||!st.hasProperty(BlockStateProperties.POWERED))return;
+            if (st.getValue(BlockStateProperties.POWERED)!=open) {
+                if(st.getBlock() instanceof net.minecraft.world.level.block.LeverBlock lever)lever.pull(st,s.level,vp,null);
+                else s.level.setBlock(vp,st.setValue(BlockStateProperties.POWERED,open),3);
             }
         }
         s.valveOpen = open;

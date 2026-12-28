@@ -74,14 +74,15 @@ public final class BrewLabClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(me.copimine.fabric.brew.BrewWork.ID,(cue,ctx)->ctx.client().execute(()->WorkerMotion.accept(cue)));
         ClientPlayNetworking.registerGlobalReceiver(BrewWire.RoomFrame.ID, (p, ctx) -> ctx.client().execute(() -> BrewSteamState.acceptRoom(p)));
         ClientPlayNetworking.registerGlobalReceiver(BrewWire.StillFrame.ID, (p, ctx) -> ctx.client().execute(() -> BrewSteamState.acceptStill(p)));
         ClientPlayNetworking.registerGlobalReceiver(BrewWire.EventFrame.ID, (p, ctx) -> ctx.client().execute(() -> {
             BrewSteamState.acceptEvent(p);
             spawnBurstParticles(p);
         }));
-        ClientPlayConnectionEvents.JOIN.register((h, s, m) -> BrewSteamState.clear());
-        ClientPlayConnectionEvents.DISCONNECT.register((h, m) -> BrewSteamState.clear());
+        ClientPlayConnectionEvents.JOIN.register((h, s, m) -> { BrewSteamState.clear(); WorkerMotion.clear(); });
+        ClientPlayConnectionEvents.DISCONNECT.register((h, m) -> { BrewSteamState.clear(); WorkerMotion.clear(); });
         ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
         LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
             var q = ctx.levelState();
@@ -130,7 +131,7 @@ public final class BrewLabClient implements ClientModInitializer {
     private void onClientTick(Minecraft m) {
         if (m == null || m.level == null) return;
         BrewSteamState.ensureWorld(m.level);
-        long now = m.level.getGameTime();
+        long now = m.level.getGameTime();WorkerMotion.tick(now);
 
         BrewSteamState.ROOMS.entrySet().removeIf(e -> now - e.getValue().receivedTick > 180);
         for (BrewSteamState.RoomView rv : BrewSteamState.ROOMS.values()) {
@@ -587,12 +588,13 @@ public final class BrewLabClient implements ClientModInitializer {
         var attach=net.minecraft.world.level.block.state.properties.BlockStateProperties.ATTACH_FACE;
         boolean mounted=f.hasPhysicalValve()&&mountState.hasProperty(attach);
         Direction front=mounted?switch(mountState.getValue(attach)){
-            case WALL->preferred;case FLOOR->Direction.UP;case CEILING->Direction.DOWN;
+            case WALL -> mountState.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING);
+            case FLOOR -> Direction.UP; case CEILING -> Direction.DOWN;
         }:open;
         Vec3 n=new Vec3(front.getStepX(),front.getStepY(),front.getStepZ());
         Vec3 u0 = n.cross(Math.abs(n.y) == 1 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
         Vec3 w0 = n.cross(u0).normalize();
-        double angle=v.prevAngle+(v.valveAngle-v.prevAngle)*(now-Math.floor(now));
+        double angle=WorkerMotion.wheel(f.valvePos(),now,v.prevAngle+(v.valveAngle-v.prevAngle)*(now-Math.floor(now)));
         double ca=Math.cos(angle),sa=Math.sin(angle);
         Vec3 ru = u0.scale(ca).add(w0.scale(sa));
         Vec3 rw = w0.scale(ca).subtract(u0.scale(sa));
@@ -1378,6 +1380,29 @@ public final class BrewLabClient implements ClientModInitializer {
             }
         }
 
+        // Thick pixel-art paddle, measured fluid arc and tip of pouring vessel: continuous solid geometry, not billboards.
+        var world=Minecraft.getInstance().level;
+        if(world!=null)for(var w:WorkerMotion.cues.values()){
+            if(!(world.getEntity(w.entity()) instanceof net.minecraft.world.entity.animal.golem.CopperGolem g))continue;
+            if(eye.distanceToSqr(g.position())>36*36)continue;
+            double u=WorkerMotion.unit(w,now),reach=WorkerMotion.eased(u/.20)*WorkerMotion.eased((1-u)/.12);
+            if(reach<=.01)continue;var at=Vec3.atCenterOf(w.station());
+            var dir=new Vec3(at.x-g.getX(),0,at.z-g.getZ()).normalize();var side=new Vec3(-dir.z,0,dir.x);
+            var grip=g.position().add(0,g.getBbHeight()*.75,0).add(dir.scale(.28)).add(side.scale(.12));
+            if(w.action()==me.copimine.fabric.brew.BrewWork.STIR){
+                double a=6.283*1.6*WorkerMotion.eased((u-.08)/.82);
+                var edge=at.add(Math.cos(a)*.24,.25+Math.sin(2*a)*.045,Math.sin(a)*.24);
+                var upper=grip.add(side.scale(.10*Math.sin(a))).add(0,.15+.11*Math.cos(a),0);
+                var submerged=upper.lerp(edge,reach);voxBeam(trFaces,upper,submerged,.065,TEX_WOOD,rgba(0xb5895a,1),false);
+                voxBox(trFaces,submerged,.13,.135,.09,TEX_WOOD,rgba(0xd0a47b,1),false);
+            } else if((w.action()==me.copimine.fabric.brew.BrewWork.POUR||w.action()==me.copimine.fabric.brew.BrewWork.BOTTLE)&&u>.28&&u<.91){
+                boolean fill=w.action()==me.copimine.fabric.brew.BrewWork.BOTTLE;
+                Vec3 mouth=fill?at.add(dir.scale(-.48)).add(0,.20,0):grip.add(dir.scale(.21)).add(0,.18,0);
+                Vec3 dest=fill?grip.add(0,-.17,0):at.add(dir.scale(-.16)).add(0,.16,0);
+                var p0=mouth;double edge=WorkerMotion.eased((u-.28)/.12)*WorkerMotion.eased((.91-u)/.12);
+                for(int i=1;i<=5;i++){double f=i/5.;var p1=mouth.lerp(dest,f).add(0,.16*Math.sin(Math.PI*f),0);voxBeam(trFaces,p0,p1,.042*edge,TEX_WHITE,rgba(w.tint(),.93),false);p0=p1;}
+            }
+        }
         // 3. Bursts & 5-TNT overpressure rupture
         for (BrewSteamState.Burst b : BrewSteamState.BURSTS) {
             double t = now - b.bornTick();

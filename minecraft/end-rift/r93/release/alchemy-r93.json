@@ -1,0 +1,141 @@
+{
+  "revision": 3,
+  "recipes": {
+    "feta": {
+      "ingredients": [
+        "white_dye",
+        "glowstone_dust",
+        "rabbit_foot",
+        "potion_weakness"
+      ],
+      "nether": false,
+      "seconds": 55,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "kola": {
+      "ingredients": [
+        "sugar",
+        "cocoa_beans",
+        "sweet_berries",
+        "honeycomb"
+      ],
+      "nether": false,
+      "seconds": 50,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "girion": {
+      "ingredients": [
+        "slime_block",
+        "chorus_fruit",
+        "turtle_scute",
+        "emerald"
+      ],
+      "nether": false,
+      "seconds": 60,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "sbp": {
+      "ingredients": [
+        "gold_ingot",
+        "golden_carrot",
+        "glow_ink_sac",
+        "emerald"
+      ],
+      "nether": false,
+      "seconds": 60,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "sos": {
+      "ingredients": [
+        "iron_block",
+        "bone",
+        "ghast_tear",
+        "copper_ingot"
+      ],
+      "nether": false,
+      "seconds": 60,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "drun": {
+      "ingredients": [
+        "amethyst_block",
+        "prismarine_crystals",
+        "fermented_spider_eye",
+        "pufferfish"
+      ],
+      "nether": false,
+      "seconds": 65,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "chups": {
+      "ingredients": [
+        "blue_stained_glass",
+        "potion_speed",
+        "cocoa_beans",
+        "glow_berries"
+      ],
+      "nether": false,
+      "seconds": 55,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "borshevik": {
+      "ingredients": [
+        "large_fern",
+        "dried_kelp_block",
+        "red_mushroom",
+        "spore_blossom"
+      ],
+      "nether": false,
+      "seconds": 50,
+      "yieldLimit": 3,
+      "enabled": true
+    },
+    "ashveil": {
+      "ingredients": [
+        "ancient_debris",
+        "magma_cream",
+        "crying_obsidian",
+        "blaze_rod",
+        "quartz"
+      ],
+      "nether": true,
+      "seconds": 75,
+      "yieldLimit": 2,
+      "enabled": true
+    },
+    "soulfire": {
+      "ingredients": [
+        "wither_skeleton_skull",
+        "blaze_powder",
+        "soul_lantern",
+        "gold_block",
+        "lapis_block"
+      ],
+      "nether": true,
+      "seconds": 75,
+      "yieldLimit": 2,
+      "enabled": true
+    },
+    "voidtear": {
+      "ingredients": [
+        "netherite_scrap",
+        "ender_eye",
+        "echo_shard",
+        "ghast_tear",
+        "dragon_breath",
+        "amethyst_shard"
+      ],
+      "nether": true,
+      "seconds": 80,
+      "yieldLimit": 2,
+      "enabled": true
+    }
+  }
+}

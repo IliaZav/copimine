@@ -1,0 +1,1456 @@
+package me.copimine.client.brew;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.*;
+import me.copimine.fabric.brew.BrewGraph;
+import me.copimine.fabric.brew.BrewWire;
+import me.copimine.fabric.brew.StillFlow;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ColorParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * R89 Minecraft-Voxel Pixel-Art Industrial Brewing Renderer:
+ * - 100% 1/16th-block Minecraft voxel geometry with 11 crisp 16x16 pixel-art textures (zero smooth cylinders/strips).
+ * - Monolithic riveted cast-iron boiler tank stitching merged cauldrons + open firebox arch + geared voxel agitator.
+ * - Voxel chamfered brass barometer with 16x16 pixel dial + voxel octagonal valve handwheel + snug copper conduits.
+ * - Live dynamic color-shifting water (raw blue -> steeped -> vibrant recipe -> overheat ember) & color-shifting steam.
+ * - Zero blockstate edits, zero vanilla texture overrides, shared client particle budget for 20+ hangar stills.
+ */
+public final class BrewLabClient implements ClientModInitializer {
+    private static final int TEX_WHITE    = 0;
+    private static final int TEX_IRON     = 1;
+    private static final int TEX_COPPER   = 2;
+    private static final int TEX_OXIDIZED = 3;
+    private static final int TEX_BRASS    = 4;
+    private static final int TEX_VALVE    = 5;
+    private static final int TEX_WOOD     = 6;
+    private static final int TEX_DIAL     = 7;
+    private static final int TEX_LIQUID   = 8;
+    private static final int TEX_CRYSTAL  = 9;
+    private static final int TEX_HERB     = 10;
+    private static final int TEX_SOOT     = 11;
+    private static final int TEX_COUNT    = 12;
+
+    private static final Identifier[] TEXTURES = new Identifier[] {
+        Identifier.fromNamespaceAndPath("copimine", "textures/effect/white.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/boiler_iron.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/copper_pipe.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/copper_oxidized.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/brass_plate.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/valve_iron.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/wood_paddle.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/barometer_dial.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/brew_liquid.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/crystal_facet.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/herb_bundle.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/soot_stain.png"),
+    };
+
+    private static final int BUDGET_LOW = 60;
+    private static final int BUDGET_HIGH = 180;
+    private static final double PX = 1.0 / 16.0;
+    private final Random rng = new Random();
+    private long lastParticleTick = -1L;
+
+    private record Face(
+        Vec3 a, Vec3 b, Vec3 c, Vec3 d,
+        int tint, boolean emissive, boolean soft,
+        int texId, float u0, float v0, float u1, float v1
+    ) {}
+
+    @Override
+    public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(BrewWire.RoomFrame.ID, (p, ctx) -> ctx.client().execute(() -> BrewSteamState.acceptRoom(p)));
+        ClientPlayNetworking.registerGlobalReceiver(BrewWire.StillFrame.ID, (p, ctx) -> ctx.client().execute(() -> BrewSteamState.acceptStill(p)));
+        ClientPlayNetworking.registerGlobalReceiver(BrewWire.EventFrame.ID, (p, ctx) -> ctx.client().execute(() -> {
+            BrewSteamState.acceptEvent(p);
+            spawnBurstParticles(p);
+        }));
+        ClientPlayConnectionEvents.JOIN.register((h, s, m) -> BrewSteamState.clear());
+        ClientPlayConnectionEvents.DISCONNECT.register((h, m) -> BrewSteamState.clear());
+        ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
+        LevelRenderEvents.COLLECT_SUBMITS.register(ctx -> {
+            var q = ctx.levelState();
+            draw(ctx.submitNodeCollector(), q.cameraRenderState.pos, q.gameTime + q.worldPartialTicks);
+        });
+    }
+
+    /** Live water color progression: raw blue (0%) -> murky steep (42%) -> vibrant recipe (85%) -> luminous ready (100%) -> ruined sludge / overheat ember. */
+    private static int liveBrewRgb(BrewSteamState.StillView sv) {
+        var f = sv.frame;
+        if (f.ruined()) {
+            return lerpRgb(0x5E4C20, 0x8C6B28, 0.45f + 0.35f * Math.clamp(sv.smoothProgress, 0f, 1f));
+        }
+        int recipe = f.mixTint() & 0xFFFFFF;
+        if (!f.active() && sv.smoothProgress < 0.02f) {
+            return f.ingredients() > 0 ? lerpRgb(0x3A73D9, recipe, 0.24f) : 0x3A73D9;
+        }
+        float u = Math.clamp(sv.smoothProgress, 0f, 1f);
+        int mid = lerpRgb(0x4A6D54, recipe, 0.58f);
+        int col = u < 0.42f
+            ? lerpRgb(0x3A73D9, mid, u / 0.42f)
+            : lerpRgb(mid, recipe, (u - 0.42f) / 0.58f);
+        if (u > 0.84f) {
+            col = lerpRgb(col, 0xFFF5D8, ((u - 0.84f) / 0.16f) * 0.34f);
+        }
+        if (sv.smoothPressure > 0.78f) {
+            col = lerpRgb(col, 0xFF4E24, Math.clamp((sv.smoothPressure - 0.78f) / 0.22f, 0f, 0.65f));
+        }
+        return col;
+    }
+
+    /** Live steam color progression: cool white-blue vapor -> recipe-tinted alchemical mist -> murky ruined fume -> dark scorched overheat smoke. */
+    private static int liveSteamRgb(BrewSteamState.StillView sv) {
+        if (sv.frame.ruined()) {
+            return 0x7A683E;
+        }
+        int recipe = sv.frame.mixTint() & 0xFFFFFF;
+        float u = Math.clamp(sv.smoothProgress, 0f, 1f);
+        int col = u < 0.28f ? 0xDCEBF5 : lerpRgb(0xDCEBF5, lerpRgb(recipe, 0xFFFFFF, 0.26f), Math.clamp((u - 0.28f) / 0.55f, 0f, 0.88f));
+        if (sv.smoothPressure > 0.76f) {
+            col = lerpRgb(col, 0x6E3A2C, Math.clamp((sv.smoothPressure - 0.76f) / 0.24f, 0f, 0.82f));
+        }
+        return col;
+    }
+
+    private void onClientTick(Minecraft m) {
+        if (m == null || m.level == null) return;
+        BrewSteamState.ensureWorld(m.level);
+        long now = m.level.getGameTime();
+
+        BrewSteamState.ROOMS.entrySet().removeIf(e -> now - e.getValue().receivedTick > 180);
+        for (BrewSteamState.RoomView rv : BrewSteamState.ROOMS.values()) {
+            rv.smoothDensity += (rv.frame.density() - rv.smoothDensity) * 0.10f;
+        }
+        BrewSteamState.STILLS.entrySet().removeIf(e -> now - e.getValue().receivedTick > 160);
+        for (BrewSteamState.StillView sv : BrewSteamState.STILLS.values()) {
+            sv.smoothProgress = sv.smoothProgress > sv.frame.progress() ? sv.frame.progress()
+                : sv.smoothProgress + (sv.frame.progress() - sv.smoothProgress) * 0.28f;
+            sv.smoothPressure += (sv.frame.pressure() - sv.smoothPressure) * 0.16f;
+            sv.smoothTemp += (sv.frame.temp() - sv.smoothTemp) * 0.12f;
+            for (var r : sv.frame.receivers()) sv.fills[r.kind()] += (r.fill() - sv.fills[r.kind()]) * 0.14f;
+            drive(sv);
+            sv.stirPulse = Math.max(0f, sv.stirPulse - 0.025f);
+            sv.pressSlam = Math.max(0f, sv.pressSlam - 1f / 9);
+            sv.blastPulse = Math.max(0f, sv.blastPulse - 0.04f);
+            sv.dropPulse = Math.max(0f, sv.dropPulse - 0.05f);
+            sv.commissionPulse = Math.max(0f, sv.commissionPulse - 0.028f);
+            sv.drainPulse = Math.max(0f, sv.drainPulse - 0.045f);
+            sv.autoStirPulse = Math.max(0f, sv.autoStirPulse - 0.028f);
+        }
+        BrewSteamState.BURSTS.removeIf(b -> now - b.bornTick() > 40);
+
+        if (now == lastParticleTick) return;
+        lastParticleTick = now;
+
+        int budget = m.options.particles().get().toString().equals("ALL") ? BUDGET_HIGH : BUDGET_LOW;
+        int spent = 0;
+
+        // Shared particle budget across ALL rooms (20+ hangar boilers stay silky smooth!).
+        for (BrewSteamState.RoomView rv : BrewSteamState.ROOMS.values()) {
+            var rf = rv.frame;
+            if (rf.density() < 0.05f && rf.exhausts().isEmpty()) continue;
+            int roomTint = lerpRgb(0xDCEBF5, rf.mixTint() & 0xFFFFFF, Math.clamp(0.32f + rv.smoothDensity * 0.55f, 0f, 0.88f));
+            for (int i = 0; i < rf.exhausts().size() && spent < budget; i++) {
+                BlockPos ex = rf.exhausts().get(i);
+                byte kind = i < rf.exhaustTypes().size() ? rf.exhaustTypes().get(i) : 0;
+                double cx = ex.getX() + 0.5, cy = ex.getY() + 0.5, cz = ex.getZ() + 0.5;
+                if (kind == BrewGraph.EXHAUST_OUTDOOR && now % 3 == 0) {
+                    m.level.addParticle(ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, cx, cy + 0.12, cz,
+                        Math.sin(now * 0.07 + i) * 0.012, 0.065 + rf.density() * 0.03, Math.cos(now * 0.06 + i) * 0.012);
+                    m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, roomTint | 0xFF000000),
+                        cx + (rng.nextDouble() - 0.5) * 0.25, cy + 0.35, cz + (rng.nextDouble() - 0.5) * 0.25, 0, 0.05, 0);
+                    spent += 2;
+                } else if (kind == BrewGraph.EXHAUST_WATER && now % 2 == 0) {
+                    m.level.addParticle(ParticleTypes.BUBBLE_POP, cx + (rng.nextDouble() - 0.5) * 0.5,
+                        cy + 0.2, cz + (rng.nextDouble() - 0.5) * 0.5, 0, 0.06, 0);
+                    m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, 0xFF9EEFFF),
+                        cx, cy + 0.08, cz, 0.02, 0.035, 0);
+                    spent += 2;
+                }
+            }
+            int puffs = Math.min(4, Math.max(0, Math.round(rv.smoothDensity * 3.5f)));
+            if (now % 3 == 0 && puffs > 0) {
+                for (int k = 0; k < puffs && spent < budget; k++) {
+                    double x = rf.minX() + rng.nextDouble() * Math.max(1, rf.maxX() - rf.minX() + 1);
+                    double z = rf.minZ() + rng.nextDouble() * Math.max(1, rf.maxZ() - rf.minZ() + 1);
+                    double y = rf.ceilingY() - 0.25 - rng.nextDouble() * (0.4 + rv.smoothDensity * 2.2);
+                    if (rv.smoothDensity > 0.62f && k == 0) {
+                        m.level.addParticle(ParticleTypes.NOXIOUS_GAS_CLOUD, x, y, z, 0.008, -0.006, 0.006);
+                    } else if (k % 2 == 0) {
+                        m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, roomTint | 0xFF000000),
+                            x, y, z, (rng.nextDouble() - 0.5) * 0.01, -0.004, (rng.nextDouble() - 0.5) * 0.01);
+                    } else {
+                        m.level.addParticle(ParticleTypes.WHITE_SMOKE, x, y, z,
+                            (rng.nextDouble() - 0.5) * 0.01, -0.005, (rng.nextDouble() - 0.5) * 0.01);
+                    }
+                    spent++;
+                }
+            }
+        }
+
+        // Still bubbles, dynamic colored mist, live hearth embers, overheat warnings & aging sparkles!
+        for (BrewSteamState.StillView sv : BrewSteamState.STILLS.values()) {
+            if (spent >= budget) break;
+            var f = sv.frame;
+            if (!f.active() && sv.smoothTemp < 0.20f && f.agingTier() == 0) continue;
+
+            int brewRgb = liveBrewRgb(sv);
+            int steamRgb = liveSteamRgb(sv);
+
+            // Live vat boiling + color-shifting mist + rising hearth embers beneath heated cauldrons!
+            if (f.waterLevel() > 0 && now % 3 == 0 && spent < budget) {
+                BlockPos v = f.vats().get((int) (now % Math.max(1, f.vats().size())));
+                int local = BrewGraph.waterLevel(m.level.getBlockState(v));
+                if (local > 0 && (f.ingredients()>0||sv.smoothTemp>.12||f.active())) {
+                    double topY = v.getY() + liquidHeight(local);
+                    double ox = (rng.nextDouble() - 0.5) * 0.55;
+                    double oz = (rng.nextDouble() - 0.5) * 0.55;
+                    m.level.addParticle(f.soulMode() ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.BUBBLE_POP,
+                        v.getX() + 0.5 + ox, topY + 0.04, v.getZ() + 0.5 + oz, 0, 0.042, 0);
+                    spent++;
+                    if (sv.smoothTemp > 0.35f && spent < budget) {
+                        // Color-shifting alchemical mist rising right off the cauldron!
+                        m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, steamRgb | 0xFF000000),
+                            v.getX() + 0.5 + ox * 0.7, topY + 0.16, v.getZ() + 0.5 + oz * 0.7,
+                            0, 0.032 + sv.smoothTemp * 0.025, 0);
+                        spent++;
+                    }
+                    // Live thermal ember sparks on vanilla hearth block underneath (dims into ash as magma cools!)
+                    if (sv.smoothTemp > 0.40f && now % 6 == 0 && spent < budget) {
+                        if (f.heatCharge() < 0.35f) {
+                            m.level.addParticle(ParticleTypes.SMOKE,
+                                v.getX() + 0.5 + (rng.nextDouble() - 0.5) * 0.65, v.getY() - 0.35,
+                                v.getZ() + 0.5 + (rng.nextDouble() - 0.5) * 0.65,
+                                0, 0.022, 0);
+                        } else {
+                            m.level.addParticle(f.soulMode() ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.FLAME,
+                                v.getX() + 0.5 + (rng.nextDouble() - 0.5) * 0.65, v.getY() - 0.45,
+                                v.getZ() + 0.5 + (rng.nextDouble() - 0.5) * 0.65,
+                                0, 0.025 + sv.smoothTemp * 0.02, 0);
+                        }
+                        spent++;
+                    }
+                }
+            }
+            // Oxidized joints puff subtle green/recipe-tinted leaks
+            if (f.oxidation() > 0.25f && !f.joints().isEmpty() && now % 6 == 0 && spent < budget) {
+                BlockPos j = f.joints().get((int) ((now / 6) % f.joints().size()));
+                m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, lerpRgb(0x6ED4A8, brewRgb, 0.35f) | 0xFF000000),
+                    j.getX() + 0.5, j.getY() + 0.85, j.getZ() + 0.5,
+                    (rng.nextDouble() - 0.5) * 0.02, 0.035, (rng.nextDouble() - 0.5) * 0.02);
+                spent++;
+            }
+            // High-pressure (>75%) scorched warning smoke & fiery sparks around valve!
+            if (sv.smoothPressure >= 0.75f && f.valvePos() != null && now % 2 == 0 && spent < budget) {
+                BlockPos vp = f.valvePos();
+                m.level.addParticle(ParticleTypes.FLAME, vp.getX() + 0.5, vp.getY() + 0.72, vp.getZ() + 0.5,
+                    (rng.nextDouble() - 0.5) * 0.08, 0.07, (rng.nextDouble() - 0.5) * 0.08);
+                if (sv.smoothPressure >= 0.84f) {
+                    m.level.addParticle(ParticleTypes.LARGE_SMOKE, vp.getX() + 0.5, vp.getY() + 0.88, vp.getZ() + 0.5, 0, 0.08, 0);
+                }
+                spent += 2;
+            }
+            if (f.agingTier() > 0 && f.outputPos() != null && f.outputKind() == BrewGraph.OUT_BARREL && now % 14 == 0 && spent < budget) {
+                BlockPos op = f.outputPos();
+                m.level.addParticle(ParticleTypes.ENCHANT, op.getX() + 0.5, op.getY() + 1.15, op.getZ() + 0.5,
+                    (rng.nextDouble() - 0.5) * 0.25, 0.08, (rng.nextDouble() - 0.5) * 0.25);
+                spent++;
+            }
+        }
+    }
+
+    private void spawnBurstParticles(BrewWire.EventFrame e) {
+        Minecraft m = Minecraft.getInstance();
+        if (m == null || m.level == null) return;
+        double x = e.pos().getX() + 0.5, y = e.pos().getY() + 0.5, z = e.pos().getZ() + 0.5;
+        switch (e.kind()) {
+            case BrewWire.EV_VALVE_BLAST -> {
+                for (int i = 0; i < 16; i++) {
+                    double a = i * (Math.PI * 2 / 16);
+                    m.level.addParticle(ParticleTypes.CLOUD, x, y + 0.35, z,
+                        Math.cos(a) * 0.11 * e.power(), 0.08 + rng.nextDouble() * 0.06, Math.sin(a) * 0.11 * e.power());
+                }
+            }
+            case BrewWire.EV_DROP_IN, BrewWire.EV_SPLASH -> {
+                for (int i = 0; i < 10; i++) {
+                    m.level.addParticle(ParticleTypes.SPLASH, x + (rng.nextDouble() - 0.5) * 0.4,
+                        y + 0.55, z + (rng.nextDouble() - 0.5) * 0.4,
+                        (rng.nextDouble() - 0.5) * 0.08, 0.12, (rng.nextDouble() - 0.5) * 0.08);
+                }
+            }
+            case BrewWire.EV_STIR -> {
+                for (int i = 0; i < 10; i++) {
+                    double a = i * (Math.PI * 2 / 10);
+                    m.level.addParticle(ParticleTypes.BUBBLE_POP, x + Math.cos(a) * 0.30, y + 0.45, z + Math.sin(a) * 0.30, 0, 0.045, 0);
+                }
+            }
+            case BrewWire.EV_AUTO_STIR -> {
+                for (int i = 0; i < 12; i++) {
+                    double a = i * (Math.PI * 2 / 12);
+                    m.level.addParticle(ParticleTypes.BUBBLE_POP, x + Math.cos(a) * 0.34, y + 0.48, z + Math.sin(a) * 0.34, 0, 0.055, 0);
+                    if (i % 2 == 0) {
+                        m.level.addParticle(ParticleTypes.WAX_ON, x + Math.cos(a) * 0.42, y + 1.45, z + Math.sin(a) * 0.42, 0, 0.04, 0);
+                    }
+                }
+            }
+            case BrewWire.EV_DRAIN -> {
+                int cnt = e.power() > 1.2f ? 18 : 10;
+                for (int i = 0; i < cnt; i++) {
+                    double a = i * (Math.PI * 2 / cnt);
+                    m.level.addParticle(ParticleTypes.FALLING_WATER, x + Math.cos(a) * 0.36, y + 0.45, z + Math.sin(a) * 0.36,
+                        Math.cos(a) * 0.05, 0.08, Math.sin(a) * 0.05);
+                    if (i % 2 == 0) {
+                        m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, e.tint() | 0xFF000000),
+                            x + Math.cos(a) * 0.25, y + 0.55, z + Math.sin(a) * 0.25, 0, 0.05, 0);
+                    }
+                }
+            }
+            case BrewWire.EV_COMMISSION -> {
+                for (int i = 0; i < 16; i++) {
+                    double a = i * (Math.PI * 2 / 16);
+                    m.level.addParticle(ParticleTypes.WAX_ON, x + Math.cos(a) * 0.65, y + 0.55 + (i % 3) * 0.35, z + Math.sin(a) * 0.65,
+                        Math.cos(a) * 0.04, 0.05, Math.sin(a) * 0.04);
+                    if (i % 2 == 0) {
+                        m.level.addParticle(ParticleTypes.ELECTRIC_SPARK, x + Math.cos(a) * 0.55, y + 0.85, z + Math.sin(a) * 0.55,
+                            0, 0.06, 0);
+                    }
+                }
+            }
+            case BrewWire.EV_RUINED -> {
+                for (int i = 0; i < 14; i++) {
+                    double a = i * (Math.PI * 2 / 14);
+                    m.level.addParticle(ParticleTypes.ITEM_SLIME, x + Math.cos(a) * 0.28, y + 0.55, z + Math.sin(a) * 0.28,
+                        Math.cos(a) * 0.04, 0.09, Math.sin(a) * 0.04);
+                    if (i % 2 == 0) {
+                        m.level.addParticle(ParticleTypes.SMOKE, x + Math.cos(a) * 0.32, y + 0.65, z + Math.sin(a) * 0.32, 0, 0.05, 0);
+                    }
+                }
+            }
+            case BrewWire.EV_PRESS -> {
+                for (int i = 0; i < 12; i++) {
+                    double a = i * (Math.PI * 2 / 12);
+                    m.level.addParticle(ParticleTypes.CRIT, x, y + 0.55, z,
+                        Math.cos(a) * 0.12 * e.power(), 0.08, Math.sin(a) * 0.12 * e.power());
+                }
+            }
+            case BrewWire.EV_SCRAPE, BrewWire.EV_ROLL -> {
+                for (int i = 0; i < 10; i++) {
+                    m.level.addParticle(ParticleTypes.WHITE_ASH, x + (rng.nextDouble() - 0.5) * 0.5,
+                        y + 0.5, z + (rng.nextDouble() - 0.5) * 0.5, 0, 0.05, 0);
+                }
+            }
+            case BrewWire.EV_BOTTLE -> {
+                for (int i = 0; i < 10; i++) {
+                    m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, e.tint() | 0xFF000000),
+                        x + (rng.nextDouble() - 0.5) * 0.4, y + 0.65, z + (rng.nextDouble() - 0.5) * 0.4, 0, 0.07, 0);
+                }
+            }
+            case BrewWire.EV_FUEL -> {
+                for (int i = 0; i < 12; i++) {
+                    m.level.addParticle(ParticleTypes.FLAME, x + (rng.nextDouble() - 0.5) * 0.5,
+                        y + 0.1, z + (rng.nextDouble() - 0.5) * 0.5,
+                        (rng.nextDouble() - 0.5) * 0.05, 0.09, (rng.nextDouble() - 0.5) * 0.05);
+                }
+            }
+            case BrewWire.EV_PLUME_FAR -> {
+                for (int i = 0; i < 3; i++) {
+                    m.level.addParticle(ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, x, y + 0.3 + i * 0.4, z, 0, 0.09, 0);
+                }
+            }
+            case BrewWire.EV_DETONATE, BrewWire.EV_RUPTURE -> {
+                for (int i = 0; i < 22; i++) {
+                    double a = i * (Math.PI * 2 / 22);
+                    m.level.addParticle(ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, x, y + 0.5, z,
+                        Math.cos(a) * 0.16 * e.power(), 0.14 + rng.nextDouble() * 0.1, Math.sin(a) * 0.16 * e.power());
+                }
+            }
+        }
+    }
+
+    private static double liquidHeight(int waterLevel) {
+        return switch (waterLevel) {
+            case 1 -> 0.5625;
+            case 2 -> 0.75;
+            case 3 -> 0.9375;
+            default -> 0.30;
+        };
+    }
+
+    private static int rgba(int rgb, double alpha) {
+        int a = Math.clamp((int) Math.round(alpha * 255.0), 0, 255);
+        return (a << 24) | (rgb & 0xFFFFFF);
+    }
+
+    /** Authentic Minecraft directional face shading (matches vanilla block shading). */
+    private static int shadeDir(int argb, Vec3 n, boolean em) {
+        if (em) return argb;
+        double shade;
+        if (n.y > 0.6) shade = 1.00;
+        else if (n.y < -0.6) shade = 0.52;
+        else if (Math.abs(n.z) >= Math.abs(n.x)) shade = n.z > 0 ? 0.90 : 0.80;
+        else shade = n.x > 0 ? 0.72 : 0.82;
+        int a = argb & 0xFF000000;
+        int r = Math.clamp((int) Math.round(((argb >> 16) & 255) * shade), 0, 255);
+        int g = Math.clamp((int) Math.round(((argb >> 8) & 255) * shade), 0, 255);
+        int b = Math.clamp((int) Math.round((argb & 255) * shade), 0, 255);
+        return a | (r << 16) | (g << 8) | b;
+    }
+
+    private static void quadTex(List<Face> out, Vec3 a, Vec3 b, Vec3 c, Vec3 d, int col, boolean em, int texId, float u0, float v0, float u1, float v1) {
+        Vec3 n = b.subtract(a).cross(c.subtract(a));
+        if (n.lengthSqr() > 1e-8) n = n.normalize();
+        else n = new Vec3(0, 1, 0);
+        out.add(new Face(a, b, c, d, shadeDir(col, n, em), em, false, texId, u0, v0, u1, v1));
+    }
+
+    /** Axis-aligned Minecraft voxel box centered at c with half-extents (hx, hy, hz) and 1/16 pixel UV mapping! */
+    private static void voxBox(List<Face> out, Vec3 c, double w, double h, double d, int texId, int col, boolean em) {
+        double hx = w * 0.5, hy = h * 0.5, hz = d * 0.5;
+        Vec3 v000 = c.add(-hx, -hy, -hz), v100 = c.add(hx, -hy, -hz);
+        Vec3 v010 = c.add(-hx,  hy, -hz), v110 = c.add(hx,  hy, -hz);
+        Vec3 v001 = c.add(-hx, -hy,  hz), v101 = c.add(hx, -hy,  hz);
+        Vec3 v011 = c.add(-hx,  hy,  hz), v111 = c.add(hx,  hy,  hz);
+        float uw = (float) Math.clamp(w, 0.125, 1.0), uh = (float) Math.clamp(h, 0.125, 1.0), ud = (float) Math.clamp(d, 0.125, 1.0);
+        // +Y top, -Y bottom, +Z south, -Z north, +X east, -X west
+        quadTex(out, v011, v111, v110, v010, col, em, texId, 0, 0, uw, ud);
+        quadTex(out, v000, v100, v101, v001, col, em, texId, 0, 0, uw, ud);
+        quadTex(out, v001, v101, v111, v011, col, em, texId, 0, 0, uw, uh);
+        quadTex(out, v100, v000, v010, v110, col, em, texId, 0, 0, uw, uh);
+        quadTex(out, v101, v100, v110, v111, col, em, texId, 0, 0, ud, uh);
+        quadTex(out, v000, v001, v011, v010, col, em, texId, 0, 0, ud, uh);
+    }
+
+    /** Oriented Minecraft voxel box along local orthonormal basis (rx, ry, rz) with full sizes (w, h, d). */
+    private static void voxBoxBasis(List<Face> out, Vec3 c, Vec3 rx, Vec3 ry, Vec3 rz, double w, double h, double d, int texId, int col, boolean em) {
+        Vec3 hx = rx.scale(w * 0.5), hy = ry.scale(h * 0.5), hz = rz.scale(d * 0.5);
+        Vec3 v000 = c.subtract(hx).subtract(hy).subtract(hz);
+        Vec3 v100 = c.add(hx).subtract(hy).subtract(hz);
+        Vec3 v010 = c.subtract(hx).add(hy).subtract(hz);
+        Vec3 v110 = c.add(hx).add(hy).subtract(hz);
+        Vec3 v001 = c.subtract(hx).subtract(hy).add(hz);
+        Vec3 v101 = c.add(hx).subtract(hy).add(hz);
+        Vec3 v011 = c.subtract(hx).add(hy).add(hz);
+        Vec3 v111 = c.add(hx).add(hy).add(hz);
+        float uw = (float) Math.clamp(w, 0.125, 1.0), uh = (float) Math.clamp(h, 0.125, 1.0), ud = (float) Math.clamp(d, 0.125, 1.0);
+        quadTex(out, v011, v111, v110, v010, col, em, texId, 0, 0, uw, ud);
+        quadTex(out, v000, v100, v101, v001, col, em, texId, 0, 0, uw, ud);
+        quadTex(out, v001, v101, v111, v011, col, em, texId, 0, 0, uw, uh);
+        quadTex(out, v100, v000, v010, v110, col, em, texId, 0, 0, uw, uh);
+        quadTex(out, v101, v100, v110, v111, col, em, texId, 0, 0, ud, uh);
+        quadTex(out, v000, v001, v011, v010, col, em, texId, 0, 0, ud, uh);
+    }
+
+    /** Voxel square-section beam connecting a -> b with cross-section thickness width. */
+    private static void voxBeam(List<Face> out, Vec3 a, Vec3 b, double width, int texId, int col, boolean em) {
+        Vec3 diff = b.subtract(a);
+        double len = diff.length();
+        if (len < 0.004) return;
+        Vec3 ry = diff.scale(1.0 / len);
+        Vec3 ref = Math.abs(ry.y) > 0.92 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0);
+        Vec3 rx = ry.cross(ref).normalize();
+        Vec3 rz = rx.cross(ry).normalize();
+        voxBoxBasis(out, a.lerp(b, 0.5), rx, ry, rz, width, len, width, texId, col, em);
+    }
+
+    private static Vec3 plane(Vec3 c, Vec3 right, Vec3 up, double ang, double rad) {
+        return c.add(right.scale(Math.cos(ang) * rad)).add(up.scale(Math.sin(ang) * rad));
+    }
+
+    // Radial soft steam puff with per-vertex edge fade.
+    static void puff(List<Face> out, Vec3 eye, Vec3 center, double width, double height, int tint, double alpha) {
+        Vec3 front = eye.subtract(center);
+        if (front.lengthSqr() < 1e-6) front = new Vec3(0, 0, 1);
+        else front = front.normalize();
+        Vec3 right = front.cross(Math.abs(front.y) > 0.94 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize().scale(width);
+        Vec3 up = right.normalize().cross(front).scale(height);
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI * 0.25;
+            out.add(new Face(
+                center, plane(center, right, up, a, 1), plane(center, right, up, a + Math.PI * 0.25, 1), center,
+                rgba(tint, alpha), false, true, TEX_WHITE, 0, 0, 1, 1
+            ));
+        }
+    }
+
+    /** Unified Minecraft pixel-art liquid surface with animated UV scroll and live color tint! */
+    static void drawLiquidPool(List<Face> faces, Vec3 center, double w, double d, int brewRgb, double time, double boil) {
+        float offU = (float) ((time * 0.008 * (0.6 + boil)) % 1.0);
+        float offV = (float) ((time * 0.005 * (0.6 + boil)) % 1.0);
+        double hx = w * 0.5, hz = d * 0.5;
+        int col = rgba(brewRgb, 0.96);
+        // Tile per-block so 16x16 texels stay crisp on 1..9 cauldron merged basins!
+        int nx = Math.max(1, (int) Math.round(w));
+        int nz = Math.max(1, (int) Math.round(d));
+        double sx = w / nx, sz = d / nz;
+        for (int ix = 0; ix < nx; ix++) {
+            for (int iz = 0; iz < nz; iz++) {
+                double x0 = center.x - hx + ix * sx, x1 = x0 + sx;
+                double z0 = center.z - hz + iz * sz, z1 = z0 + sz;
+                double y = center.y + Math.sin(time * 0.24 + ix * 1.4 + iz * 1.1) * (0.006 + boil * 0.008);
+                quadTex(faces,
+                    new Vec3(x0, y, z1), new Vec3(x1, y, z1), new Vec3(x1, y, z0), new Vec3(x0, y, z0),
+                    col, false, TEX_LIQUID, offU, offV, offU + (float) sx, offV + (float) sz);
+            }
+        }
+    }
+
+    /** Geometry-aware Minecraft voxel piping, snug bolted flanges, animated pipe flow pulses & voxel octagonal valve wheel! */
+    static void plumbing(List<Face> solid, List<Face> glow, BrewSteamState.StillView v, Vec3 eye, double now) {
+        var f = v.frame;
+        var level = Minecraft.getInstance().level;
+        if (level == null) return;
+        int brewRgb = liveBrewRgb(v);
+        int steamRgb = liveSteamRgb(v);
+        var activeEdges = v.flow.edges();
+        boolean longCondenser = activeEdges.stream().filter(StillFlow.Edge::carries).count() >= 5;
+        int white = rgba(0xFFFFFF, 1.0);
+
+        for (int ei = 0; ei < activeEdges.size(); ei++) {
+            var edge = activeEdges.get(ei);
+            var a = Vec3.atCenterOf(edge.a());
+            var b = Vec3.atCenterOf(edge.b());
+            Vec3 mid = a.lerp(b, 0.5);
+            if (eye.distanceToSqr(mid) > 28 * 28) continue;
+            var raw = level.getBlockState(edge.b());
+            String path = BrewGraph.blockPath(raw);
+            boolean oxidized = path.contains("oxidized");
+            boolean thinPipe = BrewGraph.isThinPipe(raw);
+            int pipeTex = oxidized ? TEX_OXIDIZED : TEX_COPPER;
+
+            if (thinPipe) {
+                // Snug 8x8 px riveted copper conduit wrapping wall/rod/chain along real pipe flow!
+                voxBeam(solid, a, b, 8.2 * PX, pipeTex, white, false);
+                // Bolted dark-iron end flanges at both ends
+                Vec3 dir = b.subtract(a);
+                if (dir.lengthSqr() > 1e-4) {
+                    dir = dir.normalize();
+                    voxBeam(solid, a.add(dir.scale(0.10)), a.add(dir.scale(0.24)), 10.4 * PX, TEX_IRON, white, false);
+                    voxBeam(solid, b.subtract(dir.scale(0.24)), b.subtract(dir.scale(0.10)), 10.4 * PX, TEX_IRON, white, false);
+                    if (longCondenser && edge.carries() && (ei % 2 == 0)) {
+                        voxBeam(solid, mid.subtract(dir.scale(0.05)), mid.add(dir.scale(0.05)), 11.4 * PX, TEX_BRASS, white, false);
+                    }
+                }
+            } else if (edge.carries()) {
+                // Full-block copper_grate duct: ultra-snug bolted dark-iron collar frame (barely 0.5px proud!)
+                Vec3 diff = b.subtract(a);
+                if (Math.abs(diff.y) > 0.5) {
+                    voxBox(solid, b.add(0, 0.36, 0), 1.036, 2.2 * PX, 1.036, TEX_IRON, white, false);
+                    voxBox(solid, b.add(0, -0.36, 0), 1.036, 2.2 * PX, 1.036, TEX_IRON, white, false);
+                } else {
+                    voxBox(solid, b, 1.036, 2.2 * PX, 1.036, oxidized ? TEX_OXIDIZED : TEX_IRON, white, false);
+                }
+            }
+            // Animated glowing recipe-tinted pressure pulse cube gliding along active pipe graph!
+            if (running(f) && edge.carries()) {
+                double u = (now * 0.14 - edge.depth() + 120) % 3.0;
+                if (u <= 1.0) {
+                    Vec3 p = a.lerp(b, u);
+                    int pulseCol = v.smoothPressure > 0.80f ? 0xFF5A2C : brewRgb;
+                    voxBox(glow, p, 4.2 * PX, 4.2 * PX, 4.2 * PX, TEX_WHITE, rgba(pulseCol, 0.88), true);
+                }
+            }
+            if (oxidized && v.smoothTemp > 0.24f) {
+                double age = (now * 0.042 + edge.depth() * 0.32) % 1.0;
+                puff(solid, eye, b.add(0.13 * Math.sin(age * 3), 0.19 + 0.65 * age, 0),
+                    0.15 + 0.18 * age, 0.26, lerpRgb(0x7EE3A8, steamRgb, 0.45f), 0.72 * (1 - age));
+            }
+        }
+
+        // 100% Minecraft-Voxel Octagonal Valve Handwheel (replaces smooth 16-segment ring!)
+        if (f.valvePos() == null) return;
+        var vp = f.valvePos();
+        Direction open = Direction.UP;
+        Direction preferred = Direction.from3DDataValue(Math.clamp(f.frontFace(), 2, 5));
+        for (Direction dir : new Direction[]{preferred, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST, Direction.UP}) {
+            var adjacent = vp.relative(dir);
+            if (level.getBlockState(adjacent).isAir() && !f.pipes().contains(adjacent) && !f.shell().contains(adjacent)) {
+                open = dir;
+                break;
+            }
+        }
+        var mountState=level.getBlockState(vp);
+        var attach=net.minecraft.world.level.block.state.properties.BlockStateProperties.ATTACH_FACE;
+        boolean mounted=f.hasPhysicalValve()&&mountState.hasProperty(attach);
+        Direction front=mounted?switch(mountState.getValue(attach)){
+            case WALL->preferred;case FLOOR->Direction.UP;case CEILING->Direction.DOWN;
+        }:open;
+        Vec3 n=new Vec3(front.getStepX(),front.getStepY(),front.getStepZ());
+        Vec3 u0 = n.cross(Math.abs(n.y) == 1 ? new Vec3(1, 0, 0) : new Vec3(0, 1, 0)).normalize();
+        Vec3 w0 = n.cross(u0).normalize();
+        double angle=v.prevAngle+(v.valveAngle-v.prevAngle)*(now-Math.floor(now));
+        double ca=Math.cos(angle),sa=Math.sin(angle);
+        Vec3 ru = u0.scale(ca).add(w0.scale(sa));
+        Vec3 rw = w0.scale(ca).subtract(u0.scale(sa));
+
+        Vec3 base=Vec3.atCenterOf(vp).add(n.scale((mounted?-.73:BrewGraph.isThinPipe(mountState)?-.10:.26)-.20*(1-deploy(v,now))));
+        Vec3 wheelC=base.add(n.scale(.56+.037*angle/Math.PI));
+        boolean isTap = vp.equals(f.tapPos());
+        if (!isTap) {
+            int wheelTex = f.valveOpen() ? TEX_OXIDIZED : TEX_VALVE;
+            // The underlying lever keeps its vanilla hitbox, attachment, power and drops.
+            if(mounted){
+                var hub=Vec3.atCenterOf(vp).subtract(n.scale(.24));
+                voxBoxBasis(solid,hub,u0,w0,n,.63,.74,.53,TEX_IRON,white,false);
+                voxBoxBasis(solid,hub.add(n.scale(.27)),u0,w0,n,.54,.59,.07,TEX_COPPER,white,false);
+                voxBoxBasis(solid,hub.add(n.scale(.36)),u0,w0,n,.23,.23,.18,TEX_BRASS,white,false);
+                wheelC=hub.add(n.scale(.52+.028*angle/Math.PI));
+            }
+            // Bolted bonnet + brass gland stem
+            voxBoxBasis(solid, base.add(n.scale(0.32)), u0, w0, n, 4.2 * PX, 4.2 * PX, 2.2 * PX, TEX_IRON, white, false);
+            voxBoxBasis(solid, base.add(n.scale(0.45)), u0, w0, n, 2.2 * PX, 2.2 * PX, 3.6 * PX, TEX_BRASS, white, false);
+            // 4 cardinal rim bars + 4 corner bevel voxel cubes = authentic Minecraft pixel wheel!
+            double r = f.shell().size() >= 6 ? 4.4 * PX : 3.6 * PX;
+            double barL = r * 1.45;
+            voxBoxBasis(solid, wheelC.add(rw.scale(r)),  ru, rw, n, barL, 1.6 * PX, 1.6 * PX, wheelTex, white, false);
+            voxBoxBasis(solid, wheelC.subtract(rw.scale(r)), ru, rw, n, barL, 1.6 * PX, 1.6 * PX, wheelTex, white, false);
+            voxBoxBasis(solid, wheelC.add(ru.scale(r)),  ru, rw, n, 1.6 * PX, barL, 1.6 * PX, wheelTex, white, false);
+            voxBoxBasis(solid, wheelC.subtract(ru.scale(r)), ru, rw, n, 1.6 * PX, barL, 1.6 * PX, wheelTex, white, false);
+            double cd = r * 0.70;
+            for (int su : new int[]{-1, 1}) for (int sw : new int[]{-1, 1}) {
+                voxBoxBasis(solid, wheelC.add(ru.scale(su * cd)).add(rw.scale(sw * cd)),
+                    ru, rw, n, 1.8 * PX, 1.8 * PX, 1.6 * PX, wheelTex, white, false);
+            }
+            voxBoxBasis(solid,wheelC.add(rw.scale(r)).add(n.scale(.064)),ru,rw,n,1.9*PX,1.9*PX,3.8*PX,TEX_BRASS,white,false);
+            // Cross spokes + center brass nut
+            voxBoxBasis(solid, wheelC, ru, rw, n, r * 1.85, 1.2 * PX, 1.1 * PX, TEX_IRON, white, false);
+            voxBoxBasis(solid, wheelC, ru, rw, n, 1.2 * PX, r * 1.85, 1.1 * PX, TEX_IRON, white, false);
+            voxBoxBasis(solid, wheelC.add(n.scale(0.3 * PX)), ru, rw, n, 2.4 * PX, 2.4 * PX, 2.0 * PX, TEX_BRASS, white, false);
+        }
+        if (v.blastPulse > 0) {
+            n=new Vec3(open.getStepX(),open.getStepY(),open.getStepZ());
+            u0=n.cross(Math.abs(n.y)==1?new Vec3(1,0,0):new Vec3(0,1,0)).normalize();
+            w0=n.cross(u0);
+            for (int i = 0; i < 7; i++) {
+                double travel = (now * 0.102 + i / 7.0) % 1.0;
+                var p = plane(wheelC.add(n.scale(0.16 + travel * 1.43)), u0, w0, i * 2.4, 0.33 * travel);
+                puff(solid, eye, p, 0.18 + travel * 0.37, 0.18 + travel * 0.37, steamRgb, v.blastPulse * (1 - travel));
+            }
+        }
+    }
+
+    /** Square-beveled pixel timing rim (32 segments total so BrewMeshCheck taken.size()==32, plus golden voxel sparks on active windows!). */
+    static void timing(List<Face> glow, Vec3 center, Vec3 x, Vec3 z, BrewSteamState.StillView v, double now) {
+        var f = v.frame;
+        int live = f.fuelRatio() > 0 && f.temp() >= 0.30f ? BrewWire.window(f.progress()) & ~f.accents() : 0;
+        double half = 0.465;
+        double thick = 0.055;
+        for (int i = 0; i < 32; i++) {
+            int side = i / 8;
+            double t0 = -half + (i % 8) * (half * 2.0 / 8.0);
+            double t1 = -half + ((i % 8) + 1) * (half * 2.0 / 8.0);
+            int bit = i == 8 ? 1 : i == 16 ? 2 : i == 24 ? 4 : 0;
+            boolean bright = (live & bit) != 0;
+            int tint = bright ? 0xFFD852 : (f.accents() & bit) != 0 ? 0x5EFFD4 : bit != 0 ? 0xFFEBCD
+                : i < 32 * v.smoothProgress ? 0xD29352 : 0x5A463A;
+            Vec3 p0, p1, p2, p3;
+            if (side == 0) {
+                p0 = center.add(x.scale(t0)).add(z.scale(half));
+                p1 = center.add(x.scale(t1)).add(z.scale(half));
+                p2 = center.add(x.scale(t1)).add(z.scale(half + thick));
+                p3 = center.add(x.scale(t0)).add(z.scale(half + thick));
+            } else if (side == 1) {
+                p0 = center.add(x.scale(half)).add(z.scale(-t0));
+                p1 = center.add(x.scale(half)).add(z.scale(-t1));
+                p2 = center.add(x.scale(half + thick)).add(z.scale(-t1));
+                p3 = center.add(x.scale(half + thick)).add(z.scale(-t0));
+            } else if (side == 2) {
+                p0 = center.add(x.scale(-t0)).add(z.scale(-half));
+                p1 = center.add(x.scale(-t1)).add(z.scale(-half));
+                p2 = center.add(x.scale(-t1)).add(z.scale(-half - thick));
+                p3 = center.add(x.scale(-t0)).add(z.scale(-half - thick));
+            } else {
+                p0 = center.add(x.scale(-half)).add(z.scale(t0));
+                p1 = center.add(x.scale(-half)).add(z.scale(t1));
+                p2 = center.add(x.scale(-half - thick)).add(z.scale(t1));
+                p3 = center.add(x.scale(-half - thick)).add(z.scale(t0));
+            }
+            quadTex(glow, p0, p1, p2, p3, rgba(tint, bright ? 1.0 : 0.86), true, TEX_WHITE, 0, 0, 1, 1);
+            if (bright) {
+                Vec3 mid = p0.lerp(p2, 0.5).add(0, 0.06 + 0.04 * Math.sin(0.32 * now), 0);
+                voxBox(glow, mid, 1.5 * PX, 3.0 * PX, 1.5 * PX, TEX_WHITE, rgba(tint, 0.95), true);
+            }
+        }
+    }
+
+    /** Voxel framed sight-glass column on barrel/boiler (replaces round cylinder tube!). */
+    static void sightGlass(List<Face> solid, List<Face> glow, Vec3 top, double fill, int tint) {
+        int white = rgba(0xFFFFFF, 1.0);
+        Vec3 low = top.add(0.30, -0.84, 0.55);
+        Vec3 high = low.add(0, 0.68, 0);
+        Vec3 mid = low.lerp(high, 0.5);
+        voxBox(solid, mid, 2.2 * PX, 0.68, 2.2 * PX, TEX_WHITE, rgba(0xB8ECF2, 0.30), false);
+        if (fill > 0.01) {
+            double fh = 0.64 * Math.clamp(fill, 0.02, 1.0);
+            voxBox(glow, low.add(0, fh * 0.5 + 0.02, 0), 1.5 * PX, fh, 1.5 * PX, TEX_LIQUID, rgba(tint, 0.95), true);
+        }
+        voxBox(solid, low,  2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
+        voxBox(solid, high, 2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
+        voxBox(solid, mid,  2.6 * PX, 0.9 * PX, 2.6 * PX, TEX_IRON, white, false);
+    }
+
+    /** Stepped Minecraft voxel copper cooling coil connecting spout -> barrel! */
+    static void condenser(List<Face> solid, List<Face> glow, Vec3 from, Vec3 to, int tint, double now, boolean active) {
+        int white = rgba(0xFFFFFF, 1.0);
+        Vec3 axis = to.subtract(from);
+        if (axis.lengthSqr() < 1e-4) return;
+        Vec3 dir = axis.normalize();
+        Vec3 side = dir.cross(new Vec3(0, 1, 0));
+        if (side.lengthSqr() < 1e-4) side = new Vec3(1, 0, 0);
+        else side = side.normalize();
+        Vec3 last = from;
+        for (int i = 1; i <= 12; i++) {
+            double u = i / 12.0;
+            double sq = Math.sin(u * Math.PI * 4.0) >= 0 ? 1.0 : -1.0;
+            double env = Math.min(1.0, Math.min(u, 1.0 - u) * 5.0);
+            Vec3 p = from.lerp(to, u).add(side.scale(0.11 * sq * env)).add(0, 0.07 * Math.cos(u * Math.PI * 4.0) * env, 0);
+            voxBeam(solid, last, p, 1.8 * PX, i % 4 == 0 ? TEX_BRASS : TEX_COPPER, white, false);
+            if (active && (now * 0.04 + 1.0 - u) % 1.0 < 0.14) {
+                voxBox(glow, p, 2.4 * PX, 2.4 * PX, 2.4 * PX, TEX_WHITE, rgba(tint, 0.94), true);
+            }
+            last = p;
+        }
+    }
+
+    private static Direction approxDir(Vec3 v) {
+        double ax = Math.abs(v.x), ay = Math.abs(v.y), az = Math.abs(v.z);
+        if (ax >= ay && ax >= az) return v.x >= 0 ? Direction.EAST : Direction.WEST;
+        if (ay >= ax && ay >= az) return v.y >= 0 ? Direction.UP : Direction.DOWN;
+        return v.z >= 0 ? Direction.SOUTH : Direction.NORTH;
+    }
+
+    /**
+     * Monolithic Industrial Factory Stitching:
+     * - Unified riveted cast-iron boiler jacket wrapping merged cauldrons (1..9) + firebox corner posts.
+     * - Clean exterior riveted angle-iron brackets on copper/stone shell (zero weird floating strips!).
+     * - Overhead Minecraft-voxel geared agitator + spoked cogwheel + pixel-wood 4-blade whisk paddle!
+     * - Framed sight-glass boiler column + wooden cask iron hoops + voxel brass spigot tap.
+     */
+    static void stitchStation(List<Face> solid, List<Face> glow, BrewSteamState.StillView v, Vec3 eye, double now) {
+        var f = v.frame;
+        if (eye.distanceToSqr(Vec3.atCenterOf(f.anchor())) >= 26 * 26) return;
+        int white = rgba(0xFFFFFF, 1.0);
+        int brewRgb = liveBrewRgb(v);
+
+        // 1. Unified Cast-Iron Monolithic Boiler Tank wrapping the entire merged cauldron cluster!
+        if (!f.vats().isEmpty()) {
+            int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+            int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+            int minY = Integer.MAX_VALUE;
+            double sumX = 0, sumZ = 0;
+            for (var vat : f.vats()) {
+                minX = Math.min(minX, vat.getX()); maxX = Math.max(maxX, vat.getX());
+                minZ = Math.min(minZ, vat.getZ()); maxZ = Math.max(maxZ, vat.getZ());
+                minY = Math.min(minY, vat.getY());
+                sumX += vat.getX() + 0.5; sumZ += vat.getZ() + 0.5;
+            }
+            // Build the iron apron on the exposed contour, including re-entrant L corners.
+            if (f.vats().size()>1 || !f.shell().isEmpty()) {
+                var outline=new HashSet<>(f.vats());
+                for(var vat:f.vats())for(var side:Direction.Plane.HORIZONTAL){
+                    if(outline.contains(vat.relative(side)))continue;
+                    Vec3 n=new Vec3(side.getStepX(),0,side.getStepZ());
+                    Vec3 up=new Vec3(0,1,0),across=n.cross(up);
+                    var seam=Vec3.atCenterOf(vat).add(n.scale(.527));
+                    for(double h:new double[]{.39,-.28,-1.415})
+                        voxBoxBasis(solid,seam.add(0,h,0),across,up,n,1,2*PX,1.35*PX,TEX_IRON,white,false);
+                    var leg=seam.add(across.scale(.476));
+                    voxBox(solid,leg.add(0,-.46,0),2*PX,1.88,2*PX,TEX_IRON,white,false);
+                    voxBox(solid,leg.add(0,.41,0),2.6*PX,1.65*PX,2.6*PX,TEX_BRASS,white,false);
+                    if(v.commissionPulse>.02f)voxBox(glow,leg.add(0,.493,0),2.25*PX,.7*PX,2.25*PX,
+                        TEX_WHITE,rgba(0xffcf58,v.commissionPulse*.66),true);
+                }
+            }
+
+            // Dimming magma / cooling crust overlay beneath cauldrons as heatCharge fades 0.92 -> 0.0!
+            var clientLvl = Minecraft.getInstance() == null ? null : Minecraft.getInstance().level;
+            if (clientLvl != null && f.heatCharge() < 0.92f) {
+                double coolFrac = Math.clamp((0.92 - f.heatCharge()) / 0.92, 0.0, 1.0);
+                int crustTint = lerpRgb(0x4E2822, 0x2E1919, (float) coolFrac);
+                double crustAlpha = 0.14 + coolFrac * 0.68;
+                for (var vat : f.vats()) {
+                    BlockPos hb = vat.below();
+                    if (!clientLvl.getBlockState(hb).is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK)) continue;
+                    Vec3 hc = Vec3.atCenterOf(hb);
+                    voxBox(solid, hc, 1.008, 1.008, 1.008, TEX_SOOT, rgba(crustTint, crustAlpha), false);
+                    if (f.heatCharge() > 0.12f) {
+                        double pulse = (0.25 + 0.75 * (f.heatCharge() / 0.92)) * (0.72 + 0.28 * Math.sin(now * 0.18 + hb.getX()));
+                        voxBox(glow, hc, 1.012, 2.2 * PX, 1.012, TEX_WHITE, rgba(0xFF5A1C, pulse * 0.42), true);
+                    }
+                }
+            }
+
+            // 2. Expensive Vanilla Auto-Stirrer (only mounted when player built gold/diamond/netherite + redstone/piston drive!)
+            if (f.hasAutoMixer()) {
+                double mcx = sumX / f.vats().size(), mcz = sumZ / f.vats().size();
+                double gearY = minY + 2.05;
+                var client=Minecraft.getInstance();
+                var level=client==null?null:client.level;
+                if(level!=null)search:for(var vat:f.vats())for(int dy=1;dy<=3;dy++){
+                    var pin=vat.above(dy);
+                    if(BrewGraph.isMixerAxle(level.getBlockState(pin))&&BrewGraph.hasAutoMixerDrive(level,pin)){
+                        mcx=pin.getX()+.5;mcz=pin.getZ()+.5;gearY=pin.getY()+.18;
+                        break search;
+                    }
+                }
+                // Heavy riveted gearbox + gold/brass crown cap + redstone status pip
+                voxBox(solid, new Vec3(mcx, gearY, mcz), 9 * PX, 6 * PX, 9 * PX, TEX_IRON, white, false);
+                voxBox(solid, new Vec3(mcx, gearY + 2.5 * PX, mcz), 10 * PX, 2 * PX, 10 * PX, TEX_BRASS, white, false);
+                voxBox(solid, new Vec3(mcx, gearY - 2.5 * PX, mcz), 10 * PX, 2 * PX, 10 * PX, TEX_COPPER, white, false);
+                int statusCol = v.autoStirPulse > 0.1f ? 0x58FFBE : (f.active() ? 0xFF5238 : 0x8A3224);
+                voxBox(glow, new Vec3(mcx, gearY, mcz + 4.8 * PX), 2.2 * PX, 2.2 * PX, 0.9 * PX, TEX_WHITE, rgba(statusCol, 0.96), true);
+                voxBox(glow, new Vec3(mcx, gearY, mcz - 4.8 * PX), 2.2 * PX, 2.2 * PX, 0.9 * PX, TEX_WHITE, rgba(statusCol, 0.96), true);
+
+                // Rotating voxel spoked brass/iron cogwheel on top of gearbox
+                double spin=v.orbit+(now-Math.floor(now))*(v.speed+v.stirPulse*.34);
+                Vec3 rx = new Vec3(Math.cos(spin), 0, Math.sin(spin));
+                Vec3 rz = new Vec3(-Math.sin(spin), 0, Math.cos(spin));
+                Vec3 ry = new Vec3(0, 1, 0);
+                Vec3 cogC = new Vec3(mcx, gearY + 4.2 * PX, mcz);
+                voxBoxBasis(solid, cogC, rx, ry, rz, 7 * PX, 2 * PX, 7 * PX, TEX_BRASS, white, false);
+                voxBoxBasis(solid, cogC, rx, ry, rz, 11 * PX, 1.5 * PX, 2.2 * PX, TEX_IRON, white, false);
+                voxBoxBasis(solid, cogC, rx, ry, rz, 2.2 * PX, 1.5 * PX, 11 * PX, TEX_IRON, white, false);
+
+                if (v.autoStirPulse > 0.05f) {
+                    for (int k = 0; k < 4; k++) {
+                        double a = spin + k * Math.PI * 0.5;
+                        voxBox(glow, cogC.add(Math.cos(a) * 0.42, 0.08, Math.sin(a) * 0.42),
+                            1.4 * PX, 1.4 * PX, 1.4 * PX, TEX_WHITE, rgba(0xFFD858, v.autoStirPulse), true);
+                    }
+                }
+
+                // Stepped cast-iron drive shaft + pixel-wood 4-blade agitator paddle dipping into liquid!
+                if (f.waterLevel() > 0) {
+                    double drop = 0.04 * Math.sin(now * 0.16) + v.stirPulse * 0.14;
+                    double headY = minY + liquidHeight(f.waterLevel()) + 0.02 - drop;
+                    double shaftLen = Math.max(0.25, gearY - headY);
+                    Vec3 head = new Vec3(mcx, headY, mcz);
+                    voxBox(solid, head.add(0, shaftLen * 0.5, 0), 2.2 * PX, shaftLen, 2.2 * PX, TEX_IRON, white, false);
+                    voxBox(solid, head.add(0, 0.24, 0), 3.6 * PX, 2.0 * PX, 3.6 * PX, TEX_BRASS, white, false);
+                    voxBoxBasis(solid, head, rx, ry, rz, 11 * PX, 2.4 * PX, 2.0 * PX, TEX_WOOD, white, false);
+                    voxBoxBasis(solid, head, rx, ry, rz, 2.0 * PX, 2.4 * PX, 11 * PX, TEX_WOOD, white, false);
+                    voxBoxBasis(solid, head, rx, ry, rz, 3.4 * PX, 3.0 * PX, 3.4 * PX, TEX_IRON, white, false);
+                }
+            }
+        }
+
+        // 3. Clean Outer Riveted Angle-Iron Corner Brackets on Factory Casing (reads as ONE heavy riveted boiler!)
+        if (!f.shell().isEmpty()) {
+            var shellSet = new HashSet<>(f.shell());
+            int trimTex = f.styleKind() == BrewGraph.STYLE_OXIDIZED ? TEX_OXIDIZED : TEX_IRON;
+            int drawn = 0;
+            for (BlockPos p : f.shell()) {
+                if (drawn++ >= 28) break;
+                Vec3 c = Vec3.atCenterOf(p);
+                boolean hasUp = shellSet.contains(p.above());
+                for (Direction d : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+                    if (shellSet.contains(p.relative(d))) continue;
+                    Vec3 n = new Vec3(d.getStepX(), 0, d.getStepZ());
+                    Vec3 u = n.cross(new Vec3(0, 1, 0)).normalize();
+                    Direction uDir = approxDir(u);
+                    // Top riveted cornice bar on exterior top edge
+                    if (!hasUp) {
+                        voxBoxBasis(solid, c.add(n.scale(0.47)).add(0, 0.46, 0), u, new Vec3(0, 1, 0), n,
+                            1.02, 1.5 * PX, 1.6 * PX, trimTex, white, false);
+                    }
+                    // Vertical riveted corner angle-iron ONLY on true outer vertical edges
+                    if (!shellSet.contains(p.relative(uDir))) {
+                        voxBoxBasis(solid, c.add(n.scale(0.475)).add(u.scale(0.475)), u, new Vec3(0, 1, 0), n,
+                            1.5 * PX, 1.01, 1.5 * PX, trimTex, white, false);
+                    }
+                }
+            }
+        }
+
+        // 4. Riveted Iron Barrel Hoops on multi-block wooden casks
+        if (f.cask().size() >= 2) {
+            var caskSet = new HashSet<>(f.cask());
+            int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
+            for (BlockPos p : f.cask()) { minY = Math.min(minY, p.getY()); maxY = Math.max(maxY, p.getY()); }
+            for (BlockPos p : f.cask()) {
+                if (p.getY() != minY && p.getY() != maxY) continue;
+                Vec3 c = Vec3.atCenterOf(p);
+                for (Direction d : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+                    if (caskSet.contains(p.relative(d))) continue;
+                    Vec3 n = new Vec3(d.getStepX(), 0, d.getStepZ());
+                    Vec3 u = n.cross(new Vec3(0, 1, 0)).normalize();
+                    voxBoxBasis(solid, c.add(n.scale(0.51)).add(0, -0.18, 0), u, new Vec3(0, 1, 0), n,
+                        1.02, 1.8 * PX, 1.2 * PX, TEX_IRON, white, false);
+                }
+            }
+        }
+
+        // 5. Framed Voxel Sight-Glass Boiler Window with live color-shifting brew column!
+        if (!f.glass().isEmpty()) {
+            double levelFrac = f.active() ? Math.clamp(0.18 + v.smoothProgress * 0.78, 0.15, 0.96)
+                : Math.clamp(f.outputFill(), 0.22, 0.92);
+            int gTint = f.soulMode() ? lerpRgb(0x45E5FF, brewRgb, 0.45f) : brewRgb;
+            var sorted = new ArrayList<>(f.glass());
+            sorted.sort(Comparator.comparingInt(BlockPos::getY));
+            int nCols = sorted.size();
+            for (int i = 0; i < nCols; i++) {
+                BlockPos gp = sorted.get(i);
+                Vec3 gc = Vec3.atCenterOf(gp);
+                double band = Math.clamp(levelFrac * nCols - i, 0, 1);
+                if (band > 0.02) {
+                    double h = 0.84 * band;
+                    voxBox(glow, gc.add(0, -0.42 + h * 0.5, 0), 9 * PX, h, 9 * PX, TEX_LIQUID, rgba(gTint, 0.82), true);
+                    double ph = (now * 0.08 + i * 0.37) % 1.0;
+                    voxBox(glow, gc.add(Math.sin(now * 0.2 + i) * 0.10, -0.38 + ph * h, Math.cos(now * 0.17 + i) * 0.10),
+                        1.4 * PX, 1.4 * PX, 1.4 * PX, TEX_WHITE, rgba(0xFFFFFF, 0.85), true);
+                }
+                for (double ox : new double[]{-0.45, 0.45}) for (double oz : new double[]{-0.45, 0.45}) {
+                    voxBox(solid, gc.add(ox, 0, oz), 1.6 * PX, 1.01, 1.6 * PX, TEX_IRON, white, false);
+                }
+                voxBox(solid, gc.add(0,  0.45, 0), 14 * PX, 1.8 * PX, 14 * PX, TEX_BRASS, white, false);
+                voxBox(solid, gc.add(0, -0.45, 0), 14 * PX, 1.8 * PX, 14 * PX, TEX_BRASS, white, false);
+            }
+        }
+
+        // 6. Voxel Brass Spigot Tap with animated falling recipe-colored pixel stream!
+        if (f.tapPos() != null) {
+            Vec3 spout = Vec3.atCenterOf(f.tapPos());
+            voxBox(solid, spout.add(0, -0.02, 0), 3.0 * PX, 3.0 * PX, 4.0 * PX, TEX_BRASS, white, false);
+            voxBox(solid, spout.add(0, -0.14, 0), 2.0 * PX, 2.8 * PX, 2.0 * PX, TEX_BRASS, white, false);
+            if (running(f)&&f.outputFill()<.99f) {
+                for (int i = 0; i < 3; i++) {
+                    double u = (now * 0.08 + i / 3.0) % 1.0;
+                    voxBox(glow, spout.add(0, -0.22 - u * 0.82, 0), 1.4 * PX, 2.4 * PX, 1.4 * PX, TEX_WHITE, rgba(brewRgb, 0.92), true);
+                }
+            }
+        }
+    }
+
+    static void module(List<Face> solid, List<Face> glow, BrewSteamState.StillView v, Vec3 eye, double now) {
+        for (var r : v.frame.receivers()) receiver(solid, glow, v, eye, now, r);
+    }
+
+    static void receiver(List<Face> solid, List<Face> glow, BrewSteamState.StillView v, Vec3 eye, double now, BrewWire.Receiver r) {
+        var f = v.frame;
+        var pos = r.pos();
+        Vec3 blockC = Vec3.atCenterOf(pos);
+        Vec3 top = blockC.add(0, 0.50, 0);
+        int white = rgba(0xFFFFFF, 1.0);
+        int color = r.tint() & 0xFFFFFF;
+        double fill = v.fills[r.kind()];
+
+        // Ready indicator: subtle glowing corner pixels around base instead of giant round ring
+        if (fill >= 0.92 || (r.kind() == BrewGraph.OUT_BARREL && f.agingTier() > 0) || (r.kind() == BrewGraph.OUT_PRESS && f.pressHits() >= 3)) {
+            double pulse = 0.55 + 0.38 * Math.sin(now * 0.18);
+            int readyCol = r.kind() == BrewGraph.OUT_BARREL && f.agingTier() > 0 ? 0xFFD25A : 0x5EFFC8;
+            for (double ox : new double[]{-0.48, 0.48}) for (double oz : new double[]{-0.48, 0.48}) {
+                voxBox(glow, blockC.add(ox, -0.44, oz), 2.0 * PX, 1.4 * PX, 2.0 * PX, TEX_WHITE, rgba(readyCol, pulse), true);
+            }
+        }
+
+        switch (r.kind()) {
+            case BrewGraph.OUT_BARREL -> {
+                // Riveted iron hoops + voxel brass spigot tap + aging pips + top sight basin + stepped condenser!
+                voxBox(solid, blockC.add(0,  0.28, 0), 1.03, 1.8 * PX, 1.03, TEX_IRON, white, false);
+                voxBox(solid, blockC.add(0, -0.28, 0), 1.03, 1.8 * PX, 1.03, TEX_IRON, white, false);
+                Direction ff = Direction.from3DDataValue(Math.clamp(f.frontFace(), 2, 5));
+                Vec3 fn = new Vec3(ff.getStepX(), 0, ff.getStepZ());
+                Vec3 fu = fn.cross(new Vec3(0, 1, 0)).normalize();
+                Vec3 tapBase = blockC.add(fn.scale(0.55)).add(0, -0.06, 0);
+                voxBoxBasis(solid, tapBase, fu, new Vec3(0, 1, 0), fn, 3 * PX, 3 * PX, 3 * PX, TEX_BRASS, white, false);
+                voxBoxBasis(solid, tapBase.add(fn.scale(0.08)).add(0, -0.10, 0), fu, new Vec3(0, 1, 0), fn, 2 * PX, 2.6 * PX, 2 * PX, TEX_BRASS, white, false);
+                voxBoxBasis(solid, tapBase.add(0, 0.10, 0), fu, new Vec3(0, 1, 0), fn, 4 * PX, 1.2 * PX, 1.2 * PX, TEX_IRON, white, false);
+                // 3 gold aging tier voxel pips (I -> II -> III)
+                for (int i = 0; i < Math.min(3, f.agingTier()); i++) {
+                    voxBoxBasis(glow, blockC.add(fn.scale(0.53)).add(fu.scale((i - 1) * 0.22)).add(0, 0.30, 0),
+                        fu, new Vec3(0, 1, 0), fn, 1.8 * PX, 1.8 * PX, 1.0 * PX, TEX_WHITE, rgba(0xFFD65E, 0.95), true);
+                }
+                // Voxel copper funnel rim on top of barrel + dynamic brew level
+                voxBox(solid, top.add(0, 1.2 * PX, 0), 8 * PX, 2.4 * PX, 8 * PX, TEX_COPPER, white, false);
+                if (fill > 0.01) {
+                    drawLiquidPool(solid, top.add(0, 2.5 * PX, 0), 6.2 * PX, 6.2 * PX, color, now, 0.25);
+                }
+                boolean near = eye.distanceToSqr(top) < 144;
+                if (near) sightGlass(solid, glow, top, fill, color);
+                if (v.flow.spout() != null) {
+                    Vec3 pipe = Vec3.atCenterOf(v.flow.spout());
+                    Vec3 bend = new Vec3(pipe.x, Math.max(pipe.y, top.y + 0.48), pipe.z);
+                    Vec3 nozzle = new Vec3(top.x, bend.y, top.z);
+                    voxBeam(solid, pipe, bend, 2.4 * PX, TEX_COPPER, white, false);
+                    voxBeam(solid, bend, nozzle, 2.2 * PX, TEX_COPPER, white, false);
+                    voxBox(solid, nozzle.add(0, -1.2 * PX, 0), 3.0 * PX, 2.4 * PX, 3.0 * PX, TEX_BRASS, white, false);
+                    boolean dripping = f.active() && f.temp() >= 0.30f && f.fuelRatio() > 0 && f.waterLevel() > 0 && fill < 0.99;
+                    if (near && bend.distanceTo(nozzle) > 0.64) condenser(solid, glow, bend, nozzle, liveBrewRgb(v), now, dripping);
+                    if (dripping) {
+                        for (int i = 0; i < 3; i++) {
+                            double t = (now * 0.075 + i / 3.0) % 1.0;
+                            Vec3 p = nozzle.add(0, -0.10, 0).lerp(top.add(0, 0.14, 0), t * t);
+                            voxBox(glow, p, 1.4 * PX, 2.2 * PX, 1.4 * PX, TEX_WHITE, rgba(liveBrewRgb(v), 0.94), true);
+                        }
+                    }
+                }
+            }
+            case BrewGraph.OUT_POWDER -> {
+                // Copper crystallizing tray border + stepped Minecraft voxel crystal clusters (NO smooth cones!)
+                Vec3 slabTop = blockC.add(0, 0.02, 0);
+                voxBox(solid, slabTop.add(0, 0.8 * PX, -0.46), 1.02, 1.6 * PX, 1.4 * PX, TEX_COPPER, white, false);
+                voxBox(solid, slabTop.add(0, 0.8 * PX,  0.46), 1.02, 1.6 * PX, 1.4 * PX, TEX_COPPER, white, false);
+                voxBox(solid, slabTop.add(-0.46, 0.8 * PX, 0), 1.4 * PX, 1.6 * PX, 1.02, TEX_COPPER, white, false);
+                voxBox(solid, slabTop.add( 0.46, 0.8 * PX, 0), 1.4 * PX, 1.6 * PX, 1.02, TEX_COPPER, white, false);
+                if (fill < 0.02) return;
+                double[][] pts = {{-0.23, -0.18}, {0.22, -0.20}, {0.0, 0.02}, {-0.20, 0.22}, {0.24, 0.18}};
+                int count = Math.max(1, Math.min(5, (int) Math.ceil(fill * 5.0)));
+                for (int i = 0; i < count; i++) {
+                    double growth = Math.clamp(fill * 1.4 - i * 0.14, 0.35, 1.0);
+                    double h = (4.8 * PX) * growth;
+                    Vec3 cp = slabTop.add(pts[i][0], 0, pts[i][1]);
+                    int cCol = rgba(lerpRgb(color, 0xD8FBFF, 0.22f), 0.96);
+                    voxBox(solid, cp.add(0, h * 0.5, 0), 2.3 * PX, h, 2.3 * PX, TEX_CRYSTAL, cCol, false);
+                    voxBox(glow,  cp.add(0, h + 1.1 * PX, 0), 1.4 * PX, 2.2 * PX, 1.4 * PX, TEX_CRYSTAL, rgba(0xE2FCFF, 0.90), true);
+                    voxBox(solid, cp.add(1.4 * PX, h * 0.30, 0.7 * PX), 1.6 * PX, h * 0.60, 1.6 * PX, TEX_CRYSTAL, cCol, false);
+                }
+            }
+            case BrewGraph.OUT_RACK -> {
+                // Voxel iron drying crossbar + swaying pixel-textured herb bundles shifting fresh green -> cured amber!
+                int cnt = Math.max(1, Math.min(4, f.rackCount()));
+                Vec3 bar = blockC.add(0, -0.38, 0);
+                voxBox(solid, bar, 14 * PX, 1.8 * PX, 1.8 * PX, TEX_IRON, white, false);
+                int leafRgb = lerpRgb(0x69B842, lerpRgb(color, 0xC88A34, 0.65f), (float) Math.clamp(fill, 0, 1));
+                for (int i = 0; i < cnt; i++) {
+                    double ox = 0.22 * (i - (cnt - 1) * 0.5);
+                    double sway = Math.sin(now * 0.11 + i * 1.3) * 0.045;
+                    Vec3 tie = bar.add(ox, 0, 0);
+                    voxBox(solid, tie.add(sway * 0.3, -1.2 * PX, 0), 0.9 * PX, 2.4 * PX, 0.9 * PX, TEX_BRASS, white, false);
+                    voxBox(solid, tie.add(sway, -4.4 * PX, 0), 3.0 * PX, 4.6 * PX, 2.6 * PX, TEX_HERB, rgba(leafRgb, 1.0), false);
+                    voxBox(solid, tie.add(sway * 1.3, -7.0 * PX, 0), 2.2 * PX, 2.2 * PX, 2.2 * PX, TEX_HERB, rgba(leafRgb, 1.0), false);
+                }
+            }
+            case BrewGraph.OUT_PRESS -> {
+                // Bolted Cast-Iron U-Gantry Tablet Press on Anvil + 3 pixel status bulbs + threaded screw + voxel tablets!
+                for (int side : new int[]{-1, 1}) {
+                    voxBox(solid, top.add(side * 0.38, 7 * PX, 0), 2.2 * PX, 14 * PX, 2.6 * PX, TEX_IRON, white, false);
+                    voxBox(solid, top.add(side * 0.38, 1 * PX, 0), 3.4 * PX, 2.4 * PX, 4.0 * PX, TEX_BRASS, white, false);
+                }
+                // Copper hydraulic crosshead + dark-iron top cap
+                voxBox(solid, top.add(0, 14 * PX, 0), 15 * PX, 3.8 * PX, 5.0 * PX, TEX_COPPER, white, false);
+                voxBox(solid, top.add(0, 16.2 * PX, 0), 15.6 * PX, 1.4 * PX, 5.6 * PX, TEX_IRON, white, false);
+                // 3 glowing pixel status lamps on front & back of crosshead (1/3, 2/3, 3/3 hits)
+                for (int i = -1; i <= 1; i++) {
+                    int light = f.pressHits() > i + 1 ? 0x58FFBE : (fill > 0.02 ? 0xFFBB52 : 0x6A4E3B);
+                    for (int fz : new int[]{-1, 1}) {
+                        voxBox(glow, top.add(i * 0.20, 14 * PX, fz * 2.8 * PX),
+                            1.8 * PX, 1.8 * PX, 0.9 * PX, TEX_WHITE, rgba(light, 0.96), true);
+                    }
+                }
+                // Animated vertical brass screw + heavy riveted steel stamping ram!
+                double t = Math.clamp((1.0 - v.pressSlam) + (now - Math.floor(now)) / 9.0, 0, 1);
+                double fall = t < 0.30 ? Math.pow(t / 0.30, 2) : 1.0 - smooth((t - 0.34) / 0.66);
+                Vec3 head = top.add(0, (8.2 * PX) - 0.34 * fall, 0);
+                voxBox(solid, head.add(0, 4.0 * PX, 0), 2.8 * PX, 8.0 * PX, 2.8 * PX, TEX_BRASS, white, false);
+                voxBox(solid, head, 9.0 * PX, 3.4 * PX, 7.0 * PX, TEX_IRON, white, false);
+                voxBox(solid, head.add(0, -2.0 * PX, 0), 9.4 * PX, 1.2 * PX, 7.4 * PX, TEX_BRASS, white, false);
+                // Dark-iron stamping die + 4 crisp Minecraft voxel tablet cubes (NO smooth disc!)
+                voxBox(solid, top.add(0, 0.6 * PX, 0), 8.6 * PX, 1.2 * PX, 6.4 * PX, TEX_IRON, white, false);
+                if (fill > 0.02 || t < 0.45) {
+                    double pillH = Math.max(0.6 * PX, (1.4 - 0.6 * fall) * PX);
+                    for (double tx : new double[]{-2.1 * PX, 2.1 * PX}) {
+                        for (double tz : new double[]{-1.2 * PX, 1.2 * PX}) {
+                            voxBox(solid, top.add(tx, 1.2 * PX + pillH * 0.5, tz),
+                                2.1 * PX, pillH, 2.1 * PX, TEX_CRYSTAL, rgba(color, 1.0), false);
+                        }
+                    }
+                }
+                if (t > 0.28 && t < 0.56) {
+                    for (int j = 0; j < 8; j++) {
+                        double ang = j * (Math.PI * 0.25);
+                        Vec3 p = top.add(Math.cos(ang) * (0.20 + (t - 0.28) * 1.2), 0.12, Math.sin(ang) * (0.20 + (t - 0.28) * 1.2));
+                        voxBox(glow, p, 1.2 * PX, 1.2 * PX, 1.2 * PX, TEX_WHITE, rgba(0xFFD25A, 0.95), true);
+                    }
+                }
+            }
+        }
+    }
+
+    static double smooth(double t) {
+        t = Math.clamp(t, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    /** Voxel copper/iron debris burst + fiery spark cubes + soft radial smoke on overpressure explosion! */
+    static void rupture(List<Face> mist, List<Face> light, Vec3 eye, Vec3 base, double t, boolean heavy) {
+        if (t < 0 || t >= 40 || base.distanceToSqr(eye) > 48 * 48) return;
+        double scale = heavy ? 1.32 : 0.76;
+        double flash = Math.max(0, 1.0 - t / 7.0);
+        if (flash > 0) puff(mist, eye, base.add(0, 0.64, 0), 2.6 * scale, 2.1 * scale, 0xFFD69A, flash * 0.81);
+        int pieces = heavy ? 12 : 8;
+        int white = rgba(0xFFFFFF, 0.96);
+        for (int i = 0; i < pieces; i++) {
+            double a = 2.399963 * i, age = t - (i % 3) * 0.65;
+            if (age < 0) continue;
+            double d = 0.24 + age * (0.16 + 0.032 * (i % 5)) * scale;
+            double h = 0.38 + (0.28 + 0.047 * (i % 6)) * age - 0.022 * age * age;
+            if (h >= 0) {
+                Vec3 p = base.add(d * Math.cos(a), h, d * Math.sin(a));
+                int dTex = i % 3 == 0 ? TEX_COPPER : (i % 3 == 1 ? TEX_IRON : TEX_BRASS);
+                voxBox(mist, p, 0.18 * scale, 0.18 * scale, 0.18 * scale, dTex, white, false);
+                voxBox(light, p.add(-0.22 * Math.cos(a), -0.06, -0.22 * Math.sin(a)),
+                    0.10 * scale, 0.10 * scale, 0.10 * scale, TEX_WHITE, rgba(0xFFAE46, Math.max(0, 1.0 - age / 20.0)), true);
+            }
+            double q = age / 40.0;
+            Vec3 smoke = base.add(scale * (0.42 + 0.11 * age) * Math.cos(a), 0.29 + 0.141 * age + 0.37 * (i % 4), scale * (0.42 + 0.11 * age) * Math.sin(a));
+            puff(mist, eye, smoke, scale * (0.8 + q * 1.63), scale * (0.8 + q * 2.35),
+                lerpRgb(heavy ? 0xFF932D : 0xF7E6BD, heavy ? 0x3C3536 : 0xB1B5B6, (float) Math.min(1, q * 4)),
+                0.58 * Math.sin(Math.PI * Math.sqrt(q)) * (1.0 - smooth((t - 31) / 9.0)));
+        }
+    }
+
+    /** 100% Minecraft-Voxel Chamfered Brass Barometer with crisp 16x16 pixel-art dial & chunky voxel needle! */
+    static boolean running(BrewWire.StillFrame f){
+        return f.active()&&f.progress()<1&&f.temp()>=.30f&&f.fuelRatio()>0&&f.waterLevel()>0;
+    }
+    static void drive(BrewSteamState.StillView v){
+        double rpm=running(v.frame)?.105+.12*v.smoothTemp:0;
+        v.speed+=(rpm-v.speed)*.18;
+        v.orbit=(v.orbit+v.speed+v.stirPulse*.34)%(2*Math.PI);
+        v.prevAngle=v.valveAngle;
+        v.angular=(v.angular+((v.frame.valveOpen()?(float)Math.PI:0f)-v.valveAngle)*.19f)*.63f;
+        v.valveAngle+=v.angular;
+    }
+    record Mount(BlockPos block,Direction dir){}
+    static Mount mount(BrewWire.StillFrame f,java.util.function.Predicate<BlockPos> clear){
+        Direction front=Direction.from3DDataValue(Math.clamp(f.frontFace(),2,5));
+        BlockPos target=f.hasPhysicalValve()&&f.valvePos()!=null?f.valvePos().relative(front.getOpposite()).above():f.anchor().above();
+        var seats=new ArrayList<>(f.shell());
+        seats.addAll(f.vats());
+        Mount best=null;
+        double cost=Double.MAX_VALUE;
+        for(var dir:new Direction[]{front,front.getClockWise(),front.getCounterClockWise(),front.getOpposite()}){
+            for(var p:seats){
+                double score=p.distSqr(target)+(dir!=front?40:0)+(f.vats().contains(p)?6:0);
+                if(score>=cost||p.equals(f.valvePos())&&!f.hasPhysicalValve()&&dir==front)continue;
+                var out=p.relative(dir);
+                if(out.equals(f.valvePos())||!clear.test(out))continue;
+                best=new Mount(p,dir);cost=score;
+            }
+        }
+        return best;
+    }
+    static double deploy(BrewSteamState.StillView v,double now){
+        double k=Math.clamp((now-v.installedAt)/14.,0,1);
+        return k*k*(3-2*k);
+    }
+    static void drawVoxelBarometer(List<Face> solid, List<Face> glow, Vec3 gaugePos, Vec3 forward, BrewSteamState.StillView sv, double now, double gs) {
+        int white = rgba(0xFFFFFF, 1.0);
+        Vec3 gRight = new Vec3(forward.z, 0, -forward.x).normalize();
+        Vec3 gUp = new Vec3(0, 1, 0);
+        // Copper pipe stub + wall flange bolted straight into boiler wall
+        voxBoxBasis(solid, gaugePos.subtract(forward.scale(3.0 * PX * gs)), gRight, gUp, forward, 3.0 * PX * gs, 3.0 * PX * gs, 4.0 * PX * gs, TEX_COPPER, white, false);
+        voxBoxBasis(solid, gaugePos.subtract(forward.scale(4.5 * PX * gs)), gRight, gUp, forward, 4.2 * PX * gs, 4.2 * PX * gs, 1.5 * PX * gs, TEX_IRON, white, false);
+        // Riveted dark-iron mounting backplate
+        voxBoxBasis(solid, gaugePos.subtract(forward.scale(1.0 * PX * gs)), gRight, gUp, forward, 10.0 * PX * gs, 10.0 * PX * gs, 1.5 * PX * gs, TEX_IRON, white, false);
+        // Chamfered voxel brass housing (stepped 10x8 + 8x10 px blocks — ZERO smooth cylinder!)
+        voxBoxBasis(solid, gaugePos.add(forward.scale(0.6 * PX * gs)), gRight, gUp, forward, 10.0 * PX * gs, 8.0 * PX * gs, 2.5 * PX * gs, TEX_BRASS, white, false);
+        voxBoxBasis(solid, gaugePos.add(forward.scale(0.6 * PX * gs)), gRight, gUp, forward, 8.0 * PX * gs, 10.0 * PX * gs, 2.5 * PX * gs, TEX_BRASS, white, false);
+        // Crisp 16x16 pixel-art barometer dial quad on front (+forward)
+        double dh = 4.25 * PX * gs;
+        Vec3 df = gaugePos.add(forward.scale(2.0 * PX * gs));
+        quadTex(glow,
+            df.subtract(gRight.scale(dh)).subtract(gUp.scale(dh)),
+            df.add(gRight.scale(dh)).subtract(gUp.scale(dh)),
+            df.add(gRight.scale(dh)).add(gUp.scale(dh)),
+            df.subtract(gRight.scale(dh)).add(gUp.scale(dh)),
+            rgba(0xFFFFFF, 1.0), true, TEX_DIAL, 0, 1, 1, 0);
+        // Chunky rotating voxel crimson pointer needle + dark iron center hub
+        double jitter = sv.smoothPressure > 0.55f ? Math.sin(now * 2.8) * (sv.smoothPressure - 0.55f) * 0.065 : 0.0;
+        double ang = Math.PI * (1.15 - Math.clamp(sv.smoothPressure, 0f, 1.08f) * 1.30) + jitter;
+        Vec3 pivot = df.add(forward.scale(0.45 * PX * gs)).add(gUp.scale(-0.8 * PX * gs));
+        Vec3 nDir = gRight.scale(Math.cos(ang)).add(gUp.scale(Math.sin(ang)));
+        Vec3 nSide = gRight.scale(-Math.sin(ang)).add(gUp.scale(Math.cos(ang)));
+        voxBoxBasis(glow, pivot.add(nDir.scale(1.4 * PX * gs)), nSide, nDir, forward,
+            1.1 * PX * gs, 3.3 * PX * gs, 0.7 * PX * gs, TEX_VALVE, rgba(0xFF4C3B, 1.0), true);
+        voxBoxBasis(solid, pivot, gRight, gUp, forward, 1.8 * PX * gs, 1.8 * PX * gs, 1.1 * PX * gs, TEX_IRON, white, false);
+        // Glowing red corner alarm pixels when pressure > 80%
+        if (sv.smoothPressure > 0.80f) {
+            double alarm = 0.55 + 0.45 * Math.sin(now * 0.55);
+            for (double sx : new double[]{-3.8 * PX * gs, 3.8 * PX * gs}) {
+                voxBoxBasis(glow, gaugePos.add(gRight.scale(sx)).add(gUp.scale(3.8 * PX * gs)).add(forward.scale(1.8 * PX * gs)),
+                    gRight, gUp, forward, 1.2 * PX * gs, 1.2 * PX * gs, 1.0 * PX * gs, TEX_WHITE, rgba(0xFF3A24, alarm), true);
+            }
+        }
+    }
+
+    private void draw(SubmitNodeCollector out, Vec3 eye, double now) {
+        if (BrewSteamState.STILLS.isEmpty() && BrewSteamState.ROOMS.isEmpty() && BrewSteamState.BURSTS.isEmpty()) return;
+        var emFaces = new ArrayList<Face>(900);
+        var trFaces = new ArrayList<Face>(700);
+        Vec3 xAxis = new Vec3(1, 0, 0), zAxis = new Vec3(0, 0, 1);
+
+        // 1. Render every active still
+        for (BrewSteamState.StillView sv : BrewSteamState.STILLS.values()) {
+            var f = sv.frame;
+            if (eye.distanceToSqr(f.anchor().getX() + 0.5, f.anchor().getY() + 0.5, f.anchor().getZ() + 0.5) > 42 * 42) continue;
+            var world = Minecraft.getInstance().level;
+            if (world == null) return;
+
+            double shake = sv.smoothPressure > 0.65f
+                ? (sv.smoothPressure - 0.65f) * 0.04 * Math.sin(now * 2.1 + f.anchor().hashCode())
+                : 0.0;
+            int brewRgb = liveBrewRgb(sv);
+            int foamRgb = lerpRgb(brewRgb, 0xFFFFFF, 0.64f);
+            int warnRgb = sv.smoothPressure > 0.85f ? 0xFF3A1A : 0xFFA524;
+
+            // (a) Unified merged pixel-textured boiling liquid surface across all filled cauldrons!
+            int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
+            int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+            int minY = Integer.MAX_VALUE;
+            int deepest = -1;
+            BlockPos wet = f.anchor();
+            int loadedVats = 0;
+
+            for (BlockPos v : f.vats()) {
+                int local = BrewGraph.waterLevel(world.getBlockState(v));
+                if (local > deepest) { wet = v; deepest = local; }
+                if (local > 0 && (f.ingredients()>0||sv.smoothTemp>.12||f.active())) {
+                    minX = Math.min(minX, v.getX()); maxX = Math.max(maxX, v.getX());
+                    minZ = Math.min(minZ, v.getZ()); maxZ = Math.max(maxZ, v.getZ());
+                    minY = Math.min(minY, v.getY());
+                    Vec3 center = new Vec3(v.getX() + 0.5 + shake * 0.4, v.getY() + liquidHeight(local) + 0.022, v.getZ() + 0.5);
+                    if (f.active() && eye.distanceToSqr(center) < 144) {
+                        timing(emFaces, Vec3.atCenterOf(v).add(0, 0.525, 0), xAxis, zAxis, sv, now);
+                    }
+                    drawLiquidPool(trFaces,center,.775,.775,brewRgb,now+v.getX()*1.7+v.getZ(),sv.smoothTemp);
+                    // Chunky voxel pixel foam squares near vat rim
+                    for (int fi = 0; fi < 4; fi++) {
+                        double fx = ((fi % 2) * 2 - 1) * 0.24;
+                        double fz = ((fi / 2) * 2 - 1) * 0.24;
+                        double fy = Math.sin(now * 0.24 + fi * 1.7 + v.getX()) * 0.010;
+                        voxBox(trFaces, center.add(fx, 0.015 + fy, fz), 2.2 * PX, 0.6 * PX, 2.2 * PX, TEX_LIQUID, rgba(foamRgb, 0.86), false);
+                    }
+                    // Popping voxel pixel bubbles
+                    int bubCount = 2 + Math.round(sv.smoothTemp * 3);
+                    for (int b = 0; b < bubCount; b++) {
+                        double phase = (now * (0.067 + b * 0.009) + b * 2.1 + Math.abs(v.getX())) % 1.0;
+                        double ba = b * (Math.PI * 2 / bubCount) + now * 0.05;
+                        double br = 0.11 + (b % 2) * 0.14;
+                        double by = Math.sin(phase * Math.PI) * (0.05 + sv.smoothTemp * 0.08);
+                        double bs = (1.1 + 0.5 * (b % 2)) * PX * Math.sin(phase * Math.PI);
+                        if (bs > 0.01) {
+                            voxBox(emFaces, center.add(Math.cos(ba) * br, by + 0.02, Math.sin(ba) * br),
+                                bs, bs, bs, TEX_WHITE, rgba(foamRgb, 0.78 * Math.sin(phase * Math.PI)), true);
+                        }
+                    }
+                    // Dissolving orbiting voxel ingredient chunks (shrink gracefully as progress -> 100%!)
+                    int ingCount = loadedVats++ < f.portions() ? Math.min(6, f.ingredients()) : 0;
+                    double dissolve = Math.clamp(1.0 - sv.smoothProgress * 0.82, 0.22, 1.0);
+                    for (int k = 0; k < ingCount; k++) {
+                        double ia = sv.orbit + (now - Math.floor(now)) * (0.07 + sv.stirPulse * 0.34)
+                            + k * (Math.PI * 2 / Math.max(1, ingCount)) + v.getZ();
+                        double ir = (0.17 + (k % 2) * 0.08) * dissolve;
+                        double bob = Math.sin(now * 0.22 + k * 1.6) * 0.018;
+                        Vec3 ip = center.add(Math.cos(ia) * ir, 0.018 + bob, Math.sin(ia) * ir);
+                        if(k<f.ingredientModels().size()&&ip.distanceToSqr(eye)<196){
+                            var type=net.minecraft.core.registries.BuiltInRegistries.ITEM.byId(f.ingredientModels().get(k));
+                            if(type!=null&&type!=net.minecraft.world.item.Items.AIR){
+                                var pose=new PoseStack();
+                                pose.translate(ip.x-eye.x,ip.y+.032-eye.y,ip.z-eye.z);
+                                pose.mulPose(new org.joml.Matrix4f().rotateY((float)ia).rotateX((float)(1.14+.26*Math.cos(now*.12+k))));
+                                float size=(float)(.22*dissolve);
+                                pose.scale(size,size,size);
+                                var model=new net.minecraft.client.renderer.item.ItemStackRenderState();
+                                Minecraft.getInstance().getItemModelResolver().updateForTopItem(model,new net.minecraft.world.item.ItemStack(type),
+                                    net.minecraft.world.item.ItemDisplayContext.GROUND,world,null,k);
+                                if(!model.isEmpty()){
+                                    model.submit(pose,out,0xf000f0,OverlayTexture.NO_OVERLAY,0);
+                                    continue;
+                                }
+                            }
+                        }
+                        int dotCol = lerpRgb(brewRgb, 0xFFE6A8, (k % 3) * 0.30f);
+                        voxBox(trFaces, ip, 1.8 * PX * dissolve, 1.2 * PX * dissolve, 1.8 * PX * dissolve, TEX_HERB, rgba(dotCol, 0.96), false);
+                    }
+                }
+                // Live warm under-glow beneath heated vat (scales with temp, cyan for soul fire!)
+                if (sv.smoothTemp > 0.20f) {
+                    int heatRgb = f.soulMode() ? 0x3AD7FF : (sv.smoothPressure > 0.85f ? 0xFF3E1C : 0xFF942E);
+                    double glowA = Math.min(0.46, (sv.smoothTemp - 0.16f) * 0.44) * (0.78 + 0.22 * Math.sin(now * 0.24 + v.getX()));
+                    voxBox(emFaces, new Vec3(v.getX() + 0.5, v.getY() + 0.02, v.getZ() + 0.5),
+                        0.84, 0.6 * PX, 0.84, TEX_WHITE, rgba(heatRgb, glowA), true);
+                }
+                // High-pressure danger corner pulses around cauldron lip
+                if (sv.smoothPressure >= 0.74f) {
+                    double hp = (sv.smoothPressure - 0.74f) / 0.26f;
+                    double pulse = 0.55 + 0.45 * Math.sin(now * 0.142);
+                    voxBox(emFaces, new Vec3(v.getX() + 0.5, v.getY() + 1.01, v.getZ() + 0.5),
+                        0.96, 1.0 * PX, 0.96, TEX_WHITE, rgba(warnRgb, hp * 0.42 * pulse), true);
+                }
+            }
+
+            double liqH = liquidHeight(Math.max(0, deepest));
+            // (b) Manual Minecraft-voxel wooden stirring ladle on any rig WITHOUT an expensive Auto-Stirrer!
+            if (deepest > 0 && sv.stirPulse > 0.02f && !f.hasAutoMixer()) {
+                double cxL=wet.getX()+.5,czL=wet.getZ()+.5,vyL=wet.getY();
+                double ang = (1.0 - sv.stirPulse + 0.025 * (now - Math.floor(now))) * Math.PI * 5.0;
+                double reach = (f.vats().size() > 1 ? 0.34 : 0.20) * Math.min(1f, sv.stirPulse * 2.5f);
+                Vec3 tip = new Vec3(cxL + Math.cos(ang) * reach, vyL + liqH - 0.03, czL + Math.sin(ang) * reach);
+                Vec3 topH = new Vec3(cxL - Math.cos(ang) * 0.24, vyL + liqH + 0.84, czL - Math.sin(ang) * 0.24);
+                double alpha = Math.min(1.0, sv.stirPulse * 2.5);
+                voxBeam(trFaces, tip, topH, 1.8 * PX, TEX_WOOD, rgba(0xFFFFFF, alpha), false);
+                voxBox(trFaces, tip.add(0, 0.02, 0), 4.6 * PX, 2.4 * PX, 1.6 * PX, TEX_WOOD, rgba(0xFFFFFF, alpha), false);
+            }
+
+            // (c) Voxel ingredient drop tumbling arc into cauldron!
+            if (sv.dropPulse > 0.02f) {
+                BlockPos a = wet;
+                double t = Math.min(1, 1 - sv.dropPulse + (now - Math.floor(now)) * 0.05);
+                Vec3 center = new Vec3(a.getX() + 0.5, a.getY() + liqH + 0.03, a.getZ() + 0.5);
+                if (t < 0.58) {
+                    double u = t / 0.58;
+                    Vec3 p = center.add(0.32 * (1 - u), 0.88 * (1 - u * u), 0.16 * (1 - u));
+                    voxBox(trFaces, p, 2.2 * PX, 2.2 * PX, 2.2 * PX, TEX_HERB, rgba(sv.dropTint, 1.0), false);
+                } else {
+                    double u = (t - 0.58) / 0.42;
+                    for (int j = 0; j < 6; j++) {
+                        double ja = j * (Math.PI / 3.0);
+                        Vec3 p = center.add(Math.cos(ja) * u * 0.34, 0.95 * u * (1 - u), Math.sin(ja) * u * 0.34);
+                        voxBox(emFaces, p, 1.4 * PX, 1.4 * PX, 1.4 * PX, TEX_WHITE, rgba(brewRgb, 1 - u), true);
+                    }
+                }
+            }
+
+            plumbing(trFaces, emFaces, sv, eye, now);
+            stitchStation(trFaces, emFaces, sv, eye, now);
+
+            // (d) 100% Voxel Minecraft Barometer bolted cleanly onto boiler front face above valve!
+            if(eye.distanceToSqr(Vec3.atCenterOf(f.anchor()))<=24*24){
+                var seat=mount(f,p->world.getBlockState(p).isAir());
+                if(seat!=null){
+                    var dir=seat.dir();
+                    Vec3 normal=new Vec3(dir.getStepX(),0,dir.getStepZ());
+                    double rise=deploy(sv,now);
+                    double scale=(f.shell().size()>=6?1.19:.97)*(.48+.52*rise);
+                    var center=Vec3.atCenterOf(seat.block()).add(normal.scale(.476+.195*rise));
+                    drawVoxelBarometer(trFaces,emFaces,center,normal,sv,now,scale);
+                }
+            }
+            module(trFaces, emFaces, sv, eye, now);
+        }
+
+        // 2. Room ceiling steam clouds (color-tinted!) + blocky pixel-art wall soot/condensation stains!
+        for (var rv : BrewSteamState.ROOMS.values()) {
+            var rf = rv.frame;
+            double dens = rv.smoothDensity;
+            int roomSteamRgb = lerpRgb(0xDCEBF5, rf.mixTint() & 0xFFFFFF, (float) Math.clamp(0.32 + dens * 0.52, 0, 0.86));
+            if (dens > 0.025) {
+                int count = Math.min(36, (int) (8 + dens * 28));
+                for (int j = 0; j < count; j++) {
+                    double a = now * 0.014 + j * 2.39996;
+                    double x = rf.minX() + 0.5 + (rf.maxX() - rf.minX()) * (0.5 + 0.45 * Math.sin(a * 0.79 + j));
+                    double z = rf.minZ() + 0.5 + (rf.maxZ() - rf.minZ()) * (0.5 + 0.45 * Math.cos(a + j * 0.32));
+                    double y = rf.ceilingY() - 0.28 - (rf.ceilingY() - rf.minY()) * dens * (0.32 + 0.27 * Math.sin(a * 1.6));
+                    Vec3 at = new Vec3(x, y, z);
+                    if (eye.distanceToSqr(at) < 30 * 30) {
+                        double curl = now * 0.044 + j;
+                        double amp = (0.78 + 0.22 * Math.sin(curl)) * 0.21 * dens;
+                        puff(trFaces, eye, at, 1.7 + 0.51 * (j % 3), 0.82 + 0.26 * (j % 4), roomSteamRgb, amp);
+                    }
+                }
+            }
+            for (int i = 0; i < rf.residues().size(); i++) {
+                BlockPos rp = rf.residues().get(i);
+                Direction face = Direction.from3DDataValue(i < rf.residueFaces().size() ? rf.residueFaces().get(i) : 0);
+                Vec3 center = Vec3.atCenterOf(rp).add(face.getStepX() * 0.512, face.getStepY() * 0.512, face.getStepZ() * 0.512);
+                Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
+                Vec3 ref = Math.abs(n.y) > 0.9 ? xAxis : new Vec3(0, 1, 0);
+                Vec3 u = n.cross(ref).normalize().scale(0.42);
+                Vec3 vv = n.cross(u).normalize().scale(0.42);
+                int sootRgb = lerpRgb(0x6E7866, rf.mixTint() & 0xFFFFFF, 0.30f);
+                quadTex(trFaces, center.subtract(u).subtract(vv), center.add(u).subtract(vv),
+                    center.add(u).add(vv), center.subtract(u).add(vv), rgba(sootRgb, 0.65), false, TEX_SOOT, 0, 0, 1, 1);
+            }
+        }
+
+        // 3. Bursts & 5-TNT overpressure rupture
+        for (BrewSteamState.Burst b : BrewSteamState.BURSTS) {
+            double t = now - b.bornTick();
+            Vec3 anchor = Vec3.atCenterOf(b.pos());
+            if (b.kind() == BrewWire.EV_PLUME_FAR && t >= 0 && t < 40 && eye.distanceToSqr(anchor) <= 72 * 72) {
+                for (int i = 0; i < 14; i++) {
+                    double h = (t + i * 2.8) * 0.16;
+                    puff(trFaces, eye, anchor.add(0.20 * h + 0.3 * Math.sin(h), h, 0.23 * Math.cos(h * 0.8)),
+                        0.54 + 0.15 * h, 0.78 + 0.17 * h, b.tint(), 0.46 * (1 - t / 40));
+                }
+            }
+            if (b.kind() == BrewWire.EV_ROLL && t >= 0 && t < 16) {
+                Vec3 p = anchor.add(0, -0.78 + t * 0.022, 0);
+                voxBox(trFaces, p, 3.2 * PX, 1.8 * PX, 1.8 * PX, TEX_HERB, rgba(0xFFEBC8, 1 - t / 16), false);
+            }
+            if (b.kind() == BrewWire.EV_SCRAPE && t >= 0 && t < 10) {
+                for (int j = 0; j < 7; j++) {
+                    puff(trFaces, eye, anchor.add(0.034 * t * Math.cos(j), -0.27 + 0.092 * t - 0.007 * t * t, 0.034 * t * Math.sin(j)),
+                        0.082, 0.06, b.tint(), 1 - t / 10);
+                }
+            }
+            if (b.kind() != BrewWire.EV_DETONATE && b.kind() != BrewWire.EV_RUPTURE) continue;
+            rupture(trFaces, emFaces, eye, anchor, t, b.kind() == BrewWire.EV_DETONATE);
+        }
+
+        // Batched GPU submit grouped by pixel-art texture ID (zero per-quad submit overhead!)
+        submitBatched(out, eye, trFaces, false);
+        submitBatched(out, eye, emFaces, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void submitBatched(SubmitNodeCollector out, Vec3 eye, List<Face> faces, boolean emissive) {
+        if (faces.isEmpty()) return;
+        List<Face>[] buckets = new List[TEX_COUNT];
+        for (Face f : faces) {
+            int id = Math.clamp(f.texId(), 0, TEX_COUNT - 1);
+            if (buckets[id] == null) buckets[id] = new ArrayList<>();
+            buckets[id].add(f);
+        }
+        int light = emissive ? 0x00F000F0 : 0x00F000D0;
+        for (int id = 0; id < TEX_COUNT; id++) {
+            List<Face> list = buckets[id];
+            if (list == null || list.isEmpty()) continue;
+            var rt = emissive ? RenderTypes.entityTranslucentEmissive(TEXTURES[id]) : RenderTypes.entityTranslucent(TEXTURES[id]);
+            out.submitCustomGeometry(new PoseStack(), rt, (pose, buf) -> {
+                for (Face x : list) emitFace(pose, buf, eye, x, light);
+            });
+        }
+    }
+
+    private static void emitFace(PoseStack.Pose m, VertexConsumer b, Vec3 eye, Face x, int light) {
+        Vec3 n = x.b.subtract(x.a).cross(x.c.subtract(x.a));
+        if (n.lengthSqr() > 1e-8) n = n.normalize();
+        else n = new Vec3(0, 1, 0);
+        int edgeCol = x.soft ? (x.tint & 0xFFFFFF) : x.tint;
+        vert(m, b, eye, x.a, n, x.tint,  x.u0, x.v1, light);
+        vert(m, b, eye, x.b, n, edgeCol, x.u1, x.v1, light);
+        vert(m, b, eye, x.c, n, edgeCol, x.u1, x.v0, light);
+        vert(m, b, eye, x.d, n, x.tint,  x.u0, x.v0, light);
+    }
+
+    private static void vert(PoseStack.Pose m, VertexConsumer b, Vec3 eye, Vec3 p, Vec3 n, int c, float u, float v, int light) {
+        b.addVertex(m, (float) (p.x - eye.x), (float) (p.y - eye.y), (float) (p.z - eye.z))
+            .setColor(c).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY)
+            .setLight(light).setNormal(m, (float) n.x, (float) n.y, (float) n.z);
+    }
+
+    private static int lerpRgb(int a, int b, float t) {
+        t = Math.clamp(t, 0f, 1f);
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+        int br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        return (Math.round(ar + (br - ar) * t) << 16)
+            | (Math.round(ag + (bg - ag) * t) << 8)
+            | Math.round(ab + (bb - ab) * t);
+    }
+}

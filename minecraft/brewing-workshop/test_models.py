@@ -1,8 +1,8 @@
 from pathlib import Path
 import json,sys,subprocess
 root=Path("../event-2612").resolve()
-tests=root/"r91/tests"
-output=Path("qa/r91models").resolve()
+tests=root/"r93/tests"
+output=Path("qa/r93models").resolve()
 output.mkdir(parents=True,exist_ok=True)
 data=json.loads(Path("presets.json").read_text())
 s=(tests/"BrewLabTrial.java").read_text()
@@ -38,7 +38,7 @@ body="""static void validateWorkshop(ServerLevel w){
 arr=','.join(json.dumps(';'.join(f"{b['x']},{b['y']},{b['z']},{b['t']}" for b in sorted(bl,key=lambda x:x["y"]))) for bl in data)
 s=s.rstrip()[:-1]+body+'static final String[] LAYOUT={'+arr+'};\n}'
 (output/"BrewLabTrial.java").write_text(s,encoding="utf-8")
-runner=(tests/'run_brew_trial.py').read_text().replace('root = Path(__file__).resolve().parents[2]',f'root = Path({str(root)!r})').replace('root / "brew-qa-classes"',f'Path({str(output/"classes")!r})').replace('root / "brew91Final"',f'Path({str(output/"server")!r})').replace("trial.resolve().parent==root","trial.resolve().parent==Path(__file__).resolve().parent").replace('root / "brew-only.jar"',f'Path({str(output/"fixture.jar")!r})').replace('"r91/tests/BrewLabTrial.java"',repr(str(output/'BrewLabTrial.java')))
+runner=(tests/'run_brew_trial.py').read_text().replace('root = Path(__file__).resolve().parents[2]',f'root = Path({str(root)!r})').replace('root / "brew-qa-classes"',f'Path({str(output/"classes")!r})').replace('root / "brew93Final"',f'Path({str(output/"server")!r})').replace("trial.resolve().parent==root","trial.resolve().parent==Path(__file__).resolve().parent").replace('root / "brew-only.jar"',f'Path({str(output/"fixture.jar")!r})').replace('"r93/tests/BrewLabTrial.java"',repr(str(output/'BrewLabTrial.java')))
 (output/'run.py').write_text(runner,encoding='utf-8')
 with open(output/'result.txt','w',encoding='utf-8') as log:
  r=subprocess.run([sys.executable,str(output/'run.py')],stdout=log,stderr=subprocess.STDOUT)

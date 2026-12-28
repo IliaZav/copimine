@@ -1,0 +1,821 @@
+package me.copimine.fabric.brew;
+
+import java.util.*;
+import me.copimine.fabric.narcotics.BrewCatalogLookup;
+import me.copimine.fabric.narcotics.BrewRecipeBridge;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.animal.golem.CopperGolem;
+import net.minecraft.world.entity.animal.golem.CopperGolemState;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.WeatheringCopper;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.phys.AABB;
+
+/**
+ * Autonomous Copper Golem Factory Operator (MC 26.4 native CopperGolem):
+ * - Bind via Shift+ПКМ with Iron/Copper Ingot near a brewing factory (unbind with Shift+ПКМ Shears).
+ * - Walks with authentic CopperGolemState animations (GETTING_ITEM / DROPPING_ITEM + chest lid opening)
+ *   to load fuel (lava/magma cream for magma, coal/wood for campfire/fire), pour ingredients from chests,
+ *   stir at golden rhythm windows, vent high pressure, press tablets, bottle distillates, scrape crystals,
+ *   and deposit finished elixirs + empty buckets neatly back into nearby chests.
+ * - Heavy exhaust steam corrodes the golem over time:
+ *     * Unwaxed golems oxidize rapidly (UNAFFECTED -> EXPOSED -> WEATHERED -> OXIDIZED -> seized/stopped!).
+ *     * Waxed golems (honeycomb) resist heavy steam ~3.3x longer, but extreme exhaust still eventually
+ *       wears away the wax and begins oxidizing the copper until scraped with an Axe and re-waxed!
+ */
+public final class BrewGolemManager {
+    private static final String TAG_BIND_PREFIX = "cm_brew_golem:";
+    private static final String TAG_WAX_PREFIX = "cm_golem_wax:";
+    private static final String TAG_RUST_PREFIX = "cm_golem_rust:";
+
+    public static final int MAX_WAX_DURABILITY = 1200;
+    public static final int RUST_STEP_THRESHOLD = 260;
+
+    enum TaskKind {
+        NONE,
+        VALVE_OPEN,
+        VALVE_CLOSE,
+        STIR,
+        REFUEL,
+        REFILL_WATER,
+        LOAD_INGREDIENT,
+        PRESS_STRIKE,
+        PRESS_LOAD,
+        COLLECT_BARREL,
+        COLLECT_POWDER,
+        COLLECT_RACK,
+        DEPOSIT_CARRY
+    }
+
+    enum Phase { IDLE, MOVE_CHEST, LOOT_CHEST, MOVE_WORK, DO_WORK, MOVE_DEPOSIT, DEPOSIT_CHEST }
+
+    public static final class WorkerState {
+        public final UUID golemId;
+        public BlockPos anchor;
+        public TaskKind task = TaskKind.NONE;
+        public Phase phase = Phase.IDLE;
+        public BlockPos chestPos;
+        public BlockPos workPos;
+        public String wantedIngredient;
+        public ItemStack carry = ItemStack.EMPTY;
+        public int timer = 0;
+        public int moveTicks = 0;
+        public int waxDurability = MAX_WAX_DURABILITY;
+        public int rustAccum = 0;
+        public boolean wasWaxed = false;
+        public boolean seizedNotified = false;
+        public long lastWarnTick = -400;
+
+        WorkerState(UUID id, BlockPos anchor) {
+            this.golemId = id;
+            this.anchor = anchor.immutable();
+        }
+    }
+
+    private final BrewLabModule lab;
+    private final Map<UUID, WorkerState> workers = new LinkedHashMap<>();
+
+    public BrewGolemManager(BrewLabModule lab) {
+        this.lab = lab;
+    }
+
+    public void register() {
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
+            if (!(player instanceof ServerPlayer sp) || !(world instanceof ServerLevel sl)) return InteractionResult.PASS;
+            if (!(entity instanceof CopperGolem golem)) return InteractionResult.PASS;
+            ItemStack stack = sp.getItemInHand(hand);
+
+            // Let vanilla Honeycomb waxing and Axe scraping pass through naturally!
+            if(sp.isSpectator()||!me.copimine.fabric.auth.AuthModule.isAuthenticated(sp))return InteractionResult.PASS;
+            if (!sp.isShiftKeyDown()) return InteractionResult.PASS;
+
+            if (stack.is(Items.SHEARS)) {
+                if (unbind(golem)) {
+                    sl.playSound(null, golem.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.NEUTRAL, 0.8f, 1.15f);
+                    sp.sendSystemMessage(Component.literal("Медный голем отвязан от завода."), true);
+                    return InteractionResult.SUCCESS;
+                }
+                return InteractionResult.PASS;
+            }
+
+            if (stack.is(Items.IRON_INGOT) || stack.is(Items.COPPER_INGOT)) {
+                BrewLabModule.Still st = lab.nearestStill(sl, golem.blockPosition(), 12.0);
+                if(st!=null&&!st.commissioned)st=null;
+                if (st == null) {
+                    sl.playSound(null, golem.blockPosition(), SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.NEUTRAL, 0.7f, 0.7f);
+                    sp.sendSystemMessage(Component.literal("Рядом нет активного завода (радиус 12 блоков). Сначала запусти завод Shift+ПКМ железным слитком по котлу."), true);
+                    return InteractionResult.SUCCESS;
+                }
+                bind(golem, st.anchor());
+                sl.playSound(null, golem.blockPosition(), SoundEvents.COPPER_BULB_TURN_ON, SoundSource.NEUTRAL, 0.9f, 1.25f);
+                sl.sendParticles(ParticleTypes.WAX_ON, golem.getX(), golem.getY() + 0.8, golem.getZ(), 10, 0.35, 0.35, 0.35, 0.04);
+                sp.sendSystemMessage(Component.literal("⚙ Медный голем привязан к заводу! Сложи топливо, ингредиенты и бутылки в сундук рядом."), false);
+                return InteractionResult.SUCCESS;
+            }
+
+            if (stack.isEmpty()) {
+                WorkerState ws = workers.get(golem.getUUID());
+                if (ws == null) {
+                    BlockPos tagged = readBoundAnchor(golem);
+                    if (tagged != null) ws = restoreWorker(golem, tagged);
+                }
+                if (ws != null) {
+                    sp.sendSystemMessage(Component.literal(describeGolem(golem, ws)), true);
+                    return InteractionResult.SUCCESS;
+                }
+            }
+            return InteractionResult.PASS;
+        });
+    }
+
+    public WorkerState bind(CopperGolem golem, BlockPos anchor) {
+        clearPrefixTag(golem, TAG_BIND_PREFIX);
+        golem.addTag(TAG_BIND_PREFIX + anchor.getX() + "," + anchor.getY() + "," + anchor.getZ());
+        WorkerState ws = new WorkerState(golem.getUUID(), anchor);
+        ws.wasWaxed = golem.isWaxed();
+        ws.waxDurability = readIntTag(golem, TAG_WAX_PREFIX, MAX_WAX_DURABILITY);
+        ws.rustAccum = readIntTag(golem, TAG_RUST_PREFIX, 0);
+        writeIntTag(golem, TAG_WAX_PREFIX, ws.waxDurability);
+        writeIntTag(golem, TAG_RUST_PREFIX, ws.rustAccum);
+        ws.carry=golem.getMainHandItem().copy();
+        workers.put(golem.getUUID(), ws);
+        return ws;
+    }
+
+    public boolean unbind(CopperGolem golem) {
+        boolean had = workers.remove(golem.getUUID()) != null || readBoundAnchor(golem) != null;
+        clearPrefixTag(golem, TAG_BIND_PREFIX);
+        golem.getNavigation().stop();
+        golem.clearOpenedChestPos();
+        golem.setState(CopperGolemState.IDLE);
+        return had;
+    }
+
+    void detach(BrewLabModule.Still s){
+        for(var worker:List.copyOf(workers.values()))if(worker.anchor.equals(s.anchor())&&s.level.getEntity(worker.golemId) instanceof CopperGolem golem)unbind(golem);
+    }
+    public boolean busy(CopperGolem golem){
+        var worker=workers.get(golem.getUUID());
+        if(worker==null)return false;
+        var still=lab.stillAt(worker.anchor);
+        return still!=null&&still.level==golem.level()&&still.commissioned&&BrewLabModule.loaded(still);
+    }
+    public void clear() {
+        workers.clear();
+    }
+
+    public WorkerState workerState(UUID golemId) {
+        return workers.get(golemId);
+    }
+
+    public void tick(MinecraftServer srv, long now) {
+        // Periodically rediscover persisted tagged golems near active stills (survives server restarts!)
+        if (now % 40 == 0) {
+            for (BrewLabModule.Still s : lab.activeStillsSnapshot()) {
+                if (!BrewLabModule.loaded(s)) continue;
+                AABB box = new AABB(s.anchor()).inflate(14.0, 6.0, 14.0);
+                for (CopperGolem g : s.level.getEntitiesOfClass(CopperGolem.class, box, Entity::isAlive)) {
+                    if (!workers.containsKey(g.getUUID())) {
+                        BlockPos tagged = readBoundAnchor(g);
+                        if (tagged != null) restoreWorker(g, tagged);
+                    }
+                }
+            }
+        }
+        if (workers.isEmpty()) return;
+
+        for (var it = workers.entrySet().iterator(); it.hasNext(); ) {
+            WorkerState ws = it.next().getValue();
+            CopperGolem golem = findGolem(srv, ws.golemId);
+            if (golem == null || !golem.isAlive() || !(golem.level() instanceof ServerLevel sl)) {
+                if (golem != null && !golem.isAlive()) it.remove();
+                continue;
+            }
+            if (readBoundAnchor(golem) == null) {
+                it.remove();
+                continue;
+            }
+
+            // Detect fresh waxing by player -> restore wax shield cleanly!
+            boolean waxedNow = golem.isWaxed();
+            if (waxedNow && !ws.wasWaxed) {
+                ws.waxDurability = MAX_WAX_DURABILITY;
+                writeIntTag(golem, TAG_WAX_PREFIX, ws.waxDurability);
+                notifyNearby(sl, golem.blockPosition(), "Медный голем начищен воском (защита от пара 100%).");
+            }
+            ws.wasWaxed = waxedNow;
+
+            BrewLabModule.Still still = lab.stillAt(ws.anchor);
+            if (still == null) {
+                still = lab.nearestStill(sl, ws.anchor, 3.0);
+                if (still != null) ws.anchor = still.anchor();
+            }
+
+            // If fully OXIDIZED -> stalled/broken until scraped with an Axe!
+            if (golem.getWeatherState() == WeatheringCopper.WeatherState.OXIDIZED) {
+                golem.getNavigation().stop();
+                golem.clearOpenedChestPos();
+                golem.setState(CopperGolemState.IDLE);
+                ws.task = TaskKind.NONE;
+                ws.phase = Phase.IDLE;
+                if (!ws.seizedNotified || now - ws.lastWarnTick >= 240) {
+                    ws.seizedNotified = true;
+                    ws.lastWarnTick = now;
+                    sl.playSound(null, golem.blockPosition(), SoundEvents.AXE_SCRAPE.value(), SoundSource.NEUTRAL, 0.6f, 0.55f);
+                    sl.sendParticles(ParticleTypes.SCRAPE, golem.getX(), golem.getY() + 0.7, golem.getZ(), 5, 0.3, 0.35, 0.3, 0.02);
+                    notifyNearby(sl, golem.blockPosition(), "Медный голем заржавел от выхлопа и остановился! Почисти его топором.");
+                }
+                continue;
+            }
+            if (ws.seizedNotified) {
+                ws.seizedNotified = false;
+                ws.rustAccum = 0;
+                writeIntTag(golem, TAG_RUST_PREFIX, 0);
+                notifyNearby(sl, golem.blockPosition(), "Медный голем очищен от ржавчины и снова работает!");
+            }
+
+            if (still == null || still.level!=sl || !still.commissioned || !BrewLabModule.loaded(still)) {
+                golem.setState(CopperGolemState.IDLE);
+                golem.clearOpenedChestPos();
+                continue;
+            }
+
+            if(!ItemStack.matches(ws.carry,golem.getMainHandItem())){
+                resetTask(golem,ws);
+                ws.carry=golem.getMainHandItem().copy();
+            }
+            if(golem.distanceToSqr(still.anchor().getX()+.5,still.anchor().getY()+.5,still.anchor().getZ()+.5)>16*16){
+                golem.getNavigation().stop();resetTask(golem,ws);continue;
+            }
+            // Apply heavy-exhaust steam corrosion once per second!
+            if (now % 20 == 0) {
+                applySteamCorrosion(sl, golem, ws, still, now);
+                if (golem.getWeatherState() == WeatheringCopper.WeatherState.OXIDIZED) continue;
+            }
+
+            // Suppress vanilla random CopperGolem chest sorting while bound to factory
+
+
+            stepWorker(sl, golem, ws, still, now);
+        }
+    }
+
+    /** Public helper also callable from tests to simulate heavy exhaust corrosion deterministically. */
+    public void applySteamCorrosion(ServerLevel sl, CopperGolem golem, WorkerState ws, BrewLabModule.Still still, long now) {
+        BrewRoomManager.Room room = lab.roomManager().roomForAnchor(still.anchor());
+        float roomDensity = room == null ? 0f : room.density;
+        float steam = still.steamRate();
+        // Only VERY heavy exhaust / dense unvented steam corrodes the golem!
+        if (steam < 0.70f && roomDensity < 0.45f) return;
+
+        float stress = Math.max(0f, (steam - 0.55f) * 9.0f) + Math.max(0f, (roomDensity - 0.38f) * 24.0f);
+        stress = Math.clamp(stress, 0f, 30f);
+        if (stress < 1.0f) return;
+
+        if (golem.isWaxed()) {
+            // Waxed golems last ~3.3x longer, but extreme heavy exhaust still burns off the wax!
+            int wear = Math.max(1, Math.round(stress * 0.30f));
+            ws.waxDurability = Math.max(0, ws.waxDurability - wear);
+            writeIntTag(golem, TAG_WAX_PREFIX, ws.waxDurability);
+            if (now % 60 == 0 && ws.waxDurability < MAX_WAX_DURABILITY / 2) {
+                sl.sendParticles(ParticleTypes.WAX_OFF, golem.getX(), golem.getY() + 0.7, golem.getZ(), 3, 0.25, 0.25, 0.25, 0.02);
+            }
+            if (ws.waxDurability <= 0) {
+                golem.setWaxed(false);
+                ws.wasWaxed = false;
+                sl.playSound(null, golem.blockPosition(), SoundEvents.HONEYCOMB_WAX_ON, SoundSource.NEUTRAL, 0.8f, 0.58f);
+                sl.sendParticles(ParticleTypes.WAX_OFF, golem.getX(), golem.getY() + 0.75, golem.getZ(), 12, 0.35, 0.35, 0.35, 0.04);
+                notifyNearby(sl, golem.blockPosition(), "От густого выхлопа воск на медном големе сошёл — он начинает ржаветь!");
+            }
+        } else {
+            int rustGain = Math.max(1, Math.round(stress));
+            ws.rustAccum += rustGain;
+            if (ws.rustAccum >= RUST_STEP_THRESHOLD) {
+                ws.rustAccum -= RUST_STEP_THRESHOLD;
+                WeatheringCopper.WeatherState cur = golem.getWeatherState();
+                WeatheringCopper.WeatherState next = cur.next();
+                if (next != cur) {
+                    golem.setWeatherState(next);
+                    sl.playSound(null, golem.blockPosition(), SoundEvents.AXE_SCRAPE.value(), SoundSource.NEUTRAL, 0.8f, 0.72f);
+                    sl.sendParticles(ParticleTypes.SCRAPE, golem.getX(), golem.getY() + 0.7, golem.getZ(), 10, 0.32, 0.35, 0.32, 0.03);
+                    if (next == WeatheringCopper.WeatherState.OXIDIZED) {
+                        ws.seizedNotified = false;
+                    }
+                }
+            }
+            writeIntTag(golem, TAG_RUST_PREFIX, ws.rustAccum);
+        }
+    }
+
+    private void stepWorker(ServerLevel sl, CopperGolem golem, WorkerState ws, BrewLabModule.Still still, long now) {
+        if (ws.phase == Phase.IDLE) {
+            if (ws.timer > 0) { ws.timer--; return; }
+            if (!ws.carry.isEmpty()) {
+                BlockPos chest = findBestChest(sl, still, false);
+                if (chest != null) {
+                    ws.task = TaskKind.DEPOSIT_CARRY;
+                    ws.chestPos = chest;
+                    ws.phase = Phase.MOVE_DEPOSIT;
+                    ws.moveTicks = 0;
+                    return;
+                }
+            }
+            if(!ws.carry.isEmpty()){ws.timer=16;return;}
+            pickNextTask(sl, golem, ws, still);
+            if (ws.phase == Phase.IDLE) ws.timer = still.active?4:20;
+            return;
+        }
+
+        switch (ws.phase) {
+            case MOVE_CHEST -> {
+                if (ws.chestPos == null) { resetTask(golem, ws); return; }
+                if (moveToward(golem, ws.chestPos, ws, 2.35)) {
+                    golem.getNavigation().stop();
+                    golem.getLookControl().setLookAt(ws.chestPos.getX() + 0.5, ws.chestPos.getY() + 0.5, ws.chestPos.getZ() + 0.5);
+                    golem.setOpenedChestPos(ws.chestPos);
+                    golem.setState(CopperGolemState.GETTING_ITEM);
+                    sl.playSound(null, ws.chestPos, SoundEvents.CHEST_OPEN, SoundSource.BLOCKS, 0.45f, 1.15f);
+                    ws.phase = Phase.LOOT_CHEST;
+                    ws.timer = 14;
+                }
+            }
+            case LOOT_CHEST -> {
+                if (ws.chestPos != null) {
+                    golem.getLookControl().setLookAt(ws.chestPos.getX() + 0.5, ws.chestPos.getY() + 0.5, ws.chestPos.getZ() + 0.5);
+                }
+                if (--ws.timer > 0) return;
+                if(ws.chestPos==null||golem.distanceToSqr(ws.chestPos.getX()+.5,ws.chestPos.getY()+.5,ws.chestPos.getZ()+.5)>6.25){resetTask(golem,ws);return;}
+                ItemStack pulled = extractForTask(sl, ws, still);
+                golem.clearOpenedChestPos();
+                if (pulled.isEmpty()) {
+                    golem.setState(CopperGolemState.GETTING_NO_ITEM);
+                    resetTask(golem, ws);
+                    ws.timer = 20;
+                    return;
+                }
+                ws.carry = pulled;
+                golem.setItemInHand(InteractionHand.MAIN_HAND, ws.carry.copy());
+                golem.setState(CopperGolemState.IDLE);
+                ws.phase = Phase.MOVE_WORK;
+                ws.moveTicks = 0;
+            }
+            case MOVE_WORK -> {
+                if (ws.workPos == null) { resetTask(golem, ws); return; }
+                if (moveToward(golem, ws.workPos, ws, 2.55)) {
+                    golem.getNavigation().stop();
+                    golem.getLookControl().setLookAt(ws.workPos.getX() + 0.5, ws.workPos.getY() + 0.65, ws.workPos.getZ() + 0.5);
+                    golem.setState(CopperGolemState.IDLE);
+                    golem.setState(CopperGolemState.DROPPING_ITEM);
+                    ws.phase = Phase.DO_WORK;
+                    ws.timer = 12;
+                }
+            }
+            case DO_WORK -> {
+                if (ws.workPos != null) {
+                    golem.getLookControl().setLookAt(ws.workPos.getX() + 0.5, ws.workPos.getY() + 0.65, ws.workPos.getZ() + 0.5);
+                }
+                if (--ws.timer > 0) return;
+                if(ws.workPos==null||!still.topo.containsStructureBlock(ws.workPos)||golem.distanceToSqr(ws.workPos.getX()+.5,ws.workPos.getY()+.5,ws.workPos.getZ()+.5)>7.56){resetTask(golem,ws);return;}
+                ItemStack returned = executeWork(sl, golem, ws, still, now);
+                golem.setState(CopperGolemState.IDLE);
+                if (!returned.isEmpty()) {
+                    ws.carry = returned;
+                    golem.setItemInHand(InteractionHand.MAIN_HAND, ws.carry.copy());
+                    BlockPos chest = findBestChest(sl, still, false);
+                    if (chest != null) {
+                        ws.chestPos = chest;
+                        ws.phase = Phase.MOVE_DEPOSIT;
+                        ws.moveTicks = 0;
+                        return;
+                    }
+                }
+                if (ws.task == TaskKind.STIR) {
+                    golem.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                }
+                resetTask(golem, ws);
+                ws.timer = 8;
+            }
+            case MOVE_DEPOSIT -> {
+                if (ws.chestPos == null) { resetTask(golem, ws); return; }
+                if (moveToward(golem, ws.chestPos, ws, 2.35)) {
+                    golem.getNavigation().stop();
+                    golem.getLookControl().setLookAt(ws.chestPos.getX() + 0.5, ws.chestPos.getY() + 0.5, ws.chestPos.getZ() + 0.5);
+                    golem.setOpenedChestPos(ws.chestPos);
+                    golem.setState(CopperGolemState.DROPPING_ITEM);
+                    ws.phase = Phase.DEPOSIT_CHEST;
+                    ws.timer = 12;
+                }
+            }
+            case DEPOSIT_CHEST -> {
+                if (--ws.timer > 0) return;
+                Container c = ws.chestPos == null ? null : supply(sl,ws.chestPos,still);
+                if (c != null && golem.distanceToSqr(ws.chestPos.getX()+.5,ws.chestPos.getY()+.5,ws.chestPos.getZ()+.5)<=6.25 && !ws.carry.isEmpty()) {
+                    ItemStack rem = HopperBlockEntity.addItem(null, c, ws.carry.copy(), null);
+                    ws.carry = rem;
+                    golem.setItemInHand(InteractionHand.MAIN_HAND, rem.copy());
+                    sl.playSound(null, ws.chestPos, SoundEvents.CHEST_CLOSE, SoundSource.BLOCKS, 0.45f, 1.15f);
+                }
+                golem.clearOpenedChestPos();
+                golem.setState(CopperGolemState.IDLE);
+                resetTask(golem, ws);
+                ws.timer = 8;
+            }
+            case IDLE -> {}
+        }
+    }
+
+    private void pickNextTask(ServerLevel sl, CopperGolem golem, WorkerState ws, BrewLabModule.Still still) {
+        // 1. Pressure safety valve management!
+        if (still.pressure >= 0.72f && !still.valveOpen && still.topo.valvePos() != null) {
+            ws.task = TaskKind.VALVE_OPEN;
+            ws.workPos = still.topo.valvePos();
+            ws.phase = Phase.MOVE_WORK;
+            ws.moveTicks = 0;
+            return;
+        }
+        if (still.pressure <= 0.30f && still.valveOpen && still.active && still.progress < 1f && still.topo.valvePos() != null) {
+            ws.task = TaskKind.VALVE_CLOSE;
+            ws.workPos = still.topo.valvePos();
+            ws.phase = Phase.MOVE_WORK;
+            ws.moveTicks = 0;
+            return;
+        }
+
+        // 2. Golden beat stirring!
+        if (still.active && !still.ruined && still.progress < 1f && BrewLabModule.water(still) > 0 && !still.topo.hasAutoMixer()) {
+            int beat = lab.windowForStill(still);
+            if (beat != 0 && (still.accents & beat) == 0 && still.fuelTicks > 0 && still.temperature >= 0.30f) {
+                ws.task = TaskKind.STIR;
+                ws.workPos = still.anchor();
+                ws.phase = Phase.MOVE_WORK;
+                ws.moveTicks = 0;
+                return;
+            }
+        }
+
+        // 3. Refuel heat source / firebox if heatCharge < 40% or fuelTicks < 360!
+        if ((still.active || still.heatCharge<.4f || !still.ingredientKeys.isEmpty() || findNextNeededIngredientKey(sl,still)!=null) && (still.heatCharge < 0.40f || still.fuelTicks < 360)) {
+            BlockPos chest = findChestWithFuel(sl, still);
+            if (chest != null) {
+                ws.task = TaskKind.REFUEL;
+                ws.chestPos = chest;
+                ws.workPos = still.topo.heatBeds().isEmpty() ? still.anchor() : still.topo.heatBeds().getFirst();
+                ws.phase = Phase.MOVE_CHEST;
+                ws.moveTicks = 0;
+                return;
+            }
+        }
+
+        // 4. Strike loaded tablet press (3 hammer blows)!
+        if (still.pressLoaded && still.topo.pressPos() != null) {
+            ws.task = TaskKind.PRESS_STRIKE;
+            ws.workPos = still.topo.pressPos();
+            ws.phase = Phase.MOVE_WORK;
+            ws.moveTicks = 0;
+            return;
+        }
+
+        // 5. Bottle finished distillate from barrel (if chest has glass bottles)!
+        if (still.barrelFill >= 0.24f && still.topo.barrelPos() != null) {
+            BlockPos chest = findChestWithItem(sl, still, s -> s.is(Items.GLASS_BOTTLE));
+            if (chest != null) {
+                ws.task = TaskKind.COLLECT_BARREL;
+                ws.chestPos = chest;
+                ws.workPos = still.topo.barrelPos();
+                ws.phase = Phase.MOVE_CHEST;
+                ws.moveTicks = 0;
+                return;
+            }
+        }
+
+        // 6. Scrape crystallized powder from tray!
+        if (still.powderFill >= 0.45f && still.topo.powderPos() != null) {
+            ws.task = TaskKind.COLLECT_POWDER;
+            ws.workPos = still.topo.powderPos();
+            ws.phase = Phase.MOVE_WORK;
+            ws.moveTicks = 0;
+            return;
+        }
+
+        // 7. Load brewed powder from chest onto Anvil Press (if press exists and is empty)!
+        if (!still.pressLoaded && still.topo.pressPos() != null) {
+            BlockPos chest = findChestWithItem(sl, still, BrewLabModule::isBrewPowderStack);
+            if (chest != null) {
+                ws.task = TaskKind.PRESS_LOAD;
+                ws.chestPos = chest;
+                ws.workPos = still.topo.pressPos();
+                ws.phase = Phase.MOVE_CHEST;
+                ws.moveTicks = 0;
+                return;
+            }
+        }
+
+        // 8. Harvest cured herbs from drying rack (if chest has paper)!
+        if (still.rackReady > 0 && still.rackInfuse >= 0.65f && still.topo.rackPos() != null) {
+            BlockPos chest = findChestWithItem(sl, still, s -> s.is(Items.PAPER));
+            if (chest != null) {
+                ws.task = TaskKind.COLLECT_RACK;
+                ws.chestPos = chest;
+                ws.workPos = still.topo.rackPos();
+                ws.phase = Phase.MOVE_CHEST;
+                ws.moveTicks = 0;
+                return;
+            }
+        }
+
+        // 9. Refill water cauldron if low (< 2)!
+        if (BrewLabModule.water(still) < 2) {
+            BlockPos chest = findChestWithItem(sl, still, s -> s.is(Items.WATER_BUCKET));
+            if (chest != null) {
+                ws.task = TaskKind.REFILL_WATER;
+                ws.chestPos = chest;
+                ws.workPos = still.anchor();
+                ws.phase = Phase.MOVE_CHEST;
+                ws.moveTicks = 0;
+                return;
+            }
+        }
+
+        // 10. Load ingredients for next recipe from nearby chests!
+        if ((!still.active || still.progress<.24f) && still.fuelTicks>0 && BrewLabModule.water(still) > 0 && still.heatCharge > 0.15f && still.ingredientKeys.size() < 6) {
+            String nextKey = findNextNeededIngredientKey(sl, still);
+            if (nextKey != null) {
+                BlockPos chest = findChestWithItem(sl, still, s -> nextKey.equals(BrewRecipeBridge.ingredientKey(s)));
+                if (chest != null) {
+                    ws.task = TaskKind.LOAD_INGREDIENT;
+                    ws.wantedIngredient = nextKey;
+                    ws.chestPos = chest;
+                    ws.workPos = still.anchor();
+                    ws.phase = Phase.MOVE_CHEST;
+                    ws.moveTicks = 0;
+                }
+            }
+        }
+    }
+
+    private ItemStack extractForTask(ServerLevel sl, WorkerState ws, BrewLabModule.Still still) {
+        Container c = ws.chestPos == null ? null : supply(sl,ws.chestPos,still);
+        if (c == null) return ItemStack.EMPTY;
+        return switch (ws.task) {
+            case REFUEL -> takeFirstMatching(c, st -> BrewPalette.heatChargeGain(still.heatKind, st) > 0f && !BrewLabModule.recipeInput(st));
+            case COLLECT_BARREL -> takeFirstMatching(c, st -> st.is(Items.GLASS_BOTTLE));
+            case COLLECT_RACK -> takeFirstMatching(c, st -> st.is(Items.PAPER));
+            case PRESS_LOAD -> takeFirstMatching(c, BrewLabModule::isBrewPowderStack);
+            case REFILL_WATER -> takeFirstMatching(c, st -> st.is(Items.WATER_BUCKET));
+            case LOAD_INGREDIENT -> takeFirstMatching(c, st -> ws.wantedIngredient != null && ws.wantedIngredient.equals(BrewRecipeBridge.ingredientKey(st)));
+            default -> ItemStack.EMPTY;
+        };
+    }
+
+    private ItemStack executeWork(ServerLevel sl, CopperGolem golem, WorkerState ws, BrewLabModule.Still still, long now) {
+        ItemStack carried = ws.carry;
+        ws.carry = ItemStack.EMPTY;
+        golem.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        return switch (ws.task) {
+            case VALVE_OPEN -> { lab.golemSetValve(still, true); yield ItemStack.EMPTY; }
+            case VALVE_CLOSE -> { lab.golemSetValve(still, false); yield ItemStack.EMPTY; }
+            case STIR -> { lab.golemStir(still, now); yield ItemStack.EMPTY; }
+            case REFUEL -> lab.golemStoke(still, ws.workPos, carried);
+            case REFILL_WATER -> lab.golemFillWater(still, carried);
+            case LOAD_INGREDIENT -> lab.golemAddIngredient(still, carried);
+            case COLLECT_BARREL -> lab.golemCollectBarrel(still, carried);
+            case COLLECT_POWDER -> lab.golemCollectPowder(still);
+            case COLLECT_RACK -> lab.golemCollectRack(still, carried);
+            case PRESS_LOAD -> {
+                if(still.pressLoaded||still.topo.pressPos()==null)yield carried;
+                lab.golemLoadPress(still, carried); yield still.pressLoaded?ItemStack.EMPTY:carried;
+            }
+            case PRESS_STRIKE -> lab.golemStrikePress(still, now);
+            default -> carried;
+        };
+    }
+
+    private String findNextNeededIngredientKey(ServerLevel sl, BrewLabModule.Still still) {
+        List<List<String>> recipes = BrewCatalogLookup.enabledRecipes(still.topo.soulMode());
+        if (recipes.isEmpty()) return null;
+        // Count available ingredient keys across all nearby supply chests
+        Map<String, Integer> available = new HashMap<>();
+        for (BlockPos cp : findNearbyChests(sl, still)) {
+            Container c = supply(sl,cp,still);
+            if (c == null) continue;
+            for (int i = 0; i < c.getContainerSize(); i++) {
+                ItemStack st = c.getItem(i);
+                if (st.isEmpty()) continue;
+                String k = BrewRecipeBridge.ingredientKey(st);
+                if (!k.isEmpty()) available.merge(k, st.getCount(), Integer::sum);
+            }
+        }
+        Set<String> alreadyIn = new HashSet<>(still.ingredientKeys);
+        for (List<String> recipe : recipes) {
+            if (!recipe.containsAll(alreadyIn)) continue;
+            boolean hasAllMissing = true;
+            String firstMissing = null;
+            for (String reqKey : recipe) {
+                if (alreadyIn.contains(reqKey)) continue;
+                if (available.getOrDefault(reqKey, 0) <= 0) {
+                    hasAllMissing = false;
+                    break;
+                }
+                if (firstMissing == null) firstMissing = reqKey;
+            }
+            if (hasAllMissing && firstMissing != null) return firstMissing;
+        }
+        return null;
+    }
+
+    private boolean moveToward(CopperGolem golem, BlockPos target, WorkerState ws, double reach) {
+        double distSq = golem.distanceToSqr(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
+        if (distSq <= reach * reach){
+            var level=golem.level();
+            var hit=level.clip(new net.minecraft.world.level.ClipContext(golem.getEyePosition(),net.minecraft.world.phys.Vec3.atCenterOf(target),
+                net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,golem));
+            if(hit.getType()==net.minecraft.world.phys.HitResult.Type.MISS||target.equals(hit.getBlockPos()))return true;
+        }
+        ws.moveTicks++;
+        if (ws.moveTicks == 1 || ws.moveTicks % 15 == 0) {
+            golem.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 1.05);
+        }
+        golem.getLookControl().setLookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
+        // Gentle fallback if trapped by custom basement geometry while still inside factory area
+
+        if (ws.moveTicks >= 110) {
+            resetTask(golem, ws);
+            return false;
+        }
+        return false;
+    }
+
+    private void resetTask(CopperGolem golem, WorkerState ws) {
+        ws.task = TaskKind.NONE;
+        ws.phase = Phase.IDLE;
+        ws.chestPos = null;
+        ws.workPos = null;
+        ws.wantedIngredient = null;
+        ws.moveTicks = 0;
+        golem.clearOpenedChestPos();
+        golem.setState(CopperGolemState.IDLE);
+    }
+
+    private static Container supply(ServerLevel sl,BlockPos p,BrewLabModule.Still still){
+        if(!sl.hasChunkAt(p)||p.distSqr(still.anchor())>9||p.equals(still.topo.barrelPos()))return null;
+        if(!sl.getBlockState(p).is(net.minecraft.world.level.block.Blocks.CHEST))return null;
+        if(!(sl.getBlockEntity(p) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity chest)
+            ||chest.isLocked()||chest.getLootTable()!=null)return null;
+        return chest;
+    }
+
+    private List<BlockPos> findNearbyChests(ServerLevel sl, BrewLabModule.Still still) {
+        BlockPos a = still.anchor();
+        var list = new ArrayList<BlockPos>();
+        for(int d=1;d<=3;d++)for(var dir:net.minecraft.core.Direction.Plane.HORIZONTAL){
+            var p=a.relative(dir,d);
+            if(supply(sl,p,still)!=null)return List.of(p);
+        }
+        return list;
+    }
+
+    private BlockPos findBestChest(ServerLevel sl, BrewLabModule.Still still, boolean preferFilled) {
+        List<BlockPos> chests = findNearbyChests(sl, still);
+        return chests.isEmpty() ? null : chests.getFirst();
+    }
+
+    private BlockPos findChestWithFuel(ServerLevel sl, BrewLabModule.Still still) {
+        for (BlockPos cp : findNearbyChests(sl, still)) {
+            Container c = supply(sl,cp,still);
+            if (c == null) continue;
+            for (int i = 0; i < c.getContainerSize(); i++) {
+                ItemStack st = c.getItem(i);
+                if (st.isEmpty()) continue;
+                if (BrewPalette.heatChargeGain(still.heatKind, st) > 0f&&!BrewLabModule.recipeInput(st))return cp;
+            }
+        }
+        return null;
+    }
+
+    private BlockPos findChestWithItem(ServerLevel sl, BrewLabModule.Still still, java.util.function.Predicate<ItemStack> pred) {
+        for (BlockPos cp : findNearbyChests(sl, still)) {
+            Container c = supply(sl,cp,still);
+            if (c == null) continue;
+            for (int i = 0; i < c.getContainerSize(); i++) {
+                ItemStack st = c.getItem(i);
+                if (!st.isEmpty() && pred.test(st)) return cp;
+            }
+        }
+        return null;
+    }
+
+    private static ItemStack takeFirstMatching(Container c, java.util.function.Predicate<ItemStack> pred) {
+        for (int i = 0; i < c.getContainerSize(); i++) {
+            ItemStack st = c.getItem(i);
+            if (!st.isEmpty() && pred.test(st)) {
+                ItemStack one = st.split(1);
+                c.setChanged();
+                return one;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private WorkerState restoreWorker(CopperGolem g, BlockPos anchor) {
+        WorkerState ws = new WorkerState(g.getUUID(), anchor);
+        ws.wasWaxed = g.isWaxed();
+        ws.waxDurability = readIntTag(g, TAG_WAX_PREFIX, MAX_WAX_DURABILITY);
+        ws.rustAccum = readIntTag(g, TAG_RUST_PREFIX, 0);
+        ws.carry=g.getMainHandItem().copy();
+        workers.put(g.getUUID(), ws);
+        return ws;
+    }
+
+    private static CopperGolem findGolem(MinecraftServer srv, UUID id) {
+        for (ServerLevel sl : srv.getAllLevels()) {
+            Entity e = sl.getEntity(id);
+            if (e instanceof CopperGolem g) return g;
+        }
+        return null;
+    }
+
+    private static BlockPos findNearbyCauldron(ServerLevel sl, BlockPos center, int r) {
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dy = -3; dy <= 3; dy++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    BlockPos p = center.offset(dx, dy, dz);
+                    if (sl.hasChunkAt(p) && BrewGraph.isCauldron(sl.getBlockState(p))) {
+                        double d = p.distSqr(center);
+                        if (d < bestD) { bestD = d; best = p.immutable(); }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static BlockPos readBoundAnchor(CopperGolem g) {
+        for (String t : g.entityTags()) {
+            if (t.startsWith(TAG_BIND_PREFIX)) {
+                String[] parts = t.substring(TAG_BIND_PREFIX.length()).split(",");
+                if (parts.length == 3) {
+                    try {
+                        return new BlockPos(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+        }
+        return null;
+    }
+
+    private static int readIntTag(CopperGolem g, String prefix, int def) {
+        for (String t : g.entityTags()) {
+            if (t.startsWith(prefix)) {
+                try { return Integer.parseInt(t.substring(prefix.length())); }
+                catch (NumberFormatException ignored) {}
+            }
+        }
+        return def;
+    }
+
+    private static void writeIntTag(CopperGolem g, String prefix, int val) {
+        clearPrefixTag(g, prefix);
+        g.addTag(prefix + val);
+    }
+
+    private static void clearPrefixTag(CopperGolem g, String prefix) {
+        for (String t : List.copyOf(g.entityTags())) {
+            if (t.startsWith(prefix)) g.removeTag(t);
+        }
+    }
+
+    private static String describeGolem(CopperGolem g, WorkerState ws) {
+        String ox = switch (g.getWeatherState()) {
+            case UNAFFECTED -> "чистая медь";
+            case EXPOSED -> "слегка потемнел";
+            case WEATHERED -> "сильно окислился";
+            case OXIDIZED -> "ЗАРЖАВЕЛ (встал! почисти топором)";
+        };
+        String wax = g.isWaxed() ? ("воск " + Math.round(ws.waxDurability * 100f / MAX_WAX_DURABILITY) + "%") : "без воска";
+        return "Медный голем · " + ox + " · " + wax + " · задача: " + ws.task.name().toLowerCase(Locale.ROOT);
+    }
+
+    private static void notifyNearby(ServerLevel sl, BlockPos pos, String msg) {
+        for (ServerPlayer sp : sl.players()) {
+            if (sp.blockPosition().distSqr(pos) <= 20 * 20) {
+                sp.sendSystemMessage(Component.literal("⚙ " + msg), true);
+            }
+        }
+    }
+}

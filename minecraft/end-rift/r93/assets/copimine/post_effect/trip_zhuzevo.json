@@ -1,0 +1,77 @@
+{
+  "targets": {
+    "swap": {}
+  },
+  "passes": [
+    {
+      "vertex_shader": "minecraft:core/screentriangle",
+      "fragment_shader": "copimine:post/trip",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "minecraft:main"
+        }
+      ],
+      "output": "swap",
+      "uniforms": {
+        "TripConfig": [
+          {
+            "name": "Dye",
+            "type": "vec4",
+            "value": [
+              0.88,
+              1.02,
+              0.46,
+              0.84
+            ]
+          },
+          {
+            "name": "Drift",
+            "type": "vec4",
+            "value": [
+              0.012,
+              -0.015,
+              0.009,
+              0.01
+            ]
+          },
+          {
+            "name": "Style",
+            "type": "vec4",
+            "value": [
+              12,
+              1.25,
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "vertex_shader": "minecraft:core/screentriangle",
+      "fragment_shader": "minecraft:post/blit",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "swap"
+        }
+      ],
+      "output": "minecraft:main",
+      "uniforms": {
+        "BlitConfig": [
+          {
+            "name": "ColorModulate",
+            "type": "vec4",
+            "value": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

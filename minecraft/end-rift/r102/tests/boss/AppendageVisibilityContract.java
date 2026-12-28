@@ -17,7 +17,7 @@ public final class AppendageVisibilityContract {
    AstralVault.architecture(S,O,58,40,tick,1,3,1,1);AstralVault.surge(S,f,O,.5,1);
    InfernalCourt.cast(S,f,O,0,5,.5,1);InfernalCourt.furnace(S,f,.5,1);InfernalCourt.coronation(S,f,tick,1);InfernalCourt.eclipse(S,O,58,40,tick,1);
    FinaleCoda.emit(S,null,tick,null,1);zero("rejected overlay");reset();AstralVault.body(S,f,O,0,4,.5,tick,1);
-   if(p<3||id==16)zero("early mantle/body");else if(faces==0)throw new AssertionError("approved IV mantle missing");checks++;}
+   zero("synthetic blade layer; real limbs verified separately on the server-backed rig");checks++;}
   reset();var overlap=phase(2,27,85,100,false);InfernalCourt.shackles(S,overlap,O,0,85,1);if(faces==0)throw new AssertionError("genuine wall-chain contact missing");
   reset();var plain=phase(3,0,0,VaultSector.HIT,false);Sovereign.sectors(S,plain,0,1);int expected=faces;if(expected==0)throw new AssertionError("sector hazard invisible");
   reset();Sovereign.sectors(S,phase(3,0,0,VaultSector.HIT,true),0,1);if(faces!=expected)throw new AssertionError("stale pickup suppressed hazard");
@@ -33,6 +33,6 @@ public final class AppendageVisibilityContract {
    if(clock.step(ns+552*50_000_000L+2_000_000_000L)!=-1.)throw new AssertionError("stale camera");
   }
   System.out.println("R104_CAMERA genuine clock packet/display rates samples="+clockSamples+" maxAllowed=7.1t staleGuard=true");
-  System.out.println("R104_MESH phases-and-casts="+checks+" rejected-overlay-faces=0, III-chain-contact=true IV-mantle=true real-collapse=true stale-seal-does-not-cancel-sector=true");
+  System.out.println("R104_MESH phases-and-casts="+checks+" rejected-overlay-faces=0, III-chain-contact=true synthetic-IV-mantle=false real-collapse=true stale-seal-does-not-cancel-sector=true");
  }
 }

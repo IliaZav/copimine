@@ -42,5 +42,8 @@
   "glowstone": "Светокамень",
   "spruce_slab": "Еловая плита",
   "polished_deepslate_slab": "Плита из глубинного сланца",
-  "grass_block": "Дёрн"
+  "grass_block": "Дёрн",
+  "heavy_weighted_pressure_plate": "Тяжёлая весовая пластина",
+  "quartz_slab": "Кварцевая плита",
+  "iron_trapdoor": "Железный люк"
 }

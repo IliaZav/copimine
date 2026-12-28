@@ -21,7 +21,7 @@ const sim={
  fuel:65,temp:88,pressure:24,progress:32,portions:1,maxPortions:3,
  stirs:[false,false,false],stirHits:0,stirAnim:0,valveOpen:0,
  roomSteam:0,residue:0,batchId:'7A4F',
- barrelFill:1,barrelAge:1,trayCrystals:2,rackHerbs:2,pressStage:1,pressAnim:0,
+ barrelFill:0,barrelAge:0,trayCrystals:0,rackHerbs:0,pressStage:0,pressAnim:0,
  produced:0,ruinedCount:0,lastTime:0,uiStamp:0,log:[]
 };
 
@@ -253,6 +253,10 @@ function simResetOnLoad(){
  simLog('Загружена схема: '+presets[kind]+'.');
 }
 
+function isTrayMaterial(t){return ['heavy_weighted_pressure_plate','quartz_slab','smooth_quartz_slab','iron_trapdoor'].includes(t);}
+// Vanilla geometry is centred on the block; plate, trapdoor and half/full slab heights differ.
+function workshopTraySeat(b){const g=geometry(b,new Map());if(!g.boundingBox)g.computeBoundingBox();const r=g.boundingBox;
+ return {y:b.y+r.max.y+.001,edge:Math.min(.46,Math.max(r.max.x-r.min.x,r.max.z-r.min.z)*.5-.027)};}
 function analyzeRig(parts=blocks){
  const mapB=new Map(parts.map(b=>[at(b),b])), around=b=>Object.values(DIR).map(d=>mapB.get(next(b,d))).filter(Boolean);
  const isScrubber=b=>b.t==='water_cauldron'&&!heat(mapB.get(next(b,DIR.down))?.t)&&/grate|wall|bars/.test(mapB.get(next(b,DIR.up))?.t||'');
@@ -279,7 +283,7 @@ function analyzeRig(parts=blocks){
  const linked=b=>around(b).some(n=>seen.has(at(n)));
  const levers=parts.filter(b=>b.t==='lever'&&linked(b));
  const barrels=parts.filter(b=>b.t==='barrel'&&linked(b));
- const trays=parts.filter(b=>b.t==='smooth_quartz_slab'&&linked(b));
+ const trays=parts.filter(b=>isTrayMaterial(b.t)&&linked(b));
  const racks=parts.filter(b=>b.t==='spruce_planks'&&!mapB.has(next(b,DIR.up))&&linked(b));
  const hanging=pipes.find(p=>p.y>=3&&!mapB.has(next(p,DIR.down))&&!mapB.has(key(p.x,p.y-2,p.z)))||parts.find(p=>/chain|bars/.test(p.t)&&vats.some(v=>p.x===v.x&&p.z===v.z&&p.y>v.y&&p.y-v.y<=3));
  const presses=parts.filter(b=>/^(anvil|smithing_table)$/.test(b.t)&&linked(b));
@@ -558,6 +562,10 @@ function clearSimFx(){
 }
 
 /* ---------- Helper: Build 100% Voxel Minecraft Barometer & Handwheel ---------- */
+function setWorkshopDial(texture,pressure){
+ const f=Math.round(63*clamp(pressure/100,0,1)); if(texture.userData.pressureFrame===f)return;
+ texture.userData.pressureFrame=f;texture.repeat.set(31/256,31/256);texture.offset.set((32*(f%8)+.5)/256,(32*(7-Math.floor(f/8))+.5)/256);
+}
 function buildVoxelBarometer(parent,x,y,z){
  const grp=new T.Group();grp.position.set(x,y,z);
  const ironM=pxMat('iron',0xffffff,1),brassM=pxMat('brass',0xffffff,1),copM=pxMat('copper',0xffffff,1);
@@ -569,25 +577,19 @@ function buildVoxelBarometer(parent,x,y,z){
  // Chamfered Minecraft voxel brass housing (stepped pixel bevel, ZERO smooth cylinder!)
  addVox(grp,10/16,8/16,2.5/16,0,0,0.6/16,brassM);
  addVox(grp,8/16,10/16,2.5/16,0,0,0.6/16,brassM);
- // Crisp 16x16 pixel-art dial face on front (+Z)
- const dialMat=pxMat('dial',0xffffff,1);
- const dialMesh=new T.Mesh(voxGeo(8.5/16,8.5/16,0.4/16,0),dialMat);
- dialMesh.position.set(0,0,1.95/16);grp.add(dialMesh);
- // Chunky voxel pressure needle (pivots from lower-center hub)
- const pivot=new T.Group();pivot.position.set(0,-0.8/16,2.35/16);
- const needleMat=pxMat('valve',0xff4a3d,1);
- addVox(pivot,1.1/16,3.4/16,0.7/16,0,1.4/16,0,needleMat,0);
- addVox(pivot,0.9/16,1.1/16,0.7/16,0,-0.4/16,0,ironM,0);
- grp.add(pivot);
- // Center brass boss bolt
- addVox(grp,1.8/16,1.8/16,1.1/16,0,-0.8/16,2.35/16,ironM,0);
+ // The exact same 64 enamel+pointer sprites as the native mod. No independent overlay that
+ // can disappear inside the brass housing. The mesh remains physically mounted and opaque.
+ if(!pxTex.pressureAtlas){const t=new T.TextureLoader().load(DB.pressureScale);t.colorSpace=T.SRGBColorSpace;t.minFilter=t.magFilter=T.NearestFilter;t.wrapS=t.wrapT=T.ClampToEdgeWrapping;t.generateMipmaps=false;pxTex.pressureAtlas=t;}
+ const scale=pxTex.pressureAtlas, dialMat=new T.MeshBasicMaterial({map:scale,color:0xffffff,side:T.FrontSide,transparent:false,depthWrite:true});
+ const dialMesh=new T.Mesh(new T.PlaneGeometry(8.7/16,8.7/16),dialMat);dialMesh.position.set(0,0,2.1/16);grp.add(dialMesh);
+ setWorkshopDial(scale,sim.pressure);
  // 2 subtle corner overheat warning pixels (glow red only at high pressure)
  for(const sx of [-3.8/16,3.8/16]){
   const w=addVox(grp,1.2/16,1.2/16,1/16,sx,3.8/16,1.7/16,pxMat(null,0xff3b26,0.0,true),0);
   simRefs.gaugeWarn.push(w);
  }
  parent.add(grp);
- simRefs.gaugeGroup=grp;simRefs.needle=pivot;
+ simRefs.gaugeGroup=grp;simRefs.needle=dialMesh;
 }
 
 function buildVoxelValveWheel(parent,x,y,z){
@@ -889,17 +891,16 @@ function buildVoxelOutputs(rec){
 
  // 2. Quartz Crystal Tray: voxel copper tray border + stepped Minecraft crystal clusters (NO smooth octahedrons!)
  if(rigInfo.trays.length){
-  const tr=rigInfo.trays[0];
+  const tr=rigInfo.trays[0],seat=workshopTraySeat(tr),y=seat.y+.15/16,e=seat.edge,w=2*e+.065;
   if(simStitch){
-   addVox(simFx,1.02,1.6/16,1.5/16,tr.x,tr.y+0.04,tr.z-0.46,copM);
-   addVox(simFx,1.02,1.6/16,1.5/16,tr.x,tr.y+0.04,tr.z+0.46,copM);
-   addVox(simFx,1.5/16,1.6/16,1.02,tr.x-0.46,tr.y+0.04,tr.z,copM);
-   addVox(simFx,1.5/16,1.6/16,1.02,tr.x+0.46,tr.y+0.04,tr.z,copM);
+   addVox(simFx,w,.3/16,w,tr.x,y,tr.z,ironM);
+   for(const sign of [-1,1]){addVox(simFx,w,1.56/16,1.4/16,tr.x,seat.y+.78/16,tr.z+sign*e,copM);
+    addVox(simFx,1.4/16,1.56/16,w,tr.x+sign*e,seat.y+.78/16,tr.z,copM);}
   }
   const offsets=[[-0.24,-0.18],[0.22,-0.20],[0.0,0.02],[-0.20,0.22],[0.24,0.18]];
   for(let i=0;i<5;i++){
    const [ox,oz]=offsets[i];
-   const cl=new T.Group();cl.position.set(tr.x+ox,tr.y+0.02,tr.z+oz);
+   const cl=new T.Group();cl.position.set(tr.x+ox,seat.y+.30/16,tr.z+oz);
    const cm=pxMat('crystal',0x6ae8ff,0.95);
    // Stepped Minecraft crystal cluster (tall main voxel prism + 2 side crystal shards)
    addVox(cl,2.4/16,5.2/16,2.4/16,0,2.6/16,0,cm);
@@ -1167,7 +1168,7 @@ function simClickBlock(b){
  }else if(b.t==='lever'){simAction('valve')}
  else if(heat(b.t)){simAction('stoke')}
  else if(b.t==='barrel'){sim.recipe=0;simAction('collect')}
- else if(b.t==='smooth_quartz_slab'){sim.recipe=1;simAction('collect')}
+ else if(isTrayMaterial(b.t)){sim.recipe=1;simAction('collect')}
  else if(b.t==='anvil'||b.t==='smithing_table'){sim.recipe=3;simAction('collect')}
  else if(b.t==='spruce_planks'){sim.recipe=2;simAction('collect')}
  else if(/copper/.test(b.t)){simAction(sim.residue>=15?'sample':'wash')}
@@ -1345,8 +1346,7 @@ function simTick(time){
 
  // 4. Voxel Barometer Needle + High-Pressure Tremor + Valve Handwheel Spin
  if(simRefs.needle){
-  const jitter=sim.pressure>65?Math.sin(time*0.05)*(sim.pressure-65)/260:0;
-  simRefs.needle.rotation.z=clamp(1.18-(sim.pressure/100)*2.36+jitter,-1.24,1.24);
+  setWorkshopDial(simRefs.needle.material.map,sim.pressure);
  }
  const dangerP=sim.pressure>80?0.5+0.5*Math.sin(time*0.02):0;
  for(const w of simRefs.gaugeWarn)w.material.opacity=dangerP;

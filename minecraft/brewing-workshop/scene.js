@@ -33,7 +33,7 @@ async function prepareAssets(){
 function variants(b,world){
   const state=DB.states[b.t],v=state.variants,t=b.t;
   let facing=['south','west','north','east'][b.r||0];
-  const props={axis:'y',face:'wall',powered:'false',type:'bottom',lit:'true',open:'false',snowy:'false',level:'3',hanging:'false',facing,up:'true'};
+  const props={axis:'y',face:'wall',powered:b.power>0?'true':'false',power:String(b.power||0),type:b.half||'bottom',half:b.half||'bottom',lit:'true',open:b.open?'true':'false',snowy:'false',level:'3',hanging:'false',facing,up:'true'};
   if(t==='lever'&&b.r>=4){props.face=b.r===4?'floor':'ceiling';props.facing='south'}
   if(t==='barrel')props.facing=['up','west','north','east','south','down'][b.r||0];
   if(t==='lightning_rod')props.facing=['up','west','north','east','south','down'][b.r||0];

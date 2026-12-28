@@ -199,7 +199,7 @@ function diagnostics(){
  const shells=flood(vs.concat(vs.map(b=>mapB.get(next(b,DIR.down))).filter(b=>b&&heat(b.t))),Object.values(DIR),b=>casing(b.t));
  const tails=flood(shells,Object.values(DIR),b=>/grate|chain|rod|bars|wall/.test(b.t));
  if(tails.length-shells.length>64)issues.push('Сократите сеть до 64 секций.');
- let outputs=blocks.filter(b=>['barrel','smooth_quartz_slab','anvil','smithing_table','lever'].includes(b.t));
+ let outputs=blocks.filter(b=>(isTrayMaterial(b.t)||['barrel','anvil','smithing_table','lever'].includes(b.t)));
  for(const b of outputs)if(!tails.some(t=>Math.abs(t.x-b.x)+Math.abs(t.y-b.y)+Math.abs(t.z-b.z)===1))issues.push('Нет соединения с корпусом или трубой · '+DB.blocks[b.t]);
  if(outputs.some(b=>b.t==='lever'&&!isFull(mapB.get(next(b,(b.r===4?DIR.down:b.r===5?DIR.up:Object.values(DIR)[(b.r+2)%4])))?.t)))issues.push('Рычагу нужна опора. Поверните его к сплошному блоку.');
  return issues

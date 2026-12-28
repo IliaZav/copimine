@@ -946,6 +946,14 @@ public final class BrewLabClient implements ClientModInitializer {
         for (var r : v.frame.receivers()) receiver(solid, glow, v, eye, now, r);
     }
 
+    /** Receiver support follows the actual vanilla outline: both slab halves, both horizontal trapdoor
+     * halves and a pressed/unpressed weighted plate all have different top faces. */
+    record TraySeat(double height,double rim,boolean hinged,Vec3 hinge){}
+    static TraySeat traySeat(net.minecraft.world.phys.shapes.VoxelShape shape){
+        if(shape==null||shape.isEmpty())return new TraySeat(.5,.46,false,Vec3.ZERO);
+        var b=shape.bounds();boolean hinged=Math.min(b.getXsize(),b.getZsize())<.35;
+        return new TraySeat(Math.clamp(b.maxY,0,1),Math.min(.46,Math.max(b.getXsize(),b.getZsize())*.5-.027),hinged,new Vec3((b.minX+b.maxX)*.5-.5,0,(b.minZ+b.maxZ)*.5-.5));
+    }
     static void receiver(List<Face> solid, List<Face> glow, BrewSteamState.StillView v, Vec3 eye, double now, BrewWire.Receiver r) {
         var f = v.frame;
         var pos = r.pos();
@@ -954,13 +962,18 @@ public final class BrewLabClient implements ClientModInitializer {
         int white = rgba(0xFFFFFF, 1.0);
         int color = r.tint() & 0xFFFFFF;
         double fill = v.fills[r.kind()];
+        TraySeat seat=null;Vec3 surface=blockC;
+        if(r.kind()==BrewGraph.OUT_POWDER){var mc=Minecraft.getInstance();var world=mc==null?null:mc.level;
+            var shape=world!=null&&world.hasChunkAt(pos)?world.getBlockState(pos).getShape(world,pos):null;
+            seat=traySeat(shape);surface=Vec3.atBottomCenterOf(pos).add(0,seat.height()+.001,0);}
+
 
         // Ready indicator: subtle glowing corner pixels around base instead of giant round ring
         if (fill >= 0.92 || (r.kind() == BrewGraph.OUT_BARREL && f.agingTier() > 0) || (r.kind() == BrewGraph.OUT_PRESS && f.pressHits() >= 3)) {
             double pulse = 0.55 + 0.38 * Math.sin(now * 0.18);
             int readyCol = r.kind() == BrewGraph.OUT_BARREL && f.agingTier() > 0 ? 0xFFD25A : 0x5EFFC8;
             for (double ox : new double[]{-0.48, 0.48}) for (double oz : new double[]{-0.48, 0.48}) {
-                voxBox(glow, blockC.add(ox, -0.44, oz), 2.0 * PX, 1.4 * PX, 2.0 * PX, TEX_WHITE, rgba(readyCol, pulse), true);
+                voxBox(glow, seat==null?blockC.add(ox,-.44,oz):surface.add(ox*seat.rim()/.48,.065,oz*seat.rim()/.48), 2.0 * PX, 1.4 * PX, 2.0 * PX, TEX_WHITE, rgba(readyCol, pulse), true);
             }
         }
 
@@ -1008,14 +1021,20 @@ public final class BrewLabClient implements ClientModInitializer {
             }
             case BrewGraph.OUT_POWDER -> {
                 // Copper crystallizing tray border + stepped Minecraft voxel crystal clusters (NO smooth cones!)
-                Vec3 slabTop = blockC.add(0, 0.02, 0);
-                voxBox(solid, slabTop.add(0, 0.8 * PX, -0.46), 1.02, 1.6 * PX, 1.4 * PX, TEX_COPPER, white, false);
-                voxBox(solid, slabTop.add(0, 0.8 * PX,  0.46), 1.02, 1.6 * PX, 1.4 * PX, TEX_COPPER, white, false);
-                voxBox(solid, slabTop.add(-0.46, 0.8 * PX, 0), 1.4 * PX, 1.6 * PX, 1.02, TEX_COPPER, white, false);
-                voxBox(solid, slabTop.add( 0.46, 0.8 * PX, 0), 1.4 * PX, 1.6 * PX, 1.02, TEX_COPPER, white, false);
+                Vec3 slabTop=surface;double edge=seat.rim(),width=2*edge+.065;
+                // Full-width clear contact; the thin inner lip also supports the rim on narrow plates.
+                voxBox(solid,slabTop.add(0,.15*PX,0),width,.30*PX,width,TEX_IRON,white,false);
+                for(int sign:new int[]{-1,1}){
+                    voxBox(solid,slabTop.add(0,.78*PX,sign*edge),width,1.56*PX,1.4*PX,TEX_COPPER,white,false);
+                    voxBox(solid,slabTop.add(sign*edge,.78*PX,0),1.4*PX,1.56*PX,width,TEX_COPPER,white,false);}
+                if(seat.hinged()){
+                    var at=seat.hinge();var strut=at.lengthSqr()>1.e-7?at.normalize():new Vec3(0,0,1);var cross=new Vec3(strut.z,0,-strut.x);
+                    for(int sign:new int[]{-1,1}){var side=cross.scale(sign*.31);
+                        voxBeam(solid,slabTop.add(at).add(side).add(0,-.52,0),slabTop.subtract(strut.scale(.28)).add(side),1.3*PX,TEX_IRON,white,false);}}
+                slabTop=slabTop.add(0,.3*PX,0);
                 if (fill < 0.02) return;
                 double[][] pts = {{-0.23, -0.18}, {0.22, -0.20}, {0.0, 0.02}, {-0.20, 0.22}, {0.24, 0.18}};
-                int count = Math.max(1, Math.min(5, (int) Math.ceil(fill * 5.0)));
+                int count = Math.clamp((int)Math.ceil(fill*5.),0,5);
                 for (int i = 0; i < count; i++) {
                     double growth = Math.clamp(fill * 1.4 - i * 0.14, 0.35, 1.0);
                     double h = (4.8 * PX) * growth;
@@ -1028,7 +1047,7 @@ public final class BrewLabClient implements ClientModInitializer {
             }
             case BrewGraph.OUT_RACK -> {
                 // Voxel iron drying crossbar + swaying pixel-textured herb bundles shifting fresh green -> cured amber!
-                int cnt = Math.max(1, Math.min(4, f.rackCount()));
+                int cnt = Math.clamp(f.rackCount(),0,4); // no phantom herbs when the rack is empty
                 Vec3 bar = blockC.add(0, -0.38, 0);
                 voxBox(solid, bar, 14 * PX, 1.8 * PX, 1.8 * PX, TEX_IRON, white, false);
                 int leafRgb = lerpRgb(0x69B842, lerpRgb(color, 0xC88A34, 0.65f), (float) Math.clamp(fill, 0, 1));
@@ -1158,44 +1177,21 @@ public final class BrewLabClient implements ClientModInitializer {
         double k=Math.clamp((now-v.installedAt)/14.,0,1);
         return k*k*(3-2*k);
     }
-    static void drawVoxelBarometer(List<Face> solid, List<Face> glow, Vec3 gaugePos, Vec3 forward, BrewSteamState.StillView sv, double now, double gs) {
-        int white = rgba(0xFFFFFF, 1.0);
-        Vec3 gRight = new Vec3(forward.z, 0, -forward.x).normalize();
-        Vec3 gUp = new Vec3(0, 1, 0);
-        // Copper pipe stub + wall flange bolted straight into boiler wall
-        voxBoxBasis(solid, gaugePos.subtract(forward.scale(3.0 * PX * gs)), gRight, gUp, forward, 3.0 * PX * gs, 3.0 * PX * gs, 4.0 * PX * gs, TEX_COPPER, white, false);
-        voxBoxBasis(solid, gaugePos.subtract(forward.scale(4.5 * PX * gs)), gRight, gUp, forward, 4.2 * PX * gs, 4.2 * PX * gs, 1.5 * PX * gs, TEX_IRON, white, false);
-        // Riveted dark-iron mounting backplate
-        voxBoxBasis(solid, gaugePos.subtract(forward.scale(1.0 * PX * gs)), gRight, gUp, forward, 10.0 * PX * gs, 10.0 * PX * gs, 1.5 * PX * gs, TEX_IRON, white, false);
-        // Chamfered voxel brass housing (stepped 10x8 + 8x10 px blocks — ZERO smooth cylinder!)
-        voxBoxBasis(solid, gaugePos.add(forward.scale(0.6 * PX * gs)), gRight, gUp, forward, 10.0 * PX * gs, 8.0 * PX * gs, 2.5 * PX * gs, TEX_BRASS, white, false);
-        voxBoxBasis(solid, gaugePos.add(forward.scale(0.6 * PX * gs)), gRight, gUp, forward, 8.0 * PX * gs, 10.0 * PX * gs, 2.5 * PX * gs, TEX_BRASS, white, false);
-        // Crisp 16x16 pixel-art barometer dial quad on front (+forward)
-        double dh = 4.25 * PX * gs;
-        Vec3 df = gaugePos.add(forward.scale(2.0 * PX * gs));
-        quadTex(glow,
-            df.subtract(gRight.scale(dh)).subtract(gUp.scale(dh)),
-            df.add(gRight.scale(dh)).subtract(gUp.scale(dh)),
-            df.add(gRight.scale(dh)).add(gUp.scale(dh)),
-            df.subtract(gRight.scale(dh)).add(gUp.scale(dh)),
-            rgba(0xFFFFFF, 1.0), true, TEX_DIAL, 0, 1, 1, 0);
-        // Chunky rotating voxel crimson pointer needle + dark iron center hub
-        double jitter = sv.smoothPressure > 0.55f ? Math.sin(now * 2.8) * (sv.smoothPressure - 0.55f) * 0.065 : 0.0;
-        double ang = Math.PI * (1.15 - Math.clamp(sv.smoothPressure, 0f, 1.08f) * 1.30) + jitter;
-        Vec3 pivot = df.add(forward.scale(0.45 * PX * gs)).add(gUp.scale(-0.8 * PX * gs));
-        Vec3 nDir = gRight.scale(Math.cos(ang)).add(gUp.scale(Math.sin(ang)));
-        Vec3 nSide = gRight.scale(-Math.sin(ang)).add(gUp.scale(Math.cos(ang)));
-        voxBoxBasis(glow, pivot.add(nDir.scale(1.4 * PX * gs)), nSide, nDir, forward,
-            1.1 * PX * gs, 3.3 * PX * gs, 0.7 * PX * gs, TEX_VALVE, rgba(0xFF4C3B, 1.0), true);
-        voxBoxBasis(solid, pivot, gRight, gUp, forward, 1.8 * PX * gs, 1.8 * PX * gs, 1.1 * PX * gs, TEX_IRON, white, false);
-        // Glowing red corner alarm pixels when pressure > 80%
-        if (sv.smoothPressure > 0.80f) {
-            double alarm = 0.55 + 0.45 * Math.sin(now * 0.55);
-            for (double sx : new double[]{-3.8 * PX * gs, 3.8 * PX * gs}) {
-                voxBoxBasis(glow, gaugePos.add(gRight.scale(sx)).add(gUp.scale(3.8 * PX * gs)).add(forward.scale(1.8 * PX * gs)),
-                    gRight, gUp, forward, 1.2 * PX * gs, 1.2 * PX * gs, 1.0 * PX * gs, TEX_WHITE, rgba(0xFF3A24, alarm), true);
-            }
-        }
+    private static final Identifier PRESSURE_SCALE=Identifier.fromNamespaceAndPath("copimine","textures/brew/pressure_scale.png");
+    static int dialFrame(float pressure){return Math.clamp(Math.round(63*Math.clamp(pressure,0f,1f)),0,63);}
+    static void drawVoxelBarometer(SubmitNodeCollector collector,List<Face> solid, Vec3 eye, Vec3 p, Vec3 n, BrewSteamState.StillView v, double gs) {
+        final Vec3 r=new Vec3(n.z,0,-n.x),u=new Vec3(0,1,0);final int w=rgba(0xffffff,1);double k=gs;
+        // Stationary square flange, short visibly joined copper neck and a compact chamfered bezel.
+        voxBoxBasis(solid,p.subtract(n.scale(.113*k)),r,u,n,.60*k,.60*k,.23*k,TEX_IRON,w,false);
+        voxBoxBasis(solid,p.subtract(n.scale(.045*k)),r,u,n,.53*k,.53*k,.14*k,TEX_COPPER,w,false);
+        voxBoxBasis(solid,p.add(n.scale(.032*k)),r,u,n,.79*k,.69*k,.155*k,TEX_BRASS,w,false);
+        voxBoxBasis(solid,p.add(n.scale(.032*k)),r,u,n,.69*k,.79*k,.155*k,TEX_BRASS,w,false);
+        // Authoritative 64-position textured front: one opaque, depth-tested surface containing BOTH
+        // enamel scale and pointer. Never let a translucent effect batch cover the markings or hub.
+        final Vec3 f=p.add(n.scale(.123*k));final double h=.355*k;final int frame=dialFrame(v.smoothPressure);
+        final float left=(32*(frame%8)+.5f)/256f,right=(32*(frame%8)+31.5f)/256f,top=(32*(frame/8)+.5f)/256f,base=(32*(frame/8)+31.5f)/256f;
+        final Face plate=new Face(f.subtract(r.scale(h)).subtract(u.scale(h)),f.add(r.scale(h)).subtract(u.scale(h)),f.add(r.scale(h)).add(u.scale(h)),f.subtract(r.scale(h)).add(u.scale(h)),w,false,false,0,left,top,right,base);
+        collector.submitCustomGeometry(new PoseStack(),RenderTypes.entitySolid(PRESSURE_SCALE),(pose,buf)->emitFace(pose,buf,eye,plate,0x00e000d0));
     }
 
     private void draw(SubmitNodeCollector out, Vec3 eye, double now) {
@@ -1346,9 +1342,9 @@ public final class BrewLabClient implements ClientModInitializer {
                     var dir=seat.dir();
                     Vec3 normal=new Vec3(dir.getStepX(),0,dir.getStepZ());
                     double rise=deploy(sv,now);
-                    double scale=(f.shell().size()>=6?1.19:.97)*(.48+.52*rise);
-                    var center=Vec3.atCenterOf(seat.block()).add(normal.scale(.476+.195*rise));
-                    drawVoxelBarometer(trFaces,emFaces,center,normal,sv,now,scale);
+                    double scale=(f.shell().size()>=6?1.12:1.04)*(.68+.32*rise);
+                    var center=Vec3.atCenterOf(seat.block()).add(normal.scale(.515+.105*rise));
+                    drawVoxelBarometer(out,trFaces,eye,center,normal,sv,scale);
                 }
             }
             module(trFaces, emFaces, sv, eye, now);

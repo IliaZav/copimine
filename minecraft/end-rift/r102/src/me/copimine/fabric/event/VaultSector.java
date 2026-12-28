@@ -2,7 +2,7 @@ package me.copimine.fabric.event;
 
 import net.minecraft.world.phys.Vec3;
 
-/** Twelve bays, three equidistant strikes. Stepping on a rescue seal grounds all three. */
+/** Three telegraphed fissure sectors rotate among twelve bays. Safe geometry is outside the impact, never a pickup. */
 public final class VaultSector {
     public static final int WIND=144, HIT=220, END=254;
     public static final double ARC=Math.PI/15, INNER=.38, OUTER=.93;

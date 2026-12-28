@@ -9,7 +9,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
-/** One encounter clock. Positive ages are server ticks, and only the server awards a seal. */
+/** One encounter clock. Positive ages are server ticks. The old three pickup wire fields are retained for ABI only; the server always sends [], -1, 0. */
 public record ArenaFrame(long generation,long tick,String dimension,int entity,int phase,int cast,
                          int age,int duration,int impact,int family,int engaged,Vec3 center,double radius,
                          List<Vec3> seals,int claimed,int returnAge,SealClock clock) implements CustomPacketPayload {

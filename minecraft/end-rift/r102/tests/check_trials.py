@@ -33,15 +33,12 @@ verify("plate102Ready", "none.log", "BOSS_III_NATIVE PASS .*participants=10 .*pl
        "KILN_WALL_RESTORE .*unrelatedPreserved=0", "BOSS_III_NATIVE SPLASH_POOL_DAMAGE")
 verify("cold102Ready", "first.log", "BOSS_III_NATIVE COLD_CHECKPOINT")
 verify("cold102Ready", "resume.log", "BOSS_III_NATIVE COLD_NATIVE_PASS")
-vault = verify("live102Sector", "play.log", "MAP_NATIVE PASS halls=2", "R81_VAULT radius=58.0 seals=3",
-       "R102_SECTOR_PEER registered=true cycle=1", "R102_SECTOR_STRIKE players=1",
-       "R81_SEAL_COLLECT", "R81_OUTER_RESCUE PASS hp=17.0", "MAP_NATIVE VICTORY PASS portal=9",
-       "MAP_NATIVE CROSS minecraft:the_end")
-cycles = vault.split("R81_VAULT radius=58.0")[1:]
-assert len(cycles) >= 3 and "R81_SEAL_COLLECT" in cycles[0] and "R102_SECTOR_STRIKE" not in cycles[0]
-assert any(f"R102_SECTOR_PEER registered=true cycle={i}" in cycles[i]
-           and "R102_SECTOR_STRIKE players=1" in cycles[i] for i in (1, 2))
-print("R102_SECTOR_NATIVE PASS cancelledFirst=true hitAfterWarning=true")
+vault = verify("live102Sector", "play.log", "MAP_NATIVE PASS halls=2", "R104_SECTOR_PAIR_PASS insideDamaged=true outsideSafe=true noHeal=true",
+       "R104_SECTOR_MEASURE .*role=inside .*hpAndAbsorptionDelta=0[.][0-9]*[1-9]", "R104_SECTOR_MEASURE .*role=outside .*hpAndAbsorptionDelta=0[.]0",
+       "MAP_NATIVE VICTORY PASS portal=9", "MAP_NATIVE CROSS minecraft:the_end")
+if any(name in vault for name in ("R81_SEAL_COLLECT", "R81_OUTER_RESCUE PASS")):
+    raise AssertionError("Rejected IV heal/cancel path is active")
+print("R104_SECTOR_NATIVE PASS inside hit, outside safe, no rescue")
 verify("live102Sector", "resume.log", "Done ", "Saving chunks for level")
 if (root / "live102Sector/mods/test-only.jar").exists():
     raise AssertionError("Remove QA fixture from map before restart")

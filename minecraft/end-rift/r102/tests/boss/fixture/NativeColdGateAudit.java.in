@@ -1,0 +1,18 @@
+package me.copimine.fabric.event;
+import me.copimine.endevent.domain.EventPhase;
+import net.fabricmc.api.DedicatedServerModInitializer;import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;import net.minecraft.core.BlockPos;import net.minecraft.world.phys.AABB;import java.nio.file.*;import java.util.*;import java.security.*;
+public final class ColdGateAudit implements DedicatedServerModInitializer {
+ static String hash(Path p)throws Exception{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(p)));}
+ static void check(boolean t,String msg){if(!t)throw new IllegalStateException(msg);}
+ boolean done;int start=-1,matched;
+ public void onInitializeServer(){ServerTickEvents.END_SERVER_TICK.register(s->{if(done)return;try{var cwd=Path.of("").toAbsolutePath();check(Files.isRegularFile(cwd.resolve("private-cold-victory.marker"))&&"127.0.0.1".equals(s.getLocalIp()),"private cold fixture only");var w=s.overworld();var r=RiftService.get();if(start<0){start=s.getTickCount();s.getCommands().performPrefixedCommand(s.createCommandSourceStack(),"forceload add 1976 1976 2120 2120");return;}int age=s.getTickCount()-start;if(age<60)return;check(age<480,"timed out observing all prior statues");if(age%20!=0)return;
+ var props=new Properties();try(var in=Files.newInputStream(cwd.resolve("prior-authoritative.properties"))){props.load(in);}
+ for(String name:new String[]{"rewards.log","pending-rewards.tsv","iv-abyss/iv-victory-gate.receipt","arena-phase-bridge/phase-bridge-receipt.tsv"})check(hash(cwd.resolve("config/copimine").resolve(name)).equals(props.getProperty(name)),"changed receipt "+name);
+ check(r.phase()==EventPhase.UNLOCKED&&me.copimine.fabric.world.WorldModule.endOpen(),"end no longer unlocked");
+ List<String> rows=Files.readAllLines(cwd.resolve("config/copimine/iv-abyss/iv-victory-gate.tsv"));int gates=0;for(var row:rows){if(row.isBlank()||row.startsWith("#"))continue;var v=row.split("\t");var pos=new BlockPos(Integer.parseInt(v[0]),Integer.parseInt(v[1]),Integer.parseInt(v[2]));check(w.getBlockState(pos).isAir(),"closed gate "+pos);gates++;}
+ var list=w.getEntitiesOfClass(me.copimine.fabric.RiftMobs.Statue.class,new AABB(1960,-35,1960,2130,330,2130));var ids=new TreeSet<String>();for(var statue:list)ids.add(statue.getUUID().toString());var expected=new TreeSet<String>(Files.readAllLines(cwd.resolve("prior-statue-uuids.txt")));
+ if(ids.size()<expected.size()){System.out.println("R104_COLD_WAIT loaded="+ids.size()+" expected="+expected.size());return;}
+ check(ids.equals(expected)&&list.size()==expected.size(),"wrong or duplicate statue identities");check(gates==35,"signed gate count");int portals=0,frames=0;for(int x=2109;x<=2123;x++)for(int z=2041;z<=2055;z++)for(int y=68;y<=78;y++){var bs=w.getBlockState(new BlockPos(x,y,z));if(bs.is(net.minecraft.world.level.block.Blocks.END_PORTAL))portals++;if(bs.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME))frames++;}check(portals==9&&frames==12,"wrong post-victory portal "+portals+"/"+frames);
+ if(++matched>=4){System.out.println("R104_COLD_PASS phase="+r.phase()+" endOpen=true signedGates="+gates+" identicalStatueUuids="+ids.size()+" portal=9 frames=12 rewardAndGateReceipts=4/4 noNewAction=true persistedChecks="+matched);done=true;s.halt(false);}
+ }catch(Throwable e){e.printStackTrace();System.out.println("R104_COLD_FAIL "+e);done=true;s.halt(false);}});}
+}

@@ -8,7 +8,7 @@ public final class BytecodeCheck {
  public static void main(String[] args) throws Exception {
   int methods=0;
   var links=new TreeMap<String,Integer>();
-  try(var z=new ZipFile("CopiMine-R102.jar");var old=new ZipFile("CopiMine-R83.jar")){
+  try(var z=new ZipFile(args.length>0?args[0]:"CopiMine-R104.jar");var old=new ZipFile("CopiMine-R83.jar")){
    var targets=new TreeSet<>(Files.readAllLines(Path.of("release102/overlay.txt")));
    for(var entry:Collections.list(z.entries())){
     String n=entry.getName();
@@ -24,10 +24,13 @@ public final class BytecodeCheck {
      if((m.access&(Opcodes.ACC_ABSTRACT|Opcodes.ACC_NATIVE))!=0)continue;
      for(var ins:m.instructions)if(ins instanceof MethodInsnNode call){
       String edge=c.name.substring(c.name.lastIndexOf('/')+1)+"->"+call.owner.substring(call.owner.lastIndexOf('/')+1)+"."+call.name;
+      if(Set.of("ArenaSpectacle->InfernalCourt.furnace","ArenaSpectacle->InfernalCourt.cast","RiftVisuals->InfernalCourt.eclipse",
+        "FinaleCoda->InfernalCourt.eclipse","ArenaSpectacle->GuardianRegalia.emit","ArenaSpectacle->Meridian.emit","ArenaSpectacle->AstralVault.architecture",
+        "ArenaResonance->ServerPlayer.heal").contains(edge))throw new AssertionError("Rejected path "+edge);
       if(Set.of("SealSceneCamera->Procession.blend","SealSceneCamera->Procession.sample",
         "EchoDuel->EchoTacticalRead.flank","RamRhythm->SiegeCraft.runup","SiegeEncounter->SiegeCraft.emit",
-        "ArenaSpectacle->InfernalCourt.furnace","ArenaSpectacle->InfernalCourt.cast",
-        "RiftVisuals->InfernalCourt.eclipse","FinaleCoda->InfernalCourt.eclipse").contains(edge))
+        "ArenaSpectacle->InfernalCourt.shackles","ArenaSpectacle->Sovereign.sectors",
+        "AstralVault->Sovereign.mantle","RiftVisuals->AstralVault.facet").contains(edge))
         links.merge(edge,1,Integer::sum);
      }
      try {

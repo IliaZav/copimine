@@ -54,38 +54,19 @@ public final class ArenaSpectacle implements ClientModInitializer {
         };
         Vec3 pos=g==null?f.center():g.getPosition(partial);
         double height=g==null?8:Math.clamp(g.getBbHeight(),2.4,11);
-        if(f.phase()==2)InfernalCourt.furnace(sink,f,dt,fade);
-        if(f.phase()==3&&f.engaged()>0){
-            double t=f.engaged()+dt;
-            double u=AstralVault.sat((f.age()+dt)/Math.max(1,f.duration()));
-            double power=f.clock().wind()>0?Sovereign.power(f.clock(),dt):Math.sin(Math.PI*u);
-            Sovereign.sectors(sink,f,dt,fade);
-            Meridian.emit(sink,f.center(),f.radius(),40,t,1,fade,f.family(),power);
-            InfernalCourt.coronation(sink,f,t,fade);
-            AstralVault.horizonCrown(sink,f.center(),f.radius(),t,f.family(),fade);
-            AstralVault.architecture(sink,f.center(),f.radius(),40,t,1,f.family(),1,fade);
-            if(g!=null&&f.family()>0)AstralVault.surge(sink,f,pos.add(0,height*.85,0),dt,fade);
-            double age=(Math.max(1,f.engaged())-1)%400+dt;
-            double visible=AstralVault.ease(age/16)*(1-AstralVault.ease((age-355)/17))*fade;
-            for(int i=0;i<f.seals().size();i++){
-                double opacity=f.claimed()<0?visible:visible*(1-AstralVault.ease((f.returnAge()+dt)/7));
-                AstralVault.seal(sink,f.seals().get(i),i,t,opacity,i==f.claimed(),pos.add(0,height*.68,0),f.returnAge()+dt);
-            }
-        }
-        if(g!=null && f.phase()==3 && f.engaged()==0 && f.cast()==16){
+        if(f.phase()==3 && f.engaged()>0)Sovereign.sectors(sink,f,dt,fade);
+        if(g!=null && g.phase()==3 && f.phase()==3 && f.engaged()==0 && f.cast()==16){
             double unfolding=AstralVault.ease(((f.age()+dt)/Math.max(1,f.duration())-.57)/.32);
             Sovereign.mantle(sink,pos,Math.toRadians(g.getYRot(partial)),height,g.tickCount+partial,
                 unfolding,0,me.copimine.fabric.event.SealClock.IDLE,0,fade);
         }
-        if(g!=null&&f.cast()!=16&&(f.phase()!=3||f.engaged()>0))
+        if(g!=null&&g.phase()==f.phase()&&f.cast()!=16&&(f.phase()!=3||f.engaged()>0))
         {
             double yaw=Math.toRadians(g.getYRot(partial));
             // Entity metadata and arena packets arrive independently. Keep armour on the live skeleton.
             boolean synced=g.cast()==f.cast()&&dt<18;
             if(synced&&f.phase()==2&&f.cast()==27)InfernalCourt.shackles(sink,f,pos,yaw,f.age()+dt,fade);
             AstralVault.body(sink,f,pos,yaw,height,dt,g.tickCount+partial,fade);
-            GuardianRegalia.emit(sink,f,pos,yaw,height,dt,fade);
-            if(synced)InfernalCourt.cast(sink,f,pos,yaw,height,dt,fade);
         }
         submit(out,eye,solid,false);submit(out,eye,light,true);
     }

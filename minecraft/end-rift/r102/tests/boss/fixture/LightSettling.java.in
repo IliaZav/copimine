@@ -1,0 +1,17 @@
+package qa.copimine.r104;
+import net.minecraft.core.BlockPos;import net.minecraft.server.MinecraftServer;import net.minecraft.world.level.LightLayer;
+import org.spongepowered.asm.mixin.*;import org.spongepowered.asm.mixin.injection.*;import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+@Mixin(targets="me.copimine.fabric.event.FullBridgeTrial", remap=false)abstract class LightSettling{
+ @Unique private int r104$start=-1;@Unique private static final int[][] r104$sample={{-48,72,-22},{-47,72,-24},{-46,72,-28},{-46,72,-26},{-45,72,-16},{-44,72,-8},{-44,72,-7},{-44,72,-6},{-44,72,-5},{-44,72,-4},{-44,72,-2},{-44,72,-1},{-44,72,1},{-44,72,2},{-44,72,4},{-44,72,5},{-44,72,6},{-44,72,7},{-44,72,8},{-43,72,-12},{-43,72,-11},{-43,72,-10},{-43,72,-9},{-43,72,-8},{-43,72,-7},{-43,72,-6},{-43,72,-5},{-43,72,-4},{-43,72,-3},{-43,72,-2},{-43,72,-1},{-43,72,0},{-43,72,1},{-43,72,2},{-43,72,3},{-43,72,4},{-43,72,5},{-43,72,6},{-43,72,7},{-43,72,8}};
+ @Inject(method="tick(Lnet/minecraft/server/MinecraftServer;)V",at=@At(value="INVOKE",target="Lme/copimine/fabric/event/OpenAbyssReviewServer;verify(Z)V"),cancellable=true)
+ private void r104$sample(MinecraftServer s,CallbackInfo cb){
+  int now=s.getTickCount();if(r104$start<0)r104$start=now;int t=now-r104$start;
+  if(t==0||t==20||t==80||t==160||t==200){int lo=16,hi=-1,ready=0,loaded=0;var w=s.overworld();
+   for(var xyz:r104$sample){var p=new BlockPos(xyz[0],xyz[1],xyz[2]);var chunk=w.getChunkSource().getChunkNow(p.getX()>>4,p.getZ()>>4);if(chunk==null)continue;loaded++;if(chunk.isLightCorrect())ready++;int light=w.getBrightness(LightLayer.BLOCK,p);lo=Math.min(lo,light);hi=Math.max(hi,light);}
+   System.out.println("R104_LIGHT_SETTLE elapsed="+t+" sample="+r104$sample.length+" loaded="+loaded+" lightCorrect="+ready+" engineWork="+w.getChunkSource().getLightEngine().hasLightWork()+" range="+lo+".."+hi);
+  }
+  // Wait a fixed interval after placing 42k+ blocks in the synthetic/test map.
+  // Never wait on a desired brightness, change lights, touch blocks, or bypass verify().
+  if(t<200)cb.cancel();
+ }
+}

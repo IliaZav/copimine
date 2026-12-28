@@ -13,7 +13,7 @@ import net.minecraft.world.InteractionHand;
 import me.copimine.endevent.domain.EventPhase;
 
 public final class MapTrial implements DedicatedServerModInitializer {
- int vaultTicks, rescueTicks; Vec3 outer; boolean healed;
+ int vaultTicks;
  static Object field(Object v,String name)throws Exception{
   var f=(v instanceof Class<?> c?c:v.getClass()).getDeclaredField(name);f.setAccessible(true);return f.get(v instanceof Class<?>?null:v);
  }
@@ -102,21 +102,12 @@ public final class MapTrial implements DedicatedServerModInitializer {
     check(r.phase()!=EventPhase.RECOVERY_REQUIRED,"unexpected recovery "+r.statusLine());
     var actor=r.bossMob();
     if(actor!=null&&actor.phase()==3&&r.bossVulnerable(actor))vaultTicks++;
-    if(outer!=null&&!healed){
-     if(p.getHealth()>=p.getMaxHealth()-3.01f){
-      healed=true;
-      System.out.println("R81_OUTER_RESCUE PASS hp="+p.getHealth()+" radius="+outer.distanceTo(new Vec3(2048.5,72,2048.5)));
-     }else{
-      check(++rescueTicks<105,"no server heal at outer seal");
-      p.connection.teleport(outer.x,outer.y-.045,outer.z,0,0);p.setOnGround(true);return;
-     }
-    }
     p.setHealth(p.getMaxHealth());p.getFoodData().setFoodLevel(20);
     if(t%250==0)System.out.println("MAP_NATIVE BOSS tick="+t+" phase="+r.phase()+" radius="+r.bossArena().radius()+" player="+p.position()+" actor="+(r.bossMob()==null?"none":r.bossMob().phase()+"/"+r.bossMob().cast()+"/"+r.bossMob().getHealth()+"/"+r.bossMob().position()));
     if(r.phase()==EventPhase.UNLOCKED){
      if(unlocked<0){unlocked=t;p.connection.teleport(2112.5,72,2048.5,0,0);}
      if(t-unlocked<60)return;
-     check(healed&&FinalRoomPortal.complete&&fourth>0&&me.copimine.fabric.world.WorldModule.endOpen(),"physical victory portal failed");
+     check(FinalRoomPortal.complete&&fourth>0&&me.copimine.fabric.world.WorldModule.endOpen(),"physical victory portal failed");
      check(VictoryGateRuntime.nativeOpened==35,"gate count "+VictoryGateRuntime.nativeOpened);
      for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)check(w.getBlockState(FinalRoomPortal.center.offset(x,0,z)).is(Blocks.END_PORTAL),"bad portal");
      System.out.println("MAP_NATIVE VICTORY PASS portal=9 gates=35 official="+r.state().official+" radius="+r.bossArena().radius());
@@ -144,28 +135,10 @@ public final class MapTrial implements DedicatedServerModInitializer {
     }
     if(!r.bossVulnerable(g))return;
     if(g.phase()==2&&t-from<3600)return;
-    if(g.phase()==3&&!healed&&++rescueTicks==32){
-     var arena=r.bossArena();
-     var c=new Vec3(arena.x(),arena.y(),arena.z());
-     var options=ArenaResonance.choose(w,c,arena.radius(),r.bossGeneration(),0);
-     check(!options.isEmpty(),"no safe outer seals");
-     outer=options.getFirst();
-     check(outer.distanceTo(c)>arena.radius()*.6,"seal too close to core");
-     p.connection.teleport(outer.x,outer.y-.045,outer.z,0,0);p.setOnGround(true);
-     p.setHealth(p.getMaxHealth()-6);return;
-    }
-    // After healing in cycle zero, stand inside a real marked lane in two later cycles.
-    // The test peer registers the same payload as a modded player. No edits to damage or warning state.
-    if(g.phase()==3&&healed&&vaultTicks<1050){
+    if(g.phase()==3&&vaultTicks<1050){
      check(net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,ArenaFrame.ID),"vault payload missing");
-     int age=VaultSector.age(vaultTicks);
-     if(vaultTicks>=400&&age>=VaultSector.WIND-15&&age<=VaultSector.HIT+5){
-      var a=r.bossArena();
-      double angle=VaultSector.bearing(r.bossGeneration(),vaultTicks,0);
-      var dest=new Vec3(a.x()+Math.cos(angle)*a.radius()*.55,a.y(),a.z()+Math.sin(angle)*a.radius()*.55);
-      if(age==VaultSector.WIND)System.out.println("R102_SECTOR_PEER registered=true cycle="+vaultTicks/400);
-      if(p.position().distanceToSqr(dest)>1)p.connection.teleport(dest.x,dest.y,dest.z,0,0);
-     }else if(p.position().distanceToSqr(2048.5,72,2048.5)>16)p.connection.teleport(2048.5,72,2048.5,0,0);
+     // The separate, optional positioning witness measures the actual before/after health
+     // around ArenaResonance.sectors. Alternate adjacent safe/unsafe spaces without any pickups.
      return;
     }
     if(g.phase()==3&&t-fourth<1100)return;

@@ -35,49 +35,14 @@ public final class VaultCheck {
             58,family,134,ORIGIN,58,List.of(ORIGIN.add(45,0,0)),-1,0);
     }
     public static void main(String[] args){
-        int max=0;
-        var patterns=new HashSet<Long>();
-        for(int quality=0;quality<=1;quality++){
-            for(int family=0;family<=6;family++){
-                var a=new Sample();
-                AstralVault.architecture(a,ORIGIN,58,40,43.25,1,family,quality,1);
-                require(a.sectors==4095&&a.top>29&&a.extent>50,"vault coverage "+a.sectors);
-                if(quality==1)patterns.add(a.fingerprint);
-                if(family>0){
-                    var charge=new Sample();
-                    AstralVault.surge(charge,frame(3,family,26),ORIGIN.add(0,8,0),.5,1);
-                    require(charge.top>14&&charge.extent>14,"charge");
-                    var release=new Sample();
-                    AstralVault.surge(release,frame(3,family,100),ORIGIN.add(0,8,0),.5,1);
-                    require(release.top>14&&charge.fingerprint!=release.fingerprint,"release");
-                }
-                max=Math.max(max,a.count);
-            }
+        for(int quality=0;quality<=1;quality++)for(int family=0;family<=6;family++){
+            var a=new Sample();AstralVault.architecture(a,ORIGIN,58,40,43.25,1,family,quality,1);
+            AstralVault.surge(a,frame(3,family,26),ORIGIN.add(0,8,0),.5,1);
+            require(a.count==0,"rejected architecture or energy river");
             var end=new SealVictoryFrame(1,1,1,1,1,2,10,2051,72,2048,0,2048.5,2048.5,112,58,false);
-            for(int i=0;i<=600;i+=3){
-                var intro=new Sample();
-                RiftVisuals.drawRibs(intro,1,2048.5,2048.5,112,58,40,i,false,2,1,quality);
-                if(i<112)require(intro.count==0,"early intro");
-                if(i>=390&&i<524)require(intro.sectors==4095,"intro coverage");
-                if(i>405)continue;
-                var outro=new Sample();
-                FinaleCoda.emit(outro,end,i,(x,z)->72.,quality);
-                if(i<100)require(outro.sectors==4095,"victory coverage");
-                if(i>399)require(outro.count==0,"stale coda");
-            }
+            for(int t=0;t<=600;t+=6){var extra=new Sample();FinaleCoda.emit(extra,end,t,(x,z)->72.,quality);require(extra.count==0,"extraneous finale overlay");}
         }
-        require(patterns.size()==7,"duplicate spell response");
-        for(int phase=0;phase<4;phase++){
-            var body=new Sample();
-            AstralVault.body(body,frame(phase,1,58),ORIGIN,.72,7.2,.25,200,1);
-            require(body.count>=32,"body phase "+phase);
-        }
-        var seal=new Sample();
-        AstralVault.seal(seal,ORIGIN,0,32,1,false,ORIGIN,0);
-        require(seal.extent>=2.25&&seal.top>10,"seal");
-        var expired=new Sample();
-        AstralVault.seal(expired,ORIGIN,0,80,0,true,ORIGIN,31);
-        require(expired.count==0,"late seal");
-        System.out.println("VAULT_CHECK PASS phases=4 sectors=12 families=6 detail=2 radius=58 maxArchFaces="+max+" clientLaunched=false");
+        for(int phase=0;phase<4;phase++){var b=new Sample();AstralVault.body(b,frame(phase,1,58),ORIGIN,.72,7.2,.25,200,1);require(phase==3?b.count>100:b.count==0,"phase-specific kagune");}
+        System.out.println("VAULT_CHECK PASS approved IV mantle, 0 decorative arches, 0 Coda overlays");
     }
 }

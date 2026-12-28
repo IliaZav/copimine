@@ -72,17 +72,8 @@ public final class BrewBlueprintModule implements DedicatedServerModInitializer 
         });
     }
 
-    private static int giveBlueprint(ServerPlayer player, int preset) {
-        if(!me.copimine.fabric.auth.AuthModule.isAuthenticated(player))return 0;
-        ItemStack item = createBlueprintItem(preset);
-        if (!player.getInventory().add(item)) {
-            player.level().addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(
-                player.level(), player.getX(), player.getY() + 0.5, player.getZ(), item));
-        }
-        player.sendSystemMessage(Component.literal(
-            "§b[Чертёж]§r Выдан голографический чертёж варочной установки.\n"
-            + "§eПКМ по блоку§r — поставить/снять проекцию · §eПКМ в воздух§r — сменить схему · §eShift+ПКМ§r — повернуть на 90°."
-        ));
-        return 1;
+    private static int giveBlueprint(ServerPlayer player,int preset){
+        return BrewEngineering.give(player,preset);
+
     }
 }

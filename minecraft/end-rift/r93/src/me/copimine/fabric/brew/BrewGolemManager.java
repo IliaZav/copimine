@@ -73,6 +73,7 @@ public final class BrewGolemManager {
         public ItemStack carry = ItemStack.EMPTY;
         public int timer = 0;
         public int moveTicks = 0;
+        public int workRetries = 0;
         public int waxDurability = MAX_WAX_DURABILITY;
         public int rustAccum = 0;
         public boolean wasWaxed = false;
@@ -377,7 +378,7 @@ public final class BrewGolemManager {
                 if (ws.workPos == null) { resetTask(golem, ws); return; }
                 if ((ws.task==TaskKind.VALVE_OPEN||ws.task==TaskKind.VALVE_CLOSE)&&!BrewLabModule.wantsAutoValve(still,now,ws.task==TaskKind.VALVE_OPEN)){resetTask(golem,ws);return;}
                 if (moveToward(golem, ws.workPos, ws, 2.55)) {
-                    golem.getNavigation().stop();
+                    braceFeet(golem);
                     golem.getLookControl().setLookAt(ws.workPos.getX() + 0.5, ws.workPos.getY() + 0.65, ws.workPos.getZ() + 0.5);
                     golem.setState(CopperGolemState.IDLE);
                     golem.setState(CopperGolemState.DROPPING_ITEM);
@@ -388,7 +389,13 @@ public final class BrewGolemManager {
                 }
             }
             case DO_WORK -> {
-                if(!canUseFace(golem,ws.workPos,2.1)||!still.topo.containsStructureBlock(ws.workPos)){BrewWork.send(sl,golem,ws.workPos,BrewWork.CANCEL,1,0);resetTask(golem,ws);return;}
+                if(!still.topo.containsStructureBlock(ws.workPos)){BrewWork.send(sl,golem,ws.workPos,BrewWork.CANCEL,1,0);resetTask(golem,ws);return;}
+                if(!canUseFace(golem,ws.workPos,2.20)){
+                    BrewWork.send(sl,golem,ws.workPos,BrewWork.CANCEL,1,0);
+                    if(++ws.workRetries>3){resetTask(golem,ws);ws.timer=25;return;}
+                    golem.setState(CopperGolemState.IDLE);ws.phase=Phase.MOVE_WORK;ws.moveTicks=0;return;
+                }
+                braceFeet(golem);
                 lookAtWork(golem,ws);
                 if (--ws.timer > 0) return;
                 if(!canUseFace(golem,ws.workPos,2.75)||!still.topo.containsStructureBlock(ws.workPos)){resetTask(golem,ws);return;}
@@ -475,7 +482,10 @@ public final class BrewGolemManager {
             if (chest != null) {
                 ws.task = TaskKind.REFUEL;
                 ws.chestPos = chest;
-                ws.workPos = still.topo.heatBeds().isEmpty() ? still.anchor() : still.topo.heatBeds().getFirst();
+                // Fuel a buried hearth at its connected vat's visible loading mouth;
+                // targeting the middle of solid masonry makes the worker climb then lose sight.
+                BlockPos bed = still.topo.heatBeds().isEmpty() ? still.anchor() : still.topo.heatBeds().getFirst();
+                ws.workPos = still.topo.vats().contains(bed.above()) ? bed.above() : bed;
                 ws.phase = Phase.MOVE_CHEST;
                 ws.moveTicks = 0;
                 return;
@@ -666,6 +676,11 @@ public final class BrewGolemManager {
         golem.getLookControl().setLookAt(p.getX()+.5+dx,p.getY()+dy,p.getZ()+.5+dz);
     }
 
+    /** Cancel residual horizontal path velocity at a workstation; gravity still acts. */
+    private static void braceFeet(CopperGolem g) {
+        g.getNavigation().stop();g.getMoveControl().setWantedPosition(g.getX(),g.getY(),g.getZ(),0);
+        var v=g.getDeltaMovement();g.setDeltaMovement(0,v.y,0);
+    }
     private boolean moveToward(CopperGolem golem, BlockPos target, WorkerState ws, double reach) {
         boolean turn=ws.phase==Phase.MOVE_WORK&&(ws.task==TaskKind.VALVE_OPEN||ws.task==TaskKind.VALVE_CLOSE);
         var mount=golem.level().getBlockState(target);
@@ -676,8 +691,8 @@ public final class BrewGolemManager {
         // blocks away reads as waving. Walk right up to the grip before broadcasting the cue.
         double px=target.getX()+.5+(front==null?0:.86*front.getStepX()),pz=target.getZ()+.5+(front==null?0:.86*front.getStepZ());
         double dx=px-golem.getX(),dz=pz-golem.getZ();
-        double service=turn?(front==null?.76:.17):ws.phase==Phase.MOVE_WORK?1.72:1.78;
-        if(dx*dx+dz*dz<=service*service&&canUseFace(golem,target,Math.min(reach,turn?1.55:2.08)))return true;
+        double service=turn?(front==null?.76:.17):ws.phase==Phase.MOVE_WORK?1.72:1.84;
+        if(golem.onGround()&&dx*dx+dz*dz<=service*service&&canUseFace(golem,target,Math.min(reach,turn?1.55:ws.phase==Phase.MOVE_WORK?2.08:2.40)))return true;
         ws.moveTicks++;
         // PathNavigation may stop up to one voxel short of an adjacent service tile. Walk the last
         // fraction at normal ground speed. Test the next swept box and its support; never teleport or cross a wall.
@@ -692,19 +707,22 @@ public final class BrewGolemManager {
         }
         if(ws.moveTicks==1||ws.moveTicks%15==0){
             // Aim at a real walkable service face, not the solid machine centre. No teleport.
-            var w=(ServerLevel)golem.level();BlockPos best=null;double cost=Double.MAX_VALUE;
-            for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL){for(int dy=-1;dy<=1;dy++){
-                if(front!=null&&side!=front)continue;
-                var foot=target.relative(side).offset(0,dy,0);
-                if(!w.hasChunkAt(foot)||!w.getBlockState(foot).getCollisionShape(w,foot).isEmpty()||!w.getBlockState(foot.above()).getCollisionShape(w,foot.above()).isEmpty()||w.getBlockState(foot.below()).getCollisionShape(w,foot.below()).isEmpty())continue;
-                var sight=net.minecraft.world.phys.Vec3.atBottomCenterOf(foot).add(0,golem.getEyeY()-golem.getY(),0);
-                var from=w.clip(new net.minecraft.world.level.ClipContext(sight,net.minecraft.world.phys.Vec3.atCenterOf(target),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,golem));
-                if(from.getType()!=net.minecraft.world.phys.HitResult.Type.MISS&&!from.getBlockPos().equals(target))continue;
-                double n=golem.distanceToSqr(foot.getX()+.5,foot.getY(),foot.getZ()+.5);
-                if(n<cost){best=foot;cost=n;}
-            }}
-            if(best!=null)golem.getNavigation().moveTo(best.getX()+.5+.18*(target.getX()-best.getX()),best.getY(),best.getZ()+.5+.18*(target.getZ()-best.getZ()),1.05);
-            else golem.getNavigation().moveTo(target.getX()+.5,target.getY(),target.getZ()+.5,1.05);
+            var w=(ServerLevel)golem.level();var valid=new java.util.LinkedHashSet<BlockPos>();
+            double eye=golem.getEyeY()-golem.getY();
+            for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){if(x==0&&z==0||x*x+z*z>3)continue;
+                if(front!=null&&(x!=front.getStepX()||z!=front.getStepZ()))continue;
+                for(int dy=-1;dy<=1;dy++){var foot=target.offset(x,dy,z);
+                    if(!w.hasChunkAt(foot)||!w.getBlockState(foot).getCollisionShape(w,foot).isEmpty())continue;
+                    var support=w.getBlockState(foot.below()).getCollisionShape(w,foot.below());if(support.isEmpty())continue;
+                    double surface=foot.getY()-1+support.max(net.minecraft.core.Direction.Axis.Y);
+                    var center=new net.minecraft.world.phys.Vec3(foot.getX()+.5,surface,foot.getZ()+.5);
+                    if(!w.noCollision(golem,golem.getBoundingBox().move(center.subtract(golem.position()))))continue;
+                    var sight=center.add(0,eye,0);if(sight.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(target))>4.70)continue;
+                    var ray=w.clip(new net.minecraft.world.level.ClipContext(sight,net.minecraft.world.phys.Vec3.atCenterOf(target),net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,golem));
+                    if(ray.getType()==net.minecraft.world.phys.HitResult.Type.MISS||target.equals(ray.getBlockPos()))valid.add(foot);
+                }}
+            // A single multi-target search avoids repeatedly choosing the nearest obstructed face.
+            if(!valid.isEmpty()){var path=golem.getNavigation().createPath(valid,0);if(path!=null&&path.canReach())golem.getNavigation().moveTo(path,1.05);}
         }
         golem.getLookControl().setLookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
         // Gentle fallback if trapped by custom basement geometry while still inside factory area
@@ -722,6 +740,7 @@ public final class BrewGolemManager {
         ws.chestPos = null;
         ws.workPos = null;
         ws.wantedIngredient = null;
+        ws.workRetries=0;
         ws.moveTicks = 0;
         golem.clearOpenedChestPos();
         golem.setState(CopperGolemState.IDLE);

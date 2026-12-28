@@ -35,7 +35,7 @@ public final class BrewBlueprintClient implements ClientModInitializer {
     private static final Identifier WHITE = Identifier.fromNamespaceAndPath("copimine", "textures/effect/white.png");
     private static final int FULL_LIGHT = 0x00F000F0;
 
-    private record Entry(int x, int y, int z, String blockId, int colorRgb, String label) {}
+    record Entry(int x, int y, int z, String blockId, int colorRgb, String label) {}
 
     private static final String[] PRESET_NAMES = {
         "Стандартная (3 котла)",
@@ -51,6 +51,8 @@ public final class BrewBlueprintClient implements ClientModInitializer {
         buildScrubber()
     );
 
+    static List<Entry> engineerPreset(int n){return PRESETS.get(Math.clamp(n,0,PRESETS.size()-1));}
+    static String engineerName(int n){return PRESET_NAMES[Math.clamp(n,0,PRESETS.size()-1)];}
     private static BlockPos anchor;
     private static int presetIndex = 0;
     private static int heldPreset=-1;
@@ -352,7 +354,7 @@ public final class BrewBlueprintClient implements ClientModInitializer {
         });
     }
 
-    private static void emitBox(PoseStack.Pose p, VertexConsumer vc, double x0, double y0, double z0, double x1, double y1, double z1, int col) {
+    static void emitBox(PoseStack.Pose p, VertexConsumer vc, double x0, double y0, double z0, double x1, double y1, double z1, int col) {
         quad(p, vc, x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0, 0, 1, 0, col);
         quad(p, vc, x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1, 0, -1, 0, col);
         quad(p, vc, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, 0, 0, -1, col);

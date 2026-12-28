@@ -44,16 +44,19 @@ foreach ($test in 'full','map','route','wave') { python "r102/tests/build_$test.
 foreach ($test in 'package_check','glsl_check','verify_release','verify_motion','verify_all','run_brew_trial') { python "r102/tests/$test.py" }
 foreach ($scene in 'recipes','capacity','cold') { python r102/tests/matrix_headless.py $scene }
 python r102/trial.py full102Final 10 none
-python r102/trial.py live102Ready 1 play
-Rename-Item -LiteralPath live102Ready/mods/test-only.jar -NewName test-only.off
-python r102/trial.py live102Ready 0 resume
+python r102/trial.py live102Sector 1 play
+Rename-Item -LiteralPath live102Sector/mods/test-only.jar -NewName test-only.off
+python r102/trial.py live102Sector 0 resume
 python r102/trial.py plate102Ready 10 none
 python r102/trial.py route102Ready 1 play
 foreach ($prefix in 'cold','w6','w7') {
   python r102/trial.py "${prefix}102Ready" 1 first
   python r102/trial.py "${prefix}102Ready" 1 resume
 }
+python r102/trial.py grim102Ready 0 play
 python r102/tests/check_trials.py
 ```
+
+Стенд live102Sector регистрирует канал кадра арены на серверном боте, сначала подбирает печать, затем заходит в зону следующего удара. Проверяется факт урона, отрисовка клиентом в тест не входит.
 
 Отдельный прогон grim102Ready 0 play использует приватную копию event.properties как release102/prior-event.private и Grim как release102/qa-grim-only.jar. Тестовые игроки ходят через серверные обработчики. Прогон без клиента не подтверждает отображение эффектов на GPU.

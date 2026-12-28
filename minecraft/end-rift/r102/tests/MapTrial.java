@@ -13,7 +13,7 @@ import net.minecraft.world.InteractionHand;
 import me.copimine.endevent.domain.EventPhase;
 
 public final class MapTrial implements DedicatedServerModInitializer {
- int rescueTicks; Vec3 outer; boolean healed;
+ int vaultTicks, rescueTicks; Vec3 outer; boolean healed;
  static Object field(Object v,String name)throws Exception{
   var f=(v instanceof Class<?> c?c:v.getClass()).getDeclaredField(name);f.setAccessible(true);return f.get(v instanceof Class<?>?null:v);
  }
@@ -59,7 +59,7 @@ public final class MapTrial implements DedicatedServerModInitializer {
    if(stage==0){
     check(HallRun.enabled&&DungeonRiftEntry.mapped(w),"route not loaded");
     geometry(w,r);
-    f.w=w;q=f.connect(s,"RouteTester",new Vec3(1945.5,72,2023.5));f.kit(q.p);q.p.connection.handleCustomPayload(new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket(new net.fabricmc.fabric.impl.networking.RegistrationPayload(net.fabricmc.fabric.impl.networking.RegistrationPayload.REGISTER,List.of(me.copimine.fabric.Protocol.State.ID.id(),me.copimine.fabric.SealSceneFrame.ID.id(),me.copimine.fabric.SealVictoryFrame.ID.id(),me.copimine.fabric.SealTentacleStrikeFrame.TYPE.id(),me.copimine.ivabyss.VaultFrame.ID.id(),me.copimine.ivabyss.AbyssFrame.ID.id(),me.copimine.fabric.OverloadSceneFrame.ID.id(),me.copimine.fabric.InfernoFrame.ID.id(),me.copimine.fabric.GuardianGeyserFrame.TYPE.id(),me.copimine.fabric.HealSeverWire.Frame.TYPE.id()))));stage=1;
+    f.w=w;q=f.connect(s,"RouteTester",new Vec3(1945.5,72,2023.5));f.kit(q.p);q.p.connection.handleCustomPayload(new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket(new net.fabricmc.fabric.impl.networking.RegistrationPayload(net.fabricmc.fabric.impl.networking.RegistrationPayload.REGISTER,List.of(ArenaFrame.ID.id(),me.copimine.fabric.Protocol.State.ID.id(),me.copimine.fabric.SealSceneFrame.ID.id(),me.copimine.fabric.SealVictoryFrame.ID.id(),me.copimine.fabric.SealTentacleStrikeFrame.TYPE.id(),me.copimine.ivabyss.VaultFrame.ID.id(),me.copimine.ivabyss.AbyssFrame.ID.id(),me.copimine.fabric.OverloadSceneFrame.ID.id(),me.copimine.fabric.InfernoFrame.ID.id(),me.copimine.fabric.GuardianGeyserFrame.TYPE.id(),me.copimine.fabric.HealSeverWire.Frame.TYPE.id()))));stage=1;
     s.getCommands().performPrefixedCommand(s.createCommandSourceStack(),"tick rate 90");
     return;
    }
@@ -100,6 +100,8 @@ public final class MapTrial implements DedicatedServerModInitializer {
    }
    if(stage==6){
     check(r.phase()!=EventPhase.RECOVERY_REQUIRED,"unexpected recovery "+r.statusLine());
+    var actor=r.bossMob();
+    if(actor!=null&&actor.phase()==3&&r.bossVulnerable(actor))vaultTicks++;
     if(outer!=null&&!healed){
      if(p.getHealth()>=p.getMaxHealth()-3.01f){
       healed=true;
@@ -151,6 +153,20 @@ public final class MapTrial implements DedicatedServerModInitializer {
      check(outer.distanceTo(c)>arena.radius()*.6,"seal too close to core");
      p.connection.teleport(outer.x,outer.y-.045,outer.z,0,0);p.setOnGround(true);
      p.setHealth(p.getMaxHealth()-6);return;
+    }
+    // After healing in cycle zero, stand inside a real marked lane in two later cycles.
+    // The test peer registers the same payload as a modded player. No edits to damage or warning state.
+    if(g.phase()==3&&healed&&vaultTicks<1050){
+     check(net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(p,ArenaFrame.ID),"vault payload missing");
+     int age=VaultSector.age(vaultTicks);
+     if(vaultTicks>=400&&age>=VaultSector.WIND-15&&age<=VaultSector.HIT+5){
+      var a=r.bossArena();
+      double angle=VaultSector.bearing(r.bossGeneration(),vaultTicks,0);
+      var dest=new Vec3(a.x()+Math.cos(angle)*a.radius()*.55,a.y(),a.z()+Math.sin(angle)*a.radius()*.55);
+      if(age==VaultSector.WIND)System.out.println("R102_SECTOR_PEER registered=true cycle="+vaultTicks/400);
+      if(p.position().distanceToSqr(dest)>1)p.connection.teleport(dest.x,dest.y,dest.z,0,0);
+     }else if(p.position().distanceToSqr(2048.5,72,2048.5)>16)p.connection.teleport(2048.5,72,2048.5,0,0);
+     return;
     }
     if(g.phase()==3&&t-fourth<1100)return;
     p.getInventory().setSelectedSlot(0);

@@ -1,6 +1,6 @@
 from pathlib import Path
 import collections
-for test in ('live102Ready',):
+for test in ('live102Sector',):
     d=Path(test)/'CopiMine/dimensions/minecraft/overworld/region'
     import nbtlib,zlib,io,pathlib,numpy as np,collections
 

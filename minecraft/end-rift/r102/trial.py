@@ -88,5 +88,7 @@ with (trial/(cold+'.log')).open('wb') as log:
  if p.returncode:sys.exit(p.returncode)
  text=(trial/(cold+'.log')).read_text(encoding="utf-8",errors="replace")
  expected=('Done (' if members=='0' else 'FULL_NATIVE PASS' if name.startswith('full') else 'ROUTE_NATIVE PASS' if name.startswith('route') else 'MAP_NATIVE CROSS minecraft:the_end' if name.startswith('live') else 'BOSS_III_NATIVE COLD_CHECKPOINT' if cold=='first' else 'BOSS_III_NATIVE COLD_NATIVE_PASS' if cold=='resume' else 'BOSS_III_NATIVE PASS')
+ if name.startswith('live') and members!='0':
+  assert 'R102_SECTOR_PEER registered=true cycle=1' in text and 'R102_SECTOR_STRIKE players=1' in text, 'sector missed'
  if name.startswith(('w6','w7')):expected=name[:2].upper()+'_NATIVE '+('COLD_CUT' if cold=='first' else 'PASS')
  if expected not in text or 'NATIVE FAIL' in text: raise SystemExit('Missing native pass or failed checks, inspect log')

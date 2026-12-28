@@ -260,7 +260,8 @@ function analyzeRig(parts=blocks){
  const vats=source?[source]:[];
  for(let i=0;i<vats.length;i++)for(const n of around(vats[i]))if(vats.length<9&&n.y===source.y&&raw.includes(n)&&!vats.includes(n))vats.push(n);
  const heaters=vats.map(v=>mapB.get(next(v,DIR.down))).filter(b=>b&&heat(b.t));
- const hasSoul=heaters.some(h=>h.t==='soul_campfire');
+ const hasSoul=heaters.some(h=>h.t==='soul_campfire'||h.t==='soul_fire');
+ const wetCapacity=vats.filter(v=>v.t==='water_cauldron').length;
  const casing=t=>/copper_block|cut_copper|chiseled_copper|iron_block|furnace|glass|blackstone/.test(t);
  const pipeT=t=>/grate|chain|rod|bars|wall/.test(t);
  const queue=vats.concat(heaters),seen=new Set(queue.map(at)),prev=new Map();
@@ -301,7 +302,7 @@ function analyzeRig(parts=blocks){
  const axles=vats.flatMap(v=>[1,2,3].map(h=>mapB.get(key(v.x,v.y+h,v.z)))).filter(b=>b&&/chain|bars|rod/.test(b.t));
  const hasWorldAutoMixer=axles.some(b=>around(b).some(c=>/gold_block|diamond_block|netherite_block|heavy_core/.test(c.t)&&[...around(b),...around(c)].some(d=>/redstone_block|piston|observer|copper_bulb/.test(d.t))));
  const assembled=heaters.length>0&&(vats.length>1||shells.length>=2||pipes.length>0||levers.length>0||barrels.length>0);
- return {hanging,receiver,mapB,vats,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled,loose:raw.length-vats.length};
+ return {hanging,receiver,mapB,vats,wetCapacity,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled,loose:raw.length-vats.length};
 }
 const worker={enabled:false,wax:0,rust:0,clock:0,charge:1,body:null};
 const catalog93=[
@@ -373,9 +374,11 @@ const catalog93=[
  ]
 ];
 function burner(){
- const id=rigInfo.heaters.some(h=>h.t==='magma_block')?'magma_block':rigInfo.heaters[0]?.t||'';
+ const id=['magma_block','lava','blast_furnace','furnace','smoker','fire','soul_fire','soul_campfire','campfire'].find(type=>rigInfo.heaters.some(h=>h.t===type))||'';
  if(id==='magma_block')return ['Магма',1.28,360,'Ведро лавы'];
- if(id.includes('furnace'))return ['Печь',1.05,270,'Уголь или лава'];
+ if(id==='lava')return ['Лава',1.20,330,'Ведро лавы'];
+ if(id==='fire'||id==='soul_fire')return ['Огонь',1.12,160,'Уголь или дрова'];
+ if(id.includes('furnace')||id==='smoker')return ['Печь',1.05,270,'Уголь или лава'];
  return [rigInfo.hasSoul?'Костёр душ':'Костёр',.95,240,'Уголь или дрова'];
 }
 function spawnOperator(){
@@ -405,36 +408,73 @@ function spawnOperator(){
  addVox(simFx,.89,.075,.87,bin.x,bin.y+.14,bin.z,dark);
  addVox(simFx,.13,.22,.06,bin.x,bin.y+.13,bin.z+.45,gold);
  simFx.add(unit);unit.position.copy(left);
- worker.body={unit,copper,arms,feet,left,right,cargo};
+ // The browser is a construction guide. The same chosen vat, wheel and receiver are the working points,
+ // not just two unrelated positions on a decorative treadmill.
+ const paddle=new T.Group();addVox(paddle,.066,.52,.066,0,-.17,.04,pxMat('wood'));addVox(paddle,.13,.14,.07,0,-.46,.04,pxMat('wood'));arms[1].add(paddle);paddle.position.set(0,-.38,0);paddle.visible=false;
+ const cup=new T.Group();addVox(cup,.19,.16,.19,0,-.05,.05,dark);addVox(cup,.20,.035,.20,0,.03,.05,pxMat('copper'));arms[1].add(cup);cup.position.set(0,-.38,.05);cup.visible=false;
+ const flow=new T.Mesh(new T.BoxGeometry(.046,1,.046),pxMat(null,0xd18d56));simFx.add(flow);flow.visible=false;
+ worker.body={unit,copper,arms,feet,left,right,cargo,paddle,cup,flow,bin,base,y,
+  job:null,carry:false,needFuel:false,age:0,tag:'',idle:0,history:[],lastAt:null};
+}
+const workTitles={stir:'Помешивает',valve:'Поворачивает вентиль',stoke:'Заправляет топку',collect:'Разливает',press:'Опускает пресс',scrape:'Снимает продукт',fetch:'Берёт запас',deposit:'Укладывает в сундук'};
+function guideRoute(body,target){
+ const dirs=[[0,1],[1,0],[0,-1],[-1,0]],start=[Math.round(body.unit.position.x),Math.round(body.unit.position.z)];
+ const blockAt=(x,z)=>blocks.some(b=>b.x===x&&b.z===z&&b.y>=body.y-.22&&b.y<=body.y+1.12);
+ const ends=dirs.map(([x,z])=>[Math.round(target.x+x),Math.round(target.z+z)]).filter(([x,z])=>!blockAt(x,z));
+ const known=new Map([[start.join(','),null]]),q=[start],end=new Set(ends.map(a=>a.join(',')));
+ const range=24;for(let i=0;i<q.length&&i<2600;i++){const at=q[i],k=at.join(',');if(end.has(k)){let n=k,arr=[];
+     while(n!==null){const xy=n.split(',').map(Number);arr.push(V(xy[0],body.y,xy[1]));n=known.get(n);}
+     return arr.reverse().slice(1);}
+  for(const [x,z] of dirs){const a=[at[0]+x,at[1]+z],next=a.join(',');if(known.has(next)||Math.abs(a[0]-start[0])>range||Math.abs(a[1]-start[1])>range||blockAt(...a))continue;known.set(next,k);q.push(a);}
+ }return null;
+}
+function guideJob(b){
+ if(b.carry)return ['deposit',b.bin];
+ if(sim.pressure>71&&!sim.valveOpen&&rigInfo.levers[0])return ['valve',vec(rigInfo.levers[0])];
+ if(sim.pressure<29&&sim.valveOpen&&rigInfo.levers[0])return ['valve',vec(rigInfo.levers[0])];
+ if(sim.fuel<18||worker.charge<.35)return b.needFuel?['stoke',b.base]:['fetch',b.bin];
+ if([25,50,75].some((v,i)=>!sim.stirs[i]&&Math.abs(sim.progress-v)<7))return ['stir',b.base];
+ if(!rigInfo.receiver)return null;
+ if([sim.barrelFill,sim.trayCrystals,sim.rackHerbs,sim.pressStage||sim.trayCrystals][sim.recipe]>0)return [['collect','scrape','scrape','press'][sim.recipe],vec(rigInfo.receiver)];
+ return null;
 }
 function operate(dt){
  if(!worker.enabled||!worker.body||worker.rust>=1||!sim.running||sim.exploded)return;
- const b=worker.body,prev=worker.clock;
- worker.clock+=dt;
- const t=worker.clock,travel=(1-Math.cos(t*Math.PI/3))*.5,step=Math.sin(t*9)*Math.sin(t*Math.PI/3);
- b.unit.position.lerpVectors(b.left,b.right,travel);
- b.unit.rotation.y=Math.sin(t*Math.PI/3)*1.46-1.28*Math.pow(Math.max(0,Math.cos(t*Math.PI/3)),4);
- b.unit.position.y+=Math.abs(step)*.052;
- const lifting=Math.pow(Math.abs(Math.cos(t*Math.PI/3)),6);
- b.cargo.visible=t%6<3;
- b.arms.forEach((a,i)=>{a.rotation.x=-.45-lifting*1.12+(i?1:-1)*.54*step;b.feet[i].rotation.x=(i?1:-1)*.62*step});
- if(sim.roomSteam>45){
-  const wear=dt*(sim.roomSteam-45)/1800;
-  if(worker.wax>0)worker.wax=Math.max(0,worker.wax-wear*.22);
-  else worker.rust=clamp(worker.rust+wear,0,1);
- }
+ const b=worker.body;worker.clock+=dt;b.idle=Math.max(0,b.idle-dt);
+ const arms=b.arms,feet=b.feet;
+ function neutral(){b.paddle.visible=b.cup.visible=b.flow.visible=false;for(let i=0;i<2;i++){arms[i].rotation.set(b.carry||b.needFuel?-.92:-.09,0,0);feet[i].rotation.x=0;}}
+ neutral();b.cargo.visible=!!(b.carry||b.needFuel);
+ if(sim.roomSteam>45){const wear=dt*(sim.roomSteam-45)/1800;if(worker.wax>0)worker.wax=Math.max(0,worker.wax-wear*.22);else worker.rust=clamp(worker.rust+wear,0,1);}
  b.copper.color.set(0xf3a06c).lerp(new T.Color(0x4ca38e),worker.rust);
- if(worker.rust>=1){simLog('Голем остановился. Соскоблите налёт топором.');simPanel();return}
- if(Math.floor(prev/1.5)!==Math.floor(t/1.5)){
-  if(sim.pressure>71&&!sim.valveOpen)simAction('valve');
-  else if(sim.fuel<18||worker.charge<.35)simAction('stoke');
-  else if([sim.barrelFill,sim.trayCrystals,sim.rackHerbs,sim.pressStage||sim.trayCrystals][sim.recipe]>0)simAction('collect');
+ if(worker.rust>=1){b.tag='Остановлен: окисление';simLog('Голем остановился. Соскоблите налёт топором.');simPanel();return}
+ if(!b.job&&!b.idle){let next=guideJob(b);if(!next){b.tag='Ждёт следующей операции';b.idle=.25;return}
+  let path=guideRoute(b,next[1]);if(!path){b.tag='Подход к модулю закрыт';b.idle=.6;return}
+  b.job={type:next[0],target:next[1],path,at:0,fired:false};b.age=0;}
+ const j=b.job;if(!j)return;
+ if(j.at<j.path.length){let d=j.path[j.at].clone().sub(b.unit.position);d.y=0;let l=d.length(),n=Math.min(dt*1.95,l);
+  if(l<.04){j.at++;return}b.unit.rotation.y=Math.atan2(d.x,d.z);d.multiplyScalar(n/l);b.unit.position.add(d);
+  const a=Math.sin(worker.clock*10);feet.forEach((f,i)=>f.rotation.x=(i?1:-1)*.52*a);arms.forEach((f,i)=>f.rotation.x+=(i?-1:1)*.34*a);
+  b.tag='Идёт: '+workTitles[j.type].toLowerCase();return;
  }
- if([25,50,75].some((v,i)=>!sim.stirs[i]&&Math.abs(sim.progress-v)<5))simAction('stir');
+ b.unit.rotation.y=Math.atan2(j.target.x-b.unit.position.x,j.target.z-b.unit.position.z);b.age+=dt;
+ const length=({stir:1.55,valve:1.24,press:.8,collect:1.12,stoke:1.26})[j.type]||.84;
+ const u=Math.min(1,b.age/length),e=Math.sin(Math.PI*u),a=u*Math.PI*2;b.tag=workTitles[j.type];
+ if(j.type==='stir'){b.paddle.visible=true;arms[1].rotation.set(-.86-e*.32+.22*Math.cos(a*1.5),.40*Math.sin(a*1.5),.14*Math.cos(a*1.5));arms[0].rotation.x=-.48-e*.25;}
+ else if(j.type==='valve'){for(let i=0;i<2;i++){let p=a+(i?0:Math.PI);arms[i].rotation.set(-1.16+.38*Math.cos(p),.16*Math.sin(p),.27*Math.sin(p));}}
+ else if(j.type==='press'){let strike=e*e;arms[1].rotation.x=-.76-e*.77+.5*Math.sin(Math.PI*u*2);arms[0].rotation.x=-.58-.22*strike;}
+ else if(j.type==='collect'||j.type==='stoke'){b.cup.visible=true;arms[1].rotation.x=-.77-e*.65;b.cup.rotation.z=e*(j.type==='stoke'?-1.28:-.36);
+  if(u>.3&&u<.79){const hand=b.cup.getWorldPosition(new T.Vector3()),anchor=j.target.clone().add(V(0,.27,0)),d=anchor.clone().sub(hand);b.flow.visible=true;b.flow.position.copy(hand).addScaledVector(d,.5);b.flow.scale.y=d.length();b.flow.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());}}
+ else{arms[0].rotation.x=-.48-e*.68;arms[1].rotation.x=-.58-e*.88;}
+ if(u>.55&&!j.fired){j.fired=true;b.lastAt=j.target.clone();const before=sim.produced;
+  if(j.type==='fetch')b.needFuel=true;else if(j.type==='deposit')b.carry=false;else if(j.type==='stoke'){if(b.needFuel)simAction('stoke');b.needFuel=false;}
+  else if(j.type==='stir'){if([25,50,75].some((v,i)=>!sim.stirs[i]&&Math.abs(sim.progress-v)<=11))simAction('stir');}
+  else if(j.type==='valve')simAction('valve');else{simAction('collect');b.carry=sim.produced>before;}
+  b.history.push(j.type);if(b.history.length>40)b.history.shift();}
+ if(u>=1){b.job=null;b.idle=.21;}
 }
 function mountInstruments(){
  const {levers,vats,shells,mapB}=rigInfo;
- const lv=levers[0],front=lv?.r||0;
+ const lv=levers[0],mountSide=(lv?.r||0)%6,front=mountSide<4?mountSide:0;
  const mount=(b,dir,depth)=>{
   const g=new T.Group();g.rotation.y=-dir*Math.PI/2;
   g.position.copy(vec(b)).addScaledVector(V(...sides[dir]),depth);simFx.add(g);return g
@@ -442,7 +482,9 @@ function mountInstruments(){
  if(lv){
   const handle=objects.get(at(lv));
   if(handle&&simMode&&sim.commissioned){handle.visible=false;handle.userData.valveHidden=true}
-  const group=mount(lv,front,-.28);
+  const normal=V(...(mountSide===4?DIR.up:mountSide===5?DIR.down:sides[front]));
+  const group=new T.Group();group.position.copy(vec(lv)).addScaledVector(normal,-.20);
+  group.quaternion.setFromUnitVectors(V(0,0,1),normal);simFx.add(group);
   buildVoxelValveWheel(group,0,0,0);
   addVox(simRefs.valveWheel,1.8/16,1.8/16,3/16,0,4/16,.08,pxMat('brass'));
   simRefs.valveWheel.rotation.z=sim.valveOpen*Math.PI;
@@ -918,8 +960,8 @@ function buildVoxelOutputs(rec){
 function simRebuild(){
  clearSimFx();restoreVanillaColors();worker.body=null;
  rigInfo=analyzeRig(simMode?blocks:[...world.values()]);
- sim.maxPortions=Math.max(1,Math.min(9,rigInfo.vats.length||1));
- if(sim.portions>sim.maxPortions)sim.portions=sim.maxPortions;
+ sim.maxPortions=Math.max(0,Math.min(9,rigInfo.wetCapacity||0));
+ if(sim.maxPortions>0&&sim.portions>sim.maxPortions)sim.portions=sim.maxPortions;
  if(spread||!simStitch||!rigInfo.assembled)return;
  assemblyStart=performance.now();
  ensurePxTextures();
@@ -992,11 +1034,13 @@ function simAction(kindAct){
  const rec=RECIPES[sim.recipe];
  if(!rigInfo.assembled)return notify('Соедините чан с нагревателем и трубой.');
  if(kindAct==='commission'){
+  // Mirror the production recipe gate: do not create free water or discard a press/output on teardown.
+  if(!sim.commissioned&&(!rigInfo.wetCapacity||!sim.waterLevel))return notify('Сначала налейте воду в котёл и проверьте нагрев.');
+  if(sim.commissioned&&(sim.pressure>25||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0||sim.progress>0&&sim.progress<100))return notify(sim.pressure>25?'Откройте вентиль и дождитесь давления 25% или ниже.':'Заберите продукцию и завершите или слейте партию перед разборкой.');
   if(sim.commissioned)worker.enabled=false;
   sim.commissioned=!sim.commissioned;sim.dangerTime=0;sim.forced=false;
   if(sim.commissioned){
    sim.commissionAnim=1;
-   if(sim.waterLevel<=0)sim.waterLevel=3;
    simLog('⚙ Завод запущен. Приборы показывают давление и жар.');
    notify('Завод введён в строй!');
   }else{
@@ -1036,7 +1080,7 @@ function simAction(kindAct){
  }
  if(kindAct==='stoke'){
   if(worker.charge<=0)sim.running=true;
-  worker.charge=Math.min(1,worker.charge+(burner()[0]==='Магма'?1:.45));
+  worker.charge=Math.min(1,worker.charge+(['Магма','Лава'].includes(burner()[0])?1:.45));
   sim.fuel=Math.min(100,sim.fuel+28);sim.temp=Math.min(185,sim.temp+24);sim.pressure=Math.min(105,sim.pressure+19);
   simLog('Подкинуто топливо · жар '+Math.round(sim.temp)+'°C, давление '+Math.round(sim.pressure)+'%.');
   if(sim.pressure>=90&&!sim.valveOpen&&sim.dangerTime>=15)sim.forced=true;
@@ -1141,6 +1185,7 @@ function liveSteamHex(rec,prog,press){
 
 function simTick(time){
  const panel=document.querySelector('#opGauge');
+ const taskLabel=document.getElementById('guideWorkTask');if(taskLabel)taskLabel.textContent=worker.body?.tag||'В ожидании';
  if(panel)panel.textContent='Жар '+Math.ceil(worker.charge*100)+'% · Воск '+Math.ceil(worker.wax*100)+'% · Окисление '+Math.floor(worker.rust*100)+'%';
  const gauge=simRefs.gaugeGroup;
  if(gauge){
@@ -1455,7 +1500,7 @@ function simPanel(){
  panel.innerHTML=
  '<div class="simCard"><h3><span>Конфигурация завода</span>'+statusTag+'</h3>'+
  '<div class="simSpec">'+
- '<span>Котлы<b>'+rigInfo.vats.length+' / 9</b></span>'+
+ '<span>Котлы с водой<b>'+rigInfo.wetCapacity+' / '+rigInfo.vats.length+'</b></span>'+
  '<span>Трубы<b>'+rigInfo.pipes.length+' / 64</b></span>'+
  '<span>Охлажд. / Чистота<b>+'+Math.round(rigInfo.cooling*100)+'% / +'+Math.round(rigInfo.purity*100)+'%</b></span>'+
  '<span>Топливо / Мешалка<b>-'+Math.round(rigInfo.fuelSave*100)+'% · '+(useAuto?'Авто':'Ручная')+'</b></span>'+
@@ -1467,7 +1512,7 @@ function simPanel(){
 
  '<div class="simCard"><h3><span>Медный голем</span><span class="simTag">'+(worker.rust>=1?'Ремонт':worker.enabled?'У станка':'Свободен')+'</span></h3>'+
  '<p class="muted">Shift + ПКМ железным слитком по котлу собирает и разбирает завод. Сначала заберите готовый продукт. Тем же слитком привяжите голема, ножницами отвяжите.</p>'+
- '<div class="simRow"><button id="operator">'+(worker.enabled?'Отвязать':'Привязать')+'</button><button id="service">'+(worker.rust>0?'Очистить топором':'Покрыть воском')+'</button></div>'+
+ '<p id="guideWorkTask" class="muted">В ожидании</p><div class="simRow"><button id="operator">'+(worker.enabled?'Отвязать':'Привязать')+'</button><button id="service">'+(worker.rust>0?'Очистить топором':'Покрыть воском')+'</button></div>'+
  '<p class="muted">Сундук в 1–3 блоках по прямой от котла. Положите топливо, ингредиенты и тару. Вытяжка замедляет коррозию.</p>'+
  '<p id="opGauge"></p><p class="muted">'+burner()[0]+' · ×'+burner()[1]+' · '+burner()[3]+'. Открытый огонь быстрее костра, но сильнее повышает давление. Остывшая магма превращается в незерак.</p></div>'+
  '<div class="simCard"><details><summary style="cursor:pointer">Справочник рецептов · 11</summary>'+

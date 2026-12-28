@@ -11,7 +11,7 @@ const steps=[
 const presets=['Варочная установка','Малая установка','Большая установка','Подпольный цех (скруббер)'];
 const modes=['Инструкция','Редактор','Симуляция'];
 const typeKeys=Object.keys(DB.blocks),group=t=>[7,12,14,24,34,44].findIndex(x=>typeKeys.indexOf(t)<x)+1;
-const vat=t=>t==='cauldron'||t==='water_cauldron',heat=t=>['campfire','soul_campfire','magma_block','furnace','blast_furnace'].includes(t);
+const vat=t=>t==='cauldron'||t==='water_cauldron',heat=t=>['campfire','soul_campfire','magma_block','lava','fire','soul_fire','smoker','furnace','blast_furnace'].includes(t);
 const countLabel=(n,a='блок',b='блока',c='блоков')=>n+' '+(n%100>=11&&n%100<=14?c:n%10===1?a:n%10>=2&&n%10<=4?b:c);
 const thumb=t=>'<img alt="" src="'+thumbs[t]+'">';
 const btn=(id,label,cls='secondary',title='')=>'<button id="'+id+'" class="'+cls+'" title="'+title+'">'+label+'</button>';
@@ -152,7 +152,7 @@ let kind=0,blocks=buildPreset(0),editing=false,step=0,tab='steps',layer=99,label
 const past=[],future=[],panel=$('#panel'),foot=$('#foot');
 let highlight='',hoverStep=0,hoverKey='',checklist=new Set();
 const storage='copimine.build.guide.v1';
-const turns=t=>t==='barrel'||t==='lightning_rod'?6:t.endsWith('chain')?3:4;
+const turns=t=>t==='barrel'||t==='lightning_rod'||t==='lever'?6:t.endsWith('chain')?3:4;
 function validate(obj){
  if(obj?.format!=='CopiMine.Workshop/1'||!Array.isArray(obj.blocks)||obj.blocks.length>900||![0,1,2,3].includes(obj.kind))throw Error();
  if(obj.notes!==undefined&&(!Array.isArray(obj.notes)||obj.notes.length!==6||!obj.notes.every(s=>typeof s==='string'&&s.length<=800)))throw Error();
@@ -201,7 +201,7 @@ function diagnostics(){
  if(tails.length-shells.length>64)issues.push('Сократите сеть до 64 секций.');
  let outputs=blocks.filter(b=>['barrel','smooth_quartz_slab','anvil','smithing_table','lever'].includes(b.t));
  for(const b of outputs)if(!tails.some(t=>Math.abs(t.x-b.x)+Math.abs(t.y-b.y)+Math.abs(t.z-b.z)===1))issues.push('Нет соединения с корпусом или трубой · '+DB.blocks[b.t]);
- if(outputs.some(b=>b.t==='lever'&&!isFull(mapB.get(next(b,Object.values(DIR)[(b.r+2)%4]))?.t)))issues.push('Рычагу нужна опора. Поверните его к сплошному блоку.');
+ if(outputs.some(b=>b.t==='lever'&&!isFull(mapB.get(next(b,(b.r===4?DIR.down:b.r===5?DIR.up:Object.values(DIR)[(b.r+2)%4])))?.t)))issues.push('Рычагу нужна опора. Поверните его к сплошному блоку.');
  return issues
 }
 function dim(n){return [n.x,n.z,n.y].join(' × ')}

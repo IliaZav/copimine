@@ -34,6 +34,7 @@ function variants(b,world){
   const state=DB.states[b.t],v=state.variants,t=b.t;
   let facing=['south','west','north','east'][b.r||0];
   const props={axis:'y',face:'wall',powered:'false',type:'bottom',lit:'true',open:'false',snowy:'false',level:'3',hanging:'false',facing,up:'true'};
+  if(t==='lever'&&b.r>=4){props.face=b.r===4?'floor':'ceiling';props.facing='south'}
   if(t==='barrel')props.facing=['up','west','north','east','south','down'][b.r||0];
   if(t==='lightning_rod')props.facing=['up','west','north','east','south','down'][b.r||0];
   if(t.endsWith('chain'))props.axis=['y','x','z'][b.r||0];

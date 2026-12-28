@@ -52,9 +52,10 @@ with tempfile.TemporaryDirectory(prefix='copimine-workshop-qa-') as tmp,sync_pla
    p.click('#service')
    assert ev("worker.wax>0")
    p.click('#operator')
-   ev("simAction('commission')")
-   ev("simAction('commission');sim.running=true;simAction('overstoke');simTick(performance.now()+50)")
-   assert ev("sim.dangerTime>0&&!sim.exploded")
+   # Start the safety trial on a cold empty station; do not rely on an unfinished demo batch toggling twice.
+   ev("sim.running=false;sim.progress=0;sim.pressure=0;sim.barrelFill=sim.trayCrystals=sim.rackHerbs=sim.pressStage=0;if(!sim.commissioned)simAction('commission')")
+   ev("sim.running=true;sim.lastTime=performance.now()-60;simAction('overstoke');simTick(performance.now())")
+   assert ev("sim.dangerTime>0&&!sim.exploded"),ev("({running:sim.running,active:sim.commissioned,heat:sim.temp,p:sim.pressure,dt:sim.dangerTime})")
    ev("sim.dangerTime=15.5;simAction('stoke');sim.dangerTime=17;simTick(performance.now()+100)")
    assert ev('sim.exploded&&sim.heavy')
    ev("repairRig()")

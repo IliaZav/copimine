@@ -347,6 +347,7 @@ public final class BrewWire {
             var reg = PayloadTypeRegistry.clientboundPlay();
             reg.register(RoomFrame.ID, RoomFrame.CODEC);
             reg.register(BrewWork.ID,BrewWork.CODEC);
+            reg.register(BrewAirFrame.ID,BrewAirFrame.CODEC);
             reg.register(StillFrame.ID, StillFrame.CODEC);
             reg.register(EventFrame.ID, EventFrame.CODEC);
         }

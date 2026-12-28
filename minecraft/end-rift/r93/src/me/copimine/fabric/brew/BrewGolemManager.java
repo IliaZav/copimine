@@ -71,7 +71,7 @@ public final class BrewGolemManager {
         public BlockPos workPos;
         public String wantedIngredient;
         public ItemStack carry = ItemStack.EMPTY;
-        public int timer = 0;
+        public int timer = 0, workTotal = 1;
         public int moveTicks = 0;
         public int workRetries = 0;
         public BrewContracts.Card assignment;
@@ -107,7 +107,7 @@ public final class BrewGolemManager {
 
             // Let vanilla Honeycomb waxing and Axe scraping pass through naturally!
             if(sp.isSpectator()||!me.copimine.fabric.auth.AuthModule.isAuthenticated(sp))return InteractionResult.PASS;
-            if(stack.is(Items.BRUSH)&&BrewContracts.managed(golem))return BrewSoot.brush(sp,golem,hand);
+            if(BrewSoot.axe(stack)&&BrewContracts.managed(golem)&&(!sp.isShiftKeyDown()||BrewSoot.dirt(golem)>0))return BrewSoot.scrape(sp,golem,hand);
             if (!sp.isShiftKeyDown()) return InteractionResult.PASS;
 
             if (stack.is(Items.SHEARS)) {
@@ -228,7 +228,7 @@ public final class BrewGolemManager {
             BrewLabModule.Still still = lab.stillAt(ws.anchor);
             String invalid=BrewContracts.check(ws.assignment,sl,still);
             if(!invalid.isEmpty()){suspend(golem,ws,invalid);continue;}
-            if(BrewSoot.cleaning(golem)){suspend(golem,ws,"Очистка кистью");continue;}
+            if(BrewSoot.cleaning(golem)){suspend(golem,ws,"Очистка топором");continue;}
             ws.suspended="";
             // If fully OXIDIZED -> stalled/broken until scraped with an Axe!
             if (golem.getWeatherState() == WeatheringCopper.WeatherState.OXIDIZED || BrewSoot.fouled(golem)) {
@@ -242,7 +242,7 @@ public final class BrewGolemManager {
                     ws.lastWarnTick = now;
                     sl.playSound(null, golem.blockPosition(), SoundEvents.AXE_SCRAPE.value(), SoundSource.NEUTRAL, 0.6f, 0.55f);
                     sl.sendParticles(ParticleTypes.SCRAPE, golem.getX(), golem.getY() + 0.7, golem.getZ(), 5, 0.3, 0.35, 0.3, 0.02);
-                    notifyNearby(sl, golem.blockPosition(), BrewSoot.fouled(golem)?"Голем закоптился. Удерживай кисть на корпусе.":"Медь полностью окислилась. Окисление снимает топор, а кисть чистит только сажу.");
+                    notifyNearby(sl, golem.blockPosition(), BrewSoot.fouled(golem)?"Голем закоптился. Удерживай топор на корпусе.":"Медь полностью окислилась. Окисление снимает топор, обычное удержание топора чистит только сажу.");
                 }
                 continue;
             }
@@ -284,12 +284,17 @@ public final class BrewGolemManager {
         float roomDensity = room == null ? 0f : room.density;
         float steam = still.steamRate();
         // Only VERY heavy exhaust / dense unvented steam corrodes the golem!
-        if (steam < 0.70f && roomDensity < 0.45f) return;
+        double air = Math.max(BrewAir.concentration(sl,golem.blockPosition()),BrewAir.concentration(sl,golem.blockPosition().above()));
+        // At the workstation, its hands and upper body are in the exhaust even when its feet occupy a clear neighbouring cell.
+        if(ws.phase==Phase.DO_WORK && ws.workPos!=null && golem.distanceToSqr(net.minecraft.world.phys.Vec3.atCenterOf(ws.workPos))<9)
+            air=Math.max(air,.88*BrewAir.concentration(sl,ws.workPos));
+        float airborneStress=air>.18 ? (float)(.65+5.0*BrewAir.smooth((air-.18)/.82)) : 0f;
+        if (steam < 0.70f && roomDensity < 0.45f) { if(airborneStress>0) BrewSoot.exhaust(golem,airborneStress); return; }
 
         float stress = Math.max(0f, (steam - 0.55f) * 9.0f) + Math.max(0f, (roomDensity - 0.38f) * 24.0f);
         stress = Math.clamp(stress, 0f, 30f);
+        if(airborneStress>0 || stress>=1f)BrewSoot.exhaust(golem,Math.max(airborneStress,stress));
         if (stress < 1.0f) return;
-        BrewSoot.exhaust(golem,stress);
 
         if (golem.isWaxed()) {
             // Waxed golems last ~3.3x longer, but extreme heavy exhaust still burns off the wax!
@@ -387,7 +392,7 @@ public final class BrewGolemManager {
                     golem.setState(CopperGolemState.IDLE);
                     golem.setState(CopperGolemState.DROPPING_ITEM);
                     ws.phase = Phase.DO_WORK;
-                    ws.timer=duration(ws.task);
+                    ws.workTotal=ws.timer=Math.max(1,(int)Math.ceil(duration(ws.task)/Math.min(BrewAir.workRate(sl,golem.blockPosition()),BrewAir.workRate(sl,ws.workPos))));
                     int tint=ws.task==TaskKind.REFILL_WATER?0x58a8df:ws.task==TaskKind.REFUEL?0xff9a34:still.mixTint;
                     BrewWork.send(sl,golem,ws.workPos,action(ws),ws.timer,tint);
                 }
@@ -668,7 +673,7 @@ public final class BrewGolemManager {
     static int action(WorkerState w){return switch(w.task){case STIR->BrewWork.STIR;case VALVE_OPEN->BrewWork.VALVE_OPEN;case VALVE_CLOSE->BrewWork.VALVE_CLOSE;case PRESS_STRIKE->BrewWork.PRESS;case REFUEL,REFILL_WATER->BrewWork.POUR;case COLLECT_BARREL->BrewWork.BOTTLE;case COLLECT_POWDER,COLLECT_RACK->BrewWork.SCRAPE;case LOAD_INGREDIENT->w.carry.is(Items.POTION)?BrewWork.POUR:BrewWork.LOAD;default->BrewWork.LOAD;};}
     private static void lookAtWork(CopperGolem golem, WorkerState ws) {
         var p=ws.workPos;if(p==null)return;
-        double dx=0,dy=.63,dz=0,a=1.0-(double)Math.clamp(ws.timer,0,duration(ws.task))/duration(ws.task);
+        double dx=0,dy=.63,dz=0,a=1.0-(double)Math.clamp(ws.timer,0,Math.max(1,ws.workTotal))/Math.max(1,ws.workTotal);
         switch(ws.task){
             case STIR -> {dx=.22*Math.cos(a*2*Math.PI);dz=.22*Math.sin(a*2*Math.PI);dy+=.07*Math.sin(a*2*Math.PI);}
             case PRESS_STRIKE -> dy+=.43*Math.max(0,1-Math.abs(a-.34)*2.8)-.24*Math.max(0,1-Math.abs(a-.72)*4);
@@ -726,7 +731,7 @@ public final class BrewGolemManager {
                     if(ray.getType()==net.minecraft.world.phys.HitResult.Type.MISS||target.equals(ray.getBlockPos()))valid.add(foot);
                 }}
             // A single multi-target search avoids repeatedly choosing the nearest obstructed face.
-            if(!valid.isEmpty()){var path=golem.getNavigation().createPath(valid,0);if(path!=null&&path.canReach())golem.getNavigation().moveTo(path,1.05);}
+            if(!valid.isEmpty()){var path=golem.getNavigation().createPath(valid,0);if(path!=null&&path.canReach())golem.getNavigation().moveTo(path,1.05*BrewAir.workRate((ServerLevel)golem.level(),golem.blockPosition()));}
         }
         golem.getLookControl().setLookAt(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5);
         // Gentle fallback if trapped by custom basement geometry while still inside factory area

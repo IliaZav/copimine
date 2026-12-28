@@ -43,7 +43,8 @@ public final class BrewLabClient implements ClientModInitializer {
     private static final int TEX_CRYSTAL  = 9;
     private static final int TEX_HERB     = 10;
     private static final int TEX_SOOT     = 11;
-    private static final int TEX_COUNT    = 12;
+    private static final int TEX_FILM = 12;
+    private static final int TEX_COUNT = 13;
 
     private static final Identifier[] TEXTURES = new Identifier[] {
         Identifier.fromNamespaceAndPath("copimine", "textures/effect/white.png"),
@@ -58,6 +59,7 @@ public final class BrewLabClient implements ClientModInitializer {
         Identifier.fromNamespaceAndPath("copimine", "textures/brew/crystal_facet.png"),
         Identifier.fromNamespaceAndPath("copimine", "textures/brew/herb_bundle.png"),
         Identifier.fromNamespaceAndPath("copimine", "textures/brew/soot_stain.png"),
+        Identifier.fromNamespaceAndPath("copimine", "textures/brew/industrial_soot.png"),
     };
 
     private static final int BUDGET_LOW = 60;
@@ -74,6 +76,7 @@ public final class BrewLabClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientPlayNetworking.registerGlobalReceiver(me.copimine.fabric.brew.BrewAirFrame.ID,(p,ctx)->ctx.client().execute(()->BrewAirView.accept(p)));
         ClientPlayNetworking.registerGlobalReceiver(me.copimine.fabric.brew.BrewWork.ID,(cue,ctx)->ctx.client().execute(()->WorkerMotion.accept(cue)));
         ClientPlayNetworking.registerGlobalReceiver(BrewWire.RoomFrame.ID, (p, ctx) -> ctx.client().execute(() -> BrewSteamState.acceptRoom(p)));
         ClientPlayNetworking.registerGlobalReceiver(BrewWire.StillFrame.ID, (p, ctx) -> ctx.client().execute(() -> BrewSteamState.acceptStill(p)));
@@ -129,6 +132,7 @@ public final class BrewLabClient implements ClientModInitializer {
     }
 
     private void onClientTick(Minecraft m) {
+        BrewAirView.tick(m);
         if (m == null || m.level == null) return;
         BrewSteamState.ensureWorld(m.level);
         long now = m.level.getGameTime();WorkerMotion.tick(now);
@@ -1195,7 +1199,7 @@ public final class BrewLabClient implements ClientModInitializer {
     }
 
     private void draw(SubmitNodeCollector out, Vec3 eye, double now) {
-        if (BrewSteamState.STILLS.isEmpty() && BrewSteamState.ROOMS.isEmpty() && BrewSteamState.BURSTS.isEmpty()) return;
+        if (BrewSteamState.STILLS.isEmpty() && BrewSteamState.ROOMS.isEmpty() && BrewSteamState.BURSTS.isEmpty() && (BrewAirView.current()==null||BrewAirView.current().marks().isEmpty())) return;
         var emFaces = new ArrayList<Face>(900);
         var trFaces = new ArrayList<Face>(700);
         Vec3 xAxis = new Vec3(1, 0, 0), zAxis = new Vec3(0, 0, 1);
@@ -1370,7 +1374,7 @@ public final class BrewLabClient implements ClientModInitializer {
                     }
                 }
             }
-            for (int i = 0; i < rf.residues().size(); i++) {
+            for (int i = 0; BrewAirView.current()==null && i < rf.residues().size(); i++) {
                 BlockPos rp = rf.residues().get(i);
                 Direction face = Direction.from3DDataValue(i < rf.residueFaces().size() ? rf.residueFaces().get(i) : 0);
                 Vec3 center = Vec3.atCenterOf(rp).add(face.getStepX() * 0.512, face.getStepY() * 0.512, face.getStepZ() * 0.512);
@@ -1382,6 +1386,20 @@ public final class BrewLabClient implements ClientModInitializer {
                 quadTex(trFaces, center.subtract(u).subtract(vv), center.add(u).subtract(vv),
                     center.add(u).add(vv), center.subtract(u).add(vv), rgba(sootRgb, 0.65), false, TEX_SOOT, 0, 0, 1, 1);
             }
+        }
+
+        // Graded soot is attached to the outward face on the original full block. Keep its silhouette and lighting.
+        var airFrame=BrewAirView.current();
+        if(airFrame!=null&&Minecraft.getInstance().level!=null)for(var mark:airFrame.marks()){
+            BlockPos bp=BlockPos.of(mark.pos());var client=Minecraft.getInstance().level;var state=client.getBlockState(bp);
+            if(!state.isSolidRender()||net.minecraft.core.registries.BuiltInRegistries.BLOCK.getId(state.getBlock())!=mark.block())continue;
+            Direction face=Direction.from3DDataValue(mark.face());Vec3 normal=new Vec3(face.getStepX(),face.getStepY(),face.getStepZ());
+            Vec3 center=Vec3.atCenterOf(bp).add(normal.scale(.504));Vec3 basis=face.getStepY()!=0?new Vec3(1,0,0):new Vec3(0,1,0);
+            Vec3 u=normal.cross(basis).normalize(),v=normal.cross(u).normalize();long seed=bp.asLong()^(mark.face()*928L);
+            if((Long.bitCount(seed)&1)!=0){var swap=u;u=v;v=swap.scale(-1);}
+            double size=.31+.026*mark.layer();u=u.scale(size);v=v.scale(size);
+            double alpha=.18+.105*mark.layer();
+            quadTex(trFaces,center.subtract(u).subtract(v),center.add(u).subtract(v),center.add(u).add(v),center.subtract(u).add(v),rgba(0x95877D,alpha),false,TEX_FILM,0,0,1,1);
         }
 
         // Thick pixel-art paddle, measured fluid arc and tip of pouring vessel: continuous solid geometry, not billboards.

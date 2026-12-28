@@ -315,6 +315,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     @Override
     public void onInitializeServer() {
         INSTANCE = this;
+        BrewAir.register();
         ServerLifecycleEvents.SERVER_STARTED.register(s -> {this.server=s;rooms.restore(s);checkpoint.open(s,reserves);});
         ServerLifecycleEvents.AFTER_SAVE.register((s,flush,force)->checkpoint.save(s,stills.values(),reserves));
         ServerLifecycleEvents.SERVER_STOPPING.register(s -> {
@@ -555,6 +556,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             return InteractionResult.PASS;
         }
         if (!AuthModule.isAuthenticated(sp)) return InteractionResult.PASS;
+        if(level instanceof ServerLevel w && BrewAir.clean(sp,w,hit,hand))return InteractionResult.SUCCESS;
         BlockPos pos = hit.getBlockPos();
         if (!level.hasChunkAt(pos)) return InteractionResult.PASS;
         var held=sp.getItemInHand(hand);
@@ -1359,6 +1361,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         }
     }
     private void onTick(MinecraftServer srv) {
+        BrewAir.step(this,srv);
         long now = srv.overworld().getGameTime();
         if(now%10==0)checkpoint.restore(srv,this);
         // 1. Execute queued staggered explosions (max 1 per 8 ticks!).
@@ -1684,7 +1687,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 if (r.density >= 0.42f && rng.nextFloat() < r.density * 0.45f) {
                     rooms.maybeDepositResidue(r, rng);
                 }
-                applyRoomEffects(r);
+                // Personal exposure now comes from the actual local air cell, not a room bounding box.
 
                 boolean changed = Math.abs(r.density - r.lastSentDensity) >= 0.03f
                     || r.residues.size() != r.lastSentResidue
@@ -1782,28 +1785,6 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         s.ingredientKeys.clear();
         s.accents=0;s.wrongHeatWarned = false;s.boilTimer=0;s.overstoke=0;s.waterBoilTicks=0;s.autoStirDelay=0;
         broadcastStill(s, false);
-    }
-
-    private void applyRoomEffects(BrewRoomManager.Room r) {
-        if (r.density < 0.22f) return;
-        AABB box = new AABB(r.minX - 0.5, r.minY - 0.5, r.minZ - 0.5, r.maxX + 1.5, r.maxY + 1.5, r.maxZ + 1.5);
-        for (ServerPlayer sp : r.level.getEntitiesOfClass(ServerPlayer.class, box, p -> p.isAlive() && !p.isSpectator())) {
-            boolean masked = hasMask(sp);
-            float eff = masked ? r.density * 0.42f : r.density;
-            if (eff >= 0.72f) {
-                sp.addEffect(new MobEffectInstance(MobEffects.NAUSEA, 45, 0, true, false, true));
-            }
-            if (eff >= 0.80f) {
-                sp.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 80, 0, true, false, true));
-                if (eff>=.95f && sp.tickCount%60<20) {
-                    sp.addEffect(new MobEffectInstance(MobEffects.POISON, 50, 0, true, false, true));
-                }
-            }
-            if (eff >= 0.94f) {
-                sp.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 45, 0, true, false, true));
-                sp.addEffect(new MobEffectInstance(MobEffects.HUNGER, 45, 0, true, false, true));
-            }
-        }
     }
 
     private static boolean hasMask(ServerPlayer sp) {

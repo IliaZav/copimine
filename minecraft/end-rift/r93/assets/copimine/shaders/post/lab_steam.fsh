@@ -26,6 +26,20 @@ void main() {
     float edgeMask = smoothstep(0.08, 0.62, r);
     float focusMask = edgeMask * (.74 + .26*smoothstep(.55,.98,d));
 
+    if(Params.z>.5){
+        // Airborne industrial haze, not a wet lens. Stable low-frequency wisps preserve aim and the HUD.
+        vec2 st=uv*vec2(4.0,2.7)+vec2(t*.038,-t*.032);
+        vec2 cell=floor(st),q=fract(st);q=q*q*(3.-2.*q);
+        float noise=mix(mix(hash21(cell),hash21(cell+vec2(1.,0.)),q.x),
+                        mix(hash21(cell+vec2(0.,1.)),hash21(cell+vec2(1.,1.)),q.x),q.y);
+        vec3 read=texture(InSampler,uv).rgb;
+        float density=d*(.13+.44*edgeMask)*(.67+.30*noise);
+        float l=dot(read,vec3(.299,.587,.114));
+        vec3 soft=mix(read,vec3(l),d*.19);
+        vec3 tint=SteamTint.rgb * (.84+.15*noise);
+        fragColor=vec4(clamp(mix(soft,tint,density),0.,1.),1.);return;
+    }
+
     // Gentle disorienting wobble when gas saturation climbs.
     float wobbleAmp = smoothstep(0.32, 0.95, d) * 0.0040 * focusMask;
     vec2 wobble = vec2(

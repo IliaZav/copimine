@@ -114,7 +114,7 @@ public final class NarcoticsModule implements DedicatedServerModInitializer {
                 case ASHVEIL -> "Тепловизор Незера · голос пепельного духа · огнестойкость · 22 с";
                 case SOULFIRE -> "Астральный рентген · хор призраков · парение · 22 с";
                 case VOIDTEAR -> "Перевёрнутый мир · речь задом наперёд · микро-блинки · 18 с";
-                case ZHUZEVO -> "Свернувшаяся бурда · квакающий голос · случайная рулетка · 16–24 с";
+                case ZHUZEVO -> "Свернувшаяся бурда · квакающий голос · случайная рулетка · 12–20 с";
             };
             out.accept(Component.literal(desc).withStyle(ChatFormatting.GRAY));
             out.accept(Component.literal("Эффекты видны и слышны игрокам рядом").withStyle(ChatFormatting.DARK_GRAY));

@@ -3,10 +3,10 @@ from pathlib import Path
 import subprocess as S,sys,zipfile,json,os,shutil,re,socket
 import argparse
 parser=argparse.ArgumentParser(description="Three clean JVM boots, fresh localhost QA world only.")
-parser.add_argument("lab",type=Path);parser.add_argument("label");parser.add_argument("--version",choices=["94","95","96"],default="96");parser.add_argument("--accepted-eula",type=Path,required=True)
+parser.add_argument("lab",type=Path);parser.add_argument("label");parser.add_argument("--version",choices=["94","95","96","100"],default="96");parser.add_argument("--accepted-eula",type=Path,required=True)
 args=parser.parse_args();base=args.lab.resolve();work=base/'work';ver,label=args.version,args.label
 assert args.accepted_eula.is_file() and any(line.strip()=="eula=true" for line in args.accepted_eula.read_text().splitlines()), "Supply the already-accepted LAB eula.txt"
-assert ver in ('94','95','96') and re.fullmatch(r'cold[a-z0-9]+',label)
+assert ver in ('94','95','96','100') and re.fullmatch(r'cold[a-z0-9]+',label)
 qa=Path(__file__).resolve().parent; cwd=base/'runs'/label;cwd.mkdir(exist_ok=False);(cwd/'mods').mkdir();(cwd/'config/copimine').mkdir(parents=True)
 j=next((base/'jdk').glob('jdk-*/bin/javac'));compiled=cwd/'qa-classes';compiled.mkdir();mod=work/('CopiMine-R'+ver+'.jar')
 versions=list((work/'lab/versions').rglob('*.jar'));libs=list((work/'lab/libraries').rglob('*.jar'))

@@ -6,7 +6,7 @@ const RECIPES=[
  {id:'distill',name:'Дистиллят',out:'Бочка',color:0x4ce07a,mid:0x3f8f72,foam:0xc2ffd4,steam:0x9cf0b8,heatReq:'any',need:'barrel',desc:'Жидкость в бочку · выдержка I → III повышает чистоту.'},
  {id:'powder',name:'Кристалл-порошок',out:'Кварцевый лоток',color:0x5ce1ff,mid:0x4698ba,foam:0xdbf9ff,steam:0x9ceaff,heatReq:'high',need:'smooth_quartz_slab',desc:'Выпаривание на кварцевой плите · рост кристаллов.'},
  {id:'smoke',name:'Курительная смесь',out:'Сушилка',color:0xd8963e,mid:0x8e723d,foam:0xffe4b3,steam:0xebc47f,heatReq:'any',need:'spruce_planks',desc:'Окуривание на сушилке · скрутка без потери запаха.'},
- {id:'tablet',name:'Таблетки (Пресс)',out:'Наковальня',color:0xc96dff,mid:0x7653a8,foam:0xf2d1ff,steam:0xd7a8ff,heatReq:'soul',need:'anvil',desc:'Огонь душ или сильный жар · 3 удара прессом.'}
+ {id:'tablet',name:'Таблетки (Пресс)',out:'Наковальня',color:0xc96dff,mid:0x7653a8,foam:0xf2d1ff,steam:0xd7a8ff,heatReq:'soul',need:'anvil',desc:'Огонь душ для редких рецептов · 3 удара прессом.'}
 ];
 const ROOMS=[
  {id:'closed',name:'Закрытый подвал',vent:0.12,smokeOut:0,note:'Пар остаётся в комнате, оседает на стенах и мутит сознание.'},
@@ -20,7 +20,7 @@ const sim={
  recipe:0,room:0,exploded:false,explodeT:0,
  fuel:65,temp:88,pressure:24,progress:32,portions:1,maxPortions:3,
  stirs:[false,false,false],stirHits:0,stirAnim:0,valveOpen:0,
- roomSteam:0,residue:0,batchId:'7A4F',
+ roomSteam:0,residue:0,airTick:0,airCells:new Map(),filmByFace:new Map(),batchId:'7A4F',
  barrelFill:0,barrelAge:0,trayCrystals:0,rackHerbs:0,pressStage:0,pressAnim:0,
  produced:0,ruinedCount:0,lastTime:0,uiStamp:0,log:[]
 };
@@ -396,9 +396,9 @@ function contractControls(){
  const a=rigInfo.vats[0];if(!a)return '';const pos=at(a);const list=chestChoices(a),c=worker.assignment;
  const options=k=>list.map(b=>'<option value="'+at(b)+'" '+(c?.[k]?.pos===at(b)?'selected':'')+'>'+DB.blocks[b.t]+' · '+at(b)+'</option>').join('');
  const info=worker.enabled?(assignedParts()?'Назначение действует.':'Пауза: назначенный блок заменён или недоступен. Назначь снова.'):'Выбери рабочие сундуки явно. Соседние не используются.';
- return '<p>Котёл: '+pos+'. '+info+'</p><div class="simRow"><label>Подача <select id="opInput">'+options('i')+'</select></label><label>Выход <select id="opOut">'+options('o')+'</select></label></div><div class="simRow"><button id="operatorAssign">Назначить</button><button id="operator">Отвязать</button><button id="opExample">Сундуки в план</button></div><div class="simRow"><button id="opBrush">Удерживать кисть · 6 с</button><button id="opAxe">Снять окисление</button><button id="service">Воск</button></div>'}
-function startBrush(){if(!worker.enabled||worker.soot<=0||worker.brush)return;worker.brush={start:performance.now(),initial:worker.soot};}
-function brushClock(t){if(!worker.brush)return;const q=clamp((t-worker.brush.start)/6000,0,1);worker.soot=worker.brush.initial*(1-q);if(q>=1){worker.brush=null;simLog('Сажа счищена кистью; цвет окисления меди не менялся.');}}
+ return '<p>Котёл: '+pos+'. '+info+'</p><div class="simRow"><label>Подача <select id="opInput">'+options('i')+'</select></label><label>Выход <select id="opOut">'+options('o')+'</select></label></div><div class="simRow"><button id="operatorAssign">Назначить</button><button id="operator">Отвязать</button><button id="opExample">Сундуки в план</button></div><div class="simRow"><button id="opBrush">Очистить топором · удерживать</button><button id="opAxe">Снять окисление</button><button id="service">Воск</button></div>'}
+function startBrush(){if(!worker.enabled||worker.soot<=0||worker.brush)return;worker.brush={start:performance.now(),initial:worker.soot,millis:1000+7000*worker.soot};}
+function brushClock(t){if(!worker.brush)return;const q=clamp((t-worker.brush.start)/worker.brush.millis,0,1);worker.soot=worker.brush.initial*(1-q);if(q>=1){worker.brush=null;simLog('Сажа счищена топором; цвет окисления меди не менялся.');}}
 function burner(){
  const id=['magma_block','lava','blast_furnace','furnace','smoker','fire','soul_fire','soul_campfire','campfire'].find(type=>rigInfo.heaters.some(h=>h.t===type))||'';
  if(id==='magma_block')return ['Магма',1.28,360,'Ведро лавы'];
@@ -463,14 +463,33 @@ function guideJob(b){
  if([sim.barrelFill,sim.trayCrystals,sim.rackHerbs,sim.pressStage||sim.trayCrystals][sim.recipe]>0)return [['collect','scrape','scrape','press'][sim.recipe],vec(rigInfo.receiver)];
  return null;
 }
+// Educational spatial approximation in the offline editor. Server owns the authoritative loaded world field.
+function airCell(x,y,z){return [Math.floor(x/4),Math.floor(y/4),Math.floor(z/4)].join(',')}
+function airAt(x,y,z){return sim.airCells.get(airCell(x,y,z))||0}
+function curve01(v){v=clamp(v,0,1);return v*v*(3-2*v)}
+function airWork(v){return 1-.45*curve01(v/.8)}
+function airCrop(v){return 1-.62*curve01((v-.09)/.70)}
+function localWorkerAir(){const v=worker.body?.unit?.position||rigInfo.vats[0];return v?airAt(v.x,v.y,v.z):0}
+function airUpdate(dt){sim.airTick+=Math.max(0,dt);if(sim.airTick<1)return;sim.airTick%=1;
+ const next=new Map(),add=(k,v)=>next.set(k,(next.get(k)||0)+v),rm=ROOMS[sim.room];
+ for(const [k,v] of sim.airCells){let a=k.split(',').map(Number),rem=v*(sim.room===0?.935:.84),f=rem*.055;for(const [dx,dy,dz] of [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0],[0,-1,0]]){const n=f*(dy===1?1.5:dy===-1?.70:1);rem-=n;add([a[0]+dx,a[1]+dy,a[2]+dz].join(','),n)}add(k,rem)}
+ const a=rigInfo.vats[0],on=sim.commissioned&&!sim.exploded&&sim.running&&sim.fuel>0;
+ if(a&&on){const flue=sim.room===1?.40:1,scrub=sim.room===2||rigInfo.hasScrubber?.31:1;let e=Math.min(.57,.055+.16*clamp(sim.temp/100,0,1.35)+.13*clamp(sim.pressure/65,0,1.7)+.045*Math.sqrt(rigInfo.vats.length))*flue*scrub*(1-.46*rm.vent);
+ add(airCell(a.x,a.y+1,a.z),e);add(airCell(a.x,a.y,a.z),e*.17);}
+ sim.airCells=new Map([...next].filter(n=>n[1]>=.007).sort((a,b)=>b[1]-a[1]).slice(0,384).map(([k,v])=>[k,Math.min(1,v)]));
+ if(a&&on)for(const m of simRefs.stains||[]){const c=m.userData.block,src=airAt(c.x,c.y,c.z);if(src<.09)continue;const k=m.userData.faceKey;sim.filmByFace.set(k,Math.min(100,(sim.filmByFace.get(k)||0)+.7+src*2.7))}
+}
+function brushFace(){const a=rigInfo.vats[0];if(!a)return;let k=null,max=0;for(const m of simRefs.stains||[]){let q=sim.filmByFace.get(m.userData.faceKey)||0;if(q>max){max=q;k=m.userData.faceKey}}if(!k)return notify('Видимые поверхности чистые.');sim.filmByFace.set(k,Math.max(0,max-25));notify('Кисть: одна грань · '+Math.round(Math.max(0,max-25))+'% налёта.')}
+
 function operate(dt){
  brushClock(performance.now());
  if(!worker.enabled||!worker.body||!assignedParts()||!sim.commissioned||sim.exploded)return;
- if(worker.brush||worker.soot>=1||worker.rust>=1){worker.body.tag=worker.brush?'Очистка кистью':worker.soot>=1?'Остановлен: сажа':'Остановлен: окисление';return;}
- const b=worker.body;worker.clock+=dt;b.idle=Math.max(0,b.idle-dt);
+ if(worker.brush||worker.soot>=1||worker.rust>=1){worker.body.tag=worker.brush?'Очищают топором':worker.soot>=1?'Остановлен: сажа':'Остановлен: окисление';return;}
+ const b=worker.body;const rate=airWork(localWorkerAir());worker.clock+=dt;b.idle=Math.max(0,b.idle-dt);
  const arms=b.arms,feet=b.feet;
  function neutral(){b.paddle.visible=b.cup.visible=b.flow.visible=false;for(let i=0;i<2;i++){arms[i].rotation.set(b.carry||b.needFuel?-.92:-.09,0,0);feet[i].rotation.x=0;}}
  neutral();b.cargo.visible=!!(b.carry||b.needFuel);
+ const localSmog=localWorkerAir();if(localSmog>.18)worker.soot=clamp(worker.soot+dt*.002*curve01((localSmog-.18)/.82)*(worker.wax>0?.27:1.55),0,1);
  if(sim.roomSteam>45){const wear=dt*(sim.roomSteam-45)/1800;worker.soot=clamp(worker.soot+wear*(worker.wax>0?.27:1.55),0,1);if(worker.wax>0)worker.wax=Math.max(0,worker.wax-wear*.22);else worker.rust=clamp(worker.rust+wear,0,1);}
  b.copper.color.set(0xf3a06c).lerp(new T.Color(0x4ca38e),worker.rust).lerp(new T.Color(0x302a25),worker.soot*.66);
  if(worker.rust>=1){b.tag='Остановлен: окисление';simLog('Голем остановился. Соскоблите налёт топором.');simPanel();return}
@@ -479,12 +498,12 @@ function operate(dt){
   b.job={type:next[0],target:next[1],path,at:0,fired:false,open:!sim.valveOpen};b.age=0;}
  const j=b.job;if(!j)return;
  if(j.type==='valve'&&!j.fired&&!valveRequest(j.open)){b.job=null;b.idle=.4;return;}
- if(j.at<j.path.length){let d=j.path[j.at].clone().sub(b.unit.position);d.y=0;let l=d.length(),n=Math.min(dt*1.95,l);
+ if(j.at<j.path.length){let d=j.path[j.at].clone().sub(b.unit.position);d.y=0;let l=d.length(),n=Math.min(dt*rate*1.95,l);
   if(l<.04){j.at++;return}b.unit.rotation.y=Math.atan2(d.x,d.z);d.multiplyScalar(n/l);b.unit.position.add(d);
   const a=Math.sin(worker.clock*10);feet.forEach((f,i)=>f.rotation.x=(i?1:-1)*.52*a);arms.forEach((f,i)=>f.rotation.x+=(i?-1:1)*.34*a);
   b.tag='Идёт: '+workTitles[j.type].toLowerCase();return;
  }
- b.unit.rotation.y=Math.atan2(j.target.x-b.unit.position.x,j.target.z-b.unit.position.z);b.age+=dt;
+ b.unit.rotation.y=Math.atan2(j.target.x-b.unit.position.x,j.target.z-b.unit.position.z);b.age+=dt*rate;
  const length=({stir:1.55,valve:1.9,press:.8,collect:1.12,stoke:1.26})[j.type]||.84;
  const u=Math.min(1,b.age/length),e=Math.sin(Math.PI*u),a=u*Math.PI*2;b.tag=workTitles[j.type];
  if(j.type==='stir'){b.paddle.visible=true;arms[1].rotation.set(-.86-e*.32+.22*Math.cos(a*1.5),.40*Math.sin(a*1.5),.14*Math.cos(a*1.5));arms[0].rotation.x=-.48-e*.25;}
@@ -1020,10 +1039,12 @@ function simRebuild(){
    c.userData={base:V(bnd.mid.x+Math.cos(ang)*2.6,bnd.b.y+.6+(i%3)*.35,bnd.mid.z+Math.sin(ang)*2.2),i};
    c.scale.setScalar(2.6+(i%3)*.7);simFx.add(c);simRefs.roomClouds.push(c);
   }
-  for(const c of rigInfo.shells.slice(0,8)){
-   if(c.t.includes('glass')||c.t.includes('glowstone'))continue;
-   const st=new T.Mesh(voxGeo(1.025,1.025,1.025,1),pxMat('soot',0xffffff,0.0));
-   st.position.set(c.x,c.y,c.z);simFx.add(st);simRefs.stains.push(st);
+  // Single close-fitting stamps on exposed, real full block faces. No artificial replacement cubes.
+  const source=rigInfo.vats[0],v=V(0,0,1),solid=b=>b&&!/glass|pane|slab|stairs|chain|barrel|chest|lantern|rod|plate|water|lava|cauldron|trapdoor|fire|grate/.test(b.t);
+  for(const c of blocks.filter(solid).filter(c=>source&&Math.hypot(c.x-source.x,c.y-source.y,c.z-source.z)<=6).slice(0,72)){
+   for(const [dx,dy,dz] of [[0,0,1],[1,0,0],[-1,0,0],[0,1,0],[0,0,-1]]){if(simRefs.stains.length>=112||rigInfo.mapB.has(key(c.x+dx,c.y+dy,c.z+dz)))continue;let norm=V(dx,dy,dz);const geo=new T.PlaneGeometry(.96,.96);
+    const mat=new T.MeshBasicMaterial({map:pxTex.soot,color:0x735d4e,transparent:true,opacity:0,depthWrite:false,alphaTest:.015,side:T.FrontSide});
+    const st=new T.Mesh(geo,mat);st.position.set(c.x+dx*.505,c.y+dy*.505,c.z+dz*.505);st.quaternion.setFromUnitVectors(v,norm);st.userData.block=c;st.userData.faceKey=c.t+':'+at(c)+':'+[dx,dy,dz].join(',');simFx.add(st);simRefs.stains.push(st);}
   }
 
   buildVoxelOutputs(rec);
@@ -1213,7 +1234,7 @@ function liveSteamHex(rec,prog,press){
 function simTick(time){
  const panel=document.querySelector('#opGauge');
  const taskLabel=document.getElementById('guideWorkTask');if(taskLabel)taskLabel.textContent=worker.body?.tag||'В ожидании';
- if(panel)panel.textContent='Жар '+Math.ceil(worker.charge*100)+'% · Воск '+Math.ceil(worker.wax*100)+'% · Окисление '+Math.floor(worker.rust*100)+'% · Сажа '+Math.round(worker.soot*100)+'%';
+ if(panel)panel.textContent='Жар '+Math.ceil(worker.charge*100)+'% · Воск '+Math.ceil(worker.wax*100)+'% · Окисление '+Math.floor(worker.rust*100)+'% · Сажа '+Math.round(worker.soot*100)+'% · Темп '+Math.round(100*airWork(localWorkerAir()))+'%';
  const gauge=simRefs.gaugeGroup;
  if(gauge){
   const u=clamp((time-assemblyStart)/710,0,1),k=u*u*(3-2*u);
@@ -1222,7 +1243,7 @@ function simTick(time){
  }
  if(!simMode||!rigInfo.assembled)return;
  const dt=sim.lastTime?Math.min(.08,(time-sim.lastTime)/1000):.016;
- sim.lastTime=time;
+ sim.lastTime=time;airUpdate(dt);
  if(!sim.commissioned)return;
  const rec=RECIPES[sim.recipe],rm=ROOMS[sim.room];
  const useAuto=sim.autoMixer||rigInfo.hasWorldAutoMixer;
@@ -1422,15 +1443,14 @@ function simTick(time){
   s.material.color.setHex(steamHex);
   s.material.opacity=clamp(jetStr*.46*Math.sin(u*Math.PI),0,.74);
  }
- const cloudAlpha=clamp(sim.roomSteam/100,0,1);
+ const emitter=rigInfo.vats[0];const localAir=emitter?airAt(emitter.x,emitter.y,emitter.z):0;const cloudAlpha=Math.max(localAir*.78,clamp(sim.roomSteam/100,0,1)*.52);
  for(const c of simRefs.roomClouds){
   c.position.copy(c.userData.base).add(V(Math.sin(time*.0008+c.userData.i)*.45,Math.sin(time*.0011+c.userData.i)*.15,0));
   c.material.color.setHex(steamHex);
   c.material.opacity=cloudAlpha*.36;
  }
  for(const st of simRefs.stains){
-  st.material.color.setHex(lerpColorHex(0x4b5848,rec.color,0.28));
-  st.material.opacity=clamp(sim.residue/100,0,1)*0.68;
+  const layer=(sim.filmByFace.get(st.userData.faceKey)||0)/100;st.material.opacity=clamp(layer,0,1)*.88;
  }
 
  // 8. Voxel Output Module Animations
@@ -1508,7 +1528,9 @@ function updateSimMeters(){
  $('#bProg').style.width=clamp(sim.progress,0,100)+'%';
  $('#bProg').style.background='#'+brewHex.toString(16).padStart(6,'0');
  $('#mSteam').textContent=Math.round(sim.roomSteam)+'% · налёт '+Math.round(sim.residue)+'%';
+ if(rigInfo.vats[0]){const v=rigInfo.vats[0],n=airAt(v.x,v.y,v.z);$('#mSteam').textContent+=' · воздух '+Math.round(n*100)+'% · рост '+Math.round(airCrop(n)*100)+'%';}
  $('#bSteam').style.width=clamp(sim.roomSteam,0,100)+'%';
+ if(rigInfo.vats[0]){const v=rigInfo.vats[0],n=airAt(v.x,v.y,v.z);$('#mSteam').textContent+=' · воздух '+Math.round(n*100)+'% · рост '+Math.round(airCrop(n)*100)+'%';}
  $('#bSteam').style.background='#'+liveSteamHex(rec,sim.progress,sim.pressure).toString(16).padStart(6,'0');
  const inWin=[25,50,75].some((p,i)=>!sim.stirs[i]&&Math.abs(sim.progress-p)<=11);
  const stirBtn=$('#actStir');
@@ -1544,7 +1566,7 @@ function simPanel(){
  '<p id="opGauge"></p><p class="muted">'+burner()[0]+' · ×'+burner()[1]+' · '+burner()[3]+'. Открытый огонь быстрее костра, но сильнее повышает давление. Остывшая магма превращается в незерак.</p></div>'+
  '<div class="simCard"><details><summary style="cursor:pointer">Справочник рецептов · 11</summary>'+
  catalog93.map(r=>'<details style="margin-top:10px"><summary style="cursor:pointer;color:#fbc981">'+escaped(r[0])+'</summary><p class="muted">'+escaped(r[1])+'</p><p>'+escaped(r[2])+'</p><p class="muted">'+escaped(r[3])+'</p></details>').join('')+
- '<p class="muted">Жужево получается при ошибке в составе или нагреве. Цвет и голос меняются несколько раз. Слиток меди добавляйте после остальных ингредиентов.</p></details></div>'+
+ '<p class="muted">Жужево получается при ошибке в составе или нагреве. Цвет и голос меняются 3–5 раз за 12–20 с. Слиток меди добавляйте после остальных ингредиентов.</p></details></div>'+
  '<div class="simCard"><h3><span>Продукт и модуль выдачи</span><span class="simTag">Готово: '+sim.produced+(sim.ruinedCount?' · Жужево: '+sim.ruinedCount:'')+'</span></h3>'+
  '<div class="simGrid">'+RECIPES.map((r,i)=>'<button data-rec="'+i+'" class="'+(i===sim.recipe?'sel':'')+'">'+r.name+'</button>').join('')+'</div>'+
  '<p class="muted" style="margin-top:8px">'+rec.desc+'</p></div>'+
@@ -1564,8 +1586,8 @@ function simPanel(){
 
  '<div class="simCard"><h3><span>Вентиляция, рейды и оптимизация</span></h3>'+
  '<div class="simGrid">'+ROOMS.map((r,i)=>'<button data-rm="'+i+'" class="'+(i===sim.room?'sel':'')+'">'+r.name+'</button>').join('')+'</div>'+
- '<p class="muted" style="margin-top:8px">'+rm.note+'</p>'+
- '<div class="simRow"><button id="actSample">'+icon('shield-alert')+'Проба (улика)</button><button id="actWash">Смыть губкой</button></div>'+
+ '<p class="muted" style="margin-top:8px">'+rm.note+' В игровом мире: поле по 4 блока, темп голема не ниже 55%, замедляются только случайные тики роста. Кисть очищает грань; топор очищает голема.'+'</p>'+
+ '<div class="simRow"><button id="actSample">'+icon('shield-alert')+'Проба (улика)</button><button id="actWash">Смыть следы губкой</button><button id="actSurface">Кисть: очистить грань</button></div>'+
  '<div class="simRow">'+(sim.exploded?'<button id="actRepair" class="go">Восстановить цех</button>':'<button id="actOverstoke" class="boomBtn">'+icon('zap')+'Тест перегрева (5 TNT)</button>')+'</div>'+
  '</div>'+
 
@@ -1574,8 +1596,8 @@ function simPanel(){
  $$('[data-rec]').forEach(b=>b.onclick=()=>{sim.recipe=+b.dataset.rec;simRebuild();simPanel()});
  $$('[data-rm]').forEach(b=>b.onclick=()=>{sim.room=+b.dataset.rm;simPanel()});
  action('operatorAssign',()=>{const a=rigInfo.vats[0],find=id=>blocks.find(b=>at(b)===document.querySelector(id)?.value);if(!appoint(a,find('#opInput'),find('#opOut')))return notify('Выбери два допустимых сундука.');simPanel();});action('operator',()=>{worker.enabled=false;worker.assignment=null;worker.body=null;worker.brush=null;simRebuild();simPanel()});action('opExample',chooseExamples);
- const brush=document.querySelector('#opBrush');if(brush){brush.onpointerdown=e=>{brush.setPointerCapture?.(e.pointerId);startBrush()};brush.onpointerup=brush.onpointercancel=()=>{brushClock(performance.now());worker.brush=null};brush.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();startBrush()}};brush.onkeyup=()=>{brushClock(performance.now());worker.brush=null};}action('opAxe',()=>{worker.rust=Math.max(0,worker.rust-.34);simPanel()});
- action('service',()=>{worker.wax=1;simRebuild();simPanel()});
+ const brush=document.querySelector('#opBrush');if(brush){brush.onpointerdown=e=>{brush.setPointerCapture?.(e.pointerId);startBrush()};brush.onpointerup=brush.onpointercancel=()=>{brushClock(performance.now());worker.brush=null};brush.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();startBrush()}};brush.onkeyup=()=>{brushClock(performance.now());worker.brush=null};}action('opAxe',()=>{if(worker.soot>0)return notify('Сначала полностью очисти голема от копоти.');worker.rust=Math.max(0,worker.rust-.34);simPanel()});
+ action('actSurface',brushFace);action('service',()=>{worker.wax=1;simRebuild();simPanel()});
  action('actCommission' ,()=>simAction('commission'));
  action('actAuto',()=>simAction('toggleAuto'));
  action('actDrain',()=>simAction('drain'));

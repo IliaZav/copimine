@@ -39,8 +39,8 @@ public final class BrewContracts implements ModInitializer{
  else msg(p,"Подтверди назначение на големе.");return InteractionResult.SUCCESS;});}
  public void onInitialize(){BrewSoot.bootstrap();
  net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((pl,lv,h,e,hit)->{
-  if(lv.isClientSide()&&h==InteractionHand.MAIN_HAND&&pl.getItemInHand(h).is(Items.BRUSH)&&e instanceof CopperGolem g&&BrewSoot.band(g)>0&&BrewSoot.sight(pl,g)){
-   pl.startUsingItem(h);return InteractionResult.SUCCESS;
+  if(lv.isClientSide()&&h==InteractionHand.MAIN_HAND&&BrewSoot.axe(pl.getItemInHand(h))&&e instanceof CopperGolem g&&BrewSoot.band(g)>0&&BrewSoot.sight(pl,g)){
+   BrewSoot.predict(pl,g);pl.startUsingItem(h);return InteractionResult.SUCCESS;
   }return InteractionResult.PASS;
  });/* register persistent attachment types before world/registry load on both sides */ServerLifecycleEvents.SERVER_STOPPED.register(s->pending.clear());ServerTickEvents.END_SERVER_TICK.register(s->{if(s.getTickCount()%60==0)pending.entrySet().removeIf(x->{var p=s.getPlayerList().getPlayer(x.getKey());return p==null||now(p)>x.getValue().expires;});});}
 }

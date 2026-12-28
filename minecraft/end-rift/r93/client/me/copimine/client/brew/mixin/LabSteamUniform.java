@@ -36,7 +36,7 @@ public abstract class LabSteamUniform {
         GpuBuffer buf = this.cmBrew$ring.currentBuffer();
         try (GpuBufferSlice.MappedView view = buf.map(false, true)) {
             Std140Builder.intoBuffer(view.data())
-                .putVec4(BrewSteamState.shaderDensity, BrewSteamState.shaderTime, 0f, 0f)
+                .putVec4(BrewSteamState.shaderDensity, BrewSteamState.shaderTime, BrewSteamState.industrialAir, 0f)
                 .putVec4(BrewSteamState.shaderTintR, BrewSteamState.shaderTintG, BrewSteamState.shaderTintB, 1f);
         }
         this.customUniforms.put("CopiMineLabSteam", buf);

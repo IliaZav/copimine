@@ -15,7 +15,7 @@ public final class BrewSteamState {
 
     // Uniforms read by LabSteamUniform every frame (no allocation on hot path!).
     static double lastRender=-1;
-    public static float shaderDensity = 0f;
+    public static float shaderDensity = 0f, industrialAir = 0f;
     public static float shaderTime = 0f;
     public static float shaderTintR = 0.88f;
     public static float shaderTintG = 0.90f;
@@ -86,7 +86,7 @@ public final class BrewSteamState {
         ROOMS.clear();
         STILLS.clear();
         BURSTS.clear();
-        shaderDensity = 0f;lastRender=-1;
+        shaderDensity = 0f;industrialAir=0f;lastRender=-1;
     }
 
     public static void acceptRoom(BrewWire.RoomFrame f) {
@@ -189,6 +189,12 @@ public final class BrewSteamState {
                     bestTint = f.mixTint();
                 }
             }
+        }
+        // 4-block spatial signal replaces the coarse room-wide filter where supported.
+        // Gray-brown distant haze, smooth in/out, keep UI and orientation clear.
+        var air=BrewAirView.current();industrialAir=air==null?0f:1f;if(air!=null){best=Math.min(.70f,air.local()*.0075f);bestTint=0x938B7E;
+            // A mild, short chromatic mirage only during native nausea in dense fumes; no flash, HUD warp or control change.
+            if(air.local()>=58&&m.player.hasEffect(net.minecraft.world.effect.MobEffects.NAUSEA))bestTint=0x8B7995;
         }
         float scale = (float) m.options.screenEffectScale().get().doubleValue();
         double time=now+partialTick;

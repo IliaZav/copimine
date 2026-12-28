@@ -585,7 +585,7 @@ const simRefs={
  liquidMat:null,liquidMeshes:[],foamCubes:[],bubbles:[],morsels:[],
  agitator:null,cogwheel:null,manualLadle:null,commissionSparks:[],stirRing:[],
  gaugeGroup:null,needle:null,gaugeWarn:[],valveWheel:null,
- pipePulses:[],sightCols:[],hearthEmbers:[],scrubBubbles:[],
+ sightCols:[],hearthEmbers:[],scrubBubbles:[],
  steamJets:[],roomClouds:[],stains:[],
  outputs:{barrelDrips:[],barrelGlow:[],tray:[],rack:[],ram:null,pressLamps:[],pressPills:[]},
  debris:[]
@@ -605,7 +605,7 @@ function clearSimFx(){
  simRefs.liquidMat=null;simRefs.liquidMeshes=[];simRefs.foamCubes=[];simRefs.bubbles=[];simRefs.morsels=[];
  simRefs.agitator=null;simRefs.cogwheel=null;simRefs.manualLadle=null;simRefs.commissionSparks=[];simRefs.stirRing=[];
  simRefs.gaugeGroup=null;simRefs.needle=null;simRefs.gaugeWarn=[];simRefs.valveWheel=null;
- simRefs.pipePulses=[];simRefs.sightCols=[];simRefs.hearthEmbers=[];simRefs.scrubBubbles=[];
+ simRefs.sightCols=[];simRefs.hearthEmbers=[];simRefs.scrubBubbles=[];
  simRefs.steamJets=[];simRefs.roomClouds=[];simRefs.stains=[];simRefs.debris=[];
  simRefs.outputs={barrelDrips:[],barrelGlow:[],tray:[],rack:[],ram:null,pressLamps:[],pressPills:[]};
 }
@@ -827,49 +827,15 @@ function buildMonolithicPipingAndCasings(rec){
  const pipeSet=new Set(rigInfo.pipes.map(at));
  const shellSet=new Set(rigInfo.shells.map(at));
 
- // 1. Geometry-aware Industrial Pipe Sleeves & Snug Bolted Flanges (ZERO giant floating plates!)
+ // Solid copper conduit. Match the game: there is no moving light on the outside.
  for(const p of rigInfo.pipes){
-  const isOx=p.t.includes('oxidized');
-  const mPipe=isOx?oxM:copM;
-  const isWall=p.t.includes('wall');
-  const isThin=/chain|rod|bars/.test(p.t);
-  const isGrate=p.t.includes('grate');
-
-  if(isWall){
-   // Turn narrow deepslate_brick_wall into a snug 9x16x9 px riveted copper steam conduit with bolted end flanges!
-   addVox(simFx,8.6/16,1.02,8.6/16,p.x,p.y,p.z,mPipe);
-   addVox(simFx,10.6/16,2.2/16,10.6/16,p.x,p.y+0.39,p.z,ironM);
-   addVox(simFx,10.6/16,2.2/16,10.6/16,p.x,p.y-0.39,p.z,ironM);
-   // Cooling radiator fin collar in the middle
-   addVox(simFx,11/16,1.4/16,11/16,p.x,p.y,p.z,brassM);
-  }else if(isGrate){
-   // Snug dark-iron bolted joint frames ONLY where pipe connects to adjacent pipe/shell/vat (barely 0.5px proud!)
-   const upN=mapB.get(next(p,DIR.up)),dnN=mapB.get(next(p,DIR.down));
-   const eN=mapB.get(next(p,DIR.east)),wN=mapB.get(next(p,DIR.west));
-   const nN=mapB.get(next(p,DIR.north)),sN=mapB.get(next(p,DIR.south));
-   const hasVert=upN||dnN,hasX=eN||wN,hasZ=nN||sN;
-   // Compact riveted collar band oriented along flow direction (1.035 = super snug, NOT sticking out!)
-   if(hasVert&&!hasX&&!hasZ){
-    addVox(simFx,1.035,2.2/16,1.035,p.x,p.y+0.36,p.z,ironM);
-    addVox(simFx,1.035,2.2/16,1.035,p.x,p.y-0.36,p.z,ironM);
-   }else{
-    // Riveted corner flange ring framing the grate duct
-    addVox(simFx,1.035,2/16,1.035,p.x,p.y,p.z,isOx?oxM:ironM);
-   }
-  }else if(isThin){
-   // Only add compact brass coupling collars at top/bottom of hanging chain/rod
-   addVox(simFx,4/16,2/16,4/16,p.x,p.y+0.42,p.z,brassM);
-  }
-  // Animated glowing pressure/vapor bead pulsing inside the pipe duct
-  if(rigInfo.route.includes(p)){
-   const pulse=addVox(simFx,4.5/16,4.5/16,4.5/16,p.x,p.y,p.z,pxMat(null,rec.color,0.0,true),0);
-   const index=rigInfo.route.indexOf(p);
-   const exit=sides.find(d=>!rigInfo.mapB.has(next(p,d)))||DIR.up;
-   pulse.position.addScaledVector(V(...exit),isGrate?.5:.23);
-   pulse.scale.setScalar(.60);
-   pulse.userData={idx:index,pos:pulse.position.clone(),axis:vec(rigInfo.route[index+1]).sub(vec(p))};
-   simRefs.pipePulses.push(pulse);
-  }
+  if(/grate/.test(p.t))continue;
+  const skin=p.t.includes('oxidized')||p.t.includes('weathered')?oxM:copM;
+  const links=Object.values(DIR).filter(d=>{const b=mapB.get(next(p,d));return b&&(pipeSet.has(at(b))||shellSet.has(at(b))||rigInfo.vats.includes(b)||rigInfo.outs?.includes(b))});
+  const straight=links.length===2&&links[0].every((v,k)=>v===-links[1][k]);const core=straight?6/16:7/16;
+  addVox(simFx,core,core,core,p.x,p.y,p.z,skin);
+  for(const d of links){const arm=(1-core)/2,offset=core/2+arm/2;
+   addVox(simFx,d[0]?arm:6/16,d[1]?arm:6/16,d[2]?arm:6/16,p.x+d[0]*offset,p.y+d[1]*offset,p.z+d[2]*offset,skin);}
  }
 
  // 2. Monolithic Outer Riveted Corner Trim on Copper/Stone Factory Shell (binds separate blocks into ONE boiler!)
@@ -1405,18 +1371,9 @@ function simTick(time){
   const j=worker.body?.job; if(j?.type==='valve'&&Number.isFinite(j.angle))simRefs.valveWheel.rotation.z=j.angle;else simRefs.valveWheel.rotation.z+=(sim.valveOpen*Math.PI-simRefs.valveWheel.rotation.z)*(1-Math.exp(-dt*9));
  }
 
- // 5. Animated Pipe Pressure/Vapor Pulses + Sight-Glass Color & Level
- const nPipes=Math.max(1,rigInfo.route.length);
- const flowIdx=(time*0.0045*(0.7+boil))%nPipes;
- for(const pp of simRefs.pipePulses){
-  const dist=Math.min(Math.abs(pp.userData.idx-flowIdx),nPipes-Math.abs(pp.userData.idx-flowIdx));
-  const glow=dist<1.3?(1-dist/1.3)*clamp(boil*0.75,0.12,0.85):0;
-  pp.material.opacity=sim.running&&sim.fuel>0&&sim.waterLevel>0&&sim.temp>30?glow:0;
-  pp.position.copy(pp.userData.pos).addScaledVector(pp.userData.axis,clamp(flowIdx-pp.userData.idx,0,.48));
-  pp.material.color.setHex(sim.pressure>80?0xff5b2e:brewHex);
- }
+ // The colour and fill are visible only through the inspection glass.
  for(const col of simRefs.sightCols){
-  const fill=0.16+0.84*(sim.progress/100);
+  const fill=clamp(sim.waterLevel/3,0,1);col.visible=fill>0;
   col.scale.y=fill;col.position.y=col.userData.baseY+fill*0.37;
   col.material.color.setHex(brewHex);
  }

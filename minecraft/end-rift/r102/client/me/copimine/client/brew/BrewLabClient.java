@@ -60,7 +60,7 @@ public final class BrewLabClient implements ClientModInitializer {
         Identifier.fromNamespaceAndPath("copimine", "textures/brew/herb_bundle.png"),
         Identifier.fromNamespaceAndPath("copimine", "textures/brew/soot_stain.png"),
         Identifier.fromNamespaceAndPath("copimine", "textures/brew/industrial_soot.png"),
-        Identifier.fromNamespaceAndPath("copimine","textures/brew/graphite_flue.png"),Identifier.fromNamespaceAndPath("copimine","textures/brew/graphite_seam.png"),
+        Identifier.fromNamespaceAndPath("minecraft","textures/block/deepslate_bricks.png"),Identifier.fromNamespaceAndPath("minecraft","textures/block/polished_deepslate.png"),
     };
 
     private static final int BUDGET_LOW = 60;
@@ -141,10 +141,10 @@ public final class BrewLabClient implements ClientModInitializer {
         if (m == null || m.level == null) return;
         BrewSteamState.ensureWorld(m.level);
         long now = m.level.getGameTime();WorkerMotion.tick(now);
-        for(var s:BrewSteamState.STILLS.values())if((s.frame.active()||s.frame.fuelRatio()>.001||s.smoothPressure>.16)&&now%3==0)for(var cap:s.flues){
-            if(m.player==null||m.player.distanceToSqr(Vec3.atCenterOf(cap))>42*42)continue;double a=(now/5%4)*Math.PI*.5,dx=Math.cos(a),dz=Math.sin(a);
-            m.level.addParticle(now%3==0?ParticleTypes.CAMPFIRE_COSY_SMOKE:ParticleTypes.LARGE_SMOKE,cap.getX()+.5+dx*.44,cap.getY()+1.07,cap.getZ()+.5+dz*.44,dx*.026,.057,dz*.026);}
-
+        for(var s:BrewSteamState.STILLS.values())if((s.frame.active()||s.frame.fuelRatio()>.001||s.smoothPressure>.16)&&now%7==0)for(var cap:s.flues){
+            if(m.player==null||m.player.distanceToSqr(Vec3.atCenterOf(cap))>42*42)continue;
+            double drift=Math.sin((now+cap.getX()*3L+cap.getZ()*7L)*.13)*.045;
+            m.level.addParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE,cap.getX()+.5+drift,cap.getY()+.97,cap.getZ()+.5-drift*.6,drift*.12,.058,0);}
 
         BrewSteamState.ROOMS.entrySet().removeIf(e -> now - e.getValue().receivedTick > 180);
         for (BrewSteamState.RoomView rv : BrewSteamState.ROOMS.values()) {
@@ -260,14 +260,6 @@ public final class BrewLabClient implements ClientModInitializer {
                         spent++;
                     }
                 }
-            }
-            // Oxidized joints puff subtle green/recipe-tinted leaks
-            if (f.oxidation() > 0.25f && !f.joints().isEmpty() && now % 6 == 0 && spent < budget) {
-                BlockPos j = f.joints().get((int) ((now / 6) % f.joints().size()));
-                m.level.addParticle(ColorParticleOption.create(ParticleTypes.ENTITY_EFFECT, lerpRgb(0x6ED4A8, brewRgb, 0.35f) | 0xFF000000),
-                    j.getX() + 0.5, j.getY() + 0.85, j.getZ() + 0.5,
-                    (rng.nextDouble() - 0.5) * 0.02, 0.035, (rng.nextDouble() - 0.5) * 0.02);
-                spent++;
             }
             // High-pressure (>75%) scorched warning smoke & fiery sparks around valve!
             if (sv.smoothPressure >= 0.75f && f.valvePos() != null && now % 2 == 0 && spent < budget) {
@@ -534,15 +526,16 @@ public final class BrewLabClient implements ClientModInitializer {
             String material=BrewGraph.blockPath(state);int metal=material.contains("oxidized")||material.contains("weathered")?TEX_OXIDIZED:TEX_COPPER;
             int mask=v.socketMasks.getOrDefault(p,0);
             if(mask==0&&state.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING))mask=1<<state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING).getOpposite().ordinal();
-            // Straight lengths use minimal fittings; branches use one shared union, never overlapping caps at a T.
+            // Solid copper tube: six pixels wide, cut square. A single seven-pixel
+            // socket at an elbow/T; neither the colour nor the silhouette follows the flow.
             int cnt=Integer.bitCount(mask);
-            boolean straight=cnt==2&&((mask==3)||(mask==12)||(mask==48)); // down/up, N/S, W/E
-            voxBox(solid,center,straight?.375:.4375,straight?.375:.4375,straight?.375:.4375,metal,white,false);
-            for(var dir:Direction.values()){if((mask&(1<<dir.ordinal()))==0)continue;Vec3 n=new Vec3(dir.getStepX(),dir.getStepY(),dir.getStepZ());Vec3 end=center.add(n.scale(.50));
-                voxBeam(solid,center,end,.375,metal,white,false);
-                if(d<48*48&&(!straight||cnt==1)){voxBeam(solid,center.add(n.scale(.25)),center.add(n.scale(.3125)),.4375,metal,white,false);}
+            boolean straight=cnt==2&&(mask==3||mask==12||mask==48);
+            double centerWidth=straight?.375:.4375;
+            voxBox(solid,center,centerWidth,centerWidth,centerWidth,metal,white,false);
+            for(var dir:Direction.values())if((mask&(1<<dir.ordinal()))!=0){
+                Vec3 n=new Vec3(dir.getStepX(),dir.getStepY(),dir.getStepZ());
+                voxBeam(solid,center.add(n.scale(centerWidth*.5)),center.add(n.scale(.50)),.375,metal,white,false);
             }
-            if(Integer.bitCount(mask)==1 && d<40*40){var dir=Direction.values()[Integer.numberOfTrailingZeros(mask)].getOpposite();var n=new Vec3(dir.getStepX(),dir.getStepY(),dir.getStepZ());voxBeam(solid,center.add(n.scale(.15)),center.add(n.scale(.22)),.39,TEX_BRASS,white,false);}
         }
     }
 
@@ -576,84 +569,29 @@ public final class BrewLabClient implements ClientModInitializer {
             voxBoxBasis(out,center.add(up.scale(height*.5)),x,up,n,.445,.023,.10,TEX_LIQUID,rgba(lerpRgb(tint,0xffe6be,.25f),.92),false);}
     }
 
-    /** Geometry-aware Minecraft voxel piping, snug bolted flanges, animated pipe flow pulses & voxel octagonal valve wheel! */
-    static void plumbing(List<Face> solid, List<Face> glow, BrewSteamState.StillView v, Vec3 eye, double now) {
-        var f = v.frame;
-        var level = Minecraft.getInstance().level;
-        if (level == null) return;
-        int brewRgb = liveBrewRgb(v);
-        int steamRgb = liveSteamRgb(v);
-        sockets(solid,v,eye);casing(solid,v,eye);
-        var activeEdges = v.flow.edges();
-        boolean longCondenser = activeEdges.stream().filter(StillFlow.Edge::carries).count() >= 5;
-        int white = rgba(0xFFFFFF, 1.0);
-
-        for (int ei = 0; ei < activeEdges.size(); ei++) {
-            var edge = activeEdges.get(ei);
-            var a = Vec3.atCenterOf(edge.a());
-            var b = Vec3.atCenterOf(edge.b());
-            Vec3 mid = a.lerp(b, 0.5);
-            if (eye.distanceToSqr(mid) > 28 * 28) continue;
-            var raw = level.getBlockState(edge.b());
-            String path = BrewGraph.blockPath(raw);
-            boolean oxidized = path.contains("oxidized");
-            if(raw.is(net.minecraft.world.level.block.Blocks.HOPPER)||level.getBlockState(edge.a()).is(net.minecraft.world.level.block.Blocks.HOPPER))continue;
-            boolean thinPipe = BrewGraph.isThinPipe(raw);
-            int pipeTex = oxidized ? TEX_OXIDIZED : TEX_COPPER;
-
-            if (thinPipe && !(raw.getBlock() instanceof net.minecraft.world.level.block.LightningRodBlock)) {
-                // Snug 8x8 px riveted copper conduit wrapping wall/rod/chain along real pipe flow!
-                voxBeam(solid, a, b, 8.2 * PX, pipeTex, white, false);
-                // Bolted dark-iron end flanges at both ends
-                Vec3 dir = b.subtract(a);
-                if (dir.lengthSqr() > 1e-4) {
-                    dir = dir.normalize();
-                    voxBeam(solid, a.add(dir.scale(0.10)), a.add(dir.scale(0.24)), 10.4 * PX, TEX_IRON, white, false);
-                    voxBeam(solid, b.subtract(dir.scale(0.24)), b.subtract(dir.scale(0.10)), 10.4 * PX, TEX_IRON, white, false);
-                    if (longCondenser && edge.carries() && (ei % 2 == 0)) {
-                        voxBeam(solid, mid.subtract(dir.scale(0.05)), mid.add(dir.scale(0.05)), 11.4 * PX, TEX_BRASS, white, false);
-                    }
-                }
-            } else if (!thinPipe && edge.carries()) {
-                // Full-block copper_grate duct: ultra-snug bolted dark-iron collar frame (barely 0.5px proud!)
-                Vec3 diff = b.subtract(a);
-                if (Math.abs(diff.y) > 0.5) {
-                    voxBox(solid, b.add(0, 0.36, 0), 1.036, 2.2 * PX, 1.036, TEX_IRON, white, false);
-                    voxBox(solid, b.add(0, -0.36, 0), 1.036, 2.2 * PX, 1.036, TEX_IRON, white, false);
-                } else {
-                    voxBox(solid, b, 1.036, 2.2 * PX, 1.036, oxidized ? TEX_OXIDIZED : TEX_IRON, white, false);
-                }
-            }
-            // On a solid conduit an internal pulse is completely occluded. Two opposite
-            // inspection rails expose the flow, including on vertical and returning runs.
-            if (edge.carries() && b.distanceToSqr(a)>.02) {
-                Vec3 axis=b.subtract(a).normalize();
-                Vec3 normal=Math.abs(axis.y)>.8?new Vec3(1,0,0):new Vec3(-axis.z,0,axis.x).normalize();
-                double u=(now*.132-edge.depth()+120)%3.0;
-                int col=v.smoothPressure>.80?0xff6530:v.smoothTemp<.45?steamRgb:brewRgb;
-                double clearance=thinPipe?.275:.512;
-                for(int sign:new int[]{-1,1}){
-                    var shift=normal.scale(sign*clearance);
-                    var start=a.lerp(b,thinPipe?.25:.52).add(shift);
-                    var end=a.lerp(b,thinPipe?.75:.93).add(shift);
-                    voxBeam(solid,start,end,.098,TEX_IRON,white,false);
-                    if(!running(f)||u>1)continue;
-                    var lead=start.lerp(end,u).add(normal.scale(.049*sign));
-                    var tail=start.lerp(end,Math.max(0,u-.28)).add(normal.scale(.049*sign));
-                    double brightness=Math.sin(Math.PI*u);
-                    if(lead.distanceToSqr(tail)>.0001)
-                        voxBeam(glow,tail,lead,.081,TEX_WHITE,rgba(col,.93*brightness),true);
-                    if(!thinPipe)voxBox(glow,a.lerp(b,.55+.4*u),.29,.29,.29,TEX_WHITE,rgba(col,.65*brightness),true);
-                }
-            }
-            if (oxidized && v.smoothTemp > 0.24f) {
-                double age = (now * 0.042 + edge.depth() * 0.32) % 1.0;
-                puff(solid, eye, b.add(0.13 * Math.sin(age * 3), 0.19 + 0.65 * age, 0),
-                    0.15 + 0.18 * age, 0.26, lerpRgb(0x7EE3A8, steamRgb, 0.45f), 0.72 * (1 - age));
-            }
-        }
-
+    /** Exterior plumbing is static and opaque. Only an actual sight glass displays liquid. */
+    static void plumbing(List<Face> solid,List<Face> glow,BrewSteamState.StillView v,Vec3 eye,double now){
+        opaquePipes(solid,v,eye);
+        casing(solid,v,eye);
         handwheel(solid,glow,v,eye,now);
+    }
+    static void opaquePipes(List<Face> solid,BrewSteamState.StillView v,Vec3 eye){
+        sockets(solid,v,eye);var level=Minecraft.getInstance().level;if(level==null)return;
+        final int white=rgba(0xffffff,1);var drawn=new java.util.HashSet<BlockPos>();
+        for(var edge:v.flow.edges()){
+            var a=edge.a();var b=edge.b();var mid=Vec3.atCenterOf(a).lerp(Vec3.atCenterOf(b),.5);
+            if(eye.distanceToSqr(mid)>40*40||a.distManhattan(b)!=1)continue;
+            var near=level.getBlockState(a);var far=level.getBlockState(b);
+            if(near.is(net.minecraft.world.level.block.Blocks.HOPPER)||far.is(net.minecraft.world.level.block.Blocks.HOPPER))continue;
+            if(!BrewGraph.isThinPipe(far)||far.getBlock() instanceof net.minecraft.world.level.block.LightningRodBlock)continue;
+            int metal=BrewGraph.blockPath(far).matches(".*(weathered|oxidized).*")?TEX_OXIDIZED:TEX_COPPER;
+            // Do not wrap receiver blocks, vanilla full grates or the neighbouring hopper.
+            var end=Vec3.atCenterOf(b);
+            voxBeam(solid,mid,end,6*PX,metal,white,false);
+            if(BrewGraph.isThinPipe(near)&&!(near.getBlock() instanceof net.minecraft.world.level.block.LightningRodBlock))
+                voxBeam(solid,Vec3.atCenterOf(a),mid,6*PX,metal,white,false);
+            if(drawn.add(b))voxBox(solid,end,6.5*PX,6.5*PX,6.5*PX,metal,white,false);
+        }
     }
 
     static void handwheel(List<Face> solid,List<Face> glow,BrewSteamState.StillView v,Vec3 eye,double now){
@@ -800,29 +738,6 @@ public final class BrewLabClient implements ClientModInitializer {
         voxBox(solid, low,  2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
         voxBox(solid, high, 2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
         voxBox(solid, mid,  2.6 * PX, 0.9 * PX, 2.6 * PX, TEX_IRON, white, false);
-    }
-
-    /** Stepped Minecraft voxel copper cooling coil connecting spout -> barrel! */
-    static void condenser(List<Face> solid, List<Face> glow, Vec3 from, Vec3 to, int tint, double now, boolean active) {
-        int white = rgba(0xFFFFFF, 1.0);
-        Vec3 axis = to.subtract(from);
-        if (axis.lengthSqr() < 1e-4) return;
-        Vec3 dir = axis.normalize();
-        Vec3 side = dir.cross(new Vec3(0, 1, 0));
-        if (side.lengthSqr() < 1e-4) side = new Vec3(1, 0, 0);
-        else side = side.normalize();
-        Vec3 last = from;
-        for (int i = 1; i <= 12; i++) {
-            double u = i / 12.0;
-            double sq = Math.sin(u * Math.PI * 4.0) >= 0 ? 1.0 : -1.0;
-            double env = Math.min(1.0, Math.min(u, 1.0 - u) * 5.0);
-            Vec3 p = from.lerp(to, u).add(side.scale(0.11 * sq * env)).add(0, 0.07 * Math.cos(u * Math.PI * 4.0) * env, 0);
-            voxBeam(solid, last, p, 1.8 * PX, i % 4 == 0 ? TEX_BRASS : TEX_COPPER, white, false);
-            if (active && (now * 0.04 + 1.0 - u) % 1.0 < 0.14) {
-                voxBox(glow, p, 2.4 * PX, 2.4 * PX, 2.4 * PX, TEX_WHITE, rgba(tint, 0.94), true);
-            }
-            last = p;
-        }
     }
 
     private static Direction approxDir(Vec3 v) {
@@ -1020,17 +935,12 @@ public final class BrewLabClient implements ClientModInitializer {
             }
         }
 
-        // 6. Voxel Brass Spigot Tap with animated falling recipe-colored pixel stream!
+        // Compact external outlet; the actual recipe colour is read through the glass.
         if (f.tapPos() != null) {
             Vec3 spout = Vec3.atCenterOf(f.tapPos());
             voxBox(solid, spout.add(0, -0.02, 0), 3.0 * PX, 3.0 * PX, 4.0 * PX, TEX_BRASS, white, false);
             voxBox(solid, spout.add(0, -0.14, 0), 2.0 * PX, 2.8 * PX, 2.0 * PX, TEX_BRASS, white, false);
-            if (running(f)&&f.outputFill()<.99f) {
-                for (int i = 0; i < 3; i++) {
-                    double u = (now * 0.08 + i / 3.0) % 1.0;
-                    voxBox(glow, spout.add(0, -0.22 - u * 0.82, 0), 1.4 * PX, 2.4 * PX, 1.4 * PX, TEX_WHITE, rgba(brewRgb, 0.92), true);
-                }
-            }
+
         }
     }
 
@@ -1100,15 +1010,7 @@ public final class BrewLabClient implements ClientModInitializer {
                     voxBeam(solid, pipe, bend, 2.4 * PX, TEX_COPPER, white, false);
                     voxBeam(solid, bend, nozzle, 2.2 * PX, TEX_COPPER, white, false);
                     voxBox(solid, nozzle.add(0, -1.2 * PX, 0), 3.0 * PX, 2.4 * PX, 3.0 * PX, TEX_BRASS, white, false);
-                    boolean dripping = f.active() && f.temp() >= 0.30f && f.fuelRatio() > 0 && f.waterLevel() > 0 && fill < 0.99;
-                    if (near && bend.distanceTo(nozzle) > 0.64) condenser(solid, glow, bend, nozzle, liveBrewRgb(v), now, dripping);
-                    if (dripping) {
-                        for (int i = 0; i < 3; i++) {
-                            double t = (now * 0.075 + i / 3.0) % 1.0;
-                            Vec3 p = nozzle.add(0, -0.10, 0).lerp(top.add(0, 0.14, 0), t * t);
-                            voxBox(glow, p, 1.4 * PX, 2.2 * PX, 1.4 * PX, TEX_WHITE, rgba(liveBrewRgb(v), 0.94), true);
-                        }
-                    }
+
                 }
             }
             case BrewGraph.OUT_POWDER -> {
@@ -1295,17 +1197,24 @@ public final class BrewLabClient implements ClientModInitializer {
             var n=new Vec3(m.face().getStepX(),0,m.face().getStepZ());var center=Vec3.atCenterOf(m.backing()).add(n.scale(.535));
             drawVoxelBarometer(out,faces,eye,center,n,v,.92,m.level()/15f);}
         for(var run:v.smokeRuns){var cap=run.cap();if(eye.distanceToSqr(Vec3.atCenterOf(cap))>52*52)continue;var path=run.shaft();
+            // The dark flue has a half-block masonry bore, with one continuous square elbow.
             for(int i=0;i<path.size();i++){var pos=path.get(i);var mid=Vec3.atCenterOf(pos);var prev=i>0?path.get(i-1):pos.below();var next=i+1<path.size()?path.get(i+1):cap;
-                voxBox(faces,mid,.52,.52,.52,TEX_FLUE,wh,false);
-                for(var adj:List.of(prev,next)){var ax=Vec3.atCenterOf(adj).subtract(mid);var across=ax.cross(Math.abs(ax.y)>.5?new Vec3(1,0,0):new Vec3(0,1,0)).normalize();var other=ax.cross(across).normalize();
-                    voxBoxBasis(faces,mid.add(ax.scale(.385)),across,other,ax,.52,.52,.25,TEX_FLUE,wh,false);}
-                if(i==0||!next.equals(prev.offset((int)(pos.getX()-prev.getX())*2,(int)(pos.getY()-prev.getY())*2,(int)(pos.getZ()-prev.getZ())*2))||i%2==0){
-                     var ax=Vec3.atCenterOf(next).subtract(mid);var across=ax.cross(Math.abs(ax.y)>.5?new Vec3(1,0,0):new Vec3(0,1,0)).normalize();var other=ax.cross(across).normalize();
-                     voxBoxBasis(faces,mid.add(ax.scale(.35)),across,other,ax,.61,.61,.095,TEX_RIVET,wh,false);}}
-            var mid=Vec3.atCenterOf(cap);voxBox(faces,mid.add(0,-.27,0),.55,.47,.55,TEX_FLUE,wh,false);voxBox(faces,mid.add(0,-.045,0),.69,.13,.69,TEX_RIVET,wh,false);
-            voxBox(faces,mid.add(0,.028,0),.42,.022,.42,TEX_FLUE,rgba(0x444444,1),false);
-            for(double x:new double[]{-.26,.26})for(double z:new double[]{-.26,.26})voxBox(faces,mid.add(x,.21,z),.086,.40,.086,TEX_RIVET,wh,false);
-            voxBox(faces,mid.add(0,.45,0),.88,.12,.88,TEX_FLUE,wh,false);voxBox(faces,mid.add(0,.52,0),.69,.06,.69,TEX_RIVET,wh,false);}
+                voxBox(faces,mid,.625,.625,.625,TEX_FLUE,wh,false);
+                for(var adj:List.of(prev,next)){var axis=Vec3.atCenterOf(adj).subtract(mid);if(axis.lengthSqr()!=1)continue;
+                    voxBeam(faces,mid.add(axis.scale(.3125)),mid.add(axis.scale(.50)),.625,TEX_FLUE,wh,false);}
+            }
+            // Hollow open crown. No shading tricks, posts, electric lights, or floating cover.
+            var foot=Vec3.atCenterOf(cap).add(0,-.3125,0);
+            voxBox(faces,foot,.625,.375,.625,TEX_FLUE,wh,false);
+            var throat=Vec3.atCenterOf(cap).add(0,.125,0);
+            for(int sign:new int[]{-1,1}){
+                voxBox(faces,throat.add(sign*.25,0,0),.125,.50,.625,TEX_FLUE,wh,false);
+                voxBox(faces,throat.add(0,0,sign*.25),.375,.50,.125,TEX_FLUE,wh,false);}
+            var lip=Vec3.atCenterOf(cap).add(0,.40625,0);
+            for(int sign:new int[]{-1,1}){
+                voxBox(faces,lip.add(sign*.3125,0,0),.125,.0625,.75,TEX_RIVET,wh,false);
+                voxBox(faces,lip.add(0,0,sign*.3125),.50,.0625,.125,TEX_RIVET,wh,false);}
+        }
         if(f!=null)for(var g:f.gates()){if(eye.distanceToSqr(Vec3.atCenterOf(g.pos()))>40*40)continue;
             if(g.receiver()>=128){var p=Vec3.atCenterOf(g.pos());var axis=Vec3.atCenterOf(g.cut()).subtract(p);if(axis.lengthSqr()!=1)continue;
                 var up=Math.abs(axis.y)>.5?new Vec3(1,0,0):new Vec3(0,1,0);var side=axis.cross(up).normalize();var center=p.add(axis.scale(.21875));

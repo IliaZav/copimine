@@ -1095,7 +1095,7 @@ function simAction(kindAct,byWorker=false){
  if(kindAct==='commission'){
   // Mirror the production recipe gate: do not create free water or discard a press/output on teardown.
   if(!sim.commissioned&&(!rigInfo.wetCapacity||!sim.waterLevel))return notify('Сначала налейте воду в котёл и проверьте нагрев.');
-  if(sim.commissioned&&(sim.pressure>25||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0||sim.progress>0&&sim.progress<100))return notify(sim.pressure>25?'Откройте вентиль и дождитесь давления 25% или ниже.':'Заберите продукцию и завершите или слейте партию перед разборкой.');
+  if(sim.commissioned&&(sim.pressure>25||sim.handRemaining>0||sim.waitingUnits>0||sim.barrelFill>0||sim.trayCrystals>0||sim.rackHerbs>0||sim.pressStage>0||sim.progress>0&&sim.progress<100))return notify(sim.pressure>25?'Откройте вентиль и дождитесь давления 25% или ниже.':'Заберите продукцию и завершите или слейте партию перед разборкой.');
   if(sim.commissioned)worker.enabled=false;
   sim.commissioned=!sim.commissioned;sim.dangerTime=0;sim.forced=false;
   if(sim.commissioned){

@@ -67,14 +67,18 @@ public final class PhaseThreeScenery{
  }
  /** Updates at extraction before the real HUD; only the recipient of the current native scene with its live guardian is eligible. */
  public static final net.minecraft.resources.Identifier HEAT_PASS=net.minecraft.resources.Identifier.fromNamespaceAndPath("copimine","forge_heat");
- public static float shaderGain,shaderTime;private static boolean wasHeat;
+ public static float shaderGain,shaderTime;private static boolean wasHeat;private static ClientLevel rampWorld;private static int rampBoss=-1;private static double lastHeatTime;private static float smoothGain;
  public static void updateHeat(net.minecraft.client.renderer.GameRenderer renderer,float delta,boolean draw){
- var list=renderer.gameRenderState().requestedPostEffects;list.remove(HEAT_PASS);shaderGain=shaderTime=0;var m=Minecraft.getInstance();var s=seat;
+ var list=renderer.gameRenderState().requestedPostEffects;var m=Minecraft.getInstance();var s=seat;float wanted=0;boolean owns=false;double now=0;
  if(draw&&s!=null&&m!=null&&m.level!=null&&s.world().get()==m.level&&m.player!=null&&m.getCameraEntity()==m.player&&m.player.isAlive()&&!m.player.isSpectator()){
- var f=s.frame();long dt=m.level.getGameTime()-s.received();double d=m.player.distanceToSqr(f.originX(),m.player.getY(),f.originZ());if(guardian(f)!=null&&dt>=0&&dt<65&&d<Math.pow(f.arenaRadius()+2,2)){
+ var f=s.frame();now=m.level.getGameTime()+Math.clamp(delta,0f,1f);long dt=m.level.getGameTime()-s.received();double d=m.player.distanceToSqr(f.originX(),m.player.getY(),f.originZ());
+ if(guardian(f)!=null&&dt>=0&&dt<125&&d<Math.pow(f.arenaRadius()+2,2)){
+ owns=true;if(rampWorld!=m.level||rampBoss!=f.bossId()){smoothGain=0;rampWorld=m.level;rampBoss=f.bossId();lastHeatTime=now-1;}
  double level=f.mode()==OverloadSceneFrame.AMBIENT?1:ease((f.age()+Math.min(25,dt)*.2-15)/85);
- shaderGain=(float)(level*m.options.screenEffectScale().get()*Math.clamp((65.-dt)/12,0,1));shaderTime=(float)((m.level.getGameTime()%48000+delta)*.044);
- if(shaderGain>.001f)list.add(HEAT_PASS);}}
+ wanted=(float)(level*m.options.screenEffectScale().get()*Math.clamp((125.-dt)/30.,0,1));}}
+ if(owns){double elapsed=Math.clamp(now-lastHeatTime,0.,6.);smoothGain+=(wanted-smoothGain)*(float)(1.-Math.exp(-elapsed*.24));lastHeatTime=now;shaderGain=Math.clamp(smoothGain,0f,1f);shaderTime=(float)((now%48000.)*.044);}
+ else{rampWorld=null;rampBoss=-1;smoothGain=shaderGain=shaderTime=0;}
+ if(shaderGain>.001f){if(!list.contains(HEAT_PASS))list.add(HEAT_PASS);}else list.remove(HEAT_PASS);
  boolean current=shaderGain>.001f;if(wasHeat!=current&&Boolean.getBoolean("copimine.qa.furnaceHeat"))System.out.println("FURNACE_HEAT_NATIVE requested="+current+" active="+list.contains(HEAT_PASS));wasHeat=current;
  }
  static void emit(OverloadSceneMeshes.Origin origin,List<OverloadSceneMeshes.Vent> vents,long seed,double age,boolean ambient,int quality,P camera,OverloadSceneMeshes.Sink sink){if(origin==null||!origin.valid()||vents==null||vents.size()>8||camera==null||!Double.isFinite(age)||age<0)return;if(!ambient)OverloadSceneMeshes.emit(origin,List.of(),seed,age,false,quality,camera,(i,a,b,c,d,m,col)->{if(m!=Material.BASALT||Math.abs(a.y()-c.y())>.045)sink.quad(i,a,b,c,d,m,col);});/* The approved architecture is real signed blocks. Do not draw old hanging braziers or ghost ribs over it. */particles(vents,age,ambient);}

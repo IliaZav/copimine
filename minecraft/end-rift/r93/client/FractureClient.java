@@ -2,7 +2,8 @@ package me.copimine.client.finalrift;
 import java.util.*;import com.mojang.blaze3d.vertex.PoseStack;import com.mojang.blaze3d.vertex.VertexConsumer;import me.copimine.fabric.finalrift.FractureFrame;import net.fabricmc.api.ClientModInitializer;import net.fabricmc.fabric.api.client.networking.v1.*;import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;import net.minecraft.client.Minecraft;import net.minecraft.client.multiplayer.ClientLevel;import net.minecraft.client.renderer.rendertype.RenderTypes;import net.minecraft.client.renderer.texture.OverlayTexture;import net.minecraft.client.renderer.SubmitNodeCollector;import net.minecraft.resources.Identifier;import net.minecraft.world.phys.Vec3;
 public final class FractureClient implements ClientModInitializer{
  static final Identifier WHITE=Identifier.fromNamespaceAndPath("copimine","textures/effect/white.png");record Face(Vec3 a,Vec3 b,Vec3 c,Vec3 d,int tint){}record Lease(FractureFrame f,FractureFrame prev,ClientLevel world,long received){}
- static Lease beam;public static volatile int beamFaces,chestFaces;static int lastKind;public static Vec3 activeHeart(){return beam!=null&&beam.f.kind()==2?beam.f.start():null;}
+ static Lease beam;public static volatile int beamFaces,chestFaces;static int lastKind;private static boolean valid(Lease l,double now){var m=Minecraft.getInstance();if(l==null||m==null||m.level!=l.world||m.player==null||!m.player.isAlive()||m.player.isSpectator()||now-l.received< -2||now-l.received>13)return false;var e=l.world.getEntity(l.f.entity());return e instanceof me.copimine.fabric.RiftMobs.Guardian g&&g.isAlive()&&g.phase()==0&&g.cast()==1;}
+ public static Vec3 activeHeart(){var m=Minecraft.getInstance();var l=beam;return m!=null&&m.level!=null&&valid(l,m.level.getGameTime())&&l.f.kind()==2?l.f.start():null;}
  static void clear(){beam=null;SectorClient.clear();beamFaces=chestFaces=lastKind=0;}
  static void accept(FractureFrame f){var m=Minecraft.getInstance();if(m.level==null||m.player==null||!m.player.isAlive()||m.player.isSpectator()){clear();return;}if(f.kind()>=3){SectorClient.accept(f);return;}if(f.kind()!=1&&f.kind()!=2)return;
  var prev=beam;if(prev!=null&&prev.world==m.level&&(f.generation()<prev.f.generation()||f.generation()==prev.f.generation()&&f.tick()<prev.f.tick()))return;FractureFrame a=prev!=null&&prev.f.kind()==f.kind()&&prev.f.entity()==f.entity()&&prev.f.generation()==f.generation()&&f.tick()-prev.f.tick()<=6?prev.f:f;beam=new Lease(f,a,m.level,m.level.getGameTime());}
@@ -15,10 +16,10 @@ public final class FractureClient implements ClientModInitializer{
  static void rib(List<Face> q,Vec3 core,Vec3 side,Vec3 front,double opening,double y,int sign,int index){var root=core.add(side.scale(sign*.62)).add(front.scale(-.23)).add(0,y+.13,0);var j=root.add(side.scale(sign*(.14+.27*opening))).add(front.scale(.17+.16*opening)).add(0,-.045,0);
  var tip=core.add(side.scale(sign*(.035+.60*opening))).add(front.scale(.30+.25*opening)).add(0,y-.11-.04*opening,0);tube(q,root,j,.09,.076,5,rgb(0x5c3945,1),index);tube(q,j,tip,.084,.024,5,rgb(0xe8c5ac,1),index*.7);tube(q,j.add(0,-.047,0),tip.add(0,-.035,0),.026,.009,3,rgb(0xac2863,.9),index);}
  static void heart(List<Face> q,Vec3 c,Vec3 side,Vec3 front,double scale,double time){var l=c.add(side.scale(-.14*scale)).add(0,.10*scale,0);var r=c.add(side.scale(.14*scale)).add(0,.11*scale,0);for(var n:List.of(l,r)){tube(q,n.add(0,.15*scale,0),n,.047*scale,.19*scale,7,rgb(0xff6285,1),time*.012);tube(q,n,c.add(0,-.27*scale,0),.19*scale,.035*scale,7,rgb(0xed144c,1),time*.012);}tube(q,c.add(front.scale(.14)).add(0,.19*scale,0),c.add(front.scale(.17)).add(0,-.17*scale,0),.044,.019,4,rgb(0xffdbac,1),0);}
- static void draw(SubmitNodeCollector out,Vec3 eye,double now){SectorClient.draw(out,eye,now);var l=beam;var m=Minecraft.getInstance();if(l==null||m.player==null||!m.player.isAlive()||m.player.isSpectator()||m.level!=l.world||now-l.received< -2||now-l.received>7){beamFaces=chestFaces=lastKind=0;return;}
+ static void draw(SubmitNodeCollector out,Vec3 eye,double now){SectorClient.draw(out,eye,now);var l=beam;var m=Minecraft.getInstance();if(!valid(l,now)){beamFaces=chestFaces=lastKind=0;return;}
  var f=l.f;var entity=l.world.getEntity(f.entity());if(entity==null||!entity.isAlive()){clear();return;}double t=Math.clamp((now-l.received+1)/2,0,1);Vec3 source=l.prev.start().lerp(f.start(),t),target=l.prev.end().lerp(f.end(),t);Vec3 axis=target.subtract(source);double length=axis.length();if(length<.1)return;axis=axis.scale(1/length);
  var side=new Vec3(Math.cos(f.yaw()),0,Math.sin(f.yaw()));var front=new Vec3(-Math.sin(f.yaw()),0,Math.cos(f.yaw()));var q=new ArrayList<Face>(1400);double age=f.age()+Math.clamp(now-l.received,0,4);double opening=f.kind()==1?ease((age-4)/31):1;Vec3 core=source.add(front.scale(.06));
- for(int i=0;i<5;i++)for(int s:new int[]{-1,1})rib(q,core,side,front,ease((opening-.058*i)/(1.-.058*i)),.38-i*.174,s,i);heart(q,core.add(front.scale(.15)),side,front,(.64+.30*opening)*(1+.16*Math.pow(.5+.5*Math.cos(age*.34),12)+.08*Math.pow(.5+.5*Math.cos(age*.34-1.6),16)),age);chestFaces=q.size();
+ for(int i=0;i<5;i++)for(int s:new int[]{-1,1})rib(q,core,side,front,ease((opening-.058*i)/(1.-.058*i)),.38-i*.174,s,i);heart(q,core.add(front.scale(.25)),side,front,(.85+.43*opening)*(1+.16*Math.pow(.5+.5*Math.cos(age*.34),12)+.08*Math.pow(.5+.5*Math.cos(age*.34-1.6),16)),age);chestFaces=q.size();
  // Blackened petals open around the living aperture. They fold away from the beam axis.
  for(int i=0;i<9;i++){
   double angle=2*Math.PI*i/9+age*.019;
@@ -26,8 +27,8 @@ public final class FractureClient implements ClientModInitializer{
   var root=core.add(d.scale(.34)).subtract(front.scale(.14));
   var joint=core.add(d.scale(.54+.53*opening)).add(front.scale(.11));
   var claw=core.add(d.scale(.26+.96*opening)).add(front.scale(.48+.19*Math.cos(age*.09+i)));
-  tube(q,root,joint,.115,.145,5,rgb(0x291332,.9),angle);
-  tube(q,joint,claw,.145,.004,5,rgb(0x691739,.93),angle);
+  tube(q,root,joint,.115,.145,5,rgb(0x301c3a,1),angle);
+  tube(q,joint,claw,.145,.004,5,rgb(0x853454,1),angle);
   tube(q,joint.add(d.scale(.148)),claw,.034,.002,3,rgb(0xff466c,.8),angle);
  }
  if(f.kind()==2){
@@ -46,10 +47,10 @@ public final class FractureClient implements ClientModInitializer{
   ring(q,nozzle,right,up,(.44+.16*pulse)*active,.052*active,12,age*.09,rgb(0xc67dff,.78*active));
   ring(q,nozzle.add(axis.scale(.24)),right,up,(.24+.10*pulse)*active,.034*active,10,-age*.14,rgb(0x88efff,.92*active));
 
-  Vec3 prev=nozzle;double lastRadius=.20;for(int j=1;j<=steps;j++){double u=j/(double)steps;Vec3 cur=source.lerp(target,u);double swell=.71+.27*Math.sin(u*Math.PI)+.055*Math.sin(u*19-age*.24);
-   tube(q,prev,cur,lastRadius*active,swell*active,10,rgb(0x7d37ec,.27),.13);
-   tube(q,prev,cur,lastRadius*.59*active,swell*.59*active,8,rgb(0x79aafc,.57),.22);
-   tube(q,prev,cur,lastRadius*.26*active,swell*.26*active,7,rgb(0xffe6fa,.94),.08);
+  Vec3 prev=nozzle;double lastRadius=.20;for(int j=1;j<=steps;j++){double u=j/(double)steps;Vec3 cur=source.lerp(target,u);double swell=1.02+.32*Math.sin(u*Math.PI)+.025*Math.sin(u*19-age*.24);
+   tube(q,prev,cur,lastRadius*active,swell*active,10,rgb(0x7638ce,.32),.13);
+   tube(q,prev,cur,lastRadius*.59*active,swell*.59*active,8,rgb(0x8673e9,.62),.22);
+   tube(q,prev,cur,lastRadius*.37*active,swell*.37*active,8,rgb(0xffeafd,1),.08);
    // Original 2 helical strands + 3rd thin bright cyan helical strand.
    for(int k=0;k<3;k++){
     double twist=k==2?Math.PI*10:Math.PI*6;
@@ -77,7 +78,12 @@ public final class FractureClient implements ClientModInitializer{
   }
  }else {double h=ease(age/40);for(int k=0;k<3;k++){double ph=k*2.094+age*.078;Vec3 p=source.add(side.scale(Math.cos(ph)*(.83-.39*h))).add(0,Math.sin(ph)*.68,0).add(front.scale(.3));tube(q,p,source.add(front.scale(.37)),.032,.013,4,rgb(0xd19cf5,.38+.45*h),ph);}}
  beamFaces=q.size()-chestFaces;if(Boolean.getBoolean("copimine.qa.finalBeam")&&lastKind!=f.kind()){System.out.println("FINAL_BEAM_NATIVE_RENDER kind="+f.kind()+" age="+age+" meshFaces="+beamFaces+" rigRibs="+chestFaces+" width="+length);lastKind=f.kind();}
- out.submitCustomGeometry(new PoseStack(),RenderTypes.entityTranslucentEmissive(WHITE),(pose,b)->{for(var x:q){var n=x.b.subtract(x.a).cross(x.c.subtract(x.a)).normalize();vert(pose,b,eye,x.a,n,x.tint,0,1);vert(pose,b,eye,x.b,n,x.tint,1,1);vert(pose,b,eye,x.c,n,x.tint,1,0);vert(pose,b,eye,x.d,n,x.tint,0,0);}});
+ // The heart, exposed ribs and beam spine write depth FIRST. Only the corona/strands blend.
+ double fade=Math.clamp((13.-(now-l.received))/6.,0.,1.);var solid=new ArrayList<Face>();var glow=new ArrayList<Face>();
+ for(var x:q){if((x.tint>>>24)==255&&fade>=.999)solid.add(x);else if(fade>0)glow.add(fade>=.999?x:new Face(x.a,x.b,x.c,x.d,((int)((x.tint>>>24)*fade)<<24)|(x.tint&0xffffff)));}
+ if(!solid.isEmpty())out.submitCustomGeometry(new PoseStack(),RenderTypes.entitySolid(WHITE),(pose,b)->emitFaces(pose,b,eye,solid));
+ if(!glow.isEmpty())out.submitCustomGeometry(new PoseStack(),RenderTypes.entityTranslucentEmissive(WHITE),(pose,b)->emitFaces(pose,b,eye,glow));
  }
+ static void emitFaces(PoseStack.Pose pose,VertexConsumer b,Vec3 eye,List<Face> faces){for(var x:faces){var n=x.b.subtract(x.a).cross(x.c.subtract(x.a)).normalize();vert(pose,b,eye,x.a,n,x.tint,0,1);vert(pose,b,eye,x.b,n,x.tint,1,1);vert(pose,b,eye,x.c,n,x.tint,1,0);vert(pose,b,eye,x.d,n,x.tint,0,0);}}
  static void vert(PoseStack.Pose m,VertexConsumer b,Vec3 eye,Vec3 p,Vec3 n,int c,float u,float v){b.addVertex(m,(float)(p.x-eye.x),(float)(p.y-eye.y),(float)(p.z-eye.z)).setColor(c).setUv(u,v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xf000f0).setNormal(m,(float)n.x,(float)n.y,(float)n.z);}
 }

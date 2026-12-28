@@ -88,3 +88,12 @@ body.wide header,body.wide aside{display:none}body.wide main{height:100dvh;displ
  .simRow>label{flex:1 1 126px;min-width:0}
  .simRow select{width:100%;max-width:100%;min-width:0}
 }
+
+/* Keep the diagram in view and the simulator buttons clear of the action bar. */
+@media(max-width:860px) and (min-height:591px){
+ body:has(#simPause) main{height:calc(100dvh - var(--height));min-height:0}
+ body:has(#simPause) #stage{position:relative;top:0;height:clamp(265px,44dvh,475px)}
+ aside:has(#simPause){flex:1;min-height:0;display:flex;flex-direction:column}
+ aside:has(#simPause) #panel{min-height:0;overflow:auto;overscroll-behavior:contain}
+ #foot:has(#simPause){position:static;flex:none;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+}

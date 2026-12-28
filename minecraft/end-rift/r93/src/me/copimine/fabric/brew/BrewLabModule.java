@@ -103,6 +103,8 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         boolean powered=state.getValue(BlockStateProperties.POWERED);
         if(powered==s.valveOpen)return;
         s.valveOpen=powered;
+        // Vanilla player or external block change: user/redstone owns the resulting position.
+        s.autoValveOwned=false;s.autoValveNext=s.level.getGameTime()+160;
         onValveToggle(s.level,id==null?null:s.level.getServer().getPlayerList().getPlayer(id),s,pos);
     }
 
@@ -133,6 +135,9 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         public float cookSeconds = 48f;
         public float quality = 0.55f;     // 0..1
         public boolean valveOpen = false;
+        // Kept distinct from valveOpen: never close a valve left open by a real builder.
+        public boolean autoValveOwned=false;
+        public long autoValveNext=0;
         public int yieldCap = 2;
         public boolean active = false;
         public boolean commissioned = false;
@@ -1042,6 +1047,7 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
     }
 
     private void onValveToggle(ServerLevel sl, ServerPlayer sp, Still s, BlockPos pos) {
+        if(sp!=null){s.autoValveOwned=false;s.autoValveNext=sl.getGameTime()+160;}
         if (s.valveOpen) {
             s.boilTimer=0;s.overstoke=0;
             if(s.pressure>=.24f)s.ventPulse=36;
@@ -1484,6 +1490,9 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
                 s.pressure = Math.max(0f, s.pressure - 0.045f * dt);
                 s.overstoke = Math.max(0f, s.overstoke - 2.0f * dt);
             }
+
+            // Even after a batch is bottled, a physically open outlet still bleeds residual pressure.
+            if(!s.active&&s.valveOpen&&s.pressure>0)s.pressure=Math.max(0f,s.pressure-.095f*dt);
 
             // Active reaction physics
             if (s.active) {
@@ -2117,6 +2126,14 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
         broadcastStill(s, false);
     }
 
+    static boolean wantsAutoValve(Still s,long now,boolean open) {
+        if(!s.commissioned||s.topo.valvePos()==null||s.valveOpen==open)return false;
+        if(open&&s.pressure>=.70f)return true; // emergency only; ignore the normal hold-off.
+        if(now<s.autoValveNext)return false;
+        return open ? s.pressure >= (s.active&&s.progress<1 ? .28f : .18f)
+                    : s.autoValveOwned&&s.pressure<=.08f;
+    }
+
     void golemSetValve(Still s, boolean open) {
         if (s.valveOpen == open) return;
         BlockPos vp = s.topo.valvePos() != null ? s.topo.valvePos() : s.anchor();
@@ -2129,6 +2146,9 @@ public final class BrewLabModule implements DedicatedServerModInitializer {
             }
         }
         s.valveOpen = open;
+        pendingLever.remove(vp);
+        s.autoValveOwned=open;
+        s.autoValveNext=s.level.getGameTime()+(open?80:60);
         onValveToggle(s.level, null, s, vp);
     }
 

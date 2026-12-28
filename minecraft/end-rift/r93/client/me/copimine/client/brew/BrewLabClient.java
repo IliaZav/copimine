@@ -628,6 +628,11 @@ public final class BrewLabClient implements ClientModInitializer {
                     ru, rw, n, 1.8 * PX, 1.8 * PX, 1.6 * PX, wheelTex, white, false);
             }
             voxBoxBasis(solid,wheelC.add(rw.scale(r)).add(n.scale(.064)),ru,rw,n,1.9*PX,1.9*PX,3.8*PX,TEX_BRASS,white,false);
+            // An asymmetric bright witness stripe on the knob and a stationary point on the bonnet.
+            // Unlike four symmetric spokes, the indicator makes a full half-turn readable at a glance.
+            Vec3 lug=wheelC.add(rw.scale(r)).add(n.scale(.182));
+            voxBoxBasis(solid,lug,ru,rw,n,.128,.10,.045,TEX_WHITE,rgba(0xffebaa,1),false);
+            voxBoxBasis(solid,wheelC.add(w0.scale(r+.086)).subtract(n.scale(.14)),u0,w0,n,.085,.12,.08,TEX_BRASS,white,false);
             // Cross spokes + center brass nut
             voxBoxBasis(solid, wheelC, ru, rw, n, r * 1.85, 1.2 * PX, 1.1 * PX, TEX_IRON, white, false);
             voxBoxBasis(solid, wheelC, ru, rw, n, 1.2 * PX, r * 1.85, 1.1 * PX, TEX_IRON, white, false);
@@ -1124,6 +1129,9 @@ public final class BrewLabClient implements ClientModInitializer {
         v.speed+=(rpm-v.speed)*.18;
         v.orbit=(v.orbit+v.speed+v.stirPulse*.34)%(2*Math.PI);
         v.prevAngle=v.valveAngle;
+        var world=Minecraft.getInstance().level;
+        double held=world==null?Double.NaN:WorkerMotion.wheel(v.frame.valvePos(),world.getGameTime(),Double.NaN);
+        if(Double.isFinite(held)){v.valveAngle=(float)held;v.angular=0;return;}
         v.angular=(v.angular+((v.frame.valveOpen()?(float)Math.PI:0f)-v.valveAngle)*.19f)*.63f;
         v.valveAngle+=v.angular;
     }

@@ -29,6 +29,10 @@ public class FactoryCold implements DedicatedServerModInitializer{
    var lever=level.getBlockState(p.north(2));((LeverBlock)lever.getBlock()).pull(lever,level,p.north(2),null);advance(20);
    require(s.active&&s.progress<1&&out.barrelFill>=.25f&&s.commissionedLeverState!=null,"separate pending output vs in-flight batch: "+out.barrelFill);
    build(reserve);assemble(reserve);use(reserve.below(),Items.LAVA_BUCKET);advance(12);var rs=lab.stillAt(reserve);
+   try{var own=s.getClass().getField("autoValveOwned");var time=s.getClass().getField("autoValveNext");
+      // Actuate the separate output station using the production physical valve path, leave the first one manually open.
+      lab.golemSetValve(out,true);require(own.getBoolean(out)&&!own.getBoolean(s),"separate output and manual ownership");
+      r.addProperty("autoNext",time.getLong(out));}catch(NoSuchFieldException legacy){}
    r.addProperty("reserveFuel",rs.fuelTicks);r.addProperty("reserveCharge",rs.heatCharge);
    brewer.setShiftKeyDown(true);use(reserve,Items.IRON_INGOT);brewer.setShiftKeyDown(false);require(lab.stillAt(reserve)==null,"record dormant reserve");
    var carrier=net.minecraft.world.entity.EntityTypes.COPPER_GOLEM.create(level,net.minecraft.world.entity.EntitySpawnReason.COMMAND);carrier.setPos(p.getX()+1.5,p.getY(),p.getZ()+2.1);carrier.setPersistenceRequired();var cargo=new ItemStack(Items.COPPER_INGOT);cargo.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,net.minecraft.network.chat.Component.literal("FactoryColdCargo"));carrier.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,cargo);require(level.addFreshEntity(carrier),"carrier join");lab.golemManager().bind(carrier,p);r.addProperty("carrier",carrier.getUUID().toString());
@@ -43,6 +47,7 @@ public class FactoryCold implements DedicatedServerModInitializer{
    var carrier=level.getEntity(java.util.UUID.fromString(r.get("carrier").getAsString()));require(carrier instanceof net.minecraft.world.entity.animal.golem.CopperGolem,"persisted golem");
    var held=((net.minecraft.world.entity.animal.golem.CopperGolem)carrier).getMainHandItem();require(held.getCount()==1&&held.getHoverName().getString().equals("FactoryColdCargo"),"golem retained exactly one existing cargo");
    require(s.commissionedLeverState!=null&&!s.commissionedLeverState.getValue(BlockStateProperties.POWERED)&&level.getBlockState(p.north(2)).getValue(BlockStateProperties.POWERED),"original/current valve survive restart");
+   if(r.has("autoNext")){var cl=out.getClass();require(cl.getField("autoValveOwned").getBoolean(out)&&!cl.getField("autoValveOwned").getBoolean(s)&&cl.getField("autoValveNext").getLong(out)==r.get("autoNext").getAsLong(),"lost regulator ownership or manual position");System.out.println("FACTORY_REGULATOR_RESTART retained=true separateManual=true");}
    require(out.barrelStamp==r.get("output").getAsLong()&&out.barrelFill==r.get("fill").getAsFloat(),"pending payout unchanged");
    var inventory=(net.minecraft.world.Container)level.getBlockEntity(h.east(2));int count=0;while(out.barrelFill>=.24f){use(h.east(2),Items.GLASS_BOTTLE);require(count<4,"unlimited output");var paid=output(out.barrelStamp,BrewPalette.productSuffix(BrewGraph.OUT_BARREL));inventory.setItem(count,paid.split(1));count++;}inventory.setChanged();
    r.addProperty("paid",count);r.addProperty("step",3);Files.writeString(receipt,r.toString());

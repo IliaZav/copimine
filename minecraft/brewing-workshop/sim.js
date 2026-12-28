@@ -248,7 +248,7 @@ function setSimMode(v){
  }
 }
 function simResetOnLoad(){
- worker.charge=1;
+ worker.charge=1;worker.valveNext=0;worker.valveOwned=false;
  sim.exploded=false;sim.explodeT=0;sim.room=kind===3?2:0;sim.dangerTime=0;sim.forced=false;sim.blocked=false;sim.valveOpen=0;
  simLog('Загружена схема: '+presets[kind]+'.');
 }
@@ -304,7 +304,7 @@ function analyzeRig(parts=blocks){
  const assembled=heaters.length>0&&(vats.length>1||shells.length>=2||pipes.length>0||levers.length>0||barrels.length>0);
  return {hanging,receiver,mapB,vats,wetCapacity,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled,loose:raw.length-vats.length};
 }
-const worker={enabled:false,wax:0,rust:0,clock:0,charge:1,body:null};
+const worker={enabled:false,wax:0,rust:0,clock:0,charge:1,body:null,valveOwned:false,valveNext:0};
 const catalog93=[
  [
   "Фета",
@@ -428,10 +428,16 @@ function guideRoute(body,target){
   for(const [x,z] of dirs){const a=[at[0]+x,at[1]+z],next=a.join(',');if(known.has(next)||Math.abs(a[0]-start[0])>range||Math.abs(a[1]-start[1])>range||blockAt(...a))continue;known.set(next,k);q.push(a);}
  }return null;
 }
+function valveRequest(open){
+ if(!sim.commissioned||!rigInfo.levers[0]||!!sim.valveOpen===open)return false;
+ if(open&&sim.pressure>=70)return true;
+ if(worker.clock<worker.valveNext)return false;
+ return open?sim.pressure>=(sim.running&&sim.progress<100?28:18):worker.valveOwned&&sim.pressure<=8;
+}
 function guideJob(b){
  if(b.carry)return ['deposit',b.bin];
- if(sim.pressure>71&&!sim.valveOpen&&rigInfo.levers[0])return ['valve',vec(rigInfo.levers[0])];
- if(sim.pressure<29&&sim.valveOpen&&rigInfo.levers[0])return ['valve',vec(rigInfo.levers[0])];
+ if(valveRequest(true)||valveRequest(false))return ['valve',vec(rigInfo.levers[0])];
+ if(!sim.running)return null;
  if(sim.fuel<18||worker.charge<.35)return b.needFuel?['stoke',b.base]:['fetch',b.bin];
  if([25,50,75].some((v,i)=>!sim.stirs[i]&&Math.abs(sim.progress-v)<7))return ['stir',b.base];
  if(!rigInfo.receiver)return null;
@@ -439,7 +445,7 @@ function guideJob(b){
  return null;
 }
 function operate(dt){
- if(!worker.enabled||!worker.body||worker.rust>=1||!sim.running||sim.exploded)return;
+ if(!worker.enabled||!worker.body||worker.rust>=1||!sim.commissioned||sim.exploded)return;
  const b=worker.body;worker.clock+=dt;b.idle=Math.max(0,b.idle-dt);
  const arms=b.arms,feet=b.feet;
  function neutral(){b.paddle.visible=b.cup.visible=b.flow.visible=false;for(let i=0;i<2;i++){arms[i].rotation.set(b.carry||b.needFuel?-.92:-.09,0,0);feet[i].rotation.x=0;}}
@@ -449,26 +455,28 @@ function operate(dt){
  if(worker.rust>=1){b.tag='Остановлен: окисление';simLog('Голем остановился. Соскоблите налёт топором.');simPanel();return}
  if(!b.job&&!b.idle){let next=guideJob(b);if(!next){b.tag='Ждёт следующей операции';b.idle=.25;return}
   let path=guideRoute(b,next[1]);if(!path){b.tag='Подход к модулю закрыт';b.idle=.6;return}
-  b.job={type:next[0],target:next[1],path,at:0,fired:false};b.age=0;}
+  b.job={type:next[0],target:next[1],path,at:0,fired:false,open:!sim.valveOpen};b.age=0;}
  const j=b.job;if(!j)return;
+ if(j.type==='valve'&&!j.fired&&!valveRequest(j.open)){b.job=null;b.idle=.4;return;}
  if(j.at<j.path.length){let d=j.path[j.at].clone().sub(b.unit.position);d.y=0;let l=d.length(),n=Math.min(dt*1.95,l);
   if(l<.04){j.at++;return}b.unit.rotation.y=Math.atan2(d.x,d.z);d.multiplyScalar(n/l);b.unit.position.add(d);
   const a=Math.sin(worker.clock*10);feet.forEach((f,i)=>f.rotation.x=(i?1:-1)*.52*a);arms.forEach((f,i)=>f.rotation.x+=(i?-1:1)*.34*a);
   b.tag='Идёт: '+workTitles[j.type].toLowerCase();return;
  }
  b.unit.rotation.y=Math.atan2(j.target.x-b.unit.position.x,j.target.z-b.unit.position.z);b.age+=dt;
- const length=({stir:1.55,valve:1.24,press:.8,collect:1.12,stoke:1.26})[j.type]||.84;
+ const length=({stir:1.55,valve:1.9,press:.8,collect:1.12,stoke:1.26})[j.type]||.84;
  const u=Math.min(1,b.age/length),e=Math.sin(Math.PI*u),a=u*Math.PI*2;b.tag=workTitles[j.type];
  if(j.type==='stir'){b.paddle.visible=true;arms[1].rotation.set(-.86-e*.32+.22*Math.cos(a*1.5),.40*Math.sin(a*1.5),.14*Math.cos(a*1.5));arms[0].rotation.x=-.48-e*.25;}
- else if(j.type==='valve'){for(let i=0;i<2;i++){let p=a+(i?0:Math.PI);arms[i].rotation.set(-1.16+.38*Math.cos(p),.16*Math.sin(p),.27*Math.sin(p));}}
+ else if(j.type==='valve'){let q=clamp((u-.12)/.77,0,1);q=Math.PI*q*q*(3-2*q);if(!j.open)q=Math.PI-q;
+  j.angle=q;for(let i=0;i<2;i++){let n=i?1:-1;arms[i].rotation.set(-1.35+n*.46*Math.sin(q),n*(.18+.45*Math.cos(q)),n*.21+.38*Math.sin(q));}}
  else if(j.type==='press'){let strike=e*e;arms[1].rotation.x=-.76-e*.77+.5*Math.sin(Math.PI*u*2);arms[0].rotation.x=-.58-.22*strike;}
  else if(j.type==='collect'||j.type==='stoke'){b.cup.visible=true;arms[1].rotation.x=-.77-e*.65;b.cup.rotation.z=e*(j.type==='stoke'?-1.28:-.36);
   if(u>.3&&u<.79){const hand=b.cup.getWorldPosition(new T.Vector3()),anchor=j.target.clone().add(V(0,.27,0)),d=anchor.clone().sub(hand);b.flow.visible=true;b.flow.position.copy(hand).addScaledVector(d,.5);b.flow.scale.y=d.length();b.flow.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());}}
  else{arms[0].rotation.x=-.48-e*.68;arms[1].rotation.x=-.58-e*.88;}
- if(u>.55&&!j.fired){j.fired=true;b.lastAt=j.target.clone();const before=sim.produced;
+ if(u>=(j.type==='valve'?.96:.55)&&!j.fired){j.fired=true;b.lastAt=j.target.clone();const before=sim.produced;
   if(j.type==='fetch')b.needFuel=true;else if(j.type==='deposit')b.carry=false;else if(j.type==='stoke'){if(b.needFuel)simAction('stoke');b.needFuel=false;}
   else if(j.type==='stir'){if([25,50,75].some((v,i)=>!sim.stirs[i]&&Math.abs(sim.progress-v)<=11))simAction('stir');}
-  else if(j.type==='valve')simAction('valve');else{simAction('collect');b.carry=sim.produced>before;}
+  else if(j.type==='valve'){if(valveRequest(j.open))simAction('valve',true);}else{simAction('collect');b.carry=sim.produced>before;}
   b.history.push(j.type);if(b.history.length>40)b.history.shift();}
  if(u>=1){b.job=null;b.idle=.21;}
 }
@@ -487,6 +495,7 @@ function mountInstruments(){
   group.quaternion.setFromUnitVectors(V(0,0,1),normal);simFx.add(group);
   buildVoxelValveWheel(group,0,0,0);
   addVox(simRefs.valveWheel,1.8/16,1.8/16,3/16,0,4/16,.08,pxMat('brass'));
+  addVox(simRefs.valveWheel,.128,.10,.045,0,4/16,.174,pxMat('brass',0xffe6a1));
   simRefs.valveWheel.rotation.z=sim.valveOpen*Math.PI;
  }
  let best=Infinity,seat;
@@ -1029,7 +1038,7 @@ function repairRig(){
  simRebuild();simPanel();
 }
 
-function simAction(kindAct){
+function simAction(kindAct,byWorker=false){
  if(sim.exploded&&kindAct!=='repair')return notify('Установка разрушена. Нажмите «Восстановить цех».');
  const rec=RECIPES[sim.recipe];
  if(!rigInfo.assembled)return notify('Соедините чан с нагревателем и трубой.');
@@ -1102,7 +1111,7 @@ function simAction(kindAct){
    simLog('Помешивание вне золотого окна (ловите 25%, 50% или 75%).');
   }
  }else if(kindAct==='valve'){
-  sim.valveOpen=sim.valveOpen?0:1;
+  sim.valveOpen=sim.valveOpen?0:1;worker.valveOwned=!!(byWorker&&sim.valveOpen);worker.valveNext=worker.clock+(byWorker?(sim.valveOpen?4:3):8);
   if(sim.valveOpen){
    sim.dangerTime=0;sim.forced=false;
    const drop=Math.min(sim.pressure,24+Math.min(18,sim.pressure*.22));
@@ -1200,8 +1209,9 @@ function simTick(time){
  const rec=RECIPES[sim.recipe],rm=ROOMS[sim.room];
  const useAuto=sim.autoMixer||rigInfo.hasWorldAutoMixer;
 
+ operate(dt);
+ if(!sim.running&&sim.valveOpen)sim.pressure=Math.max(0,sim.pressure-dt*9.5);
  if(sim.running&&!sim.exploded&&sim.waterLevel>0&&rigInfo.assembled){
-  operate(dt);
   worker.charge=Math.max(0,worker.charge-dt/burner()[2]);
   if(worker.charge<=0){sim.fuel=0;sim.running=false;simLog('Источник погас. Восстановите жар и заправьте установку.');simPanel();return}
   const heatBase=rigInfo.heaters.length?38+rigInfo.heaters.length*9:20;
@@ -1341,7 +1351,7 @@ function simTick(time){
  const dangerP=sim.pressure>80?0.5+0.5*Math.sin(time*0.02):0;
  for(const w of simRefs.gaugeWarn)w.material.opacity=dangerP;
  if(simRefs.valveWheel){
-  simRefs.valveWheel.rotation.z+=(sim.valveOpen*Math.PI-simRefs.valveWheel.rotation.z)*(1-Math.exp(-dt*9));
+  const j=worker.body?.job; if(j?.type==='valve'&&Number.isFinite(j.angle))simRefs.valveWheel.rotation.z=j.angle;else simRefs.valveWheel.rotation.z+=(sim.valveOpen*Math.PI-simRefs.valveWheel.rotation.z)*(1-Math.exp(-dt*9));
  }
 
  // 5. Animated Pipe Pressure/Vapor Pulses + Sight-Glass Color & Level

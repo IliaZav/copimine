@@ -375,6 +375,7 @@ public final class BrewGolemManager {
             }
             case MOVE_WORK -> {
                 if (ws.workPos == null) { resetTask(golem, ws); return; }
+                if ((ws.task==TaskKind.VALVE_OPEN||ws.task==TaskKind.VALVE_CLOSE)&&!BrewLabModule.wantsAutoValve(still,now,ws.task==TaskKind.VALVE_OPEN)){resetTask(golem,ws);return;}
                 if (moveToward(golem, ws.workPos, ws, 2.55)) {
                     golem.getNavigation().stop();
                     golem.getLookControl().setLookAt(ws.workPos.getX() + 0.5, ws.workPos.getY() + 0.65, ws.workPos.getZ() + 0.5);
@@ -441,14 +442,14 @@ public final class BrewGolemManager {
 
     private void pickNextTask(ServerLevel sl, CopperGolem golem, WorkerState ws, BrewLabModule.Still still) {
         // 1. Pressure safety valve management!
-        if (still.pressure >= 0.72f && !still.valveOpen && still.topo.valvePos() != null) {
+        if (BrewLabModule.wantsAutoValve(still,sl.getGameTime(),true)) {
             ws.task = TaskKind.VALVE_OPEN;
             ws.workPos = still.topo.valvePos();
             ws.phase = Phase.MOVE_WORK;
             ws.moveTicks = 0;
             return;
         }
-        if (still.pressure <= 0.30f && still.valveOpen && still.active && still.progress < 1f && still.topo.valvePos() != null) {
+        if (BrewLabModule.wantsAutoValve(still,sl.getGameTime(),false)) {
             ws.task = TaskKind.VALVE_CLOSE;
             ws.workPos = still.topo.valvePos();
             ws.phase = Phase.MOVE_WORK;
@@ -587,8 +588,8 @@ public final class BrewGolemManager {
         ws.carry = ItemStack.EMPTY;
         golem.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         return switch (ws.task) {
-            case VALVE_OPEN -> { lab.golemSetValve(still, true); yield ItemStack.EMPTY; }
-            case VALVE_CLOSE -> { lab.golemSetValve(still, false); yield ItemStack.EMPTY; }
+            case VALVE_OPEN -> { if(BrewLabModule.wantsAutoValve(still,now,true))lab.golemSetValve(still, true); yield ItemStack.EMPTY; }
+            case VALVE_CLOSE -> { if(BrewLabModule.wantsAutoValve(still,now,false))lab.golemSetValve(still, false); yield ItemStack.EMPTY; }
             case STIR -> { lab.golemStir(still, now); yield ItemStack.EMPTY; }
             case REFUEL -> lab.golemStoke(still, ws.workPos, carried);
             case REFILL_WATER -> lab.golemFillWater(still, carried);
@@ -649,7 +650,7 @@ public final class BrewGolemManager {
     }
 
     /** Vanilla arm poses with a short, mechanically distinct follow-through, in world space. */
-    static int duration(TaskKind k){return switch(k){case STIR->34;case VALVE_OPEN,VALVE_CLOSE->26;case REFILL_WATER,REFUEL,COLLECT_BARREL->26;case PRESS_STRIKE->18;default->18;};}
+    static int duration(TaskKind k){return switch(k){case STIR->34;case VALVE_OPEN,VALVE_CLOSE->38;case REFILL_WATER,REFUEL,COLLECT_BARREL->26;case PRESS_STRIKE->18;default->18;};}
     static int action(WorkerState w){return switch(w.task){case STIR->BrewWork.STIR;case VALVE_OPEN->BrewWork.VALVE_OPEN;case VALVE_CLOSE->BrewWork.VALVE_CLOSE;case PRESS_STRIKE->BrewWork.PRESS;case REFUEL,REFILL_WATER->BrewWork.POUR;case COLLECT_BARREL->BrewWork.BOTTLE;case COLLECT_POWDER,COLLECT_RACK->BrewWork.SCRAPE;case LOAD_INGREDIENT->w.carry.is(Items.POTION)?BrewWork.POUR:BrewWork.LOAD;default->BrewWork.LOAD;};}
     private static void lookAtWork(CopperGolem golem, WorkerState ws) {
         var p=ws.workPos;if(p==null)return;
@@ -666,9 +667,17 @@ public final class BrewGolemManager {
     }
 
     private boolean moveToward(CopperGolem golem, BlockPos target, WorkerState ws, double reach) {
-        double dx=target.getX()+.5-golem.getX(),dz=target.getZ()+.5-golem.getZ();
-        double service=ws.phase==Phase.MOVE_WORK?1.72:1.78;
-        if(dx*dx+dz*dz<=service*service&&canUseFace(golem,target,Math.min(reach,2.08)))return true;
+        boolean turn=ws.phase==Phase.MOVE_WORK&&(ws.task==TaskKind.VALVE_OPEN||ws.task==TaskKind.VALVE_CLOSE);
+        var mount=golem.level().getBlockState(target);
+        var attachment=net.minecraft.world.level.block.state.properties.BlockStateProperties.ATTACH_FACE;
+        var facing=net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING;
+        var front=turn&&mount.hasProperty(attachment)&&mount.hasProperty(facing)&&mount.getValue(attachment)==net.minecraft.world.level.block.state.properties.AttachFace.WALL?mount.getValue(facing):null;
+        // A lever's mounted wheel is on the outside of its actual face; a gesture from two
+        // blocks away reads as waving. Walk right up to the grip before broadcasting the cue.
+        double px=target.getX()+.5+(front==null?0:.86*front.getStepX()),pz=target.getZ()+.5+(front==null?0:.86*front.getStepZ());
+        double dx=px-golem.getX(),dz=pz-golem.getZ();
+        double service=turn?(front==null?.76:.17):ws.phase==Phase.MOVE_WORK?1.72:1.78;
+        if(dx*dx+dz*dz<=service*service&&canUseFace(golem,target,Math.min(reach,turn?1.55:2.08)))return true;
         ws.moveTicks++;
         // PathNavigation may stop up to one voxel short of an adjacent service tile. Walk the last
         // fraction at normal ground speed. Test the next swept box and its support; never teleport or cross a wall.
@@ -685,6 +694,7 @@ public final class BrewGolemManager {
             // Aim at a real walkable service face, not the solid machine centre. No teleport.
             var w=(ServerLevel)golem.level();BlockPos best=null;double cost=Double.MAX_VALUE;
             for(var side:net.minecraft.core.Direction.Plane.HORIZONTAL){for(int dy=-1;dy<=1;dy++){
+                if(front!=null&&side!=front)continue;
                 var foot=target.relative(side).offset(0,dy,0);
                 if(!w.hasChunkAt(foot)||!w.getBlockState(foot).getCollisionShape(w,foot).isEmpty()||!w.getBlockState(foot.above()).getCollisionShape(w,foot.above()).isEmpty()||w.getBlockState(foot.below()).getCollisionShape(w,foot.below()).isEmpty())continue;
                 var sight=net.minecraft.world.phys.Vec3.atBottomCenterOf(foot).add(0,golem.getEyeY()-golem.getY(),0);

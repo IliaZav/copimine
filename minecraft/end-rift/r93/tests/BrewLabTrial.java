@@ -826,6 +826,9 @@ public final class BrewLabTrial implements DedicatedServerModInitializer {
         req(BrewGolemManager.canUseFace(golem,qq,2.50),"worker cannot resume when path clears");
         r94Valves(gp.above(16));
         r94Capacity(gp.above(47));
+        // Independent legacy-harness builds need not resolve v96-only API.
+        try {Class.forName("me.copimine.fabric.brew.FactoryRegulator").getDeclaredMethod("verify",BlockPos.class).invoke(null,gp.above(57));}
+        catch(ClassNotFoundException legacyBaseline){}
         System.out.println("R94_WORKER PASS open=true closed=false reopened=true");
 
         // Heavy-steam oxidation: unwaxed rusts to OXIDIZED much faster than waxed, and waxed eventually wears out too!

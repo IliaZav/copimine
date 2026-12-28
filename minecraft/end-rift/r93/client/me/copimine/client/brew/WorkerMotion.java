@@ -17,7 +17,7 @@ public final class WorkerMotion{
   var q=poses.get(s);if(q==null)return;double u=q.t,blend=eased(u/.18)*eased((1-u)/.12),a=Math.PI*2*eased((u-.08)/.82),rx=-1.24,lx=-.97,rz=.10,lz=-.09,ry=.03,ly=-.04,lean=.10;
   switch(q.work.action()){
    case BrewWork.STIR->{a*=1.6;rx=-1.24+.32*Math.cos(a);ry=.22+.45*Math.sin(a);rz=.20+.18*Math.cos(a);lx=-.82+.08*Math.sin(a);lz=-.22;lean=.16;}
-   case BrewWork.VALVE_OPEN,BrewWork.VALVE_CLOSE->{if(q.work.action()==BrewWork.VALVE_CLOSE)a=-a;rx=-1.35+.40*Math.sin(a);lx=-1.35-.40*Math.sin(a);ry=.18+.35*Math.cos(a);ly=-.18-.35*Math.cos(a);rz=.23+.30*Math.sin(a);lz=-.23+.30*Math.sin(a);}
+   case BrewWork.VALVE_OPEN,BrewWork.VALVE_CLOSE->{double z=Math.PI*eased((u-.12)/.77);if(q.work.action()==BrewWork.VALVE_CLOSE)z=Math.PI-z;rx=-1.35+.46*Math.sin(z);lx=-1.35-.46*Math.sin(z);ry=.18+.45*Math.cos(z);ly=-.18-.45*Math.cos(z);rz=.21+.38*Math.sin(z);lz=-.21+.38*Math.sin(z);lean=.14+.06*Math.sin(z);}
    case BrewWork.PRESS->{double lift=eased(u/.51),strike=eased((u-.55)/.27);rx=-.82-1.42*lift+1.86*strike;lx=rx+.12;rz=.20;lz=-.20;lean=.04+.20*strike;}
    case BrewWork.POUR->{double tip=eased((u-.08)/.40);rx=-1.16-.46*tip;rz=.18+.91*tip;lx=-1.26;ly=-.32;lean=.18;}
    case BrewWork.BOTTLE->{rx=-.94-.32*Math.sin(Math.PI*u);rz=.20;lx=-1.25;lz=-.33;lean=.14;}

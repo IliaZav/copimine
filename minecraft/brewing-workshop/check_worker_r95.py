@@ -20,7 +20,7 @@ with sync_playwright() as pw:
  goal('valve',()=>{},()=>!!sim.valveOpen&&sim.pressure<75);
  goal('stir',()=>{sim.pressure=40;sim.progress=25},()=>sim.stirs[0]);
  goal('stoke',()=>{sim.fuel=12;sim.progress=37;sim.pressure=30},()=>sim.fuel>12);
- loadPreset(3);sim.recipe=3;sim.commissioned=true;sim.running=true;sim.progress=39;sim.stirs=[true,false,false];sim.fuel=85;sim.pressure=36;sim.valveOpen=0;sim.pressStage=2;sim.trayCrystals=1;simRebuild();b=worker.body;
+ loadPreset(3);sim.recipe=3;sim.commissioned=true;sim.running=true;sim.progress=39;sim.stirs=[true,false,false];sim.fuel=85;sim.pressure=16;sim.valveOpen=0;sim.pressStage=2;sim.trayCrystals=1;simRebuild();b=worker.body;
  let prior=sim.produced;goal('press',()=>{},()=>sim.produced>prior&&!!b.carry);
  goal('deposit',()=>{},()=>!b.carry);
  return {poses,proof,geometry:b.paddle.children.length>0&&b.cup.children.length>0};}""")

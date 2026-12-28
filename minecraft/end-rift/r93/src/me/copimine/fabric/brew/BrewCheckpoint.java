@@ -53,6 +53,7 @@ final class BrewCheckpoint {
         o.addProperty("heatCharge",s.heatCharge);o.addProperty("barrelQuality",s.barrelQuality);o.addProperty("powderQuality",s.powderQuality);
         o.addProperty("pressQuality",s.pressQuality);o.addProperty("rackQuality",s.rackQuality);o.addProperty("barrelFill",s.barrelFill);
         o.addProperty("powderFill",s.powderFill);o.addProperty("rackInfuse",s.rackInfuse);
+        o.addProperty("autoValveOwned",s.autoValveOwned);o.addProperty("autoValveNext",s.autoValveNext);
         o.addProperty("valveOpen",s.valveOpen);o.addProperty("active",s.active);o.addProperty("commissioned",s.commissioned);
         o.addProperty("ruined",s.ruined);o.addProperty("wrongHeatWarned",s.wrongHeatWarned);o.addProperty("recipeSoul",s.recipeSoul);
         o.addProperty("pressLoaded",s.pressLoaded);
@@ -83,6 +84,7 @@ final class BrewCheckpoint {
         s.heatCharge=decimal(o,"heatCharge");s.barrelQuality=decimal(o,"barrelQuality");s.powderQuality=decimal(o,"powderQuality");
         s.pressQuality=decimal(o,"pressQuality");s.rackQuality=decimal(o,"rackQuality");s.barrelFill=decimal(o,"barrelFill");
         s.powderFill=decimal(o,"powderFill");s.rackInfuse=decimal(o,"rackInfuse");
+        s.autoValveOwned=o.has("autoValveOwned")&&flag(o,"autoValveOwned");s.autoValveNext=o.has("autoValveNext")?whole(o,"autoValveNext"):0;
         s.valveOpen=flag(o,"valveOpen");s.active=flag(o,"active");s.commissioned=flag(o,"commissioned");
         s.ruined=flag(o,"ruined");s.wrongHeatWarned=flag(o,"wrongHeatWarned");s.recipeSoul=flag(o,"recipeSoul");
         s.pressLoaded=flag(o,"pressLoaded");

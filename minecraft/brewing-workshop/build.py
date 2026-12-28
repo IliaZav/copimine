@@ -38,6 +38,14 @@ def collect(n):
     assets['models'][key]=data
 with zipfile.ZipFile(jar) as z:
     for name in db:
+        if name in ('chest','copper_chest'):
+            wood='block/spruce_planks' if name=='chest' else 'block/cut_copper';band='block/dark_oak_planks' if name=='chest' else 'block/exposed_copper';pin='block/iron_block'
+            for tex in (wood,band,pin):texture(tex)
+            def cub(lo,hi,tex):return {'from':lo,'to':hi,'faces':{f:{'texture':tex,'uv':[0,0,16,16]} for f in ('up','down','north','south','east','west')}}
+            mid='block/workshop_'+name
+            assets['models'][mid]=[cub([1,0,1],[15,9,15],wood),cub([1,9,1],[15,10,15],band),cub([1,10,1],[15,14,15],wood),cub([7,7,0],[9,12,1],pin)]
+            assets['states'][name]={'variants':{'':{'model':mid}}}
+            continue
         state=read('blockstates/'+name)
         assets['states'][name]=state
         entries=list(state.get('variants',{}).values())+[p['apply'] for p in state.get('multipart',[])]

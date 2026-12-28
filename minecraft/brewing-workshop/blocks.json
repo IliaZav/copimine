@@ -45,5 +45,7 @@
   "grass_block": "Дёрн",
   "heavy_weighted_pressure_plate": "Тяжёлая весовая пластина",
   "quartz_slab": "Кварцевая плита",
-  "iron_trapdoor": "Железный люк"
+  "iron_trapdoor": "Железный люк",
+  "chest": "Сундук",
+  "copper_chest": "Медный сундук"
 }

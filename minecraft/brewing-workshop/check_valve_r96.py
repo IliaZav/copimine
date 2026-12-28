@@ -8,7 +8,7 @@ with sync_playwright() as pw:
  p=b.new_page(viewport={'width':1000,'height':660});errs=[];p.on('pageerror',lambda e:errs.append(str(e)))
  p.route('http://**/*',lambda route:route.abort());p.route('https://**/*',lambda route:route.abort())
  p.goto((here/'CopiMine.html').as_uri());p.wait_for_selector('#loading',state='hidden',timeout=65000);p.click('#sim')
- ret=p.evaluate("""()=>{loadPreset(1);sim.running=true;sim.commissioned=true;worker.rust=0;worker.enabled=true;worker.charge=1;simRebuild();let b=worker.body;
+ ret=p.evaluate("""()=>{loadPreset(1);sim.running=true;sim.commissioned=true;worker.rust=0;worker.charge=1;simRebuild();chooseExamples();let a=rigInfo.vats[0],choices=chestChoices(a);if(!appoint(a,choices[0],choices[1]||choices[0]))throw Error("explicit appointment failed");let b=worker.body;
  if(!b)throw Error('missing 3-D operator');
  let out={};function check(v,m){if(!v)throw Error(m);}
  sim.fuel=95;sim.running=true;sim.progress=12;sim.pressure=27.9;sim.valveOpen=0;worker.valveNext=0;worker.valveOwned=false;

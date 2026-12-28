@@ -308,7 +308,7 @@ function analyzeRig(parts=blocks){
  const assembled=heaters.length>0&&(vats.length>1||shells.length>=2||pipes.length>0||levers.length>0||barrels.length>0);
  return {hanging,receiver,mapB,vats,wetCapacity,scrubbers,heaters,hasSoul,shells,pipes,exhausts,levers,barrels,trays,racks,presses,glasses,chains,hasScrubber,cooling,purity,fuelSave,hasWorldAutoMixer,route,assembled,loose:raw.length-vats.length};
 }
-const worker={enabled:false,wax:0,rust:0,clock:0,charge:1,body:null,valveOwned:false,valveNext:0};
+const worker={enabled:false,wax:0,rust:0,soot:0,brush:null,assignment:null,clock:0,charge:1,body:null,valveOwned:false,valveNext:0};
 const catalog93=[
  [
   "Фета",
@@ -377,6 +377,28 @@ const catalog93=[
   "Перевёрнутый мир · речь задом наперёд · микро-блинки · 18 с"
  ]
 ];
+// A Workshop assignment is an explicit choice of actual editor blocks. Coordinates alone
+// cannot authorize a replacement; editing a block with the same type produces a new id.
+function isStore(b){return b&&(b.t==='chest'||b.t==='copper_chest')}
+function ident(b){if(!b)return '';if(!b.brewInstance)b.brewInstance=self.crypto?.randomUUID?.()||('local-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));return b.brewInstance}
+function fitsStore(a,b){if(!a||!isStore(b)||a.y!==b.y)return false;const x=Math.abs(a.x-b.x),z=Math.abs(a.z-b.z);return (x===0||z===0)&&x+z>=1&&x+z<=3}
+function assignedParts(){const c=worker.assignment;if(!c)return null;const pick=e=>{const b=blocks.find(b=>at(b)===e.pos);return b&&ident(b)===e.id?b:null},a=pick(c.a),i=pick(c.i),o=pick(c.o);return rigInfo.vats.includes(a)&&fitsStore(a,i)&&fitsStore(a,o)?{a,i,o}:null}
+function appoint(a,i,o){if(!rigInfo.vats.includes(a)||!fitsStore(a,i)||!fitsStore(a,o))return false;const mark=b=>({pos:at(b),id:ident(b)});worker.assignment={a:mark(a),i:mark(i),o:mark(o)};worker.enabled=true;worker.brush=null;simRebuild();return true}
+function chestChoices(a){return blocks.filter(b=>fitsStore(a,b))}
+function chooseExamples(){
+ const a=rigInfo.vats[0];if(!a)return;const list=[...blocks],ends=chestChoices(a).length;
+ if(ends>=2)return notify('В плане уже есть два подходящих сундука.');
+ let added=0;for(let d=1;d<=3;d++)for(const [x,z] of [[0,1],[-1,0],[0,-1],[1,0]]){if(added+ends>=2)continue;
+ const q={x:a.x+x*d,y:a.y,z:a.z+z*d,t:'chest',r:0,s:5};if(list.some(n=>at(n)===at(q)))continue;
+ const foot={...q,y:q.y-1,t:'stone_bricks'};if(!list.some(n=>at(n)===at(foot)))list.push(foot);list.push(q);added++}
+ if(!added)return notify('Нет места. Освободи прямую линию в пределах трёх блоков.');commit(list);simRebuild();simPanel();}
+function contractControls(){
+ const a=rigInfo.vats[0];if(!a)return '';const pos=at(a);const list=chestChoices(a),c=worker.assignment;
+ const options=k=>list.map(b=>'<option value="'+at(b)+'" '+(c?.[k]?.pos===at(b)?'selected':'')+'>'+DB.blocks[b.t]+' · '+at(b)+'</option>').join('');
+ const info=worker.enabled?(assignedParts()?'Назначение действует.':'Пауза: назначенный блок заменён или недоступен. Назначь снова.'):'Выбери рабочие сундуки явно. Соседние не используются.';
+ return '<p>Котёл: '+pos+'. '+info+'</p><div class="simRow"><label>Подача <select id="opInput">'+options('i')+'</select></label><label>Выход <select id="opOut">'+options('o')+'</select></label></div><div class="simRow"><button id="operatorAssign">Назначить</button><button id="operator">Отвязать</button><button id="opExample">Сундуки в план</button></div><div class="simRow"><button id="opBrush">Удерживать кисть · 6 с</button><button id="opAxe">Снять окисление</button><button id="service">Воск</button></div>'}
+function startBrush(){if(!worker.enabled||worker.soot<=0||worker.brush)return;worker.brush={start:performance.now(),initial:worker.soot};}
+function brushClock(t){if(!worker.brush)return;const q=clamp((t-worker.brush.start)/6000,0,1);worker.soot=worker.brush.initial*(1-q);if(q>=1){worker.brush=null;simLog('Сажа счищена кистью; цвет окисления меди не менялся.');}}
 function burner(){
  const id=['magma_block','lava','blast_furnace','furnace','smoker','fire','soul_fire','soul_campfire','campfire'].find(type=>rigInfo.heaters.some(h=>h.t===type))||'';
  if(id==='magma_block')return ['Магма',1.28,360,'Ведро лавы'];
@@ -386,7 +408,7 @@ function burner(){
  return [rigInfo.hasSoul?'Костёр душ':'Костёр',.95,240,'Уголь или дрова'];
 }
 function spawnOperator(){
- const base=vec(rigInfo.vats.reduce((a,b)=>a.z>=b.z?a:b)),unit=new T.Group();
+ const contract=assignedParts();if(!contract){worker.body=null;return}const base=vec(contract.a),unit=new T.Group();
  const copper=pxMat('copper',0xf3a06c),dark=pxMat('iron',0x594036),gold=pxMat('brass'),eyes=pxMat(null,0x88ffe0);
  const limb=(x,y,w,h)=>{
   const pivot=new T.Group();pivot.position.set(x,y,0);unit.add(pivot);
@@ -403,21 +425,14 @@ function spawnOperator(){
  const front=Math.max(...blocks.map(b=>b.z))+.94;
  const y=Math.min(...blocks.map(b=>b.y))+.5;
  const left=V(base.x+.82,y,front),right=V(base.x+2.64,y,front);
- const bin=V(base.x,y+.39,front);
- for(let i=0;i<4;i++){
-   addVox(simFx,1,1,1,base.x+i,y-.5,front,pxMat('iron',0x8e92a1));
-   addVox(simFx,.94,.085,.075,base.x+i,y-.125,front+.51,pxMat('copper',0xa47346));
- }
- addVox(simFx,.86,.78,.85,bin.x,bin.y,bin.z,pxMat('wood',0xb77237));
- addVox(simFx,.89,.075,.87,bin.x,bin.y+.14,bin.z,dark);
- addVox(simFx,.13,.22,.06,bin.x,bin.y+.13,bin.z+.45,gold);
+ const bin=vec(contract.i),outputBin=vec(contract.o);
  simFx.add(unit);unit.position.copy(left);
  // The browser is a construction guide. The same chosen vat, wheel and receiver are the working points,
  // not just two unrelated positions on a decorative treadmill.
  const paddle=new T.Group();addVox(paddle,.066,.52,.066,0,-.17,.04,pxMat('wood'));addVox(paddle,.13,.14,.07,0,-.46,.04,pxMat('wood'));arms[1].add(paddle);paddle.position.set(0,-.38,0);paddle.visible=false;
  const cup=new T.Group();addVox(cup,.19,.16,.19,0,-.05,.05,dark);addVox(cup,.20,.035,.20,0,.03,.05,pxMat('copper'));arms[1].add(cup);cup.position.set(0,-.38,.05);cup.visible=false;
  const flow=new T.Mesh(new T.BoxGeometry(.046,1,.046),pxMat(null,0xd18d56));simFx.add(flow);flow.visible=false;
- worker.body={unit,copper,arms,feet,left,right,cargo,paddle,cup,flow,bin,base,y,
+ worker.body={unit,copper,arms,feet,left,right,cargo,paddle,cup,flow,bin,outputBin,base,y,
   job:null,carry:false,needFuel:false,age:0,tag:'',idle:0,history:[],lastAt:null};
 }
 const workTitles={stir:'Помешивает',valve:'Поворачивает вентиль',stoke:'Заправляет топку',collect:'Разливает',press:'Опускает пресс',scrape:'Снимает продукт',fetch:'Берёт запас',deposit:'Укладывает в сундук'};
@@ -439,7 +454,7 @@ function valveRequest(open){
  return open?sim.pressure>=(sim.running&&sim.progress<100?28:18):worker.valveOwned&&sim.pressure<=8;
 }
 function guideJob(b){
- if(b.carry)return ['deposit',b.bin];
+ if(b.carry)return ['deposit',b.outputBin];
  if(valveRequest(true)||valveRequest(false))return ['valve',vec(rigInfo.levers[0])];
  if(!sim.running)return null;
  if(sim.fuel<18||worker.charge<.35)return b.needFuel?['stoke',b.base]:['fetch',b.bin];
@@ -449,13 +464,15 @@ function guideJob(b){
  return null;
 }
 function operate(dt){
- if(!worker.enabled||!worker.body||worker.rust>=1||!sim.commissioned||sim.exploded)return;
+ brushClock(performance.now());
+ if(!worker.enabled||!worker.body||!assignedParts()||!sim.commissioned||sim.exploded)return;
+ if(worker.brush||worker.soot>=1||worker.rust>=1){worker.body.tag=worker.brush?'Очистка кистью':worker.soot>=1?'Остановлен: сажа':'Остановлен: окисление';return;}
  const b=worker.body;worker.clock+=dt;b.idle=Math.max(0,b.idle-dt);
  const arms=b.arms,feet=b.feet;
  function neutral(){b.paddle.visible=b.cup.visible=b.flow.visible=false;for(let i=0;i<2;i++){arms[i].rotation.set(b.carry||b.needFuel?-.92:-.09,0,0);feet[i].rotation.x=0;}}
  neutral();b.cargo.visible=!!(b.carry||b.needFuel);
- if(sim.roomSteam>45){const wear=dt*(sim.roomSteam-45)/1800;if(worker.wax>0)worker.wax=Math.max(0,worker.wax-wear*.22);else worker.rust=clamp(worker.rust+wear,0,1);}
- b.copper.color.set(0xf3a06c).lerp(new T.Color(0x4ca38e),worker.rust);
+ if(sim.roomSteam>45){const wear=dt*(sim.roomSteam-45)/1800;worker.soot=clamp(worker.soot+wear*(worker.wax>0?.27:1.55),0,1);if(worker.wax>0)worker.wax=Math.max(0,worker.wax-wear*.22);else worker.rust=clamp(worker.rust+wear,0,1);}
+ b.copper.color.set(0xf3a06c).lerp(new T.Color(0x4ca38e),worker.rust).lerp(new T.Color(0x302a25),worker.soot*.66);
  if(worker.rust>=1){b.tag='Остановлен: окисление';simLog('Голем остановился. Соскоблите налёт топором.');simPanel();return}
  if(!b.job&&!b.idle){let next=guideJob(b);if(!next){b.tag='Ждёт следующей операции';b.idle=.25;return}
   let path=guideRoute(b,next[1]);if(!path){b.tag='Подход к модулю закрыт';b.idle=.6;return}
@@ -1196,7 +1213,7 @@ function liveSteamHex(rec,prog,press){
 function simTick(time){
  const panel=document.querySelector('#opGauge');
  const taskLabel=document.getElementById('guideWorkTask');if(taskLabel)taskLabel.textContent=worker.body?.tag||'В ожидании';
- if(panel)panel.textContent='Жар '+Math.ceil(worker.charge*100)+'% · Воск '+Math.ceil(worker.wax*100)+'% · Окисление '+Math.floor(worker.rust*100)+'%';
+ if(panel)panel.textContent='Жар '+Math.ceil(worker.charge*100)+'% · Воск '+Math.ceil(worker.wax*100)+'% · Окисление '+Math.floor(worker.rust*100)+'% · Сажа '+Math.round(worker.soot*100)+'%';
  const gauge=simRefs.gaugeGroup;
  if(gauge){
   const u=clamp((time-assemblyStart)/710,0,1),k=u*u*(3-2*u);
@@ -1521,8 +1538,8 @@ function simPanel(){
  '</div>'+
 
  '<div class="simCard"><h3><span>Медный голем</span><span class="simTag">'+(worker.rust>=1?'Ремонт':worker.enabled?'У станка':'Свободен')+'</span></h3>'+
- '<p class="muted">Shift + ПКМ железным слитком по котлу собирает и разбирает завод. Сначала заберите готовый продукт. Тем же слитком привяжите голема, ножницами отвяжите.</p>'+
- '<p id="guideWorkTask" class="muted">В ожидании</p><div class="simRow"><button id="operator">'+(worker.enabled?'Отвязать':'Привязать')+'</button><button id="service">'+(worker.rust>0?'Очистить топором':'Покрыть воском')+'</button></div>'+
+ '<p class="muted">Shift + ПКМ железным слитком по котлу собирает и разбирает завод. Сначала заберите готовый продукт. Железом: голем → котёл → сундук подачи → сундук выхода → голем. Ножницами отвяжите.</p>'+
+ '<p id="guideWorkTask" class="muted">В ожидании</p>'+contractControls()+
  '<p class="muted">Сундук в 1–3 блоках по прямой от котла. Положите топливо, ингредиенты и тару. Вытяжка замедляет коррозию.</p>'+
  '<p id="opGauge"></p><p class="muted">'+burner()[0]+' · ×'+burner()[1]+' · '+burner()[3]+'. Открытый огонь быстрее костра, но сильнее повышает давление. Остывшая магма превращается в незерак.</p></div>'+
  '<div class="simCard"><details><summary style="cursor:pointer">Справочник рецептов · 11</summary>'+
@@ -1556,8 +1573,9 @@ function simPanel(){
 
  $$('[data-rec]').forEach(b=>b.onclick=()=>{sim.recipe=+b.dataset.rec;simRebuild();simPanel()});
  $$('[data-rm]').forEach(b=>b.onclick=()=>{sim.room=+b.dataset.rm;simPanel()});
- action('operator',()=>{worker.enabled=!worker.enabled;simRebuild();simPanel()});
- action('service',()=>{if(worker.rust>0)worker.rust=0;else worker.wax=1;simRebuild();simPanel()});
+ action('operatorAssign',()=>{const a=rigInfo.vats[0],find=id=>blocks.find(b=>at(b)===document.querySelector(id)?.value);if(!appoint(a,find('#opInput'),find('#opOut')))return notify('Выбери два допустимых сундука.');simPanel();});action('operator',()=>{worker.enabled=false;worker.assignment=null;worker.body=null;worker.brush=null;simRebuild();simPanel()});action('opExample',chooseExamples);
+ const brush=document.querySelector('#opBrush');if(brush){brush.onpointerdown=e=>{brush.setPointerCapture?.(e.pointerId);startBrush()};brush.onpointerup=brush.onpointercancel=()=>{brushClock(performance.now());worker.brush=null};brush.onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();startBrush()}};brush.onkeyup=()=>{brushClock(performance.now());worker.brush=null};}action('opAxe',()=>{worker.rust=Math.max(0,worker.rust-.34);simPanel()});
+ action('service',()=>{worker.wax=1;simRebuild();simPanel()});
  action('actCommission' ,()=>simAction('commission'));
  action('actAuto',()=>simAction('toggleAuto'));
  action('actDrain',()=>simAction('drain'));

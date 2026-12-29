@@ -236,7 +236,7 @@ function pick(e){
 function draw(time){
   requestAnimationFrame(draw);
   if(document.hidden)return;
-  if(spin){yaw+=.003;needsDraw=true}
+  fieldAnimate(time);if(spin){yaw+=.003;needsDraw=true}
   if(!needsDraw&&!(typeof simActive==='function'&&simActive())&&(!fx.children.length||time-lastFrame<44))return;
   lastFrame=time;
   if(needsDraw){orient();markers();needsDraw=false}

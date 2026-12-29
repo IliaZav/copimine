@@ -29,7 +29,9 @@ elif mode in ('pre','post'):
     manifest=read(site+'/api/v1/launcher/manifest')
     mod=manifest['mod']
     req=manifest['anticheat']['requiredMods'][0]
-    assert manifest['launcher']['version']=='2.0.13', f"Unexpected launcher version: {manifest['launcher']['version']}"
+    assert manifest['launcher']['version']==('2.0.13' if mode=='pre' else '2.0.14')
+    assert manifest['launcher']['sha256']==info['launcherOld' if mode=='pre' else 'launcherNew']
+    if mode=='pre': assert manifest['launcher']['id']==info['launcherPrior']
     if mode=='pre':
         assert mod['id']==info['priorId'] and mod['sha256']==info['old']
     else:
@@ -40,7 +42,17 @@ elif mode in ('pre','post'):
         assert direct==site+'/api/v1/launcher/files/mod/'+info['filename']
         with urllib.request.urlopen(direct,timeout=45) as res:
             assert res.status==200 and hashlib.file_digest(res,'sha256').hexdigest()==info['sha']
-        print('DIRECT_DOWNLOAD_OK 200 sha256=match')
+        for name in (manifest['launcher']['url'],'/api/v1/launcher/files/launcher/CopimineSetup-x64.exe'):
+            assert name.startswith('/api/v1/launcher/files/launcher/')
+            with urllib.request.urlopen(site+name,timeout=32) as res:
+                assert res.status==200 and hashlib.file_digest(res,'sha256').hexdigest()==info['launcherNew']
+        with urllib.request.urlopen(urllib.parse.urljoin(site+'/',manifest['launcher']['torrentUrl']),timeout=15) as res:
+            assert res.status==200 and res.read(1)==b'd'
+        for path in ['/downloads/copimine-mods.zip','/downloads/copimine-mods.manifest.json','/assets/downloads/copimine-fabric-0.15.2-mc26.4-539acc3dabd4.zip']:
+            try: urllib.request.urlopen(site+path,timeout=10)
+            except urllib.error.HTTPError as ex:assert ex.code in (404,410)
+            else:raise AssertionError(path)
+        print('DIRECT_DOWNLOAD_OK 200 sha256=match launcher=match setup=match torrent=200 zip=retired')
     assert req['sha256']==mod['sha256'] and req['bytes']==mod['bytes']
     assert mod['mcVersion']=='26.4' and mod['loaderVersion']=='0.20.1'
     url=urllib.parse.urljoin(site+'/',mod['torrentUrl'])

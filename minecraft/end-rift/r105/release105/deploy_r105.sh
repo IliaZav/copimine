@@ -52,6 +52,9 @@ echo "$old  $mod" | sha256sum -c -
 echo "$new  $filename" | sha256sum -c -
 "$pub" publish.py preflight
 python3 check.py pre
+"$pub" website.py pre "$backup"
+launcher_sha=$(python3 -c 'import json;print(json.load(open("release.json"))["launcherNew"])')
+echo "$launcher_sha  CopimineLauncher.exe" | sha256sum -c -
 python3 check.py idle
 if [[ "${1:-}" == preflight ]]; then exit 0; fi
 [[ "${1:-}" == apply ]]
@@ -82,6 +85,11 @@ function rollback {
     if [[ -f "$forge/$f" ]] && cmp -s "$f" "$forge/$f"; then mv "$forge/$f" "$backup/rejected-$f"; fi
     if [[ -f "$forge/.$f.$$" ]] && cmp -s "$f" "$forge/.$f.$$"; then mv "$forge/.$f.$$" "$backup/staged-$f"; fi
   done
+  if [[ -f "$backup/changed" ]]; then
+    "$pub" publish.py restore-launcher || echo LAUNCHER_ROLLBACK_FAILED
+    "$pub" website.py undo "$backup" || echo SITE_ROLLBACK_FAILED
+    systemctl restart copimine-site.service
+  fi
   if echo "$new  $mod" | sha256sum -c --status -; then
     echo "$old  $backup/prior.jar" | sha256sum -c --status - &&
       cp -a "$backup/prior.jar" "$mod.restore.$$" &&
@@ -95,6 +103,17 @@ function rollback {
 }
 trap rollback EXIT
 trap 'exit 130' INT TERM
+python3 check.py idle
+"$pub" website.py install "$backup"
+systemctl restart copimine-site.service
+ok=0
+for i in {1..35}; do
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --max-time 4 -d '{}' http://127.0.0.1:8001/api/v1/launcher/play || true)
+  if [[ $code == 401 ]]; then ok=1;break;fi
+  sleep 1
+done
+[[ "$ok" == 1 ]]
+echo PLAY_AUTH_OK
 require_checkpoint
 python3 check.py idle
 for f in upper-forge-v1.tsv upper-forge-v1.properties; do
@@ -122,6 +141,7 @@ for _ in range(10):
 else: raise SystemExit('Missing R105 startup markers')
 if re.search(r'VerifyError|MixinApplyError|InvalidMixinException|NoSuchMethodError|NoClassDefFoundError|ClassNotFoundException|BackendException|SQLite JDBC driver missing|grim-datastore.*(?:storage disabled|failed|error)',current,re.I):
     raise SystemExit('JVM or storage startup error')
+assert "COPIMINE_PLAY_READY" in current and "COPIMINE_PLAY_UNAVAILABLE" not in current
 assert "copimine_sqlite_jdbc" in current and "grimac" in current.lower()
 assert re.search(r'grim-datastore.*storage initialized: [1-9]\d* backend',current,re.I)
 assert re.search(r'grim-datastore.*SQLite engine 3\.50\.3',current,re.I)
@@ -138,6 +158,14 @@ echo OTHER_MODS_UNCHANGED
 python3 check.py idle
 activating=1
 "$pub" publish.py activate
+note=$(printf '%s' 'Вход через лаунчер, проверка модов и ресурсов, масштаб интерфейса при первом запуске.' | base64 -w0)
+"$pub" /usr/local/bin/copimine-publish-launcher --file "$PWD/CopimineLauncher.exe" --version 2.0.14 --changelog-b64 "$note" --mc-version 26.4 --loader-version 0.20.1 >"$backup/launcher-result.json"
+for f in /var/lib/copimine-site/launcher/releases/launcher/{CopimineSetup-x64.exe,CopimineLauncher-2.0.14-*.exe}; do
+  [[ -f "$f" && ! -L "$f" ]]
+  echo "$launcher_sha  $f" | sha256sum -c -
+  chown copimine-site:copimine "$f"
+  chmod 0644 "$f"
+done
 for file in /var/lib/copimine-site/launcher/releases/mod/*R105* /var/lib/copimine-site/launcher/releases/mod/*r105*; do
   if [[ -f "$file" && ! -L "$file" ]]; then chown copimine-site:copimine "$file"; chmod 0644 "$file"; fi
 done

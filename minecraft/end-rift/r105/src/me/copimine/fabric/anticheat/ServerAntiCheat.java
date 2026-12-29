@@ -97,6 +97,7 @@ public final class ServerAntiCheat {
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             activeServer = server;
+            LaunchAccess.load();
             incidentLogPath = server.getWorldPath(LevelResource.ROOT)
                 .resolve("copimine-anticheat").resolve("incidents.jsonl");
         });
@@ -135,10 +136,18 @@ public final class ServerAntiCheat {
         if (srv == null || !srv.isSameThread()) {
             return;
         }
+        if (!admitted(true,player)) { ci.cancel(); return; }
         Entity target = player.level().getEntityOrPart(packet.entityId());
         if (target != null && GUARD.onAttack(srv, player, target, config, sink(srv)) == InteractionResult.FAIL) {
             ci.cancel();
         }
+    }
+
+    public static boolean admitted(boolean authenticated, ServerPlayer player) {
+        if (!authenticated || player == null) return false;
+        if (isSyntheticPeer(player)) return true;
+        var session = SESSIONS.get(player.getUUID());
+        return session != null && session.attested;
     }
 
     public static boolean isSyntheticPeer(ServerPlayer p) {
@@ -159,7 +168,7 @@ public final class ServerAntiCheat {
 
     /** Public test hook allowing headless integration trials to drive join challenge cleanly. */
     public static void onJoin(MinecraftServer server, ServerPlayer player) {
-        if (!config.enabled || player == null || isSyntheticPeer(player)) return;
+        if (player == null || isSyntheticPeer(player)) return;
         UUID id = player.getUUID();
         long nonce = RNG.nextLong();
         if (nonce == 0L) nonce = 1L;
@@ -178,46 +187,38 @@ public final class ServerAntiCheat {
     }
 
     private static void onTick(MinecraftServer server) {
-        if (!config.enabled) return;
         int tick = server.getTickCount();
         PenaltySink ps = sink(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (isSyntheticPeer(player) || player.hasDisconnected()) continue;
             Session s = SESSIONS.get(player.getUUID());
-            if (config.requireAttestation && s != null && !s.attested) {
-                if (tick - s.joinTick >= config.attestTimeoutTicks) {
-                    if (isOpExempt(server, player, config)) {
-                        s.attested = true;
-                        alertOps(server, "[AC] Оператор " + player.getGameProfile().name() + " без ответа античита (пропуск по exemptOps).");
-                    } else {
-                        kickPlayer(server, player, "ATTEST_TIMEOUT",
-                            "Вход запрещён античитом CopiMine!\nНе получен ответ модуля проверки клиента.\nУстановите официальный мод и запускайте игру через лаунчер CopiMine.");
-                        continue;
-                    }
-                }
+            if (s == null || !s.attested) {
+                if (s == null || tick - s.joinTick >= config.attestTimeoutTicks)
+                    kickPlayer(server,player,"ATTEST_TIMEOUT","Вход только через лаунчер CopiMine. Обновите игру и запустите её из лаунчера.");
+                continue;
             }
-            GUARD.onTick(server, player, config, ps);
+            if (config.enabled) GUARD.onTick(server, player, config, ps);
         }
     }
 
     public static void handleAttest(MinecraftServer server, ServerPlayer player, AntiCheatWire.Attest payload) {
-        if (!config.enabled || player == null || payload == null || isSyntheticPeer(player)) return;
+        if (player == null || payload == null || isSyntheticPeer(player)) return;
         UUID id = player.getUUID();
         Session s = SESSIONS.get(id);
         if (s == null) return;
         boolean recheck = (payload.flags() & AntiCheatWire.FLAG_RECHECK) != 0;
         if (s.attested && !recheck) return;
 
-        // 1. Validate challenge nonce + constant-time HMAC
-        if (payload.nonce() != s.nonce || !AntiCheatWire.verify(
-                payload.nonce(), id, payload.flags(),
-                payload.launcherVersion(), payload.coreShaPrefix(),
-                payload.findings(), payload.hmacHex())) {
-            banOrKickSevere(server, player, "ATTEST_FORGED",
-                "Подмена или повреждение пакета античита (HMAC/nonce)");
+        // Unverified players on an offline-mode server cannot be allowed to ban someone else's name.
+        if (server.getPlayerList().getPlayer(id) != player) return;
+        if (s.attested != recheck || payload.nonce() != s.nonce || !LaunchAccess.accepts(
+                player.getGameProfile().name(), id, payload, java.time.Instant.now().getEpochSecond(), s.attested)) {
+            s.attested = false;
+            kickPlayer(server, player, "LAUNCH_REQUIRED",
+                "Вход только через официальный лаунчер CopiMine. Обновите сборку и перезапустите игру.");
             return;
         }
-
+        if (!config.enabled) { s.attested=true; return; }
         s.launcherVersion = payload.launcherVersion() == null ? "" : payload.launcherVersion();
         s.coreShaPrefix = payload.coreShaPrefix() == null ? "" : payload.coreShaPrefix();
         s.modCount = payload.modSummary() == null ? 0 : payload.modSummary().size();

@@ -12,6 +12,24 @@ public final class Hands105 {
             int got=me.copimine.fabric.event.ObserverScope.baseIndex(idx,Collections.nCopies(size,0));
             check(got==(idx<size?idx:-1),"legacy observer index");
         }
+        int high=0;
+        for(int i=0;i<560;i++){
+            double tick=i*.25;
+            int[] budget={0};
+            SealSceneMesh.Sink collect=(a,b,c,d,mat,tint,glow)->{
+                for(var pt:List.of(a,b,c,d))check(pt.lengthSqr()<10000,"invalid fracture vertex");
+                budget[0]++;
+            };
+            if(tick<118)AbyssalSpecialRenderer.splitSky(collect,Vec3.ZERO,58,tick);
+            high=Math.max(high,budget[0]);
+            if(tick==45||tick==85)check(budget[0]>250,"missing spatial cross");
+            budget[0]=0;
+            AbyssalSpecialRenderer.gravityWell(collect,Vec3.ZERO,58,tick);
+            high=Math.max(high,budget[0]);
+            if(tick==55||tick==110)check(budget[0]>250,"missing gravity well");
+        }
+        check(high<6000,"unbounded fracture mesh");
+        System.out.println("SPATIAL_PASS samples=560 maxExtraQuads="+high);
         double axis=-2.83;
         int maximum=0;
         for(int tick=0;tick<192;tick++){

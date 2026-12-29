@@ -64,11 +64,13 @@ public final class ClientModScanner {
                     }
                 }
 
+                if (mc.getOrigin().getKind() != net.fabricmc.loader.api.metadata.ModOrigin.Kind.PATH) continue;
                 for (Path originPath : mc.getOrigin().getPaths()) {
                     if (originPath == null) continue;
                     Path norm = originPath.toAbsolutePath().normalize();
                     if ("copimine_rift".equalsIgnoreCase(id) && coreShaPrefix.isEmpty() && Files.isRegularFile(norm)) {
-                        String full = BlacklistRules.sha256Hex(norm);
+                        scannedJars.add(norm);
+                        String full = BlacklistRules.sha256Hex(norm).toLowerCase(Locale.ROOT);
                         coreShaPrefix = full.length() >= 16 ? full.substring(0, 16) : full;
                         continue;
                     }

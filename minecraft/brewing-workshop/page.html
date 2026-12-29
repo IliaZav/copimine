@@ -7,7 +7,7 @@
 <body>
 <header>
 <div class="brand"><img id="logo" alt=""><b>Copi<span>Mine</span></b></div>
-<nav><button id="guide" class="selected"><i data-i="book-open"></i>Инструкция</button><button id="edit"><i data-i="pencil-ruler"></i>Редактор</button><button id="sim"><i data-i="flask-conical"></i>Симуляция</button></nav>
+<nav><button id="guide" class="selected"><i data-i="book-open"></i>Инструкция</button><button id="edit"><i data-i="pencil-ruler"></i>Редактор</button><button id="sim"><i data-i="flask-conical"></i>Симуляция</button><button id="learn"><i data-i="book-open"></i>Обучение</button></nav>
 <div class="headtools">
 <button id="help" class="bare" title="Справка" aria-label="Справка"><i data-i="circle-help"></i></button>
 <button id="load" class="bare" title="Загрузить схему" aria-label="Загрузить схему"><i data-i="folder-open"></i></button>
@@ -19,6 +19,7 @@
 <section id="stage" aria-label="Интерактивная модель">
 <canvas id="world" aria-label="Вращайте модель мышью или пальцем"></canvas>
 <div id="hazeOverlay" aria-hidden="true"></div>
+<div id="canvasFxBadge" hidden role="status"></div>
 <div id="marks"></div>
 <div class="stageTitle">
 <button class="title" id="choose"><span>Варочная установка</span> <i data-i="chevron-down"></i></button>
@@ -51,8 +52,8 @@
 <div id="foot"></div>
 </aside>
 </main>
-<dialog id="modal"><div id="body"></div><button id="close" class="bare" aria-label="Закрыть"><i data-i="x"></i></button></dialog>
-<dialog id="mechanicsHelp" aria-labelledby="bookTitle"><article class="worksBook"><div class="bookHeader"><strong id="bookTitle">Справочник цеха · R103</strong><button type="button" class="bare" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button></div><div id="bookText"></div></article></dialog>
+<dialog id="modal" closedby="any"><div id="body"></div><button id="close" class="bare" aria-label="Закрыть"><i data-i="x"></i></button></dialog>
+<dialog id="mechanicsHelp" closedby="any" aria-labelledby="bookTitle"><article class="worksBook"><div class="bookHeader"><strong id="bookTitle">Справочник цеха · R105</strong><button type="button" class="bare" onclick="this.closest('dialog').close()" aria-label="Закрыть">×</button></div><div id="bookText"></div></article></dialog>
 <div id="notice" hidden role="status"></div>
 <script>/*THREE*/</script>
 <script>/*DATA*/</script>

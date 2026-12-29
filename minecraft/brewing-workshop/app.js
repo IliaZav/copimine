@@ -8,7 +8,7 @@ const steps=[
  ['Трубы и клапан','copper_grate','Проложите трубы от корпуса к бочке, выпаривателю или прессу. Shift + ПКМ рычагом прямо по трубе закрепляет запорный кран на выбранном отводе.','До 64 секций, только по граням. Два открытых приёмника делят продукцию. Круглый предохранительный вентиль на котле отдельно сбрасывает давление.'],
  ['Приёмники','barrel','Поставьте бочку вплотную к трубе или корпусу. Разместите остальные модули по схеме и проверьте доступ к ним.','Забирайте жидкость бутылкой. Если бочка заполнена, следующая порция подождёт в котле.']
 ];
-const presets=['Варочная установка','Малая установка','Большая установка','Подпольный цех (скруббер)'];
+const presets=['Варочная установка','Малая установка','Большая установка','Подпольный цех (скруббер)','Модульный цех (кожухи + голем)'];
 const modes=['Инструкция','Редактор','Симуляция'];
 const typeKeys=Object.keys(DB.blocks),group=t=>[7,12,14,24,34,44].findIndex(x=>typeKeys.indexOf(t)<x)+1;
 const vat=t=>t==='cauldron'||t==='water_cauldron',heat=t=>['campfire','soul_campfire','magma_block','lava','fire','soul_fire','smoker','furnace','blast_furnace'].includes(t);
@@ -25,6 +25,43 @@ function buildPreset(kind){
      const edge=Math.abs(x)===w||Math.abs(z)===d;
      put(1,x,0,z,edge?(Math.abs(x)===w&&Math.abs(z)===d?'polished_deepslate':'deepslate_bricks'):'deepslate_tiles')
    }
+ }
+ if(kind===4){
+   deck(6,4);
+   for(let x=-3;x<=-2;x++)for(let z=0;z<=1;z++){
+     put(2,x,1,z,z===1?'soul_campfire':'magma_block');
+     put(3,x,2,z,'water_cauldron');
+   }
+   for(let x=-4;x<=-1;x++){
+     put(4,x,1,-1,x===-2?'glowstone':'cut_copper');
+     put(4,x,2,-1,x===-2?'cyan_stained_glass':'cut_copper');
+     put(4,x,3,-1,'chiseled_copper');
+   }
+   for(let z=0;z<=1;z++){put(4,-4,1,z,'cut_copper');put(4,-4,2,z,'chiseled_copper');put(4,-1,1,z,'cut_copper');put(4,-1,2,z,'chiseled_copper');}
+   put(5,-1,2,2,'lever');
+   put(5,-2,4,-1,'copper_grate');put(5,-2,4,0,'copper_grate');put(5,-2,3,0,'copper_chain');
+   put(5,-4,4,-1,'deepslate_brick_wall');put(5,-5,4,-1,'copper_grate');put(5,-5,3,-1,'copper_grate');put(5,-5,2,-1,'copper_grate');put(5,-5,1,-1,'water_cauldron');
+   for(let x=-1;x<=5;x++)put(5,x,2,-2,'copper_grate');put(5,2,2,-1,'copper_grate');
+   put(5,2,3,-1,'lever');
+   put(5,4,3,-2,'lever');
+   for(let x=0;x<=2;x++)for(let y=1;y<=3;y++)for(let z=0;z<=2;z++){
+     if(x===1&&y===2&&z===1){put(6,x,y,z,'barrel');continue;}
+     if(x===1&&y===2&&z===2){put(4,x,y,z,'chiseled_copper');continue;}
+     if(x===0&&y===2&&z===1){put(4,x,y,z,'cyan_stained_glass');continue;}
+     if(y===1||y===3||x===0||x===2||z===0||z===2){
+       if(z===2&&y===2&&x===0)put(4,x,y,z,'cyan_stained_glass');
+       else if(y===1&&z===2&&x===1)put(4,x,y,z,'polished_deepslate');
+       else put(4,x,y,z,y===3?'oxidized_cut_copper':'cut_copper');
+     }
+   }
+
+   put(6,5,1,-2,'smooth_quartz_slab');
+   put(5,5,2,-1,'copper_grate');put(5,5,1,-1,'copper_grate');
+   put(6,5,1,0,'anvil');
+   for(const b of [...a.values()].filter(b=>b.x>=0&&b.x<=2&&b.y>=1&&b.z>=0&&b.z<=2).sort((a,b)=>b.x-a.x)){a.delete(key(b.x,b.y,b.z));put(b.s,b.x+1,b.y,b.z,b.t,b.r)}put(6,-3,1,3,'chest');
+   put(6,2,1,3,'copper_chest');
+   put(6,-4,3,1,'soul_lantern');put(6,5,2,1,'lantern');put(6,1,4,1,'lantern');
+   return [...a.values()];
  }
  if(kind===3){
    deck(5,3);
@@ -154,7 +191,7 @@ let highlight='',hoverStep=0,hoverKey='',checklist=new Set();
 const storage='copimine.build.guide.v1';
 const turns=t=>t==='barrel'||t==='lightning_rod'||t==='lever'?6:t.endsWith('chain')?3:4;
 function validate(obj){
- if(obj?.format!=='CopiMine.Workshop/1'||!Array.isArray(obj.blocks)||obj.blocks.length>900||![0,1,2,3].includes(obj.kind))throw Error();
+ if(obj?.format!=='CopiMine.Workshop/1'||!Array.isArray(obj.blocks)||obj.blocks.length>900||![0,1,2,3,4].includes(obj.kind))throw Error();
  if(obj.notes!==undefined&&(!Array.isArray(obj.notes)||obj.notes.length!==6||!obj.notes.every(s=>typeof s==='string'&&s.length<=800)))throw Error();
  const used=new Set();
  return obj.blocks.map(({x,y,z,t,r,s})=>{
@@ -334,11 +371,12 @@ function editorPanel(){
  showTool();$('#undo').disabled=!past.length;$('#redo').disabled=!future.length;
  action('undo',()=>historyMove(past,future));action('redo',()=>historyMove(future,past));action('restore',()=>loadPreset(kind));action('empty',()=>display('<h2>Очистить поле?</h2><p>Все блоки будут убраны. Изменение можно отменить.</p>'+btn('confirm','Очистить','primary'),()=>{commit([]);frame(true);controls()}));
  foot.innerHTML=btn('diagnostics',icon(issues.length?'triangle-alert':'circle-check')+' Проверка'+(issues.length?' · '+issues.length:''),'secondary')+btn('finish','Готово '+icon('check'),'primary');
- action('finish',()=>mode(false));action('diagnostics',()=>display('<h2>Проверка схемы</h2>'+info(issues.length?issues.join('<br>'):'Базовые связи в порядке.',!!issues.length)+'<p>Проверяются вода, соседство котлов, нагрев, длина труб, опора рычага и связь с приёмниками. Это предварительная проверка схемы. Состояние мира и фактическую работу установки определяет сервер R88.</p>'))
+ action('finish',()=>mode(false));action('diagnostics',()=>display('<h2>Проверка схемы</h2>'+info(issues.length?issues.join('<br>'):'Базовые связи в порядке.',!!issues.length)+'<p>Проверяются вода, соседство котлов, нагрев, длина труб, опора рычага и связь с приёмниками. Это предварительная проверка схемы. Состояние мира и фактическую работу установки определяет сервер R105.</p>'))
 }
 function controls(){
  const inSim=typeof simMode!=='undefined'&&simMode;
- $('#labels').hidden=editing||inSim||!!step;$('#labels').classList.toggle('on',labels);
+ const inLearn=typeof learnMode!=='undefined'&&learnMode;
+ $('#labels').hidden=editing||inSim||inLearn||!!step;$('#labels').classList.toggle('on',labels);
  if($('#stitchBtn')){$('#stitchBtn').hidden=!!spread;$('#stitchBtn').classList.toggle('on',typeof simStitch!=='undefined'&&simStitch);}
  $('#orbit').classList.toggle('on',spin);$('#pct').textContent=Math.round(zoom*100)+'%';
  $('#explode').classList.toggle('on',spread);$('#explode').disabled=editing||inSim;
@@ -352,19 +390,22 @@ function update(keep=false){
  const inSim=typeof simMode!=='undefined'&&simMode;
  const scroll=panel.scrollTop,q=$('#search')?.value;
  highlight='';hoverStep=0;hoverKey='';outline.visible=false;$('#tooltip').hidden=true;
- $('#tabs').hidden=editing||inSim;$('#editHint').hidden=!editing&&!inSim;
- $('#guide').classList.toggle('selected',!editing&&!inSim);$('#edit').classList.toggle('selected',editing&&!inSim);
+ const inLearn=typeof learnMode!=='undefined'&&learnMode;
+ $('#tabs').hidden=editing||inSim||inLearn;$('#editHint').hidden=!editing&&!inSim&&!inLearn;
+ $('#guide').classList.toggle('selected',!editing&&!inSim&&!inLearn);$('#edit').classList.toggle('selected',editing&&!inSim&&!inLearn);
  if($('#sim'))$('#sim').classList.toggle('selected',inSim);
+ if($('#learn'))$('#learn').classList.toggle('selected',inLearn);
  $('#stepsTab').classList.toggle('selected',tab==='steps');$('#matsTab').classList.toggle('selected',tab==='mats');
  setStats();
- if(inSim&&typeof simPanel==='function')simPanel();
+ if(inLearn&&typeof learnPanel==='function')learnPanel();
+ else if(inSim&&typeof simPanel==='function')simPanel();
  else editing?editorPanel():guidePanel();
  if(keep&&q&&$('#search')){$('#search').value=q;$('#search').oninput()}
  panel.scrollTop=keep?scroll:0;
  if((!editing&&!inSim)||!keep)frame();controls();rebuild()
 }
 function mode(value){
- cursor=0;if(typeof setSimMode==='function')setSimMode(false);editing=value;spin=false;step=0;layer=99;spread=false;tab='steps';update();window.scrollTo(0,0)
+ cursor=0;if(typeof learnMode!=='undefined'){learnMode=false;clearLearnOverlay();}if(typeof applyTripPreview==='function')applyTripPreview(-1);if(typeof setSimMode==='function')setSimMode(false);editing=value;spin=false;step=0;layer=99;spread=false;tab='steps';update();window.scrollTo(0,0)
 }
 function historyMove(from,to){
  if(!from.length)return;
@@ -499,7 +540,7 @@ $('#file').onchange=async e=>{
  }catch{notify('Нужен корректный файл схемы CopiMine в формате JSON')}
  e.target.value=''
 };
-action('help',()=>display('<h2>Как пользоваться</h2><p>Выберите размер установки вверху слева. Цифры на модели открывают этапы. На каждом этапе новые блоки ярче предыдущих. Наведите мышь на блок, чтобы увидеть его координаты.</p><h3>Управление</h3><p>Левая кнопка вращает, правая перемещает, колесо приближает. На телефоне вращайте одним пальцем, масштабируйте и двигайте двумя. Раздвиньте слои, чтобы заглянуть внутрь.</p><h3>Редактор</h3><p>Выберите блок и нажмите на грань или свободную клетку пола. Shift + клик заменяет блок. Правый клик удаляет. Инструмент со стрелкой поворачивает. Ctrl+Z и Ctrl+Y отменяют и возвращают правку. Меню у палитры задаёт этап установки блока. Карандаш рядом открывает заметку к этому этапу.</p><p>Изменения запоминаются в этом браузере, если доступно локальное хранилище. Сохраните JSON отдельно для переноса или отправки. Схема не меняет мир на сервере.</p><h3>Варка · R88</h3><p>Подайте топливо и добавьте компоненты. До 50% готовности Shift + ПКМ палкой загрузит ещё одну порцию из инвентаря. Золотые отметки на 25, 50 и 75% — моменты для помешивания (2 из 3 достаточно для максимального качества). При росте давления откройте клапан. Shift + ПКМ пустой рукой покажет состояние. Переключитесь на вкладку «Симуляция», чтобы проверить нагрев, давление, пар, скруббер, улики и все 4 модуля выдачи прямо на своей схеме.</p><p class="muted">Локальный конструктор CopiMine. Блоки из вашего Minecraft Java 26.4. Схема показывает ванильные блоки без дополнительных эффектов мода.</p>'));
+action('help',()=>display('<h2>Как пользоваться</h2><p>Выберите размер установки вверху слева. Цифры на модели открывают этапы. На каждом этапе новые блоки ярче предыдущих. Наведите мышь на блок, чтобы увидеть его координаты.</p><h3>Управление</h3><p>Левая кнопка вращает, правая перемещает, колесо приближает. На телефоне вращайте одним пальцем, масштабируйте и двигайте двумя. Раздвиньте слои, чтобы заглянуть внутрь.</p><h3>Редактор</h3><p>Выберите блок и нажмите на грань или свободную клетку пола. Shift + клик заменяет блок. Правый клик удаляет. Инструмент со стрелкой поворачивает. Ctrl+Z и Ctrl+Y отменяют и возвращают правку. Меню у палитры задаёт этап установки блока. Карандаш рядом открывает заметку к этому этапу.</p><p>Изменения запоминаются в этом браузере, если доступно локальное хранилище. Сохраните JSON отдельно для переноса или отправки. Схема не меняет мир на сервере.</p><h3>Варка · R105</h3><p>Подайте топливо и добавьте компоненты. До 50% готовности Shift + ПКМ палкой загрузит ещё одну порцию из инвентаря. Золотые отметки на 25, 50 и 75% — моменты для помешивания (2 из 3 достаточно для максимального качества). При росте давления откройте клапан. Shift + ПКМ пустой рукой покажет состояние. Переключитесь на вкладку «Симуляция», чтобы проверить нагрев, давление, пар, скруббер, улики и все 4 модуля выдачи прямо на своей схеме.</p><p class="muted">Локальный конструктор CopiMine. Блоки из вашего Minecraft Java 26.4. Схема показывает ванильные блоки без дополнительных эффектов мода.</p>'));
 document.addEventListener('keydown',e=>{
  if($('#modal').open||/INPUT|SELECT/.test(e.target.tagName))return;
  if(e.key==='Escape'){hideMenus();if(document.body.classList.contains('wide'))$('#screen').click();else if(step)gotoStep(0)}

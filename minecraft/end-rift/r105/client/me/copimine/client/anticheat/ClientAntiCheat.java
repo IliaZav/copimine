@@ -85,8 +85,12 @@ public final class ClientAntiCheat {
         }
         ClientModScanner.ScanReport report = ClientModScanner.scan(gameDir, packs);
         int flags = report.flags() | (recheck ? AntiCheatWire.FLAG_RECHECK : 0);
-        String hmac = AntiCheatWire.sign(
-            nonce, playerId, flags, report.launcherVersion(), report.coreShaPrefix(), report.findings());
+        String ticket = System.getenv("COPIMINE_PLAY");
+        String hmac = "";
+        if (ticket != null && ticket.matches("[0-9]{10}\\.[0-9a-f]{32}\\.[0-9a-f]{64}")) {
+            hmac = ticket.substring(0,44) + AntiCheatWire.sign(java.util.HexFormat.of().parseHex(ticket.substring(44)),
+                    nonce, playerId, flags, report.launcherVersion(), report.coreShaPrefix(), report.findings(), report.modSummary());
+        }
         return new AntiCheatWire.Attest(
             nonce, flags, report.launcherVersion(), report.coreShaPrefix(), hmac,
             report.findings(), List.copyOf(report.modSummary()));

@@ -21,14 +21,123 @@ final class AbyssalSpecialRenderer {
                 && (f.family() == AbyssalSpecials.FAMILY_CROSS || f.family() == AbyssalSpecials.FAMILY_IMPLOSION);
     }
 
+    // Each face is derived from the attack clock. No per-frame random numbers or screen flashes.
+    static double rise(double age,double first,double strike,double end,double gone){
+        double u=ease((age-first)/(strike-first));
+        return (.36*u+.64*ease((age-strike+6)/6))*(1-ease((age-end)/(gone-end)));
+    }
+
+    static void splitSky(SealSceneMesh.Sink sink,Vec3 center,double radius,double age){
+        boolean diagonal=age>=AbyssalSpecials.CROSS_WARN2-20;
+        double strike=diagonal?AbyssalSpecials.CROSS_WARN2:AbyssalSpecials.CROSS_WARN1;
+        double end=diagonal?AbyssalSpecials.CROSS_STRIKE2:AbyssalSpecials.CROSS_STRIKE1;
+        double open=rise(age,diagonal?65:0,strike,end,diagonal?118:65);
+        if(open<.002)return;
+        // A single zigzag runs along each strike. Its two lips break into oppositely
+        // tilted prisms. The high tips pull apart while the ground seam stays fixed.
+        for(int arm=0;arm<4;arm++){
+            double az=arm*Math.PI*.5+(diagonal?Math.PI*.25:0);
+            Vec3 d=spoke(az), tangent=new Vec3(-d.z,0,d.x);
+            Vec3 prev=null;
+            for(int j=0;j<=18;j++){
+                double u=j/18.,dist=2.2+(radius*.96-2.2)*u;
+                double n=Math.sin(arm*17+j*43.2);
+                Vec3 p=center.add(d.scale(dist)).add(tangent.scale(n*.48)).add(0,.27,0);
+                if(prev!=null){
+                    double surge=ease((age-strike+13-8*(1-u))/5);
+                    double w=(.14+.92*surge)*open;
+                    line(sink,prev,p,w,w,rgba(0x190a33,.97*open));
+                    for(int side=-1;side<=1;side+=2){
+                        Vec3 shift=tangent.scale(side*w);
+                        Vec3 left=prev.add(shift),right=p.add(shift);
+                        int edge=side>0?0xff75b9:0xb1a2ff;
+                        line(sink,left,right,.13,.09,rgba(edge,open));
+                        double h=(3+u*19+5*(1+n))*open*(.25+.75*surge);
+                        Vec3 tip=left.lerp(right,.58).add(shift.scale(1.3+u*3)).add(d.scale(n*1.6)).add(0,h,0);
+                        Vec3 ridge=left.lerp(tip,.64).add(shift.scale(-.7));
+                        sink.face(left,right,tip,ridge,0,rgba(0x170d33,open*(.31+.13*n)),true);
+                        line(sink,ridge,tip,.11*open,.014,rgba(edge,open*.93));
+                        if((j+arm)%3==0){
+                            Vec3 chip=tip.add(d.scale(.4+n)).add(0,open*(1.1+Math.sin(age*.16+j)),0);
+                            facet(sink,chip,chip.add(shift).add(0,open*3,0),open*.52,.015,0x563483,open*.88);
+                        }
+                    }
+                    line(sink,prev.add(0,.13,0),p.add(0,.13,0),.09,.035,rgba(0xffefd7,surge*open));
+                }
+                prev=p;
+            }
+        }
+    }
+
+    static Vec3 lensPoint(Vec3 c,double a,double r,double tilt){
+        return c.add(Math.cos(a)*r,Math.sin(a)*r*Math.sin(tilt),Math.sin(a)*r*Math.cos(tilt));
+    }
+
+    static void gravityWell(SealSceneMesh.Sink sink,Vec3 center,double radius,double t){
+        if(t<=0||t>=AbyssalSpecials.IMP_END)return;
+        double pull=ease((t-65)/45), release=ease((t-120)/20);
+        double outer=rise(t,0,55,65,84), inner=rise(t,65,110,120,140);
+        double opacity=ease(t/24)*(1-release);
+        Vec3 hub=center.add(0,15+8*outer-4*pull+13*release,0);
+        double size=(3+outer*4+inner*6)*(1-release);
+        // Two inclined orbital planes frame an occluding, faceted core high above the fight.
+        for(int band=-1;band<=1;band+=2){
+            double tilt=band*(.43+.64*pull)+.15*Math.sin(t*.032);
+            for(int i=0;i<48;i++){
+                double a=(i/48.+band*t*.004)*TWO_PI,b=a+TWO_PI/48;
+                double r=size*(1.3+.085*Math.cos(a*3+band*t*.17));
+                Vec3 p=lensPoint(hub,a,r,tilt),q=lensPoint(hub,b,r,tilt);
+                line(sink,p,q,.11,.13,rgba(band>0?0xffafbf:0xbc9dff,opacity*(.72+.28*Math.sin(a*4))));
+                if((i%6)<4)line(sink,lensPoint(hub,a,r*1.14,tilt),lensPoint(hub,b,r*1.14,tilt),
+                        .055,.028,rgba(0xffecdf,opacity*.84));
+                if(band==1){
+                    Vec3 v=hub.add(spoke(a).scale(size)),w=hub.add(spoke(b).scale(size));
+                    for(int sign=-1;sign<=1;sign+=2){
+                        Vec3 mid=hub.add(0,sign*size*.96,0);
+                        sink.face(v,w,mid.add(spoke(b).scale(.015)),mid.add(spoke(a).scale(.015)),0,rgba(0x10081e,opacity*.97),true);
+                    }
+                }
+            }
+        }
+        // Curves fold the outer horizon into the core. Their moving tips trail real, shaded shards.
+        for(int i=0;i<24;i++){
+            double a=i*TWO_PI/24, phase=Math.sin(31*i);
+            double f=ease((t-51-7*phase)/54);
+            double power=opacity*(.24+.76*ease((t-35)/20))*(1-ease((t-110)/17));
+            Vec3 prev=null;
+            for(int j=0;j<=9;j++){
+                double u=sat(f*.88+j*.047-.29), dist=radius*(.94-u*.90);
+                double cur=a+u*u*1.81+t*.006;
+                Vec3 p=center.add(spoke(cur).scale(dist)).add(0,4+(hub.y-center.y-4)*u+
+                    (10+6*phase)*Math.sin(Math.PI*u)+outer*(1+phase)*4,0);
+                if(prev!=null && p.distanceToSqr(prev)>.001){
+                    line(sink,prev,p,.022+j*.012,.025+j*.012,rgba(i%3==0?0xffb49e:0xb284ff,power*j*.1));
+                    if(j==9){
+                        facet(sink,prev,p,.56*power,.04,0x57387f,power);
+                        line(sink,prev,p,.13,.018,rgba(0xffefcf,power));
+                    }
+                }
+                prev=p;
+            }
+        }
+        // Outgoing debris stays overhead. No false third damage wave on the floor.
+        if(t>110){
+            double burst=ease((t-110)/30);
+            for(int i=0;i<32;i++){
+                Vec3 axis=spoke(i*TWO_PI/32).add(0,.18+.31*Math.sin(i*9),0);
+                Vec3 tip=hub.add(axis.scale(5+radius*.85*burst));
+                line(sink,tip.subtract(axis.scale(2+burst*7)),tip,.17,.025,rgba(0xffd5ec,opacity*ease((t-110)/5)));
+            }
+        }
+    }
+
     static List<Rail> crossRails(Vec3 center, double radius, double age) {
         if (age < 0 || age >= AbyssalSpecials.CROSS_END || radius < 8 || radius > 128) return List.of();
         boolean wave2 = age >= AbyssalSpecials.CROSS_STRIKE1 + 10;
         double angleOffset = wave2 ? Math.PI * 0.25 : 0.0;
         double warnAt = wave2 ? AbyssalSpecials.CROSS_WARN2 : AbyssalSpecials.CROSS_WARN1;
         double strikeEnd = wave2 ? AbyssalSpecials.CROSS_STRIKE2 : AbyssalSpecials.CROSS_STRIKE1;
-        double emerge = age < warnAt ? 0.22 + 0.28 * ease(age / Math.max(1.0, warnAt))
-                : age <= strikeEnd ? 1.0 : Math.max(0.0, 1.0 - (age - strikeEnd) / 18.0);
+        double emerge = rise(age,wave2?65:0,warnAt,strikeEnd,wave2?118:65);
         if (emerge < 0.08) return List.of();
         var rails = new ArrayList<Rail>(56);
         double maxR = radius * 0.94;
@@ -37,14 +146,14 @@ final class AbyssalSpecialRenderer {
             double dx = Math.cos(ang), dz = Math.sin(ang);
             for (double d = AbyssalSpecials.CROSS_MIN_R + 3.0; d <= maxR; d += 5.0) {
                 double sway = 0.28 * Math.sin(age * 0.18 + d * 0.4 + arm);
-                double h = (6.0 + 16.0 * emerge) * (0.86 + 0.14 * Math.sin(d * 0.20));
+                double h = (26.0 * emerge) * (0.86 + 0.14 * Math.sin(d * 0.20));
                 Vec3 foot = center.add(dx * d, 0, dz * d);
                 rails.add(new Rail(
                         foot,
                         foot.add(-dz * sway, h * 0.34, dx * sway),
                         foot.add(dz * sway, h * 0.72, -dx * sway),
                         foot.add(dx * 0.85, h, dz * 0.85),
-                        Math.min(0.76, 0.42 + 0.34 * emerge),
+                        0.80 * Math.sqrt(emerge),
                         ang));
             }
         }
@@ -53,27 +162,27 @@ final class AbyssalSpecialRenderer {
 
     static List<Rail> implosionRails(Vec3 center, double radius, double age) {
         if (age < 0 || age >= AbyssalSpecials.IMP_END || radius < 8 || radius > 128) return List.of();
-        boolean inner = age > AbyssalSpecials.IMP_OUTER_END;
+        boolean inner = age >= AbyssalSpecials.IMP_OUTER_END+1;
         double warnAt = inner ? AbyssalSpecials.IMP_INNER_WARN : AbyssalSpecials.IMP_OUTER_WARN;
         double endAt = inner ? AbyssalSpecials.IMP_INNER_END : AbyssalSpecials.IMP_OUTER_END;
-        double emerge = age < warnAt ? 0.20 + 0.30 * ease(age / Math.max(1.0, warnAt))
-                : age <= endAt ? 1.0 : Math.max(0.0, 1.0 - (age - endAt) / 18.0);
+        double emerge = rise(age,inner?65:0,warnAt,endAt,inner?140:66);
         if (emerge < 0.08) return List.of();
-        double ringR = inner ? AbyssalSpecials.IMP_INNER_MAX * 0.72 : (AbyssalSpecials.IMP_OUTER_MIN + radius * 0.94) * 0.5;
+        double ringR = inner ? AbyssalSpecials.IMP_INNER_MAX * (0.95 - .33*emerge)
+                : radius*.94 - (radius*.94-AbyssalSpecials.IMP_OUTER_MIN-4)*emerge;
         int count = inner ? 28 : 44;
         var rails = new ArrayList<Rail>(count);
         for (int i = 0; i < count; i++) {
             double ang = i * (TWO_PI / count) + (inner ? age * 0.032 : -age * 0.016);
             double dx = Math.cos(ang), dz = Math.sin(ang);
-            double lean = inner ? -2.2 : 1.8;
-            double h = (7.0 + 17.0 * emerge) * (0.85 + 0.15 * Math.sin(ang * 4.0 + age * 0.2));
+            double lean = -(inner ? 6.5 : 10.0) * emerge;
+            double h = (28.0 * emerge) * (0.85 + 0.15 * Math.sin(ang * 4.0 + age * 0.2));
             Vec3 foot = center.add(dx * ringR, 0, dz * ringR);
             rails.add(new Rail(
                     foot,
                     foot.add(dx * lean * 0.28, h * 0.35, dz * lean * 0.28),
                     foot.add(dx * lean * 0.68, h * 0.72, dz * lean * 0.68),
                     foot.add(dx * lean, h, dz * lean),
-                    Math.min(0.80, 0.44 + 0.36 * emerge),
+                    0.82 * Math.sqrt(emerge),
                     ang + Math.PI));
         }
         return rails;
@@ -88,9 +197,11 @@ final class AbyssalSpecialRenderer {
         List<Rail> rails;
         if (f.family() == AbyssalSpecials.FAMILY_CROSS) {
             drawCrossRibbons(sink, worldCenter, r, age);
+            splitSky(sink,worldCenter,r,age);
             rails = crossRails(relCenter, r, age);
         } else {
             drawImplosionRibbons(sink, worldCenter, r, age);
+            gravityWell(sink,worldCenter,r,age);
             rails = implosionRails(relCenter, r, age);
         }
         if (rails.isEmpty()) return;
@@ -122,15 +233,15 @@ final class AbyssalSpecialRenderer {
         double warnAt = wave2 ? AbyssalSpecials.CROSS_WARN2 : AbyssalSpecials.CROSS_WARN1;
         double strikeEnd = wave2 ? AbyssalSpecials.CROSS_STRIKE2 : AbyssalSpecials.CROSS_STRIKE1;
         boolean striking = age >= warnAt && age <= strikeEnd;
-        double alpha = striking ? 0.96 : 0.42 + 0.45 * ease(age / Math.max(1.0, warnAt));
+        double alpha = (.48+.48*ease((age-(wave2?65:0))/(warnAt-(wave2?65:0))))*(1-ease((age-strikeEnd)/((wave2?118:65)-strikeEnd)));
         int fillRgb = striking ? 0xff70d8 : 0x9b46d4;
         int rimRgb = striking ? 0xffe6a3 : 0xd8a8ff;
-        double maxR = radius * 0.96;
+        double maxR = Math.sqrt(Math.pow(radius*.96,2)-Math.pow(AbyssalSpecials.CROSS_HALF_WIDTH,2));
         double hw = AbyssalSpecials.CROSS_HALF_WIDTH;
         Vec3 floor = center.add(0, 0.14, 0);
         // 45-degree twist floor flash ring when switching between Wave 1 and Wave 2
         if (age >= AbyssalSpecials.CROSS_STRIKE1 && age <= AbyssalSpecials.CROSS_WARN2) {
-            double flash = 1.0 - Math.abs((age - (AbyssalSpecials.CROSS_STRIKE1 + 14.0)) / 14.0);
+            double flash = Math.sin(Math.PI*(age-AbyssalSpecials.CROSS_STRIKE1)/(AbyssalSpecials.CROSS_WARN2-AbyssalSpecials.CROSS_STRIKE1));
             if (flash > 0.05) {
                 double fr = radius * 0.42 + 8.0 * flash;
                 for (int i = 0; i < 24; i++) {
@@ -167,17 +278,17 @@ final class AbyssalSpecialRenderer {
     }
 
     private static void drawImplosionRibbons(SealSceneMesh.Sink sink, Vec3 center, double radius, double age) {
-        boolean inner = age > AbyssalSpecials.IMP_OUTER_END;
-        double rMin = inner ? 0.5 : AbyssalSpecials.IMP_OUTER_MIN;
+        boolean inner = age >= AbyssalSpecials.IMP_OUTER_END+1;
+        double rMin = inner ? 0.01 : AbyssalSpecials.IMP_OUTER_MIN;
         double rMax = inner ? AbyssalSpecials.IMP_INNER_MAX : radius * 0.97;
         double warnAt = inner ? AbyssalSpecials.IMP_INNER_WARN : AbyssalSpecials.IMP_OUTER_WARN;
         double endAt = inner ? AbyssalSpecials.IMP_INNER_END : AbyssalSpecials.IMP_OUTER_END;
         boolean striking = age >= warnAt && age <= endAt;
-        double alpha = striking ? 0.94 : 0.40 + 0.46 * ease(age / Math.max(1.0, warnAt));
+        double alpha = (.46+.48*ease((age-(inner?65:0))/(warnAt-(inner?65:0))))*(1-ease((age-endAt)/20));
         int fillRgb = striking ? 0xe05cff : 0x7b2cbf;
         int rimRgb = striking ? 0xffe296 : 0xcfa0ff;
         Vec3 floor = center.add(0, 0.15, 0);
-        int segs = 36;
+        int segs = 80;
         for (int i = 0; i < segs; i++) {
             double a0 = i * (TWO_PI / segs), a1 = (i + 1) * (TWO_PI / segs);
             Vec3 d0 = spoke(a0), d1 = spoke(a1);

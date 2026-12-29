@@ -317,7 +317,13 @@ function routeBounds(vats,around,raw,pipes,pipeT){if(vats.length&&(Math.max(...v
  if(pipes.length===64&&pipes.some(v=>around(v).some(n=>pipeT(n.t)&&!pipes.includes(n)&&n.t!=='lever')))return 'Предел: 64 блока труб · отсоедините лишнюю секцию';
  return ''}
 function handOutlet(){return recipeProfile().form==="liquid"&&!rigInfo.barrels.length}
-function flushPaidReceivers(){let still=sim.waitingUnits||0;if(still<=0)return;
+function deliveryBlocked(form){
+ if(!closedBranches.size||form===2)return false;
+ const {outlets,route}=fieldCircuit(blocks,rigInfo);
+ const paths=group=>group.length>0&&!group.some(b=>route[outlets.indexOf(b)]?.length);
+ return form===0?paths(rigInfo.barrels):paths(rigInfo.trays)||(form===3&&paths(rigInfo.presses));
+}
+function flushPaidReceivers(){let still=sim.waitingUnits||0;if(still<=0||deliveryBlocked(sim.waitingForm))return;
  const key=['barrelFill','trayCrystals','rackHerbs','trayCrystals'][sim.waitingForm],cap=[4,2,4,2][sim.waitingForm];
  const n=Math.max(0,Math.min(still,cap-sim[key]));sim[key]+=n;sim.waitingUnits-=n;if(key==='barrelFill'&&n>0&&!sim.barrelAge)sim.barrelAge=1;}
 function portionYield(){const cfg=recipeProfile();return (cfg.yield+(burner()[0]==='Магма'&&worker.charge>=.25&&sim.stirHits>=2&&!sim.ruined?1:0))*sim.portions}
@@ -985,9 +991,9 @@ function buildVoxelOutputs(rec){
 function simRebuild(){
  clearSimFx();restoreVanillaColors();worker.body=null;
  rigInfo=analyzeRig(simMode?blocks:[...world.values()]);
- sim.maxPortions=Math.max(0,Math.min(9,rigInfo.wetCapacity||0));
+ sim.maxPortions=Math.max(0,Math.min(25,rigInfo.wetCapacity||0));
  if(sim.maxPortions>0&&sim.portions>sim.maxPortions)sim.portions=sim.maxPortions;
- if(spread||!simStitch||!rigInfo.assembled)return;
+ if(spread||!simStitch||!rigInfo.assembled||learnMode&&fieldPage>=0)return;
  assemblyStart=performance.now();
  ensurePxTextures();
  const rec=RECIPES[sim.recipe];
@@ -1182,7 +1188,14 @@ function simClickBlock(b){
  if(b.t==='water_cauldron'||b.t==='cauldron'){
   const nearWin=[25,50,75].some((p,i)=>!sim.stirs[i]&&Math.abs(sim.progress-p)<=11);
   simAction(nearWin?'stir':'portion');
- }else if(b.t==='lever'){simAction('valve')}
+ }else if(b.t==='lever'){
+  const k=at(b);
+  if(!fieldCircuit(blocks,rigInfo).valves.some(e=>at(e.v)===k))return simAction('valve');
+  const opening=closedBranches.delete(k);
+  if(!opening)closedBranches.add(k);
+  flushPaidReceivers();simPanel();needsDraw=true;
+  notify(opening?'Ветка открыта. Подача возобновлена.':'Ветка перекрыта. Готовая партия подождёт в котле.');
+ }
  else if(heat(b.t)){simAction('stoke')}
  else if(b.t==='barrel'){if(finalExit()!==0)return notify('Для этого продукта нужен другой аппарат');sim.recipe=0;simAction('collect')}
  else if(isTrayMaterial(b.t)){if(finalExit()!==1&&finalExit()!==3)return notify('Для этого продукта нужен другой аппарат');sim.recipe=1;simAction('collect')}
@@ -1593,8 +1606,269 @@ function simPanel(){
 }
 
 action('sim',()=>{
- cursor=0;editing=false;setSimMode(true);spin=false;step=0;layer=99;spread=false;
+ cursor=0;learnMode=false;clearLearnOverlay();applyTripPreview(-1);editing=false;setSimMode(true);spin=false;step=0;layer=99;spread=false;
  if(!sim.log.length&&analyzeRig().assembled)simLog('Установка запущена · '+presets[kind]+' (котлов: '+analyzeRig().vats.length+').');
  update();window.scrollTo(0,0);
 });
 action('stitchBtn',()=>{simStitch=!simStitch;$('#stitchBtn').classList.toggle('on',simStitch);simRebuild();needsDraw=true});
+
+/* ===== R105 Interactive Academy («Обучение»): Casings, Modularity, Golem & 12 Trip Previews ===== */
+let learnMode=false,learnChapter=0,learnLayerFilter='all',tripIdx=-1;
+const learnGroup=new T.Group();scene.add(learnGroup);
+
+const TRIP_PROFILES=[
+ {name:'Фета',filter:'saturate(1.9) contrast(1.22) hue-rotate(18deg)',voice:'Гелий (+высокий тон)',fx:'Неоновый туннель + гиперразгон и прыжки (18 с)'},
+ {name:'Кола',filter:'sepia(0.28) saturate(1.45) brightness(1.08)',voice:'Пузырьки (амплитудная модуляция)',fx:'Шипучка + икота-подскоки (18 с)'},
+ {name:'Гирион',filter:'hue-rotate(165deg) saturate(1.4) contrast(1.08)',voice:'Подводный фильтр (low-pass)',fx:'Желейная гравитация + резиновый рост (20 с)'},
+ {name:'СБП',filter:'saturate(1.55) brightness(1.12) contrast(1.06)',voice:'Мягкий тёплый фильтр',fx:'Эйфория: регенерация I (6 с) + спешка I (20 с)'},
+ {name:'СОС',filter:'contrast(1.3) brightness(0.95) saturate(1.1)',voice:'Глубокий бас (pitch -7)',fx:'Титановый гигант: рост ×2 (20 с)'},
+ {name:'Друн',filter:'hue-rotate(-35deg) saturate(1.65) contrast(1.15)',voice:'Двойное эхо (реверберация)',fx:'Калейдоскоп пространства (20 с)'},
+ {name:'Монолит',filter:'grayscale(0.68) contrast(1.38) brightness(0.96)',voice:'Каменный гул (band-pass)',fx:'Тяжёлая поступь + ударная вибрация (18 с)'},
+ {name:'Нектар',filter:'sepia(0.35) saturate(1.75) brightness(1.10)',voice:'Бархатный хорус',fx:'Золотая дымка + мягкое покачивание (18 с)'},
+ {name:'Туман',filter:'blur(1.1px) brightness(0.92) contrast(0.9)',voice:'Далёкий шёпот (delay)',fx:'Пелена с мягким размытием (16 с)'},
+ {name:'Ртуть',filter:'hue-rotate(210deg) contrast(1.42) brightness(1.05)',voice:'Металлический фленджер',fx:'Хроматический сдвиг + звон (18 с)'},
+ {name:'Пепел',filter:'sepia(0.55) grayscale(0.45) contrast(1.22)',voice:'Сухой треск (bitcrush)',fx:'Угольный фильтр + дрожь камеры (16 с)'},
+ {name:'Жужево',filter:'hue-rotate(85deg) saturate(2.1) contrast(1.35)',voice:'Плавающий сбой (3–5 смен/15 с)',fx:'Брак рецепта/нагрева: случайный цвет и голос'}
+];
+
+function applyTripPreview(i){
+ tripIdx=i;
+ const c=$('#world'),badge=$('#canvasFxBadge');
+ if(i<0||i>=TRIP_PROFILES.length){
+  c.style.filter='';if(badge)badge.hidden=true;return;
+ }
+ const tp=TRIP_PROFILES[i];
+ c.style.filter=tp.filter;
+ if(badge){badge.hidden=false;badge.textContent='Превью эффекта: '+tp.name+' · '+tp.voice;}
+}
+
+function clearLearnOverlay(){
+ while(learnGroup.children.length){const ch=learnGroup.children.pop();ch.geometry?.dispose?.();ch.material?.dispose?.();}
+}
+
+function highlightLearnBlocks(hl){fieldPage=-1;rebuild();
+ clearLearnOverlay();
+ learnLayerFilter=hl;
+ if(hl==='all'||hl==='none')return;
+ const addBox=(b,hex,op=0.45,scale=1.08)=>{
+  const m=new T.Mesh(new T.BoxGeometry(scale,scale,scale),new T.MeshBasicMaterial({color:hex,transparent:true,opacity:op,depthWrite:false}));
+  m.position.set(b.x,b.y,b.z);learnGroup.add(m);
+ };
+ const ri=analyzeRig(blocks);
+ if(hl==='casings'){
+  for(const b of blocks){
+   if(b.t==='chiseled_copper')addBox(b,0xffcf58,0.52,1.12);
+   else if(b.t.includes('glass'))addBox(b,0x5ce1ff,0.48,1.10);
+   else if(/cut_copper|copper_block/.test(b.t))addBox(b,0x4ce07a,0.28,1.06);
+  }
+ }else if(hl==='pipes'){
+  for(const b of blocks){
+   if(b.t.includes('grate')||b.t.endsWith('wall'))addBox(b,0xe09f3e,0.34,1.05);
+   else if(b.t==='lever')addBox(b,0xff5252,0.58,1.22);
+   else if(/barrel|anvil|quartz_slab/.test(b.t))addBox(b,0x5ce1ff,0.42,1.10);
+  }
+ }else if(hl==='golem'){
+  const v=ri.vats[0];
+  const chests=blocks.filter(b=>b.t==='chest'||b.t==='copper_chest');
+  const hatches=blocks.filter(b=>b.t==='chiseled_copper');
+  if(v)addBox(v,0xffcf58,0.48,1.14);
+  for(const c of chests)addBox(c,c.t==='copper_chest'?0x5ce1ff:0x4ce07a,0.52,1.16);
+  for(const h of hatches)addBox(h,0xd980ff,0.40,1.10);
+  if(v&&chests.length){
+   const pts=[V(v.x,v.y+.7,v.z)];
+   for(const c of chests){pts.push(V(c.x,c.y+.8,c.z));pts.push(V(v.x,v.y+.7,v.z));}
+   const line=new T.Line(new T.BufferGeometry().setFromPoints(pts),new T.LineBasicMaterial({color:0x7bffb5}));
+   learnGroup.add(line);
+  }
+ }else if(hl==='air'){
+  for(const b of blocks){
+   if(b.t==='water_cauldron'&&b.y<=1)addBox(b,0x3bc9ff,0.55,1.14);
+   else if(/campfire|magma/.test(b.t))addBox(b,0xff7a28,0.44,1.10);
+   else if(b.t.includes('lantern'))addBox(b,0xfff2a6,0.38,1.14);
+  }
+ }
+ needsDraw=true;
+}
+
+function getAcademyChapters(){
+ return [
+  {t:'1. Сборка и нагрев',body:
+   '<p><span class="badge">Shift + ПКМ</span> железным слитком по котлу <b>собирает</b> и <b>разбирает</b> завод (после забора готового продукта). Все детали возвращаются в обычные блоки.</p>'+
+   '<ul><li><b>Котлы:</b> 1–25 связанных котлов в пределах 5×5 на одном уровне образуют единый чан и увеличивают число порций.</li>'+
+   '<li><b>Костёр / незерак:</b> спокойный жар, медленный нагрев, низкое давление.</li>'+
+   '<li><b>Огонь душ:</b> нужен для редких рецептов (пресс-таблетки).</li>'+
+   '<li><b>Магма:</b> максимальный выход (+1 бонус при перемешивании), но требует заправки <b>ведрами лавы</b> и постепенно тухнет в незерак!</li></ul>'+
+   '<div class="acadBtns"><button data-act="preset4">Показать «Модульный цех»</button><button data-act="hl-air">Подсветить нагрев и скруббер</button><button data-act="go-sim">Открыть в симуляции</button></div>'},
+  {t:'2. Кожухи и приборы',body:
+   '<p><b>Кожух</b> — не декор, а реальная проверенная оболочка, которая защищает узел и задаёт точку обслуживания (<code>ModuleCasings</code>):</p>'+
+   '<ul><li><b>Компактный кожух:</b> блок металла/меди касается приёмника минимум с <b>3 граней</b>.</li>'+
+   '<li><b>Полый кожух из шести стенок</b> полностью окружает станок (отступ 1–2 блока), содержит <b>резной медный люк</b> (<code>chiseled_copper</code>) и <b>смотровое стекло</b> — и не захватывает второй станок!</li>'+
+   '<li><b>Манометр и компаратор:</b> рамка с часами на обшивке + <code>Shift + железо</code> закрепляет прибор; <code>Shift + компас</code> переключает режим: <b>давление / заполнение / готовность</b> (сигнал компаратора <code>0..15</code>).</li></ul>'+
+   '<div class="acadBtns"><button data-act="hl-casings">Подсветить кожухи, люки и окна</button><button data-act="toggle-stitch">Сравнить: '+(simStitch?'только ваниль':'с кожухом')+'</button></div>'},
+  {t:'3. Модульность, трубы и ветки',body:
+   '<p>Завод собирается свободно, как конструктор. Трубы из медных решёток/блоков/стенок (до <b>64 секций</b> по граням) разводят продукт по независимым веткам:</p>'+
+   '<ul><li><b>Аварийный клапан:</b> рычаг на корпусе котла — при сборке становится <b>вращающимся вентилем</b>, сбрасывает давление. При разборке возвращается рычаг.</li>'+
+   '<li><b>Запорные краны веток:</b> рычаг прямо на трубе или повторитель перекрывает <b>только свою ветку</b>!</li>'+
+   '<li><b>Выходные модули:</b> бочка (выдержка I→III), кварцевый лоток (кристаллы), наковальня-пресс (3 удара).</li>'+
+   '<li><b>Мешалки:</b> ручная (палка в золотых окнах <b>25 / 50 / 75%</b>) или автомешалка.</li></ul>'+
+   '<div class="acadBtns"><button data-act="hl-pipes">Подсветить трубы, краны и модули</button><button data-act="hl-all">Сбросить подсветку</button></div>'},
+  {t:'4. Медный голем (полный цикл)',body:
+   '<p>Голем работает как настоящий оператор цеха — от загрузки угля/лавы до выгрузки готового продукта через люк кожуха:</p>'+
+   '<ul><li><b>Привязка железом:</b> <code>голем → котёл → сундук подачи → сундук выхода → голем</code> (сундуки в <b>радиусе 6 блоков</b> с перепадом высоты до одного блока). Отвязка — <b>ножницами</b>.</li>'+
+   '<li><b>Рабочий цикл:</b> дозаправка лавой/топливом → загрузка ингредиентов → помешивание → 3 удара прессом / розлив → укладка в сундук выхода.</li>'+
+   '<li><b>Износ и уход:</b> сильный выхлоп даёт <b>копоть</b> и <b>ржавчину</b>. Вощение <b>сотами</b> замедляет износ; <b>кисть</b> чистит копоть с граней и голема; <b>топор</b> снимает окисление (при отсутствии копоти).</li></ul>'+
+   '<div class="acadBtns"><button data-act="run-golem" class="hi">Запустить живого голема в 3D</button><button data-act="hl-golem">Показать маршрут и сундуки</button></div>'},
+  {t:'5. Воздух, вытяжка, улики и взрывы',body:
+   '<p>Пар и выхлоп напрямую влияют на безопасность и износ оборудования:</p>'+
+   '<ul><li><b>Закрытый подвал:</b> пар копится на стенах, мутит экран и ускоряет коррозию голема.</li>'+
+   '<li><b>Дымоход в небо:</b> воздух чистый внутри, но дым виден снаружи.</li>'+
+   '<li><b>Водный скруббер:</b> труба уходит в котёл с водой — нет дыма снаружи и нет угара внутри!</li>'+
+   '<li><b>Ангар ×20:</b> до 20 установок в комнате объединяются в один расчёт (~<b>0.02 мс/тик</b> на сервере).</li>'+
+   '<li><b>Перегрев:</b> разрыв при перегреве даёт взрыв <b>4.0 / 7.8 TNT</b> с каскадом <b>8t</b>; губка и кисть убирают улики.</li></ul>'+
+   '<div class="acadBtns"><button data-act="hl-air">Подсветить вытяжку и скруббер</button><button data-act="go-sim">Протестировать в симуляции</button></div>'},
+  {t:'6. 11 рецептов и 12 эффектов трипа',body:
+   '<p>Каждое изделие имеет свой <b>шейдерный визуал</b> и <b>фильтр VoiceChat</b>. Ошибка в нагреве или составе даёт <b>Жужево</b> (3–5 смен эффекта за 12–20 с). Нажми на любой профиль для безопасного превью на 3D-окне:</p>'+
+   '<div class="tripGrid">'+TRIP_PROFILES.map((tp,i)=>'<button data-trip="'+i+'" class="'+(tripIdx===i?'sel':'')+'"><b>'+tp.name+'</b><br><span style="opacity:.78;font-size:11px">'+tp.voice+'</span></button>').join('')+'</div>'+
+   (tripIdx>=0?'<div class="tripMeta"><b>'+TRIP_PROFILES[tripIdx].name+'</b><br>'+TRIP_PROFILES[tripIdx].fx+'<br><span class="muted">Звук: '+TRIP_PROFILES[tripIdx].voice+'</span></div>':'')+
+   '<div class="acadBtns"><button data-act="trip-off">Сбросить превью эффекта</button><button data-act="open-book">Открыть полный справочник</button></div>'}
+ ];
+}
+
+// Guided cutaway for the local Workshop. All coordinates come from the selected build.
+const fieldLessons=[
+ ['Котёл и топка','Заполни котлы водой. Объедини их гранями на одной высоте в пределах 5×5. Под котлом нужен рабочий нагреватель. Для магмы держи ведро лавы.'],
+ ['Кожух и люк','Спрячь станок за медью. В компактной версии закрой минимум три грани, одну металлом. У полого корпуса закрой все шесть сторон, оставь стекло и люк из резной меди. Размер выбирай под узел, зазор от 1 до 2 блоков.'],
+ ['Разводка и краны','Ветки соединяются по граням. Выбери приёмник и закрой кран. Если остался обходной путь, поток пойдёт по нему. Клапан на корпусе отдельно сбрасывает давление.'],
+ ['Бочка, лоток и пресс','В бочке жидкость выдерживается до III ступени. С лотка соскреби кристаллы. Для таблеток нужны заготовка и три удара пресса. Выход зависит от рецепта.'],
+ ['Вытяжка','Подними трубу над крышей или опусти её в котёл с водой. В закрытом цехе дым остаётся под потолком. Не путай дымоход со сбросом давления.'],
+ ['Медный голем','Железным слитком выбери голема, котёл, сундук подачи и сундук выдачи. Заверши привязку на големе. Дай проход к люкам. Кисть снимает сажу, топор убирает окисление.']
+];
+let fieldPage=-1,fieldOutlet=0;
+const closedBranches=new Set();
+function fieldCircuit(parts,rig=analyzeRig(parts)){
+ const outlets=[...rig.barrels,...rig.trays,...rig.presses];
+ const valves=rig.levers.map(v=>({v,pipe:rig.pipes.find(p=>p.x===v.x&&p.z===v.z&&p.y===v.y-1)})).filter(e=>e.pipe);
+ const shut=new Set(valves.filter(e=>closedBranches.has(at(e.v))).map(e=>at(e.pipe)));
+ const skins=new Set(rig.shells.filter(s=>outlets.some(o=>o.t==='barrel'&&Math.max(Math.abs(o.x-s.x),Math.abs(o.y-s.y),Math.abs(o.z-s.z))<=1)));
+ const link=new Map([...rig.vats,...rig.pipes,...rig.shells,...outlets].map(b=>[at(b),b]));
+ const queue=[...rig.vats],via=new Map(queue.map(b=>[b,null]));
+ for(let i=0;i<queue.length;i++){
+  const b=queue[i];if(outlets.includes(b))continue;
+  for(const d of Object.values(DIR)){
+   const n=link.get(next(b,d));
+   if(!n||shut.has(at(n))||via.has(n)||(skins.has(b)&&!skins.has(n)&&!outlets.includes(n)))continue;
+   via.set(n,b);queue.push(n);
+  }
+ }
+ const route=outlets.map(b=>{const out=[];if(via.has(b))for(let v=b;v;v=via.get(v))out.unshift(v);return out});
+ return {rig,outlets,valves,route};
+}
+function fieldPaint(){
+ clearLearnOverlay();
+ for(const mesh of objects.values()){mesh.material.opacity=1;mesh.material.depthWrite=true;mesh.material.transparent=mesh.userData.block.t.includes('glass')}
+ if(fieldPage<0||!learnMode){needsDraw=true;return}
+ const {rig:r,outlets,valves,route}=fieldCircuit(blocks),path=route[fieldOutlet]||[];
+ const points=[...r.vats,...r.heaters],stores=blocks.filter(isStore);
+ const focusSet=new Set([points,[...r.shells,...outlets],[...r.pipes,...r.levers,...path],outlets,[...r.exhausts,...r.scrubbers,...r.pipes],stores.concat(r.vats,outlets)][fieldPage]);
+ for(const mesh of objects.values()){
+  const b=mesh.userData.block;
+  if((b.y>0&&!focusSet.has(b))||(fieldPage===1&&b.z>=1&&r.shells.includes(b)&&b.t!=='chiseled_copper')){
+   mesh.material.transparent=true;mesh.material.depthWrite=false;mesh.material.opacity=.13;
+  }
+ }
+ function dot(loc,color,size){
+  const m=new T.Mesh(new T.BoxGeometry(size,size,size),new T.MeshBasicMaterial({color,depthTest:false,transparent:true,opacity:.94}));
+  m.position.copy(vec(loc));m.renderOrder=12;learnGroup.add(m);return m
+ }
+ if(fieldPage===2)for(const e of valves)dot(e.v,closedBranches.has(at(e.v))?0xff624d:0x8fffa9,.31);
+ const trace=fieldPage===2?path:fieldPage===5&&stores.length>1&&r.vats.length?[stores[0],r.vats[0],outlets[0]||r.vats[0],stores[1]]:[];
+ if(trace.length>1){
+  const ps=trace.map(b=>vec(b).add(V(0,.15,0)));
+  const line=new T.Line(new T.BufferGeometry().setFromPoints(ps),new T.LineBasicMaterial({color:0xfddb8d,transparent:true,opacity:.72,depthTest:false}));
+  line.renderOrder=11;learnGroup.add(line);
+  for(let i=0;i<3;i++)dot(trace[0],0xffefa4,.16).userData.flow={ps,i};
+ }
+ if(fieldPage===4)for(const b of r.exhausts.concat(r.scrubbers))dot(b,0xbce9ef,.3);
+ if(fieldPage===1)for(const b of r.shells.filter(b=>b.t==='chiseled_copper'))dot(b,0xf9ac56,.23);
+ needsDraw=true
+}
+function fieldAnimate(time){
+ if(!learnMode||fieldPage<0||time-lastFrame<33)return;
+ for(const mesh of learnGroup.children){
+  const flow=mesh.userData.flow;if(!flow)continue;
+  const n=flow.ps.length-1,progress=((time/3100+flow.i/3)%1)*n,j=Math.floor(progress);
+  mesh.position.lerpVectors(flow.ps[j],flow.ps[j+1],progress-j);needsDraw=true
+ }
+}
+function fieldCard(){
+ const {rig:r,outlets,valves,route}=fieldCircuit(blocks),i=fieldPage;
+ const names=b=>b.t==='barrel'?'Бочка':isTrayMaterial(b.t)?'Лоток':'Пресс';
+ const count=[r.wetCapacity+' / 25 с водой',r.glasses.length+' окон',r.pipes.length+' / 64 труб',outlets.length+' приёмника',r.exhausts.length+' выходов',blocks.filter(isStore).length+' сундука'];
+ return '<div class="simCard field105"><h3>Сборка в разрезе <span class="simTag">'+(i+1)+' / 6</span></h3>'+
+ '<div class="fieldParts">'+fieldLessons.map(([name],j)=>'<button data-field="'+j+'" aria-pressed="'+(j===i)+'">'+(j+1)+' · '+name+'</button>').join('')+'</div>'+
+ (i<0?'':('<h3>'+fieldLessons[i][0]+' <span class="simTag ok">'+count[i]+'</span></h3><p>'+fieldLessons[i][1]+'</p>'))+
+ (i===2?'<div class="acadBtns">'+outlets.map((b,j)=>'<button data-out="'+j+'" class="'+(fieldOutlet===j?'hi':'')+'">'+names(b)+'</button>').join('')+'</div><div class="fieldParts">'+valves.map(({v},j)=>'<button data-gate="'+j+'">Кран '+(j+1)+' · '+(closedBranches.has(at(v))?'закрыт':'открыт')+'</button>').join('')+'</div><p role="status">'+(route[fieldOutlet]?.length?'Поток идёт · длина пути '+route[fieldOutlet].length+' бл.':'Путь перекрыт или отсутствует')+'</p>':'')+
+ '<div class="acadBtns"><button data-field="'+((i+1)%6)+'" class="hi">Следующий узел →</button><button data-field="-1">Целиком</button>'+(i===5?'<button data-act="run-golem">Запустить голема</button>':'')+'</div></div>';
+}
+function fieldBind(){
+ function refresh(){learnPanel();fieldPaint();panel.scrollTop=0}
+ panel.querySelectorAll('[data-field]').forEach(b=>b.onclick=()=>{fieldPage=+b.dataset.field;spin=false;spread=false;layer=99;frame(true);yaw=[.56,.74,-.45,.38,-.55,.24][fieldPage]??.57;pitch=fieldPage===2?1.12:.52;rebuild();refresh()});
+ panel.querySelectorAll('[data-out]').forEach(b=>b.onclick=()=>{fieldOutlet=+b.dataset.out;refresh()});
+ panel.querySelectorAll('[data-gate]').forEach(b=>b.onclick=()=>{const v=fieldCircuit(blocks).valves[+b.dataset.gate].v,k=at(v);if(closedBranches.has(k))closedBranches.delete(k);else closedBranches.add(k);refresh()});
+}
+
+function learnPanel(){
+ $('#editHint').textContent='Интерактивная академия R105 · нажмите на главу и подсветите узлы прямо на 3D-модели';
+ panel.innerHTML=
+  fieldCard()+'<div class="simCard"><h3><span>Обучение · Завод R105</span><span class="simTag ok">6 глав</span></h3>'+
+  '<p class="muted">Полный разбор кожухов, модульных веток, клапанов, медного голема и 12 эффектов трипа с живой подсветкой на 3D-схеме.</p>'+
+  '<div class="acadBtns"><button data-act="preset4" class="hi">Модульный цех</button><button data-act="hl-casings">Кожухи</button><button data-act="hl-pipes">Трубы/краны</button><button data-act="hl-golem">Голем</button><button data-act="hl-all">Сброс</button></div></div>'+
+  '<section class="acadAcc" aria-label="Главы обучения">'+
+  getAcademyChapters().map((ch,i)=>'<details'+(i===learnChapter?' open':'')+' data-chap="'+i+'"><summary>'+ch.t+'</summary><div class="acadBody">'+ch.body+'</div></details>').join('')+
+  '</section>';
+ foot.innerHTML=btn('learnToSim',icon('flask-conical')+'Запустить симуляцию','primary')+btn('learnToEdit',icon('pencil-ruler')+'В редактор','secondary');
+ fieldBind();action('learnToSim',()=>{$('#sim').click()});
+ action('learnToEdit',()=>mode(true));
+ panel.querySelectorAll('details[data-chap]').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)learnChapter=+d.dataset.chap}));
+ panel.querySelectorAll('[data-trip]').forEach(b=>b.onclick=()=>{applyTripPreview(+b.dataset.trip);learnPanel()});
+ panel.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{
+  const a=b.dataset.act;
+  if(a==='preset4'){if(dirty||notes.some(Boolean))return loadPreset(4);blocks=buildPreset(4);kind=4;dirty=false;frame(true);rebuild();highlightLearnBlocks('casings');notify('Загружен «Модульный цех (кожухи + голем)»');}
+  else if(a==='hl-casings')highlightLearnBlocks('casings');
+  else if(a==='hl-pipes')highlightLearnBlocks('pipes');
+  else if(a==='hl-golem')highlightLearnBlocks('golem');
+  else if(a==='hl-air')highlightLearnBlocks('air');
+  else if(a==='hl-all')highlightLearnBlocks('all');
+  else if(a==='toggle-stitch'){simStitch=!simStitch;simRebuild();needsDraw=true;learnPanel();}
+  else if(a==='trip-off'){applyTripPreview(-1);learnPanel();}
+  else if(a==='open-book'){$('#readBook').click();}
+  else if(a==='go-sim'){$('#sim').click();}
+  else if(a==='run-golem'){
+   clearLearnOverlay();learnMode=false;applyTripPreview(-1);editing=false;
+   rigInfo=analyzeRig();
+   const pair=rigInfo.vats.map(a=>[a,...chestChoices(a)]).find(list=>list.length>=3);
+   if(!pair||!rigInfo.assembled){learnMode=true;update();return notify('Подключите котёл и два доступных сундука либо откройте модульный цех.')}
+   setSimMode(true);appoint(...pair.slice(0,3));spin=false;step=0;layer=99;spread=false;
+   sim.commissioned=true;sim.running=true;frame(true);update();
+   notify('Медный голем запущен на «Модульном цехе»!');
+  }
+ });
+}
+
+action('learn',()=>{
+ cursor=0;editing=false;setSimMode(false);learnMode=true;spin=false;step=0;layer=99;spread=false;
+ if(kind!==4&&!dirty&&!notes.some(Boolean)){blocks=buildPreset(4);kind=4;dirty=false;frame(true);}
+ fieldPage=0;closedBranches.clear();fieldOutlet=0;update();fieldPaint();window.scrollTo(0,0);
+});
+
+const _origSetSim=setSimMode;
+setSimMode=function(v){if(v)clearLearnOverlay();return _origSetSim(v);};
+
+if(!('closedBy' in HTMLDialogElement.prototype)){
+ const outside=(e,dlg)=>{const r=dlg.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom};
+ for(const dlg of document.querySelectorAll('dialog[closedby="any"]')){
+  let pressed=false;
+  dlg.addEventListener('pointerdown',e=>{pressed=outside(e,dlg)});
+  dlg.addEventListener('pointerup',e=>{if(pressed&&outside(e,dlg))dlg.close()});
+ }
+}

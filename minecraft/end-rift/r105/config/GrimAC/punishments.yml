@@ -34,7 +34,6 @@ Punishments:
       - "100:100 [webhook]"
       - "100:100 [proxy]"
       - "180:0 kick %player% Античит GrimAC: нарушение физики движения"
-      - "320:0 ban %player% Автобан античитом (GrimAC: Fly/Speed/Timer/NoFall)"
   Knockback:
     remove-violations-after: 300
     checks:
@@ -46,7 +45,6 @@ Punishments:
       - "20:20 [webhook]"
       - "20:20 [proxy]"
       - "18:0 kick %player% Античит GrimAC: подозрение на AntiKnockback"
-      - "32:0 ban %player% Автобан античитом (GrimAC: AntiKnockback)"
   Post:
     remove-violations-after: 300
     checks:
@@ -68,7 +66,6 @@ Punishments:
       - "40:40 [webhook]"
       - "40:40 [proxy]"
       - "40:0 kick %player% Античит GrimAC: некорректные пакеты"
-      - "75:0 ban %player% Автобан античитом (GrimAC: BadPackets/Crash)"
   Reach:
     remove-violations-after: 300
     checks:
@@ -79,7 +76,6 @@ Punishments:
       - "1:1 [webhook]"
       - "1:1 [proxy]"
       - "5:0 kick %player% Античит GrimAC: подозрение на Reach"
-      - "10:0 ban %player% Автобан античитом (GrimAC: Reach)"
   Hitboxes:
     remove-violations-after: 300
     checks:
@@ -90,7 +86,6 @@ Punishments:
       - "5:3 [webhook]"
       - "5:3 [proxy]"
       - "10:0 kick %player% Античит GrimAC: подозрение на Hitboxes"
-      - "18:0 ban %player% Автобан античитом (GrimAC: Hitboxes)"
   Misc:
     remove-violations-after: 300
     checks:
@@ -111,7 +106,6 @@ Punishments:
       - "20:10 [webhook]"
       - "20:10 [proxy]"
       - "35:0 kick %player% Античит GrimAC: запрещённая автоматизация/модификация"
-      - "65:0 ban %player% Автобан античитом (GrimAC: Exploit/Misc)"
   Combat:
     remove-violations-after: 300
     checks:

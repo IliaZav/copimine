@@ -27,7 +27,7 @@ public class Bind105 implements Opcodes {
  }
  public static void main(String[] args)throws Exception{
   try(var z=new ZipFile(args[0])){
-   for(String path:List.of(L,L+"$Cast",E+"WaveThreePortalEncounter",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"WaveFiveEncounter",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService","me/copimine/fabric/mixin/r104/SignedCreeperBlastMixin","me/copimine/fabric/mixin/AuthPacketMixin","me/copimine/fabric/Protocol","me/copimine/fabric/RiftServer","me/copimine/fabric/RiftClient",C+"SealBodySweepClient",C+"LastSealLimbRender")){
+   for(String path:List.of(L,L+"$Cast","me/copimine/fabric/auth/AuthModule",E+"WaveThreePortalEncounter",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"WaveFiveEncounter",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService","me/copimine/fabric/mixin/r104/SignedCreeperBlastMixin","me/copimine/fabric/mixin/AuthPacketMixin","me/copimine/fabric/Protocol","me/copimine/fabric/RiftServer","me/copimine/fabric/RiftClient",C+"SealBodySweepClient",C+"LastSealLimbRender")){
     var node=new ClassNode();
     new ClassReader(z.getInputStream(z.getEntry(path+".class"))).accept(node,0);
     expose(node);
@@ -70,6 +70,12 @@ public class Bind105 implements Opcodes {
        a.add(new MethodInsnNode(INVOKESTATIC,H,"release","(L"+L+";)V",false));m.instructions.insert(a);
      }
      for(var ins:m.instructions.toArray()){
+      if(path.endsWith("/AuthModule") && m.name.equals("isAuthenticated") && ins.getOpcode()==IRETURN){
+        var a=new InsnList();
+        a.add(new VarInsnNode(ALOAD,0));
+        a.add(new MethodInsnNode(INVOKESTATIC,"me/copimine/fabric/anticheat/ServerAntiCheat","admitted","(ZLnet/minecraft/server/level/ServerPlayer;)Z",false));
+        m.instructions.insertBefore(ins,a); edits++;
+      }
       if(path.equals(E+"WaveFiveShelterTerrain")&&m.name.equals("plan")&&ins instanceof MethodInsnNode call&&call.name.equals("findRefuge")){
         var check=new InsnList();
         check.add(new VarInsnNode(ALOAD,0));check.add(new VarInsnNode(ALOAD,1));
@@ -142,7 +148,7 @@ public class Bind105 implements Opcodes {
     var w=new ClassWriter(ClassWriter.COMPUTE_MAXS);node.accept(w);
     Path f=Path.of(args[1],path+".class");Files.createDirectories(f.getParent());Files.write(f,w.toByteArray());
    }
-   if(edits!=28)throw new AssertionError("Unexpected R104j sites: "+edits);
+   if(edits!=29)throw new AssertionError("Unexpected R104j sites: "+edits);
   }
  }
 }

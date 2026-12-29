@@ -101,3 +101,39 @@ body.wide header,body.wide aside{display:none}body.wide main{height:100dvh;displ
 #mechanicsHelp{width:min(720px,94vw);max-height:86vh;padding:0;overflow:auto;border:1px solid #495247;border-radius:12px;background:#1a2222;color:#eeeee3}
 #mechanicsHelp::backdrop{background:rgba(5,10,12,.73)}.worksBook{padding:20px 24px}.bookHeader{position:sticky;top:0;background:#1a2222;display:flex;justify-content:space-between;align-items:center;padding:6px 0 12px;border-bottom:1px solid #414a42}.bookHeader button{font-size:23px}
 #bookText h3{margin:20px 0 6px;font-size:16px;color:#edc798}#bookText p{font-size:14px;line-height:1.55;margin:5px 0}#readBook::after{content:"?";font-weight:700}#readBook i{display:none}
+
+/* Modern Web Guidance: modal scroll containment, accessible accordions, R105 Academy */
+dialog:modal{overscroll-behavior:contain}
+dialog::backdrop{overflow:hidden;overscroll-behavior:contain}
+.academyNav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.academyNav button{flex:1 1 auto;padding:6px 9px;font-size:12px;border-radius:8px;border:1px solid #415047;background:#1d2727;color:#dbe4da;cursor:pointer}
+.academyNav button.sel{background:#2d5d46;border-color:#5ec68c;color:#fff}
+.acadAcc details{border:1px solid #35413b;border-radius:10px;background:#172020;margin-bottom:8px;overflow:hidden}
+.acadAcc summary{list-style:none;display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;font-weight:600;font-size:13.5px;color:#edc798}
+.acadAcc summary::-webkit-details-marker{display:none}
+.acadAcc summary::before{content:"";inline-size:10px;block-size:10px;flex-shrink:0;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);margin-inline-end:2px}
+.acadAcc details[open]>summary::before{transform:rotate(45deg)}
+@media (prefers-reduced-motion:no-preference){
+ .acadAcc summary::before{transition:transform .2s ease}
+ .acadAcc details::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout;transition:block-size .25s ease,content-visibility .25s allow-discrete,display .25s allow-discrete}
+ .acadAcc details:not([open])::details-content{block-size:0}
+}
+.acadBody{padding:0 12px 12px;font-size:13px;line-height:1.5;color:#d6ded6}
+.acadBody p{margin:6px 0}
+.acadBody ul{margin:6px 0 8px 18px;padding:0}
+.acadBody li{margin:4px 0}
+.acadBtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.acadBtns button{font-size:12px;padding:6px 10px;border-radius:7px;border:1px solid #4d6356;background:#243530;color:#eff7f1;cursor:pointer}
+.acadBtns button:hover{background:#2f473f}
+.acadBtns button.hi{background:#346f52;border-color:#7be0a5;color:#fff}
+.tripGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.tripGrid button{font-size:12px;padding:7px 8px;border-radius:7px;border:1px solid #3f4e48;background:#1b2525;color:#e4ece5;cursor:pointer;text-align:left}
+.tripGrid button.sel{background:#5c2d73;border-color:#e08cff;color:#fff}
+.tripMeta{margin-top:8px;padding:8px 10px;border-radius:8px;background:#121818;border:1px solid #3a443f;font-size:12.5px}
+.badge{display:inline-block;padding:1px 7px;border-radius:999px;background:#2b3b34;border:1px solid #4c6b5b;font-size:11px;color:#b8f0d0;margin-inline-end:4px}
+#canvasFxBadge{position:absolute;top:12px;right:12px;padding:6px 11px;border-radius:999px;background:rgba(28,16,40,.88);border:1px solid #d58aff;color:#f7dcff;font-size:12px;pointer-events:none;z-index:8}
+#world{transition:filter .35s ease}
+ .field105 .fieldParts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:12px 0}
+.field105 .fieldParts button{text-align:left;font:inherit;font-size:12px;line-height:1.35;color:#c5ceda;border:1px solid #354050;background:#1b222c;padding:9px;border-radius:6px;cursor:pointer}
+.field105 .fieldParts button:is(:hover,[aria-pressed=true]){color:#ffd291;border-color:#c5874c;background:#3e3024}
+.field105 p{font-size:13px;line-height:1.55}.field105 p[role=status]{color:#eabb7a}

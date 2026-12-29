@@ -105,7 +105,10 @@ public final class AntiCheatTrial implements DedicatedServerModInitializer {
 
     private void sendAttest(MinecraftServer s, Peer q, int flags, String lv, String sha, List<String> findings, List<String> mods, boolean forge) {
         ok(q.challenge != null, "missing challenge for " + q.p.getGameProfile().name());
-        String hmac = AntiCheatWire.sign(q.challenge.nonce(), q.p.getUUID(), flags, lv, sha, findings);
+        String part = java.time.Instant.now().getEpochSecond() + "." + "a".repeat(32);
+        sha = LaunchAccess.core.substring(0,16);
+        byte[] key = java.util.HexFormat.of().parseHex(LaunchAccess.derive(new byte[32], q.p.getGameProfile().name(), LaunchAccess.core, part));
+        String hmac = part + "." + AntiCheatWire.sign(key, q.challenge.nonce(), q.p.getUUID(), flags, lv, sha, findings, mods);
         if (forge) hmac = "0".repeat(64);
         var payload = new AntiCheatWire.Attest(q.challenge.nonce(), flags, lv, sha, hmac, findings, mods);
         ServerAntiCheat.handleAttest(s, q.p, payload);
@@ -162,11 +165,11 @@ public final class AntiCheatTrial implements DedicatedServerModInitializer {
                 ok(s.getPlayerList().getBans().isBanned(severePeer.p.nameAndId()),
                     "severe peer must be auto-banned in UserBanList");
 
-                // 4. Forged HMAC -> auto-ban
+                // 4. Unauthenticated name cannot incur a ban
                 sendAttest(s, forgePeer, AntiCheatWire.FLAG_FROM_LAUNCHER,
                     "2.0.14", "0123456789abcdef", List.of(), List.of("copimine_rift@0.15.2"), true);
-                ok(s.getPlayerList().getBans().isBanned(forgePeer.p.nameAndId()),
-                    "forged HMAC peer must be auto-banned");
+                ok(forgePeer.disconnectReason != null && !s.getPlayerList().getBans().isBanned(forgePeer.p.nameAndId()),
+                    "invalid proof must kick without a ban");
 
                 // 5. Reach & Legit attest clean first
                 sendAttest(s, reachPeer, AntiCheatWire.FLAG_FROM_LAUNCHER, "2.0.14", "0123456789abcdef",
@@ -215,7 +218,7 @@ public final class AntiCheatTrial implements DedicatedServerModInitializer {
                     drain(legitPeer);
                 }
                 if (elapsed >= 50) {
-                    ok(timeoutPeer.disconnectReason != null && timeoutPeer.disconnectReason.contains("Вход запрещён"),
+                    ok(timeoutPeer.disconnectReason != null && timeoutPeer.disconnectReason.contains("Вход только через лаунчер CopiMine"),
                         "timeout peer was not kicked: " + timeoutPeer.disconnectReason);
                     ok(!s.getPlayerList().getBans().isBanned(timeoutPeer.p.nameAndId()),
                         "timeout peer must NOT be banned");
@@ -233,7 +236,7 @@ public final class AntiCheatTrial implements DedicatedServerModInitializer {
                     Path log = s.getWorldPath(LevelResource.ROOT).resolve("copimine-anticheat").resolve("incidents.jsonl");
                     ok(Files.isRegularFile(log) && Files.size(log) > 0, "missing incidents.jsonl audit log");
 
-                    System.out.println("ANTICHEAT_TRIAL PASS clean=OK timeoutKick=OK utilKick=OK severeBan=OK forgeBan=OK reachBan=OK legitHit=OK auditLog=OK");
+                    System.out.println("ANTICHEAT_TRIAL PASS clean=OK timeoutKick=OK utilKick=OK severeBan=OK forgeKick=OK reachBan=OK legitHit=OK auditLog=OK");
                     finished = true;
                     s.halt(false);
                 }

@@ -411,7 +411,9 @@ public final class BlacklistRules {
                                 List<String> mxs = new ArrayList<>();
                                 collectJsonStrings(obj.get("mixins"), mxs);
                                 for (String mx : mxs) {
-                                    Finding mf = matchText(mx, "MOD_MIXIN_NAME", label);
+                                    // Do not join the effect suffix "impact" to the environment "client".
+                                    Finding mf = mx.equals("copimine.guardian-giant-impact.client.mixins.json")
+                                            ? null : matchText(mx, "MOD_MIXIN_NAME", label);
                                     if (mf != null) out.add(mf);
                                     if (mx.toLowerCase(Locale.ROOT).endsWith(".json")) mixinPaths.add(mx);
                                 }

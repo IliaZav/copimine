@@ -39,6 +39,15 @@ if cmd == 'preflight':
         rows = active(db)
         assert len(rows)==1 and rows[0]['sha256']==old and rows[0]['id']==info['priorId']
     print('PRIOR_RELEASE_OK')
+elif cmd == 'restore-launcher':
+    with database.transaction() as db:
+        rows=db.execute("SELECT id,sha256 FROM cm_launcher_releases WHERE kind='launcher' AND is_active=1 FOR UPDATE").fetchall()
+        assert len(rows)==1 and rows[0]['sha256'] in (info['launcherOld'],info['launcherNew'])
+        if rows[0]['sha256']==info['launcherNew']:
+            db.execute("UPDATE cm_launcher_releases SET is_active=0 WHERE id=%s", (rows[0]['id'],))
+            db.execute("UPDATE cm_launcher_releases SET is_active=1 WHERE kind='launcher' AND id=%s AND sha256=%s",(info['launcherPrior'],info['launcherOld']))
+            assert db.execute("SELECT id FROM cm_launcher_releases WHERE kind='launcher' AND is_active=1").fetchone()['id']==info['launcherPrior']
+    print('LAUNCHER_RESTORED')
 elif cmd == 'stage':
     with database.transaction() as db:
         rows = active(db)
@@ -53,7 +62,7 @@ elif cmd == 'stage':
     rec = agent._record_release_or_catalog(
         database, who, 'mod', info['version'], '26.4', '0.20.1',
         info['filename'], dest, digest, size, info['changelog'], False,
-        pack_version='2026.12.27', java_min=25, min_launcher_version='1.0.0',
+        pack_version='2026.12.27', java_min=25, min_launcher_version='2.0.14',
         meta_json=json.dumps({'commit': info['commit'], 'build': info['commit'], 'branch': 'release/copimine-r105-20261228'}),
     )
     stage = agent._stage_server_deploy(database, who, 'mod', rec['id'])
@@ -88,8 +97,6 @@ elif cmd in ('activate', 'rollback'):
         db.execute("UPDATE cm_launcher_releases SET is_active=1 WHERE kind='mod' AND id=%s", (current,))
         assert active(db)[0]['id'] == current
     database.audit(actor, 'launcher.release_activated', 'mod', details={'id': current, 'operation': cmd})
-    from backend.launcher import rebuild_active_mod_zip
-    assert rebuild_active_mod_zip(database)
     print('launcher', cmd, current)
 else:
     raise ValueError(cmd)

@@ -564,6 +564,8 @@ impl GameRunner {
         for var in DANGEROUS_ENV_VARS {
             cmd.env_remove(var);
         }
+        let launch_access = crate::launch_access::issue(api, manifest, username).await?;
+        cmd.env("COPIMINE_PLAY", launch_access);
         cmd.env("COPIMINE_LAUNCHER_VERSION", APP_VERSION);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]

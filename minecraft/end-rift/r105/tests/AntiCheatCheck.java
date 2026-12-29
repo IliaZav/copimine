@@ -148,10 +148,10 @@ public final class AntiCheatCheck {
             // 11. HMAC sign/verify
             UUID uid = UUID.randomUUID();
             List<String> fList = List.of("SEVERE|CLASS_PKG|a.jar|net/wurstclient");
-            String sig = AntiCheatWire.sign(42L, uid, 5, "2.0.14", "abcdef0123456789", fList);
-            ok(AntiCheatWire.verify(42L, uid, 5, "2.0.14", "abcdef0123456789", fList, sig), "valid HMAC failed");
-            ok(!AntiCheatWire.verify(43L, uid, 5, "2.0.14", "abcdef0123456789", fList, sig), "tampered nonce passed");
-            ok(!AntiCheatWire.verify(42L, uid, 5, "2.0.14", "abcdef0123456789", List.of(), sig), "tampered findings passed");
+            String sig = AntiCheatWire.sign(new byte[32], 42L, uid, 5, "2.0.14", "abcdef0123456789", fList, List.of());
+            ok(AntiCheatWire.verify(new byte[32], 42L, uid, 5, "2.0.14", "abcdef0123456789", fList, List.of(), sig), "valid HMAC failed");
+            ok(!AntiCheatWire.verify(new byte[32], 43L, uid, 5, "2.0.14", "abcdef0123456789", fList, List.of(), sig), "tampered nonce passed");
+            ok(!AntiCheatWire.verify(new byte[32], 42L, uid, 5, "2.0.14", "abcdef0123456789", List.of(), List.of(), sig), "tampered findings passed");
 
             // 12. ClientGuiScaleDefault: first launch 0 -> 2, subsequent user change (0 or 3) preserved forever
             Path gdir = tmp.resolve("mc-profile");

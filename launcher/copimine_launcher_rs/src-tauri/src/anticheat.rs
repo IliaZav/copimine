@@ -663,8 +663,12 @@ fn inspect_jar_archive<R: Read + Seek>(
                 let mut strs = Vec::new();
                 collect_json_strings(mx, &mut strs);
                 for s in strs {
-                    if let Some((hit, sev)) = is_blacklisted_detailed(&s) {
-                        return Some((format!("fabric.mod.json (mixins): {}", hit), sev));
+                    // Normalization would join the last word of the effect with the environment.
+                    // Keep parsing the referenced mixin and every class in the archive.
+                    if s != "copimine.guardian-giant-impact.client.mixins.json" {
+                        if let Some((hit, sev)) = is_blacklisted_detailed(&s) {
+                            return Some((format!("fabric.mod.json (mixins): {}", hit), sev));
+                        }
                     }
                     if s.to_ascii_lowercase().ends_with(".json") {
                         mixin_paths.push(s);
@@ -1572,6 +1576,16 @@ mod tests {
         assert!(inspect_resourcepack(&p_clean).is_none());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verify_release_mod_when_provided() {
+        let Some(dir) = std::env::var_os("CM_RELEASE_FIXTURE") else { return };
+        let dir = std::path::PathBuf::from(dir);
+        assert!(dir.join("mods/CopiMine.jar").is_file());
+        let console = DevConsole::new(dir.join("logs"));
+        let res = scan_prelaunch(&dir, &serde_json::json!({}), &console);
+        assert!(res.ok, "release scan: {:?}", res.violations);
     }
 
     #[test]

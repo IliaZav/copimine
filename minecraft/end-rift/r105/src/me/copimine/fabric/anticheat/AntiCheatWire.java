@@ -20,7 +20,7 @@ import net.minecraft.resources.Identifier;
  * Registered from Protocol.onInitialize() via Bind105 (no fabric.mod.json edits needed).
  */
 public final class AntiCheatWire {
-    public static final int PROTOCOL_VERSION = 1;
+    public static final int PROTOCOL_VERSION = 2;
     public static final int FLAG_HAS_SEVERE = 1;
     public static final int FLAG_HAS_BLOCKED = 2;
     public static final int FLAG_FROM_LAUNCHER = 4;
@@ -28,7 +28,6 @@ public final class AntiCheatWire {
 
     private static final int MAX_FINDINGS = 64;
     private static final int MAX_MOD_SUMMARY = 256;
-    private static final byte[] HMAC_KEY = "CopiMine-AC-v1::26.4-integrity-seed".getBytes(StandardCharsets.UTF_8);
     private static final AtomicBoolean REGISTERED = new AtomicBoolean();
 
     private AntiCheatWire() {}
@@ -39,48 +38,39 @@ public final class AntiCheatWire {
         PayloadTypeRegistry.serverboundPlay().register(Attest.ID, Attest.CODEC);
     }
 
-    public static String sign(
-            long nonce,
-            UUID playerId,
-            int flags,
-            String launcherVersion,
-            String coreShaPrefix,
-            List<String> findings) {
-        StringBuilder sb = new StringBuilder(256);
-        sb.append(nonce).append('|')
-          .append(playerId == null ? "" : playerId).append('|')
-          .append(flags).append('|')
-          .append(cap(launcherVersion, 32)).append('|')
-          .append(cap(coreShaPrefix, 32));
-        if (findings != null) {
-            int count = Math.min(findings.size(), MAX_FINDINGS);
-            for (int i = 0; i < count; i++) {
-                sb.append('|').append(cap(findings.get(i), 256));
-            }
-        }
+    static String mac(byte[] key, String body) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            mac.init(new SecretKeySpec(HMAC_KEY, "HmacSHA256"));
-            return HexFormat.of().formatHex(mac.doFinal(sb.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception ex) {
-            throw new IllegalStateException("HMAC-SHA256 unavailable", ex);
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.GeneralSecurityException ex) {
+            throw new IllegalStateException(ex);
         }
     }
 
-    public static boolean verify(
-            long nonce,
-            UUID playerId,
-            int flags,
-            String launcherVersion,
-            String coreShaPrefix,
-            List<String> findings,
-            String providedHex) {
-        if (providedHex == null || providedHex.length() != 64) return false;
-        String expected = sign(nonce, playerId, flags, launcherVersion, coreShaPrefix, findings);
-        return MessageDigest.isEqual(
-            expected.getBytes(StandardCharsets.US_ASCII),
-            providedHex.toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII)
-        );
+    public static String sign(byte[] key, long nonce, UUID id, int flags, String version,
+                              String sha, List<String> findings, List<String> mods) {
+        var sb = new StringBuilder("attest2|").append(nonce).append('|').append(id).append('|').append(flags);
+        append(sb, List.of(version,sha), 2, 32);
+        append(sb, findings, MAX_FINDINGS, 256);
+        append(sb, mods, MAX_MOD_SUMMARY, 96);
+        return mac(key, sb.toString());
+    }
+
+    private static void append(StringBuilder sb, List<String> items, int max, int limit) {
+        int count = Math.min(max,items.size());
+        sb.append('|').append(count);
+        for (int i=0;i<count;i++) {
+            var s=cap(items.get(i),limit);
+            sb.append('|').append(s.length()).append(':').append(s);
+        }
+    }
+
+    static boolean verify(byte[] key, long nonce, UUID id, int flags, String version, String sha,
+                          List<String> findings, List<String> mods, String provided) {
+        String expected = sign(key, nonce, id, flags, version, sha, findings, mods);
+        return MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),
+                provided.getBytes(StandardCharsets.US_ASCII));
     }
 
     private static String cap(String s, int max) {
@@ -126,7 +116,7 @@ public final class AntiCheatWire {
             buf.writeVarInt(a.flags);
             buf.writeUtf(cap(a.launcherVersion, 32), 32);
             buf.writeUtf(cap(a.coreShaPrefix, 32), 32);
-            buf.writeUtf(cap(a.hmacHex, 96), 96);
+            buf.writeUtf(cap(a.hmacHex, 108), 108);
             int fCount = a.findings == null ? 0 : Math.min(a.findings.size(), MAX_FINDINGS);
             buf.writeVarInt(fCount);
             for (int i = 0; i < fCount; i++) {
@@ -144,13 +134,15 @@ public final class AntiCheatWire {
             int flags = buf.readVarInt();
             String launcherVersion = buf.readUtf(32);
             String coreShaPrefix = buf.readUtf(32);
-            String hmacHex = buf.readUtf(96);
-            int fCount = Math.max(0, Math.min(buf.readVarInt(), MAX_FINDINGS));
+            String hmacHex = buf.readUtf(108);
+            int fCount = buf.readVarInt();
+            if (fCount < 0 || fCount > MAX_FINDINGS) throw new IllegalArgumentException("Invalid report size");
             List<String> findings = new ArrayList<>(fCount);
             for (int i = 0; i < fCount; i++) {
                 findings.add(buf.readUtf(256));
             }
-            int mCount = Math.max(0, Math.min(buf.readVarInt(), MAX_MOD_SUMMARY));
+            int mCount = buf.readVarInt();
+            if (mCount < 0 || mCount > MAX_MOD_SUMMARY) throw new IllegalArgumentException("Invalid report size");
             List<String> mods = new ArrayList<>(mCount);
             for (int i = 0; i < mCount; i++) {
                 mods.add(buf.readUtf(96));

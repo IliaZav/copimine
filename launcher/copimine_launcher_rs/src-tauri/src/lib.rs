@@ -6,6 +6,7 @@ mod crash;
 mod game_move;
 mod installer;
 mod mc_blocks;
+mod launch_access;
 mod mc_runner;
 mod modrinth;
 mod oauth;

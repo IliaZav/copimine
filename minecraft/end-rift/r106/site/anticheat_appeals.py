@@ -13,7 +13,7 @@ from fastapi import APIRouter, Request
 
 from .security import current_user, fail, throttle
 
-router = APIRouter(prefix="/api/v6/anticheat")
+router = APIRouter(prefix="/api/v6/support/anticheat")
 admin_router = APIRouter(prefix="/api/v6/admin/anticheat")
 
 APPEAL_CODE_RE = re.compile(r"^CM-AC-[A-Z0-9]{6}$")

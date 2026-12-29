@@ -86,6 +86,8 @@ elif cmd in ('activate', 'rollback'):
             assert re.fullmatch(r'CopiMine-[A-Za-z0-9._-]+[.]jar', name)
             assert src.is_file() and not src.is_symlink()
             public = src.with_name(name)
+            if public.exists() and not public.samefile(src):
+                public.unlink()
             if not public.exists():
                 os.link(src, public)
             assert not public.is_symlink() and public.samefile(src)

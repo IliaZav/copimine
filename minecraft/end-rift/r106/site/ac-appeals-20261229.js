@@ -149,7 +149,7 @@
 
       submitBtn.disabled = true;
       try {
-        await apiJson('/api/v6/anticheat/appeals', {
+        await apiJson('/api/v6/support/anticheat/appeals', {
           method: 'POST',
           body: JSON.stringify({
             appealCode: code,
@@ -176,7 +176,7 @@
     const box = document.getElementById('cm-ac-mine-list');
     if (!box) return;
     try {
-      const d = await apiJson('/api/v6/anticheat/appeals/mine');
+      const d = await apiJson('/api/v6/support/anticheat/appeals/mine');
       const items = d.items || [];
       if (!items.length) {
         box.innerHTML = '';

@@ -153,7 +153,7 @@ done
 
 ok=0
 for i in {1..10}; do
-  if python3 check106.py post 2>/dev/null; then ok=1; break; fi
+  if python3 check106.py post; then ok=1; break; fi
   sleep 3
 done
 [[ "$ok" == 1 ]]

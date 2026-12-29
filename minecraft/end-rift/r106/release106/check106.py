@@ -78,7 +78,7 @@ elif mode in ('pre', 'post'):
             assert res.status == 200 and res.read(1) == b'd'
 
         # Verify unauthenticated appeals & admin appeals return 401
-        for closed in ('/api/v6/admin/narcotics', '/api/v6/admin/anticheat/appeals', '/api/v6/anticheat/appeals/mine'):
+        for closed in ('/api/v6/admin/narcotics', '/api/v6/admin/anticheat/appeals', '/api/v6/support/anticheat/appeals/mine'):
             try:
                 read(site + closed)
             except urllib.error.HTTPError as ex:

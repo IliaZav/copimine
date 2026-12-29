@@ -114,8 +114,6 @@
       splash.classList.add('is-leaving');
       setTimeout(() => splash.remove(), 360);
     };
-    splash.addEventListener('click', dismiss);
-    $('cm-splash-skip')?.addEventListener('click', dismiss);
 
     steps.forEach(s => {
       setTimeout(() => {

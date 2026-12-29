@@ -729,7 +729,7 @@ svg.ico {
   right: 6px;
   top: 4px;
   height: 6px;
-  background: linear-gradient(90deg, transparent 0 18%, rgba(255,255,255,0.18) 18% 36%, transparent 36% 100%);
+  background: none;
   pointer-events: none;
   z-index: 1;
 }

@@ -112,10 +112,28 @@
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
+/* Artist animation has transparent padding above and to the right of its
+   settled wordmark; center the visible pixels without changing the art. */
+.cm-splash-artist-wrap {
+  position: relative;
+  z-index: 2;
+  width: min(760px, 80vw);
+  aspect-ratio: 760 / 115;
+  flex: 0 0 auto;
+}
+.cm-splash-artist {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: auto;
+  transform: translateX(8.42%);
+}
 .cm-splash-bar-wrap {
   position: relative;
   z-index: 2;
-  width: 342px;
+  width: min(342px, 80vw);
   animation: cmFadeUp 0.45s ease 0.32s both;
 }
 .cm-splash-xp {

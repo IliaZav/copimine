@@ -224,7 +224,20 @@ public final class MapTrial implements DedicatedServerModInitializer {
     int index=0;
     for(var extra:group){
      var x=extra.p;f.drain(extra);x.doTick();check(x.isAlive(),"lost actor");x.setHealth(x.getMaxHealth());x.getFoodData().setFoodLevel(20);
-     if(actor!=null&&actor.phase()==2)kilnContact(x,index);
+     if(actor!=null&&actor.phase()==2){
+      kilnContact(x,index);
+      // Put one grounded witness under each active chain. No changes to the hit test or the boss.
+      if(index>=4&&index<6&&actor.cast()>=9&&actor.cast()<=11){
+       var links=ForgeChains.cords[index-4].nodes;
+       if(links.size()>2){
+        var node=links.get(links.size()*3/4);
+        var foot=new Vec3(node.x,72,node.z);
+        if(foot.distanceToSqr(new Vec3(2048.5,72,2048.5))<33*33
+            &&x.level().noBlockCollision(x,x.getBoundingBox().move(foot.subtract(x.position()))))
+          x.connection.teleport(foot.x,foot.y,foot.z,0,0);
+       }
+      }
+     }
      if(actor!=null&&actor.phase()==3&&r.bossVulnerable(actor)&&vaultTicks<1800){
       var lc=RaidHands.controller();
       var list=RaidHands.groups.get(lc);

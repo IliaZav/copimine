@@ -15,8 +15,8 @@ if __name__=='__main__':
   compile(tools,[r/'tools/Bind105.java'])
   subprocess.run(['java','-cp',path(tools,*cp),'Bind105',base,out],check=True)
   e=r/'src/me/copimine/fabric/event'; b=e.parent/'brew'
-  compile(out,[e/(x+'.java') for x in ('RefugeFloor','ObserverScope','RaidHands','SealClock','ArenaFrame','ArenaResonance','ForgeChains','CalderaDuel')]+[b/(x+'.java') for x in ('BrewGraph','FactoryHoppers','BranchSlots','BrewWire')])
-  compile(out,[r/'client'/(x+'.java') for x in ('LivingGrip','ArtistWave','ArenaSpectacle','SealShotFraming','PhaseFourRingFx')]+[r/'client/me/copimine/client/brew'/(x+'.java') for x in ('BrewSteamState','BrewLabClient')],Path('map74/client-api.jar'))
+  compile(out,[e/(x+'.java') for x in ('PortalStage','RefugeFloor','ObserverScope','AbyssalSpecials','RaidHands','SealClock','ArenaFrame','ArenaResonance','ForgeChains','CalderaDuel')]+[b/(x+'.java') for x in ('BrewGraph','FactoryHoppers','BranchSlots','BrewWire','BrewGolemManager')])
+  compile(out,[r/'client'/(x+'.java') for x in ('LivingGrip','ArtistWave','AbyssalSpecialRenderer','ArenaSpectacle','Sovereign','Procession','SealShotFraming','PhaseFourRingFx','me/copimine/client/PhaseFourFx')]+[r/'client/me/copimine/client/brew'/(x+'.java') for x in ('BrewSteamState','BrewLabClient')],Path('map74/client-api.jar'))
   files={f.relative_to(out).as_posix():f.read_bytes() for f in out.rglob('*.class')}
   dest=Path('CopiMine-R105.jar')
   with zipfile.ZipFile(base) as z,zipfile.ZipFile(dest.with_suffix('.partial'),'w') as new:

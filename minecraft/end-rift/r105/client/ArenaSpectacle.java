@@ -57,6 +57,7 @@ public final class ArenaSpectacle implements ClientModInitializer {
         if(f.phase()==3 && f.engaged()>0){
             Sovereign.sectors(sink,f,dt,fade);
             ArtistWave.draw(out,eye,f,dt);
+            AbyssalSpecialRenderer.draw(out,sink,eye,f,dt);
         }
         if(g!=null && g.phase()==3 && f.phase()==3 && f.engaged()==0 && f.cast()==16){
             double unfolding=AstralVault.ease(((f.age()+dt)/Math.max(1,f.duration())-.57)/.32);

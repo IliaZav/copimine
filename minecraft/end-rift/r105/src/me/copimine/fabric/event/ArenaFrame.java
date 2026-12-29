@@ -35,7 +35,7 @@ public record ArenaFrame(long generation,long tick,String dimension,int entity,i
     public ArenaFrame {
         seals=List.copyOf(seals);grips=List.copyOf(grips);
         if(grips.size()>4||(!grips.isEmpty()&&(phase!=3||family!=5)))throw new IllegalArgumentException("Invalid grip count");
-        if(clock==null||!finite(clock.heading())||family<0||family>6||phase<0||phase>3||radius<4||radius>256||!Double.isFinite(radius)||seals.size()>3||
+        if(clock==null||!finite(clock.heading())||family<0||family>8||phase<0||phase>3||radius<4||radius>256||!Double.isFinite(radius)||seals.size()>3||
            !finite(center)||seals.stream().anyMatch(p->!finite(p)||p.distanceTo(center)>radius+3))
             throw new IllegalArgumentException("Invalid vault geometry");
     }

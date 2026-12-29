@@ -19,10 +19,12 @@ assert mod.is_file()
 
 cp = [p for d in ("versions", "libraries", "api") for p in sorted((root / "lab" / d).rglob("*.jar"))]
 
-qa = root / "matrix105-qa-classes"
+qa = root / ("matrix105-qa-classes-" + scene)
 if qa.exists():
+    assert not qa.is_symlink() and qa.resolve().parent == root and (qa/".fixture").exists()
     shutil.rmtree(qa)
 qa.mkdir(parents=True)
+(qa / ".fixture").touch()
 
 subprocess.run(
     [JAVAC, "--release", "25", "-proc:none", "-encoding", "UTF-8",
@@ -42,10 +44,10 @@ subprocess.run(
     }),
     encoding="utf-8",
 )
-brew_jar = root / "matrix105-only.jar"
+brew_jar = root / ("matrix105-"+scene+"-only.jar")
 subprocess.run([JAR, "cf", str(brew_jar), "-C", str(qa), "."], check=True)
 
-trial = root / ("matrix105"+scene)
+trial = root / ("matrix105forkFinal" if scene=="fork" else "matrix105"+scene)
 if trial.exists():
     assert not trial.is_symlink() and trial.resolve().parent==root and (trial/'loopback-fixture.marker').is_file(), 'Refusing to overwrite an unmarked directory'
     shutil.rmtree(trial)

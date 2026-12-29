@@ -60,6 +60,7 @@ public final class ArenaResonance implements DedicatedServerModInitializer {
     }
     private void reset(){
         warned.clear();boss=null;engaged=0;previousPhase=-1;
+        AbyssalSpecials.reset();
     }
     static int family(RiftService r){
         if(RiftEffects.SEAL==null)return 0;
@@ -100,7 +101,7 @@ public final class ArenaResonance implements DedicatedServerModInitializer {
         for(var p:players)if(live(p,w)&&warned.contains(p.getUUID())&&ServerPlayNetworking.canSend(p,ArenaFrame.ID)&&r.bossParticipant(p)&&!p.isPassenger()&&!p.isCreative()
                 &&VaultSector.contains(p.position().subtract(center),radius,run,engaged)
                 &&r.bossClear(guardian,guardian.getEyePosition(),p.getEyePosition())
-                &&r.bossDamage(p,guardian,4.0))struck++;
+                &&r.bossDamage(p,guardian,10.0))struck++;
         if(Boolean.getBoolean("copimine.qa.finalBeam"))System.out.println("R102_SECTOR_STRIKE players="+struck);
     }
     private void tick(MinecraftServer server){
@@ -133,12 +134,14 @@ public final class ArenaResonance implements DedicatedServerModInitializer {
         if(active){
             engaged++;
             sectors(r,w,g,players,center,a.radius());
+            AbyssalSpecials.tick(r,w,g,a,engaged);
         }
         if((server.getTickCount()&3)!=0)return;
         int cast=g.cast(),duration=g.castTicks(),impact=(int)(duration*.56);
         for(var skill:GuardianDirector.Skill.values())if(skill.id==cast){impact=skill.impact;break;}
-        int family=phase==3?family(r):0;
-        var timing=family==0?SealClock.IDLE:SealClock.read(r);
+        int special=phase==3?AbyssalSpecials.activeFamily():0;
+        int family=special!=0?special:(phase==3?family(r):0);
+        var timing=special!=0?AbyssalSpecials.clock():(family==0?SealClock.IDLE:SealClock.read(r));
         var frame=new ArenaFrame(run,w.getGameTime(),w.dimension().identifier().toString(),g.getId(),
                 phase,cast,Math.max(0,(int)g.castAge(0)),duration,impact,family,engaged,
                 center,a.radius(),List.of(),-1,0,timing,family==5?RaidHands.grips():List.of()); // preserve established wire width; deprecated pickup fields always empty

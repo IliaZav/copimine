@@ -12,8 +12,12 @@ public class Bind105 implements Opcodes {
    for(var i:node.innerClasses)if(i.name.equals(L+"$Cast"))i.access&=~ACC_PRIVATE;
    if(node.name.equals(L+"$Cast")) for(var m:node.methods)if(m.name.equals("<init>"))m.access&=~ACC_PRIVATE;
    if(node.name.equals(L)){
-    for(var f:node.fields)if(f.name.equals("cast"))f.access&=~ACC_PRIVATE;
-    for(var m:node.methods)if(Set.of("advance","eligible","planThrow","tickThrowLease","tickHeld","recoverGrab","releaseHeld","canBurst","carrier","outcome","warn").contains(m.name))m.access&=~ACC_PRIVATE;
+    for(var f:node.fields)if(Set.of("cast","nextReady").contains(f.name))f.access&=~ACC_PRIVATE;
+    for(var m:node.methods)if(Set.of("advance","eligible","planThrow","tickThrowLease","tickHeld","recoverGrab","releaseHeld","canBurst","carrier","outcome","warn","eruption").contains(m.name))m.access&=~ACC_PRIVATE;
+   }
+   if(node.name.equals(E+"WaveFiveEncounter")){
+    for(var f:node.fields)if(Set.of("remaining","tick").contains(f.name))f.access&=~ACC_PRIVATE;
+    for(var m:node.methods)if(m.name.equals("fail"))m.access&=~ACC_PRIVATE;
    }
  }
  static int edits;
@@ -23,7 +27,7 @@ public class Bind105 implements Opcodes {
  }
  public static void main(String[] args)throws Exception{
   try(var z=new ZipFile(args[0])){
-   for(String path:List.of(L,L+"$Cast",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService",C+"SealBodySweepClient",C+"LastSealLimbRender")){
+   for(String path:List.of(L,L+"$Cast",E+"WaveThreePortalEncounter",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"WaveFiveEncounter",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService",C+"SealBodySweepClient",C+"LastSealLimbRender")){
     var node=new ClassNode();
     new ClassReader(z.getInputStream(z.getEntry(path+".class"))).accept(node,0);
     expose(node);
@@ -35,6 +39,17 @@ public class Bind105 implements Opcodes {
       for(var f:node.fields)if(f.name.startsWith("THROW_"))f.access&=~ACC_PRIVATE;
     }
     for(var m:node.methods){
+     if(path.equals(E+"WaveThreePortalEncounter") && m.name.equals("frame") &&
+        m.desc.equals("(BZ)Lme/copimine/fabric/WaveThreePortalFrame;")){
+        var a=new InsnList();
+        a.add(new VarInsnNode(ILOAD,1));
+        a.add(new VarInsnNode(ALOAD,0));
+        a.add(new FieldInsnNode(GETFIELD,path,"receipt","L"+E+"WaveThreePortalReceipt;"));
+        a.add(new MethodInsnNode(INVOKEVIRTUAL,E+"WaveThreePortalReceipt","index","()I",false));
+        a.add(new MethodInsnNode(INVOKESTATIC,E+"PortalStage","wire","(BI)B",false));
+        a.add(new VarInsnNode(ISTORE,1));
+        m.instructions.insert(a);edits++;
+     }
      if(path.equals(L)&&Set.of("finish","cleanup").contains(m.name)){
        var a=new InsnList();a.add(new VarInsnNode(ALOAD,0));
        a.add(new MethodInsnNode(INVOKESTATIC,H,"release","(L"+L+";)V",false));m.instructions.insert(a);
@@ -61,9 +76,14 @@ public class Bind105 implements Opcodes {
         m.instructions.insertBefore(ins,a);
       }
       if(!(ins instanceof MethodInsnNode i))continue;
+      if(path.equals(E+"WaveFiveEncounter")&&m.name.equals("combat")){
+        if(i.owner.equals(E+"WaveFiveShelterTerrain")&&i.name.equals("plan"))redirect(i,E+"RefugeFloor","plan",false);
+        if(i.owner.equals(path)&&i.name.equals("fail"))redirect(i,E+"RefugeFloor","combatFail",true);
+      }
       if(path.equals(L)){
         if(m.name.equals("tick")&&i.name.equals("preferred"))redirect(i,H,"start",false);
         if(m.name.equals("tick")&&i.name.equals("advance"))redirect(i,H,"advance",true);
+        if(m.name.equals("advance")&&i.owner.equals(L)&&i.name.equals("eruption"))redirect(i,H,"eruption",true);
         if(m.name.equals("planThrow")&&i.name.equals("bestThrow"))redirect(i,H,"towardCenter",false);
         if(m.name.equals("advance")&&i.owner.equals(G)&&Set.of("setYRot","setYHeadRot","setYBodyRot").contains(i.name))
            redirect(i,H,i.name,true);
@@ -85,7 +105,7 @@ public class Bind105 implements Opcodes {
     var w=new ClassWriter(ClassWriter.COMPUTE_MAXS);node.accept(w);
     Path f=Path.of(args[1],path+".class");Files.createDirectories(f.getParent());Files.write(f,w.toByteArray());
    }
-   if(edits!=17)throw new AssertionError("Unexpected R104j sites: "+edits);
+   if(edits!=21)throw new AssertionError("Unexpected R104j sites: "+edits);
   }
  }
 }

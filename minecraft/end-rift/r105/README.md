@@ -13,9 +13,14 @@ python r105/tests/verify_all.py
 python r105/tests/verify_release.py
 python r105/tests/verify_motion.py
 python r105/tests/run_brew_trial.py
-python r105/tests/matrix_headless.py presscold
+foreach ($scene in 'recipes','fork','capacity','race','cold','valves','hopper','presscold','nine','euphoria','elixir') {
+    python r105/tests/matrix_headless.py $scene
+    if ($LASTEXITCODE) { throw $scene }
+}
+python r105/tests/check_brew105.py
 python r105/tests/build_map.py
 python r105/trial.py live105Review 10 play
+python r105/tests/check_full105.py live105Review
 ```
 
 Проверки также используют локальные R76, R79, R83, API голосового чата, классы серверных ботов `full-classes`, шаблон сервера R61 и закрытую копию мира. В публичной ветке этих данных нет. Для холодного запуска после успешного перехода в Энд переместить только `live105Review/mods/test-only.jar` за пределы папки модов. Затем выполнить `python r105/trial.py live105Review 0 resume` и `python r105/tests/walk.py live105Review`.

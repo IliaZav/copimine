@@ -41,7 +41,39 @@ public final class Hands105 {
                 if(tick>=20)check(LivingGrip.point(hold.getLast()).distanceTo(target)<1e-6,"missed player");
                 for(var j:hold)check(j.radius()==.2&&Double.isFinite(LivingGrip.point(j).length()),"bad rail");
             }
+            for(int cast=8;cast<=11;cast++){
+                var m=LivingGrip.meleeStrike(chain,slot,cast,0.45,0.7,40);
+                check(m.getFirst().equals(chain.getFirst())&&m.size()==chain.size(),"melee socket");
+                for(var j:m)check(Double.isFinite(LivingGrip.point(j).length()),"melee NaN");
+            }
+            for(int fam:new int[]{2,3,4,7,8}){
+                var s=LivingGrip.spellStance(chain,slot,fam,0.5,40);
+                check(s.getFirst().equals(chain.getFirst())&&s.size()==chain.size(),"spell socket "+fam);
+                for(var j:s)check(Double.isFinite(LivingGrip.point(j).length()),"spell NaN "+fam);
+            }
+            var cin=new me.copimine.fabric.event.ArenaFrame(1,100,"minecraft:overworld",2,3,16,320,572,310,0,0,Vec3.ZERO,58,List.of(),-1,0);
+            var tear=LivingGrip.cinematicTear(chain,slot,cin,310+slot*16,320);
+            check(tear.getFirst().equals(chain.getFirst())&&tear.size()==chain.size(),"cinematic socket");
+            for(var j:tear)check(Double.isFinite(LivingGrip.point(j).length()),"cinematic NaN");
         }
-        System.out.println("HANDS105 PASS slots=4 ticks=192 outer="+maximum+" clientLaunched=false");
+        // Verify Phase IV AbyssalSpecials geometry & pure CPU rail generators
+        check(me.copimine.fabric.event.AbyssalSpecials.inCrossRay(new Vec3(20,0,0),58,0),"cross cardinal hit");
+        check(!me.copimine.fabric.event.AbyssalSpecials.inCrossRay(new Vec3(1,0,0),58,0),"cross center safe");
+        check(!me.copimine.fabric.event.AbyssalSpecials.inCrossRay(new Vec3(20,0,10),58,0),"cross diagonal safe wave1");
+        check(me.copimine.fabric.event.AbyssalSpecials.inCrossRay(new Vec3(20,0,20),58,Math.PI/4),"cross diagonal hit wave2");
+        check(!me.copimine.fabric.event.AbyssalSpecials.inCrossRay(new Vec3(20,0,0),58,Math.PI/4),"cross cardinal safe wave2");
+        check(me.copimine.fabric.event.AbyssalSpecials.inOuterRing(new Vec3(40,0,0),58),"implosion outer hit");
+        check(!me.copimine.fabric.event.AbyssalSpecials.inOuterRing(new Vec3(15,0,0),58),"implosion outer inner-safe");
+        check(me.copimine.fabric.event.AbyssalSpecials.inInnerCore(new Vec3(15,0,0)),"implosion inner hit");
+        check(!me.copimine.fabric.event.AbyssalSpecials.inInnerCore(new Vec3(40,0,0)),"implosion inner outer-safe");
+        check(!AbyssalSpecialRenderer.crossRails(Vec3.ZERO,58,50).isEmpty(),"cross rails active");
+        check(AbyssalSpecialRenderer.crossRails(Vec3.ZERO,58,me.copimine.fabric.event.AbyssalSpecials.CROSS_END).isEmpty(),"cross rails expired");
+        check(!AbyssalSpecialRenderer.implosionRails(Vec3.ZERO,58,60).isEmpty(),"imp outer rails");
+        check(!AbyssalSpecialRenderer.implosionRails(Vec3.ZERO,58,115).isEmpty(),"imp inner rails");
+        check(AbyssalSpecialRenderer.implosionRails(Vec3.ZERO,58,me.copimine.fabric.event.AbyssalSpecials.IMP_END).isEmpty(),"imp rails expired");
+        var crossFrame=new me.copimine.fabric.event.ArenaFrame(1,100,"minecraft:overworld",2,3,0,0,0,0,7,200,Vec3.ZERO,58,List.of(),-1,0);
+        var impFrame=new me.copimine.fabric.event.ArenaFrame(1,100,"minecraft:overworld",2,3,0,0,0,0,8,400,Vec3.ZERO,58,List.of(),-1,0);
+        check(AbyssalSpecialRenderer.active(crossFrame)&&AbyssalSpecialRenderer.active(impFrame),"special frames active");
+        System.out.println("HANDS105 PASS slots=4 ticks=192 outer="+maximum+" specials=2 clientLaunched=false");
     }
 }

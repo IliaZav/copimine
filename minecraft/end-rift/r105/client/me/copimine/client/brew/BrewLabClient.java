@@ -726,20 +726,25 @@ public final class BrewLabClient implements ClientModInitializer {
         }
     }
 
-    /** Voxel framed sight-glass column on barrel/boiler (replaces round cylinder tube!). */
+    /** Voxel framed sight-glass column on barrel/boiler (oriented along front face). */
     static void sightGlass(List<Face> solid, List<Face> glow, Vec3 top, double fill, int tint) {
+        sightGlass(solid, glow, top.add(0, -0.5, 0), new Vec3(0, 0, 1), new Vec3(1, 0, 0), fill, tint);
+    }
+
+    static void sightGlass(List<Face> solid, List<Face> glow, Vec3 blockC, Vec3 fn, Vec3 fu, double fill, int tint) {
         int white = rgba(0xFFFFFF, 1.0);
-        Vec3 low = top.add(0.30, -0.84, 0.55);
+        Vec3 up = new Vec3(0, 1, 0);
+        Vec3 low = blockC.add(fn.scale(0.55)).add(fu.scale(0.30)).add(0, -0.34, 0);
         Vec3 high = low.add(0, 0.68, 0);
         Vec3 mid = low.lerp(high, 0.5);
-        voxBox(solid, mid, 2.2 * PX, 0.68, 2.2 * PX, TEX_WHITE, rgba(0xB8ECF2, 0.30), false);
+        voxBoxBasis(solid, mid, fu, up, fn, 2.2 * PX, 0.68, 2.2 * PX, TEX_WHITE, rgba(0xB8ECF2, 0.30), false);
         if (fill > 0.01) {
             double fh = 0.64 * Math.clamp(fill, 0.02, 1.0);
-            voxBox(glow, low.add(0, fh * 0.5 + 0.02, 0), 1.5 * PX, fh, 1.5 * PX, TEX_LIQUID, rgba(tint, 0.95), true);
+            voxBoxBasis(glow, low.add(0, fh * 0.5 + 0.02, 0), fu, up, fn, 1.5 * PX, fh, 1.5 * PX, TEX_LIQUID, rgba(tint, 0.95), true);
         }
-        voxBox(solid, low,  2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
-        voxBox(solid, high, 2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
-        voxBox(solid, mid,  2.6 * PX, 0.9 * PX, 2.6 * PX, TEX_IRON, white, false);
+        voxBoxBasis(solid, low,  fu, up, fn, 2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
+        voxBoxBasis(solid, high, fu, up, fn, 2.8 * PX, 1.4 * PX, 2.8 * PX, TEX_BRASS, white, false);
+        voxBoxBasis(solid, mid,  fu, up, fn, 2.6 * PX, 0.9 * PX, 2.6 * PX, TEX_IRON, white, false);
     }
 
     private static Direction approxDir(Vec3 v) {
@@ -1006,15 +1011,24 @@ public final class BrewLabClient implements ClientModInitializer {
                     drawLiquidPool(solid, top.add(0, 2.5 * PX, 0), 6.2 * PX, 6.2 * PX, color, now, 0.25);
                 }
                 boolean near = eye.distanceToSqr(top) < 144;
-                if (near) sightGlass(solid, glow, top, fill, color);
+                if (near) sightGlass(solid, glow, blockC, fn, fu, fill, color);
                 if (v.flow.spout() != null) {
-                    Vec3 pipe = Vec3.atCenterOf(v.flow.spout());
-                    Vec3 bend = new Vec3(pipe.x, Math.max(pipe.y, top.y + 0.48), pipe.z);
-                    Vec3 nozzle = new Vec3(top.x, bend.y, top.z);
-                    voxBeam(solid, pipe, bend, 2.4 * PX, TEX_COPPER, white, false);
-                    voxBeam(solid, bend, nozzle, 2.2 * PX, TEX_COPPER, white, false);
-                    voxBox(solid, nozzle.add(0, -1.2 * PX, 0), 3.0 * PX, 2.4 * PX, 3.0 * PX, TEX_BRASS, white, false);
-
+                    BlockPos nearest = v.flow.spout();
+                    int bestDist = nearest.distManhattan(pos);
+                    if (bestDist > 2) {
+                        for (BlockPos pp : f.pipes()) {
+                            int d = pp.distManhattan(pos);
+                            if (d < bestDist) { bestDist = d; nearest = pp; }
+                        }
+                    }
+                    if (bestDist <= 2) {
+                        Vec3 pipe = Vec3.atCenterOf(nearest);
+                        Vec3 bend = new Vec3(pipe.x, Math.max(pipe.y, top.y + 0.48), pipe.z);
+                        Vec3 nozzle = new Vec3(top.x, bend.y, top.z);
+                        voxBeam(solid, pipe, bend, 2.4 * PX, TEX_COPPER, white, false);
+                        voxBeam(solid, bend, nozzle, 2.2 * PX, TEX_COPPER, white, false);
+                        voxBox(solid, nozzle.add(0, -1.2 * PX, 0), 3.0 * PX, 2.4 * PX, 3.0 * PX, TEX_BRASS, white, false);
+                    }
                 }
             }
             case BrewGraph.OUT_POWDER -> {
@@ -1328,7 +1342,9 @@ public final class BrewLabClient implements ClientModInitializer {
                                 Minecraft.getInstance().getItemModelResolver().updateForTopItem(model,new net.minecraft.world.item.ItemStack(type),
                                     net.minecraft.world.item.ItemDisplayContext.GROUND,world,null,k);
                                 if(!model.isEmpty()){
-                                    model.submit(pose,out,0xf000f0,OverlayTexture.NO_OVERLAY,0);
+                                    int blockLight=Math.max(world.getBrightness(net.minecraft.world.level.LightLayer.BLOCK,v),sv.smoothTemp>0.25f?8:0);
+                                    int skyLight=world.getBrightness(net.minecraft.world.level.LightLayer.SKY,v);
+                                    model.submit(pose,out,net.minecraft.util.LightCoordsUtil.pack(blockLight,skyLight),OverlayTexture.NO_OVERLAY,0);
                                     continue;
                                 }
                             }

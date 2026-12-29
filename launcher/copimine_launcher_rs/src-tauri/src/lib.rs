@@ -7,6 +7,8 @@ mod game_move;
 mod installer;
 mod mc_blocks;
 mod launch_access;
+mod java_runtime;
+mod security_report;
 mod mc_runner;
 mod modrinth;
 mod oauth;
@@ -216,6 +218,8 @@ async fn get_bootstrap(state: State<'_, AppState>) -> Result<serde_json::Value, 
     }
     register_self_launcher_for_p2p(&manifest, &state.p2p, &state.console);
     let (profile, bans) = state.api.fetch_profile_and_bans().await;
+    let security_flushed = crate::security_report::flush(&state.api, profile.as_ref().and_then(|p|p.get("userId")).and_then(|x|x.as_str()).unwrap_or_default()).await;
+    if security_flushed > 0 { state.console.info("anticheat", format!("Доставлено отложенных отчётов: {}", security_flushed)); }
     let flushed = state.api.flush_telemetry().await;
     if flushed > 0 {
         state.console.info("telemetry", format!("Отправлено отложенных событий: {}", flushed));

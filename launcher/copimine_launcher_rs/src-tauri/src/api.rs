@@ -557,6 +557,8 @@ impl ApiClient {
                 continue;
             };
             let ev = v.get("eventType").and_then(|x| x.as_str()).unwrap_or("");
+            // Old unbound security events cannot safely be attributed to whichever account is signed in now.
+            if ev == "anticheat_violation" { remaining.push(trimmed.to_string()); continue; }
             let mut pl = v.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
             if let Some(obj) = pl.as_object_mut() {
                 obj.insert("eventType".into(), serde_json::json!(ev));

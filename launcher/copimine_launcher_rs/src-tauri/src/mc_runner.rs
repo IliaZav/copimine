@@ -2,7 +2,7 @@ use crate::anticheat::{
     scan_prelaunch, validate_jvm_args, EventWatcherHandle, DANGEROUS_ENV_VARS,
 };
 use crate::api::ApiClient;
-use crate::config::{ConfigStore, LauncherSettings, APP_VERSION, MIN_JAVA_MAJOR, TARGET_FABRIC_LOADER, TARGET_MC_VERSION};
+use crate::config::{ConfigStore, LauncherSettings, APP_VERSION, TARGET_FABRIC_LOADER, TARGET_MC_VERSION};
 use crate::console::DevConsole;
 use std::collections::HashSet;
 use std::fs;
@@ -409,9 +409,9 @@ impl GameRunner {
         let con_ac = console.clone();
         let scan_fut = tokio::task::spawn_blocking(move || scan_prelaunch(&gdir_ac, &man_ac, &con_ac));
 
-        let gdir_java = gdir.clone();
-        let mc_java = mc_version.clone();
-        let java_fut = tokio::task::spawn_blocking(move || find_java_25_plus(&gdir_java, &mc_java));
+        let account_id = profile.get("userId").and_then(|v|v.as_str()).unwrap_or_default().to_string();
+        let security_mod_version = manifest.get("mod").and_then(|m|m.get("version")).and_then(|v|v.as_str()).unwrap_or_default().to_string();
+        crate::security_report::flush(api, &account_id).await;
 
         let server_addr = manifest
             .get("serverAddress")
@@ -437,9 +437,7 @@ impl GameRunner {
             (srv_res, lang_res, gui_res)
         });
 
-        let cp_fut = resolve_launch_classpath_fast(api, &gdir, &mc_version, &fabric_loader, console);
-
-        let (scan_join, java_join, meta_join, cp_res) = tokio::join!(scan_fut, java_fut, prep_meta_fut, cp_fut);
+        let (scan_join, meta_join) = tokio::join!(scan_fut, prep_meta_fut);
         let scan = scan_join.map_err(|e| format!("Сбой проверки античита: {}", e))?;
         if !scan.ok {
             let details = scan
@@ -457,20 +455,19 @@ impl GameRunner {
                 serde_json::json!({ "title": "Запуск остановлен античитом", "message": msg }),
             );
             console.emit_event("game_state", serde_json::json!({ "state": "error", "sub": msg }));
-            if settings.send_launcher_presence {
-                api.post_telemetry(
-                    "anticheat_violation",
-                    serde_json::json!({ "violations": scan.violations }),
-                )
-                .await;
+            if !crate::security_report::record(api, &account_id, &security_mod_version, false, &scan.violations).await {
+                console.warn("anticheat", "Отчёт будет повторно отправлен при следующем входе в этот аккаунт.");
             }
             return Err(msg);
         }
 
-        let java_exe = java_join.map_err(|e| format!("Сбой поиска Java: {}", e))??;
-        console.info("mc", format!("Используется Java: {}", java_exe.display()));
-
-        let (cp, asset_idx, main_class) = cp_res?;
+        // A clean install resolves the official game Java major before downloading game files.
+        // Missing, stale or damaged managed runtimes are repaired in the same Play operation.
+        let (mojang_meta, _) = resolve_version_jsons(api, &gdir, &mc_version, &fabric_loader, console).await?;
+        let major = crate::java_runtime::required_major(&mojang_meta)?;
+        let java_exe = crate::java_runtime::ensure_managed_java(api, &gdir, major, console).await?;
+        console.info("mc", format!("Используем Java {}",major));
+        let (cp, asset_idx, main_class) = resolve_launch_classpath_fast(api, &gdir, &mc_version, &fabric_loader, console).await?;
 
         if let Ok((srv_res, lang_opt, gui_opt)) = meta_join {
             match srv_res {
@@ -641,7 +638,8 @@ impl GameRunner {
         let api_watch = api.clone();
         let runner_watch = self.clone();
         let restore_watch = on_restore_from_tray.clone();
-        let presence_on = settings.send_launcher_presence;
+        let account_watch = account_id.clone();
+        let mod_watch = security_mod_version.clone();
         let rt_watch = tokio::runtime::Handle::current();
         let watcher = EventWatcherHandle::start(gdir.clone(), console.clone(), move |v| {
             c_watch.emit_event(
@@ -652,13 +650,12 @@ impl GameRunner {
                 "game_state",
                 serde_json::json!({ "state": "error", "sub": v.message }),
             );
-            if presence_on {
-                let a = api_watch.clone();
-                let v_json = serde_json::json!({ "violations": [v], "runtime": true });
-                rt_watch.spawn(async move {
-                    a.post_telemetry("anticheat_violation", v_json).await;
-                });
-            }
+            let a = api_watch.clone();
+            let account = account_watch.clone();
+            let mv = mod_watch.clone();
+            rt_watch.spawn(async move {
+                crate::security_report::record(&a, &account, &mv, true, &[v]).await;
+            });
             runner_watch.terminate();
             restore_watch();
         })
@@ -807,105 +804,6 @@ impl GameRunner {
         console.emit_event("game_state", serde_json::json!({ "state": "idle", "exitCode": exit_code }));
         Ok(())
     }
-}
-
-fn find_java_25_plus(game_dir: &Path, mc_version: &str) -> Result<PathBuf, String> {
-    let java_cache_path = crate::config::app_data_dir().join("java_cache.json");
-    let cached_map = read_json_map(&java_cache_path);
-    if let (Some(p_str), Some(maj)) = (
-        cached_map.get("path").and_then(|x| x.as_str()),
-        cached_map.get("major").and_then(|x| x.as_u64()),
-    ) {
-        let p = PathBuf::from(p_str);
-        if maj as u32 >= MIN_JAVA_MAJOR && p.is_file() {
-            return Ok(p);
-        }
-    }
-
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    let exe_name = if cfg!(windows) { "java.exe" } else { "java" };
-
-    if let Ok(jh) = std::env::var("JAVA_HOME") {
-        if !jh.trim().is_empty() {
-            candidates.push(PathBuf::from(jh.trim()).join("bin").join(exe_name));
-        }
-    }
-    if cfg!(windows) {
-        for root in [
-            r"C:\Program Files\Java",
-            r"C:\Program Files\Eclipse Adoptium",
-            r"C:\Program Files\Microsoft",
-            r"C:\Program Files\BellSoft",
-            r"C:\Program Files\Zulu",
-        ] {
-            let rp = Path::new(root);
-            if rp.exists() {
-                if let Ok(rd) = fs::read_dir(rp) {
-                    for e in rd.flatten() {
-                        candidates.push(e.path().join("bin").join(exe_name));
-                    }
-                }
-            }
-        }
-    }
-    let rt = game_dir.join("runtime");
-    if rt.exists() {
-        if let Ok(rd) = fs::read_dir(rt) {
-            for e in rd.flatten() {
-                candidates.push(e.path().join("bin").join(exe_name));
-            }
-        }
-    }
-    candidates.push(PathBuf::from(exe_name));
-
-    let mut best: Option<(u32, PathBuf)> = None;
-    for cand in candidates {
-        let mut cmd = Command::new(&cand);
-        cmd.arg("-version");
-        #[cfg(windows)]
-        cmd.creation_flags(0x08000000);
-        if let Ok(out) = cmd.output() {
-            let text = format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.stderr),
-                String::from_utf8_lossy(&out.stdout)
-            );
-            let major = parse_java_major(&text);
-            if major >= MIN_JAVA_MAJOR && best.as_ref().map(|b| major > b.0).unwrap_or(true) {
-                best = Some((major, cand));
-            }
-        }
-    }
-    if let Some((major, cand)) = best {
-        write_json_value(
-            &java_cache_path,
-            &serde_json::json!({ "path": cand.to_string_lossy(), "major": major }),
-        );
-        Ok(cand)
-    } else {
-        Err(format!(
-            "Для Minecraft {} требуется Java >= {}. Установите JDK 25+.",
-            mc_version, MIN_JAVA_MAJOR
-        ))
-    }
-}
-
-fn parse_java_major(text: &str) -> u32 {
-    if let Some(idx) = text.find('"') {
-        let rest = &text[idx + 1..];
-        let num_str: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .collect();
-        let mut parts = num_str.split('.');
-        if let Some(first) = parts.next().and_then(|s| s.parse::<u32>().ok()) {
-            if first == 1 {
-                return parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-            }
-            return first;
-        }
-    }
-    0
 }
 
 fn is_safe_id(s: &str) -> bool {

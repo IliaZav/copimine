@@ -377,6 +377,13 @@ async fn download_and_commit_version(
             }
         }
         prov
+    } else if ptype == "resourcepack" {
+        if let Some((reason, _sev)) = crate::anticheat::inspect_resourcepack(&tmp_path) {
+            let _ = fs::remove_file(&tmp_path);
+            console.anticheat(format!("Библиотека отклонила ресурспак {} ({})", filename, reason));
+            return Err(format!("Файл отклонён античитом: {}", reason));
+        }
+        HashSet::new()
     } else {
         HashSet::new()
     };

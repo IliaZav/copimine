@@ -227,22 +227,35 @@ pub async fn sync_required_mods(
             }
 
             // Strictly remove superseded JARs sharing the exact same fabric.mod.json "id" (never touches other mods!)
-            if let Ok(entries) = fs::read_dir(&mods_dir) {
-                for ent in entries.flatten() {
-                    let p = ent.path();
-                    if !p.is_file() {
-                        continue;
-                    }
-                    let fname = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
-                    if !fname.to_ascii_lowercase().ends_with(".jar") || fname == file {
-                        continue;
-                    }
-                    if read_fabric_mod_id(&p).as_deref() == Some(expected_mod_id) {
-                        if fs::remove_file(&p).is_ok() {
-                            console.info("updater", format!("Удалена старая версия мода: {}", fname));
+            // Skip opening every JAR as a ZIP on warm launches when mods/ fingerprint matches last clean sweep.
+            let clean_cache_path = crate::config::app_data_dir().join("mods_clean_cache.json");
+            let current_fp = mods_dir_fingerprint(&mods_dir);
+            let clean_key = format!("{}:{}", key, file);
+            let mut clean_map = read_json_map(&clean_cache_path);
+            let already_swept = !need_dl
+                && !current_fp.is_empty()
+                && clean_map.get(&clean_key).and_then(|v| v.as_str()) == Some(current_fp.as_str());
+            if !already_swept {
+                if let Ok(entries) = fs::read_dir(&mods_dir) {
+                    for ent in entries.flatten() {
+                        let p = ent.path();
+                        if !p.is_file() {
+                            continue;
+                        }
+                        let fname = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
+                        if !fname.to_ascii_lowercase().ends_with(".jar") || fname == file {
+                            continue;
+                        }
+                        if read_fabric_mod_id(&p).as_deref() == Some(expected_mod_id) {
+                            if fs::remove_file(&p).is_ok() {
+                                console.info("updater", format!("Удалена старая версия мода: {}", fname));
+                            }
                         }
                     }
                 }
+                let post_fp = mods_dir_fingerprint(&mods_dir);
+                clean_map.insert(clean_key, serde_json::Value::String(post_fp));
+                write_json_value(&clean_cache_path, &serde_json::Value::Object(clean_map));
             }
         }
     }
@@ -284,7 +297,7 @@ impl GameRunner {
         manifest: serde_json::Value,
         profile: serde_json::Value,
         on_hide_to_tray: impl Fn() + Send + 'static,
-        on_restore_from_tray: impl Fn() + Send + 'static,
+        on_restore_from_tray: impl Fn() + Send + Sync + 'static,
     ) -> Result<(), String> {
         {
             let mut flag = self.running.lock().unwrap();
@@ -294,6 +307,7 @@ impl GameRunner {
             *flag = true;
         }
 
+        let on_restore_arc = Arc::new(on_restore_from_tray);
         let res = self
             .launch_inner(
                 &api,
@@ -304,7 +318,7 @@ impl GameRunner {
                 &manifest,
                 &profile,
                 on_hide_to_tray,
-                on_restore_from_tray,
+                on_restore_arc,
             )
             .await;
 
@@ -325,7 +339,7 @@ impl GameRunner {
         manifest: &serde_json::Value,
         profile: &serde_json::Value,
         on_hide_to_tray: impl Fn() + Send + 'static,
-        on_restore_from_tray: impl Fn() + Send + 'static,
+        on_restore_from_tray: Arc<dyn Fn() + Send + Sync + 'static>,
     ) -> Result<(), String> {
         let prep_started = Instant::now();
         let gdir = PathBuf::from(&settings.game_dir);
@@ -379,15 +393,55 @@ impl GameRunner {
             serde_json::json!({ "state": "checking", "sub": "Проверка файлов и античит…" }),
         );
 
-        // 2. Pre-launch hybrid anticheat scan (allows UI/minimap/singleplayer, blocks cheat families + core mod tamper)
-        let scan = scan_prelaunch(&gdir, manifest, console);
+        // 2-4. Run pre-launch anticheat scan, Java lookup, server/lang prep, and classpath resolution in parallel!
+        let gdir_ac = gdir.clone();
+        let man_ac = manifest.clone();
+        let con_ac = console.clone();
+        let scan_fut = tokio::task::spawn_blocking(move || scan_prelaunch(&gdir_ac, &man_ac, &con_ac));
+
+        let gdir_java = gdir.clone();
+        let mc_java = mc_version.clone();
+        let java_fut = tokio::task::spawn_blocking(move || find_java_25_plus(&gdir_java, &mc_java));
+
+        let server_addr = manifest
+            .get("serverAddress")
+            .and_then(|x| x.as_str())
+            .unwrap_or(crate::servers_dat::DEFAULT_SERVER_ADDR)
+            .to_string();
+        let gdir_srv = gdir.clone();
+        let srv_addr_bg = server_addr.clone();
+        let need_lang = !settings.default_lang_applied;
+        let need_gui_scale = !settings.default_gui_scale_applied;
+        let prep_meta_fut = tokio::task::spawn_blocking(move || {
+            let srv_res = crate::servers_dat::ensure_official_server(&gdir_srv, &srv_addr_bg);
+            let lang_res = if need_lang {
+                Some(ensure_default_russian_lang(&gdir_srv))
+            } else {
+                None
+            };
+            let gui_res = if need_gui_scale {
+                Some(ensure_default_gui_scale(&gdir_srv))
+            } else {
+                None
+            };
+            (srv_res, lang_res, gui_res)
+        });
+
+        let cp_fut = resolve_launch_classpath_fast(api, &gdir, &mc_version, &fabric_loader, console);
+
+        let (scan_join, java_join, meta_join, cp_res) = tokio::join!(scan_fut, java_fut, prep_meta_fut, cp_fut);
+        let scan = scan_join.map_err(|e| format!("Сбой проверки античита: {}", e))?;
         if !scan.ok {
-            let msg = scan
+            let details = scan
                 .violations
                 .iter()
                 .map(|v| v.message.as_str())
                 .collect::<Vec<_>>()
                 .join("; ");
+            let msg = format!(
+                "Вход запрещён античитом: обнаружены запрещённые моды или читы ({}). Удалите их из папки игры и перезапустите игру.",
+                details
+            );
             console.emit_event(
                 "anticheat_alert",
                 serde_json::json!({ "title": "Запуск остановлен античитом", "message": msg }),
@@ -403,13 +457,42 @@ impl GameRunner {
             return Err(msg);
         }
 
-        // 3. Locate Java >= 25
-        let java_exe = find_java_25_plus(&gdir, &mc_version)?;
+        let java_exe = java_join.map_err(|e| format!("Сбой поиска Java: {}", e))??;
         console.info("mc", format!("Используется Java: {}", java_exe.display()));
 
-        // 4. Resolve Mojang & Fabric profile dynamically from server manifest!
-        let (mojang_json, fabric_json) = resolve_version_jsons(api, &gdir, &mc_version, &fabric_loader, console).await?;
-        let cp = ensure_game_files(api, &gdir, &mc_version, &mojang_json, &fabric_json, console).await?;
+        let (cp, asset_idx, main_class) = cp_res?;
+
+        if let Ok((srv_res, lang_opt, gui_opt)) = meta_join {
+            match srv_res {
+                Ok(true) => console.info("mc", format!("Сервер {} добавлен в «Сетевая игра» с иконкой CopiMine.", server_addr)),
+                Ok(false) => {}
+                Err(e) => console.warn("mc", format!("Не удалось обновить servers.dat: {}", e)),
+            }
+            if let Some(lang_res) = lang_opt {
+                match lang_res {
+                    Ok(true) => {
+                        console.info("mc", "Язык Minecraft по умолчанию установлен: Русский (ru_ru).");
+                        config.update(&serde_json::json!({ "defaultLangApplied": true }));
+                    }
+                    Ok(false) => {
+                        config.update(&serde_json::json!({ "defaultLangApplied": true }));
+                    }
+                    Err(e) => console.warn("mc", format!("Не удалось обновить язык в options.txt: {}", e)),
+                }
+            }
+            if let Some(gui_res) = gui_opt {
+                match gui_res {
+                    Ok(true) => {
+                        console.info("mc", "Масштаб интерфейса Minecraft по умолчанию установлен: 2.");
+                        config.update(&serde_json::json!({ "defaultGuiScaleApplied": true }));
+                    }
+                    Ok(false) => {
+                        config.update(&serde_json::json!({ "defaultGuiScaleApplied": true }));
+                    }
+                    Err(e) => console.warn("mc", format!("Не удалось обновить guiScale в options.txt: {}", e)),
+                }
+            }
+        }
 
         let username = profile
             .get("mcName")
@@ -430,15 +513,6 @@ impl GameRunner {
         for d in [&natives_dir, &natives_java, &natives_jna, &natives_lwjgl, &natives_netty] {
             fs::create_dir_all(d).ok();
         }
-        let asset_idx = mojang_json
-            .get("assetIndex")
-            .and_then(|a| a.get("id"))
-            .and_then(|x| x.as_str())
-            .unwrap_or("36");
-        let main_class = fabric_json
-            .get("mainClass")
-            .and_then(|x| x.as_str())
-            .unwrap_or("net.fabricmc.loader.impl.launch.knot.KnotClient");
 
         let mut jvm_args = settings.build_jvm_args(&natives_java);
         jvm_args.extend([
@@ -506,27 +580,6 @@ impl GameRunner {
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_string();
-        let server_addr = manifest
-            .get("serverAddress")
-            .and_then(|x| x.as_str())
-            .unwrap_or(crate::servers_dat::DEFAULT_SERVER_ADDR);
-        match crate::servers_dat::ensure_official_server(&gdir, server_addr) {
-            Ok(true) => console.info("mc", format!("Сервер {} добавлен в «Сетевая игра» с иконкой CopiMine.", server_addr)),
-            Ok(false) => {}
-            Err(e) => console.warn("mc", format!("Не удалось обновить servers.dat: {}", e)),
-        }
-        if !settings.default_lang_applied {
-            match ensure_default_russian_lang(&gdir) {
-                Ok(true) => {
-                    console.info("mc", "Язык Minecraft по умолчанию установлен: Русский (ru_ru).");
-                    config.update(&serde_json::json!({ "defaultLangApplied": true }));
-                }
-                Ok(false) => {
-                    config.update(&serde_json::json!({ "defaultLangApplied": true }));
-                }
-                Err(e) => console.warn("mc", format!("Не удалось обновить язык в options.txt: {}", e)),
-            }
-        }
         if settings.send_launcher_presence {
             let api_t = api.clone();
             let con_t = console.clone();
@@ -584,19 +637,28 @@ impl GameRunner {
         // Zero-CPU OS event-driven anticheat watcher running while game is active
         let c_watch = console.clone();
         let api_watch = api.clone();
+        let runner_watch = self.clone();
+        let restore_watch = on_restore_from_tray.clone();
         let presence_on = settings.send_launcher_presence;
+        let rt_watch = tokio::runtime::Handle::current();
         let watcher = EventWatcherHandle::start(gdir.clone(), console.clone(), move |v| {
             c_watch.emit_event(
                 "anticheat_alert",
-                serde_json::json!({ "title": "Античит CopiMine", "message": v.message }),
+                serde_json::json!({ "title": "Игра остановлена античитом", "message": v.message }),
+            );
+            c_watch.emit_event(
+                "game_state",
+                serde_json::json!({ "state": "error", "sub": v.message }),
             );
             if presence_on {
                 let a = api_watch.clone();
-                let v_json = serde_json::json!({ "violations": [v] });
-                tokio::spawn(async move {
+                let v_json = serde_json::json!({ "violations": [v], "runtime": true });
+                rt_watch.spawn(async move {
                     a.post_telemetry("anticheat_violation", v_json).await;
                 });
             }
+            runner_watch.terminate();
+            restore_watch();
         })
         .ok();
 
@@ -914,6 +976,94 @@ fn maven_to_path(coord: &str) -> String {
         format!("{}-{}-{}.{}", art, ver, cls, ext)
     };
     format!("{}/{}/{}/{}", grp, art, ver, fname)
+}
+
+fn sig_token(path: &Path) -> Option<String> {
+    let (sz, mt) = file_sig(path)?;
+    Some(format!("{}:{}", sz, mt))
+}
+
+async fn resolve_launch_classpath_fast(
+    api: &ApiClient,
+    game_dir: &Path,
+    mc_version: &str,
+    fabric_loader: &str,
+    console: &DevConsole,
+) -> Result<(String, String, String), String> {
+    if !is_safe_id(mc_version) || !is_safe_id(fabric_loader) {
+        return Err("Некорректная версия Minecraft или Fabric.".into());
+    }
+    let v_json = game_dir
+        .join("versions")
+        .join(mc_version)
+        .join(format!("{}.json", mc_version));
+    let f_id = format!("{}-fabric-{}", mc_version, fabric_loader);
+    let f_json = game_dir.join("versions").join(&f_id).join(format!("{}.json", f_id));
+
+    let cp_cache_path = crate::config::app_data_dir().join("cp_cache.json");
+    let cache_key = format!("{}|{}|{}", game_dir.to_string_lossy(), mc_version, fabric_loader);
+    let sep = if cfg!(windows) { ';' } else { ':' };
+
+    if let (Some(v_sig), Some(f_sig)) = (sig_token(&v_json), sig_token(&f_json)) {
+        let cmap = read_json_map(&cp_cache_path);
+        if let Some(entry) = cmap.get(&cache_key).and_then(|v| v.as_object()) {
+            let cached_asset_idx = entry.get("assetIdx").and_then(|x| x.as_str()).unwrap_or("");
+            let cached_main = entry.get("mainClass").and_then(|x| x.as_str()).unwrap_or("");
+            let cached_cp = entry.get("cp").and_then(|x| x.as_str()).unwrap_or("");
+            let marker_path = game_dir
+                .join("assets")
+                .join(format!(".cm_verified_{}.json", cached_asset_idx));
+            if !cached_asset_idx.is_empty()
+                && !cached_main.is_empty()
+                && !cached_cp.is_empty()
+                && entry.get("vSig").and_then(|x| x.as_str()) == Some(v_sig.as_str())
+                && entry.get("fSig").and_then(|x| x.as_str()) == Some(f_sig.as_str())
+                && sig_token(&marker_path).as_deref() == entry.get("assetSig").and_then(|x| x.as_str())
+                && cached_cp.split(sep).all(|p| !p.is_empty() && is_non_empty_file(Path::new(p)))
+            {
+                return Ok((
+                    cached_cp.to_string(),
+                    cached_asset_idx.to_string(),
+                    cached_main.to_string(),
+                ));
+            }
+        }
+    }
+
+    let (mojang_json, fabric_json) = resolve_version_jsons(api, game_dir, mc_version, fabric_loader, console).await?;
+    let cp = ensure_game_files(api, game_dir, mc_version, &mojang_json, &fabric_json, console).await?;
+    let asset_idx = mojang_json
+        .get("assetIndex")
+        .and_then(|a| a.get("id"))
+        .and_then(|x| x.as_str())
+        .unwrap_or("36")
+        .to_string();
+    let main_class = fabric_json
+        .get("mainClass")
+        .and_then(|x| x.as_str())
+        .unwrap_or("net.fabricmc.loader.impl.launch.knot.KnotClient")
+        .to_string();
+
+    let marker_path = game_dir
+        .join("assets")
+        .join(format!(".cm_verified_{}.json", asset_idx));
+    if let (Some(v_sig), Some(f_sig), Some(a_sig)) = (sig_token(&v_json), sig_token(&f_json), sig_token(&marker_path)) {
+        let mut cmap = read_json_map(&cp_cache_path);
+        cmap.insert(
+            cache_key,
+            serde_json::json!({
+                "vSig": v_sig,
+                "fSig": f_sig,
+                "assetSig": a_sig,
+                "assetIdx": asset_idx,
+                "mainClass": main_class,
+                "cp": cp,
+            }),
+        );
+        write_json_value(&cp_cache_path, &serde_json::Value::Object(cmap));
+    }
+
+    Ok((cp, asset_idx, main_class))
 }
 
 async fn resolve_version_jsons(
@@ -1391,6 +1541,50 @@ pub fn ensure_default_russian_lang(game_dir: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Ensures Minecraft uses GUI scale 2 on the player's very first launch
+/// without ever overwriting a non-Auto (`!= 0`) player choice.
+pub fn ensure_default_gui_scale(game_dir: &Path) -> Result<bool, String> {
+    let options_path = game_dir.join("options.txt");
+    if !options_path.exists() {
+        write_options_atomic(&options_path, "guiScale:2\n")?;
+        return Ok(true);
+    }
+    let raw = fs::read_to_string(&options_path).map_err(|e| format!("read options.txt: {e}"))?;
+    let eol = if raw.contains("\r\n") { "\r\n" } else { "\n" };
+    let ends_with_nl = raw.ends_with('\n');
+    let mut found = false;
+    let mut changed = false;
+    let mut lines: Vec<String> = Vec::new();
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("guiScale:") {
+            found = true;
+            let trimmed = rest.trim();
+            if trimmed.is_empty() || trimmed == "0" {
+                lines.push("guiScale:2".to_string());
+                changed = true;
+            } else {
+                // Respect any non-Auto player selection verbatim.
+                return Ok(false);
+            }
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    if !found {
+        lines.push("guiScale:2".to_string());
+        changed = true;
+    }
+    if !changed {
+        return Ok(false);
+    }
+    let mut out = lines.join(eol);
+    if ends_with_nl || out.is_empty() {
+        out.push_str(eol);
+    }
+    write_options_atomic(&options_path, &out)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1452,6 +1646,50 @@ mod tests {
         assert_eq!(
             fs::read_to_string(empty_key.join("options.txt")).unwrap(),
             "lang:ru_ru\nrenderDistance:10\n"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn default_gui_scale_sets_2_once_and_respects_existing_choice() {
+        let base = std::env::temp_dir().join(format!("cm_guiscale_test_{}", uuid::Uuid::new_v4()));
+
+        let fresh = base.join("fresh");
+        assert_eq!(ensure_default_gui_scale(&fresh).unwrap(), true);
+        assert_eq!(fs::read_to_string(fresh.join("options.txt")).unwrap(), "guiScale:2\n");
+
+        let auto_dir = base.join("auto");
+        fs::create_dir_all(&auto_dir).unwrap();
+        fs::write(auto_dir.join("options.txt"), "renderDistance:12\nguiScale:0\nlang:ru_ru\n").unwrap();
+        assert_eq!(ensure_default_gui_scale(&auto_dir).unwrap(), true);
+        assert_eq!(
+            fs::read_to_string(auto_dir.join("options.txt")).unwrap(),
+            "renderDistance:12\nguiScale:2\nlang:ru_ru\n"
+        );
+
+        let keep_3 = base.join("keep3");
+        fs::create_dir_all(&keep_3).unwrap();
+        let custom = "renderDistance:12\nguiScale:3\nlang:ru_ru\n";
+        fs::write(keep_3.join("options.txt"), custom).unwrap();
+        assert_eq!(ensure_default_gui_scale(&keep_3).unwrap(), false);
+        assert_eq!(fs::read_to_string(keep_3.join("options.txt")).unwrap(), custom);
+
+        let missing_key = base.join("missing");
+        fs::create_dir_all(&missing_key).unwrap();
+        fs::write(missing_key.join("options.txt"), "renderDistance:8\r\nfov:0.0\r\n").unwrap();
+        assert_eq!(ensure_default_gui_scale(&missing_key).unwrap(), true);
+        assert_eq!(
+            fs::read_to_string(missing_key.join("options.txt")).unwrap(),
+            "renderDistance:8\r\nfov:0.0\r\nguiScale:2\r\n"
+        );
+
+        let both = base.join("both");
+        assert_eq!(ensure_default_russian_lang(&both).unwrap(), true);
+        assert_eq!(ensure_default_gui_scale(&both).unwrap(), true);
+        assert_eq!(
+            fs::read_to_string(both.join("options.txt")).unwrap(),
+            "lang:ru_ru\nguiScale:2\n"
         );
 
         let _ = fs::remove_dir_all(&base);

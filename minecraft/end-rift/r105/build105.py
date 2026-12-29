@@ -14,9 +14,9 @@ if __name__=='__main__':
   tools=Path(work)/'tools';out=Path(work)/'classes'
   compile(tools,[r/'tools/Bind105.java'])
   subprocess.run(['java','-cp',path(tools,*cp),'Bind105',base,out],check=True)
-  e=r/'src/me/copimine/fabric/event'; b=e.parent/'brew'
-  compile(out,[e/(x+'.java') for x in ('PortalStage','RefugeFloor','ObserverScope','AbyssalSpecials','RaidHands','SealClock','ArenaFrame','ArenaResonance','ForgeChains','KilnPlate','CalderaDuel')]+[b/(x+'.java') for x in ('BrewGraph','FactoryHoppers','BranchSlots','BrewWire','BrewGolemManager')])
-  compile(out,[r/'client'/(x+'.java') for x in ('LivingGrip','ArtistWave','AbyssalSpecialRenderer','ArenaSpectacle','Sovereign','Procession','SealShotFraming','PhaseFourRingFx','InfernalCourt','me/copimine/client/PhaseFourFx')]+[r/'client/me/copimine/client/brew'/(x+'.java') for x in ('BrewSteamState','BrewLabClient')],Path('map74/client-api.jar'))
+  e=r/'src/me/copimine/fabric/event'; b=e.parent/'brew'; ac=e.parent/'anticheat'
+  compile(out,[e/(x+'.java') for x in ('PortalStage','RefugeFloor','ObserverScope','AbyssalSpecials','RaidHands','SealClock','ArenaFrame','ArenaResonance','ForgeChains','KilnPlate','CalderaDuel')]+[b/(x+'.java') for x in ('BrewGraph','FactoryHoppers','BranchSlots','BrewWire','BrewGolemManager')]+[ac/(x+'.java') for x in ('BlacklistRules','AntiCheatWire','AntiCheatConfig','ServerCheatGuard','ServerAntiCheat')])
+  compile(out,[r/'client'/(x+'.java') for x in ('LivingGrip','ArtistWave','AbyssalSpecialRenderer','ArenaSpectacle','Sovereign','Procession','SealShotFraming','PhaseFourRingFx','InfernalCourt','me/copimine/client/PhaseFourFx')]+[r/'client/me/copimine/client/brew'/(x+'.java') for x in ('BrewSteamState','BrewLabClient')]+[r/'client/me/copimine/client/anticheat'/(x+'.java') for x in ('ClientGuiScaleDefault','ClientModScanner','ClientAntiCheat')],Path('map74/client-api.jar'))
   files={f.relative_to(out).as_posix():f.read_bytes() for f in out.rglob('*.class')}
   dest=Path('CopiMine-R105.jar')
   with zipfile.ZipFile(base) as z,zipfile.ZipFile(dest.with_suffix('.partial'),'w') as new:

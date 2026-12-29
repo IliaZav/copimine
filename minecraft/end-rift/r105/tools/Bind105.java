@@ -27,7 +27,7 @@ public class Bind105 implements Opcodes {
  }
  public static void main(String[] args)throws Exception{
   try(var z=new ZipFile(args[0])){
-   for(String path:List.of(L,L+"$Cast",E+"WaveThreePortalEncounter",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"WaveFiveEncounter",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService","me/copimine/fabric/mixin/r104/SignedCreeperBlastMixin",C+"SealBodySweepClient",C+"LastSealLimbRender")){
+   for(String path:List.of(L,L+"$Cast",E+"WaveThreePortalEncounter",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"WaveFiveEncounter",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService","me/copimine/fabric/mixin/r104/SignedCreeperBlastMixin","me/copimine/fabric/mixin/AuthPacketMixin","me/copimine/fabric/Protocol","me/copimine/fabric/RiftServer","me/copimine/fabric/RiftClient",C+"SealBodySweepClient",C+"LastSealLimbRender")){
     var node=new ClassNode();
     new ClassReader(z.getInputStream(z.getEntry(path+".class"))).accept(node,0);
     expose(node);
@@ -39,6 +39,21 @@ public class Bind105 implements Opcodes {
       for(var f:node.fields)if(f.name.startsWith("THROW_"))f.access&=~ACC_PRIVATE;
     }
     for(var m:node.methods){
+     if(path.equals("me/copimine/fabric/Protocol") && m.name.equals("onInitialize") && m.desc.equals("()V")){
+       var a=new InsnList();
+       a.add(new MethodInsnNode(INVOKESTATIC,"me/copimine/fabric/anticheat/AntiCheatWire","register","()V",false));
+       m.instructions.insert(a);edits++;
+     }
+     if(path.equals("me/copimine/fabric/RiftServer") && m.name.equals("onInitializeServer") && m.desc.equals("()V")){
+       var a=new InsnList();
+       a.add(new MethodInsnNode(INVOKESTATIC,"me/copimine/fabric/anticheat/ServerAntiCheat","init","()V",false));
+       m.instructions.insert(a);edits++;
+     }
+     if(path.equals("me/copimine/fabric/RiftClient") && m.name.equals("onInitializeClient") && m.desc.equals("()V")){
+       var a=new InsnList();
+       a.add(new MethodInsnNode(INVOKESTATIC,"me/copimine/client/anticheat/ClientAntiCheat","init","()V",false));
+       m.instructions.insert(a);edits++;
+     }
      if(path.equals(E+"WaveThreePortalEncounter") && m.name.equals("frame") &&
         m.desc.equals("(BZ)Lme/copimine/fabric/WaveThreePortalFrame;")){
         var a=new InsnList();
@@ -106,10 +121,28 @@ public class Bind105 implements Opcodes {
            redirect(i,C+"LivingGrip","ordinary",false);
      }
     }
+    if(path.equals("me/copimine/fabric/mixin/AuthPacketMixin")){
+      var inj=new MethodNode(ACC_PRIVATE,"copimine$antiCheatAttack","(Lnet/minecraft/network/protocol/game/ServerboundAttackPacket;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",null,null);
+      var atHead=new AnnotationNode("Lorg/spongepowered/asm/mixin/injection/At;");
+      atHead.visit("value","HEAD");
+      var inject=new AnnotationNode("Lorg/spongepowered/asm/mixin/injection/Inject;");
+      inject.visit("method",List.of("handleAttack"));
+      inject.visit("at",List.of(atHead));
+      inject.visit("cancellable",Boolean.TRUE);
+      inj.visibleAnnotations=new ArrayList<>(List.of(inject));
+      inj.instructions.add(new VarInsnNode(ALOAD,0));
+      inj.instructions.add(new FieldInsnNode(GETFIELD,path,"player","Lnet/minecraft/server/level/ServerPlayer;"));
+      inj.instructions.add(new VarInsnNode(ALOAD,1));
+      inj.instructions.add(new VarInsnNode(ALOAD,2));
+      inj.instructions.add(new MethodInsnNode(INVOKESTATIC,"me/copimine/fabric/anticheat/ServerAntiCheat","onAttackPacket","(Lnet/minecraft/server/level/ServerPlayer;Lnet/minecraft/network/protocol/game/ServerboundAttackPacket;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",false));
+      inj.instructions.add(new InsnNode(RETURN));
+      node.methods.add(inj);
+      edits++;
+    }
     var w=new ClassWriter(ClassWriter.COMPUTE_MAXS);node.accept(w);
     Path f=Path.of(args[1],path+".class");Files.createDirectories(f.getParent());Files.write(f,w.toByteArray());
    }
-   if(edits!=24)throw new AssertionError("Unexpected R104j sites: "+edits);
+   if(edits!=28)throw new AssertionError("Unexpected R104j sites: "+edits);
   }
  }
 }

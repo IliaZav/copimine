@@ -59,6 +59,9 @@ pub struct LauncherSettings {
     /// Tracks whether initial Russian default language check for options.txt already ran.
     #[serde(default)]
     pub default_lang_applied: bool,
+    /// Tracks whether initial GUI scale = 2 default check for options.txt already ran.
+    #[serde(default)]
+    pub default_gui_scale_applied: bool,
     /// Preserve unknown fields written by future or legacy launcher versions across migrations.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -165,6 +168,7 @@ impl Default for LauncherSettings {
             p2p_enabled: true,
             p2p_upload_mbps: 2,
             default_lang_applied: false,
+            default_gui_scale_applied: false,
             extra: serde_json::Map::new(),
         };
         s.normalize();
@@ -233,9 +237,12 @@ impl LauncherSettings {
             format!("-Xmx{}G", xmx),
             format!("-Xms{}G", xms),
             format!("-Djava.library.path={}", natives_dir.display()),
+            "-Djava.net.preferIPv4Stack=true".to_string(),
+            "-XX:+UseCompactObjectHeaders".to_string(),
             "-XX:+UseG1GC".to_string(),
             "-XX:+ParallelRefProcEnabled".to_string(),
             "-XX:MaxGCPauseMillis=100".to_string(),
+            "-XX:SoftRefLRUPolicyMSPerMB=50".to_string(),
             "-XX:+UnlockExperimentalVMOptions".to_string(),
             "-XX:+DisableExplicitGC".to_string(),
             "-XX:G1NewSizePercent=30".to_string(),
@@ -423,6 +430,9 @@ impl ConfigStore {
             if let Some(v) = obj.get("defaultLangApplied").and_then(|x| x.as_bool()) {
                 cfg.default_lang_applied = v;
             }
+            if let Some(v) = obj.get("defaultGuiScaleApplied").and_then(|x| x.as_bool()) {
+                cfg.default_gui_scale_applied = v;
+            }
         }
         cfg.normalize();
         let _ = Self::write_file(&self.path, &cfg);
@@ -451,6 +461,10 @@ mod tests {
         assert_eq!(args[0], "-Xmx10G");
         assert_eq!(args[1], "-Xms1G");
         assert!(args.iter().any(|a| a == "-XX:+UseG1GC"));
+        assert!(args.iter().any(|a| a == "-Djava.net.preferIPv4Stack=true"));
+        assert!(args.iter().any(|a| a == "-XX:+UseCompactObjectHeaders"));
+        assert!(args.iter().any(|a| a == "-XX:SoftRefLRUPolicyMSPerMB=50"));
+        assert!(crate::anticheat::validate_jvm_args(&args).is_empty());
         assert!(!args.iter().any(|a| a.contains("AlwaysPreTouch")));
 
         cfg.ram_gb = 64;

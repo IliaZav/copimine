@@ -105,7 +105,7 @@
         downloads: h.downloads || 0,
         projectType,
         installedFile: null,
-        blocked: /xray|wurst|meteor|liquidbounce|baritone|seedcracker/i.test(`${h.slug} ${h.title}`),
+        blocked: /xray|x-ray|wurst|meteor|liquidbounce|aristois|bleachhack|thunderhack|rusherhack|nursultan|expensive|celestial|doomsday|boze|baritone|seedcracker|seedmapper|freecam|killaura|crystalaura|autototem|chestesp|storageesp|entityesp|playeresp|litematica.?printer/i.test(`${h.slug} ${h.title}`),
         blockedReason: 'Запрещённая категория (античит)',
       }));
       const totalHits = d.total_hits || items.length;

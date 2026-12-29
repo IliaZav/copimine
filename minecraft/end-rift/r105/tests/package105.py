@@ -34,7 +34,7 @@ with zipfile.ZipFile(jar) as z,zipfile.ZipFile(base) as orig,zipfile.ZipFile("Co
         assert b"void main" in code and code.count(b"{")==code.count(b"}"),path
     changed=[]
     for name in files:
-        assert not re.search(r"(^qa/|/qa/|/(MapTrial|LaneWalker|Hands105|BrewLabTrial|NativePhaseThreeTrial|BrewMeshCheck|CivicBridgeTest|FullBridgeTrial|PersonalWaveReviewServer|MatrixHeadless|BytecodeCheck)[$.])",name),name
+        assert not re.search(r"(^qa/|/qa/|/(MapTrial|LaneWalker|Hands105|BrewLabTrial|NativePhaseThreeTrial|BrewMeshCheck|CivicBridgeTest|FullBridgeTrial|PersonalWaveReviewServer|MatrixHeadless|BytecodeCheck|AntiCheatCheck|AntiCheatTrial)[$.])",name),name
         if name not in orig.NameToInfo or z.read(name)!=orig.read(name):
             assert name.startswith("me/copimine/") and name.endswith(".class"),name
             changed.append(name)

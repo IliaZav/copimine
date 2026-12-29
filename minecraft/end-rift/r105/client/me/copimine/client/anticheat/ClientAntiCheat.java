@@ -1,0 +1,94 @@
+package me.copimine.client.anticheat;
+
+import java.nio.file.Path;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import me.copimine.fabric.anticheat.AntiCheatWire;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+
+/**
+ * Client-side anti-cheat controller:
+ *  - Applies first-launch default GUI scale = 2 (via ClientGuiScaleDefault).
+ *  - Responds to server AntiCheatWire.Challenge with HMAC-signed scan attestation.
+ *  - Re-scans if selected resource packs change mid-session (catches hot-enabled X-Ray packs).
+ *
+ * Wired into RiftClient.onInitializeClient() via Bind105.
+ */
+public final class ClientAntiCheat {
+    private static final AtomicBoolean INIT = new AtomicBoolean();
+    private static volatile long lastNonce;
+    private static volatile Set<String> lastSelectedPacks = Set.of();
+    private static int tickCounter;
+
+    private ClientAntiCheat() {}
+
+    public static void init() {
+        if (!INIT.compareAndSet(false, true)) return;
+        ClientGuiScaleDefault.register();
+
+        ClientPlayNetworking.registerGlobalReceiver(AntiCheatWire.Challenge.ID, (payload, ctx) -> {
+            long nonce = payload.nonce();
+            lastNonce = nonce;
+            Minecraft mc = ctx.client();
+            Set<String> packs = selectedPacks(mc);
+            lastSelectedPacks = packs;
+            UUID playerId = ctx.player() == null ? new UUID(0L, 0L) : ctx.player().getUUID();
+            AntiCheatWire.Attest packet = buildAttest(nonce, playerId, packs, false);
+            ctx.responseSender().sendPacket(packet);
+        });
+
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            lastNonce = 0L;
+            lastSelectedPacks = Set.of();
+            tickCounter = 0;
+        });
+
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            long nonce = lastNonce;
+            if (nonce == 0L || mc == null || mc.getConnection() == null || mc.player == null) return;
+            if (++tickCounter % 200 != 0) return;
+            Set<String> current = selectedPacks(mc);
+            if (!current.equals(lastSelectedPacks)) {
+                lastSelectedPacks = current;
+                try {
+                    AntiCheatWire.Attest packet = buildAttest(nonce, mc.player.getUUID(), current, true);
+                    ClientPlayNetworking.send(packet);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+    }
+
+    private static Set<String> selectedPacks(Minecraft mc) {
+        if (mc == null) return Set.of();
+        try {
+            Collection<String> ids = mc.getResourcePackRepository().getSelectedIds();
+            return ids == null ? Set.of() : new LinkedHashSet<>(ids);
+        } catch (Throwable ignored) {
+            return Set.of();
+        }
+    }
+
+    private static AntiCheatWire.Attest buildAttest(long nonce, UUID playerId, Set<String> packs, boolean recheck) {
+        Path gameDir = null;
+        try {
+            gameDir = FabricLoader.getInstance().getGameDir();
+        } catch (Throwable ignored) {
+        }
+        ClientModScanner.ScanReport report = ClientModScanner.scan(gameDir, packs);
+        int flags = report.flags() | (recheck ? AntiCheatWire.FLAG_RECHECK : 0);
+        String hmac = AntiCheatWire.sign(
+            nonce, playerId, flags, report.launcherVersion(), report.coreShaPrefix(), report.findings());
+        return new AntiCheatWire.Attest(
+            nonce, flags, report.launcherVersion(), report.coreShaPrefix(), hmac,
+            report.findings(), List.copyOf(report.modSummary()));
+    }
+}

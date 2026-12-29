@@ -1,0 +1,949 @@
+package me.copimine.fabric.admin;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import me.copimine.fabric.anticheat.AppealDossier;
+import me.copimine.fabric.anticheat.ServerCheatGuard;
+import me.copimine.fabric.anticheat.SupremeAdmins;
+import me.copimine.fabric.auth.AuthModule;
+import me.copimine.fabric.brew.BrewLabModule;
+import me.copimine.fabric.election.ElectionModule;
+import me.copimine.fabric.event.RiftService;
+import me.copimine.fabric.world.WorldModule;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.server.players.NameAndId;
+import net.minecraft.server.players.UserBanListEntry;
+import net.minecraft.world.Container;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.entity.animal.golem.CopperGolem;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Unified server-side engine for CopiMine's R107 In-Game Admin Hub (/cmadmin, /admin, /cmworld, /cmhub).
+ * Enforces strict operator permissions, Supreme Admin unbannable guards, live Freeze/Mute/Vanish,
+ * interactive live Inventory & Enderchest editors, safe entity purge, gamerule/world/border controls,
+ * End Rift event/boss/music triggers, brewing plant controls, anti-cheat appeals & plugin dispatch.
+ */
+public final class AdminHubServer {
+    private static final AtomicBoolean INIT = new AtomicBoolean();
+    private static final long STARTED_MS = System.currentTimeMillis();
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
+
+    public static final int TAB_OVERVIEW = 0;
+    public static final int TAB_PLAYERS = 1;
+    public static final int TAB_WORLD = 2;
+    public static final int TAB_EVENT = 3;
+    public static final int TAB_BREW = 4;
+    public static final int TAB_MODERATION = 5;
+    public static final int TAB_PLUGINS = 6;
+
+    private record FreezeAnchor(ServerLevel level, Vec3 pos) {}
+
+    private static final Map<UUID, FreezeAnchor> FROZEN = new ConcurrentHashMap<>();
+    private static final Set<UUID> MUTED = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> VANISHED = ConcurrentHashMap.newKeySet();
+    private static final Deque<String> AUDIT_FEED = new ArrayDeque<>(24);
+    private static volatile boolean globalChatMuted = false;
+
+    private AdminHubServer() {}
+
+    public static void init() {
+        if (!INIT.compareAndSet(false, true)) return;
+
+        CommandRegistrationCallback.EVENT.register((disp, ctx, sel) -> {
+            for (String alias : List.of("cmhub", "admin")) {
+                var root = Commands.literal(alias)
+                    .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN)))
+                    .executes(c -> openHub(c.getSource(), TAB_OVERVIEW) ? 1 : 0);
+                for (var entry : Map.of(
+                    "overview", TAB_OVERVIEW,
+                    "players", TAB_PLAYERS,
+                    "world", TAB_WORLD,
+                    "event", TAB_EVENT,
+                    "brew", TAB_BREW,
+                    "ac", TAB_MODERATION,
+                    "plugins", TAB_PLUGINS
+                ).entrySet()) {
+                    int tabId = entry.getValue();
+                    root.then(Commands.literal(entry.getKey()).executes(c -> openHub(c.getSource(), tabId) ? 1 : 0));
+                }
+                disp.register(root);
+            }
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(AdminHubWire.RefreshRequest.ID, (payload, ctx) -> {
+            ServerPlayer player = ctx.player();
+            MinecraftServer server = ctx.server();
+            server.execute(() -> {
+                if (!isAdmin(server, player)) return;
+                sendSnapshot(server, player, -1);
+            });
+        });
+
+        ServerPlayNetworking.registerGlobalReceiver(AdminHubWire.ActionRequest.ID, (payload, ctx) -> {
+            ServerPlayer player = ctx.player();
+            MinecraftServer server = ctx.server();
+            server.execute(() -> {
+                if (!isAdmin(server, player)) {
+                    recordAudit("DENIED " + player.getGameProfile().name() + " -> " + payload.action());
+                    return;
+                }
+                Result res = executeAction(server, player, payload.action(), payload.target(), payload.arg1(), payload.arg2());
+                sendFeedback(player, res.ok(), res.message());
+                sendSnapshot(server, player, -1);
+            });
+        });
+
+        ServerTickEvents.END_SERVER_TICK.register(AdminHubServer::onTick);
+
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, sender, params) -> {
+            if (sender == null) return true;
+            MinecraftServer srv = sender.level().getServer();
+            if (SupremeAdmins.isSupreme(sender)) return true;
+            if (MUTED.contains(sender.getUUID())) {
+                sender.sendOverlayMessage(Component.literal("Вы замьючены администратором."));
+                return false;
+            }
+            if (globalChatMuted && !isAdmin(srv, sender)) {
+                sender.sendOverlayMessage(Component.literal("Общий чат временно отключён администрацией."));
+                return false;
+            }
+            return true;
+        });
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            ServerPlayer p = handler.getPlayer();
+            if (p != null) {
+                VANISHED.remove(p.getUUID());
+            }
+        });
+
+        ServerLifecycleEvents.SERVER_STOPPING.register(s -> {
+            FROZEN.clear();
+            MUTED.clear();
+            VANISHED.clear();
+            globalChatMuted = false;
+        });
+    }
+
+    public static boolean isAdmin(MinecraftServer server, ServerPlayer player) {
+        if (server == null || player == null) return false;
+        try {
+            if (!SupremeAdmins.hasVerifiedSession(player)) return false;
+            if (SupremeAdmins.isSupreme(player)) return true;
+            if (server.getPlayerList().isOp(player.nameAndId())) return true;
+            return new PermissionCheck.Require(Permissions.COMMANDS_ADMIN).check(player.permissions());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Hooked from AdminModule.openConsole & WorldModule so /cmadmin, /admin, /cmworld open ONE unified AdminHubScreen! */
+    public static boolean openHub(CommandSourceStack source, int tab) {
+        if (source == null) return false;
+        ServerPlayer player;
+        try {
+            player = source.getPlayerOrException();
+        } catch (Throwable t) {
+            return false;
+        }
+        MinecraftServer server = source.getServer();
+        if (!isAdmin(server, player)) {
+            source.sendFailure(Component.literal("Недостаточно прав администратора."));
+            return false;
+        }
+        if (!ServerPlayNetworking.canSend(player, AdminHubWire.SyncFrame.ID)) {
+            return false; // graceful fallback to legacy screen if client lacks R107
+        }
+        sendSnapshot(server, player, Math.clamp(tab, 0, TAB_PLUGINS));
+        return true;
+    }
+
+    public static int parseTab(String word) {
+        if (word == null) return TAB_OVERVIEW;
+        return switch (word.toLowerCase(Locale.ROOT)) {
+            case "1", "players", "player" -> TAB_PLAYERS;
+            case "2", "world", "server" -> TAB_WORLD;
+            case "3", "event", "boss", "rift" -> TAB_EVENT;
+            case "4", "brew", "lab" -> TAB_BREW;
+            case "5", "mod", "moderation", "ac", "anticheat" -> TAB_MODERATION;
+            case "6", "plugins", "eco", "console" -> TAB_PLUGINS;
+            default -> TAB_OVERVIEW;
+        };
+    }
+
+    private static void onTick(MinecraftServer server) {
+        int tick = server.getTickCount();
+        if (!FROZEN.isEmpty() && tick % 2 == 0) {
+            for (var entry : FROZEN.entrySet()) {
+                ServerPlayer target = server.getPlayerList().getPlayer(entry.getKey());
+                if (target == null) continue;
+                FreezeAnchor a = entry.getValue();
+                if (target.level() == a.level() && target.position().distanceToSqr(a.pos()) > 0.16) {
+                    target.teleportTo(a.level(), a.pos().x, a.pos().y, a.pos().z, Set.of(), target.getYRot(), target.getXRot(), false);
+                }
+                if (tick % 40 == 0) {
+                    target.sendOverlayMessage(Component.literal("Вы заморожены администратором"));
+                }
+            }
+        }
+        if (!VANISHED.isEmpty() && tick % 20 == 0) {
+            for (UUID id : VANISHED) {
+                ServerPlayer p = server.getPlayerList().getPlayer(id);
+                if (p != null) {
+                    p.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 60, 0, true, false, false));
+                    p.setInvisible(true);
+                }
+            }
+        }
+    }
+
+    static boolean chatPaused(){return globalChatMuted;}
+    public static boolean isFrozen(UUID id) { return FROZEN.containsKey(id); }
+    public static boolean isMuted(UUID id) { return MUTED.contains(id); }
+    public static boolean isVanished(UUID id) { return VANISHED.contains(id); }
+    public static boolean isGlobalChatMuted() { return globalChatMuted; }
+
+    public record Result(boolean ok, String message) {}
+
+    /** Authoritative, directly testable action dispatcher used by AdminHubScreen packets & AdminHubTrial107. */
+    public static Result executeAction(MinecraftServer server, ServerPlayer actor,
+                                       String action, String targetStr, String arg1, String arg2) {
+        if (!isAdmin(server, actor)) {
+            return new Result(false, "Нет прав администратора.");
+        }
+        var peer=targetStr==null||targetStr.isBlank()?null:findOnline(server,targetStr.trim());
+        // Authenticated operators cannot act through the hub on peer owners or equal operators.
+        if(peer!=null&&peer!=actor && (SupremeAdmins.isSupremeUuid(peer.getUUID()) ||
+                server.getPlayerList().isOp(peer.nameAndId())&&!SupremeAdmins.isSupreme(actor)))
+            return new Result(false,"Цель защищена уровнем доступа.");
+        return performApproved(server,actor,actor.getGameProfile().name(),action,targetStr,arg1,arg2);
+    }
+
+    // Package-private: only this in-game dispatcher and the separately authenticated, typed bridge call this.
+    static Result performApproved(MinecraftServer server,ServerPlayer actor,String actorLabel,String action,String targetStr,String arg1,String arg2){
+        String act = action == null ? "" : action.trim().toLowerCase(Locale.ROOT);
+        String targetName = targetStr == null ? "" : targetStr.trim();
+        String a1 = arg1 == null ? "" : arg1.trim();
+        String a2 = arg2 == null ? "" : arg2.trim();
+        ServerLevel overworld = server.overworld();
+
+        try {
+            switch (act) {
+                // ===== TAB 0: OVERVIEW =====
+                case "whitelist_toggle" -> {
+                    boolean next = !server.getPlayerList().isUsingWhitelist();
+                    runCommand(server, actor, next ? "whitelist on" : "whitelist off");
+                    return new Result(true, "Белый список: " + (next ? "ВКЛ" : "ВЫКЛ"));
+                }
+                case "save_all" -> {
+                    server.saveEverything(false, true, false);
+                    recordAudit(actor, "save-all");
+                    return new Result(true, "Мир и данные сохранены.");
+                }
+                case "broadcast" -> {
+                    if (a1.isEmpty()) return new Result(false, "Введите текст объявления.");
+                    Component msg = Component.literal("§a[CopiMine] §f" + a1);
+                    for (ServerPlayer p : server.getPlayerList().getPlayers()) p.sendSystemMessage(msg);
+                    recordAudit(actor, "broadcast: " + clip(a1, 40));
+                    return new Result(true, "Объявление отправлено всем игрокам.");
+                }
+                case "title_all" -> {
+                    if (a1.isEmpty()) return new Result(false, "Введите заголовок баннера.");
+                    var tPkt = new ClientboundSetTitleTextPacket(Component.literal("§a" + a1));
+                    var sPkt = new ClientboundSetSubtitleTextPacket(Component.literal("§7" + a2));
+                    for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                        p.connection.send(tPkt);
+                        if (!a2.isEmpty()) p.connection.send(sPkt);
+                    }
+                    recordAudit(actor, "title: " + clip(a1, 40));
+                    return new Result(true, "Заголовок показан всем игрокам.");
+                }
+
+                // ===== TAB 1: PLAYERS =====
+                case "tp_to" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    actor.teleportTo(t.level(), t.getX(), t.getY(), t.getZ(), Set.of(), t.getYRot(), t.getXRot(), false);
+                    recordAudit(actor, "tp_to " + t.getGameProfile().name());
+                    return new Result(true, "Телепорт к " + t.getGameProfile().name());
+                }
+                case "tp_here" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    t.teleportTo(actor.level(), actor.getX(), actor.getY(), actor.getZ(), Set.of(), actor.getYRot(), actor.getXRot(), false);
+                    recordAudit(actor, "tp_here " + t.getGameProfile().name());
+                    return new Result(true, "Игрок " + t.getGameProfile().name() + " телепортирован к вам.");
+                }
+                case "spectate" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    actor.setGameMode(GameType.SPECTATOR);
+                    actor.teleportTo(t.level(), t.getX(), t.getY(), t.getZ(), Set.of(), t.getYRot(), t.getXRot(), false);
+                    recordAudit(actor, "spectate " + t.getGameProfile().name());
+                    return new Result(true, "Наблюдение за " + t.getGameProfile().name());
+                }
+                case "heal" -> {
+                    ServerPlayer t = findOnline(server, targetName.isEmpty() ? actor.getGameProfile().name() : targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    t.setHealth(t.getMaxHealth());
+                    t.getFoodData().setFoodLevel(20);
+                    t.getFoodData().setSaturation(20.0f);
+                    t.clearFire();
+                    recordAudit(actor, "heal " + t.getGameProfile().name());
+                    return new Result(true, "Вылечен и накормлен: " + t.getGameProfile().name());
+                }
+                case "feed" -> {
+                    ServerPlayer t = findOnline(server, targetName.isEmpty() ? actor.getGameProfile().name() : targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    t.getFoodData().setFoodLevel(20);
+                    t.getFoodData().setSaturation(20.0f);
+                    recordAudit(actor, "feed " + t.getGameProfile().name());
+                    return new Result(true, "Сытость восстановлена: " + t.getGameProfile().name());
+                }
+                case "clear_effects" -> {
+                    ServerPlayer t = findOnline(server, targetName.isEmpty() ? actor.getGameProfile().name() : targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    t.removeAllEffects();
+                    recordAudit(actor, "clear_effects " + t.getGameProfile().name());
+                    return new Result(true, "Эффекты сняты: " + t.getGameProfile().name());
+                }
+                case "fly" -> {
+                    ServerPlayer t = findOnline(server, targetName.isEmpty() ? actor.getGameProfile().name() : targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    boolean next = !t.getAbilities().mayfly;
+                    t.getAbilities().mayfly = next;
+                    if (!next) t.getAbilities().flying = false;
+                    t.onUpdateAbilities();
+                    recordAudit(actor, "fly " + t.getGameProfile().name() + "=" + next);
+                    return new Result(true, "Полёт для " + t.getGameProfile().name() + ": " + (next ? "ВКЛ" : "ВЫКЛ"));
+                }
+                case "vanish" -> {
+                    ServerPlayer t = findOnline(server, targetName.isEmpty() ? actor.getGameProfile().name() : targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    boolean next;
+                    if (VANISHED.remove(t.getUUID())) {
+                        t.removeEffect(MobEffects.INVISIBILITY);
+                        t.setInvisible(false);
+                        next = false;
+                    } else {
+                        VANISHED.add(t.getUUID());
+                        t.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 60, 0, true, false, false));
+                        t.setInvisible(true);
+                        next = true;
+                    }
+                    recordAudit(actor, "vanish " + t.getGameProfile().name() + "=" + next);
+                    return new Result(true, "Невидимость (" + t.getGameProfile().name() + "): " + (next ? "ВКЛ" : "ВЫКЛ"));
+                }
+                case "gamemode" -> {
+                    ServerPlayer t = findOnline(server, targetName.isEmpty() ? actor.getGameProfile().name() : targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    GameType mode = switch (a1.toLowerCase(Locale.ROOT)) {
+                        case "c", "creative", "1" -> GameType.CREATIVE;
+                        case "a", "adventure", "2" -> GameType.ADVENTURE;
+                        case "sp", "spectator", "3" -> GameType.SPECTATOR;
+                        default -> GameType.SURVIVAL;
+                    };
+                    t.setGameMode(mode);
+                    recordAudit(actor, "gm " + t.getGameProfile().name() + "=" + mode.getName());
+                    return new Result(true, "Режим " + t.getGameProfile().name() + ": " + mode.getName());
+                }
+                case "open_inv" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    openInventoryPanel(actor,t,false);
+                    recordAudit(actor, "open_inv " + t.getGameProfile().name());
+                    return new Result(true, "Открыт инвентарь: " + t.getGameProfile().name());
+                }
+                case "open_ec" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    openInventoryPanel(actor,t,true);
+                    recordAudit(actor, "open_ec " + t.getGameProfile().name());
+                    return new Result(true, "Открыт эндер-сундук: " + t.getGameProfile().name());
+                }
+                case "freeze" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    if (SupremeAdmins.isSupreme(t)) return new Result(false, "Высшего администратора нельзя заморозить.");
+                    boolean next;
+                    if (FROZEN.remove(t.getUUID()) != null) {
+                        t.sendOverlayMessage(Component.literal("Заморозка снята."));
+                        next = false;
+                    } else {
+                        FROZEN.put(t.getUUID(), new FreezeAnchor(t.level(), t.position()));
+                        t.sendOverlayMessage(Component.literal("Вы заморожены администратором."));
+                        next = true;
+                    }
+                    recordAudit(actor, "freeze " + t.getGameProfile().name() + "=" + next);
+                    return new Result(true, (next ? "Заморожен: " : "Разморожен: ") + t.getGameProfile().name());
+                }
+                case "mute" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    if (SupremeAdmins.isSupreme(t)) return new Result(false, "Высшего администратора нельзя замьютить.");
+                    boolean next;
+                    if (MUTED.remove(t.getUUID())) {
+                        t.sendSystemMessage(Component.literal("§aМут снят администратором."));
+                        next = false;
+                    } else {
+                        MUTED.add(t.getUUID());
+                        t.sendSystemMessage(Component.literal("§cВам выдан мут чата." + (a1.isEmpty() ? "" : " Причина: " + a1)));
+                        next = true;
+                    }
+                    recordAudit(actor, "mute " + t.getGameProfile().name() + "=" + next);
+                    return new Result(true, (next ? "Мут выдан: " : "Мут снят: ") + t.getGameProfile().name());
+                }
+                case "warn" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    String reason = a1.isEmpty() ? "Нарушение правил сервера" : a1;
+                    t.sendSystemMessage(Component.literal("§e[Предупреждение] §f" + reason));
+                    t.connection.send(new ClientboundSetTitleTextPacket(Component.literal("§eПРЕДУПРЕЖДЕНИЕ")));
+                    t.connection.send(new ClientboundSetSubtitleTextPacket(Component.literal("§f" + reason)));
+                    recordAudit(actor, "warn " + t.getGameProfile().name() + ": " + clip(reason, 36));
+                    return new Result(true, "Предупреждение отправлено: " + t.getGameProfile().name());
+                }
+                case "kick" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    if (SupremeAdmins.isSupreme(t)) return new Result(false, "Высшего администратора нельзя кикнуть.");
+                    String reason = a1.isEmpty() ? "Отключён администратором" : a1;
+                    t.connection.disconnect(Component.literal("§cКик с CopiMine\n§7Причина: §f" + reason));
+                    recordAudit(actor, "kick " + t.getGameProfile().name());
+                    return new Result(true, "Игрок кикнут: " + t.getGameProfile().name());
+                }
+                case "ban", "tempban" -> {
+                    if (targetName.isEmpty()) return new Result(false, "Укажите ник игрока.");
+                    ServerPlayer t = findOnline(server,targetName);
+                    // An offline nickname is not a trusted player record.
+                    if(t==null || !SupremeAdmins.hasVerifiedSession(t)) return new Result(false,"Личность игрока не подтверждена; используйте привязанную запись в модерации.");
+                    if (SupremeAdmins.isSupreme(t)) return new Result(false,"Высшего администратора нельзя забанить.");
+                    Date expires = null;
+                    if ("tempban".equals(act)) {
+                        int days = 1;
+                        try { days = Math.clamp(Integer.parseInt(a2.isEmpty() ? "1" : a2), 1, 365); } catch (NumberFormatException ignored) {}
+                        expires = Date.from(Instant.now().plusSeconds(days * 86400L));
+                    }
+                    String reason = a1.isEmpty() ? "Нарушение правил сервера" : a1;
+                    NameAndId id = t.nameAndId();
+                    server.getPlayerList().getBans().add(new UserBanListEntry(id, new Date(), actorLabel, expires, reason));
+                    if (t != null) {
+                        t.connection.disconnect(Component.literal("§cВы заблокированы на CopiMine\n§7Причина: §f" + reason));
+                    }
+                    recordAudit(actor, act + " " + targetName);
+                    return new Result(true, ("tempban".equals(act) ? "Временный бан выдан: " : "Пермабан выдан: ") + targetName);
+                }
+                case "pardon", "ac_pardon" -> {
+                    if (targetName.isEmpty()) return new Result(false, "Укажите ник для разбана.");
+                    var bans=server.getPlayerList().getBans();
+                    var matches=bans.getEntries().stream().filter(e -> e.getUser()!=null && (e.getUser().id().toString().equalsIgnoreCase(targetName) || e.getUser().name().equalsIgnoreCase(targetName))).toList();
+                    if(matches.size()!=1)return new Result(false,"Нет единственного совпадения. Выберите точную запись бана по UUID.");
+                    var victim=matches.getFirst().getUser();
+                    if(SupremeAdmins.isSupreme(victim) || (server.getPlayerList().isOp(victim)&&!SupremeAdmins.isSupreme(actor)))return new Result(false,"Цель защищена уровнем доступа.");
+                    bans.remove(victim);recordAudit(actor,"pardon "+victim.id());
+                    return new Result(true,"Снят один бан: "+victim.name());
+                }
+                case "ac_reset" -> {
+                    ServerPlayer t = findOnline(server, targetName);
+                    if (t == null) return new Result(false, "Игрок не в сети.");
+                    ServerCheatGuard.clearPlayer(t.getUUID());
+                    recordAudit(actor, "ac_reset " + t.getGameProfile().name());
+                    return new Result(true, "Счётчики античита сброшены: " + t.getGameProfile().name());
+                }
+
+                // ===== TAB 2: WORLD & SERVER =====
+                case "time_set" -> {
+                    String preset = switch (a1.toLowerCase(Locale.ROOT)) {
+                        case "noon" -> "noon";
+                        case "sunset" -> "12500";
+                        case "night" -> "night";
+                        default -> "day";
+                    };
+                    runCommand(server, actor, "time set " + preset);
+                    return new Result(true, "Время установлено: " + preset);
+                }
+                case "weather_set" -> {
+                    String preset = switch (a1.toLowerCase(Locale.ROOT)) {
+                        case "rain" -> "rain";
+                        case "thunder" -> "thunder";
+                        default -> "clear";
+                    };
+                    runCommand(server, actor, "weather " + preset);
+                    return new Result(true, "Погода изменена: " + preset);
+                }
+                case "difficulty" -> {
+                    Difficulty d = switch (a1.toLowerCase(Locale.ROOT)) {
+                        case "peaceful" -> Difficulty.PEACEFUL;
+                        case "easy" -> Difficulty.EASY;
+                        case "hard" -> Difficulty.HARD;
+                        default -> Difficulty.NORMAL;
+                    };
+                    server.setDifficulty(d, true);
+                    recordAudit(actor, "difficulty=" + d.getSerializedName());
+                    return new Result(true, "Сложность: " + d.getSerializedName());
+                }
+                case "gamerule_toggle" -> {
+                    var gr = overworld.getGameRules();
+                    boolean next;
+                    String label;
+                    switch (a1.toLowerCase(Locale.ROOT)) {
+                        case "keep_inv" -> { next = !gr.get(GameRules.KEEP_INVENTORY); gr.set(GameRules.KEEP_INVENTORY, next, server); label = "KeepInventory"; }
+                        case "mob_grief" -> { next = !gr.get(GameRules.MOB_GRIEFING); gr.set(GameRules.MOB_GRIEFING, next, server); label = "MobGriefing"; }
+                        case "mob_spawn" -> { next = !gr.get(GameRules.SPAWN_MOBS); gr.set(GameRules.SPAWN_MOBS, next, server); label = "MobSpawning"; }
+                        case "pvp" -> { next = !gr.get(GameRules.PVP); gr.set(GameRules.PVP, next, server); label = "PvP"; }
+                        case "daylight" -> { next = !gr.get(GameRules.ADVANCE_TIME); gr.set(GameRules.ADVANCE_TIME, next, server); label = "Цикл дня"; }
+                        case "weather" -> { next = !gr.get(GameRules.ADVANCE_WEATHER); gr.set(GameRules.ADVANCE_WEATHER, next, server); label = "Смена погоды"; }
+                        default -> { return new Result(false, "Неизвестное правило: " + a1); }
+                    }
+                    recordAudit(actor, "gamerule " + label + "=" + next);
+                    return new Result(true, label + ": " + (next ? "ВКЛ" : "ВЫКЛ"));
+                }
+                case "nether_toggle" -> {
+                    String cmd = WorldModule.netherOpen() ? "cmworld nether close confirm" : "cmworld nether open confirm";
+                    String out = runCommand(server, actor, cmd);
+                    return new Result(true, out.isEmpty() ? "Статус Незера переключён." : out);
+                }
+                case "end_toggle" -> {
+                    String cmd = WorldModule.endOpen() ? "cmworld end close confirm" : "cmworld end open confirm";
+                    String out = runCommand(server, actor, cmd);
+                    return new Result(true, out.isEmpty() ? "Статус Энда переключён." : out);
+                }
+                case "border_set" -> {
+                    int radius;
+                    try { radius = Math.clamp(Integer.parseInt(a1), 100, 100000); }
+                    catch (NumberFormatException ex) { return new Result(false, "Укажите радиус (число от 100 до 100000)."); }
+                    String out = runCommand(server, actor, "cmworld border set " + radius + " confirm");
+                    overworld.getWorldBorder().setSize(radius * 2.0);
+                    recordAudit(actor, "border=" + radius);
+                    return new Result(true, out.isEmpty() ? "Граница мира: радиус " + radius + " блоков." : out);
+                }
+                case "purge_drops" -> {
+                    int count = 0;
+                    for (ServerLevel lvl : server.getAllLevels()) {
+                        List<Entity> kill = new ArrayList<>();
+                        for (Entity e : lvl.getAllEntities()) {
+                            if (e instanceof ItemEntity) kill.add(e);
+                        }
+                        for (Entity e : kill) { e.discard(); count++; }
+                    }
+                    recordAudit(actor, "purge_drops=" + count);
+                    return new Result(true, "Удалено лежащих предметов: " + count);
+                }
+                case "purge_hostiles" -> {
+                    int count = 0;
+                    RiftService rift = RiftService.get();
+                    Entity boss = rift != null ? rift.bossMob() : null;
+                    for (ServerLevel lvl : server.getAllLevels()) {
+                        List<Entity> kill = new ArrayList<>();
+                        for (Entity e : lvl.getAllEntities()) {
+                            if (!(e instanceof Monster)) continue;
+                            if (e == boss) continue;
+                            if (e.hasCustomName()) continue;
+                            if (e instanceof TamableAnimal || e instanceof Villager || e instanceof CopperGolem) continue;
+                            if (e.getClass().getName().contains("me.copimine.")) continue;
+                            kill.add(e);
+                        }
+                        for (Entity e : kill) { e.discard(); count++; }
+                    }
+                    recordAudit(actor, "purge_hostiles=" + count);
+                    return new Result(true, "Безопасно очищено обычных враждебных мобов: " + count);
+                }
+
+                // ===== TAB 3: EVENT & BOSS =====
+                case "ev_cmd" -> {
+                    if (a1.isEmpty()) return new Result(false, "Пустая команда ивента.");
+                    String out = runCommand(server, actor, "cmevent " + a1);
+                    return new Result(true, out.isEmpty() ? "Выполнено: /cmevent " + a1 : out);
+                }
+                case "ev_tp_arena" -> {
+                    RiftService rift = RiftService.get();
+                    if (rift != null && rift.arena() != null) {
+                        var ar = rift.arena();
+                        actor.teleportTo(overworld, ar.x() + 0.5, ar.y() + 2.0, ar.z() + 0.5, Set.of(), 0f, 0f, false);
+                        return new Result(true, "Телепорт на арену Разлома.");
+                    }
+                    return new Result(false, "Арена Разлома не задана.");
+                }
+
+                // ===== TAB 4: BREWING =====
+                case "brew_cmd" -> {
+                    String out = runCommand(server, actor, "cmbrew " + a1);
+                    return new Result(true, out.isEmpty() ? "Выполнено: /cmbrew " + a1 : out);
+                }
+                case "brew_tp_nearest" -> {
+                    BrewLabModule lab = BrewLabModule.instance();
+                    if (lab == null) return new Result(false, "Модуль варки не активен.");
+                    BlockPos near = lab.nearestStillAnchor(actor.level(), actor.blockPosition());
+                    if (near == null) return new Result(false, "В текущем мире нет активных заводов варки.");
+                    actor.teleportTo(actor.level(), near.getX() + 0.5, near.getY() + 1.5, near.getZ() + 0.5, Set.of(), actor.getYRot(), actor.getXRot(), false);
+                    return new Result(true, "Телепорт к заводу: " + near.getX() + ", " + near.getY() + ", " + near.getZ());
+                }
+                case "brew_kit" -> {
+                    give(actor, new ItemStack(Items.CAULDRON, 4));
+                    give(actor, new ItemStack(Items.MAGMA_BLOCK, 4));
+                    giveId(actor, "waxed_cut_copper", 64);
+                    giveId(actor, "waxed_chiseled_copper", 8);
+                    giveId(actor, "lightning_rod", 32);
+                    give(actor, new ItemStack(Items.LEVER, 16));
+                    give(actor, new ItemStack(Items.ITEM_FRAME, 8));
+                    give(actor, new ItemStack(Items.CLOCK, 8));
+                    give(actor, new ItemStack(Items.DEEPSLATE_BRICK_WALL, 16));
+                    giveId(actor, "waxed_copper_grate", 4);
+                    give(actor, new ItemStack(Items.BARREL, 4));
+                    give(actor, new ItemStack(Items.IRON_INGOT, 8));
+                    give(actor, new ItemStack(Items.WATER_BUCKET, 1));
+                    recordAudit(actor, "brew_kit");
+                    return new Result(true, "Выдан полный комплект деталей для завода варки.");
+                }
+
+                // ===== TAB 5: MODERATION & CHAT =====
+                case "chat_mute_toggle" -> {
+                    globalChatMuted = !globalChatMuted;
+                    Component notice = Component.literal(globalChatMuted
+                        ? "§e[Чат] §7Общий чат временно приостановлен администрацией."
+                        : "§a[Чат] §7Общий чат снова открыт.");
+                    for (ServerPlayer p : server.getPlayerList().getPlayers()) p.sendSystemMessage(notice);
+                    recordAudit(actor, "global_chat_mute=" + globalChatMuted);
+                    return new Result(true, "Общий чат: " + (globalChatMuted ? "ПРИОСТАНОВЛЕН" : "ОТКРЫТ"));
+                }
+                case "chat_clear" -> {
+                    Component blank = Component.literal(" ");
+                    for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                        for (int i = 0; i < 40; i++) p.sendSystemMessage(blank);
+                        p.sendSystemMessage(Component.literal("§7Чат очищен администратором."));
+                    }
+                    recordAudit(actor, "chat_clear");
+                    return new Result(true, "Чат очищен у всех игроков.");
+                }
+
+                // ===== TAB 6: PLUGINS & UNIVERSAL SERVER COMMAND =====
+                case "server_cmd" -> {
+                    String cmd = a1.trim();
+                    while (cmd.startsWith("/")) cmd = cmd.substring(1).trim();
+                    if (cmd.isEmpty()) return new Result(false, "Введите команду.");
+                    if(!Set.of("list","spark tps","spark health","cmelection status","bluemap","cmmap list","cmeco status","cmshop","cmadmin blocks","grim alerts","cmnarcotics reload","lp editor","lp sync").contains(cmd))
+                        return new Result(false,"Через панель доступны только зарегистрированные действия модулей.");
+                    String out = runCommand(server, actor, cmd);
+                    return new Result(true, out.isEmpty() ? "Выполнено: /" + cmd : clip(out, 200));
+                }
+
+                default -> {
+                    return new Result(false, "Неизвестное действие: " + act);
+                }
+            }
+        } catch (Throwable t) {
+            return new Result(false, "Ошибка: " + t.getMessage());
+        }
+    }
+
+    private static void openInventoryPanel(ServerPlayer admin,ServerPlayer target,boolean ender) {
+        Container backing=ender?target.getEnderChestInventory():target.getInventory();
+        Container proxy=new SimpleContainer(ender?27:54){
+            private boolean allowed(){
+                var mc=admin.level().getServer();
+                if(!isAdmin(mc,admin)||!SupremeAdmins.hasVerifiedSession(target)||target.isRemoved())return false;
+                return target==admin||(!SupremeAdmins.isSupremeUuid(target.getUUID()) &&
+                        (!mc.getPlayerList().isOp(target.nameAndId())||SupremeAdmins.isSupreme(admin)));
+            }
+            private int index(int s){if(ender)return s>=0&&s<27?s:-1;if(s>=0&&s<36)return s;return s>=45&&s<=49?36+s-45:-1;}
+            @Override public ItemStack getItem(int s){int i=index(s);return i>=0&&allowed()?backing.getItem(i):ItemStack.EMPTY;}
+            @Override public ItemStack removeItem(int s,int n){int i=index(s);return i>=0&&allowed()?backing.removeItem(i,n):ItemStack.EMPTY;}
+            @Override public ItemStack removeItemNoUpdate(int s){int i=index(s);return i>=0&&allowed()?backing.removeItemNoUpdate(i):ItemStack.EMPTY;}
+            @Override public void setItem(int s,ItemStack stack){int i=index(s);if(i>=0&&allowed()){backing.setItem(i,stack);backing.setChanged();}}
+            @Override public void setChanged(){if(allowed())backing.setChanged();}
+            @Override public boolean stillValid(Player p){return p==admin&&allowed();}
+            @Override public boolean canPlaceItem(int s,ItemStack value){return index(s)>=0&&allowed();}
+        };
+        admin.openMenu(new SimpleMenuProvider((id,inv,p)->new ChestMenu(ender?net.minecraft.world.inventory.MenuType.GENERIC_9x3:net.minecraft.world.inventory.MenuType.GENERIC_9x6,id,inv,proxy,ender?3:6){
+            @Override protected net.minecraft.world.inventory.Slot addSlot(net.minecraft.world.inventory.Slot original){
+                if(original.container!=proxy)return super.addSlot(original);
+                return super.addSlot(new net.minecraft.world.inventory.Slot(proxy,original.getContainerSlot(),original.x,original.y,original.getSection()){
+                    @Override public boolean mayPlace(ItemStack item){return proxy.canPlaceItem(getContainerSlot(),item)&&proxy.stillValid(admin);}
+                    @Override public boolean mayPickup(Player viewer){return proxy.stillValid(viewer)&&super.mayPickup(viewer);}
+                });
+            }
+        },
+              Component.literal((ender?"Эндер-сундук: ":"Инвентарь: ")+target.getGameProfile().name())));
+    }
+
+    private static String runCommand(MinecraftServer server, ServerPlayer actor, String cmd) {
+        List<String> out = new ArrayList<>();
+        CommandSource collector = new CommandSource() {
+            @Override
+            public void sendSystemMessage(Component msg) {
+                if (msg != null && out.size() < 6) {
+                    String s = msg.getString();
+                    if (s != null && !s.isBlank()) out.add(s);
+                }
+            }
+            @Override public boolean acceptsSuccess() { return true; }
+            @Override public boolean acceptsFailure() { return true; }
+            @Override public boolean shouldInformAdmins() { return true; }
+        };
+        CommandSourceStack stack = (actor!=null ? actor.createCommandSourceStack() : server.createCommandSourceStack()).withSource(collector);
+        recordAudit(actor, "/" + clip(cmd, 60));
+        final boolean[] succeeded={false};
+        server.getCommands().performPrefixedCommand(stack.withCallback((success,result)->{if(success)succeeded[0]=true;}), cmd);
+        if(!succeeded[0])throw new IllegalStateException(out.isEmpty()?"Действие не выполнено.":clip(String.join(" | ",out),160));
+        return String.join(" | ", out);
+    }
+
+    public static AdminHubWire.SyncFrame buildSnapshot(MinecraftServer server, int openTab) {
+        double mspt = server.getAverageTickTimeNanos() / 1_000_000.0;
+        if (!Double.isFinite(mspt) || mspt < 0.0) mspt = 0.0;
+        float tps = (float) Math.clamp(mspt <= 50.0 ? 20.0 : 1000.0 / mspt, 0.0, 20.0);
+        Runtime rt = Runtime.getRuntime();
+        int heapUsed = (int) ((rt.totalMemory() - rt.freeMemory()) / (1024 * 1024));
+        int heapMax = (int) (rt.maxMemory() / (1024 * 1024));
+
+        var list = server.getPlayerList().getPlayers();
+        int admins = 0;
+        List<AdminHubWire.PlayerRow> rows = new ArrayList<>(list.size());
+        for (ServerPlayer p : list) {
+            boolean sup = SupremeAdmins.isSupreme(p);
+            boolean op = isAdmin(server, p);
+            if (op) admins++;
+            boolean authOk = true;
+            try { authOk = AuthModule.isAuthenticated(p); } catch (Throwable ignored) {}
+            int vl = 0;
+            try { vl = ServerCheatGuard.playerTotalVl(p.getUUID()); } catch (Throwable ignored) {}
+            rows.add(new AdminHubWire.PlayerRow(
+                p.getGameProfile().name(),
+                p.getUUID().toString(),
+                p.getHealth(),
+                p.getMaxHealth(),
+                p.getFoodData().getFoodLevel(),
+                p.connection == null ? 0 : p.connection.latency(),
+                p.gameMode.getGameModeForPlayer().getName(),
+                p.level().dimension().identifier().getPath(),
+                p.getBlockX(), p.getBlockY(), p.getBlockZ(),
+                FROZEN.containsKey(p.getUUID()),
+                MUTED.contains(p.getUUID()),
+                VANISHED.contains(p.getUUID()),
+                op, sup, vl, authOk
+            ));
+        }
+
+        ServerLevel ow = server.overworld();
+        var gr = ow.getGameRules();
+        String diff = server.getWorldData().getDifficulty().getSerializedName();
+
+        String evPhase = "IDLE";
+        int evWave = 0;
+        float bossHp = 0f, bossMaxHp = 0f;
+        try {
+            RiftService rift = RiftService.get();
+            if (rift != null) {
+                evPhase = rift.phase() != null ? rift.phase().name() : "IDLE";
+                evWave = rift.wave();
+                var boss = rift.bossMob();
+                if (boss != null && boss.isAlive()) {
+                    bossHp = boss.getHealth();
+                    bossMaxHp = boss.getMaxHealth();
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        int stills = 0;
+        try {
+            BrewLabModule lab = BrewLabModule.instance();
+            if (lab != null) stills = lab.activeStillCount();
+        } catch (Throwable ignored) {}
+
+        int bans = server.getPlayerList().getBans().getEntries().size();
+
+        int modMask = 0;
+        var fl = FabricLoader.getInstance();
+        if (fl.isModLoaded("grimac")) modMask |= AdminHubWire.SyncFrame.MOD_GRIM;
+        if (fl.isModLoaded("luckperms")) modMask |= AdminHubWire.SyncFrame.MOD_LUCKPERMS;
+        if (fl.isModLoaded("bluemap")) modMask |= AdminHubWire.SyncFrame.MOD_BLUEMAP;
+        if (fl.isModLoaded("spark")) modMask |= AdminHubWire.SyncFrame.MOD_SPARK;
+        if (fl.isModLoaded("voicechat")) modMask |= AdminHubWire.SyncFrame.MOD_VOICECHAT;
+        if (fl.isModLoaded("servercore")) modMask |= AdminHubWire.SyncFrame.MOD_SERVERCORE;
+        if (fl.isModLoaded("antixray")) modMask |= AdminHubWire.SyncFrame.MOD_ANTIXRAY;
+        if (fl.isModLoaded("copimine-photo-maps") || fl.isModLoaded("copimine_photo_maps")) modMask |= AdminHubWire.SyncFrame.MOD_PHOTOMAPS;
+
+        String president = "";
+        try {
+            var reply = ElectionModule.publicBridge();
+            if (reply != null && reply.data() instanceof Map<?, ?> map) {
+                Object pres = map.get("presidentName");
+                if (pres == null) pres = map.get("president_name");
+                if (pres instanceof String s && !s.isBlank()) president = s.trim();
+            }
+        } catch (Throwable ignored) {}
+
+        List<AdminHubWire.AppealRow> appeals = loadRecentAppeals(server);
+        List<String> feed;
+        synchronized (AUDIT_FEED) { feed = List.copyOf(AUDIT_FEED); }
+
+        return new AdminHubWire.SyncFrame(
+            openTab,
+            tps,
+            (float) mspt,
+            heapUsed,
+            heapMax,
+            list.size(),
+            server.getMaxPlayers(),
+            admins,
+            Math.max(0L, (System.currentTimeMillis() - STARTED_MS) / 1000L),
+            diff,
+            ow.getGameTime() % 24000L,
+            ow.isRaining(),
+            ow.isThundering(),
+            WorldModule.netherOpen(),
+            WorldModule.endOpen(),
+            WorldModule.radius(),
+            server.getPlayerList().isUsingWhitelist(),
+            gr.get(GameRules.PVP),
+            gr.get(GameRules.KEEP_INVENTORY),
+            gr.get(GameRules.MOB_GRIEFING),
+            gr.get(GameRules.SPAWN_MOBS),
+            gr.get(GameRules.ADVANCE_TIME),
+            gr.get(GameRules.ADVANCE_WEATHER),
+            globalChatMuted,
+            evPhase,
+            evWave,
+            bossHp,
+            bossMaxHp,
+            stills,
+            bans,
+            modMask,
+            president,
+            rows,
+            appeals,
+            feed
+        );
+    }
+
+    private static List<AdminHubWire.AppealRow> loadRecentAppeals(MinecraftServer server) {
+        List<AdminHubWire.AppealRow> out = new ArrayList<>();
+        try {
+            Path dir = AppealDossier.appealsDir(server);
+            if (!Files.isDirectory(dir)) return out;
+            try (var stream = Files.list(dir)) {
+                List<Path> files = stream
+                    .filter(p -> p.getFileName().toString().endsWith(".json"))
+                    .sorted((a, b) -> {
+                        try { return Files.getLastModifiedTime(b).compareTo(Files.getLastModifiedTime(a)); }
+                        catch (Throwable t) { return 0; }
+                    })
+                    .limit(16)
+                    .toList();
+                for (Path f : files) {
+                    try {
+                        JsonObject o = JsonParser.parseString(Files.readString(f, StandardCharsets.UTF_8)).getAsJsonObject();
+                        String code = o.has("appealCode") ? o.get("appealCode").getAsString() : f.getFileName().toString();
+                        String player = o.has("playerName") ? o.get("playerName").getAsString() : "?";
+                        String rule = o.has("ruleCode") ? o.get("ruleCode").getAsString() : "";
+                        String created = o.has("createdAt") ? o.get("createdAt").getAsString() : "";
+                        if (created.length() > 16) created = created.substring(0, 16).replace('T', ' ');
+                        out.add(new AdminHubWire.AppealRow(code, player, rule, created));
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static void sendSnapshot(MinecraftServer server, ServerPlayer player, int openTab) {
+        try {
+            if (ServerPlayNetworking.canSend(player, AdminHubWire.SyncFrame.ID)) {
+                ServerPlayNetworking.send(player, buildSnapshot(server, openTab));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void sendFeedback(ServerPlayer player, boolean ok, String msg) {
+        try {
+            if (ServerPlayNetworking.canSend(player, AdminHubWire.FeedbackFrame.ID)) {
+                ServerPlayNetworking.send(player, new AdminHubWire.FeedbackFrame(ok, msg));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static ServerPlayer findOnline(MinecraftServer server, String name) {
+        if (name == null || name.isBlank()) return null;
+        ServerPlayer exact = server.getPlayerList().getPlayerByName(name);
+        if (exact != null) return exact;
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            if (p.getGameProfile().name().equalsIgnoreCase(name)) return p;
+        }
+        return null;
+    }
+
+    private static void give(ServerPlayer p, ItemStack stack) {
+        if (stack.isEmpty()) return;
+        if (!p.getInventory().add(stack)) {
+            p.level().addFreshEntity(new ItemEntity(p.level(), p.getX(), p.getY() + 0.5, p.getZ(), stack));
+        }
+    }
+
+    private static void giveId(ServerPlayer p, String path, int count) {
+        var item = BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace(path));
+        if (item != null && item != Items.AIR) give(p, new ItemStack(item, count));
+    }
+
+    private static void recordAudit(ServerPlayer actor, String action) {
+        recordAudit((actor == null ? "SERVER" : actor.getGameProfile().name()) + ": " + action);
+    }
+
+    private static void recordAudit(String entry) {
+        String stamped = TIME_FMT.format(Instant.now()) + " " + clip(entry, 120);
+        synchronized (AUDIT_FEED) {
+            AUDIT_FEED.addFirst(stamped);
+            while (AUDIT_FEED.size() > 16) AUDIT_FEED.removeLast();
+        }
+    }
+
+    private static String clip(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    }
+}

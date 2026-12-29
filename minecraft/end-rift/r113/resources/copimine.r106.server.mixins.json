@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.fabric.r106mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "SupremeAdminBanGuardMixin",
+    "SupremeAdminIpBanGuardMixin",
+    "AntiCheatPacketMixin",
+    "AntiCheatStateMixin",
+    "AntiCheatGameModeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -144,6 +144,13 @@ public final class SignedAdminTrial107 implements DedicatedServerModInitializer 
                 ok(AdminHubServer.executeAction(server,sudo,"return_visit","","","").ok()&&!sudo.isSpectator()&&sudo.position().distanceToSqr(origin)<0.001,"return");
                 ok(!AdminHubServer.executeAction(server,sudo,"return_visit","","","").ok(),"consumed return");
                 ok(AdminHubServer.buildSnapshot(server,7).openTab()==7,"dungeon tab");
+                sudo.connection.handleCustomPayload(new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket(
+                    new net.fabricmc.fabric.impl.networking.RegistrationPayload(net.fabricmc.fabric.impl.networking.RegistrationPayload.REGISTER,
+                    java.util.List.of(AdminHubWire.SyncFrame.ID.id(),me.copimine.fabric.dungeon.EditorFrame.ID.id()))));
+                run(server,"admin");run(server,"cmhub players");run(server,"cmhub dungeon");
+                var opened=new java.util.ArrayList<Integer>();
+                for(var msg:chSudo.outboundMessages())if(msg instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket cp&&cp.payload() instanceof AdminHubWire.SyncFrame f)opened.add(f.openTab());
+                ok(opened.equals(java.util.List.of(0,1,7)),"admin screen routing "+opened);
                 var ctx=sudo.createCommandSourceStack();
                 for(String op:java.util.List.of("cmroute","cmdungeon pos1","cmdungeon pos2","cmdungeon expand east 1","cmdungeon shift 0 1 0","cmdungeon room set qa109","cmdungeon room show qa109","cmdungeon room disable qa109","cmdungeon room enable qa109","cmdungeon room remove qa109")){
                     boolean[] result={false};server.getCommands().performPrefixedCommand(ctx.withCallback((success,count)->result[0]=success&&count>0),op);
@@ -245,6 +252,13 @@ public final class SignedAdminTrial107 implements DedicatedServerModInitializer 
                 for(String op:java.util.List.of("cmdungeon expand up 2","cmdungeon shift 3 0 0","cmdungeon gate set qa109",
                         "cmdungeon shift 0 0 3","cmdungeon entry set qa109","cmdungeon entry disable qa109",
                         "cmdungeon entry enable qa109","cmdungeon gate close qa109"))run(server,op);
+                run(server,"cmdungeon editor");
+                boolean found=false;
+                for(var msg:chSudo.outboundMessages())if(msg instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket cp&&cp.payload() instanceof me.copimine.fabric.dungeon.EditorFrame f){
+                    found=f.names().containsAll(java.util.List.of("GATE.qa109:1","ENTRY.qa109:1"))&&f.boxes().size()==2;
+                }
+                ok(found,"editor payload with active pair");
+                System.out.println("HUB109 PASS admin=0 players=1 dungeon=7 editor=paired");
                 releaseTick=tick+24;step=3;return;
             }
             if(step==3 && tick>=releaseTick){

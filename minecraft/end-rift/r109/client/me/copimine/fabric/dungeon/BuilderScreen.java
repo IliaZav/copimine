@@ -2,6 +2,7 @@ package me.copimine.fabric.dungeon;
 
 import java.util.*;
 import me.copimine.client.admin.WorkshopScreen;
+import me.copimine.client.admin.AdminHubClient;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.*;
 
@@ -13,13 +14,13 @@ final class BuilderScreen extends WorkshopScreen {
         "Выдели пустой проём толщиной в один блок.","Имя должно совпадать с воротами.","Защита от установки и разрушения блоков.",
         "Границы одного зала.","Проход между залами.","Область входа игрока.","Выход после прохождения.",
         "Область появления мобов.","Граница срабатывания события.","Скрытая область.","Область волны.","Зона звука.","Сохранённая точка пути.","Область камеры."};
-    private static final String[] PAGES={"Объекты","Тип зоны","Границы","Сдвиг","Действия","План","Админка"};
-    private static final Item[] ICONS={Items.BOOK,Items.COMPASS,Items.BLAZE_ROD,Items.ENDER_PEARL,Items.REDSTONE,Items.MAP,Items.COMMAND_BLOCK};
+    private static final String[] PAGES={"Объекты","Тип зоны","Границы","Сдвиг","Действия","План","Ядро","Админка"};
+    private static final Item[] ICONS={Items.BOOK,Items.COMPASS,Items.BLAZE_ROD,Items.ENDER_PEARL,Items.REDSTONE,Items.MAP,Items.END_CRYSTAL,Items.COMMAND_BLOCK};
     private static int kind=3,page=0,step=1;
     private static String id="",dimension="";
     private static java.lang.ref.WeakReference<Object> owner=new java.lang.ref.WeakReference<>(null);
     private final EditorFrame frame;
-    private String filter="";
+    private String filter="",participants="10";
     private static boolean expand;
     BuilderScreen(EditorFrame frame){
         super("Редактор данжа");this.frame=frame;
@@ -41,14 +42,15 @@ final class BuilderScreen extends WorkshopScreen {
     private boolean exists(){return frame.names().contains(key()+":0")||enabled();}
     private boolean enabled(){return frame.names().contains(key()+":1");}
     @Override protected String heading(){return "Данж   /   "+PAGES[page];}
-    @Override protected String caption(){return NAMES[kind]+"   ·   "+(id.isEmpty()?"новая область":id)+"    /    "+dimension.replace("minecraft:","");}
+    @Override protected String caption(){return page==6?"Галерея → Крипта → Ядро → Печати":NAMES[kind]+"   ·   "+(id.isEmpty()?"новая область":id)+"    /    "+dimension.replace("minecraft:","");}
     @Override protected void controls(){
+        if(page==6)field("Размер группы · 1–64",participants,2,s->participants=s);
         if(page==0)field("Найти по имени или типу",filter,40,s->filter=s);
         if(page==2||page==4&&!exists())field("Имя области · a-z, 0-9, _ и -",id,40,s->id=s.trim().toLowerCase(Locale.ROOT));
     }
-    private void go(int p){if(p==6){command("cmhub dungeon");return;}page=p;reset();}
-    @Override protected void menu(){for(int i=0;i<7;i++){int j=i;nav(i,7,ICONS[i],PAGES[i],page==i,()->go(j));}}
-    @Override protected void navigate(int delta){go(Math.floorMod(page+delta,6));}
+    private void go(int p){if(p==7){command("cmhub");return;}page=p;reset();}
+    @Override protected void menu(){for(int i=0;i<8;i++){int j=i;nav(i,8,ICONS[i],PAGES[i],page==i,()->go(j));}}
+    @Override protected void navigate(int delta){go(Math.floorMod(page+delta,7));}
     private void issue(String cmd,boolean stay){
         command("cmdungeon "+cmd);
         if(stay)command("cmdungeon editor");else onClose();
@@ -90,6 +92,17 @@ final class BuilderScreen extends WorkshopScreen {
         var cells=new ArrayList<Choice>();
         int cols=wide>=390?3:2;
         if(page==5){plan();return;}
+        if(page==6){
+            info("1   Наведи прицел на пол у печатей.",WHITE);
+            info("2   Введи размер группы и поставь ядро.",WHITE);
+            String count=participants.strip();
+            cells.add(choice("Проверить ядро",GREEN,()->AdminHubClient.sendAction("ev_cmd","","core status","")));
+            cells.add(choice("Поставить ядро",GOLD,count.matches("[1-9]|[1-5][0-9]|6[0-4]")?()->ask("Поставить ядро под прицелом для "+count+" игроков?",()->AdminHubClient.sendAction("ev_cmd","","core set "+count,"")):null));
+            cells.add(choice("Мой маршрут",WHITE,()->{onClose();command("cmroute");}));
+            cells.add(choice("Волны и босс",WHITE,()->command("cmhub event")));
+            cells.add(choice("Удалить ядро",RED,()->ask("Остановить попытку и удалить ядро? Взносы сбросятся.",()->AdminHubClient.sendAction("ev_cmd","","core delete",""))));
+            grid(cells,2);return;
+        }
         if(page==0){
             info("Сохранено в этом мире · "+frame.names().size(),DIM);
             cells.add(choice("+ Создать область",GREEN,()->{id="";go(1);}));

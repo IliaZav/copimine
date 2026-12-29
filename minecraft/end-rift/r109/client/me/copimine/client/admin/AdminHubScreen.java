@@ -6,12 +6,12 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
 
 public final class AdminHubScreen extends WorkshopScreen {
-    static final String[] TITLES={"Обзор","Игроки","Мир","Разлом","Варка","Модерация","Модули","Данж"};
+    static final String[] TITLES={"Обзор","Игроки","Мир","Разлом","Варка","Модерация","Модули","Сервер"};
     static final Item[] ICONS={Items.COMPASS,Items.PLAYER_HEAD,Items.GRASS_BLOCK,Items.END_CRYSTAL,
         Items.CAULDRON,Items.SHIELD,Items.COMMAND_BLOCK,Items.BLAZE_ROD};
     private AdminHubWire.SyncFrame data;
     private int tab,group,ticks;
-    private String selected="",query="",value="",reason="",size="10",nonce="",dimension="";
+    private String selected="",query="",value="",reason="",nonce="",dimension="";
     private long expires;
     private final List<Choice> cells=new ArrayList<>();
     public AdminHubScreen(AdminHubWire.SyncFrame frame){
@@ -27,8 +27,9 @@ public final class AdminHubScreen extends WorkshopScreen {
     }
     private void open(int id){tab=Math.clamp(id,0,7);group=0;selected="";value=reason="";reset();}
     private void section(int id){group=id;value="";reset();}
-    @Override protected void navigate(int delta){open(Math.floorMod(tab+delta,8));}
-    @Override protected void menu(){for(int i=0;i<8;i++){int id=i;nav(i,8,ICONS[i],TITLES[i],tab==i,()->open(id));}}
+    @Override protected void navigate(int delta){for(int i=0;i<8;i++)if(ORDER[i]==tab){open(ORDER[Math.floorMod(i+delta,8)]);return;}}
+    private static final int[] ORDER={0,1,7,2,5,3,4,6};
+    @Override protected void menu(){for(int i=0;i<8;i++){int id=ORDER[i];nav(i,8,ICONS[id],TITLES[id],tab==id,()->open(id));}}
     private AdminHubWire.PlayerRow player(){
         for(var p:data.players())if(p.uuid().equals(selected))return p;return null;
     }
@@ -41,7 +42,7 @@ public final class AdminHubScreen extends WorkshopScreen {
             case 4->"Собрано установок · "+data.activeStills();
             case 5->"Баны "+data.bannedCount()+"    Заявки "+data.appeals().size();
             case 6->"Серверные инструменты и журнал действий";
-            case 7->"Галерея  →  Крипта  →  Ядро  →  Печати";
+            case 7->"Сервер работает "+data.uptimeSec()/3600+" ч "+data.uptimeSec()/60%60+" мин    ·    "+data.onlineCount()+" онлайн";
             default->"Игроки "+data.onlineCount()+" / "+data.maxPlayers()+"    Администраторы "+data.adminCount();
         };
     }
@@ -57,9 +58,10 @@ public final class AdminHubScreen extends WorkshopScreen {
         if(tab==1&&selected.isEmpty())field("Поиск по нику",query,32,s->query=s);
         if(tab==1&&!selected.isEmpty()&&(group==0||group==2))
             field(group==0?"Текст личного сообщения":"Причина предупреждения или санкции",reason,140,s->reason=s);
-        if(tab==2&&group==2)field("Радиус границы · 1000–100000",value,8,s->value=s);
-        if(tab==5)field("Ник или UUID для снятия бана",value,40,s->value=s);
-        if(tab==7)field("Расчётное число участников · 1–64",size,2,s->size=s);
+        if(tab==7&&group==1)field("Радиус границы · 1000–100000",value,8,s->value=s);
+        if(tab==5&&group==0)field("Ник или UUID для снятия бана",value,40,s->value=s);
+        if(tab==5&&group==1)field("Объявление для всех игроков",value,150,s->value=s);
+        if(tab==7&&group==0)field("Поиск по списку или ник для добавления",value,16,s->value=s);
     }
     private void send(String code,String target,String a,String b){AdminHubClient.sendAction(code,target,a,b);}
     public void offerDimension(AdminHubWire.ConfirmDimension notice){
@@ -127,14 +129,27 @@ public final class AdminHubScreen extends WorkshopScreen {
     }
     private static String mode(String key){return switch(key.toLowerCase(Locale.ROOT)){
         case "survival"->"Выживание";case "adventure"->"Приключение";case "creative"->"Творчество";case "spectator"->"Зритель";default->key;};}
+    private boolean match(String s){return s.toLowerCase(Locale.ROOT).contains(value.strip().toLowerCase(Locale.ROOT));}
+    private void metric(int col,String title,String val,double fraction,int color){
+        int stride=(wide+4)/3,a=x+stride*col;
+        area(a,caret,stride-4,33,RAIL);
+        text(title,a+5,caret+4,stride-13,DIM);text(val,a+5,caret+17,stride-13,color);
+        area(a,caret+31,stride-4,2,LINE);
+        area(a,caret+31,Math.max(1,(int)((stride-4)*Math.max(0,Math.min(1,fraction)))),2,color);
+    }
     private String state(String label,boolean on){return label+" · "+(on?"вкл":"выкл");}
     @Override protected void content(){
         cells.clear();int cols=wide>=430?3:2;
         switch(tab){
             case 0->{
-                info(String.format(Locale.ROOT,"%.1f TPS    %.1f мс/тик    %d / %d МБ",data.tps(),data.mspt(),data.heapUsedMb(),data.heapMaxMb()),GREEN);
+                metric(0,"Игроки",data.onlineCount()+" / "+data.maxPlayers(),data.onlineCount()/(double)Math.max(1,data.maxPlayers()),GREEN);
+                metric(1,"Сервер",String.format(Locale.ROOT,"%.1f TPS",data.tps()),data.tps()/20.,data.tps()<18?RED:GREEN);
+                double ram=data.heapUsedMb()/(double)Math.max(1,data.heapMaxMb());
+                metric(2,"Память",Math.round(ram*100)+" %",ram,ram>.85?RED:GOLD);caret+=38;
+                info(String.format(Locale.ROOT,"%.1f мс/тик   ·   %d / %d МБ   ·   %d ч %d мин",data.mspt(),data.heapUsedMb(),data.heapMaxMb(),data.uptimeSec()/3600,data.uptimeSec()/60%60),DIM);
                 info("Разлом · "+phase(),GOLD);
-                item("Игроки",GREEN,()->open(1));item("Маршрут данжа",GREEN,()->open(7));item("Управление боем",GREEN,()->open(3));
+                item("Игроки",GREEN,()->open(1));item("Доступ",GREEN,()->open(7));item("Правила мира",GREEN,()->{open(2);section(1);});
+                item("Модерация",WHITE,()->open(5));item("Управление боем",WHITE,()->open(3));item("Открыть данж",WHITE,()->command("cmdungeon editor"));
                 action("Объявление","broadcast",value,true);action("На весь экран","title_all",value,true);
                 action("После слежки · назад","return_visit","",false);action("Сохранить мир","save_all","",true);item("Журнал",WHITE,()->{open(6);section(1);});
             }
@@ -153,9 +168,9 @@ public final class AdminHubScreen extends WorkshopScreen {
                     action(data.endOpen()?"Закрыть Энд":"Открыть Энд","end_toggle","",false);
                     action(data.netherOpen()?"Закрыть Незер":"Открыть Незер","nether_toggle","",false);
                 }else{
-                    info("Радиус сейчас · "+data.borderRadius()+" блоков",DIM);
-                    action("Задать радиус","border_set",value,true);action(state("Белый список",data.whitelist()),"whitelist_toggle","",true);
-                    action("Очистить дроп","purge_drops","",true);action("Убрать монстров","purge_hostiles","",true);
+                    info("Доступ и обслуживание находятся в разделе «Сервер».",DIM);
+                    item("Белый список",GREEN,()->open(7));item("Граница мира",WHITE,()->{open(7);section(1);});
+                    item("Обслуживание",WHITE,()->{open(7);section(2);});
                 }
             }
             case 3->{
@@ -165,7 +180,7 @@ public final class AdminHubScreen extends WorkshopScreen {
                         info("Сбой · открой сводку и проверь арену.",GOLD);
                         info("Освободи проёмы перед восстановлением.",WHITE);
                     }else info("Сначала проверь ядро и допуск группы.",DIM);
-                    item("Данж и ядро",GREEN,()->open(7));ev("Сводка","status",false);
+                    item("Данж и ядро",GREEN,()->command("cmdungeon editor"));ev("Сводка","status",false);
                     ev("Продолжить","resume",true);item("Остановить",RED,()->ask("Завершить попытку и вернуть блоки арены?",()->send("ev_cmd","","stop","")));ev("Принудит. старт","start",true);
                     action("На арену","ev_tp_arena","",false);
                 }else if(group==1){
@@ -186,13 +201,26 @@ public final class AdminHubScreen extends WorkshopScreen {
                 for(int i=0;i<4;i++)action("Чертёж · "+types[i],"brew_cmd","blueprint "+i,false);
             }
             case 5->{
-                cells.add(choice("Разбанить",GOLD,()->{
-                    var id=value.strip();if(id.isEmpty()){showToast(false,"Нужен ник или UUID.");return;}
-                    ask("Снять бан · "+id+"?",()->send("pardon",id,"",""));
-                }));
-                action(data.globalChatMuted()?"Включить чат":"Выключить чат","chat_mute_toggle","",true);action("Очистить чат","chat_clear","",true);
-                item("Карточки игроков",WHITE,()->open(1));
-                for(var a:data.appeals())item(a.player()+" · "+a.rule(),DIM,()->showToast(true,a.code()+" · "+a.player()+" · "+a.created()+" · "+a.rule()));
+                tabs(new String[]{"Блокировки","Чат","Обращения"},group,this::section);
+                if(group==0){
+                    cols=1;
+                    String id=value.strip();
+                    if(!id.isEmpty())item("Снять бан · "+id,GOLD,()->ask("Снять бан · "+id+"?",()->send("pardon",id,"","")));
+                    for(var row:data.bans()){
+                        var r=row.split("[|]",3);if(r.length<3||!match(r[0])&&!match(r[1]))continue;
+                        cells.add(choice(r[0]+"   ·   "+r[2],"Снять блокировку "+r[0],WHITE,()->ask("Снять бан · "+r[0]+"? "+r[2],()->send("pardon",r[1],"",""))));
+                    }
+                    if(data.bans().isEmpty())info("Список блокировок пуст.",DIM);
+                    else if(data.bannedCount()>data.bans().size())info("Первые 128 · для остальных введи точный ник или UUID",GOLD);
+                    item("Карточки игроков",GREEN,()->open(1));
+                }else if(group==1){
+                    info(data.globalChatMuted()?"Общий чат отключён":"Общий чат открыт",GREEN);
+                    action(data.globalChatMuted()?"Включить чат":"Выключить чат","chat_mute_toggle","",true);action("Очистить чат","chat_clear","",true);
+                    action("Объявление","broadcast",value,true);action("На весь экран","title_all",value,true);
+                }else{
+                    cols=1;if(data.appeals().isEmpty())info("Обращений пока нет.",DIM);
+                    for(var a:data.appeals())item(a.player()+" · "+a.rule(),WHITE,()->showToast(true,a.code()+" · "+a.player()+" · "+a.created()+" · "+a.rule()));
+                }
             }
             case 6->{
                 tabs(new String[]{"Инструменты","Журнал"},group,this::section);
@@ -204,17 +232,30 @@ public final class AdminHubScreen extends WorkshopScreen {
                 }
             }
             case 7->{
-                info("1   Настрой залы и отметь границы.",WHITE);
-                info("2   Наведи прицел на пол возле печатей.",WHITE);
-                info("3   Задай число участников и поставь ядро.",WHITE);
-                item("Редактор данжа",GREEN,()->command("cmdungeon editor"));
-                item("Мой маршрут",GREEN,()->{onClose();command("cmroute");});
-                item("Поставить ядро",GOLD,()->{
-                    if(!size.matches("[1-9]|[1-5][0-9]|6[0-4]")){showToast(false,"Нужно число от 1 до 64.");return;}
-                    String count=size;ask("Установить ядро под прицелом? Расчёт на "+count+" чел.",()->send("ev_cmd","","core set "+count,""));
-                });
-                ev("Проверить ядро","core status",false);item("Волны и босс",WHITE,()->open(3));
-                item("Удалить ядро",RED,()->ask("Остановить попытку и удалить ядро? Личные взносы этой попытки сбросятся.",()->send("ev_cmd","","core delete","")));
+                tabs(new String[]{"Доступ","Граница","Обслуживание"},group,this::section);
+                if(group==0){
+                    cols=wide>=390?2:1;
+                    info((data.whitelist()?"Только по списку":"Свободный вход")+"   ·   "+data.allowed().size()+(data.allowed().size()==128?"+":"" )+" записей",GREEN);
+                    action(data.whitelist()?"Открыть вход":"Вход по списку","whitelist_toggle","",true);
+                    String name=value.strip();
+                    cells.add(choice("+ Добавить ник","Введи полный ник в поле сверху",GREEN,name.matches("[a-zA-Z0-9_]{1,16}")?()->ask("Добавить "+name+" в белый список?",()->send("allow_add","",name,"")):null));
+                    for(var row:data.allowed()){
+                        var r=row.split("[|]",2);if(r.length!=2||!match(r[0]))continue;
+                        cells.add(choice(r[0]+"   ·   убрать","Закрыть доступ по списку для "+r[0],WHITE,()->ask("Убрать "+r[0]+" из белого списка?",()->send("allow_remove","",r[0],r[1]))));
+                    }
+                }else if(group==1){
+                    info("Текущий радиус   "+data.borderRadius()+" блоков",GREEN);
+                    info("Новое значение   1 000 – 100 000",DIM);
+                    action("Задать радиус","border_set",value,true);
+                    action(data.endOpen()?"Закрыть Энд":"Открыть Энд","end_toggle","",false);
+                    action(data.netherOpen()?"Закрыть Незер":"Открыть Незер","nether_toggle","",false);
+                }else{
+                    info("Очистка затрагивает все миры сервера.",GOLD);
+                    action("Сохранить мир","save_all","",true);
+                    action("Очистить дроп","purge_drops","",true);action("Убрать монстров","purge_hostiles","",true);
+                    item("Модули",WHITE,()->open(6));item("Журнал",WHITE,()->{open(6);section(1);});
+                    item("Общий чат",WHITE,()->{open(5);section(1);});
+                }
             }
         }
         grid(cells,cols);

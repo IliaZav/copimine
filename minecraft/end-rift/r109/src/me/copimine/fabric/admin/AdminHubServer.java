@@ -117,7 +117,13 @@ public final class AdminHubServer {
                     int tabId = entry.getValue();
                     root.then(Commands.literal(entry.getKey()).executes(c -> openHub(c.getSource(), tabId) ? 1 : 0));
                 }
-                root.then(Commands.literal("dungeon").executes(c->openHub(c.getSource(),7)?1:0));
+                root.then(Commands.literal("server").executes(c->openHub(c.getSource(),7)?1:0));
+                root.then(Commands.literal("dungeon").executes(c->{
+                    var player=c.getSource().getPlayerOrException();
+                    var server=c.getSource().getServer();
+                    if(!isAdmin(server,player))return 0;
+                    server.getCommands().performPrefixedCommand(c.getSource(),"cmdungeon editor");return 1;
+                }));
                 disp.register(root);
             }
         });
@@ -229,12 +235,13 @@ public final class AdminHubServer {
         if (word == null) return TAB_OVERVIEW;
         return switch (word.toLowerCase(Locale.ROOT)) {
             case "1", "players", "player" -> TAB_PLAYERS;
-            case "2", "world", "server" -> TAB_WORLD;
+            case "2", "world" -> TAB_WORLD;
+            case "server" -> 7;
             case "3", "event", "boss", "rift" -> TAB_EVENT;
             case "4", "brew", "lab" -> TAB_BREW;
             case "5", "mod", "moderation", "ac", "anticheat" -> TAB_MODERATION;
             case "6", "plugins", "eco", "console" -> TAB_PLUGINS;
-            case "7","dungeon","editor" -> 7;
+            case "7","access","maintenance" -> 7;
             default -> TAB_OVERVIEW;
         };
     }
@@ -312,6 +319,32 @@ public final class AdminHubServer {
                     boolean next = !server.getPlayerList().isUsingWhitelist();
                     runCommand(server, actor, next ? "whitelist on" : "whitelist off");
                     return new Result(true, "Белый список: " + (next ? "ВКЛ" : "ВЫКЛ"));
+                }
+                case "allow_add","allow_remove" -> {
+                    if(actor==null||!a1.matches("[A-Za-z0-9_]{1,16}"))return new Result(false,"Укажи точный ник игрока.");
+                    var list=server.getPlayerList().getWhiteList();
+                    if(act.equals("allow_add")){
+                        var p=findOnline(server,a1);
+                        if(p!=null){
+                            if(!SupremeAdmins.hasVerifiedSession(p))return new Result(false,"Сначала дождись входа игрока.");
+                            if(list.get(p.nameAndId())!=null)return new Result(false,"Игрок уже в списке.");
+                            list.add(new net.minecraft.server.players.UserWhiteListEntry(p.nameAndId()));
+                        }else{
+                            runCommand(server,actor,"whitelist add "+a1);
+                        }
+                        if(Arrays.stream(server.getPlayerList().getWhiteListNames()).noneMatch(a1::equalsIgnoreCase))
+                            return new Result(false,"Профиль не найден. Проверь ник.");
+                    }else{
+                        var rows=list.getEntries().stream().map(e->e.getUser()).filter(p->p!=null&&p.name().equalsIgnoreCase(a1)).toList();
+                        if(rows.size()!=1)return new Result(false,"Не найдено точное совпадение.");
+                        var user=rows.getFirst();
+                        if(!user.id().toString().equals(a2))return new Result(false,"Список изменился. Обнови выбор.");
+                        if(SupremeAdmins.isSupreme(user)||server.getPlayerList().isOp(user)||user.id().equals(actor.getUUID()))
+                            return new Result(false,"Профиль администратора защищён.");
+                        list.remove(user);
+                    }
+                    recordAudit(actor,act+" "+a1);
+                    return new Result(true,(act.equals("allow_add")?"Доступ добавлен · ":"Запись удалена · ")+a1);
                 }
                 case "save_all" -> {
                     server.saveEverything(false, true, false);
@@ -938,7 +971,12 @@ public final class AdminHubServer {
             president,
             rows,
             appeals,
-            feed
+            feed,
+            server.getPlayerList().getWhiteList().getEntries().stream().filter(e->e.getUser()!=null)
+                .map(e->e.getUser().name()+"|"+e.getUser().id()).sorted(String.CASE_INSENSITIVE_ORDER).limit(128).toList(),
+            server.getPlayerList().getBans().getEntries().stream().filter(e->e.getUser()!=null)
+                .map(e->clip(e.getUser().name()+"|"+e.getUser().id()+"|"+e.getReason().replace('§',' ').replace('\n',' '),156))
+                .sorted(String.CASE_INSENSITIVE_ORDER).limit(128).toList()
         );
     }
 

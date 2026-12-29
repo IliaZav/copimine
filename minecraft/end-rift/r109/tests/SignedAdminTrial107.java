@@ -126,6 +126,12 @@ public final class SignedAdminTrial107 implements DedicatedServerModInitializer 
                 // Tab 0: Overview
                 ok(AdminHubServer.executeAction(server, sudo, "whitelist_toggle", "", "", "").ok(), "whitelist on");
                 ok(AdminHubServer.executeAction(server, sudo, "whitelist_toggle", "", "", "").ok(), "whitelist off");
+                ok(AdminHubServer.executeAction(server,sudo,"allow_add","","RegularPlayer","").ok(),"allow verified");
+                var allowed=roundTrip(server,7).allowed();
+                ok(allowed.contains("RegularPlayer|"+regular.getUUID()),"access list");
+                ok(!AdminHubServer.executeAction(server,sudo,"allow_remove","","RegularPlayer",sudo.getUUID().toString()).ok(),"access stale");
+                ok(AdminHubServer.executeAction(server,sudo,"allow_remove","","RegularPlayer",regular.getUUID().toString()).ok(),"remove exact");
+                ok(!AdminHubServer.executeAction(server,regular,"allow_add","","RegularPlayer","").ok(),"allow denied");
                 ok(AdminHubServer.executeAction(server, sudo, "save_all", "", "", "").ok(), "save_all");
                 ok(AdminHubServer.executeAction(server, sudo, "broadcast", "", "Привет CopiMine R107", "").ok(), "broadcast");
                 ok(AdminHubServer.executeAction(server, sudo, "title_all", "", "Ивент", "Готовность").ok(), "title_all");
@@ -143,11 +149,11 @@ public final class SignedAdminTrial107 implements DedicatedServerModInitializer 
                 ok(AdminHubServer.executeAction(server,sudo,"spectate",ref,"","").ok()&&sudo.isSpectator()&&sudo.getCamera()==regular,"watch");
                 ok(AdminHubServer.executeAction(server,sudo,"return_visit","","","").ok()&&!sudo.isSpectator()&&sudo.position().distanceToSqr(origin)<0.001,"return");
                 ok(!AdminHubServer.executeAction(server,sudo,"return_visit","","","").ok(),"consumed return");
-                ok(AdminHubServer.buildSnapshot(server,7).openTab()==7,"dungeon tab");
+                ok(AdminHubServer.buildSnapshot(server,7).openTab()==7,"server tab");
                 sudo.connection.handleCustomPayload(new net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket(
                     new net.fabricmc.fabric.impl.networking.RegistrationPayload(net.fabricmc.fabric.impl.networking.RegistrationPayload.REGISTER,
                     java.util.List.of(AdminHubWire.SyncFrame.ID.id(),me.copimine.fabric.dungeon.EditorFrame.ID.id()))));
-                run(server,"admin");run(server,"cmhub players");run(server,"cmhub dungeon");
+                run(server,"admin");run(server,"cmhub players");run(server,"cmhub server");
                 var opened=new java.util.ArrayList<Integer>();
                 for(var msg:chSudo.outboundMessages())if(msg instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket cp&&cp.payload() instanceof AdminHubWire.SyncFrame f)opened.add(f.openTab());
                 ok(opened.equals(java.util.List.of(0,1,7)),"admin screen routing "+opened);
@@ -194,6 +200,7 @@ public final class SignedAdminTrial107 implements DedicatedServerModInitializer 
                 // Tempban & Pardon check
                 ok(AdminHubServer.executeAction(server, sudo, "tempban", "GrieferBot", "гриферство", "1").ok(), "tempban");
                 ok(server.getPlayerList().getBans().isBanned(griefer.nameAndId()), "GrieferBot banned");
+                ok(roundTrip(server,5).bans().stream().anyMatch(x->x.startsWith("GrieferBot|"+griefer.getUUID()+"|")),"ban list");
                 ok(AdminHubServer.executeAction(server, sudo, "pardon", "GrieferBot", "", "").ok(), "pardon");
                 ok(!server.getPlayerList().getBans().isBanned(griefer.nameAndId()), "GrieferBot pardoned");
 
@@ -252,13 +259,13 @@ public final class SignedAdminTrial107 implements DedicatedServerModInitializer 
                 for(String op:java.util.List.of("cmdungeon expand up 2","cmdungeon shift 3 0 0","cmdungeon gate set qa109",
                         "cmdungeon shift 0 0 3","cmdungeon entry set qa109","cmdungeon entry disable qa109",
                         "cmdungeon entry enable qa109","cmdungeon gate close qa109"))run(server,op);
-                run(server,"cmdungeon editor");
-                boolean found=false;
+                drain(chSudo);run(server,"cmhub dungeon");run(server,"cmdungeon editor");
+                int found=0;
                 for(var msg:chSudo.outboundMessages())if(msg instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket cp&&cp.payload() instanceof me.copimine.fabric.dungeon.EditorFrame f){
-                    found=f.names().containsAll(java.util.List.of("GATE.qa109:1","ENTRY.qa109:1"))&&f.boxes().size()==2;
+                    if(f.names().containsAll(java.util.List.of("GATE.qa109:1","ENTRY.qa109:1"))&&f.boxes().size()==2)found++;
                 }
-                ok(found,"editor payload with active pair");
-                System.out.println("HUB109 PASS admin=0 players=1 dungeon=7 editor=paired");
+                ok(found==2,"editor payload with active pair");
+                System.out.println("HUB109 PASS admin=0 players=1 server=7 editor=paired");
                 releaseTick=tick+24;step=3;return;
             }
             if(step==3 && tick>=releaseTick){
@@ -292,6 +299,17 @@ public final class SignedAdminTrial107 implements DedicatedServerModInitializer 
         }
     }
 
+    private AdminHubWire.SyncFrame roundTrip(MinecraftServer server,int page){
+        var frame=AdminHubServer.buildSnapshot(server,page);
+        var b=new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),server.registryAccess());
+        try{
+            AdminHubWire.SyncFrame.CODEC.encode(b,frame);
+            var result=AdminHubWire.SyncFrame.CODEC.decode(b);
+            ok(!b.isReadable()&&frame.equals(result),"snapshot round trip "+page);
+            System.out.println("HUB109 PASS wire round-trip page="+page);
+            return result;
+        }finally{b.release();}
+    }
     private void run(MinecraftServer server,String op){
         boolean[] result={false};
         server.getCommands().performPrefixedCommand(sudo.createCommandSourceStack().withCallback((success,count)->result[0]=success&&count>0),op);

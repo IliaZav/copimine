@@ -4,7 +4,7 @@ import os,tempfile,re,subprocess
 root=Path(__file__).resolve().parents[1]
 src="\n".join(next((root/"client").rglob(c+".java")).read_text(encoding="utf-8") for c in ["WorkshopScreen","AdminHubScreen","BuilderScreen"])
 src=re.sub(r"(?m)^(package|import) .*;$","",src).replace("public abstract class","abstract class").replace("public final class","final class").replace("net.minecraft.client.Minecraft","Minecraft")
-wire=(Path(os.getenv("CM_SRC",root.parent))/"r107/src/me/copimine/fabric/admin/AdminHubWire.java").read_text(encoding="utf8")
+wire=(root/"src/me/copimine/fabric/admin/AdminHubWire.java").read_text(encoding="utf8")
 frames="".join(re.search("public record "+name+r"\([^)]*\)",wire,re.S).group()+"{}" for name in ["PlayerRow","AppealRow","SyncFrame","ConfirmDimension"])
 items=",".join(i+"=new Item()" for i in sorted(set(re.findall(r"Items\.([A-Z_]+)",src))))
 doubles="""
@@ -74,7 +74,7 @@ class Trial {
  }
  static AdminHubWire.SyncFrame state(int tab,boolean online){
   var p=new AdminHubWire.PlayerRow("Tester","uuid",20,20,20,25,"survival","overworld",10,70,-20,false,false,false,false,false,0,true);
-  return new AdminHubWire.SyncFrame(tab,20,2,100,256,1,100,1,0,"normal",0,false,false,true,false,5000,false,true,true,true,true,true,true,false,"RECOVERY_REQUIRED",1,0,0,0,0,0,"",online?List.of(p):List.of(),List.of(),List.of());
+  return new AdminHubWire.SyncFrame(tab,20,2,100,256,1,100,1,0,"normal",0,false,false,true,false,5000,false,true,true,true,true,true,true,false,"RECOVERY_REQUIRED",1,0,0,0,0,0,"",online?List.of(p):List.of(),List.of(),List.of(),List.of("Tester|uuid"),List.of());
  }
  public static void main(String[] args){
   var sent=AdminHubClient.sent;
@@ -82,7 +82,9 @@ class Trial {
    int h=Math.max(240,w*9/16);
    var a=new AdminHubScreen(state(0,true));size(a,w,h);
    for(int i=0;i<8;i++){draw(a);a.navigate(1);}
-   click(a,"Игроки");click(a,"Tester   ·   25 мс");click(a,"Лечить");
+   click(a,"Доступ");click(a,"Tester   ·   убрать");click(a,"Отмена");assert sent.isEmpty();
+   click(a,"Tester   ·   убрать");click(a,"Подтвердить");assert sent.removeFirst().equals("allow_remove||Tester|uuid");
+   a.navigate(-1);draw(a);click(a,"Tester   ·   25 мс");click(a,"Лечить");
    assert sent.removeFirst().equals("heal|Tester#uuid||");
    click(a,"Режимы");click(a,"Творчество");click(a,"Отмена");assert sent.isEmpty();
    click(a,"Творчество");click(a,"Подтвердить");assert sent.removeFirst().equals("gamemode|Tester#uuid|creative|");
@@ -90,13 +92,15 @@ class Trial {
    assert sent.isEmpty()&&!g.words.containsKey("Подтвердить");
    var frame=new EditorFrame(new SelectionFrame("overworld",new BlockPos(-5,71,40),new BlockPos(3,76,15)),false,List.of("GATE.test:0","ENTRY.test:1"),List.of());
    var b=new BuilderScreen(frame);size(b,w,h);
-   for(int i=0;i<6;i++){draw(b);b.navigate(1);}
+   for(int i=0;i<7;i++){draw(b);b.navigate(1);}
    click(b,"Ворота · test");click(b,"Закрыть ворота");assert sent.isEmpty();click(b,"Подтвердить");
    assert sent.equals(List.of("cmdungeon gate close test","cmdungeon editor"));sent.clear();
-   b.navigate(1);draw(b);b.navigate(1);
+   b.navigate(1);draw(b);b.navigate(1);draw(b);b.navigate(1);
+   b.navigate(-1);draw(b);click(b,"Проверить ядро");assert sent.removeFirst().equals("ev_cmd||core status|");
+   b.navigate(1);draw(b);
    assert BuilderScreen.size(frame.selection().a(),frame.selection().b()).equals("9 × 6 × 26");
   }
-  System.out.println("PANELS PASS widths=5 tabs=8+6 confirm/cancel/disconnect/gate/UUID/geometry clientLaunched=false");
+  System.out.println("PANELS PASS widths=5 tabs=8+7 confirm/cancel/disconnect/gate/UUID/geometry clientLaunched=false");
  }
 }
 """

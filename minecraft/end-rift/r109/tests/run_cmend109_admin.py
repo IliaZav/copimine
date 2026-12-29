@@ -18,7 +18,7 @@ digest = hashlib.sha256(mod.read_bytes()).digest()
 cp = [p for d in ("versions", "libraries", "api") for p in sorted((root / "lab" / d).rglob("*.jar"))]
 
 # 1. Build r106-map-only.jar with MapTrial106 + LaneWalker
-qa = root / "cmend109Final-admin-lease-classes"
+qa = root / "cmend109Unified-admin-lease-classes"
 if qa.exists():
     assert qa.resolve().parent==root and not qa.is_symlink() and (qa/".cmend-classes").is_file()
     shutil.rmtree(qa)
@@ -45,11 +45,11 @@ if "r106.lane.json" not in conf["mixins"]:
     conf["mixins"].append("r106.lane.json")
 fmj.write_text(json.dumps(conf), encoding="utf-8")
 
-map_jar = root / "cmend109Final-admin-lease-only.jar"
+map_jar = root / "cmend109Unified-admin-lease-only.jar"
 subprocess.run([JAR, "cf", str(map_jar), "-C", str(qa), "."], check=True)
 
 # 2. Seed clean prebattle fixture from map74/CopiMine + canonical event configs
-trial = root / "cmend109FinalAdminLease"
+trial = root / "cmend109UnifiedAdminLease"
 if trial.exists():
     assert not trial.is_symlink() and trial.resolve().parent == root and (trial / "loopback-fixture.marker").is_file()
     shutil.rmtree(trial)

@@ -14,7 +14,7 @@ assert mod.is_file()
 
 cp = [p for d in ("versions", "libraries", "api") for p in sorted((root / "lab" / d).rglob("*.jar"))]
 
-qa = root / "signed109-qa-classes"
+qa = root / "signed109Wire-qa-classes"
 if qa.exists():
     assert qa.resolve().parent==root and not qa.is_symlink() and (qa/".signed-fixture").is_file()
     shutil.rmtree(qa)
@@ -38,10 +38,10 @@ subprocess.run(
     }),
     encoding="utf-8",
 )
-trial_jar = root / "signed109-only.jar"
+trial_jar = root / "signed109Wire-only.jar"
 subprocess.run([JAR, "cf", str(trial_jar), "-C", str(qa), "."], check=True)
 
-trial = root / "signed109Final"
+trial = root / "signed109Wire"
 if trial.exists():
     assert not trial.is_symlink() and trial.resolve().parent == root and (trial / "loopback-fixture.marker").is_file()
     shutil.rmtree(trial)
@@ -58,12 +58,18 @@ shutil.copy(os.getenv("BREW_TEST_CATALOG", "handoff104j-codex/config/copimine/al
 shutil.copy(mod, trial / "mods/CopiMine.jar")
 shutil.copy(trial_jar, trial / "mods/admin-trial.jar")
 
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-with socket.socket() as s2:
-    s2.bind(("127.0.0.1", 0))
-    bridge_port = s2.getsockname()[1]
+# Keep test services out of the system's ephemeral client port range.
+def reserve(s):
+    for _ in range(64):
+        try:
+            s.bind(("127.0.0.1",32000+secrets.randbelow(12000)))
+            return s.getsockname()[1]
+        except OSError:
+            continue
+    raise RuntimeError("No free loopback ports")
+with socket.socket() as s,socket.socket() as s2:
+    port=reserve(s)
+    bridge_port=reserve(s2)
 
 props = next(Path("source/R61").rglob("run-phase3-native.sh")).read_text().split("<<EOFPROP\n")[1].split("EOFPROP")[0].replace("$port", str(port))
 assert "server-ip=127.0.0.1" in props
@@ -93,7 +99,9 @@ env["COPIMINE_AC_APPEAL_PORT"] = str(bridge_port)
 log_path = trial / "signed109.log"
 with log_path.open("wb") as log:
     p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=trial, env=env, stdin=subprocess.PIPE)
-    rc = p.wait(timeout=180)
+    try: rc = p.wait(timeout=180)
+    except subprocess.TimeoutExpired:
+        p.terminate();p.wait(timeout=20);raise
 
 text = log_path.read_text(encoding="utf-8", errors="replace")
 for line in text.splitlines():

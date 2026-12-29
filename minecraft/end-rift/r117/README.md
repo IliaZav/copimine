@@ -1,0 +1,12 @@
+# R117 Dungeon Studio
+
+Exact R116 base ea58c4f49e60ac8d8813fe32ffff105811f1e658ed311c92aaad839ede2980fd, exact D16 nested e7baf9e4e10e22678ef5c4877c4174c300f7c8a7be602778e3e44f75714056db. Original D16 R10 source-final archive recompiles the unchanged StudioScreen, StudioClient, ZoneViewer and ZoneInspector byte-identically; no decompilation edits. Candidate f63e9089777fbd658031c682cab816d6f867f7dad5187f4b4c7b462a754cbae2 (79,086,219 bytes), nested abf104465eeae53e94c16e10884ca6766cccf9b19f807a6ec533e03e6519859a. Only 6 nested class files changed and outer metadata. No changes to published route/game mechanics, auth, flags, door transitions, loot, or anti-cheat.
+
+Main workspace grows when screen size permits; Russian category labels/search, current tab/filter/offset preserved, overview guidance and in-screen guide. Native selected A/B and polygon 3D snapshot in main panel, click/open detailed using existing ZoneViewer, return to same view. Rectangular read-only inspector supports one-cell spawn or thin door, actual loaded blocks and bounded existing markers, no new persistence or packet schema nor world/container mutation. Unloaded chunks are never force-loaded by inspector. Fixed the client creating fresh screen on each open snapshot: pending selection and flag states still route correctly, requested preview stays in main workspace, server errors remain visible. Original advanced tools and all buttons remain.
+
+## Evidence
+- `run_studio_trial117.py` actual Fabric dedicated server: real rectangular room, one-cell spawn and thin gate; configured mob positions, real chest/barrel markers, denied ordinary player, no inventory/unopened loot/world mutation.
+- `run_polygon_trial117.py` actual D16 regression plus cold reboot: 7 real fixture mob kills, two floors / concave and vertical gap, multi-face flags, palette/groups, tool/guest permissions, gaze pick/failed ray, 20 flags, self-intersection rejection, clone/undo, published edit denied, interval/kill cadence, early chest, unchanged 963 author blocks; restart: 2 layers, shape/published, cadence and no debt all retained.
+- `client_smoke117.py`: real Fabric KnotClient prelaunch BuilderStudioMixin applied, new StudioScreen/StudioClient/ZoneViewer load and method resolution, exit 0. No graphical window/renderer on user's PC. Final visual QA remains not verified, not presented as a screenshot or real client play.
+
+`DUNGEON-STUDIO-GUIDE-RU.md` is the builder's short Russian workflow.

@@ -1,0 +1,443 @@
+package me.copimine.fabric.anticheat;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
+import me.copimine.fabric.brew.BrewLabModule;
+import me.copimine.fabric.event.RiftService;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.NameAndId;
+
+/**
+ * Loopback-only authenticated HTTP bridge (127.0.0.1:25849) enabling copimine.ru to:
+ *  1) Fetch a player's local anti-cheat appeal dossier ONLY with explicit opt-in consent.
+ *  2) Pardon (unban) a player live on the running Minecraft server.
+ *  3) Read live 24/7 server telemetry (TPS, MSPT, heap, chunks, entities, roster, event, brewing)
+ *     even when 0 admins or 0 players are online.
+ *  4) Execute authenticated admin commands directly inside the Fabric server tick thread
+ *     (no fake bot entity needed, zero TAB clutter, Supreme Admin unbannable guard enforced).
+ */
+public final class AppealBridgeServer {
+    private static final Pattern CODE_RE = Pattern.compile("^CM-AC-[A-Z0-9]{6}$");
+    private static final Pattern NAME_RE = Pattern.compile("^[A-Za-z0-9_]{1,16}$");
+    private static final Set<String> FORBIDDEN_ROOTS = Set.of("stop", "restart", "shutdown");
+    private static final Set<String> PUNISH_ROOTS = Set.of(
+        "ban", "ban-ip", "kick", "mute", "tempban", "freeze", "kill", "clear",
+        "cmadmin", "cmod", "cmac", "cmguard", "cmgroup"
+    );
+    private static final Gson GSON = new Gson();
+    private static final int DEFAULT_PORT = 25849;
+    private static final int MAX_BODY_BYTES = 16 * 1024;
+    private static final long STARTED_MS = System.currentTimeMillis();
+
+    private static volatile HttpServer server;
+    private static volatile MinecraftServer mcServer;
+    private static volatile byte[] tokenBytes;
+
+    private AppealBridgeServer() {}
+
+    public static synchronized void start(MinecraftServer mc) {
+        stop();
+        mcServer = mc;
+        String token = System.getenv("COPIMINE_SITE_BRIDGE_TOKEN");
+        if (token == null || token.trim().length() < 32) {
+            return;
+        }
+        tokenBytes = ("Bearer " + token.trim()).getBytes(StandardCharsets.UTF_8);
+        int port = DEFAULT_PORT;
+        String portEnv = System.getenv("COPIMINE_AC_APPEAL_PORT");
+        if (portEnv != null && !portEnv.isBlank()) {
+            try {
+                int p = Integer.parseInt(portEnv.trim());
+                if (p >= 1 && p <= 65535) port = p;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        try {
+            HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 12);
+            http.setExecutor(Executors.newFixedThreadPool(3, r -> {
+                Thread t = new Thread(r, "copimine-site-bridge");
+                t.setDaemon(true);
+                return t;
+            }));
+            http.createContext("/api/v1/ac/appeal/fetch-scoped", AppealBridgeServer::handleFetch);
+            http.createContext("/api/v1/ac/appeal/pardon", AppealBridgeServer::handlePardon);
+            http.createContext("/internal/admin/telemetry", AppealBridgeServer::handleTelemetry);
+            http.createContext("/internal/admin/anticheat-watchlist", AppealBridgeServer::handleWatchlist);
+            http.createContext("/internal/admin/actions",AppealBridgeServer::handleTyped);
+            http.createContext("/internal/admin/command", AppealBridgeServer::handleCommand);
+            http.start();
+            server = http;
+            System.out.println("COPIMINE_AC_APPEAL_BRIDGE_READY host=127.0.0.1 port=" + port + " console24x7=true");
+        } catch (IOException ex) {
+            System.err.println("COPIMINE_AC_APPEAL_BRIDGE_ERR " + ex.getMessage());
+        }
+    }
+
+    public static synchronized void stop() {
+        HttpServer s = server;
+        server = null;
+        mcServer = null;
+        if (s != null) {
+            try {
+                s.stop(0);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static boolean authorized(HttpExchange ex) {
+        byte[] expected = tokenBytes;
+        if (expected == null || expected.length < 32) return false;
+        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        if (auth == null) return false;
+        return MessageDigest.isEqual(expected, auth.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static JsonObject readJson(HttpExchange ex) throws IOException {
+        byte[] raw = ex.getRequestBody().readNBytes(MAX_BODY_BYTES + 1);
+        if (raw.length == 0 || raw.length > MAX_BODY_BYTES) return null;
+        try {
+            var el = JsonParser.parseString(new String(raw, StandardCharsets.UTF_8));
+            return el.isJsonObject() ? el.getAsJsonObject() : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static void sendJson(HttpExchange ex, int status, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.getResponseHeaders().set("Cache-Control", "no-store");
+        ex.sendResponseHeaders(status, bytes.length);
+        try (var out = ex.getResponseBody()) {
+            out.write(bytes);
+        }
+    }
+
+    private static String errJson(String code, String msg) {
+        JsonObject o = new JsonObject();
+        o.addProperty("ok", false);
+        o.addProperty("code", code);
+        o.addProperty("message", msg);
+        return GSON.toJson(o);
+    }
+
+    private static void handleWatchlist(HttpExchange ex) throws IOException {
+        if (!authorized(ex)) {sendJson(ex,401,errJson("unauthorized","Unauthorized"));return;}
+        if (!"/internal/admin/anticheat-watchlist".equals(ex.getRequestURI().getPath())){
+            sendJson(ex,404,errJson("not_found","Not found"));return;
+        }
+        WatchlistStore w=ServerAntiCheat.watchlist();
+        if(w==null||!w.available()){sendJson(ex,503,errJson("watchlist_unavailable","Watchlist unavailable"));return;}
+        long now=System.currentTimeMillis();
+        try {
+            if ("GET".equals(ex.getRequestMethod())) {
+                String query=ex.getRequestURI().getRawQuery();
+                if(query==null||query.isEmpty()){sendJson(ex,200,GSON.toJson(w.list(now)));return;}
+                if(!query.matches("uuid=[0-9a-fA-F-]{36}"))throw new IllegalArgumentException("Invalid UUID");
+                UUID id=UUID.fromString(query.substring(5));
+                sendJson(ex,200,GSON.toJson(w.dossier(id,now)));return;
+            }
+            if ("POST".equals(ex.getRequestMethod())) {
+                JsonObject body=readJson(ex);
+                if(body==null||!body.keySet().equals(Set.of("uuid","revision"))||
+                     !body.get("uuid").isJsonPrimitive()||!body.get("revision").isJsonPrimitive())
+                    throw new IllegalArgumentException("Invalid body");
+                UUID id=UUID.fromString(body.get("uuid").getAsString());long revision=body.get("revision").getAsLong();
+                if(revision<1)throw new IllegalArgumentException("Invalid revision");
+                if(SupremeAdmins.isSupremeUuid(id)){sendJson(ex,403,errJson("protected_target","Protected owner observation"));return;}
+                if(!w.clear(id,revision,now)){sendJson(ex,409,errJson("watchlist_changed","Watchlist changed or is inactive"));return;}
+                sendJson(ex,200,GSON.toJson(w.dossier(id,now)));return;
+            }
+            sendJson(ex,405,errJson("method_not_allowed","GET or POST required"));
+        } catch(IllegalArgumentException|IllegalStateException|UnsupportedOperationException e){
+            sendJson(ex,400,errJson("invalid_request","Invalid request"));
+        }
+    }
+
+    private static void handleTelemetry(HttpExchange ex) throws IOException {
+        try {
+            if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
+                sendJson(ex, 405, errJson("method_not_allowed", "GET required"));
+                return;
+            }
+            if (!authorized(ex)) {
+                sendJson(ex, 401, errJson("unauthorized", "Unauthorized"));
+                return;
+            }
+            MinecraftServer mc = mcServer;
+            if (mc == null) {
+                sendJson(ex, 503, errJson("server_unavailable", "Server not ready"));
+                return;
+            }
+            CompletableFuture<JsonObject> fut = new CompletableFuture<>();
+            mc.execute(() -> {
+                try {
+                    JsonObject out = new JsonObject();
+                    out.addProperty("ok", true);
+                    double mspt = mc.getAverageTickTimeNanos() / 1_000_000.0;
+                    if (!Double.isFinite(mspt) || mspt < 0.0) mspt = 0.0;
+                    double tps = mspt <= 50.0 ? 20.0 : Math.max(0.0, 1000.0 / mspt);
+                    out.addProperty("tps", Math.round(tps * 100.0) / 100.0);
+                    out.addProperty("mspt", Math.round(mspt * 100.0) / 100.0);
+                    var players = mc.getPlayerList().getPlayers();
+                    out.addProperty("playersOnline", players.size());
+                    out.addProperty("maxPlayers", mc.getMaxPlayers());
+                    JsonArray roster = new JsonArray();
+                    for (ServerPlayer p : players) {
+                        JsonObject row = new JsonObject();
+                        row.addProperty("name", p.getGameProfile().name());
+                        row.addProperty("uuid", p.getUUID().toString());
+                        row.addProperty("hp", Math.round(p.getHealth() * 10.0) / 10.0);
+                        row.addProperty("ping", p.connection == null ? 0 : p.connection.latency());
+                        row.addProperty("mode", p.gameMode.getGameModeForPlayer().getName());
+                        row.addProperty("dim", p.level().dimension().identifier().getPath());
+                        row.addProperty("x", p.getBlockX());
+                        row.addProperty("y", p.getBlockY());
+                        row.addProperty("z", p.getBlockZ());
+                        roster.add(row);
+                    }
+                    out.add("roster", roster);
+
+                    Runtime rt = Runtime.getRuntime();
+                    out.addProperty("heapUsedMb", (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024));
+                    out.addProperty("heapMaxMb", rt.maxMemory() / (1024 * 1024));
+
+                    int chunks = 0;
+                    int entities = 0;
+                    for (ServerLevel lvl : mc.getAllLevels()) {
+                        chunks += lvl.getChunkSource().getLoadedChunksCount();
+                        for (var ignoredEnt : lvl.getAllEntities()) entities++;
+                    }
+                    out.addProperty("chunksLoaded", chunks);
+                    out.addProperty("entitiesLoaded", entities);
+
+                    String evPhase = "IDLE";
+                    int evWave = 0;
+                    try {
+                        RiftService rift = RiftService.get();
+                        if (rift != null) {
+                            evPhase = rift.phase() != null ? rift.phase().name() : "IDLE";
+                            evWave = rift.wave();
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    out.addProperty("eventPhase", evPhase);
+                    out.addProperty("eventWave", evWave);
+
+                    int activeStills = 0;
+                    try {
+                        BrewLabModule lab = BrewLabModule.instance();
+                        if (lab != null) activeStills = lab.activeStillCount();
+                    } catch (Throwable ignored) {
+                    }
+                    out.addProperty("activeStills", activeStills);
+                    out.addProperty("uptimeSeconds", Math.max(0L, (System.currentTimeMillis() - STARTED_MS) / 1000L));
+                    fut.complete(out);
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            JsonObject payload = fut.get(3, TimeUnit.SECONDS);
+            sendJson(ex, 200, GSON.toJson(payload));
+        } catch (Throwable ex2) {
+            sendJson(ex, 500, errJson("telemetry_failed", "Не удалось собрать телеметрию сервера."));
+        } finally {
+            ex.close();
+        }
+    }
+
+    /** Narrow, read-only operation; never pass user strings to a Minecraft console source. */
+    private static void handleTyped(HttpExchange ex)throws IOException{
+        try{
+            if(!"POST".equals(ex.getRequestMethod())){sendJson(ex,405,errJson("method","POST required"));return;}
+            if(!authorized(ex)){sendJson(ex,401,errJson("unauthorized","Unauthorized"));return;}
+            var req=readJson(ex);var mc=mcServer;
+            if(req==null){sendJson(ex,400,errJson("input","Invalid JSON"));return;}
+            if(mc==null){sendJson(ex,503,errJson("offline","Server offline"));return;}
+            long due=System.nanoTime()+TimeUnit.SECONDS.toNanos(2);
+            var fut=new CompletableFuture<me.copimine.fabric.admin.AdminBridgeOps.Reply>();
+            mc.execute(()->{try{
+                if(System.nanoTime()>due){fut.complete(new me.copimine.fabric.admin.AdminBridgeOps.Reply(503,new JsonObject()));return;}
+                fut.complete(me.copimine.fabric.admin.AdminBridgeOps.handle(mc,req));
+            }catch(RuntimeException e){fut.completeExceptionally(e);}});
+            var r=fut.get(3,TimeUnit.SECONDS);sendJson(ex,r.status(),GSON.toJson(r.body()));
+        }catch(Exception e){sendJson(ex,503,errJson("unavailable","Состояние операции не подтверждено."));}
+        finally{ex.close();}
+    }
+
+    private static void handleCommand(HttpExchange ex) throws IOException {
+        try {
+            if(!"POST".equals(ex.getRequestMethod())){sendJson(ex,405,errJson("method_not_allowed","POST required"));return;}
+            if(!authorized(ex)){sendJson(ex,401,errJson("unauthorized","Unauthorized"));return;}
+            var req=readJson(ex);
+            if(req==null || !req.has("command") || !req.get("command").isJsonPrimitive() || !req.get("command").getAsJsonPrimitive().isString()){
+                sendJson(ex,400,errJson("invalid_command","Expected list")); return;
+            }
+            if(!"list".equals(req.get("command").getAsString())){sendJson(ex,403,errJson("command_forbidden","No such operation"));return;}
+            MinecraftServer mc=mcServer;
+            if(mc==null){sendJson(ex,503,errJson("server_unavailable","Not ready"));return;}
+            var f=new CompletableFuture<JsonObject>();
+            mc.execute(()->{try{
+                JsonObject out=new JsonObject(); out.addProperty("ok",true);out.addProperty("command","list");
+                var names=mc.getPlayerList().getPlayers().stream().map(p->p.getGameProfile().name()).toList();
+                out.addProperty("onlinePlayers",names.size()); JsonArray lines=new JsonArray(); lines.add(String.join(", ",names));out.add("output",lines);f.complete(out);
+            } catch(RuntimeException e){f.completeExceptionally(e);}});
+            sendJson(ex,200,GSON.toJson(f.get(3,TimeUnit.SECONDS)));
+        } catch(Exception e){sendJson(ex,503,errJson("bridge_unavailable","Bridge unavailable"));}
+        finally{ex.close();}
+    }
+
+    private static void handleFetch(HttpExchange ex) throws IOException {
+        try {
+            if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+                sendJson(ex, 405, errJson("method_not_allowed", "POST required"));
+                return;
+            }
+            if (!authorized(ex)) {
+                sendJson(ex, 401, errJson("unauthorized", "Unauthorized"));
+                return;
+            }
+            MinecraftServer mc = mcServer;
+            if (mc == null) {
+                sendJson(ex, 503, errJson("server_unavailable", "Server not ready"));
+                return;
+            }
+            JsonObject req = readJson(ex);
+            if (req == null) {
+                sendJson(ex, 400, errJson("invalid_body", "Invalid JSON body"));
+                return;
+            }
+            String code = req.has("appealCode") && !req.get("appealCode").isJsonNull()
+                ? req.get("appealCode").getAsString().trim().toUpperCase(Locale.ROOT) : "";
+            UUID owner;
+            try {owner=UUID.fromString(req.get("playerUuid").getAsString());}
+            catch(RuntimeException e){sendJson(ex,400,errJson("invalid_player","Linked UUID required"));return;}
+            boolean diag=req.has("consentTransferData") && req.get("consentTransferData").isJsonPrimitive()
+                && req.get("consentTransferData").getAsJsonPrimitive().isBoolean() && req.get("consentTransferData").getAsBoolean();
+            if (!CODE_RE.matcher(code).matches()) {
+                sendJson(ex, 400, errJson("invalid_code", "Неверный формат кода апелляции (ожидается CM-AC-XXXXXX)."));
+                return;
+            }
+            Path file = AppealDossier.appealsDir(mc).resolve(code + ".json").normalize();
+            if (!file.startsWith(AppealDossier.appealsDir(mc).normalize()) || !Files.isRegularFile(file)) {
+                sendJson(ex, 404, errJson("appeal_not_found", "Досье автобана с таким кодом на сервере не найдено."));
+                return;
+            }
+            String raw = Files.readString(file, StandardCharsets.UTF_8);
+            JsonObject dossier = JsonParser.parseString(raw).getAsJsonObject();
+            if(!dossier.has("playerUuid") || !owner.toString().equalsIgnoreCase(dossier.get("playerUuid").getAsString())
+                || !dossier.has("appealCode") || !code.equals(dossier.get("appealCode").getAsString())) {
+                sendJson(ex,404,errJson("appeal_not_found","Incident not found")); return;
+            }
+            JsonObject resp=new JsonObject(); resp.addProperty("ok",true);resp.addProperty("schemaVersion",2);
+            resp.addProperty("scope",diag?"diagnostics":"incident");resp.add("dossier",AppealView.project(dossier,diag));
+            sendJson(ex, 200, GSON.toJson(resp));
+        } catch (Throwable ex2) {
+            sendJson(ex, 500, errJson("internal_error", "Internal error"));
+        } finally {
+            ex.close();
+        }
+    }
+
+    private static void handlePardon(HttpExchange ex) throws IOException {
+        try {
+            if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+                sendJson(ex, 405, errJson("method_not_allowed", "POST required"));
+                return;
+            }
+            if (!authorized(ex)) {
+                sendJson(ex, 401, errJson("unauthorized", "Unauthorized"));
+                return;
+            }
+            MinecraftServer mc = mcServer;
+            if (mc == null) {
+                sendJson(ex, 503, errJson("server_unavailable", "Server not ready"));
+                return;
+            }
+            JsonObject req = readJson(ex);
+            if (req == null) {
+                sendJson(ex, 400, errJson("invalid_body", "Invalid JSON body"));
+                return;
+            }
+            String playerName = req.has("playerName") && !req.get("playerName").isJsonNull()
+                ? req.get("playerName").getAsString().trim() : "";
+            String playerUuidStr = req.has("playerUuid") && !req.get("playerUuid").isJsonNull()
+                ? req.get("playerUuid").getAsString().trim() : "";
+            if (!NAME_RE.matcher(playerName).matches()) {
+                sendJson(ex, 400, errJson("invalid_player", "Некорректный ник игрока."));
+                return;
+            }
+            final UUID targetUuid;
+            final String incident = req.has("appealCode") ? req.get("appealCode").getAsString() : "";
+            try {targetUuid=UUID.fromString(playerUuidStr);}catch(RuntimeException e){sendJson(ex,400,errJson("invalid_player","Linked UUID required"));return;}
+            if(!CODE_RE.matcher(incident).matches()){sendJson(ex,400,errJson("invalid_code","Incident required"));return;}
+            var record=AppealDossier.appealsDir(mc).resolve(incident+".json");
+            if(!Files.isRegularFile(record)){sendJson(ex,404,errJson("appeal_not_found","Incident not found"));return;}
+            var incidentData=JsonParser.parseString(Files.readString(record,StandardCharsets.UTF_8)).getAsJsonObject();
+            if(!targetUuid.toString().equalsIgnoreCase(incidentData.get("playerUuid").getAsString())){sendJson(ex,404,errJson("appeal_not_found","Incident not found"));return;}
+            CompletableFuture<Boolean> fut = new CompletableFuture<>();
+            mc.execute(() -> {
+                try {
+                    boolean removed = false;
+                    var bans = mc.getPlayerList().getBans();
+                    for (var entry : List.copyOf(bans.getEntries())) {
+                        NameAndId u = entry.getUser();
+                        if (u == null) continue;
+                        if (targetUuid.equals(u.id())) {
+                            if(!"CopiMine-AntiCheat".equals(entry.getSource()) || !entry.getReason().endsWith(incident+"]")){
+                                fut.completeExceptionally(new IllegalStateException("ban_changed"));return;
+                            }
+                            bans.remove(u); removed=true;
+                        }
+                    }
+                    fut.complete(removed);
+                } catch (Throwable t) {
+                    fut.completeExceptionally(t);
+                }
+            });
+            boolean removed;
+            try { removed = fut.get(3, TimeUnit.SECONDS); }
+            catch(java.util.concurrent.ExecutionException error) {
+                if(error.getCause() instanceof IllegalStateException &&
+                   "ban_changed".equals(error.getCause().getMessage())){
+                    sendJson(ex,409,errJson("ban_changed","The active ban belongs to another incident.")); return;
+                }
+                throw error;
+            }
+            JsonObject resp = new JsonObject();
+            resp.addProperty("ok", true);
+            resp.addProperty("pardoned", true);
+            resp.addProperty("wasBanned", removed);
+            sendJson(ex, 200, GSON.toJson(resp));
+        } catch (Throwable ex2) {
+            sendJson(ex, 500, errJson("pardon_failed", "Не удалось снять бан на игровом сервере."));
+        } finally {
+            ex.close();
+        }
+    }
+}

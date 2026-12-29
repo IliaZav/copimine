@@ -7,9 +7,13 @@
   <link rel="icon" href="assets/icon.webp">
   <link rel="stylesheet" href="assets/fonts/fonts.css">
   <link rel="stylesheet" href="styles/launcher.css">
+  <!-- DISABLED seasonal/holiday themes (preserved in comments):
   <link rel="stylesheet" href="styles/seasons.css">
+  -->
   <link rel="stylesheet" href="styles/features-v2.css">
+  <!-- DISABLED seasonal/holiday themes (preserved in comments):
   <link rel="stylesheet" href="styles/seasons-rich.css">
+  -->
 </head>
 <body>
   <!-- Startup Splash -->
@@ -126,8 +130,9 @@
         <i style="left:87%;top:68%;animation-delay:5.6s"></i>
       </div>
 
-      <!-- Seasonal Particle Layer & Click Burst Canvas -->
+      <!-- DISABLED seasonal/holiday themes (preserved in comments):
       <div class="cm-season-particles" id="cm-season-particles" aria-hidden="true"></div>
+      -->
       <canvas class="cm-burst-canvas" id="cm-burst-canvas" width="960" height="560" aria-hidden="true"></canvas>
 
       <!-- TOPBAR (pywebview-drag-region on non-button space) -->
@@ -308,9 +313,10 @@
             <div class="s-row">
               <div class="s-label-wrap">
                 <span class="s-ico"><svg class="ico" width="13" height="13"><use href="#i-palette"/></svg></span>
-                <div class="s-label">Оформление<small>Сезоны и праздники</small></div>
+                <div class="s-label">Анимации<small>Снижение нагрузки и эффектов</small></div>
               </div>
               <div class="s-ctrl" style="flex-direction:column;align-items:flex-end;gap:8px">
+                <!-- DISABLED seasonal/holiday theme selector (preserved in comments):
                 <select class="px-select" id="set-theme" style="min-width:240px">
                   <option value="auto">Авто (с сайта)</option>
                   <option value="winter">Зима</option>
@@ -331,6 +337,7 @@
                   <option value="minecraft_day">День рождения Minecraft</option>
                   <option value="off">Стандартный</option>
                 </select>
+                -->
                 <div style="display:flex;gap:14px">
                   <label class="px-chk">
                     <input type="checkbox" id="set-low-motion">
@@ -652,8 +659,9 @@
       </div>
     </div>
 
-    <!-- Animated Seasonal Dock Pet & Props Diorama -->
+    <!-- DISABLED seasonal dock diorama (preserved in comments):
     <div class="cm-dock-diorama" id="cm-dock-diorama" aria-hidden="true"></div>
+    -->
 
     <!-- SOLID TEXTURED MINECRAFT DOCK -->
     <div class="dock">
@@ -767,9 +775,13 @@
   </div>
 
   <script src="scripts/tauri-bridge.js"></script>
+  <!-- DISABLED seasonal/holiday theme scripts (preserved in comments):
   <script src="scripts/seasons.js"></script>
+  -->
   <script src="scripts/launcher.js"></script>
   <script src="scripts/features-v2.js"></script>
+  <!-- DISABLED seasonal/holiday theme scripts (preserved in comments):
   <script src="scripts/seasons-rich.js"></script>
+  -->
 </body>
 </html>

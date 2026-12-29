@@ -1,5 +1,5 @@
 use crate::anticheat::{
-    scan_prelaunch, validate_jvm_args, EventWatcherHandle, DANGEROUS_ENV_VARS,
+    is_supreme_admin, scan_prelaunch_for_player, validate_jvm_args, EventWatcherHandle, DANGEROUS_ENV_VARS,
 };
 use crate::api::ApiClient;
 use crate::config::{ConfigStore, LauncherSettings, APP_VERSION, MIN_JAVA_MAJOR, TARGET_FABRIC_LOADER, TARGET_MC_VERSION};
@@ -393,11 +393,22 @@ impl GameRunner {
             serde_json::json!({ "state": "checking", "sub": "Проверка файлов и античит…" }),
         );
 
+        let username = profile
+            .get("mcName")
+            .or_else(|| profile.get("login"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("Player");
+        let mc_uuid = profile
+            .get("mcUuid")
+            .and_then(|x| x.as_str())
+            .unwrap_or("00000000-0000-0000-0000-000000000000");
+
         // 2-4. Run pre-launch anticheat scan, Java lookup, server/lang prep, and classpath resolution in parallel!
         let gdir_ac = gdir.clone();
         let man_ac = manifest.clone();
         let con_ac = console.clone();
-        let scan_fut = tokio::task::spawn_blocking(move || scan_prelaunch(&gdir_ac, &man_ac, &con_ac));
+        let user_ac = username.to_string();
+        let scan_fut = tokio::task::spawn_blocking(move || scan_prelaunch_for_player(&gdir_ac, &man_ac, &con_ac, Some(&user_ac)));
 
         let gdir_java = gdir.clone();
         let mc_java = mc_version.clone();
@@ -493,16 +504,6 @@ impl GameRunner {
                 }
             }
         }
-
-        let username = profile
-            .get("mcName")
-            .or_else(|| profile.get("login"))
-            .and_then(|x| x.as_str())
-            .unwrap_or("Player");
-        let mc_uuid = profile
-            .get("mcUuid")
-            .and_then(|x| x.as_str())
-            .unwrap_or("00000000-0000-0000-0000-000000000000");
 
         let (width, height) = settings.parse_resolution();
         let natives_dir = gdir.join("natives").join(&mc_version);
@@ -642,8 +643,16 @@ impl GameRunner {
         let runner_watch = self.clone();
         let restore_watch = on_restore_from_tray.clone();
         let presence_on = settings.send_launcher_presence;
+        let user_watch = username.to_string();
         let rt_watch = tokio::runtime::Handle::current();
         let watcher = EventWatcherHandle::start(gdir.clone(), console.clone(), move |v| {
+            if is_supreme_admin(&user_watch) && v.severity == "blocked" {
+                c_watch.anticheat(format!(
+                    "Высший администратор {}: служебный мод ({}) разрешён.",
+                    user_watch, v.target
+                ));
+                return;
+            }
             c_watch.emit_event(
                 "anticheat_alert",
                 serde_json::json!({ "title": "Игра остановлена античитом", "message": v.message }),

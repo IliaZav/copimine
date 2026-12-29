@@ -1,0 +1,240 @@
+/* CopiMine R106 Anti-Cheat Opt-In Appeals UI */
+dialog.cm-ac-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(88vh, 820px);
+  padding: 0;
+  border: 2px solid #2b3545;
+  border-radius: 10px;
+  background: #121720;
+  color: #edf2f8;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  font-family: inherit;
+}
+
+dialog.cm-ac-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.cm-ac-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.cm-ac-dialog::backdrop {
+  background: rgba(6, 9, 14, 0.74);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.cm-ac-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #253042;
+  background: #171e2a;
+}
+
+.cm-ac-head h1 {
+  margin: 0;
+  font-size: 1.08rem;
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+.cm-ac-close {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid #354258;
+  border-radius: 6px;
+  background: #1d2634;
+  color: #dce6f5;
+  cursor: pointer;
+  font: inherit;
+}
+
+.cm-ac-close:hover { background: #293549; }
+.cm-ac-close:focus-visible,
+.cm-ac-btn:focus-visible,
+.cm-ac-field input:focus-visible,
+.cm-ac-field textarea:focus-visible,
+.cm-ac-consent input:focus-visible {
+  outline: 3px solid #56d479;
+  outline-offset: 2px;
+}
+
+.cm-ac-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cm-ac-lead {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: #b7c4d6;
+}
+
+.cm-ac-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cm-ac-field label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #e6eef9;
+}
+
+.cm-ac-field input[type="text"],
+.cm-ac-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: max(1rem, 1em);
+  padding: 10px 12px;
+  min-height: 44px;
+  border: 1px solid #36455c;
+  border-radius: 6px;
+  background: #0d121a;
+  color: #f4f8ff;
+}
+
+.cm-ac-field input:user-invalid,
+.cm-ac-field textarea:user-invalid {
+  border-color: #f06a6a;
+}
+
+.cm-ac-hint {
+  font-size: 0.82rem;
+  color: #8f9fb5;
+}
+
+.cm-ac-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #2e4b3c;
+  border-radius: 8px;
+  background: rgba(45, 168, 92, 0.08);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #d7e7de;
+}
+
+.cm-ac-consent input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: #4bd172;
+}
+
+.cm-ac-status {
+  min-height: 20px;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.cm-ac-status.is-err { color: #ff8e8e; }
+.cm-ac-status.is-ok { color: #7ef09b; }
+
+.cm-ac-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.cm-ac-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid #394860;
+  border-radius: 6px;
+  background: #1e2736;
+  color: #f0f5fc;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cm-ac-btn.primary {
+  border-color: #36a859;
+  background: #288545;
+  color: #ffffff;
+}
+
+.cm-ac-btn.danger {
+  border-color: #a83c3c;
+  background: #872b2b;
+  color: #ffffff;
+}
+
+.cm-ac-btn:disabled { opacity: 0.55; cursor: wait; }
+
+.cm-ac-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid #242e40;
+  padding-top: 12px;
+}
+
+.cm-ac-row {
+  padding: 10px 12px;
+  border: 1px solid #273245;
+  border-radius: 8px;
+  background: #161d28;
+  font-size: 0.86rem;
+}
+
+.cm-ac-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.cm-ac-badge.pending { background: #3e3418; color: #ffd970; }
+.cm-ac-badge.approved { background: #193b25; color: #7ef09b; }
+.cm-ac-badge.rejected { background: #411b1e; color: #ff9c9c; }
+
+.cm-ac-admin-box {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid #2b3546;
+  border-radius: 10px;
+  background: #131922;
+}
+
+.cm-ac-pre {
+  max-height: 280px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 6px;
+  background: #0b0f15;
+  border: 1px solid #243043;
+  font-size: 0.78rem;
+  color: #b8d3f2;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* DISABLED seasonal/holiday theme admin tab & overlays (code preserved in comments) */
+a[href="#admin/styling"],
+button[data-section="styling"],
+button[data-route="styling"],
+#cm-garland,
+.cm-snow-canvas,
+.cm-season-overlay {
+  display: none !important;
+}

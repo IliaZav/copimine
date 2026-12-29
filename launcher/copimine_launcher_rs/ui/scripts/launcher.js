@@ -15,7 +15,7 @@
     autoUpdateGame: true,
     autoUpdateLauncher: true,
     themeTime: 'day',
-    themeOverride: 'auto',
+    themeOverride: 'off', // DISABLED seasonal themes (was 'auto')
   };
 
   const state = {
@@ -45,7 +45,9 @@
         guildId: '1499360677725343744',
         iconUrl: 'assets/discord-guild.webp',
       },
-      styling: { holidayEnabled: true, seasonMode: 'auto', holidaySchedules: null },
+      // DISABLED seasonal/holiday themes (preserved in comments):
+      // styling: { holidayEnabled: true, seasonMode: 'auto', holidaySchedules: null },
+      styling: { holidayEnabled: false, seasonMode: 'off', holidaySchedules: null },
       launcher: { version: '1.0.0' },
       mod: { version: '0.15.2', mcVersion: '26.4', file: 'CopiMine-0.15.2+26.4.jar' },
       voicechat: { version: '2.6.28', mcVersion: '26.4', file: 'voicechat-fabric-2.6.28+26.4.jar' },
@@ -1061,7 +1063,9 @@
       fullscreen: !!$('set-fullscreen')?.checked,
       autoUpdateGame: !!$('set-auto-game')?.checked,
       autoUpdateLauncher: !!$('set-auto-launcher')?.checked,
-      themeOverride: $('set-theme')?.value || 'auto',
+    // DISABLED seasonal/holiday theme override (preserved in comments):
+    // themeOverride: $('set-theme')?.value || 'auto',
+      themeOverride: 'off',
       curseforgeApiKey: ($('set-cf-key')?.value || '').trim(),
       lowMotion: Boolean($('set-low-motion')?.checked),
       showPets: $('set-show-pets') ? $('set-show-pets').checked : true,
@@ -1074,7 +1078,8 @@
     state.settings = { ...state.settings, ...patch };
     document.body.classList.toggle('cm-low-motion', patch.lowMotion);
     document.body.classList.toggle('cm-no-pets', !patch.showPets);
-    window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride);
+    // DISABLED seasonal/holiday themes (preserved in comments):
+    // window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride);
     try {
       const res = await getApi().save_settings(patch);
       if (res?.settings) state.settings = { ...state.settings, ...res.settings };
@@ -1253,7 +1258,8 @@
         break;
       case 'manifest_updated':
         state.manifest = { ...state.manifest, ...data };
-        window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride);
+        // DISABLED seasonal/holiday themes (preserved in comments):
+    // window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride);
         renderServerInfo();
         renderDock();
         break;
@@ -1375,7 +1381,8 @@
     $('ram')?.addEventListener('input', syncRamSlider);
     $('set-theme')?.addEventListener('change', (e) => {
       state.settings.themeOverride = e.target.value;
-      window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride);
+      // DISABLED seasonal/holiday themes (preserved in comments):
+    // window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride);
     });
     $('btn-choose-dir')?.addEventListener('click', async () => {
       try {
@@ -1528,7 +1535,8 @@
     }
 
     setTimeMode(state.settings.themeTime === 'night', false);
-    window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride || 'auto');
+    // DISABLED seasonal/holiday themes (preserved in comments):
+    // window.CMSeasons?.applyTheme(state.manifest?.styling, state.settings.themeOverride || 'auto');
     populateSettingsForm();
     renderServerInfo();
     renderAuthAndBans();

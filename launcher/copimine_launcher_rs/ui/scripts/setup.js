@@ -88,7 +88,7 @@
   }
 
   async function init() {
-    seedSnow();
+    // DISABLED seasonal snow (preserved in comments): seedSnow();
     buildSegs();
 
     // Drag frameless banner

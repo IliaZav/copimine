@@ -993,11 +993,57 @@ fn collect_mod_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Immutable Supreme Administrators: allowed utility mods (e.g. Freecam) while server-side
+/// Anti-XRay remains active; SEVERE_CHEAT is still strictly blocked for everyone including them!
+pub const SUPREME_ADMIN_NAMES: &[&str] = &[
+    "sudokilldash9",
+    "alvarez_227",
+];
+
+pub fn is_supreme_admin(player_name: &str) -> bool {
+    let low = player_name.trim().to_ascii_lowercase();
+    SUPREME_ADMIN_NAMES.iter().any(|x| *x == low)
+}
+
 /// Hybrid anticheat policy:
 /// - Allows UI, minimap, optimization, and singleplayer mods freely.
 /// - Deeply blocks known cheat clients/mods (by mod id, metadata, mixins, bytecode, nested JARs, or filename).
 /// - Blocks executable injections & renamed X-Ray packs in resourcepacks/ and shaderpacks/.
 /// - Verifies integrity (SHA-256) of CopiMine core mod if present in manifest.
+/// - For Supreme Admins, utility mods (`severity == "blocked"`, e.g. Freecam) are permitted,
+///   while `severity == "severe"` hacked clients and injections are STILL strictly blocked.
+pub fn scan_prelaunch_for_player(
+    game_dir: &Path,
+    manifest: &serde_json::Value,
+    console: &DevConsole,
+    player_name: Option<&str>,
+) -> ScanResult {
+    let mut res = scan_prelaunch(game_dir, manifest, console);
+    if let Some(name) = player_name {
+        if is_supreme_admin(name) && !res.violations.is_empty() {
+            let mut kept = Vec::with_capacity(res.violations.len());
+            let mut allowed_utility = 0usize;
+            for v in res.violations {
+                if v.severity == "blocked" {
+                    allowed_utility += 1;
+                    console.anticheat(format!(
+                        "Высший администратор {}: разрешён служебный мод ({})",
+                        name, v.target
+                    ));
+                } else {
+                    kept.push(v);
+                }
+            }
+            res.violations = kept;
+            if allowed_utility > 0 {
+                res.ok = res.violations.is_empty();
+            }
+        }
+    }
+    res
+}
+
+/// Hybrid anticheat policy (standard player scan).
 pub fn scan_prelaunch(
     game_dir: &Path,
     manifest: &serde_json::Value,
@@ -1629,5 +1675,35 @@ mod tests {
         assert!(!second.ok, "Tampered cached JAR must be caught immediately");
         assert_eq!(second.violations[0].code, "blacklisted_cheat_mod");
         assert_eq!(second.violations[0].severity, "severe");
+    }
+
+    #[test]
+    fn supreme_admins_allow_freecam_but_still_block_severe_cheats() {
+        let dir = std::env::temp_dir().join(format!("cm-ac-supreme-{}", uuid::Uuid::new_v4()));
+        let mods = dir.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        let fc = mods.join("freecam-fabric.jar");
+        make_zip(&fc, &[("fabric.mod.json", br#"{"id":"freecam","name":"Freecam"}"#)]);
+        let console = DevConsole::new(dir.join("logs"));
+
+        // Regular player is blocked on Freecam
+        let reg = scan_prelaunch_for_player(&dir, &serde_json::json!({}), &console, Some("RegularPlayer"));
+        assert!(!reg.ok);
+        // Both Supreme Admins are allowed Freecam
+        for admin in ["SudoKillDash9", "Alvarez_227", "sudokilldash9", "alvarez_227"] {
+            let adm = scan_prelaunch_for_player(&dir, &serde_json::json!({}), &console, Some(admin));
+            assert!(adm.ok, "Supreme Admin {} must be allowed utility Freecam: {:?}", admin, adm.violations);
+        }
+
+        // Adding a severe cheat MUST STILL BLOCK Supreme Admins!
+        let cheat = mods.join("fps-helper.jar");
+        make_zip(&cheat, &[("fabric.mod.json", br#"{"id":"fps","name":"FPS"}"#), ("ru/nursultan/Main.class", b"\xca\xfe\xba\xbe")]);
+        for admin in ["SudoKillDash9", "Alvarez_227"] {
+            let adm_cheat = scan_prelaunch_for_player(&dir, &serde_json::json!({}), &console, Some(admin));
+            assert!(!adm_cheat.ok, "Supreme Admin {} must STILL be blocked on severe cheats", admin);
+            assert_eq!(adm_cheat.violations.len(), 1);
+            assert_eq!(adm_cheat.violations[0].severity, "severe");
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

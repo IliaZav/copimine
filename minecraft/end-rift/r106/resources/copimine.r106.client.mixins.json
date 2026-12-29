@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.client.r106mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "CustomTabOverlayMixin",
+    "EventMusicVanillaGuardMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

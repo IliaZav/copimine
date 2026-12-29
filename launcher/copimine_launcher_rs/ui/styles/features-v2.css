@@ -309,3 +309,37 @@
     transition: none !important;
   }
 }
+
+/* Full-span loading state; the two-column result grid is preserved once loaded. */
+#lib-list:has(> .lib-loading:only-child) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: min(220px, 30vh);
+  padding: 0;
+}
+#lib-list > .lib-loading {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+}
+#lib-list > .lib-loading > img {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+#lib-list > .lib-loading > span {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

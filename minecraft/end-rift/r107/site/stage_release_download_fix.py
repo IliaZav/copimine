@@ -5,7 +5,7 @@ from pathlib import Path
 import argparse, ast, hashlib, json
 SRC=Path(__file__).resolve().parent
 def sha(x):return hashlib.sha256(x).hexdigest()
-def patch(launcher,domain):
+def patch(launcher,domain,upgrade=False):
  start=launcher.index('@router.api_route("/files/{kind}/{filename}", methods=["GET", "HEAD"])')
  end=launcher.index('@router.get("/bans")',start)
  route='''@router.api_route("/files/{kind}/{filename}", methods=["GET", "HEAD"])
@@ -25,6 +25,10 @@ def launcher_file_download(kind: str, filename: str, request: Request):
 
 '''
  launcher=launcher[:start]+route+launcher[end:]
+ if upgrade:
+  needle='or version != "2.0.16":'
+  if launcher.count(needle)!=1:raise ValueError("Unexpected launch-version baseline")
+  launcher=launcher.replace(needle,'or version != "2.0.17":',1)
  # The old installer alias can be a different binary. The public primary download
  # should point to the manifest's actual active file rather than falsely promising its hash.
  a=domain.index('        setup_path = _releases_root() / "launcher" / "CopimineSetup-x64.exe"')
@@ -32,9 +36,9 @@ def launcher_file_download(kind: str, filename: str, request: Request):
  domain=domain[:a]+'        config["launcherUrl"] = portable_url\n'+domain[b:]
  ast.parse(launcher);ast.parse(domain);return launcher,domain
 def main():
- ap=argparse.ArgumentParser();ap.add_argument("--baseline",type=Path,required=True);ap.add_argument("--output",type=Path,required=True);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument("--baseline",type=Path,required=True);ap.add_argument("--output",type=Path,required=True);ap.add_argument("--upgrade-217",action="store_true");a=ap.parse_args()
  before={r:(a.baseline/r).read_bytes() for r in ("backend/launcher.py","backend/domain.py")}
- final=patch(*[x.decode("utf-8") for x in before.values()])
+ final=patch(*[x.decode("utf-8") for x in before.values()],upgrade=a.upgrade_217)
  rendered={k:v.encode("utf-8") for k,v in zip(before,final)}
  rendered["backend/release_file_108.py"]=(SRC/"release_file_108.py").read_bytes()
  a.output.mkdir(exist_ok=False)

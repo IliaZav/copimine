@@ -451,7 +451,7 @@ async fn apply_launcher_update(app: AppHandle, state: State<'_, AppState>) -> Re
     let Some(spec) = updater::parse_release_spec(&manifest, APP_VERSION) else {
         return Ok(serde_json::json!({ "ok": false, "message": "Нет корректных данных об обновлении лаунчера." }));
     };
-    if !is_newer_version(&spec.version, APP_VERSION) {
+    if !updater::release_needs_update(&spec, APP_VERSION, std::env::current_exe().ok().as_deref()) {
         return Ok(serde_json::json!({
             "ok": true,
             "started": false,

@@ -346,12 +346,26 @@ pub fn parse_release_spec(manifest: &serde_json::Value, current_version: &str) -
     })
 }
 
+/// A future correction of the installed version is eligible on a verified SHA mismatch.
+pub fn release_needs_update(spec: &LauncherReleaseSpec, current: &str, installed: Option<&Path>) -> bool {
+    if is_newer_version(&spec.version, current) {
+        return true;
+    }
+    // Never use a hash difference to authorize an older/different release.
+    if spec.version != current || spec.sha256.len() != 64 || !spec.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    installed.and_then(|p| sha256_hex_file(p).ok())
+        .map(|actual| !actual.eq_ignore_ascii_case(&spec.sha256))
+        .unwrap_or(false)
+}
+
 pub fn build_update_status(manifest: &serde_json::Value, data_dir: &Path) -> serde_json::Value {
     let spec = parse_release_spec(manifest, APP_VERSION);
     let st = load_update_state(data_dir);
     let available = spec
         .as_ref()
-        .map(|s| is_newer_version(&s.version, APP_VERSION))
+        .map(|s| release_needs_update(s, APP_VERSION, std::env::current_exe().ok().as_deref()))
         .unwrap_or(false);
     let force_update = available && spec.as_ref().map(|s| s.force_update).unwrap_or(false);
     let min_ver = spec
@@ -879,6 +893,24 @@ mod tests {
         buf[64..68].copy_from_slice(b"PE\0\0");
         buf.extend_from_slice(bytes);
         buf
+    }
+
+    #[test]
+    fn same_version_sha_repair_never_authorizes_downgrade() {
+        let root=std::env::temp_dir().join(format!("cm-sha-repair-{}",uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let exe=root.join("fixture.exe");std::fs::write(&exe,b"installed fixture").unwrap();
+        let sha=sha256_hex_file(&exe).unwrap();
+        let manifest=|version:&str, hash:&str| serde_json::json!({"launcher":{"version":version,"sha256":hash,"bytes":17,"url":"/api/v1/launcher/files/launcher/fixture.exe"}});
+        let spec=parse_release_spec(&manifest("2.0.17",&sha),"2.0.17").unwrap();
+        assert!(!release_needs_update(&spec,"2.0.17",Some(&exe)));
+        let changed=parse_release_spec(&manifest("2.0.17",&"a".repeat(64)),"2.0.17").unwrap();
+        assert!(release_needs_update(&changed,"2.0.17",Some(&exe)));
+        assert!(release_needs_update(&changed,"2.0.16",Some(&exe)));
+        assert!(release_needs_update(&changed,"2.0.15",Some(&exe)));
+        assert!(!release_needs_update(&changed,"2.0.18",Some(&exe)));
+        assert!(!release_needs_update(&changed,"2.0.17",None));
+        let _=std::fs::remove_dir_all(&root);
     }
 
     #[test]

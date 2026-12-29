@@ -6,7 +6,7 @@ import java.util.Locale;
 import java.util.UUID;
 
 final class LaunchAccess {
-    static final String VERSION = "2.0.16";
+    static final String VERSION = "2.0.17";
     static final long VALID_SECONDS = 7200;
     private static volatile byte[] root;
     static String core;

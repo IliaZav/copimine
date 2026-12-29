@@ -29,7 +29,7 @@ def patch_backend(launcher,domain,app):
     # The prod launcher and installed mod each enforce the exact launcher version.
     # Update this literal only in the actual /play route. Keep hash/profile checks unchanged.
     if 'def launcher_play(' in launcher:
-        launcher=one(launcher,'or version != "2.0.15":','or version != "2.0.16":')
+        launcher=one(launcher,'or version != "2.0.15":','or version != "2.0.17":')
         launcher=one(launcher,'    msg = f"play1|{name}|{version}|{sha}|{ticket}".encode("utf-8")',
                '    owner = protected_site_row(user) and str(user["minecraft_name"] or "") == name\n'
                '    uid = str(user["minecraft_uuid"] or "").lower()\n'

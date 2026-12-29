@@ -444,9 +444,9 @@
     browseLoading = false;
     browseSeenIds = new Set();
     list.innerHTML = currentMode === 'installed'
-      ? '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Сканирование установленных файлов…</span></div>'
-      : '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Загрузка из каталога Modrinth…</span></div>';
-    if (st) st.textContent = 'Загрузка…';
+      ? '<div class="lib-loading" role="status" aria-live="polite"><img src="assets/artist/loading_emblem.webp" alt=""><span>Сканирование установленных файлов…</span></div>'
+      : '<div class="lib-loading" role="status" aria-live="polite"><img src="assets/artist/loading_emblem.webp" alt=""><span>Загрузка из каталога Modrinth…</span></div>';
+    if (st) st.textContent = '';
     updateInstalledFilterBar();
     try {
       if (currentMode === 'installed') {

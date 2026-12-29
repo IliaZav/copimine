@@ -59,3 +59,24 @@ def rest(): pass
  a,b=stage.patch(l,d)
  assert "ORDER BY is_active DESC" in a and "resolve_release" in a
  assert 'config["launcherUrl"] = portable_url' in b and "setup_path" not in b
+
+def test_upgrade217_is_strict():
+ stage=imp("stage_release_download_fix")
+ l='''def launcher_play(version):
+    if version != "2.0.16": return False
+    return True
+@router.api_route("/files/{kind}/{filename}", methods=["GET", "HEAD"])
+def legacy():pass
+@router.get("/bans")
+def rest(): pass
+'''
+ # Match production expression (version AND validation fields) exactly.
+ l=l.replace('if version !=','if False or version !=')
+ d='''def homepage():
+        setup_path = _releases_root() / "launcher" / "CopimineSetup-x64.exe"
+        config["launcherUrl"] = alias
+        config["launcherPortableUrl"] = portable_url
+'''
+ a,b=stage.patch(l,d,upgrade=True)
+ assert 'or version != "2.0.17":' in a and 'or version != "2.0.16":' not in a
+ with pytest.raises(ValueError):stage.patch(l.replace("2.0.16","2.0.18"),d,upgrade=True)

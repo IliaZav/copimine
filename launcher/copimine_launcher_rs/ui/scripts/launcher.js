@@ -739,13 +739,13 @@
 
   function closeModals() {
     if (state.moveProgress?.active) {
-      return;
+      return false;
     }
     if (state.updateProgress?.active && state.updateProgress?.mode === 'launcher') {
-      return;
+      return false;
     }
     if (state.forceUpdate && !$('ov-launcher-update')?.classList.contains('hidden')) {
-      return;
+      return false;
     }
     if (!$('ov-launcher-update')?.classList.contains('hidden') && !state.forceUpdate) {
       const ver = String(state.manifest?.launcher?.version || '');
@@ -753,6 +753,7 @@
     }
     ALL_MODALS.forEach(m => $(m)?.classList.add('hidden'));
     stopDeviceAuthPolling();
+    return true;
   }
 
   function fmtBytesRu(bytes) {

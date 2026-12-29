@@ -51,6 +51,36 @@
   let browseReqGen = 0;
   let scrollObserver = null;
 
+  function libraryIsOpen() {
+    const modal = $('ov-library');
+    return !!modal && !modal.classList.contains('hidden');
+  }
+  function syncLibraryButton() {
+    const open = libraryIsOpen();
+    $('btn-library')?.classList.toggle('active', open);
+    $('btn-library')?.setAttribute('aria-expanded', String(open));
+  }
+  function invalidateLibraryRequests() {
+    ++browseReqGen;
+    browseLoading = false;
+    disconnectSentinel();
+  }
+  function closeLibrary() {
+    invalidateLibraryRequests();
+    $('ov-library')?.classList.add('hidden');
+    syncLibraryButton();
+  }
+  // The native request may complete after a closed/reopened or timed-out UI.
+  // Never apply that stale response to the next catalog session.
+  async function boundedLibraryRequest(promise) {
+    let timer;
+    try {
+      return await Promise.race([promise, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Каталог не ответил. Повторите поиск.')), 15000);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+
   /* ===== 1. Startup Pixel Splash Animation ===== */
   function runStartupSplash() {
     const splash = $('cm-splash');
@@ -368,7 +398,7 @@
   }
 
   async function loadMoreLibrary() {
-    if (currentMode !== 'browse' || browseLoading || !browseHasMore) return;
+    if (!libraryIsOpen() || currentMode !== 'browse' || browseLoading || !browseHasMore) return;
     const list = $('lib-list');
     const st = $('lib-status');
     if (!list) return;
@@ -377,8 +407,8 @@
     const sEl = $('lib-sentinel');
     if (sEl) sEl.textContent = 'Загрузка ещё…';
     try {
-      const res = await window.__CMNative.librarySearch(currentType, browseQuery, browseOffset);
-      if (gen !== browseReqGen || currentMode !== 'browse') return;
+      const res = await boundedLibraryRequest(window.__CMNative.librarySearch(currentType, browseQuery, browseOffset));
+      if (gen !== browseReqGen || !libraryIsOpen() || currentMode !== 'browse') return;
       const items = res?.items || [];
       browseMcVer = res?.mcVersion || browseMcVer;
       browseTotal = Number(res?.totalHits ?? browseTotal);
@@ -393,17 +423,19 @@
       updateSentinel(list);
       if (st) st.textContent = `Показано: ${browseSeenIds.size} из ${browseTotal}`;
     } catch (err) {
-      if (gen !== browseReqGen) return;
+      if (gen !== browseReqGen || !libraryIsOpen()) return;
       browseLoading = false;
-      if (st) st.textContent = `Ошибка подгрузки: ${err?.message || err}`;
-      updateSentinel(list);
+      // Do not immediately trigger another failing request via IntersectionObserver.
+      browseHasMore = false;
+      disconnectSentinel();
+      if (st) st.textContent = `Ошибка подгрузки: ${err?.message || err}. Повторите поиск.`;
     }
   }
 
   async function loadLibrary() {
     const list = $('lib-list');
     const st = $('lib-status');
-    if (!list) return;
+    if (!list || !libraryIsOpen()) return;
     const gen = ++browseReqGen;
     disconnectSentinel();
     browseOffset = 0;
@@ -414,11 +446,12 @@
     list.innerHTML = currentMode === 'installed'
       ? '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Сканирование установленных файлов…</span></div>'
       : '<div class="lib-loading"><img src="assets/artist/loading_emblem.webp" alt=""><span>Загрузка из каталога Modrinth…</span></div>';
+    if (st) st.textContent = 'Загрузка…';
     updateInstalledFilterBar();
     try {
       if (currentMode === 'installed') {
-        const res = await window.__CMNative.libraryInstalled('all');
-        if (gen !== browseReqGen || currentMode !== 'installed') return;
+        const res = await boundedLibraryRequest(window.__CMNative.libraryInstalled('all'));
+        if (gen !== browseReqGen || !libraryIsOpen() || currentMode !== 'installed') return;
         installedItemsCache = res?.items || [];
         installedCountsCache = res?.counts || {
           all: installedItemsCache.length,
@@ -432,8 +465,8 @@
       } else {
         browseQuery = ($('lib-query')?.value || '').trim();
         browseLoading = true;
-        const res = await window.__CMNative.librarySearch(currentType, browseQuery, 0);
-        if (gen !== browseReqGen || currentMode !== 'browse') return;
+        const res = await boundedLibraryRequest(window.__CMNative.librarySearch(currentType, browseQuery, 0));
+        if (gen !== browseReqGen || !libraryIsOpen() || currentMode !== 'browse') return;
         const items = res?.items || [];
         browseMcVer = res?.mcVersion || '26.4';
         browseTotal = Number(res?.totalHits ?? items.length);
@@ -449,8 +482,9 @@
         }
       }
     } catch (err) {
-      if (gen !== browseReqGen) return;
+      if (gen !== browseReqGen || !libraryIsOpen()) return;
       browseLoading = false;
+      if (st) st.textContent = 'Не удалось загрузить каталог';
       list.innerHTML = '';
       const em = document.createElement('div');
       em.className = 'lib-empty';
@@ -491,19 +525,23 @@
         loadMoreLibrary();
       }
     }, { passive: true });
+    syncLibraryButton();
+    const libraryModal = $('ov-library');
+    if (libraryModal && typeof window.MutationObserver === 'function') {
+      new window.MutationObserver(() => {
+        if (!libraryIsOpen()) invalidateLibraryRequests();
+        syncLibraryButton();
+      }).observe(libraryModal, { attributes: true, attributeFilter: ['class'] });
+    }
     $('btn-library')?.addEventListener('click', () => {
-      window.__CMLauncher?.closeModals();
-      $('ov-library')?.classList.remove('hidden');
+      if (libraryIsOpen()) { closeLibrary(); return; }
+      if (window.__CMLauncher?.closeModals() === false) return;
+      libraryModal?.classList.remove('hidden');
+      syncLibraryButton();
       loadLibrary();
     });
-    $('btn-close-library')?.addEventListener('click', () => {
-      disconnectSentinel();
-      $('ov-library')?.classList.add('hidden');
-    });
-    $('btn-lib-close-foot')?.addEventListener('click', () => {
-      disconnectSentinel();
-      $('ov-library')?.classList.add('hidden');
-    });
+    $('btn-close-library')?.addEventListener('click', closeLibrary);
+    $('btn-lib-close-foot')?.addEventListener('click', closeLibrary);
     $('btn-lib-open-folder')?.addEventListener('click', () => {
       const t = currentMode === 'installed'
         ? (installedFilter === 'all' ? 'mod' : installedFilter)

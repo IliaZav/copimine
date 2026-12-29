@@ -55,7 +55,28 @@ public final class Hands105 {
             var tear=LivingGrip.cinematicTear(chain,slot,cin,310+slot*16,320);
             check(tear.getFirst().equals(chain.getFirst())&&tear.size()==chain.size(),"cinematic socket");
             for(var j:tear)check(Double.isFinite(LivingGrip.point(j).length()),"cinematic NaN");
+            var idleSample=LivingGrip.rest(chain,slot,20);
+            var holdSample=LivingGrip.reach(idleSample,slot,target,1.0,20,true);
+            var mid=LivingGrip.smoothStep(idleSample,holdSample,0.5);
+            check(mid.getFirst().equals(holdSample.getFirst())&&mid.size()==holdSample.size(),"smoothStep socket");
+            for(int i=1;i<mid.size();i++){
+                Vec3 p=LivingGrip.point(idleSample.get(i)).subtract(LivingGrip.point(idleSample.getFirst()));
+                Vec3 t=LivingGrip.point(holdSample.get(i)).subtract(LivingGrip.point(holdSample.getFirst()));
+                Vec3 m=LivingGrip.point(mid.get(i)).subtract(LivingGrip.point(holdSample.getFirst()));
+                check(Double.isFinite(m.length())&&m.distanceTo(p.lerp(t,0.5))<1e-6,"smoothStep lerp "+i);
+            }
         }
+        // Verify tactical group AI ordering (no SWEEP360/BEAM, always 4 legal families)
+        var allFams=List.of(me.copimine.fabric.event.LastSealController.Family.values());
+        var clump=me.copimine.fabric.event.RaidHands.orderForMetrics(allFams,0,4,1,0,4,null);
+        check(clump.size()==4&&clump.getFirst()==me.copimine.fabric.event.LastSealController.Family.ERUPTION,"clump picks ERUPTION");
+        check(!clump.contains(me.copimine.fabric.event.LastSealController.Family.SWEEP360)&&!clump.contains(me.copimine.fabric.event.LastSealController.Family.BEAM),"no banned families");
+        var clumpRepeat=me.copimine.fabric.event.RaidHands.orderForMetrics(allFams,0,4,1,0,4,me.copimine.fabric.event.LastSealController.Family.ERUPTION);
+        check(clumpRepeat.getFirst()!=me.copimine.fabric.event.LastSealController.Family.ERUPTION,"avoid repeat");
+        var kiters=me.copimine.fabric.event.RaidHands.orderForMetrics(allFams,0,0,1,4,1,null);
+        check(kiters.size()==4&&kiters.getFirst()==me.copimine.fabric.event.LastSealController.Family.RING_WAVES,"kiters pick RING_WAVES");
+        var balanced=me.copimine.fabric.event.RaidHands.orderForMetrics(allFams,2,1,2,1,1,null);
+        check(balanced.size()==4&&!balanced.contains(me.copimine.fabric.event.LastSealController.Family.SWEEP360)&&!balanced.contains(me.copimine.fabric.event.LastSealController.Family.BEAM),"balanced 4 legal");
         // Verify Phase IV AbyssalSpecials geometry & pure CPU rail generators
         check(me.copimine.fabric.event.AbyssalSpecials.inCrossRay(new Vec3(20,0,0),58,0),"cross cardinal hit");
         check(!me.copimine.fabric.event.AbyssalSpecials.inCrossRay(new Vec3(1,0,0),58,0),"cross center safe");

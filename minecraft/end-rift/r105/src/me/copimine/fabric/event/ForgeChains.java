@@ -348,17 +348,38 @@ public final class ForgeChains implements DedicatedServerModInitializer {
             double spool = KilnMotion.ease((t-peak+13)/5.0)*(1-KilnMotion.ease((t-peak-8)/6.0));
             double slack = spool*(1-extension);
             b=stopAtWall(g,a,b.add(f.scale(.75*slack)).add(0,-.52*slack,0));
-            if(t==peak-10)CalderaDuel.sound(a,sound("block.chain.place"),.7f,side<0?.85f:1.04f);
-            if(t==peak+6)rope.recoilImpulse(a.subtract(b).normalize(),.22);
+            // Pre-strike molten ground-arc telegraph ribbon so every chain whip reads cleanly before contact
+            if (t >= peak - 11 && t <= peak - 3) {
+                double pLead = (t - (peak - 11)) / 8.0;
+                double arcSpan = c == 10 ? 22.0 : c == 11 ? 16.0 : 120.0;
+                int segs = c == 10 || c == 11 ? 4 : 6;
+                for (int sIdx = 0; sIdx <= segs; sIdx++) {
+                    double frac = sIdx / (double) segs;
+                    double yawOff = c == 11 ? 0.0 : side * (arcSpan * 0.5 - arcSpan * frac);
+                    var dirT = forward(oldForward + yawOff);
+                    double distT = c == 11 ? 1.5 + frac * 5.8 : (c == 10 ? 1.6 + frac * 3.8 : 4.2 + 1.4 * Math.sin(frac * Math.PI));
+                    Vec3 tp = g.position().add(dirT.scale(distT)).add(0, 0.22, 0);
+                    CalderaDuel.fx(pLead > 0.65 && (sIdx & 1) == 0 ? ParticleTypes.LAVA : ParticleTypes.SMALL_FLAME, tp, 1, 0.08, 0.05, 0.08, 0.01);
+                    if (sIdx == segs && t % 2 == 0) CalderaDuel.fx(ParticleTypes.CRIT, tp.add(0, 0.35, 0), 1, 0.1, 0.1, 0.1, 0.02);
+                }
+            }
+            if(t==peak-10)CalderaDuel.sound(a,sound("block.chain.place"),.95f,side<0?.82f:1.06f);
+            if(t==peak+6){
+                rope.recoilImpulse(a.subtract(b).normalize(),.22);
+                CalderaDuel.sound(a,sound("block.chain.break"),.85f,side<0?.92f:1.12f);
+            }
             if (t == peak - 4) {
                 Vec3 swingDir = new Vec3(-f.z * side, c == 10 ? -0.9 : 0.2, f.x * side);
                 rope.whipImpulse(swingDir, c == 10 ? 0.34 : 0.26);
+                CalderaDuel.sound(a, SoundEvents.BLAZE_SHOOT.value(), 1.05f, c == 10 ? 0.68f : 1.18f);
+                CalderaDuel.sound(a, sound("block.chain.step"), 1.0f, 1.25f);
             }
             rope.place(world, a, b, 0.09 + 0.47 * (1.0 - extension), 0.27 * (1.0 - extension), t * 0.36, 0.68, 0.58, true);
             lightRope(rope);
             if (t == peak) {
                 rope.recoilImpulse(f.scale(-1.0).add(0, 0.25, 0), c == 10 ? 0.36 : 0.22);
-                CalderaDuel.sound(b, sound(c == 10 ? "block.anvil.land" : "block.chain.hit"), 1.25f, c == 10 ? 0.58f : 0.92f);
+                CalderaDuel.sound(b, sound(c == 10 ? "block.anvil.land" : "block.chain.hit"), 1.45f, c == 10 ? 0.56f : 0.88f);
+                CalderaDuel.sound(b, sound("block.chain.step"), 1.1f, c == 10 ? 0.62f : 0.95f);
                 CalderaDuel.fx(ParticleTypes.LAVA, b, 20, 0.52, 0.24, 0.52, 0.09);
                 CalderaDuel.fx(ParticleTypes.FLAME, b, 18, 0.45, 0.22, 0.45, 0.08);
                 for (int k = 0; k < 10; k++) {
@@ -379,12 +400,16 @@ public final class ForgeChains implements DedicatedServerModInitializer {
                 if (!CalderaDuel.validVictim(p)
                     || hit.contains(p.getUUID())
                     || world.getGameTime() - bodyHit.getOrDefault(p.getUUID(), -1000L) < 8
-                    || !swept(rope, p, 0.22)
+                    || !swept(rope, p, 0.42)
                     || !r.bossClear(g, a, p.getEyePosition())) {
                     continue;
                 }
                 hit.add(p.getUUID());
-                if (r.bossDamage(p, g, c == 10 ? 6 : 4.5)) {
+                double whipDmg = c == 10 ? 9.0 : (c == 11 ? 8.0 : 7.0);
+                if (r.bossDamage(p, g, whipDmg)) {
+                    p.igniteForTicks(25);
+                    CalderaDuel.sound(p.position(), sound("block.chain.hit"), 1.25f, 0.78f);
+                    CalderaDuel.sound(p.position(), SoundEvents.PLAYER_ATTACK_CRIT, 1.1f, 0.88f);
                     var delta = rope.prior.size() < 2 ? f : rope.nodes.getLast().subtract(rope.prior.getLast()).multiply(1, 0, 1);
                     // Use the struck link's velocity rather than a tip that may already be recoiling.
                     double nearest=Double.MAX_VALUE;
@@ -429,7 +454,27 @@ public final class ForgeChains implements DedicatedServerModInitializer {
             float pulse = t >= 335 && t <= 385 ? 1.0f + 0.05f * (float) Math.sin(t * 0.55) : 1.0f;
             float f = (float) Math.max(0.0, swell) * pulse;
             ForgeMesh.pose(fissure, base, new Vec3(0, 1, 0), 9.5f * f, 0.16f * Math.max(0.25f, f), 6.5f * f, 0.46f);
-            if (t == 24 || t == 64 || t == 280) CalderaDuel.sound(base, sound("block.chain.break"), 0.98f, t == 24 ? 0.61f : t == 64 ? 0.87f : 0.52f);
+            if (t == 24 || t == 64 || t == 280) CalderaDuel.sound(base, sound("block.chain.break"), 1.2f, t == 24 ? 0.58f : t == 64 ? 0.85f : 0.50f);
+            if (t >= 32 && t <= 68 && t % 6 == 0) {
+                CalderaDuel.sound(base, sound(t % 12 == 0 ? "block.chain.place" : "block.chain.step"), 1.0f, 0.65f + (t - 32) * 0.008f);
+            }
+            if (t >= 72 && t <= 168 && t % 16 == 0) {
+                CalderaDuel.sound(base, sound("block.chain.step"), 0.85f, 0.72f + (t - 72) * 0.003f);
+            }
+            if (t >= 170 && t <= 212 && t % 7 == 0) {
+                CalderaDuel.sound(base, sound("block.chain.place"), 0.95f, 0.75f + (t - 170) * 0.009f);
+            }
+            if (t == 216 || t == 234) {
+                CalderaDuel.sound(base, SoundEvents.TRIDENT_THROW.value(), 1.3f, t == 216 ? 0.62f : 0.54f);
+                CalderaDuel.sound(base, sound("block.chain.hit"), 1.15f, 0.72f);
+            }
+            if (t >= 274 && t <= 334 && t % 15 == 0) {
+                CalderaDuel.sound(base, sound("block.chain.step"), 1.1f, 0.54f + (t - 274) * 0.004f);
+                CalderaDuel.sound(base, SoundEvents.IRON_DOOR_CLOSE, 0.9f, 0.52f);
+            }
+            if (t >= 358 && t <= 414 && t % 14 == 0) {
+                CalderaDuel.sound(base, sound(t % 28 == 0 ? "block.chain.break" : "block.chain.step"), 0.95f, 0.88f);
+            }
             if (t == 340) {
                 CalderaDuel.sound(base, sound("block.anvil.land"), 1.5f, 0.46f);
                 CalderaDuel.fx(ParticleTypes.LAVA, base.add(0, 0.25, 0), 28, 2.2, 0.4, 2.2, 0.09);
@@ -526,6 +571,16 @@ public final class ForgeChains implements DedicatedServerModInitializer {
             }
         }
         // Sweeping square perimeter ignition wave right after all 4 wall chains lock in (t=270..340)!
+        if (t >= 270 && t <= 340 && t % 4 == 0) {
+            for (var rope : cords) {
+                if (rope.nodes.size() > 2) {
+                    double u = 1.0 - ((t - 270) % 16) / 15.0;
+                    Vec3 spark = ChainDynamics.at(rope.nodes, u);
+                    CalderaDuel.fx(ParticleTypes.LAVA, spark, 2, 0.14, 0.14, 0.14, 0.03);
+                    CalderaDuel.fx(ParticleTypes.FLAME, spark, 2, 0.12, 0.12, 0.12, 0.02);
+                }
+            }
+        }
         if (t >= 270 && t <= 345 && t % 5 == 0) {
             double sweep = (t - 270) / 75.0;
             double rNow = arenaR * (1.0 - 0.68 * sweep);
@@ -798,7 +853,7 @@ public final class ForgeChains implements DedicatedServerModInitializer {
             if (!streamHit && !poolHit) continue;
             var los = world.clip(new ClipContext(losOrigin, player.getEyePosition(), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, g));
             if (los.getType() != HitResult.Type.MISS) continue;
-            if (r.bossDamage(player, g, 5.5)) {
+            if (r.bossDamage(player, g, 7.5)) {
                 player.igniteForTicks(40);
                 jetHit.put(player.getUUID(), now);
                 lastHazardHit.put(player.getUUID(), now);
@@ -862,6 +917,16 @@ public final class ForgeChains implements DedicatedServerModInitializer {
                     0.8, 0.55, true
                 );
                 lightRope(cords[i]);
+                if (local == 16 || local == 22 || local == 28) {
+                    CalderaDuel.sound(a, sound("block.chain.place"), 1.05f, 0.72f + (local - 16) * 0.025f);
+                }
+                if (local == 36 || local == 42 || local == 48 || local == 54) {
+                    CalderaDuel.sound(b, sound("block.chain.step"), 1.15f, 0.62f + (local - 36) * 0.022f);
+                }
+                if (local == 59) {
+                    CalderaDuel.sound(Vec3.atCenterOf(p), SoundEvents.BLAZE_SHOOT.value(), 1.3f, 0.56f);
+                    CalderaDuel.sound(Vec3.atCenterOf(p), sound("block.lava.pop"), 1.25f, 0.52f);
+                }
                 if (local >= 34 && local < 58 && !plate.aborted && cords[i].nodes.size() > 1) {
                     var spark = ChainDynamics.at(cords[i].nodes, 1.0 - (local - 34) % 12 / 12.0);
                     CalderaDuel.fx(ParticleTypes.FLAME, spark, 3, 0.05, 0.08, 0.05, 0.02);

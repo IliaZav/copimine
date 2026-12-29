@@ -9,9 +9,11 @@ import net.minecraft.world.phys.Vec3;
 import me.copimine.fabric.event.ArenaFrame;
 import me.copimine.fabric.PhaseFourRingMath;
 import me.copimine.fabric.SealSpellShape;
+import static me.copimine.client.AstralVault.*;
 import static me.copimine.client.SealSceneKaguneMesh.*;
 
-/** One batch per wave. Both wave directions use the same accessible sectors as server contact. */
+/** One batch per wave. Both wave directions use the same accessible sectors as server contact,
+ *  with crisp glowing ground-fracture bands strictly matching SealSpellShape.ringBand. */
 final class ArtistWave {
     private static final double GAP=.38;
     static int perArc(double radius){return Math.max(1,(int)Math.ceil((Math.PI-2*GAP)*radius/1.05));}
@@ -39,13 +41,33 @@ final class ArtistWave {
         }
         return rails;
     }
-    static void draw(SubmitNodeCollector out,Vec3 eye,ArenaFrame f,double dt){
+    static void draw(SubmitNodeCollector out,SealSceneMesh.Sink sink,Vec3 eye,ArenaFrame f,double dt){
         if(!active(f))return;
         var clock=f.clock();
         var axis=clock.heading();
         double age=clock.age()+Math.min(4,dt)-clock.wind();
-        if(age>=clock.active())return;
-        var rails=rails(f.center().subtract(eye),f.radius(),Math.atan2(axis.z,axis.x),age);
+        if(age<0||age>=clock.active())return;
+        double axisAng=Math.atan2(axis.z,axis.x);
+        if(sink!=null&&age<192){
+            int wave=(int)(age/64)+1;
+            double t=PhaseFourRingMath.visualAge(age%64,wave);
+            var band=SealSpellShape.ringBand(f.radius(),t);
+            Vec3 floor=f.center().add(0,0.14,0);
+            int hue=wave==2?0xff78b8:0xc864ff;
+            int segs=22;
+            for(int half=0;half<2;half++){
+                for(int i=0;i<segs;i++){
+                    double a0=axisAng+half*Math.PI+GAP+(Math.PI-2*GAP)*(i/(double)segs);
+                    double a1=axisAng+half*Math.PI+GAP+(Math.PI-2*GAP)*((i+1)/(double)segs);
+                    Vec3 in0=floor.add(spoke(a0).scale(band.inner())),in1=floor.add(spoke(a1).scale(band.inner()));
+                    Vec3 out0=floor.add(spoke(a0).scale(band.outer())),out1=floor.add(spoke(a1).scale(band.outer()));
+                    sink.face(in0,in1,out1,out0,0,rgba(hue,0.34),true);
+                    line(sink,in0,in1,0.11,0.11,rgba(0xffe0a8,0.88));
+                    line(sink,out0,out1,0.13,0.13,rgba(0xffe0a8,0.92));
+                }
+            }
+        }
+        var rails=rails(f.center().subtract(eye),f.radius(),axisAng,age);
         if(rails.isEmpty())return;
         var faces=faces();
         out.submitCustomGeometry(new PoseStack(),RenderTypes.entityCutout(LastSealLimbRender.ATLAS),(pose,buf)->{

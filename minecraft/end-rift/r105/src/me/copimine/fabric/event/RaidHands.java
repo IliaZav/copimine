@@ -1,9 +1,12 @@
 package me.copimine.fabric.event;
 
 import java.util.*;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.*;
 import net.minecraft.sounds.*;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.level.ServerExplosion;
 import net.minecraft.world.phys.*;
 import me.copimine.fabric.*;
 import me.copimine.fabric.RiftMobs.*;
@@ -11,25 +14,33 @@ import me.copimine.fabric.event.LastSealController.*;
 import static me.copimine.fabric.event.LastSealController.Family.*;
 
 /** One reservation and one cooldown. Every arm retains its own breakable carrier, target,
- * movement checks, throw lease and release. Also hosts cascading R=58 eruptions and
- * arbitrates Phase IV arena-scale specials. Runs exclusively on the server thread. */
-final class RaidHands {
+ * movement checks, throw lease and release. Hosts tactical group AI, cascading R=58 eruptions,
+ * outer-ring SCATTER echo volleys, and Phase IV arena-scale special arbitration. */
+public final class RaidHands {
     static final Map<LastSealController,List<Cast>> groups=new IdentityHashMap<>();
     static final Map<LastSealController,List<CascadeZone>> cascadeZones=new IdentityHashMap<>();
     static final Set<Cast> cascaded=Collections.newSetFromMap(new IdentityHashMap<>());
+    static final Set<Cast> scatteredVolley=Collections.newSetFromMap(new IdentityHashMap<>());
     static boolean overlapping;
+    static Family lastChosenFamily;
+    static long lastGrabEndTick=-10000L;
+    private static long lastTacticalLogTick=-10000L;
 
     static final class CascadeZone {
         final Vec3 pos;
         final Tentacle carrier;
         final long strikeTick;
         final Set<UUID> hit;
+        final double damage;
+        final boolean scatter;
         boolean fired;
-        CascadeZone(Vec3 pos, Tentacle carrier, long strikeTick, Set<UUID> hit) {
+        CascadeZone(Vec3 pos, Tentacle carrier, long strikeTick, Set<UUID> hit, double damage, boolean scatter) {
             this.pos = pos;
             this.carrier = carrier;
             this.strikeTick = strikeTick;
             this.hit = hit;
+            this.damage = damage;
+            this.scatter = scatter;
         }
     }
 
@@ -38,6 +49,74 @@ final class RaidHands {
         catch(IllegalAccessException ex){throw new IllegalStateException(ex);}
     }
     static boolean light(Family f){return f==SCATTER||f==ERUPTION;}
+
+    /** Pure tactical ordering usable both live and in offline tests. */
+    public static List<Family> orderForMetrics(List<Family> base, int cursor, int closeCount, int midCount, int farCount, int clusterScore, Family avoidRepeat) {
+        var legal = new ArrayList<Family>(4);
+        if (base != null) {
+            for (var f : base) {
+                if (f != null && f != SWEEP360 && f != BEAM && !legal.contains(f)) legal.add(f);
+            }
+        }
+        for (var f : List.of(GRAB_THROW, ERUPTION, SCATTER, RING_WAVES)) {
+            if (!legal.contains(f)) legal.add(f);
+        }
+        List<Family> preferred;
+        if (closeCount >= 3 || clusterScore >= 3) {
+            // Melee clump: punish with cascading ERUPTION, then break formation with multi-GRAB_THROW
+            preferred = List.of(ERUPTION, GRAB_THROW, SCATTER, RING_WAVES);
+        } else if (farCount >= 2 && farCount >= closeCount) {
+            // Outer-ring kiters: sweep the R=58 perimeter with RING_WAVES, then outer-ring SCATTER volley
+            preferred = List.of(RING_WAVES, SCATTER, GRAB_THROW, ERUPTION);
+        } else {
+            // Balanced / mid spread: rotate authored kagune combo deliberately
+            preferred = List.of(GRAB_THROW, SCATTER, ERUPTION, RING_WAVES);
+        }
+        var out = new ArrayList<Family>(4);
+        for (var f : preferred) if (legal.contains(f)) out.add(f);
+        if (out.size() > 1 && avoidRepeat != null && out.getFirst() == avoidRepeat) {
+            out.remove(0);
+            out.add(avoidRepeat);
+        } else if (out.size() > 2 && closeCount < 3 && clusterScore < 3 && !(farCount >= 2 && farCount >= closeCount)) {
+            Collections.rotate(out, -Math.floorMod(cursor, out.size()));
+        }
+        return out;
+    }
+
+    /** Redirect target for SuperCadence.order(List, int) inside LastSealController.tick. */
+    public static List<Family> tacticalOrder(List<Family> base, int cursor) {
+        var r = RiftService.get();
+        var g = r == null ? null : r.bossMob();
+        var ordered = SuperCadence.order(base, cursor);
+        if (g == null || g.phase() != 3 || r.bossArena() == null || r.bossArena().radius() < 35) {
+            return ordered;
+        }
+        var players = new ArrayList<ServerPlayer>();
+        for (var p : r.bossPlayers()) {
+            if (valid(r, r.bossWorld(), p)) players.add(p);
+        }
+        int close = 0, mid = 0, far = 0, maxCluster = 0;
+        for (var p : players) {
+            double d = Math.hypot(p.getX() - g.getX(), p.getZ() - g.getZ());
+            if (d <= 7.5) close++;
+            else if (d <= 24.0) mid++;
+            else far++;
+            int near = 0;
+            for (var q : players) {
+                if (p.position().distanceToSqr(q.position()) <= 6.5 * 6.5) near++;
+            }
+            if (near > maxCluster) maxCluster = near;
+        }
+        var result = orderForMetrics(ordered, cursor, close, mid, far, maxCluster, lastChosenFamily);
+        long now = r.bossTick();
+        if (Boolean.getBoolean("copimine.test.iv") && !result.isEmpty() && now - lastTacticalLogTick >= 40) {
+            lastTacticalLogTick = now;
+            System.out.println("R106_TACTICAL_PICK close=" + close + " mid=" + mid + " far=" + far
+                + " cluster=" + maxCluster + " first=" + result.getFirst().name());
+        }
+        return result;
+    }
+
     static boolean tick(LastSealController c,ServerLevel w,Guardian g){
         tickCascade(c, w, g);
         if (AbyssalSpecials.activeFamily() != 0) {
@@ -74,13 +153,24 @@ final class RaidHands {
     static void eruption(LastSealController c, Cast cast) {
         c.eruption(cast);
         if (cast == null || !cascaded.add(cast)) return;
+        spawnVolleyZones(c, cast, false);
+    }
+
+    /** Outer-ring SCATTER echo volley wrapper invoked via Bind105 redirect inside LastSealController.advance. */
+    static void scatter(LastSealController c, Cast cast) {
+        c.scatter(cast);
+        if (cast == null || !scatteredVolley.add(cast)) return;
+        spawnVolleyZones(c, cast, true);
+    }
+
+    private static void spawnVolleyZones(LastSealController c, Cast cast, boolean isScatter) {
         var r = RiftService.get();
         var a = r.bossArena();
         var w = r.bossWorld();
         var g = r.bossMob();
-        if (a == null || w == null || g == null || a.radius() < 35 || cast == null || cast.root == null) return;
+        if (a == null || w == null || g == null || a.radius() < 35 || cast.root == null) return;
         var players = r.bossPlayers();
-        int extraCount = players.size() <= 5 ? 3 : 5;
+        int extraCount = isScatter ? (players.size() <= 5 ? 4 : 6) : (players.size() <= 5 ? 3 : 5);
         long now = r.bossTick();
         var list = cascadeZones.computeIfAbsent(c, k -> new ArrayList<>());
         var chosen = new ArrayList<Vec3>();
@@ -88,32 +178,59 @@ final class RaidHands {
         for (var z : list) chosen.add(z.pos);
         var center = new Vec3(a.x(), a.y(), a.z());
         int spawned = 0;
+
+        // First bias SCATTER echo shards toward real spread-out players on mid/outer arena
+        if (isScatter) {
+            var spread = new ArrayList<>(players);
+            spread.sort((p1, p2) -> Double.compare(p2.distanceToSqr(g), p1.distanceToSqr(g)));
+            for (var p : spread) {
+                if (spawned >= extraCount) break;
+                if (!valid(r, w, p)) continue;
+                double y = r.bossHazardFloor(p.getX(), p.getZ(), p.getY());
+                if (!Double.isFinite(y)) continue;
+                var candidate = new Vec3(p.getX(), y, p.getZ());
+                boolean tooClose = false;
+                for (var prev : chosen) if (prev.distanceToSqr(candidate) < 49.0) { tooClose = true; break; }
+                if (tooClose) continue;
+                addCascadeZone(c, w, g, players, list, chosen, candidate, now + 10 + spawned * 3, cast.hit, 9.5, true, spawned);
+                spawned++;
+            }
+        }
+
+        // Fill remaining slots along wide spokes covering the R=58 arena
         for (int attempt = 0; attempt < extraCount * 8 && spawned < extraCount; attempt++) {
             double ang = (spawned * 2.0 * Math.PI / extraCount) + (attempt * 0.43) + (now & 7) * 0.21;
-            double dist = 10.0 + ((attempt * 11 + spawned * 7) % Math.max(12, a.radius() - 16));
+            double minD = isScatter ? 16.0 : 10.0;
+            double span = Math.max(12.0, a.radius() - (isScatter ? 20.0 : 16.0));
+            double dist = minD + ((attempt * 11 + spawned * 7) % (int) Math.max(1, span));
             double cx = center.x + Math.cos(ang) * dist;
             double cz = center.z + Math.sin(ang) * dist;
             double y = r.bossHazardFloor(cx, cz, cast.root.y);
             if (!Double.isFinite(y)) continue;
             var candidate = new Vec3(cx, y, cz);
             boolean tooClose = false;
-            for (var prev : chosen) {
-                if (prev.distanceToSqr(candidate) < 49.0) { tooClose = true; break; }
-            }
+            for (var prev : chosen) if (prev.distanceToSqr(candidate) < 49.0) { tooClose = true; break; }
             if (tooClose) continue;
-            Vec3 dir = candidate.subtract(g.position()).multiply(1, 0, 1);
-            if (dir.lengthSqr() < 1e-4) dir = new Vec3(1, 0, 0); else dir = dir.normalize();
-            var carrier = c.carrier(w, candidate.x, candidate.y, candidate.z, 22, 0, dir.x, dir.z);
-            list.add(new CascadeZone(candidate, carrier, now + 10 + spawned * 3, cast.hit));
-            chosen.add(candidate);
-            w.sendParticles(ParticleTypes.REVERSE_PORTAL, candidate.x, candidate.y + 0.35, candidate.z, 8, 0.7, 0.2, 0.7, 0.03);
-            for (var p : players) if (ArenaResonance.live(p, w))
-                p.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.55f, 0.65f + spawned * 0.06f);
+            addCascadeZone(c, w, g, players, list, chosen, candidate, now + 10 + spawned * 3, cast.hit, isScatter ? 9.5 : 11.0, isScatter, spawned);
             spawned++;
         }
         if (Boolean.getBoolean("copimine.test.iv")) {
-            System.out.println("R106_ERUPTION_CASCADE zones=" + spawned + " players=" + players.size());
+            System.out.println((isScatter ? "R106_SCATTER_VOLLEY" : "R106_ERUPTION_CASCADE")
+                + " zones=" + spawned + " players=" + players.size());
         }
+    }
+
+    private static void addCascadeZone(LastSealController c, ServerLevel w, Guardian g, List<ServerPlayer> players,
+                                       List<CascadeZone> list, List<Vec3> chosen, Vec3 candidate, long strikeAt,
+                                       Set<UUID> hitSet, double damage, boolean isScatter, int idx) {
+        Vec3 dir = candidate.subtract(g.position()).multiply(1, 0, 1);
+        if (dir.lengthSqr() < 1e-4) dir = new Vec3(1, 0, 0); else dir = dir.normalize();
+        var carrier = c.carrier(w, candidate.x, candidate.y, candidate.z, 22, 0, dir.x, dir.z);
+        list.add(new CascadeZone(candidate, carrier, strikeAt, hitSet, damage, isScatter));
+        chosen.add(candidate);
+        w.sendParticles(ParticleTypes.REVERSE_PORTAL, candidate.x, candidate.y + 0.4, candidate.z, isScatter ? 10 : 8, 0.75, 0.25, 0.75, 0.04);
+        for (var p : players) if (ArenaResonance.live(p, w))
+            p.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 0.6f, (isScatter ? 0.92f : 0.65f) + idx * 0.06f);
     }
 
     static void tickCascade(LastSealController c, ServerLevel w, Guardian g) {
@@ -130,21 +247,25 @@ final class RaidHands {
                 continue;
             }
             if (now < z.strikeTick) {
-                if ((z.strikeTick - now) % 5 == 0) {
-                    w.sendParticles(ParticleTypes.END_ROD, z.pos.x, z.pos.y + 0.3, z.pos.z, 2, 0.9, 0.15, 0.9, 0.01);
+                if ((z.strikeTick - now) % 4 == 0) {
+                    w.sendParticles(z.scatter ? ParticleTypes.PORTAL : ParticleTypes.END_ROD,
+                        z.pos.x, z.pos.y + 0.35, z.pos.z, 3, 0.95, 0.2, 0.95, 0.02);
                 }
                 continue;
             }
             z.fired = true;
-            w.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, z.pos.x, z.pos.y + 0.6, z.pos.z, 18, 1.1, 0.7, 1.1, 0.08);
-            w.sendParticles(ParticleTypes.EXPLOSION, z.pos.x, z.pos.y + 0.5, z.pos.z, 2, 0.4, 0.2, 0.4, 0.02);
+            w.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, z.pos.x, z.pos.y + 0.65, z.pos.z, 20, 1.2, 0.75, 1.2, 0.09);
+            w.sendParticles(ParticleTypes.EXPLOSION, z.pos.x, z.pos.y + 0.5, z.pos.z, 2, 0.45, 0.2, 0.45, 0.02);
             for (var p : r.bossPlayers()) {
                 if (!ArenaResonance.live(p, w)) continue;
-                p.playSound(SoundEvents.GENERIC_EXPLODE.value(), 0.7f, 0.72f);
-                if (SealSpellShape.eruption(p.position().subtract(z.pos))
+                p.playSound(SoundEvents.GENERIC_EXPLODE.value(), 0.75f, z.scatter ? 0.95f : 0.70f);
+                boolean hitShape = z.scatter
+                    ? SealSpellShape.scatter(p.position().subtract(z.pos))
+                    : SealSpellShape.eruption(p.position().subtract(z.pos));
+                if (hitShape
                         && r.bossClear(g, z.pos.add(0, 0.45, 0), p.position().add(0, 0.45, 0))
                         && !z.hit.contains(p.getUUID())) {
-                    if (r.bossDamage(p, g, 11.0)) z.hit.add(p.getUUID());
+                    if (r.bossDamage(p, g, z.damage)) z.hit.add(p.getUUID());
                 }
             }
             if (z.carrier != null && z.carrier.isAlive()) z.carrier.discard();
@@ -177,6 +298,7 @@ final class RaidHands {
         var r=RiftService.get();
         if(family==GRAB_THROW&&(!valid(r,w,lead)||!g.hasLineOfSight(lead)))return false;
         if(!PhaseFourRingSupport.preferred(c,w,g,lead,family))return false;
+        lastChosenFamily=family;
         if(family!=GRAB_THROW)return true;
         var first=c.cast;
         var arms=new ArrayList<Cast>(4);arms.add(first);
@@ -198,6 +320,19 @@ final class RaidHands {
             var tip=c.carrier(w,arm.root.x,y,arm.root.z,21,0,arm.direction.x,arm.direction.z);
             if(tip==null)continue;
             arm.carriers.add(tip);arms.add(arm);c.warn(w,g,arm);
+        }
+        // Tether audio & spark bursts from the infected back toward all locked targets
+        for(var p:r.bossPlayers())if(ArenaResonance.live(p,w)){
+            p.playSound(SoundEvents.ENDER_DRAGON_FLAP,0.95f,0.62f);
+            p.playSound(ForgeChains.sound("block.chain.break"),0.85f,0.72f);
+        }
+        for(var a:arms){
+            if(a.root==null)continue;
+            Vec3 from=g.position().add(0,3.2,0);
+            for(int k=1;k<=5;k++){
+                Vec3 pt=from.lerp(a.root,k/6.0);
+                w.sendParticles(ParticleTypes.REVERSE_PORTAL,pt.x,pt.y,pt.z,3,0.18,0.18,0.18,0.03);
+            }
         }
         if(Boolean.getBoolean("copimine.test.iv"))System.out.println("R105_GRIP_START targets="+arms.size());
         return true;
@@ -226,6 +361,10 @@ final class RaidHands {
                 }
                 a.held=true;a.heldPlayer=a.target;a.holdStart=now;a.holdEnd=now+40;
                 tip.gripStage(1);c.outcome(a,true,a.root);
+                w.sendParticles(ParticleTypes.EXPLOSION,a.root.x,a.root.y+0.8,a.root.z,1,0.2,0.2,0.2,0.0);
+                w.sendParticles(ParticleTypes.SOUL_FIRE_FLAME,a.root.x,a.root.y+0.6,a.root.z,10,0.45,0.45,0.45,0.06);
+                for(var vp:r.bossPlayers())if(ArenaResonance.live(vp,w))
+                    vp.playSound(SoundEvents.ANVIL_LAND,0.65f,0.72f);
             }
             if(lead.grabRecoveryEnd==0&&!valid(r,w,r.bossPlayer(lead.target)))c.recoverGrab(lead);
             if(lead.grabRecoveryEnd!=0)for(var a:arms){
@@ -236,7 +375,10 @@ final class RaidHands {
         c.advance(w,g);
     }
     static void release(LastSealController c){
-        if (c != null && c.cast != null) cascaded.remove(c.cast);
+        if (c != null && c.cast != null) {
+            cascaded.remove(c.cast);
+            scatteredVolley.remove(c.cast);
+        }
         var boss = RiftService.get().bossMob();
         if (boss == null || !boss.isAlive() || boss.phase() != 3) {
             var cascades = cascadeZones.remove(c);
@@ -244,11 +386,17 @@ final class RaidHands {
                 for (var z : cascades) if (z.carrier != null && z.carrier.isAlive()) z.carrier.discard();
             }
             cascaded.clear();
+            scatteredVolley.clear();
+            lastChosenFamily = null;
+            lastGrabEndTick = -10000L;
         }
         AbyssalSpecials.onCleanup(c);
         var arms=groups.remove(c);
         if(arms==null)return;
         var lead=arms.getFirst();
+        if(lead.thrown||arms.stream().anyMatch(a->a.thrown)){
+            lastGrabEndTick=RiftService.get().bossTick();
+        }
         if(Boolean.getBoolean("copimine.test.iv"))
             System.out.println("R105_GRIP_END targets="+arms.size()+" contact="+arms.stream().filter(a->a.contact).count()+" thrown="+arms.stream().filter(a->a.thrown).count());
         for(int i=1;i<arms.size();i++){
@@ -258,6 +406,42 @@ final class RaidHands {
             a.carriers.clear();
         }
     }
+    /** Extend SignedCreeperImpact protection to the full active raid arena (including y=71 floor & decor anchors). */
+    public static List<BlockPos> creeperBlocks(ServerExplosion explosion, List<BlockPos> blocks) {
+        var filtered = SignedCreeperImpact.blocks(explosion, blocks);
+        if (filtered == null || filtered.isEmpty() || !(explosion.getDirectSourceEntity() instanceof Creeper)) {
+            return filtered;
+        }
+        var r = RiftService.get();
+        if (r == null || r.state() == null || !r.active()
+                || !SignedCreeperImpact.activePhase(r.phase())
+                || r.bossWorld() != explosion.level()
+                || r.state().roster.isEmpty()) {
+            return filtered;
+        }
+        var a = r.bossArena() != null ? r.bossArena() : r.arena();
+        if (a == null) return filtered;
+        double maxR = Math.max(a.radius(), 58) + 6.0;
+        double maxRSq = maxR * maxR;
+        int minY = (int) Math.floor(a.y()) - 3;
+        int maxY = (int) Math.floor(a.y()) + 48;
+        ArrayList<BlockPos> kept = null;
+        for (int i = 0; i < filtered.size(); i++) {
+            var p = filtered.get(i);
+            boolean protectedCell = p.getY() >= minY && p.getY() <= maxY
+                    && a.distanceSqr(p.getX() + 0.5, p.getZ() + 0.5) <= maxRSq;
+            if (protectedCell) {
+                if (kept == null) {
+                    kept = new ArrayList<>(filtered.size());
+                    kept.addAll(filtered.subList(0, i));
+                }
+            } else if (kept != null) {
+                kept.add(p);
+            }
+        }
+        return kept == null ? filtered : kept;
+    }
+
     static List<ArenaFrame.Grip> grips(){
         var arms=groups.get(controller());if(arms==null)return List.of();
         var r=RiftService.get();var result=new ArrayList<ArenaFrame.Grip>(arms.size());

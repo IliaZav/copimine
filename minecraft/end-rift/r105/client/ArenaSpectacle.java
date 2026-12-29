@@ -56,7 +56,7 @@ public final class ArenaSpectacle implements ClientModInitializer {
         double height=g==null?8:Math.clamp(g.getBbHeight(),2.4,11);
         if(f.phase()==3 && f.engaged()>0){
             Sovereign.sectors(sink,f,dt,fade);
-            ArtistWave.draw(out,eye,f,dt);
+            ArtistWave.draw(out,sink,eye,f,dt);
             AbyssalSpecialRenderer.draw(out,sink,eye,f,dt);
         }
         if(g!=null && g.phase()==3 && f.phase()==3 && f.engaged()==0 && f.cast()==16){

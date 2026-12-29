@@ -20,6 +20,8 @@ for marker in (
     "provenContact=true",
     "R105_GRIP_START targets=4",
     "R105_CONCURRENT",
+    "R106_TACTICAL_PICK",
+    "R106_SCATTER_VOLLEY",
     "R106_ERUPTION_CASCADE",
     "R106_CROSS_START",
     "R106_CROSS_END",

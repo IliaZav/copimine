@@ -13,7 +13,7 @@ public class Bind105 implements Opcodes {
    if(node.name.equals(L+"$Cast")) for(var m:node.methods)if(m.name.equals("<init>"))m.access&=~ACC_PRIVATE;
    if(node.name.equals(L)){
     for(var f:node.fields)if(Set.of("cast","nextReady").contains(f.name))f.access&=~ACC_PRIVATE;
-    for(var m:node.methods)if(Set.of("advance","eligible","planThrow","tickThrowLease","tickHeld","recoverGrab","releaseHeld","canBurst","carrier","outcome","warn","eruption").contains(m.name))m.access&=~ACC_PRIVATE;
+    for(var m:node.methods)if(Set.of("advance","eligible","planThrow","tickThrowLease","tickHeld","recoverGrab","releaseHeld","canBurst","carrier","outcome","warn","eruption","scatter").contains(m.name))m.access&=~ACC_PRIVATE;
    }
    if(node.name.equals(E+"WaveFiveEncounter")){
     for(var f:node.fields)if(Set.of("remaining","tick").contains(f.name))f.access&=~ACC_PRIVATE;
@@ -27,7 +27,7 @@ public class Bind105 implements Opcodes {
  }
  public static void main(String[] args)throws Exception{
   try(var z=new ZipFile(args[0])){
-   for(String path:List.of(L,L+"$Cast",E+"WaveThreePortalEncounter",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"WaveFiveEncounter",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService",C+"SealBodySweepClient",C+"LastSealLimbRender")){
+   for(String path:List.of(L,L+"$Cast",E+"WaveThreePortalEncounter",E+"WaveTwoSpectres",E+"OwnedSurfaces",E+"WaveFiveShelterTerrain",E+"WaveFiveEncounter",E+"LastSealTerrain","me/copimine/fabric/brew/BrewLabModule",E+"RiftService","me/copimine/fabric/mixin/r104/SignedCreeperBlastMixin",C+"SealBodySweepClient",C+"LastSealLimbRender")){
     var node=new ClassNode();
     new ClassReader(z.getInputStream(z.getEntry(path+".class"))).accept(node,0);
     expose(node);
@@ -82,13 +82,17 @@ public class Bind105 implements Opcodes {
       }
       if(path.equals(L)){
         if(m.name.equals("tick")&&i.name.equals("preferred"))redirect(i,H,"start",false);
+        if(m.name.equals("tick")&&i.owner.equals(E+"SuperCadence")&&i.name.equals("order"))redirect(i,H,"tacticalOrder",false);
         if(m.name.equals("tick")&&i.name.equals("advance"))redirect(i,H,"advance",true);
         if(m.name.equals("advance")&&i.owner.equals(L)&&i.name.equals("eruption"))redirect(i,H,"eruption",true);
+        if(m.name.equals("advance")&&i.owner.equals(L)&&i.name.equals("scatter"))redirect(i,H,"scatter",true);
         if(m.name.equals("planThrow")&&i.name.equals("bestThrow"))redirect(i,H,"towardCenter",false);
         if(m.name.equals("advance")&&i.owner.equals(G)&&Set.of("setYRot","setYHeadRot","setYBodyRot").contains(i.name))
            redirect(i,H,i.name,true);
         if(m.name.equals("finish")&&i.owner.equals(G)&&i.name.equals("cast"))redirect(i,H,"resetCast",true);
       }
+      if(path.equals("me/copimine/fabric/mixin/r104/SignedCreeperBlastMixin")&&i.owner.equals(E+"SignedCreeperImpact")&&i.name.equals("blocks"))
+         redirect(i,H,"creeperBlocks",false);
       if(path.equals(E+"RiftService")&&m.name.equals("tickBoss")){
         if(i.owner.equals(L)&&i.name.equals("tick"))redirect(i,H,"tick",true);
         if(i.owner.equals(E+"GuardianDirector")&&i.name.equals("active"))redirect(i,H,"parallel",true);
@@ -105,7 +109,7 @@ public class Bind105 implements Opcodes {
     var w=new ClassWriter(ClassWriter.COMPUTE_MAXS);node.accept(w);
     Path f=Path.of(args[1],path+".class");Files.createDirectories(f.getParent());Files.write(f,w.toByteArray());
    }
-   if(edits!=21)throw new AssertionError("Unexpected R104j sites: "+edits);
+   if(edits!=24)throw new AssertionError("Unexpected R104j sites: "+edits);
   }
  }
 }

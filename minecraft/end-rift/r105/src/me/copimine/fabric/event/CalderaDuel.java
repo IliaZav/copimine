@@ -226,8 +226,8 @@ public final class CalderaDuel implements DedicatedServerModInitializer {
    if(age==12||age==30||age==48){
     int beat=age==12?0:age==30?1:2;
     sound(boss.position(),SoundEvents.ANVIL_LAND,.95f+beat*.25f,.52f+beat*.16f);
-    spawnShock(boss.position(),1.6,4.8+beat*1.7,15);
-    shockRing(boss.position(),2.8+beat*1.6,14+beat*4,ParticleTypes.FLAME,ParticleTypes.LAVA);
+    spawnShock(boss.position(),1.6,7.5,15);
+    shockRing(boss.position(),3.2+beat*2.15,16+beat*4,ParticleTypes.FLAME,ParticleTypes.LAVA);
     // Rising molten forge pillars around the boss
     for(int p=0;p<6;p++){
      double ang=p*(Math.PI/3.0)+beat*0.35;
@@ -282,10 +282,11 @@ public final class CalderaDuel implements DedicatedServerModInitializer {
    var rs=RiftService.get();
    for(var p:seats()){
     double d=p.position().distanceTo(boss.position());
-    if(d>6.0||!rs.bossClear(boss,chest(),p.getEyePosition()))continue;
-    if(rs.bossDamage(p,boss,5.5)){
+    if(d>7.5||!rs.bossClear(boss,chest(),p.getEyePosition()))continue;
+    if(rs.bossDamage(p,boss,8.5)){
+     p.igniteForTicks(40);
      Vec3 away=p.position().subtract(boss.position());double n=Math.hypot(away.x,away.z);
-     if(n>.001)p.push(away.x/n*.68,.32,away.z/n*.68);else p.push(0,.46,0);
+     if(n>.001)p.push(away.x/n*.78,.36,away.z/n*.78);else p.push(0,.50,0);
      p.syncVelocity=true;
     }
    }
@@ -313,7 +314,7 @@ public final class CalderaDuel implements DedicatedServerModInitializer {
   sound(v,SoundEvents.GENERIC_EXPLODE.value(),1.8f,.54f+.09f*s.seat);
   sound(v,SoundEvents.ANVIL_LAND,.95f,.46f+.06f*s.seat);
   int tagged=0;var r=RiftService.get();
-  for(var p:seats()){double d=p.position().distanceTo(v);if(d>5.8||!r.bossClear(boss,v.add(0,.65,0),p.getEyePosition()))continue;if(r.bossDamage(p,boss,4+(1-d/5.8)*10)){Vec3 away=p.position().subtract(v);double n=Math.hypot(away.x,away.z);double k=.22+.54*(1-d/5.8);if(n>.001)p.push(away.x/n*k,.24+.25*(1-d/5.8),away.z/n*k);else p.push(0,.47,0);p.syncVelocity=true;tagged++;}}
+  for(var p:seats()){double d=p.position().distanceTo(v);if(d>5.8||!r.bossClear(boss,v.add(0,.65,0),p.getEyePosition()))continue;if(r.bossDamage(p,boss,6+(1-d/5.8)*9)){p.igniteForTicks(30);Vec3 away=p.position().subtract(v);double n=Math.hypot(away.x,away.z);double k=.26+.58*(1-d/5.8);if(n>.001)p.push(away.x/n*k,.26+.28*(1-d/5.8),away.z/n*k);else p.push(0,.49,0);p.syncVelocity=true;tagged++;}}
   shockRing(v,2.4,16,ParticleTypes.FLAME,ParticleTypes.LARGE_SMOKE);
   shockRing(v,4.8,16,ParticleTypes.SMALL_FLAME,ParticleTypes.LAVA);
   int pool=CalderaLakes.add(world,plan,v,serial*188L+s.seat*19L,now+200);
@@ -424,6 +425,7 @@ public final class CalderaDuel implements DedicatedServerModInitializer {
     LOG.info("CALDERA_METEOR_LAUNCH serial={} seat={} target={} flight={} pos={}",serial,s.seat,chosen.getUUID(),s.flight,BlockPos.containing(target));
    }
    double u=Math.clamp(s.age++/(double)s.flight,0,1);
+   if(s.age==(int)(s.flight*0.65)){sound(s.b,SoundEvents.BLAZE_SHOOT.value(),1.1f,0.52f+0.08f*s.seat);}
    Vec3 v=s.a.lerp(s.b,u).add(0,Math.sin(u*Math.PI)*3.8,0);
    double tail=Math.max(0,u-1.0/s.flight);
    var prev=s.a.lerp(s.b,tail).add(0,Math.sin(tail*Math.PI)*3.8,0);

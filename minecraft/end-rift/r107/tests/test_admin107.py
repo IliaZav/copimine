@@ -43,7 +43,7 @@ def test_apply_audited_no_substitute_actor(monkeypatch):
  r=Req({"operation":"difficulty","value":"normal","confirmation":"fixture"});calls=[]
  def send(p):calls.append(p);return catalog() if p["phase"]=="catalog" else {"ok":True}
  monkeypatch.setattr(api,"_typed_call",send);asyncio.run(api.admin_action_request("apply",r))
- assert calls[-1]["siteId"]=="audited" and calls[-1]["actorUuid"]==A and r.log==["console.typed.requested","console.typed.applied"]
+ assert calls[-1]["siteId"]=="p_"+__import__("hashlib").sha256(b"copimine-site-principal-v1\x00audited").hexdigest() and calls[-1]["actorUuid"]==A and r.log==["console.typed.requested","console.typed.applied"]
 def test_no_peer_moderation(monkeypatch):
  r=Req({"operation":"warn","targetUuid":B,"note":"test"});r.actor["role"]="moderator";r.c.execute("insert into cm_site_users values (?,?,?)",("another","moderator",B))
  monkeypatch.setattr(api,"_typed_call",lambda p:catalog() if p["phase"]=="catalog" else pytest.fail())

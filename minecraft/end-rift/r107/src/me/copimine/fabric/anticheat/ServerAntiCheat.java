@@ -78,6 +78,7 @@ public final class ServerAntiCheat {
         final int joinTick;
         boolean challengeSent;
         boolean attested;
+        boolean ownerAttested;
         String launcherVersion = "";
         String coreShaPrefix = "";
         int modCount;
@@ -172,6 +173,11 @@ public final class ServerAntiCheat {
         return session != null && session.attested;
     }
 
+    static boolean ownerAttested(ServerPlayer p){
+        if(p==null||isSyntheticPeer(p)||p.level().getServer().getPlayerList().getPlayer(p.getUUID())!=p)return false;
+        Session s=SESSIONS.get(p.getUUID());return s!=null&&s.attested&&s.ownerAttested;
+    }
+
     public static boolean isSyntheticPeer(ServerPlayer p) {
         if (Boolean.getBoolean("copimine.ac.testMode")) return false;
         if (p == null || p.connection == null) return true;
@@ -242,13 +248,14 @@ public final class ServerAntiCheat {
         if (s.attested && !recheck) return;
 
         if (server.getPlayerList().getPlayer(id) != player) return;
-        if (s.attested != recheck || payload.nonce() != s.nonce || !LaunchAccess.accepts(
-                player.getGameProfile().name(), id, payload, Instant.now().getEpochSecond(), s.attested)) {
-            s.attested = false;
+        var proof=LaunchAccess.proof(player.getGameProfile().name(), id, payload, Instant.now().getEpochSecond(),s.attested);
+        if (s.attested != recheck || payload.nonce() != s.nonce || !proof.accepted() || (recheck && s.ownerAttested!=proof.owner())) {
+            s.attested = false;s.ownerAttested=false;
             kickPlayer(server, player, "LAUNCH_REQUIRED",
                 "Вход только через официальный лаунчер CopiMine. Обновите сборку и перезапустите игру.");
             return;
         }
+        s.ownerAttested=proof.owner();
         if (!config.enabled) { s.attested = true; return; }
         s.launcherVersion = payload.launcherVersion() == null ? "" : payload.launcherVersion();
         s.coreShaPrefix = payload.coreShaPrefix() == null ? "" : payload.coreShaPrefix();
@@ -305,7 +312,7 @@ public final class ServerAntiCheat {
             String summary = joinLimited(blockedLabels, 4);
             // Supreme Admins are explicitly permitted utility mods (Freecam, Litematica, Minimap, etc.);
             // server-side anti-xray protects ores for everyone.
-            if (SupremeAdmins.isSupreme(player) || isOpExempt(server, player, config)) {
+            if (isOpExempt(server, player, config) && !s.ownerAttested) {
                 s.attested = true;
                 recordIncident("SUPREME_UTILITY_ALLOW", player, "CLIENT_BLOCKED_MOD", summary);
                 return;

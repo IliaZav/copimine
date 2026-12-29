@@ -15,7 +15,7 @@ def patch_backend(launcher,domain,app):
     stop=launcher.index('def _collect_user_bans(',start)
     old=launcher[start:stop]
     assert old.count('def _is_supreme_admin_identity(')==1 and old.count('\ndef ')==1
-    launcher=launcher[:start]+'from .owner_policy_107 import protected_site_row, protected_game_target\n\n'+launcher[stop:]
+    launcher=launcher[:start]+'from .owner_policy_107 import protected_site_row, protected_game_target, site_principal\n\n'+launcher[stop:]
     launcher=one(launcher,'if _is_supreme_admin_identity(mc_name, mc_uuid, uname):','if protected_site_row(user_row):')
     launcher=one(launcher,'if _is_supreme_admin_identity(target_name, target_uuid):','if protected_game_target(database, target_uuid):')
     begin=domain.index('    _sup_names = {')
@@ -26,6 +26,17 @@ def patch_backend(launcher,domain,app):
     if 'app.include_router(admin_console.router)' not in app:
         app=one(app,'from . import anticheat_appeals','from . import anticheat_appeals\nfrom . import admin_console')
         app=one(app,'    app.include_router(anticheat_appeals.admin_router)','    app.include_router(anticheat_appeals.admin_router)\n    app.include_router(admin_console.router)')
+    # The prod launcher and installed mod each enforce the exact launcher version.
+    # Update this literal only in the actual /play route. Keep hash/profile checks unchanged.
+    if 'def launcher_play(' in launcher:
+        launcher=one(launcher,'or version != "2.0.15":','or version != "2.0.16":')
+        launcher=one(launcher,'    msg = f"play1|{name}|{version}|{sha}|{ticket}".encode("utf-8")',
+               '    owner = protected_site_row(user) and str(user["minecraft_name"] or "") == name\n'
+               '    uid = str(user["minecraft_uuid"] or "").lower()\n'
+               '    principal = site_principal(user["id"])\n'
+               '    context = f"play2|{name}|{uid}|{principal}|{version}|{sha}|{ticket}" if owner else f"play1|{name}|{version}|{sha}|{ticket}"\n'
+               '    msg = context.encode("utf-8")')
+        launcher=one(launcher,'JSONResponse({"ok": True, "launch": launch},','JSONResponse({"ok": True, "launch": launch, "ownerUtilityGranted": False},')
     for code in (launcher,domain,app):ast.parse(code)
     return launcher,domain,app
 def main():
@@ -33,7 +44,7 @@ def main():
     opt=parser.parse_args();base=opt.baseline.resolve(strict=True);out=opt.out.resolve()
     if out==base or out.is_relative_to(base) or base.is_relative_to(out) or out.exists():raise ValueError("Use a new independent output path.")
     expected=json.loads(opt.expected.read_text(encoding="utf-8"))
-    mapped={'backend/admin_console.py':'admin_console.py','backend/owner_policy_107.py':'owner_policy_107.py','backend/anticheat_appeals.py':'anticheat_appeals.py','frontend/assets/js/ac-appeals-20261229.js':'ac-appeals-20261229.js','frontend/assets/js/copimine-clean-20261229.js':'copimine-clean-20261229.js','frontend/assets/js/player-ux-20261222.js':'account-state/player-ux-20261222.js'}
+    mapped={'backend/game_identity.py':'game_identity.py','frontend/assets/js/game-identity-20261224.js':'game-identity-20261224.js','backend/admin_console.py':'admin_console.py','backend/owner_policy_107.py':'owner_policy_107.py','backend/anticheat_appeals.py':'anticheat_appeals.py','frontend/assets/js/ac-appeals-20261229.js':'ac-appeals-20261229.js','frontend/assets/js/copimine-clean-20261229.js':'copimine-clean-20261229.js','frontend/assets/js/player-ux-20261222.js':'account-state/player-ux-20261222.js'}
     derived=['backend/launcher.py','backend/domain.py','backend/app.py','frontend/index.html']
     paths=sorted(set(mapped)|set(derived));manifest={}
     if set(expected)!=set(paths):raise ValueError("Provide exact expected hashes (or null for an absent file) for: "+", ".join(paths))
@@ -50,7 +61,7 @@ def main():
     text=lambda name:(base/name).read_text(encoding="utf-8")
     a,b,c=patch_backend(*map(text,derived[:3]))
     for rel,code in zip(derived[:3],(a,b,c)):rendered[rel]=code.encode()
-    html=text(derived[3]);scripts=('ac-appeals-20261229.js','copimine-clean-20261229.js','player-ux-20261222.js')
+    html=text(derived[3]);scripts=('ac-appeals-20261229.js','copimine-clean-20261229.js','player-ux-20261222.js','game-identity-20261224.js')
     for s in scripts:
         pat=r'(?P<prefix><script\b[^>]*\bsrc="/assets/js/'+re.escape(s)+r')(?P<q>\?[^"]*)?"'
         html,n=re.subn(pat,lambda m:m.group('prefix')+'?v=r107-'+sha(rendered['frontend/assets/js/'+s])[:12]+'"',html,flags=re.I)

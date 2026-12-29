@@ -13,8 +13,10 @@ security.fail=fail;security.current_user=lambda r,*a,**k:r.state.user;security.t
 sys.modules[security.__name__]=security
 from appeal107fixture import anticheat_appeals as api
 class DB:
+    sqlite=True
     def __init__(self):
         self.con=sqlite3.connect(":memory:");self.con.row_factory=sqlite3.Row
+        self.con.execute("CREATE TABLE cm_launcher_bans(id TEXT PRIMARY KEY, source TEXT, mc_uuid TEXT, reason TEXT, active INTEGER)")
     @contextmanager
     def transaction(self):
         with self.con: yield self
@@ -75,3 +77,13 @@ def test_consent_data_from_user_is_bounded_and_opt_in(monkeypatch):
         dossier=json.loads(r.db.execute("select dossier_json from cm_anticheat_appeals").fetchone()[0])
         if consent:assert dossier.get("playerProvided")=={"launcherVersion":"2.0.15","modIds":["example-mod"]}
         else:assert "playerProvided" not in dossier
+
+def test_exact_case_launcher_id_only(monkeypatch):
+    api._SCHEMA_READY=False;r=Request({});api.ensure_schema(r.db)
+    r.db.execute("insert into cm_anticheat_appeals (id,appeal_code,user_id,player_name,player_uuid,comment,consent_transfer_data,consent_at_s,created_at_s) values (%s,%s,%s,%s,%s,'sample incident',0,0,1)",("t","CM-AC-ABC654","user-test","TestUser",U))
+    marks=[("covered","game",U,"Foo [Код апелляции: CM-AC-ABC654]",1),("other","game",U,"Other [Код апелляции: CM-AC-DEF123]",1),("other-id","game",str(uuid.uuid4()),"Foo [Код апелляции: CM-AC-ABC654]",1),("other-source","site",U,"Foo [Код апелляции: CM-AC-ABC654]",1)]
+    for row in marks:r.db.execute("INSERT INTO cm_launcher_bans VALUES(%s,%s,%s,%s,%s)",row)
+    monkeypatch.setattr(api,"_bridge_call",lambda *a:(200,{"ok":True,"pardoned":True}))
+    r.body={"decision":"approved"};res=asyncio.run(api.admin_decide_appeal(r,"t"))
+    assert res["pardon"]["launcherBanId"]=="covered"
+    assert dict(r.db.execute("SELECT id,active FROM cm_launcher_bans").fetchall())=={"covered":0,"other":1,"other-id":1,"other-source":1}

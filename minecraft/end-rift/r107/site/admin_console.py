@@ -175,7 +175,8 @@ def _actor_envelope(request, *, fresh):
     try: game=str(uuid.UUID(str(user.get("minecraft_uuid") or "")))
     except (TypeError, ValueError): fail(403,"linked_admin_required","Требуется подтверждённая привязка игровой учётной записи.")
     if role not in {"owner","admin","moderator"} or not site: fail(403,"role","Нет разрешения.")
-    return user,{"siteId": site, "actorUuid":game, "role":role}
+    from .owner_policy_107 import site_principal
+    return user,{"siteId": site_principal(site), "actorUuid":game, "role":role}
 
 def _typed_call(payload):
     status,r=_bridge_request("POST","/internal/admin/actions",payload)

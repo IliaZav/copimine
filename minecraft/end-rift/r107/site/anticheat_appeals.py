@@ -251,6 +251,27 @@ def admin_get_appeal(request: Request, appeal_id: str):
     return {"ok": True, "item": _serialize_row(row, include_dossier=True)}
 
 
+def _find_exact_launcher_incident(db, player_uuid, appeal_code):
+    # Old launcher records have no FK to game dossiers. The game embeds a unique
+    # incident marker in the actual reason. No matching marker = no modification.
+    # Never infer a sanction from nickname, approximate timestamp, or just UUID.
+    if not re.fullmatch(r"CM-AC-[A-Z0-9]{6}",str(appeal_code or "")) or not player_uuid:
+        return None
+    suffix=" [Код апелляции: "+appeal_code+"]"
+    matches=db.execute(
+        "SELECT id,reason FROM cm_launcher_bans WHERE active=1 AND source IN ('game','anticheat') AND mc_uuid=%s"+(" FOR UPDATE" if not getattr(db,"sqlite",False) else ""),
+        (str(player_uuid),)).fetchall()
+    ids=[r["id"] for r in matches if str(r["reason"] or "").endswith(suffix)]
+    if not ids: return None
+    if len(ids)!=1: fail(409,"launcher_incident_ambiguous","Несколько записей одной апелляции требуют отдельной проверки.")
+    return ids[0]
+
+def _clear_exact_launcher_incident(db, target, player_uuid, appeal_code):
+    if target is None:return
+    suffix=" [Код апелляции: "+appeal_code+"]"
+    db.execute("UPDATE cm_launcher_bans SET active=0 WHERE id=%s AND mc_uuid=%s AND active=1 AND source IN ('game','anticheat') AND reason LIKE %s",
+               (target,str(player_uuid),"%"+suffix))
+
 @admin_router.post("/appeals/{appeal_id}/decision")
 async def admin_decide_appeal(request: Request, appeal_id: str):
     actor = current_user(request, "players.moderate", fresh=True)
@@ -285,14 +306,18 @@ async def admin_decide_appeal(request: Request, appeal_id: str):
         row=claimed
         pardon_result=None
         if decision=="approved":
+            launcher_id = _find_exact_launcher_incident(db,row["player_uuid"],row["appeal_code"])
             status,pardon_result=_bridge_call("/api/v1/ac/appeal/pardon",{
                 "appealCode":row["appeal_code"],"playerName":row["player_name"],"playerUuid":row["player_uuid"],
                 "actor":actor.get("name","admin")})
             if status==409: fail(409,"ban_changed","У игрока уже другая блокировка; она не снята.")
             if status!=200 or pardon_result.get("ok") is not True or pardon_result.get("pardoned") is not True:
                 fail(502,"pardon_failed","Игровой сервер не подтвердил снятие этой блокировки.")
-            # Do not call legacy clear_game_ban(uuid, name): it has no incident discriminator.
-            # Cross-system sanctions remain unchanged unless an exact-case launcher adapter is present.
+            # Only a launcher row that names this exact game incident may be removed.
+            # The SQL update and appeal decision share this transaction; unrelated bans stay intact.
+            _clear_exact_launcher_incident(db,launcher_id,row["player_uuid"],row["appeal_code"])
+            pardon_result["launcherIncidentCleared"] = bool(launcher_id)
+            if launcher_id: pardon_result["launcherBanId"] = launcher_id
     database.audit(actor,f"anticheat.appeal_{decision}",row["appeal_code"],note,
                    details={"appealId":row["id"],"gameServerPardon":pardon_result})
     return {"ok":True,"item":_serialize_row(row,True),"pardon":pardon_result}

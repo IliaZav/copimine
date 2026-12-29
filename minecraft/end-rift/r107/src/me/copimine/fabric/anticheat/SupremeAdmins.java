@@ -23,7 +23,10 @@ public final class SupremeAdmins {
      * A malformed list disables the complete override, not just the malformed item.
      */
     /** OfflinePlayer name IDs use v3. A typed-in name-derived ID is not a trusted external identity. */
-    public static boolean validProvisionedUuid(UUID id){return id!=null && id.variant()==2 && (id.version()==4||id.version()==7);}
+    public static boolean validProvisionedUuid(UUID id){return id!=null && id.variant()==2 && (id.version()==3||id.version()==4||id.version()==7);}
+    private static boolean linkedId(UUID id,String exactLogin){
+        return validProvisionedUuid(id) && (id.version()!=3 || id.equals(UUID.nameUUIDFromBytes(("OfflinePlayer:"+exactLogin).getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+    }
     private static java.util.Map<UUID,String> readTrusted(String raw) {
         if(raw==null||raw.isBlank()) return java.util.Map.of();
         String[] parts=raw.split(",",-1);
@@ -34,13 +37,34 @@ public final class SupremeAdmins {
                 String[] pair=part.trim().split("=",-1);
                 if(pair.length!=2||!pair[1].matches("[A-Za-z0-9_]{3,16}"))return java.util.Map.of();
                 UUID id=UUID.fromString(pair[0]);String name=pair[1].toLowerCase(Locale.ROOT);
-                if(!validProvisionedUuid(id)||!id.toString().equalsIgnoreCase(pair[0])||result.put(id,name)!=null||!names.add(name))return java.util.Map.of();
+                if(!linkedId(id,pair[1])||!id.toString().equalsIgnoreCase(pair[0])||result.put(id,name)!=null||!names.add(name))return java.util.Map.of();
             }
             if(!names.equals(Set.of("sudokilldash9","alvarez_227"))) return java.util.Map.of();
             return java.util.Map.copyOf(result);
         }catch(IllegalArgumentException ex){return java.util.Map.of();}
     }
-    private static final java.util.Map<UUID,String> VERIFIED=readTrusted(System.getenv("COPIMINE_VERIFIED_OWNERS"));
+    private static final java.util.Map<UUID,String> configuredNames=readTrusted(System.getenv("COPIMINE_VERIFIED_OWNERS"));
+    private static java.util.Map<UUID,String> readPrincipals(String raw){
+        if(configuredNames.size()!=2||raw==null)return java.util.Map.of();
+        var out=new java.util.HashMap<UUID,String>();var principals=new java.util.HashSet<String>();
+        try{
+            for(String item:raw.split(",",-1)){
+                String[] row=item.split(":",-1);
+                if(row.length!=3||!row[0].matches("[A-Za-z0-9_-]{1,100}")||!Set.of("owner","admin","moderator").contains(row[2]))return java.util.Map.of();
+                UUID id=UUID.fromString(row[1]);if(!validProvisionedUuid(id)||!principals.add(row[0]))return java.util.Map.of();
+                if(configuredNames.containsKey(id)){
+                    if(!Set.of("owner","admin").contains(row[2])||out.put(id,row[0])!=null)return java.util.Map.of();
+                }
+            }
+        }catch(IllegalArgumentException ex){return java.util.Map.of();}
+        return out.size()==2?java.util.Map.copyOf(out):java.util.Map.of();
+    }
+    private static final java.util.Map<UUID,String> PRINCIPALS=readPrincipals(System.getenv("COPIMINE_BRIDGE_PRINCIPALS"));
+    private static final java.util.Map<UUID,String> VERIFIED=PRINCIPALS.size()==2?configuredNames:java.util.Map.of();
+    static String boundPrincipal(UUID id,String name){
+        String n=VERIFIED.get(id);
+        return n!=null&&n.equalsIgnoreCase(name)?PRINCIPALS.get(id):null;
+    }
     public static final Set<String> NAMES_LOWER=Set.copyOf(VERIFIED.values());
     public static final Set<UUID> UUIDS=VERIFIED.keySet();
 
@@ -63,7 +87,7 @@ public final class SupremeAdmins {
     public static boolean isSupreme(ServerPlayer player) {
         if (player == null) return false;
         String login=VERIFIED.get(player.getUUID());
-        return login!=null && login.equalsIgnoreCase(player.getGameProfile().name()) && hasVerifiedSession(player);
+        return login!=null && login.equalsIgnoreCase(player.getGameProfile().name()) && hasVerifiedSession(player) && ServerAntiCheat.ownerAttested(player);
     }
 
     /** Privileged actions require the actual signed-in CopiMine session; a display name or offline UUID is insufficient.

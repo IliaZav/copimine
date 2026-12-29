@@ -283,7 +283,7 @@ public final class PhaseFourR114Trial implements DedicatedServerModInitializer {
             if (step == 7 && tick >= stepStart + 6) {
                 ok(AbyssalSpecials.isEnraged(), "Phase IV Enrage triggered below 20% HP");
                 r.stop(admin);
-                System.out.println("PHASE_FOUR_R112_TRIAL PASS wire=7,8,9 cinematicBeats=11 cross=OK implosionGravity=OK storm3Waves=OK enrage=OK acVl=0 clientLaunched=false");
+                System.out.println("PHASE_FOUR_R112_TRIAL PASS wire=7,8,9 cinematicBeats=13 cross=OK implosionGravity=OK storm3Waves=OK enrage=OK acVl=0 clientLaunched=false");
                 server.halt(false);
             }
         } catch (Throwable t) {

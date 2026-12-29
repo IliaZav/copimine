@@ -5,7 +5,9 @@ import os, re, uuid
 def _uuid(value):
     if not isinstance(value, str): value=str(value or "")
     try:
-        normalized=str(uuid.UUID(value))
+        result=uuid.UUID(value)
+        if result.variant!=uuid.RFC_4122 or result.version not in (4,7):return ""
+        normalized=str(result)
     except ValueError: return ""
     return normalized if value.lower()==normalized else ""
 

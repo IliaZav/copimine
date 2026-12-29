@@ -22,6 +22,7 @@ public final class AdminHubWire {
         if (!REGISTERED.compareAndSet(false, true)) return;
         PayloadTypeRegistry.clientboundPlay().register(SyncFrame.ID, SyncFrame.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FeedbackFrame.ID, FeedbackFrame.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ConfirmDimension.ID, ConfirmDimension.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ActionRequest.ID, ActionRequest.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(RefreshRequest.ID, RefreshRequest.CODEC);
     }
@@ -271,6 +272,11 @@ public final class AdminHubWire {
         public Type<? extends CustomPacketPayload> type() { return ID; }
     }
 
+    public record ConfirmDimension(String action,String nonce,String summary) implements CustomPacketPayload{
+        public static final Type<ConfirmDimension> ID=new Type<>(Identifier.fromNamespaceAndPath("copimine","admin_hub_dimension_confirm"));
+        public static final StreamCodec<RegistryFriendlyByteBuf,ConfirmDimension> CODEC=StreamCodec.of((b,r)->{b.writeUtf(r.action,20);b.writeUtf(r.nonce,40);b.writeUtf(r.summary,150);},b->new ConfirmDimension(b.readUtf(20),b.readUtf(40),b.readUtf(150)));
+        @Override public Type<? extends CustomPacketPayload> type(){return ID;}
+    }
     public record FeedbackFrame(boolean ok, String message) implements CustomPacketPayload {
         public static final Type<FeedbackFrame> ID = new Type<>(Identifier.fromNamespaceAndPath("copimine", "admin_hub_feedback"));
         public static final StreamCodec<RegistryFriendlyByteBuf, FeedbackFrame> CODEC = StreamCodec.of(

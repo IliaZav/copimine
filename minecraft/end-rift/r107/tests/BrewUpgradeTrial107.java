@@ -40,7 +40,7 @@ public class BrewUpgradeTrial107 extends Plumbing104Trial {
     public void onInitializeServer() {
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             ++tick;
-            if (tick != 1 && tick != 5 && tick != 9 && tick != 15 && tick != 22) return;
+            if (tick != 1 && tick != 5 && tick != 9 && tick != 15 && tick != 22 && tick != 28 && tick != 32 && tick != 37) return;
             var tee=v.east(5); var east=tee.east(5); var north=tee.north(6);
             var reliefWall=v.north(2); var reliefPos=v.north(3);
             var gaugeWallPos=v.south(2).east(); var gaugeTopPos=v.above(2).east(); var gaugeSleevePos=east.east();
@@ -49,7 +49,12 @@ public class BrewUpgradeTrial107 extends Plumbing104Trial {
                 if (tick == 1) {
                 for (int cx = 8; cx <= 11; cx++) for (int cz = 8; cz <= 11; cz++) w.setChunkForced(cx, cz, true);
                 p = MatrixHeadless.connect(server, "FactoryEng107", v);
-                CapacityMatrix.lay(w, v, "campfire", 1);
+                // Build only the fixture's real base: the legacy capacity helper installs an
+                // unrelated lever whose support this custom enclosure removes. Its vanilla drop
+                // can land in the still and correctly prevent dismantling a nonempty vessel.
+                for(int x=-1;x<=1;x++)for(int z=-1;z<=3;z++)b(w,v.offset(x,-2,z),"stone_bricks");
+                b(w,v.below(2),"netherrack");b(w,v.below(),"campfire");
+                w.setBlockAndUpdate(v,Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL,3));
 
                 // Mixed masonry + copper boiler cabinet (polished_deepslate north/east/south walls + copper roof/floor/west)
                 for (int x = -2; x <= 2; x++) for (int y = -1; y <= 2; y++) for (int z = -2; z <= 2; z++) {
@@ -104,10 +109,17 @@ public class BrewUpgradeTrial107 extends Plumbing104Trial {
                 placeClockGauge(w, gaugeTopPos, Direction.UP);
                 placeClockGauge(w, gaugeSleevePos, Direction.EAST);
 
+                var loose=w.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(v).inflate(4),e->e.isAlive()&&!e.getItem().isEmpty()).stream().map(e->e.getItem().getItem().toString()).toList();
+                check(loose.isEmpty(),"factory trial must start with no constructor debris, found="+loose);
                 // Assemble factory via Shift + Right-Click Iron Ingot on hatch
                 return; }
-                if (tick == 5) {click(w,v.south(2),"iron_ingot",true);return;}
+                if (tick == 5) {
+                    check(w.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,new AABB(v).inflate(6),e->e.isAlive()&&!e.getItem().isEmpty()).isEmpty(),"test builder dropped a loose item near the boiler before commissioning");
+                    click(w,v.south(2),"iron_ingot",true);return;}
                 var s = BrewLabModule.instance().stillAt(v);
+                if(tick==28){click(w,v.south(2),"iron_ingot",true);check(BrewLabModule.instance().stillAt(v)!=null,"safe empty fixture can be commissioned again");return;}
+                if(tick==32){click(w,v.south(2),"sugar",false);check(s.ingredientKeys.contains("sugar"),"a real ingredient must enter the vat from its service hatch");return;}
+                if(tick==37){click(w,v.south(2),"iron_ingot",true);check(BrewLabModule.instance().stillAt(v)==s && s.commissioned && s.ingredientKeys.contains("sugar"),"occupied vessel must refuse disassembly without losing its contents");System.out.println("BREW_UPGRADE_TRIAL_107 PASS hull="+s.topo.shell().size()+" gauges=3 analog=12 relief=OK branchIsolate=OK refund=OK emptyDisassembly=OK occupiedRefused=OK clientLaunched=false");server.halt(false);return;}
                 if(tick == 9) {
                 check(s != null && s.commissioned, "mixed masonry+copper factory failed assembly");
                 check(s.topo.shell().contains(reliefWall) && s.topo.shell().contains(gaugeWallPos),
@@ -172,14 +184,14 @@ public class BrewUpgradeTrial107 extends Plumbing104Trial {
                 if(tick==15) { s.barrelFill=.5f; click(w,v.south(2),"iron_ingot",true);check(s.commissioned,"full vessel dismantle refused");s.barrelFill=0f; s.pressure=0f; return; } // Clear simulated gauge reading.
                 check(s.branch.empty() && s.barrelFill<=.001f && s.powderFill<=.001f && s.pressure<=.25f,
                       "empty and pressure-safe before disassembly branchEmpty="+s.branch.empty()+" barrel="+s.barrelFill+" powder="+s.powderFill+" pressure="+s.pressure);
+                System.out.println("BREW_BEFORE_DISASSEMBLY tick="+w.getGameTime()+" hatch="+v.south(2)+" block="+w.getBlockState(v.south(2))+" mouth="+s.mouth+" housing="+(s.housing(v.south(2))!=null)+" bounds="+s.boundsProblem+" active="+s.active+" pending="+s.pendingUnits+" ready="+s.rackReady+" ingredients="+s.ingredientKeys+" herbs="+s.rackHerbs+" loaded="+s.pressLoaded+" spectator="+p.isSpectator()+" authenticated="+me.copimine.fabric.auth.AuthModule.isAuthenticated(p)+" alive="+p.isAlive()+" disconnected="+p.hasDisconnected()+" pressure="+s.pressure);
                 int leversBefore = countLevers(p);
                 click(w, v.south(2), "iron_ingot", true);
                 check(BrewLabModule.instance().stillAt(v)==null, "factory failed to dismantle");
                 check(w.getBlockState(reliefPos).is(Blocks.LEVER), "relief valve vanilla lever must remain intact after dismantle");
                 check(countLevers(p) == leversBefore + 1, "inline valve Lever must be refunded on dismantle");
 
-                System.out.println("BREW_UPGRADE_TRIAL_107 PASS hull=" + s.topo.shell().size()
-                    + " gauges=3(wall+top+sleeve) analog=12 reliefOnDeepslate=OK inlineValveNoShift=OK branchIsolate=OK refund=OK clientLaunched=false");
+                return;
             } catch (Throwable ex) {
                 System.out.println("BREW_UPGRADE_TRIAL_107 FAIL " + ex);
                 ex.printStackTrace(System.out);

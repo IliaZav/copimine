@@ -48,15 +48,18 @@ if trial.exists():
 (trial / "mods").mkdir(parents=True)
 (trial / "loopback-fixture.marker").touch()
 (trial / "config/copimine").mkdir(parents=True)
-(trial / "config/copimine/auth.properties").write_text("enabled=false\n")
+# The API is verified with game authentication enabled, no actors logged in.
+import sqlite3
+with sqlite3.connect(trial/"auth-fixture.db") as db:
+    db.execute("create table authme(username text primary key,realname text not null,password text,isLogged integer,hasSession integer)")
+(trial/"config/copimine/auth.properties").write_text("enabled=true\nallowRegistration=false\njdbcUrl=jdbc:sqlite:auth-fixture.db\ntable=authme\n",encoding="ascii")
 shutil.copy("lab/eula.txt", trial)
 shutil.copy(os.getenv("BREW_TEST_CATALOG", "handoff104j-codex/config/copimine/alchemy.json"), trial / "config/copimine/alchemy.json")
 shutil.copy(mod, trial / "mods/CopiMine.jar")
 shutil.copy(trial_jar, trial / "mods/admin-trial.jar")
 
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
+# No clients connect to the game port: let the OS allocate it during bind to avoid a race.
+port = 0
 with socket.socket() as s2:
     s2.bind(("127.0.0.1", 0))
     bridge_port = s2.getsockname()[1]
@@ -67,7 +70,7 @@ assert "server-ip=127.0.0.1" in props
 
 run_cp = [p for d in ("versions", "libraries") for p in (root / "lab" / d).rglob("*.jar")]
 cmd = [
-    JAVA, "-Dcopimine.ac.testMode=true", "-Dcopimine.play.path=fixture.bin", "-XX:ActiveProcessorCount=4",
+    JAVA, "-Dcopimine.play.path=fixture.bin", "-XX:ActiveProcessorCount=4",
     "-Xms256m", "-Xmx1200m", "-Djava.net.preferIPv4Stack=true",
     "-Dhttp.proxyHost=127.0.0.1", "-Dhttp.proxyPort=9",
     "-Dhttps.proxyHost=127.0.0.1", "-Dhttps.proxyPort=9",
@@ -94,7 +97,7 @@ with log_path.open("wb") as log:
 
 text = log_path.read_text(encoding="utf-8", errors="replace")
 for line in text.splitlines():
-    if any(k in line for k in ("COPIMINE_AC_APPEAL", "TEST_", "ADMIN_HUB_TRIAL", "ERROR", "Exception", "VerifyError", "AssertionError", "FAIL", "Caused by")):
+    if any(k in line for k in ("GUARD_TRIAL_107", "COPIMINE_AC_APPEAL", "TEST_", "ADMIN_HUB_TRIAL", "ERROR", "Exception", "VerifyError", "AssertionError", "FAIL", "Caused by")):
         print(line)
 print(f"EXIT={rc}")
 if rc != 0 or "GUARD_TRIAL_107 PASS" not in text:

@@ -23,6 +23,12 @@ public final class GuardTrial107 implements DedicatedServerModInitializer {
     return http.send(b.build(),HttpResponse.BodyHandlers.ofString());
  }
  static JsonObject obj(String... args){JsonObject x=new JsonObject();for(int i=0;i<args.length;i+=2)x.addProperty(args[i],args[i+1]);return x;}
+ static int runOp(JsonObject cat,String operation,String value,String note)throws Exception{
+    var req=cat.deepCopy();req.addProperty("phase","prepare");req.addProperty("operation",operation);req.addProperty("value",value);req.addProperty("note",note);
+    var plan=send("/internal/admin/actions",req,true);if(plan.statusCode()!=200)return plan.statusCode();
+    req.addProperty("phase","apply");req.addProperty("confirmation",JsonParser.parseString(plan.body()).getAsJsonObject().get("confirmation").getAsString());
+    return send("/internal/admin/actions",req,true).statusCode();
+ }
  static void checks()throws Exception{
     var t="/internal/admin/telemetry"; ck(send(t,null,false).statusCode()==401,"telemetry needs authority");
     var tel=send(t,null,true);ck(tel.statusCode()==200 && JsonParser.parseString(tel.body()).getAsJsonObject().get("playersOnline").getAsInt()==0,"no-OP telemetry");
@@ -44,6 +50,26 @@ public final class GuardTrial107 implements DedicatedServerModInitializer {
     var low=moderator.deepCopy();low.addProperty("operation","difficulty");low.addProperty("value","easy");low.addProperty("phase","prepare");ck(send(a,low,true).statusCode()==403,"moderator rank restrictions");
     var personal=cat.deepCopy();personal.addProperty("operation","brew_kit");personal.addProperty("phase","prepare");ck(send(a,personal,true).statusCode()==409,"self actions never create synthetic character");
     var bad=cat.deepCopy();bad.addProperty("siteId","fixture_unknown");ck(send(a,bad,true).statusCode()==403,"unprovisioned binding rejected");
+    int catalogGated=0,executed=0;
+    for(var spec:JsonParser.parseString(catalog.body()).getAsJsonObject().getAsJsonArray("operations")){
+        var ob=spec.getAsJsonObject();String id=ob.get("id").getAsString();
+        if(ob.get("needsGameSession").getAsBoolean()){
+            ck(!ob.get("available").getAsBoolean(),"no online self: "+id);catalogGated++;continue;
+        }
+        if(ob.get("target").getAsBoolean()&&!id.equals("pardon")){
+            var rp=cat.deepCopy();rp.addProperty("phase","prepare");rp.addProperty("operation",id);rp.addProperty("targetUuid",USER);
+            if(ob.get("text").getAsBoolean())rp.addProperty("note","fixture");
+            String options=ob.get("options").getAsString();if(!options.isEmpty())rp.addProperty("value",options.contains("..")?options.substring(0,options.indexOf("..")):options.split("[|]")[0]);
+            ck(send(a,rp,true).statusCode()==409,"target must be signed in: "+id);catalogGated++;continue;
+        }
+    }
+    for(var row:new String[][]{{"save_all","",""},{"whitelist_toggle","",""},{"whitelist_toggle","",""},{"broadcast","","Тестовое сообщение"},{"title_all","","Тестовое событие"},{"chat_mute_toggle","",""},{"chat_mute_toggle","",""},{"chat_clear","",""},{"time_set","noon",""},{"weather_set","clear",""},{"gamerule_toggle","mob_grief",""},{"gamerule_toggle","mob_grief",""},{"purge_drops","",""},{"purge_hostiles","",""}}){
+        var code=runOp(cat,row[0],row[1],row[2]);System.out.println("BRIDGE_OP "+row[0]+" "+code);ck(code==200,"typed operation: "+row[0]);executed++;
+    }
+    for(var row:new String[][]{{"event_control","status"},{"brew_manage","status"},{"border_set","1200"},{"nether_toggle",""},{"end_toggle",""}}){
+        var code=runOp(cat,row[0],row[1],"");System.out.println("BRIDGE_DEPENDENCY_OP "+row[0]+" "+code);ck(code==200,"module action was not applied: "+row[0]);
+    }
+    System.out.println("BRIDGE_OP_MATRIX noActorsChecks="+catalogGated+" executed="+executed);
     var fp="/api/v1/ac/appeal/fetch-scoped";var q=obj("playerUuid",USER,"appealCode",CODE);
     ck(send(fp,q,false).statusCode()==401,"bridge auth required");
     var baseline=send(fp,q,true);var base=JsonParser.parseString(baseline.body()).getAsJsonObject();var minimal=base.getAsJsonObject("dossier");

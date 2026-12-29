@@ -201,8 +201,14 @@ public final class AdminHubScreen extends Screen {
         hotButtons.add(new HotBtn(x, y, w, h, id, label, icon, style, confirm, run));
     }
 
+    private String dimensionAction="", dimensionNonce="";private long dimensionUntil;
+    public void offerDimension(AdminHubWire.ConfirmDimension notice){
+        dimensionAction=notice.action();dimensionNonce=notice.nonce();dimensionUntil=System.nanoTime()+10_000_000_000L;
+        showToast(true,notice.summary());
+    }
     private void act(String action, String target, String a1, String a2) {
-        AdminHubClient.sendAction(action, target, a1, a2);
+        if((action.equals("end_toggle")||action.equals("nether_toggle")) && action.equals(dimensionAction)&&System.nanoTime()<dimensionUntil)a2=dimensionNonce;
+        dimensionAction="";dimensionNonce="";AdminHubClient.sendAction(action, target, a1, a2);
     }
 
     @Override

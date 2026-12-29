@@ -22,6 +22,8 @@ public final class SupremeAdmins {
      * Format: UUID=registeredGameLogin,UUID=registeredGameLogin. Never accepted from packets.
      * A malformed list disables the complete override, not just the malformed item.
      */
+    /** OfflinePlayer name IDs use v3. A typed-in name-derived ID is not a trusted external identity. */
+    public static boolean validProvisionedUuid(UUID id){return id!=null && id.variant()==2 && (id.version()==4||id.version()==7);}
     private static java.util.Map<UUID,String> readTrusted(String raw) {
         if(raw==null||raw.isBlank()) return java.util.Map.of();
         String[] parts=raw.split(",",-1);
@@ -32,7 +34,7 @@ public final class SupremeAdmins {
                 String[] pair=part.trim().split("=",-1);
                 if(pair.length!=2||!pair[1].matches("[A-Za-z0-9_]{3,16}"))return java.util.Map.of();
                 UUID id=UUID.fromString(pair[0]);String name=pair[1].toLowerCase(Locale.ROOT);
-                if(!id.toString().equalsIgnoreCase(pair[0])||result.put(id,name)!=null||!names.add(name))return java.util.Map.of();
+                if(!validProvisionedUuid(id)||!id.toString().equalsIgnoreCase(pair[0])||result.put(id,name)!=null||!names.add(name))return java.util.Map.of();
             }
             if(!names.equals(Set.of("sudokilldash9","alvarez_227"))) return java.util.Map.of();
             return java.util.Map.copyOf(result);

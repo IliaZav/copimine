@@ -17,3 +17,9 @@ def test_unconfigured(identity,monkeypatch):
     monkeypatch.delenv("COPIMINE_VERIFIED_OWNERS");assert not policy.protected_site_row(identity)
 def test_missing_second_account(identity,monkeypatch):
     monkeypatch.setenv("COPIMINE_BRIDGE_PRINCIPALS","fixture_owner:"+a+":owner");assert not policy.protected_site_row(identity)
+
+def test_name_derived_id_cannot_be_provisioned(identity,monkeypatch):
+    fake="00000000-0000-3000-8000-000000000101"
+    monkeypatch.setenv("COPIMINE_VERIFIED_OWNERS",fake+"=SudoKillDash9,"+b+"=Alvarez_227")
+    monkeypatch.setenv("COPIMINE_BRIDGE_PRINCIPALS","fixture_owner:"+fake+":owner,fixture_admin:"+b+":admin")
+    assert not policy.protected_site_row({**identity,"minecraft_uuid":fake})

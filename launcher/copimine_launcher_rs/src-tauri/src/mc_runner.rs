@@ -1,5 +1,5 @@
 use crate::anticheat::{
-    is_supreme_admin, scan_prelaunch_for_player, validate_jvm_args, EventWatcherHandle, DANGEROUS_ENV_VARS,
+    scan_prelaunch, validate_jvm_args, EventWatcherHandle, DANGEROUS_ENV_VARS,
 };
 use crate::api::ApiClient;
 use crate::config::{ConfigStore, LauncherSettings, APP_VERSION, MIN_JAVA_MAJOR, TARGET_FABRIC_LOADER, TARGET_MC_VERSION};
@@ -407,8 +407,7 @@ impl GameRunner {
         let gdir_ac = gdir.clone();
         let man_ac = manifest.clone();
         let con_ac = console.clone();
-        let user_ac = username.to_string();
-        let scan_fut = tokio::task::spawn_blocking(move || scan_prelaunch_for_player(&gdir_ac, &man_ac, &con_ac, Some(&user_ac)));
+        let scan_fut = tokio::task::spawn_blocking(move || scan_prelaunch(&gdir_ac, &man_ac, &con_ac));
 
         let gdir_java = gdir.clone();
         let mc_java = mc_version.clone();
@@ -643,16 +642,8 @@ impl GameRunner {
         let runner_watch = self.clone();
         let restore_watch = on_restore_from_tray.clone();
         let presence_on = settings.send_launcher_presence;
-        let user_watch = username.to_string();
         let rt_watch = tokio::runtime::Handle::current();
         let watcher = EventWatcherHandle::start(gdir.clone(), console.clone(), move |v| {
-            if is_supreme_admin(&user_watch) && v.severity == "blocked" {
-                c_watch.anticheat(format!(
-                    "Высший администратор {}: служебный мод ({}) разрешён.",
-                    user_watch, v.target
-                ));
-                return;
-            }
             c_watch.emit_event(
                 "anticheat_alert",
                 serde_json::json!({ "title": "Игра остановлена античитом", "message": v.message }),

@@ -38,7 +38,7 @@ public final class AdminBridgeOps {
         op("difficulty","Сложность мира","Мир",3,false,false,false,"peaceful|easy|normal|hard");
         op("time_set","Время суток","Мир",3,false,false,false,"day|noon|sunset|night");op("weather_set","Погода","Мир",3,false,false,false,"clear|rain|thunder");
         op("nether_toggle","Переключить доступ в Незер","Мир",3,false,false,false,"");op("end_toggle","Переключить доступ в Энд","Мир",3,false,false,false,"");
-        op("border_set","Радиус границы мира","Мир",3,false,false,false,"100..100000");
+        op("border_set","Радиус границы мира","Мир",3,false,false,false,"1000..100000");
         op("gamerule_toggle","Переключить правило","Мир",3,false,false,false,"keep_inv|mob_grief|mob_spawn|pvp|daylight|weather");
         op("purge_drops","Удалить лежащие предметы во всех мирах","Мир",3,false,false,false,"");
         op("purge_hostiles","Удалить обычных враждебных мобов во всех мирах","Мир",3,false,false,false,"");
@@ -58,7 +58,7 @@ public final class AdminBridgeOps {
         try{for(String row:config.split(",",-1)){
             String[] a=row.split(":",-1);
             if(a.length!=3||!a[0].matches("[A-Za-z0-9_-]{1,100}")||rank(a[2])==0)return Map.of();
-            var uid=UUID.fromString(a[1]);if(!uid.toString().equalsIgnoreCase(a[1])||!ids.add(uid)||out.putIfAbsent(a[0],new Principal(a[0],uid,a[2]))!=null)return Map.of();
+            var uid=UUID.fromString(a[1]);if(!SupremeAdmins.validProvisionedUuid(uid)||!uid.toString().equalsIgnoreCase(a[1])||!ids.add(uid)||out.putIfAbsent(a[0],new Principal(a[0],uid,a[2]))!=null)return Map.of();
         }}catch(IllegalArgumentException ex){return Map.of();}
         return Map.copyOf(out);
     }

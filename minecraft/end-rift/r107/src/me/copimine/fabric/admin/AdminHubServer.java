@@ -90,6 +90,7 @@ public final class AdminHubServer {
     private static final Deque<String> AUDIT_FEED = new ArrayDeque<>(24);
     private static volatile boolean globalChatMuted = false;
 
+    private static final DimensionConfirmations DIMENSION_CONFIRM=new DimensionConfirmations();
     private AdminHubServer() {}
 
     public static void init() {
@@ -132,6 +133,19 @@ public final class AdminHubServer {
                 if (!isAdmin(server, player)) {
                     recordAudit("DENIED " + player.getGameProfile().name() + " -> " + payload.action());
                     return;
+                }
+                if(payload.action().equals("end_toggle")||payload.action().equals("nether_toggle")){
+                    boolean end=payload.action().equals("end_toggle"),before=end?WorldModule.endOpen():WorldModule.netherOpen();
+                    if(payload.arg2().isEmpty()){
+                        if(!ServerPlayNetworking.canSend(player,AdminHubWire.ConfirmDimension.ID)){
+                            sendFeedback(player,false,"Для подтверждения обновите клиент через лаунчер.");return;
+                        }
+                        String nonce=DIMENSION_CONFIRM.prepare(player.getUUID(),player.connection,payload.action(),before,server.getTickCount());
+                        ServerPlayNetworking.send(player,new AdminHubWire.ConfirmDimension(payload.action(),nonce,(before?"Закрыть":"Открыть")+" доступ в "+(end?"Энд":"Незер")+" для всех? Нажмите ещё раз в течение 10 секунд."));return;
+                    }
+                    if(!DIMENSION_CONFIRM.take(player.getUUID(),player.connection,payload.action(),before,payload.arg2(),server.getTickCount())){
+                        sendFeedback(player,false,"Подтверждение устарело или состояние мира изменилось.");return;
+                    }
                 }
                 Result res = executeAction(server, player, payload.action(), payload.target(), payload.arg1(), payload.arg2());
                 sendFeedback(player, res.ok(), res.message());
@@ -219,6 +233,7 @@ public final class AdminHubServer {
 
     private static void onTick(MinecraftServer server) {
         int tick = server.getTickCount();
+        if(tick%100==0)DIMENSION_CONFIRM.clearExpired(tick);
         if (!FROZEN.isEmpty() && tick % 2 == 0) {
             for (var entry : FROZEN.entrySet()) {
                 ServerPlayer target = server.getPlayerList().getPlayer(entry.getKey());
@@ -545,21 +560,20 @@ public final class AdminHubServer {
                     return new Result(true, label + ": " + (next ? "ВКЛ" : "ВЫКЛ"));
                 }
                 case "nether_toggle" -> {
-                    String cmd = WorldModule.netherOpen() ? "cmworld nether close confirm" : "cmworld nether open confirm";
+                    String cmd = WorldModule.netherOpen() ? "cmworld nether close confirm" : "cmworld nether open";
                     String out = runCommand(server, actor, cmd);
                     return new Result(true, out.isEmpty() ? "Статус Незера переключён." : out);
                 }
                 case "end_toggle" -> {
-                    String cmd = WorldModule.endOpen() ? "cmworld end close confirm" : "cmworld end open confirm";
+                    String cmd = WorldModule.endOpen() ? "cmworld end close confirm" : "cmworld end open";
                     String out = runCommand(server, actor, cmd);
                     return new Result(true, out.isEmpty() ? "Статус Энда переключён." : out);
                 }
                 case "border_set" -> {
                     int radius;
-                    try { radius = Math.clamp(Integer.parseInt(a1), 100, 100000); }
-                    catch (NumberFormatException ex) { return new Result(false, "Укажите радиус (число от 100 до 100000)."); }
+                    try { radius=Integer.parseInt(a1); if(radius<1000||radius>100000)throw new NumberFormatException(); }
+                    catch (NumberFormatException ex) { return new Result(false, "Укажите радиус (число от 1000 до 100000)."); }
                     String out = runCommand(server, actor, "cmworld border set " + radius + " confirm");
-                    overworld.getWorldBorder().setSize(radius * 2.0);
                     recordAudit(actor, "border=" + radius);
                     return new Result(true, out.isEmpty() ? "Граница мира: радиус " + radius + " блоков." : out);
                 }
@@ -597,7 +611,8 @@ public final class AdminHubServer {
 
                 // ===== TAB 3: EVENT & BOSS =====
                 case "ev_cmd" -> {
-                    if (a1.isEmpty()) return new Result(false, "Пустая команда ивента.");
+                    if(!(Set.of("status","start","resume","stop","despawn","cinematic 3","cinematic 4","special cross","special implosion","damage 150","music boss_awakening","music boss_rift","music boss_overload","music boss_last_seal","music victory","music stop").contains(a1)||a1.matches("wave [1-7]|phase [1-4]")))
+                        return new Result(false,"Выберите зарегистрированное действие ивента.");
                     String out = runCommand(server, actor, "cmevent " + a1);
                     return new Result(true, out.isEmpty() ? "Выполнено: /cmevent " + a1 : out);
                 }
@@ -613,6 +628,8 @@ public final class AdminHubServer {
 
                 // ===== TAB 4: BREWING =====
                 case "brew_cmd" -> {
+                    if(!(Set.of("status","cool","wash").contains(a1)||a1.matches("blueprint [0-3]")))
+                        return new Result(false,"Выберите зарегистрированное действие варки.");
                     String out = runCommand(server, actor, "cmbrew " + a1);
                     return new Result(true, out.isEmpty() ? "Выполнено: /cmbrew " + a1 : out);
                 }

@@ -59,9 +59,8 @@ shutil.copy(os.getenv("BREW_TEST_CATALOG", "handoff104j-codex/config/copimine/al
 shutil.copy(mod, trial / "mods/CopiMine.jar")
 shutil.copy(trial_jar, trial / "mods/brew-upgrade-trial.jar")
 
-with socket.socket() as s:
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
+# No clients connect to the game port: let the OS allocate it during bind to avoid a race.
+port = 0
 
 props = next(Path("source/R61").rglob("run-phase3-native.sh")).read_text().split("<<EOFPROP\n")[1].split("EOFPROP")[0].replace("$port", str(port))
 assert "server-ip=127.0.0.1" in props
@@ -94,7 +93,7 @@ with log_path.open("wb") as log:
 
 text = log_path.read_text(encoding="utf-8", errors="replace")
 for line in text.splitlines():
-    if any(k in line for k in ("BREW_UPGRADE_TRIAL_107", "COPIMINE_BREW", "ERROR", "Exception", "VerifyError", "AssertionError", "FAIL", "Caused by")):
+    if any(k in line for k in ("BREW_TRACE", "BREW_BEFORE_DISASSEMBLY", "BREW_UPGRADE_TRIAL_107", "COPIMINE_BREW", "ERROR", "Exception", "VerifyError", "AssertionError", "FAIL", "Caused by")):
         print(line)
 print(f"EXIT={rc}")
 if rc != 0 or "BREW_UPGRADE_TRIAL_107 PASS" not in text:

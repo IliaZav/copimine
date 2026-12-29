@@ -22,6 +22,9 @@ public final class AdminHubClient {
                     mc.gui.setScreen(new AdminHubScreen(payload));
                 }
             }));
+        ClientPlayNetworking.registerGlobalReceiver(AdminHubWire.ConfirmDimension.ID,(payload,ctx)->ctx.client().execute(()->{
+            Minecraft mc=Minecraft.getInstance();if(mc.gui!=null&&mc.gui.screen() instanceof AdminHubScreen hub)hub.offerDimension(payload);
+        }));
         ClientPlayNetworking.registerGlobalReceiver(AdminHubWire.FeedbackFrame.ID, (payload, ctx) ->
             ctx.client().execute(() -> {
                 Minecraft mc = Minecraft.getInstance();

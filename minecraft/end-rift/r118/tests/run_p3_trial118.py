@@ -23,7 +23,7 @@ subprocess.run(
     [JAVAC, "--release", "25", "-proc:none", "-encoding", "UTF-8",
      "-cp", os.pathsep.join(map(str, [qa, mod, *cp])),
      "-d", str(qa),
-     str(source/"r114/tests/NativePhaseThreeR114Trial.java"), str(source/"r109/tests/FixturePeer.java")],
+     str(source/"r118/tests/NativePhaseThreeR118Trial.java"), str(source/"r109/tests/FixturePeer.java")],
     check=True,
 )
 (qa / "fabric.mod.json").write_text(
@@ -32,7 +32,7 @@ subprocess.run(
         "id": "phase_three_r114_trial",
         "version": "0.1.0",
         "environment": "server",
-        "entrypoints": {"server": ["me.copimine.fabric.event.NativePhaseThreeR114Trial"]},
+        "entrypoints": {"server": ["me.copimine.fabric.event.NativePhaseThreeR118Trial"]},
     }),
     encoding="utf-8",
 )

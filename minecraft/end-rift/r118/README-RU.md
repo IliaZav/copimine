@@ -20,7 +20,7 @@
 4. Полный native проход: 7/7 волн, 4/4 фаз, радиусы 34/34/34/58; 20 музыкальных переключений, 1888 TAB frames, победа, 9 portal/35 gates, вход в End, холодный restart. Не человеческие игроки и не визуальный тест.
 5. Native IV отдельно: 11/11 сцен, 8/8 wall lightning, cross, implosion, существующий storm/enrage; AC VL=0. Storm/enrage — существующий R112 функционал, отдельное утверждение пользователем не подтверждено; не изменяли.
 6. Fabric KnotClient prelaunch exact R118 загружает Dungeon Studio и обе renderer class/mixin, код выхода 0. Не отрисовка Minecraft. Графический клиент в изолированном Windows desktop ранее не смог создать Vulkan surface.
-7. Отдельный III QA сначала не дошёл до реальной попытки атаки в период иммунитета из-за геометрии/позиции fixture (attempts=0). Эта попытка НЕ считается PASS. Полный серверный проход III и два удара цепями/плитами/лавой проверяются полным native trial.
+7. Отдельная III: повторная проверка native exact R118 после исправления позиционирования QA (код игры не менялся). PASS: естественный II→III→IV, intro 720 ticks, 145 попаданий III, 159 damage receipts, melee26 floor97 meteor42 whip1 plate1 jet1 geyser3; 3/3 cinematic viewers, 177 frames; restored 10126 signed real blocks / 11445 untouched builder geometry. Это не графическая проверка.
 
 Лист текстур — фактические PNG материалы, не скриншот игры. Требуется живой клиентский визуальный просмотр; не обещано, что арт уже выглядит идеально или что человеческая группа прошла бой.
 

@@ -759,3 +759,7 @@ body.cm-low-motion .overlay:not(.hidden) .dialog {
   image-rendering: crisp-edges;
   object-fit: cover;
 }
+
+/* Keep the clickable logo hit area stable; no hover scaling/filter repaint oscillation. */
+.hero-center img.logo { transition: none; }
+.hero-center img.logo:hover { transform: none; filter: drop-shadow(0 8px 0 rgba(8,14,10,.58)) drop-shadow(0 16px 24px rgba(0,0,0,.42)); }

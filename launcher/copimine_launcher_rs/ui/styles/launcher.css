@@ -1436,3 +1436,18 @@ svg.ico {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* R123: settings must fit their own modal, never create horizontal scrolling. */
+#ov-settings .dlg-body { overflow-x: hidden; min-width: 0; }
+#ov-settings .s-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr); align-items: center; gap: 12px; }
+#ov-settings .s-label-wrap, #ov-settings .s-label, #ov-settings .s-ctrl { min-width: 0; max-width: 100%; }
+#ov-settings .s-label, #ov-settings .s-label small, #ov-settings .s-ctrl small { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+#ov-settings .s-ctrl { flex-shrink: 1; justify-self: stretch; justify-content: flex-end; flex-wrap: wrap; }
+#ov-settings .s-ctrl[style*="flex-direction:column"] { align-items: stretch !important; }
+#ov-settings .s-ctrl[style*="flex-direction:column"] .px-chk { justify-content: flex-start; }
+#ov-settings .px-chk { white-space: normal; min-width: 0; }
+#ov-settings .px-chk > span:last-child { white-space: normal; overflow-wrap: anywhere; }
+#ov-settings .gamedir-input { width: 100%; min-width: 0; }
+#ov-settings .gamedir-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
+#ov-settings .s-row-gamedir { align-items: start; }
+@media (max-width: 580px) { #ov-settings .s-row { grid-template-columns: 1fr; gap: 6px; } #ov-settings .s-ctrl { justify-content: flex-start; } }

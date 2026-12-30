@@ -1,0 +1,9 @@
+backend/app.py
+backend/game_identity.py
+backend/launcher.py
+backend/native_identity.py
+backend/native_game_setup.py
+frontend/index.html
+frontend/assets/js/app-bundle.register-415dde501a76.js
+frontend/assets/js/game-identity-20261224.js
+frontend/assets/js/civic-elections-20261225.js

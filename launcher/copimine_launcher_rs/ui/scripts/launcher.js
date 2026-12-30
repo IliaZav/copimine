@@ -1368,6 +1368,7 @@
       await beginDeviceAuth('register');
     });
     $('btn-profile-site')?.addEventListener('click', () => getApi().open_external(ACCOUNT_URL));
+    $('btn-privacy')?.addEventListener('click', () => getApi().open_external(SITE_URL + '/#privacy'));
     $('btn-profile-bans')?.addEventListener('click', () => openModal('ov-bans'));
     $('btn-logout')?.addEventListener('click', async () => {
       try {

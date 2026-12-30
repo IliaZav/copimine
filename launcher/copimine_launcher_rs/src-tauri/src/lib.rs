@@ -694,14 +694,25 @@ async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<serde
     {
         return Ok(serde_json::json!({ "ok": false, "error": "account_banned", "message": "Аккаунт заблокирован." }));
     }
-    let manifest = if fresh_manifest.get("ok").and_then(|x| x.as_bool()) == Some(true) {
-        *state.manifest.write().unwrap() = fresh_manifest.clone();
-        *state.last_manifest_ok_at.lock().unwrap() = Some(std::time::Instant::now());
-        state.console.emit_event("manifest_updated", fresh_manifest.clone());
-        fresh_manifest
-    } else {
-        state.manifest.read().unwrap().clone()
-    };
+    if fresh_manifest.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+        return Ok(serde_json::json!({"ok":false,"error":"manifest_unavailable","message":"Не удалось проверить актуальные версии. Повторите позже."}));
+    }
+    let manifest = fresh_manifest;
+    *state.manifest.write().unwrap() = manifest.clone();
+    *state.last_manifest_ok_at.lock().unwrap() = Some(std::time::Instant::now());
+    state.console.emit_event("manifest_updated",manifest.clone());
+    let spec=updater::parse_release_spec(&manifest,APP_VERSION)
+        .ok_or_else(|| "Не удалось проверить версию лаунчера.".to_string())?;
+    if spec.sha256.len()!=64 || !spec.sha256.bytes().all(|b|b.is_ascii_hexdigit()) {
+        return Ok(serde_json::json!({"ok":false,"error":"manifest_invalid","message":"Сервер не предоставил контрольную сумму лаунчера."}));
+    }
+    let exe=std::env::current_exe().map_err(|_| "Не удалось проверить файл лаунчера.".to_string())?;
+    let actual=updater::sha256_hex_file(&exe).map_err(|_| "Не удалось проверить файл лаунчера.".to_string())?;
+    match launch_access::launcher_gate(APP_VERSION,&spec.version,&actual,&spec.sha256) {
+        Ok(true) => return apply_launcher_update(app,state).await,
+        Ok(false) => {},
+        Err(message) => return Ok(serde_json::json!({"ok":false,"error":"launcher_version","message":message})),
+    }
     let runner = state.runner.clone();
     let api = state.api.clone();
     let console = state.console.clone();
@@ -1279,6 +1290,14 @@ pub fn run() {
             updater::record_healthy_version(&data_dir_boot, APP_VERSION);
 
             console.attach_app(app.handle().clone());
+
+            if oauth::activation_token().is_some() && api.get_tokens().access_token.is_empty() {
+                let act_handle=app.handle().clone();let act_api=api.clone();let act_console=console.clone();let flow=app.state::<AppState>().oauth.clone();
+                tauri::async_runtime::spawn(async move{
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    if act_api.get_tokens().access_token.is_empty(){let _=flow.start(act_handle,act_api,act_console,"activation".into(),format_auth).await;}
+                });
+            }
 
             // Immediate startup update check (reusing get_bootstrap()'s fresh manifest when <20s old
             // to avoid duplicate requests), then gentle periodic polling (12-15 min + jitter,

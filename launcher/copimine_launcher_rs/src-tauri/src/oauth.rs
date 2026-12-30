@@ -144,6 +144,20 @@ async fn write_response(stream: &mut tokio::net::TcpStream, status: &str, body: 
     let _ = stream.flush().await;
 }
 
+/// Opaque short-lived download intent; no account or credential is embedded in the EXE.
+pub fn activation_token()->Option<String>{
+    let args:Vec<String>=std::env::args().collect();
+    let valid=|s:&str|s.len()==32&&s.bytes().all(|b|b.is_ascii_hexdigit())&&s==s.to_ascii_lowercase();
+    if let Some(i)=args.iter().position(|x|x=="--cm-activation") {
+        if let Some(v)=args.get(i+1).filter(|x|valid(x)){return Some(v.clone());}
+    }
+    let path=std::env::current_exe().ok()?;
+    let filename=path.file_name()?.to_str()?;
+    let start=filename.find("-activate-")?+10;
+    let token=filename.get(start..start+32)?;
+    if valid(token)&&filename.get(start+32..).map(|s|s==".exe"||s.starts_with(" (")&&s.ends_with(".exe")).unwrap_or(false){Some(token.to_string())}else{None}
+}
+
 impl OAuthFlow {
     pub fn new() -> Self {
         Self::default()
@@ -186,7 +200,7 @@ impl OAuthFlow {
 
         let os_name = if cfg!(windows) { "Windows" } else { "Linux" };
         let base = api.base_url();
-        let mode_q = if mode == "register" { "&mode=register" } else { "" };
+        let mode_q = if mode == "register" { "&mode=register".to_string() } else if mode=="activation" {activation_token().map(|t|format!("&activation={}",t)).unwrap_or_default()} else { String::new() };
         let auth_url = format!(
             "{}/launcher-link?port={}&state={}&cc={}&device={}&os={}{}",
             base,

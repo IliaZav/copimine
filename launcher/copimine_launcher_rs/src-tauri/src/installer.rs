@@ -408,9 +408,10 @@ pub fn installer_finish(app: AppHandle, install_dir: String, launch_after: bool,
     if launch_after {
         let exe = PathBuf::from(install_dir.trim()).join("CopimineLauncher.exe");
         if exe.exists() {
-            let _ = Command::new(&exe)
-                .current_dir(exe.parent().unwrap_or_else(|| Path::new(".")))
-                .spawn();
+            let mut command=Command::new(&exe);
+            command.current_dir(exe.parent().unwrap_or_else(||Path::new(".")));
+            if let Some(token)=crate::oauth::activation_token(){command.arg("--cm-activation").arg(token);}
+            let _=command.spawn();
         }
     }
     app.exit(0);

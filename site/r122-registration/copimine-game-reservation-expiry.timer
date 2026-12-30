@@ -1,0 +1,9 @@
+[Unit]
+Description=Check CopiMine temporary game credentials every 15 seconds
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=15s
+AccuracySec=1s
+Unit=copimine-game-reservation-expiry.service
+[Install]
+WantedBy=timers.target

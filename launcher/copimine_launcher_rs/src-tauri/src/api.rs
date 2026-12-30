@@ -383,17 +383,16 @@ impl ApiClient {
     }
 
     pub async fn get_manifest(&self) -> serde_json::Value {
-        match self.get_json("/api/v1/launcher/manifest", None).await {
-            Ok(v) => v,
-            Err(_) => serde_json::json!({
-                "ok": false,
-                "minecraft": "26.4",
-                "fabricLoader": "0.20.1",
-                "javaMin": 25,
-                "serverAddress": "copimine.ru",
-                "styling": {}
-            }),
-        }
+        let response=self.http.get(self.resolve_url("/api/v1/launcher/manifest"))
+            .header(reqwest::header::CACHE_CONTROL,"no-cache, no-store, max-age=0")
+            .header(reqwest::header::PRAGMA,"no-cache")
+            .timeout(Duration::from_secs(12)).send().await;
+        if let Ok(resp)=response { if resp.status().is_success() {
+            if let Ok(v)=resp.json::<serde_json::Value>().await {
+                if v.get("ok").and_then(|x|x.as_bool())==Some(true) {return v;}
+            }
+        }}
+        serde_json::json!({"ok":false,"minecraft":"26.4","fabricLoader":"0.20.1","javaMin":25,"serverAddress":"copimine.ru","styling":{}})
     }
 
     pub async fn fetch_manifest_if_changed(&self, if_none_match: Option<&str>) -> ManifestFetchResult {

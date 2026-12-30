@@ -155,19 +155,15 @@ pub async fn sync_required_mods(
                 .and_then(|x| x.as_array())
                 .map(|arr| arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
                 .unwrap_or_default();
-            if file.is_empty() || url.is_empty() {
-                continue;
+            if file.is_empty() || url.is_empty() || ver.is_empty() || total_bytes==0 || !crate::api::is_safe_download_url(url) {
+                return Err(format!("Сервер не предоставил корректные данные обязательного файла {}.",key));
             }
             if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(format!("Отсутствует контрольный отпечаток для {}.", file));
             }
             let dest = safe_join_filename(&mods_dir, file)?;
-            let hash_cache = crate::config::app_data_dir().join("hash_cache.json");
-            let need_dl = if !dest.exists() {
-                true
-            } else {
-                !cached_sha256_matches(&hash_cache, &dest, sha256)
-            };
+            // Mandatory release integrity is re-read from disk at each Play; a cached mtime is not proof.
+            let need_dl = !dest.is_file() || crate::anticheat::sha256_file(&dest).map(|h|!h.eq_ignore_ascii_case(sha256)).unwrap_or(true);
             if need_dl {
                 let peers = if p2p_enabled && sha256.len() == 64 {
                     crate::p2p::fetch_peers(api, sha256, p2p_seeder.local_port()).await
@@ -220,6 +216,11 @@ pub async fn sync_required_mods(
                 updated.push(file.to_string());
             }
 
+            if !crate::anticheat::sha256_file(&dest).map(|h|h.eq_ignore_ascii_case(sha256)).unwrap_or(false)
+                || fs::metadata(&dest).map(|m|m.len()).unwrap_or(0)!=total_bytes
+                || read_fabric_mod_id(&dest).as_deref()!=Some(expected_mod_id) {
+                return Err(format!("Проверка обязательного мода {} не пройдена.",file));
+            }
             // Register verified local release JAR for P2P seeding (blocks paused while game runs!)
             if !sha256.is_empty() && dest.is_file() {
                 let sz = fs::metadata(&dest).map(|m| m.len()).unwrap_or(total_bytes);
@@ -247,9 +248,8 @@ pub async fn sync_required_mods(
                             continue;
                         }
                         if read_fabric_mod_id(&p).as_deref() == Some(expected_mod_id) {
-                            if fs::remove_file(&p).is_ok() {
-                                console.info("updater", format!("Удалена старая версия мода: {}", fname));
-                            }
+                            fs::remove_file(&p).map_err(|_|format!("Не удалось удалить старую версию обязательного мода {}.",fname))?;
+                            console.info("updater", format!("Удалена старая версия мода: {}", fname));
                         }
                     }
                 }
@@ -257,7 +257,7 @@ pub async fn sync_required_mods(
                 clean_map.insert(clean_key, serde_json::Value::String(post_fp));
                 write_json_value(&clean_cache_path, &serde_json::Value::Object(clean_map));
             }
-        }
+        } else { return Err(format!("Обязательный мод {} отсутствует в манифесте.",key)); }
     }
     Ok(updated)
 }
@@ -352,13 +352,9 @@ impl GameRunner {
         let (mc_version, fabric_loader) = manifest_versions(manifest);
 
         // 1. Sync required CopiMine mod + voicechat FIRST (hybrid P2P + server WebSeed!)
-        if settings.auto_update_game {
-            console.emit_event(
-                "game_state",
-                serde_json::json!({ "state": "checking", "sub": format!("Обновление модов ({})…", mc_version) }),
-            );
-            sync_required_mods(api, &gdir, manifest, console, p2p_seeder, settings.p2p_enabled).await?;
-        }
+        console.emit_event("game_state",serde_json::json!({"state":"checking","sub":format!("Проверка обязательных модов ({})…",mc_version)}));
+        // Mandatory gameplay and voice modules cannot be disabled by the optional update setting.
+        sync_required_mods(api,&gdir,manifest,console,p2p_seeder,settings.p2p_enabled).await?;
         // 1.5 Ensure required Fabric libraries exist for user-installed mods (skip Modrinth API if mods/ unchanged!)
         let mods_fp = mods_dir_fingerprint(&gdir.join("mods"));
         let deps_cache_path = config.data_dir().join("deps_cache.json");
@@ -561,9 +557,17 @@ impl GameRunner {
         for var in DANGEROUS_ENV_VARS {
             cmd.env_remove(var);
         }
-        let launch_access = crate::launch_access::issue(api, manifest, username).await?;
-        cmd.env("COPIMINE_PLAY", launch_access);
-        cmd.env("COPIMINE_LAUNCHER_VERSION", APP_VERSION);
+        let fresh=api.get_manifest().await;
+        if fresh["ok"].as_bool()!=Some(true)||fresh["launcher"]["version"].as_str()!=Some(APP_VERSION)||fresh["mod"]["sha256"]!=manifest["mod"]["sha256"]||fresh["voicechat"]["sha256"]!=manifest["voicechat"]["sha256"]{
+            return Err("Сборка изменилась во время подготовки. Нажмите «Играть» ещё раз, чтобы обновиться.".into());
+        }
+        let launch_access=crate::launch_access::issue(api,&fresh,username).await?;
+        let broker=crate::launch_access::ProofBroker::start(api.clone(),fresh,username.to_string(),account_id.clone(),launch_access).await?;
+        cmd.env_remove("COPIMINE_PLAY");
+        cmd.env("COPIMINE_PLAY_BROKER_PORT",broker.port.to_string());
+        cmd.env("COPIMINE_PLAY_BROKER_CAP",&broker.capability);
+        cmd.env("COPIMINE_PLAY_SERVER",&server_addr);
+        cmd.env("COPIMINE_LAUNCHER_VERSION",APP_VERSION);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(windows)]
         cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW

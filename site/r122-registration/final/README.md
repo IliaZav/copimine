@@ -1,0 +1,7 @@
+# R122 identity/site release operations
+
+- Use official Toolkit 2.3 agent upload with target `launcher`, `--no-activate`, checked SHA; no game deploy queue is generated.
+- Reviewed inactive release IDs are in `activate_r122_releases.py` together with the old active IDs. The operator runs it through the authorized server service account/environment, never with a copied secret; `check` is read-only, `apply` atomically flips only the launcher and mod rows, and `rollback` restores the exact former IDs. The zip is rebuilt and both mod/voicechat contents are SHA-verified.
+- `deploy_final.py plan` captures exact before/after hashes for the site overlay; `apply` verifies the CAS, saves the old files, updates atomically and restarts only the site. `rollback_final_site.py` takes the exact resulting backup directory and restores only the known overlay files/config.
+- The general registration mode `COPIMINE_GAME_RESERVATIONS_ENABLED=1` must be enabled only after the actual new Minecraft server is started and identity-whitelist watcher is ready. This is separate from authentication/email verification. A fresh signup while game sync is unavailable can still complete website registration; do not promise Minecraft readiness without the watcher ACK.
+- Do not use the game Toolkit apply with its default automatic service restart during world migration; root coordinates server stop, exact old-JAR CAS world update and protected mod replacement before starting once.

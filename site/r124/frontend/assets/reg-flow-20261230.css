@@ -1,0 +1,397 @@
+/* CopiMine R124 — Streamlined 3-Step Registration & Onboarding UI */
+.cm-reg-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+}
+
+.cm-reg-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(16, 22, 29, 0.72);
+  color: #8f9fb2;
+  font-size: 0.78rem;
+  line-height: 1.25;
+}
+
+.cm-reg-steps li .cm-step-num {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 0.75rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c5d6;
+}
+
+.cm-reg-steps li[aria-current="step"] {
+  border-color: rgba(74, 217, 133, 0.55);
+  background: rgba(45, 168, 92, 0.12);
+  color: #eef7f2;
+  font-weight: 600;
+}
+
+.cm-reg-steps li[aria-current="step"] .cm-step-num {
+  background: #36b96d;
+  color: #09130d;
+}
+
+.cm-reg-steps li.is-done {
+  border-color: rgba(74, 217, 133, 0.3);
+  color: #9be5ba;
+}
+
+.cm-reg-steps li.is-done .cm-step-num {
+  background: rgba(74, 217, 133, 0.22);
+  color: #7ff0a8;
+}
+
+.cm-reg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cm-reg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+
+.cm-reg-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cm-reg-label-row label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #e9f2ee;
+}
+
+.cm-reg-hint {
+  font-size: 0.79rem;
+  color: #90a4b2;
+  line-height: 1.4;
+}
+
+.cm-reg-form input[type="text"],
+.cm-reg-form input[type="email"],
+.cm-reg-form input[type="password"] {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: max(1rem, 1em);
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #2e3c49;
+  background: #0d131a;
+  color: #f2f7f5;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cm-reg-form input:focus-visible,
+.cm-reg-form button:focus-visible,
+.cm-reg-form a:focus-visible,
+.cm-reg-ready button:focus-visible,
+.cm-reg-ready a:focus-visible {
+  outline: 3px solid #4ad985;
+  outline-offset: 2px;
+}
+
+.cm-reg-form :is(input:user-invalid, input.user-invalid-fallback, input[aria-invalid="true"]) {
+  border-color: #ef6f6c;
+  background: rgba(239, 111, 108, 0.08);
+}
+
+.cm-reg-form :is(input:user-valid, input.user-valid-fallback)[data-cm-ok="1"] {
+  border-color: #36b96d;
+}
+
+.cm-reg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  min-height: 1.15em;
+}
+
+.cm-reg-status.is-checking { color: #9db2c4; }
+.cm-reg-status.is-ok { color: #74e8a3; }
+.cm-reg-status.is-err { color: #ff9490; }
+
+.cm-reg-field-err {
+  display: none;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: #ff9490;
+}
+
+.cm-reg-field:has(:is(input:user-invalid, input.user-invalid-fallback, input[aria-invalid="true"])) .cm-reg-field-err.is-active,
+.cm-reg-field-err.is-forced {
+  display: block;
+}
+
+.cm-reg-same-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 0.84rem;
+  color: #cfe0d9;
+  cursor: pointer;
+}
+
+.cm-reg-same-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #3cc878;
+  flex-shrink: 0;
+}
+
+.cm-pw-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.cm-pw-bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  flex: 1;
+}
+
+.cm-pw-bars span {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  transition: background-color 0.2s ease;
+}
+
+.cm-pw-meter[data-level="1"] .cm-pw-bars span:nth-child(-n+1) { background: #ef6f6c; }
+.cm-pw-meter[data-level="2"] .cm-pw-bars span:nth-child(-n+2) { background: #f0b84c; }
+.cm-pw-meter[data-level="3"] .cm-pw-bars span:nth-child(-n+3) { background: #6fd988; }
+.cm-pw-meter[data-level="4"] .cm-pw-bars span:nth-child(-n+4) { background: #32cf7c; }
+
+.cm-pw-label {
+  font-size: 0.78rem;
+  color: #9bb0be;
+  white-space: nowrap;
+}
+
+.cm-reg-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.cm-reg-checks .check-row {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.cm-reg-checks .check-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: #3cc878;
+}
+
+.cm-reg-bonus-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(74, 217, 133, 0.25);
+  background: rgba(45, 168, 92, 0.09);
+  font-size: 0.83rem;
+  color: #d6efe0;
+  line-height: 1.4;
+}
+
+/* Step 2 — OTP verification */
+.cm-otp-input {
+  text-align: center;
+  letter-spacing: 0.42em;
+  font-size: 1.65rem !important;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+  min-height: 58px !important;
+  padding-inline: 18px !important;
+}
+
+.cm-otp-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.82rem;
+  color: #9bb0be;
+}
+
+.cm-otp-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cm-otp-actions-row .btn {
+  min-height: 44px;
+}
+
+/* Step 3 — Ready-to-Play Onboarding Card (inline on #account/link) */
+.cm-reg-ready {
+  margin-bottom: 18px;
+  padding: 20px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(74, 217, 133, 0.48);
+  background: linear-gradient(180deg, rgba(25, 48, 36, 0.85), rgba(16, 23, 29, 0.96));
+  color: #eef7f2;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cm-reg-ready-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cm-reg-ready-head h2 {
+  margin: 4px 0 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  color: #ffffff;
+}
+
+.cm-reg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: rgba(54, 185, 109, 0.2);
+  color: #88f2b2;
+  border: 1px solid rgba(74, 217, 133, 0.35);
+}
+
+.cm-reg-code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #0b1015;
+  border: 1.5px solid #2d4c3b;
+}
+
+.cm-reg-code-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #7ff5ae;
+  user-select: all;
+}
+
+.cm-reg-ready-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.cm-reg-ready-cta .btn {
+  min-height: 46px;
+}
+
+.cm-reg-checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.cm-reg-checklist li {
+  padding: 11px 12px;
+  border-radius: 8px;
+  background: rgba(11, 16, 21, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #c8dcd3;
+}
+
+.cm-reg-checklist li strong {
+  display: block;
+  margin-bottom: 3px;
+  color: #f4faf7;
+}
+
+.cm-visually-hidden {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 640px) {
+  .cm-reg-steps {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .cm-reg-ready {
+    padding: 15px;
+  }
+  .cm-reg-code-val {
+    font-size: 1.3rem;
+  }
+}

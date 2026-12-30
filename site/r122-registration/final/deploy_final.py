@@ -29,7 +29,7 @@ def health():
  return False
 try:
  for p,s,x in rows:
-  old=p.stat() if p.exists() else (root/'backend/auth.py').stat();install(p,s,old)
+  old=p.stat() if p.exists() else (root/('frontend/index.html' if x.startswith('frontend/') else 'backend/auth.py')).stat();install(p,s,old)
   if p==helper:os.chmod(p,0o755)
   if sha(p)!=sha(s):raise RuntimeError('sha mismatch '+x)
   if p.suffix=='.py' or p==helper:compile(p.read_text(),str(p),'exec')

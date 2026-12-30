@@ -7,8 +7,9 @@ fn finding(v:&AnticheatViolation)->Value{
  let t=v.target.rsplit(['/', '\\']).next().unwrap_or_default();
  let ext=t.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
  let simple=t.len()<=120 && t.chars().all(|c|c.is_alphanumeric()||"._ +()[]-".contains(c)) && matches!(ext.as_str(),"jar"|"zip"|"dll"|"exe"|"so"|"dylib"|"class"|"json");
- let safe=if v.code=="dangerous_env" {if matches!(v.target.as_str(),"JAVA_TOOL_OPTIONS"|"_JAVA_OPTIONS"|"JDK_JAVA_OPTIONS"|"IBM_JAVA_OPTIONS"){v.target.clone()}else{String::new()}}
- else if v.code=="disallowed_jvm_flag" {let f=v.target.split([':', '=']).next().unwrap_or_default().to_ascii_lowercase();if matches!(f.as_str(),"-javaagent"|"-agentlib"|"-agentpath"|"-xbootclasspath"){f}else{String::new()}}
+ let safe=if v.code=="dangerous_env" {if matches!(v.target.as_str(),"JAVA_TOOL_OPTIONS"|"_JAVA_OPTIONS"|"JDK_JAVA_OPTIONS"|"IBM_JAVA_OPTIONS"|"FABRIC_ADD_MODS"|"FABRIC_GAME_JAR_PATH"){v.target.clone()}else{String::new()}}
+ else if v.code=="disallowed_jvm_flag" {let f=v.target.split([':', '=']).next().unwrap_or_default().to_ascii_lowercase();if matches!(f.as_str(),"-javaagent"|"-agentlib"|"-agentpath"|"-xbootclasspath"|"-dfabric.addmods"|"-dfabric.gamejarpath"){f}else{String::new()}}
+ else if v.code=="external_cheat_tool" {let clean:String=t.chars().filter(|c|c.is_ascii_alphanumeric()||matches!(c,'.'|'-'|'_')).take(64).collect();clean}
  else if simple {t.to_owned()}else{String::new()};
  json!({"code":v.code,"target":safe,"severity":v.severity})
 }

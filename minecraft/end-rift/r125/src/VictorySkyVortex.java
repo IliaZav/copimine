@@ -1,0 +1,32 @@
+package me.copimine.client;
+import me.copimine.fabric.*;import net.minecraft.world.phys.Vec3;
+/** Retarget the overhead fissure in physical space. The consuming ball strikes the throat; one expanding sheet seals it. */
+final class VictorySkyVortex{
+ static double e(double a,double b,double t){return VictoryConsume.e(a,b,t);}static long h(long s,int i){return s+0x9E3779B9L*i;}static double u(long s,int i){return VictoryConsume.rnd(h(s,i));}static int c(int rgb,double a){return VictoryConsume.color(rgb,a);}
+ static Vec3 hole(SealVictoryFrame f){return new Vec3(f.fractureX(),f.ceilingY()-3.75,f.fractureZ());}
+ static void ribbon(SealSceneMesh.Sink s,Vec3 p,Vec3 q,Vec3 side,double a,double b,int rgb,double alpha){s.face(p.subtract(side.scale(a)),p.add(side.scale(a)),q.add(side.scale(b)),q.subtract(side.scale(b)),SealSceneMesh.EDGE,c(rgb,alpha),true);}
+ static Vec3 xy(Vec3 c,Vec3 x,Vec3 y,double a,double r){return c.add(x.scale(Math.cos(a)*r)).add(y.scale(Math.sin(a)*r));}
+ static void seam(SealSceneMesh.Sink s,SealVictoryFrame f,double t){double shut=e(286,332,t),w=(1-shut)*(.84+.22*e(222,282,t)),l=1-.88*shut;if(w<=.001)return;
+ double a=SealSceneMesh.apertureAngle(f.seed());Vec3 x=new Vec3(Math.cos(a),0,Math.sin(a)),z=new Vec3(-x.z,0,x.x);Vec3 o=hole(f).add(0,3.55,0);
+ double[][] arr=AuthoredFault.FULL[0];Vec3 low=null,high=null;double hot=e(224,281,t);for(int i=0;i<arr.length;i++){double[] q=arr[i];Vec3 v=o.add(x.scale(q[0]*.78*l)).add(z.scale(q[1]*w)),b=o.add(x.scale(q[2]*.78*l)).add(z.scale(q[3]*w));if(i>0){Vec3 inL=low.lerp(high,.11),inH=high.lerp(low,.11),inV=v.lerp(b,.11),inB=b.lerp(v,.11);s.face(low,v,inV,inL,SealSceneMesh.EDGE,c(0xd39bff,.95),true);s.face(inL,inV,inB,inH,SealSceneMesh.ABYSS,c(0x160a24,1),true);s.face(inH,inB,b,high,SealSceneMesh.EDGE,c(0xe2b8ff,.95),true);
+  for(int k=0;k<8;k++){double j=u(f.seed(),i*33+k),lat=.15+u(f.seed(),i*12+k+111)*.68,size=.14+.26*u(f.seed(),i*17+k);Vec3 point=low.lerp(high,lat).lerp(v.lerp(b,lat),j).add(0,-.08,0);s.face(point.add(x.scale(-size)),point.add(z.scale(size*.85)),point.add(x.scale(size)),point.add(z.scale(-size*.85)),SealSceneMesh.STAR,c(0xf5e8ff,.82+.18*hot),true);}}low=v;high=b;}}
+ static void singularity(SealSceneMesh.Sink s,SealVictoryFrame f,double t,int detail){double formation=e(231,275,t)*(1-e(284,296,t)),pull=e(266,286,t);if(formation<.001)return;Vec3 o=hole(f).add(0,-.25,0),x=new Vec3(.89,-.29,.34).normalize(),y=new Vec3(-.41,-.66,.68).normalize(),normal=x.cross(y).normalize();int n=detail>1?80:48;
+ // Pitch-black event horizon with luminous plasma accretion disk and glowing far-side Einstein photon arc.
+ for(int i=0;i<n;i++){double a=i*6.283/n,b=(i+1)*6.283/n,r=2.32*formation*(1-.42*pull);s.face(o,xy(o,x,y,a,r),xy(o,x,y,b,r),o,SealSceneMesh.ABYSS,c(0x040208,1),true);}
+ for(int k=0;k<27;k++){double base=2.45+k*.191,start=u(f.seed(),k)*6.283+t*(.034-.0008*k),extent=(.8+3.8*u(f.seed(),k+77))*(.5+formation*.5),light=.72+.28*u(f.seed(),k+499);
+ for(int j=0;j<20;j++){double p=j/20.,q=(j+1)/20.,a=start+p*extent,b=start+q*extent;
+ double rp=(base+1.15*(1-p)+.22*Math.sin(3*a+k))*formation,rq=(base+1.15*(1-q)+.22*Math.sin(3*b+k))*formation,wp=.14+.22*Math.sin(Math.PI*p),wq=.14+.22*Math.sin(Math.PI*q);
+ Vec3 c0=o.add(normal.scale(-.09-k*.018)),v=xy(c0,x,y,a,rp),z=xy(c0,x,y,b,rq);
+ Vec3 n0=x.scale(Math.cos(a)).add(y.scale(Math.sin(a))),n1=x.scale(Math.cos(b)).add(y.scale(Math.sin(b)));int rgb=k<6?0xfff0ff:k<13?0xe8a8ff:k<20?0xb374ff:0x7b4de0;int tile=k<10?SealSceneMesh.VEIN:SealSceneMesh.EDGE;s.face(v.subtract(n0.scale(wp)),v.add(n0.scale(wp)),z.add(n1.scale(wq)),z.subtract(n1.scale(wq)),tile,c(rgb,formation*light*(.45+.55*Math.sin(Math.PI*p))),true);}}
+  for(int i=0;i<n;i++){double a=i*6.283/n,b=(i+1)*6.283/n;Vec3 v=xy(o,x,y,a,2.52*formation).add(normal.scale(2.30*formation*Math.max(0,Math.sin(a)))),z=xy(o,x,y,b,2.52*formation).add(normal.scale(2.30*formation*Math.max(0,Math.sin(b))));ribbon(s,v,z,normal,.22,.22,0xfff2ff,formation*.96);}
+ }
+ static void ejecta(SealSceneMesh.Sink s,SealVictoryFrame f,double t,int detail){if(t<284||t>366)return;double u=Math.clamp((t-286)/73,0.,1.),front=Math.sqrt(u),fade=(1-e(.59,1,u))*e(284,288,t),peak=e(284,288,t)*(1-e(289,310,t));Vec3 o=hole(f);double radius=Math.min(41,f.radius());int n=detail>1?112:64;
+ Vec3 norm=new Vec3(.18,-.935,.305).normalize(),a=norm.cross(new Vec3(0,0,1)).normalize(),b=norm.cross(a).normalize();double r=.35+(radius-1.6)*front,band=.42+2.35*(1-front);
+ if(peak>.005){double pr=3.4+6.8*e(285,304,t);for(int i=0;i<n;i++){double v=i*6.283/n,w=(i+1)*6.283/n;Vec3 q=xy(o,a,b,v,pr),z=xy(o,a,b,w,pr);s.face(o,q,z,o,SealSceneMesh.EDGE,c(0xfff0ff,peak),true);}double sr=pr*1.65;s.face(o.add(a.scale(-sr)).add(b.scale(-sr)),o.add(a.scale(sr)).add(b.scale(-sr)),o.add(a.scale(sr)).add(b.scale(sr)),o.add(a.scale(-sr)).add(b.scale(sr)),SealSceneMesh.STAR,c(0xffffff,peak),true);}
+ for(int i=0;i<n;i++){double p=i*6.283/n,q=(i+1)*6.283/n;for(int k=0;k<4;k++){double stretch=(1-.021*k)*(1+.036*Math.sin(3*p+5.4*u)+.016*Math.sin(11*p-.21*k));double st=(1-.021*k)*(1+.036*Math.sin(3*q+5.4*u)+.016*Math.sin(11*q-.21*k));Vec3 o1=o.add(0,-1.7*front-(k+1)*.86*front,0);int tone=k==0?0xfff2ff:k==1?0xe5b2ff:k==2?0xbe70ff:0x844be0;int tile=k<2?SealSceneMesh.VEIN:SealSceneMesh.EDGE;double w=band*(.55+.50*(k%2));
+ s.face(xy(o1,a,b,p,r*stretch-w),xy(o1,a,b,p,r*stretch+w),xy(o1,a,b,q,r*st+w),xy(o1,a,b,q,r*st-w),tile,c(tone,fade*(1-.14*k)),true);}}
+ for(int i=0;i<(detail>1?156:65);i++){double angle=u(f.seed(),23*i)*6.283, vertical=.12+1.45*Math.pow(u(f.seed(),i+17),2.1);Vec3 d=new Vec3(Math.cos(angle),-vertical,Math.sin(angle)).normalize(),side=new Vec3(-Math.sin(angle),0,Math.cos(angle));double span=(8+u(f.seed(),11*i+5)*(radius-4)),k=Math.clamp((t-285-u(f.seed(),23*i+87)*7)/62.,0.,1.);double nose=span*Math.pow(k,.7),tail=Math.max(0,nose-(1-k)*span*.46);Vec3 v=o.add(d.scale(nose)),z=o.add(d.scale(tail));double width=(.16+.58*u(f.seed(),i+653))*(1-k);
+   int tile=i%4==0?SealSceneMesh.VEIN:SealSceneMesh.EDGE;s.face(z,v.lerp(z,.30).subtract(side.scale(width)),v,v.lerp(z,.30).add(side.scale(width)),tile,c(i%6==0?0xfff2ff:i%2==0?0xdc9cff:0xa864ff,fade*(1-k*.65)),true);}
+ }
+ static void emit(SealSceneMesh.Sink s,SealVictoryFrame f,double t,int d){if(t<0||t>=394)return;if(SealVictoryTimeline.overhead(f))seam(s,f,t);VictoryConsume.emit(s,f,t,d);if(!SealVictoryTimeline.overhead(f))return;singularity(s,f,t,d);ejecta(s,f,t,d);}
+}

@@ -403,7 +403,20 @@ impl GameRunner {
         let gdir_ac = gdir.clone();
         let man_ac = manifest.clone();
         let con_ac = console.clone();
-        let scan_fut = tokio::task::spawn_blocking(move || scan_prelaunch(&gdir_ac, &man_ac, &con_ac));
+        let scan_fut = tokio::task::spawn_blocking(move || {
+            let lease = crate::anticheat::ModLease::acquire(&gdir_ac.join("mods"))
+                .map_err(|e| format!("Не удалось защитить файлы модов. Закройте редакторы и проверьте папку mods. {}", e))?;
+            let mut scan = scan_prelaunch(&gdir_ac, &man_ac, &con_ac);
+            let ext_tools = crate::anticheat::scan_external_cheat_tools();
+            if !ext_tools.is_empty() {
+                for v in &ext_tools {
+                    con_ac.anticheat(format!("НАРУШЕНИЕ [{}]: {}", v.severity, v.message));
+                }
+                scan.violations.extend(ext_tools);
+                scan.ok = false;
+            }
+            Ok::<_, String>((lease, scan))
+        });
 
         let account_id = profile.get("userId").and_then(|v|v.as_str()).unwrap_or_default().to_string();
         let security_mod_version = manifest.get("mod").and_then(|m|m.get("version")).and_then(|v|v.as_str()).unwrap_or_default().to_string();
@@ -434,7 +447,16 @@ impl GameRunner {
         });
 
         let (scan_join, meta_join) = tokio::join!(scan_fut, prep_meta_fut);
-        let scan = scan_join.map_err(|e| format!("Сбой проверки античита: {}", e))?;
+        let (lease, mut scan) = scan_join.map_err(|e| format!("Сбой проверки античита: {}", e))??;
+        if scan.ok {
+            // Layer 1 + Layer 2: Verify every third-party JAR under active ModLease lock against
+            // CopiMine manifest SHA-256 or Modrinth official SHA-512 + deep bytecode capability scan!
+            let origin_violations = crate::anticheat::verify_mod_origins_modrinth(api, &gdir, manifest, console).await;
+            if !origin_violations.is_empty() {
+                scan.violations.extend(origin_violations);
+                scan.ok = false;
+            }
+        }
         if !scan.ok {
             let details = scan
                 .violations
@@ -528,6 +550,8 @@ impl GameRunner {
         let mut cmd = Command::new(&java_exe);
         cmd.current_dir(&gdir)
             .args(&jvm_args)
+            .arg("-XX:+DisableAttachMechanism")
+            .arg("-XX:-EnableDynamicAgentLoading")
             .arg("-cp")
             .arg(&cp)
             .arg(main_class)
@@ -623,20 +647,6 @@ impl GameRunner {
         }
 
         console.info("mc", format!("Подготовка заняла {:.2}с.", prep_started.elapsed().as_secs_f64()));
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("Не удалось запустить Java: {}", e))?;
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let pid = child.id();
-        *self.child.lock().unwrap() = Some(child);
-
-        console.emit_event(
-            "game_state",
-            serde_json::json!({ "state": "running", "pid": pid, "sub": "В игре (античит активен в трее)" }),
-        );
-        on_hide_to_tray();
-
         // Zero-CPU OS event-driven anticheat watcher running while game is active
         let c_watch = console.clone();
         let api_watch = api.clone();
@@ -663,7 +673,25 @@ impl GameRunner {
             runner_watch.terminate();
             restore_watch();
         })
-        .ok();
+        .map_err(|e| format!("Не удалось включить наблюдение античита: {}", e))?;
+
+        if !watcher.healthy() || !lease.unchanged(&gdir.join("mods")) {
+            watcher.stop();
+            return Err("Список модов изменился во время проверки. Повторите запуск.".into());
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("Не удалось запустить Java: {}", e))?;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let pid = child.id();
+        *self.child.lock().unwrap() = Some(child);
+
+        console.emit_event(
+            "game_state",
+            serde_json::json!({ "state": "running", "pid": pid, "sub": "В игре (античит активен в трее)" }),
+        );
+        on_hide_to_tray();
 
         // Log pumps -> separate Dev Console window + CopiMine mod error detector (consent-gated!)
         let mod_err_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -728,8 +756,36 @@ impl GameRunner {
         let started = Instant::now();
         let started_epoch_s = crate::crash::now_s();
         let mut last_hb = Instant::now();
+        let mut last_inventory = Instant::now();
         let exit_code = loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
+            if last_inventory.elapsed() >= Duration::from_secs(3) {
+                last_inventory = Instant::now();
+                if !watcher.healthy() || !lease.unchanged(&gdir.join("mods")) {
+                    // Local integrity failure, never an accusation or ban.
+                    let message = "Изменился набор модов или прервалась проверка файлов. Перезапустите игру.";
+                    console.error("anticheat", message.to_string());
+                    console.emit_event("anticheat_alert", serde_json::json!({"title":"Проверка файлов","message":message}));
+                    self.terminate();
+                    break -1;
+                }
+                let mut rt_violations = crate::anticheat::scan_external_cheat_tools();
+                rt_violations.extend(crate::anticheat::scan_process_injected_dlls(pid, &gdir, &java_exe));
+                if !rt_violations.is_empty() {
+                    let details = rt_violations
+                        .iter()
+                        .map(|v| v.message.as_str())
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    let message = format!("Игра остановлена античитом: {}", details);
+                    console.anticheat(format!("RUNTIME: {}", message));
+                    console.emit_event("anticheat_alert", serde_json::json!({"title":"Игра остановлена античитом","message":message}));
+                    console.emit_event("game_state", serde_json::json!({"state":"error","sub":message}));
+                    let _ = crate::security_report::record(api, &account_id, &security_mod_version, true, &rt_violations).await;
+                    self.terminate();
+                    break -1;
+                }
+            }
             if settings.send_launcher_presence && last_hb.elapsed() >= Duration::from_secs(45) {
                 last_hb = Instant::now();
                 api.post_telemetry(
@@ -758,9 +814,8 @@ impl GameRunner {
             }
         };
 
-        if let Some(w) = watcher {
-            w.stop();
-        }
+        watcher.stop();
+        drop(lease);
         let secs = started.elapsed().as_secs_f64();
         console.info("mc26.4", format!("Игра завершилась с кодом {} ({:.1}с).", exit_code, secs));
         if settings.send_launcher_presence {

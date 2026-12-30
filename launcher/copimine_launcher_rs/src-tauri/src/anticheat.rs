@@ -1,8 +1,8 @@
 use crate::console::DevConsole;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use sha2::{Digest, Sha256, Sha512};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
@@ -394,6 +394,11 @@ pub const DANGEROUS_ENV_VARS: &[&str] = &[
     "IBM_JAVA_OPTIONS",
     "JAVA_OPTS",
     "CLASSPATH",
+    "FABRIC_ADD_MODS",
+    "FABRIC_GAME_JAR_PATH",
+    "FABRIC_SIDE",
+    "COR_ENABLE_PROFILING",
+    "CORECLR_ENABLE_PROFILING",
     "LD_PRELOAD",
     "LD_LIBRARY_PATH",
 ];
@@ -405,6 +410,16 @@ pub const DISALLOWED_JVM_PREFIXES: &[&str] = &[
     "-xbootclasspath",
     "-xrunjdwp",
     "-xx:+disableattachmechanism",
+    "-xx:-disableattachmechanism",
+    "-xx:+enabledynamicagentloading",
+    "-djdk.attach.allowattachself",
+    "-dfabric.addmods",
+    "-dfabric.gamejarpath",
+    "-dfabric.classpathgroups",
+    "-djava.class.path=",
+    "--module-path",
+    "--upgrade-module-path",
+    "--class-path",
     "-xx:onoutofmemoryerror",
     "-djava.system.class.loader",
     "--patch-module",
@@ -415,7 +430,7 @@ pub const DISALLOWED_JVM_PREFIXES: &[&str] = &[
 pub const FORBIDDEN_EXECUTABLE_EXTENSIONS: &[&str] = &[".dll", ".exe", ".class", ".so", ".dylib"];
 pub const FORBIDDEN_RP_EXTENSIONS: &[&str] = &[".jar", ".dll", ".exe", ".class", ".so", ".dylib"];
 
-const ANTICHEAT_CACHE_VERSION: u32 = 2;
+
 const MAX_ZIP_ENTRIES: usize = 20_000;
 const MAX_NESTED_JAR_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_NESTED_DEPTH: u8 = 2;
@@ -454,37 +469,61 @@ pub struct ScanResult {
     pub checked_rps: usize,
 }
 
-fn file_meta_sig(path: &Path) -> Option<(u64, u128)> {
-    let m = fs::metadata(path).ok()?;
-    let mt = m
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    Some((m.len(), mt))
+// Keep the files inspected by the scanner open for the entire game session.
+// On Windows FILE_SHARE_READ denies modification, deletion and replacement.
+pub struct ModLease {
+    files: std::collections::BTreeMap<PathBuf, File>,
 }
 
-fn load_ac_cache(path: &Path) -> serde_json::Map<String, serde_json::Value> {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
-}
-
-fn save_ac_cache(path: &Path, map: &serde_json::Map<String, serde_json::Value>) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let tmp = path.with_extension("json.tmp");
-    if let Ok(raw) = serde_json::to_string(&serde_json::Value::Object(map.clone())) {
-        if fs::write(&tmp, raw).is_ok() {
-            if fs::rename(&tmp, path).is_err() {
-                let _ = fs::copy(&tmp, path);
-                let _ = fs::remove_file(&tmp);
+impl ModLease {
+    fn paths(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+        if depth > 8 { return Err(std::io::Error::other("Слишком много вложенных папок в mods")); }
+        let info = fs::symlink_metadata(dir)?;
+        if Self::redirected(&info) { return Err(std::io::Error::other("Ссылка в папке mods")); }
+        for item in fs::read_dir(dir)? {
+            let path = item?.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if Self::redirected(&meta) { return Err(std::io::Error::other("Ссылка внутри mods")); }
+            if meta.is_dir() {
+                Self::paths(&path, depth + 1, out)?;
+            } else if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("jar")) {
+                out.push(path);
             }
         }
+        Ok(())
+    }
+
+    fn redirected(meta: &fs::Metadata) -> bool {
+        #[cfg(windows)] {
+            use std::os::windows::fs::MetadataExt;
+            meta.file_attributes() & 0x400 != 0
+        }
+        #[cfg(not(windows))] { meta.is_symlink() }
+    }
+
+    pub fn acquire(dir: &Path) -> std::io::Result<Self> {
+        let mut paths = Vec::new();
+        Self::paths(dir, 0, &mut paths)?;
+        let mut files = std::collections::BTreeMap::new();
+        for path in paths {
+            let mut opts = File::options();
+            opts.read(true);
+            #[cfg(windows)] {
+                use std::os::windows::fs::OpenOptionsExt;
+                opts.share_mode(1).custom_flags(0x00200000);
+            }
+            let file = opts.open(&path)?;
+            if Self::redirected(&file.metadata()?) { return Err(std::io::Error::other("Ссылка на мод")); }
+            files.insert(path, file);
+        }
+        Ok(Self { files })
+    }
+
+    pub fn unchanged(&self, dir: &Path) -> bool {
+        let mut paths = Vec::new();
+        if Self::paths(dir, 0, &mut paths).is_err() { return false; }
+        paths.sort();
+        self.files.keys().eq(paths.iter())
     }
 }
 
@@ -519,6 +558,690 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
         hasher.update(&buf[..n]);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+pub fn sha512_file(path: &Path) -> std::io::Result<String> {
+    let mut f = File::open(path)?;
+    let mut hasher = Sha512::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+/// Sensitive JVM / OS / injection / packet / Mixin capability signatures used to catch
+/// brand-new self-written or obfuscated custom cheats that share ZERO known cheat names.
+const CUSTOM_CHEAT_SEVERE_CAPS: &[(&str, &str)] = &[
+    ("java/lang/instrument/instrumentation", "JVM Instrumentation API"),
+    ("com/sun/tools/attach/virtualmachine", "JVM Attach API"),
+    ("sun/instrument/", "JVM Agent Instrumentation"),
+    ("java/awt/robot", "OS-автокликер (java.awt.Robot)"),
+    ("java/net/urlclassloader", "динамическая подгрузка кода (URLClassLoader)"),
+    ("org/objectweb/asm/classwriter", "рантайм-патчер байткода (ASM ClassWriter)"),
+    ("org/spongepowered/asm/mixin/transformer", "вмешательство в MixinTransformer"),
+    ("sun/misc/unsafe", "низкоуровневый доступ к памяти (Unsafe)"),
+    ("jdk/internal/misc/unsafe", "низкоуровневый доступ к памяти (Unsafe)"),
+    ("com/sun/jna/native", "нативная DLL-библиотека (JNA Native)"),
+    ("sendinput", "Win32 SendInput макрос/автокликер"),
+    ("mouse_event", "Win32 mouse_event автокликер"),
+    ("keybd_event", "Win32 keybd_event макрос"),
+    ("getasynckeystate", "Win32 GetAsyncKeyState перехват ввода"),
+    ("serverboundattackpacket", "подделка боевого пакета (AttackPacket)"),
+    ("serverboundinteractpacket", "подделка пакета взаимодействия (InteractPacket)"),
+    ("serverboundmoveplayerpacket", "подделка пакетов движения (MovePlayerPacket)"),
+    ("serverboundplayeractionpacket", "подделка пакета действий (PlayerActionPacket)"),
+    ("serverboundswingpacket", "подделка пакета удара (SwingPacket)"),
+    ("serverbounduseitemonpacket", "подделка пакета установки (UseItemOnPacket)"),
+    ("net/minecraft/class_2824", "подделка боевого пакета (class_2824)"),
+    ("net/minecraft/class_2828", "подделка пакета движения (class_2828)"),
+    ("net/minecraft/class_2846", "подделка пакета действий (class_2846)"),
+    ("net/minecraft/client/player/localplayer", "перехват LocalPlayer"),
+    ("net/minecraft/class_746", "перехват ClientPlayer (class_746)"),
+    ("net/minecraft/client/multiplayer/multiplayergamemode", "перехват MultiPlayerGameMode"),
+    ("net/minecraft/class_636", "перехват InteractionManager (class_636)"),
+    ("net/minecraft/network/connection", "перехват сетевого Connection"),
+    ("net/minecraft/class_2535", "перехват ClientConnection (class_2535)"),
+    ("net/minecraft/client/multiplayer/clientpacketlistener", "перехват ClientPacketListener"),
+    ("net/minecraft/class_634", "перехват NetworkHandler (class_634)"),
+    ("net/minecraft/client/deltatracker", "перехват таймера (DeltaTracker)"),
+    ("net/minecraft/client/timer", "перехват таймера (Timer)"),
+];
+
+const CUSTOM_CHEAT_RENDER_CAPS: &[(&str, &str)] = &[
+    ("net/minecraft/client/renderer/levelrenderer", "перехват рендера мира (LevelRenderer)"),
+    ("net/minecraft/class_761", "перехват WorldRenderer (class_761)"),
+    ("net/minecraft/client/renderer/entity/entityrenderer", "перехват рендера сущностей (EntityRenderer)"),
+    ("net/minecraft/client/renderer/entity/entityrenderdispatcher", "перехват EntityRenderDispatcher"),
+    ("net/minecraft/client/renderer/chunk/sectioncompiler", "перехват рендера чанков/X-Ray (SectionCompiler)"),
+    ("net/minecraft/client/renderer/block/blockrenderdispatcher", "перехват рендера блоков/X-Ray"),
+    ("net/minecraft/client/camera", "перехват камеры (Camera)"),
+    ("net/minecraft/class_4184", "перехват камеры (class_4184)"),
+    ("net/minecraft/client/renderer/gamerenderer", "перехват GameRenderer"),
+    ("net/minecraft/class_757", "перехват GameRenderer (class_757)"),
+    ("net/minecraft/world/level/block/block", "перехват свойств блоков (Block)"),
+    ("net/minecraft/world/level/block/state/blockbehaviour", "перехват BlockBehaviour (X-Ray/NoClip)"),
+];
+
+const KNOWN_CHEAT_TOOL_EXES: &[(&str, &str)] = &[
+    ("cheatengine", "Cheat Engine"),
+    ("processhacker", "Process Hacker"),
+    ("systeminformer", "System Informer"),
+    ("x64dbg", "x64dbg"),
+    ("x32dbg", "x32dbg"),
+    ("ollydbg", "OllyDbg"),
+    ("extremeinjector", "Extreme Injector"),
+    ("xenos", "Xenos Injector"),
+    ("gh_injector", "GH Injector"),
+    ("vapelite", "Vape Lite"),
+    ("vapev4", "Vape V4"),
+    ("driplite", "Drip Lite"),
+    ("slinky", "Slinky"),
+    ("doomsday", "Doomsday"),
+    ("dreamclient", "Dream Client"),
+    ("phantomclient", "Phantom Client"),
+    ("opautoclicker", "OP AutoClicker"),
+    ("gsautoclicker", "GS AutoClicker"),
+    ("speedautoclicker", "Speed AutoClicker"),
+    ("tinytask", "TinyTask Macro"),
+];
+
+const INJECTED_DLL_PATTERNS: &[&str] = &[
+    "vape",
+    "drip",
+    "slinky",
+    "doomsday",
+    "entropy",
+    "phantomclient",
+    "dreamclient",
+    "killaura",
+    "autoclick",
+    "injector",
+    "jhook",
+    "jvmti",
+    "mc_cheat",
+    "jni_cheat",
+    "ghostclient",
+    "cheatengine",
+    "speedhack",
+    "bypass_ac",
+];
+
+/// Fast, zero-dependency JVM `.class` constant-pool UTF-8 string extractor.
+/// Parses `0xCAFEBABE` constant pool tags properly so obfuscated custom cheats cannot hide
+/// Mixin targets, packet classes, or dynamic loader calls inside compiled bytecode.
+fn extract_class_utf8_strings(bytes: &[u8]) -> Vec<String> {
+    if bytes.len() < 10 || &bytes[0..4] != b"\xCA\xFE\xBA\xBE" {
+        return Vec::new();
+    }
+    let cp_count = u16::from_be_bytes([bytes[8], bytes[9]]) as usize;
+    let mut out = Vec::new();
+    let mut pos = 10usize;
+    let mut idx = 1usize;
+    while idx < cp_count && pos < bytes.len() {
+        let tag = bytes[pos];
+        pos += 1;
+        match tag {
+            1 => {
+                // CONSTANT_Utf8
+                if pos + 2 > bytes.len() {
+                    break;
+                }
+                let len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+                pos += 2;
+                if pos + len > bytes.len() {
+                    break;
+                }
+                if len > 0 && len <= 1024 {
+                    if let Ok(s) = std::str::from_utf8(&bytes[pos..pos + len]) {
+                        out.push(s.to_ascii_lowercase());
+                    }
+                }
+                pos += len;
+            }
+            3 | 4 | 9 | 10 | 11 | 12 | 17 | 18 => pos += 4,
+            5 | 6 => {
+                pos += 8;
+                idx += 1; // Long / Double occupy 2 constant pool slots
+            }
+            7 | 8 | 16 | 19 | 20 => pos += 2,
+            15 => pos += 3,
+            _ => break,
+        }
+        idx += 1;
+    }
+    out
+}
+
+fn inspect_custom_archive_capabilities<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    depth: u8,
+) -> Option<(String, &'static str)> {
+    let mut has_fmj = false;
+    let mut has_mixins = false;
+    let mut has_access_widener = false;
+    let mut render_hit: Option<String> = None;
+    let mut nested_jars: Vec<String> = Vec::new();
+    let mut class_entries: Vec<String> = Vec::new();
+
+    if let Some(txt) = read_zip_string(archive, "fabric.mod.json", 256 * 1024) {
+        has_fmj = true;
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
+            if v.get("mixins").and_then(|x| x.as_array()).is_some_and(|a| !a.is_empty()) {
+                has_mixins = true;
+            }
+            if v.get("accessWidener").and_then(|x| x.as_str()).is_some_and(|s| !s.trim().is_empty()) {
+                has_access_widener = true;
+            }
+        }
+    }
+
+    let limit = archive.len().min(MAX_ZIP_ENTRIES);
+    for i in 0..limit {
+        let Ok(e) = archive.by_index(i) else {
+            continue;
+        };
+        let raw_name = e.name().to_string();
+        let low = raw_name.to_ascii_lowercase();
+        if FORBIDDEN_EXECUTABLE_EXTENSIONS.iter().any(|ext| *ext != ".class" && low.ends_with(ext)) {
+            return Some((format!("нативный исполняемый модуль внутри JAR: {}", raw_name), "severe"));
+        }
+        if low.ends_with(".mixins.json") || (low.contains("mixins.") && low.ends_with(".json")) {
+            has_mixins = true;
+        }
+        if depth < MAX_NESTED_DEPTH && low.ends_with(".jar") && nested_jars.len() < 16 {
+            nested_jars.push(raw_name);
+            continue;
+        }
+        if low.ends_with(".class") && class_entries.len() < 512 {
+            class_entries.push(raw_name);
+        }
+    }
+
+    for cn in class_entries {
+        let Ok(entry) = archive.by_name(&cn) else {
+            continue;
+        };
+        let mut buf = Vec::new();
+        if entry.take(128 * 1024).read_to_end(&mut buf).is_err() {
+            continue;
+        }
+        let cp = extract_class_utf8_strings(&buf);
+        let mut saw_define_class = false;
+        let mut saw_classloader = false;
+        let mut saw_system_load = false;
+        let mut saw_mixin_anno = false;
+
+        for s in &cp {
+            for (pat, label) in CUSTOM_CHEAT_SEVERE_CAPS {
+                if s.contains(pat) {
+                    return Some((format!("непроверенный мод использует {}", label), "severe"));
+                }
+            }
+            if render_hit.is_none() {
+                for (pat, label) in CUSTOM_CHEAT_RENDER_CAPS {
+                    if s.contains(pat) {
+                        render_hit = Some(format!("непроверенный мод использует {}", label));
+                        break;
+                    }
+                }
+            }
+            if s == "defineclass" {
+                saw_define_class = true;
+            } else if s.contains("java/lang/classloader") || s.contains("methodhandles$lookup") {
+                saw_classloader = true;
+            } else if s == "loadlibrary" || s == "load" {
+                saw_system_load = true;
+            } else if s.contains("org/spongepowered/asm/mixin/mixin") {
+                saw_mixin_anno = true;
+            }
+        }
+        if saw_define_class && saw_classloader {
+            return Some(("непроверенный мод динамически загружает классы (defineClass)".into(), "severe"));
+        }
+        if saw_system_load && cp.iter().any(|s| s == "java/lang/system" || s == "java/lang/runtime") {
+            return Some(("непроверенный мод загружает нативную DLL (System.load)".into(), "severe"));
+        }
+        if saw_mixin_anno {
+            has_mixins = true;
+        }
+    }
+
+    if let Some(hit) = render_hit {
+        return Some((hit, "blocked"));
+    }
+
+    if depth < MAX_NESTED_DEPTH {
+        for nested_name in nested_jars {
+            let bytes = match archive.by_name(&nested_name) {
+                Ok(entry) => {
+                    let mut b = Vec::new();
+                    if entry.take(MAX_NESTED_JAR_BYTES).read_to_end(&mut b).is_ok() {
+                        Some(b)
+                    } else {
+                        None
+                    }
+                }
+                Err(_) => None,
+            };
+            if let Some(raw) = bytes {
+                if let Ok(mut nested_arch) = ZipArchive::new(Cursor::new(raw)) {
+                    if let Some((reason, sev)) = inspect_custom_archive_capabilities(&mut nested_arch, depth + 1) {
+                        return Some((format!("вложенный {}: {}", nested_name, reason), sev));
+                    }
+                }
+            }
+        }
+    }
+
+    if !has_fmj && depth == 0 {
+        return Some(("отсутствует fabric.mod.json (сторонний/самописный JAR)".into(), "severe"));
+    }
+    if has_mixins || has_access_widener {
+        return Some(("непроверенный мод содержит Mixin/AccessWidener".into(), "blocked"));
+    }
+    None
+}
+
+/// Deep bytecode capability analysis for any unverified / self-written custom JAR.
+pub fn inspect_custom_jar_capabilities(path: &Path) -> Option<(String, &'static str)> {
+    let file = File::open(path).ok()?;
+    let mut archive = ZipArchive::new(file).ok()?;
+    inspect_custom_archive_capabilities(&mut archive, 0)
+}
+
+pub fn is_known_cheat_tool_exe(exe_name: &str) -> Option<&'static str> {
+    let stem = exe_name
+        .trim()
+        .to_ascii_lowercase()
+        .trim_end_matches(".exe")
+        .to_string();
+    let norm = normalize_for_match(&stem);
+    for (pat, label) in KNOWN_CHEAT_TOOL_EXES {
+        let p_norm = normalize_for_match(pat);
+        if stem.contains(pat) || (!p_norm.is_empty() && norm.contains(&p_norm)) {
+            return Some(*label);
+        }
+    }
+    None
+}
+
+pub fn is_suspicious_injected_dll(dll_path: &str, game_dir: &Path, java_exe: &Path) -> Option<String> {
+    let low = dll_path.replace('/', "\\").to_ascii_lowercase();
+    let fname = low.rsplit('\\').next().unwrap_or(&low);
+    if !fname.ends_with(".dll") {
+        return None;
+    }
+    let fname_norm = normalize_for_match(fname.trim_end_matches(".dll"));
+    for pat in INJECTED_DLL_PATTERNS {
+        let p_norm = normalize_for_match(pat);
+        if fname.contains(pat) || (!p_norm.is_empty() && fname_norm.contains(&p_norm)) {
+            return Some(format!("инжект DLL ({})", fname));
+        }
+    }
+
+    let natives_prefix = game_dir.join("natives").to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let game_prefix = game_dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let java_root = java_exe
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let trusted_location = low.starts_with("c:\\windows\\")
+        || low.starts_with("c:\\program files\\")
+        || low.starts_with("c:\\program files (x86)\\")
+        || (!natives_prefix.is_empty() && low.starts_with(&natives_prefix))
+        || (!game_prefix.is_empty() && low.starts_with(&game_prefix))
+        || (!java_root.is_empty() && low.starts_with(&java_root));
+
+    if !trusted_location
+        && (low.contains("\\downloads\\")
+            || low.contains("\\desktop\\")
+            || low.contains("\\appdata\\local\\temp\\"))
+    {
+        // Allow well-known legitimate GPU / overlay / runtime helper DLLs even if unpacked in Temp
+        let known_safe_temp = ["jna", "lwjgl", "netty", "discord", "obs", "vulkan", "rtss", "overwolf", "steam", "nvidia", "amd", "intel", "ucrt", "vcruntime", "msvcp"]
+            .iter()
+            .any(|k| fname.contains(k));
+        if !known_safe_temp {
+            return Some(format!("посторонняя DLL из временной/пользовательской папки ({})", fname));
+        }
+    }
+    None
+}
+
+/// Scans ONLY for exact known memory-editing / DLL-injection / autoclicker tool processes.
+/// Never collects, logs, or transmits a list of unrelated user applications.
+pub fn scan_external_cheat_tools() -> Vec<AnticheatViolation> {
+    let mut violations = Vec::new();
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        };
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+            return violations;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut seen: HashSet<&'static str> = HashSet::new();
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let end = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                if let Some(label) = is_known_cheat_tool_exe(&name) {
+                    if seen.insert(label) {
+                        violations.push(AnticheatViolation {
+                            code: "external_cheat_tool".into(),
+                            target: name,
+                            message: format!("Обнаружена запрещённая программа: {}. Закройте её перед запуском CopiMine.", label),
+                            severity: "severe".into(),
+                        });
+                    }
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+    violations
+}
+
+/// Inspects ONLY DLL modules loaded inside our own spawned Minecraft Java process (`pid`).
+pub fn scan_process_injected_dlls(pid: u32, game_dir: &Path, java_exe: &Path) -> Vec<AnticheatViolation> {
+    let mut violations = Vec::new();
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, MODULEENTRY32W,
+            TH32CS_SNAPMODULE, TH32CS_SNAPMODULE32,
+        };
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+        if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+            return violations;
+        }
+        let mut entry: MODULEENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<MODULEENTRY32W>() as u32;
+        if Module32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let pend = entry.szExePath.iter().position(|&c| c == 0).unwrap_or(entry.szExePath.len());
+                let full_path = String::from_utf16_lossy(&entry.szExePath[..pend]);
+                if let Some(reason) = is_suspicious_injected_dll(&full_path, game_dir, java_exe) {
+                    let mend = entry.szModule.iter().position(|&c| c == 0).unwrap_or(entry.szModule.len());
+                    let mod_name = String::from_utf16_lossy(&entry.szModule[..mend]);
+                    violations.push(AnticheatViolation {
+                        code: "injected_dll".into(),
+                        target: mod_name,
+                        message: format!("Обнаружено внешнее внедрение в процесс игры: {}", reason),
+                        severity: "severe".into(),
+                    });
+                }
+                if Module32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+    }
+    violations
+}
+
+/// Layer 1 + Layer 2 anti-custom-cheat verification:
+/// Verifies every third-party JAR in `mods/` against CopiMine's signed manifest (SHA-256)
+/// OR Modrinth's official release database (SHA-512 batch lookup). Any locally compiled,
+/// modified, or self-written custom JAR is blocked before Minecraft starts, with deep
+/// bytecode capability diagnostics.
+pub async fn verify_mod_origins_modrinth(
+    api: &crate::api::ApiClient,
+    game_dir: &Path,
+    manifest: &serde_json::Value,
+    console: &DevConsole,
+) -> Vec<AnticheatViolation> {
+    let mut violations = Vec::new();
+    let mods_dir = game_dir.join("mods");
+    if !mods_dir.exists() {
+        return violations;
+    }
+
+    // 1. Collect all trusted SHA-256 hashes directly from CopiMine's official manifest
+    let mut manifest_shas: HashSet<String> = HashSet::new();
+    for key in ["mod", "voicechat"] {
+        if let Some(sha) = manifest
+            .get(key)
+            .and_then(|v| v.get("sha256"))
+            .and_then(|s| s.as_str())
+        {
+            if sha.len() == 64 {
+                manifest_shas.insert(sha.to_ascii_lowercase());
+            }
+        }
+    }
+    if let Some(extras) = manifest.get("extras").and_then(|v| v.as_array()) {
+        for item in extras {
+            if let Some(sha) = item.get("sha256").and_then(|s| s.as_str()) {
+                if sha.len() == 64 {
+                    manifest_shas.insert(sha.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+
+    // 2. Hash all third-party JARs in mods/ (under active ModLease read-lock -> zero TOCTOU!)
+    let mut mod_files = Vec::new();
+    collect_mod_files(&mods_dir, 0, &mut mod_files);
+    let mut third_party: Vec<(PathBuf, String, String)> = Vec::new(); // (path, rel, sha512)
+    for p in mod_files {
+        let ext_low = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+        if ext_low != "jar" {
+            continue;
+        }
+        let rel = p
+            .strip_prefix(game_dir)
+            .map(|x| x.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| p.to_string_lossy().to_string());
+        if let Ok(s256) = sha256_file(&p) {
+            if manifest_shas.contains(&s256.to_ascii_lowercase()) {
+                continue;
+            }
+        }
+        match sha512_file(&p) {
+            Ok(s512) => third_party.push((p, rel, s512)),
+            Err(_) => {
+                violations.push(AnticheatViolation {
+                    code: "unreadable_mod_jar".into(),
+                    target: rel.clone(),
+                    message: format!("Не удалось прочитать файл мода для проверки: {}", rel),
+                    severity: "blocked".into(),
+                });
+            }
+        }
+    }
+
+    if third_party.is_empty() {
+        return violations;
+    }
+
+    // Load local previously-verified Modrinth SHA-512 store (offline fallback ONLY; modifying 1 byte invalidates SHA-512!)
+    let cache_path = crate::config::app_data_dir().join("modrinth_verified_sha512.json");
+    let mut local_verified: HashMap<String, String> = fs::read_to_string(&cache_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+        .unwrap_or_default();
+
+    let hashes: Vec<String> = third_party.iter().map(|(_, _, h)| h.clone()).collect();
+    let mut modrinth_online = false;
+    let mut modrinth_matched: HashMap<String, String> = HashMap::new(); // sha512 -> project_id
+
+    // 3. Single batch POST to Modrinth v2/version_files (~150ms for up to 100 mods)
+    let body = serde_json::json!({
+        "hashes": hashes,
+        "algorithm": "sha512",
+    });
+    if let Ok(resp) = api
+        .http()
+        .post("https://api.modrinth.com/v2/version_files")
+        .timeout(std::time::Duration::from_secs(10))
+        .json(&body)
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(map) = resp.json::<serde_json::Map<String, serde_json::Value>>().await {
+                modrinth_online = true;
+                let mut project_ids: HashSet<String> = HashSet::new();
+                for (h, ver) in &map {
+                    if let Some(pid) = ver.get("project_id").and_then(|x| x.as_str()) {
+                        modrinth_matched.insert(h.to_ascii_lowercase(), pid.to_string());
+                        project_ids.insert(pid.to_string());
+                    }
+                }
+                // Cross-check matched Modrinth projects against cheat/utility blacklist (blocks Modrinth X-Ray/Freecam too!)
+                if !project_ids.is_empty() {
+                    let ids_json = serde_json::to_string(&project_ids.iter().collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
+                    let url = format!(
+                        "https://api.modrinth.com/v2/projects?ids={}",
+                        urlencoding::encode(&ids_json)
+                    );
+                    if let Ok(presp) = api
+                        .http()
+                        .get(&url)
+                        .timeout(std::time::Duration::from_secs(8))
+                        .send()
+                        .await
+                    {
+                        if presp.status().is_success() {
+                            if let Ok(projects) = presp.json::<Vec<serde_json::Value>>().await {
+                                let mut blocked_pids: HashMap<String, (String, &'static str)> = HashMap::new();
+                                for proj in projects {
+                                    let pid = proj.get("id").and_then(|x| x.as_str()).unwrap_or("");
+                                    let slug = proj.get("slug").and_then(|x| x.as_str()).unwrap_or("");
+                                    let title = proj.get("title").and_then(|x| x.as_str()).unwrap_or("");
+                                    if let Some((hit, sev)) = is_blacklisted_detailed(slug).or_else(|| is_blacklisted_detailed(title)) {
+                                        blocked_pids.insert(pid.to_string(), (format!("Modrinth проект '{}' ({})", slug, hit), sev));
+                                    }
+                                }
+                                for (p, rel, h) in &third_party {
+                                    if let Some(pid) = modrinth_matched.get(h) {
+                                        if let Some((reason, sev)) = blocked_pids.get(pid) {
+                                            let fname = p.file_name().and_then(|x| x.to_str()).unwrap_or(rel);
+                                            violations.push(AnticheatViolation {
+                                                code: if *sev == "severe" { "blacklisted_cheat_mod" } else { "blacklisted_utility_mod" }.into(),
+                                                target: rel.clone(),
+                                                message: format!("Запрещённый мод {} ({})", fname, reason),
+                                                severity: (*sev).into(),
+                                            });
+                                        } else {
+                                            local_verified.insert(h.clone(), pid.clone());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        for (h, pid) in &modrinth_matched {
+                            local_verified.insert(h.clone(), pid.clone());
+                        }
+                    }
+                    // Persist verified Modrinth SHA-512s for offline continuity
+                    if let Ok(raw) = serde_json::to_string(&local_verified) {
+                        if let Some(parent) = cache_path.parent() {
+                            let _ = fs::create_dir_all(parent);
+                        }
+                        let _ = fs::write(&cache_path, raw);
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Enforce strict origin + bytecode capability policy on EVERY unverified / self-written JAR
+    let mut verified_count = 0usize;
+    for (p, rel, h) in &third_party {
+        let fname = p.file_name().and_then(|x| x.to_str()).unwrap_or(rel);
+        let trusted_origin = if modrinth_online {
+            modrinth_matched.contains_key(h)
+        } else {
+            local_verified.contains_key(h)
+        };
+        if trusted_origin {
+            verified_count += 1;
+            continue;
+        }
+
+        let cap = inspect_custom_jar_capabilities(p);
+        if modrinth_online {
+            // Online authoritative decision: ANY non-manifest, non-Modrinth custom JAR is blocked!
+            if let Some((reason, sev)) = cap {
+                violations.push(AnticheatViolation {
+                    code: if sev == "severe" { "custom_cheat_mod" } else { "unverified_custom_mod" }.into(),
+                    target: rel.clone(),
+                    message: format!(
+                        "Заблокирован неподтверждённый/самописный мод {} ({}). Устанавливайте моды только из каталога лаунчера или официального Modrinth.",
+                        fname, reason
+                    ),
+                    severity: sev.into(),
+                });
+            } else {
+                violations.push(AnticheatViolation {
+                    code: "unverified_custom_mod".into(),
+                    target: rel.clone(),
+                    message: format!(
+                        "Заблокирован неподтверждённый/самописный мод {} (файл не найден в манифесте CopiMine и базе проверенных релизов Modrinth). Удалите его или установите официальную версию через каталог лаунчера.",
+                        fname
+                    ),
+                    severity: "blocked".into(),
+                });
+            }
+        } else {
+            // Offline fallback: fail-closed for ANY unverified JAR with mixins, game/packet/render hooks, or missing fabric.mod.json!
+            if let Some((reason, sev)) = cap {
+                violations.push(AnticheatViolation {
+                    code: if sev == "severe" { "custom_cheat_mod" } else { "unverified_custom_mod" }.into(),
+                    target: rel.clone(),
+                    message: format!(
+                        "Заблокирован неподтверждённый мод {} ({}; нет связи с Modrinth для проверки подписи).",
+                        fname, reason
+                    ),
+                    severity: sev.into(),
+                });
+            } else {
+                violations.push(AnticheatViolation {
+                    code: "unverified_custom_mod".into(),
+                    target: rel.clone(),
+                    message: format!(
+                        "Не удалось подтвердить происхождение мода {} (нет связи с базой Modrinth). Проверьте интернет и повторите запуск.",
+                        fname
+                    ),
+                    severity: "blocked".into(),
+                });
+            }
+        }
+    }
+
+    if violations.is_empty() {
+        console.anticheat(format!(
+            "Проверка происхождения модов пройдена: {}/{} сторонних JAR подтверждены через Modrinth SHA-512.",
+            verified_count,
+            third_party.len()
+        ));
+    } else {
+        for v in &violations {
+            console.anticheat(format!("АНТИЧИТ [{}]: {}", v.severity, v.message));
+        }
+    }
+
+    violations
 }
 
 pub fn is_allowlisted_mod_id(id: &str) -> bool {
@@ -1133,9 +1856,6 @@ pub fn scan_prelaunch(
     }
 
     // 3. Scan mods/ recursively (depth <= 2) against blacklist + core mod hash
-    let ac_cache_path = crate::config::app_data_dir().join("anticheat_cache.json");
-    let mut ac_cache = load_ac_cache(&ac_cache_path);
-    let mut cache_dirty = false;
     let mods_dir = game_dir.join("mods");
     if mods_dir.exists() {
         let mut mod_files = Vec::new();
@@ -1163,50 +1883,15 @@ pub fn scan_prelaunch(
                 continue;
             }
             checked_mods += 1;
-            let sig = file_meta_sig(&p);
-
-            if let Some(expected_sha) = required_sha.get(fname) {
-                if p.parent() == Some(mods_dir.as_path()) && !expected_sha.is_empty() {
-                    let ckey = format!("v{}:sha:{}", ANTICHEAT_CACHE_VERSION, p.to_string_lossy());
-                    let mut sha_ok = false;
-                    if let Some((sz, mt)) = sig {
-                        let mt_s = mt.to_string();
-                        if let Some(entry) = ac_cache.get(&ckey).and_then(|v| v.as_object()) {
-                            if entry.get("size").and_then(|x| x.as_u64()) == Some(sz)
-                                && entry.get("mtime").and_then(|x| x.as_str()) == Some(mt_s.as_str())
-                                && entry.get("sha256").and_then(|x| x.as_str()) == Some(expected_sha.as_str())
-                            {
-                                sha_ok = true;
-                            }
-                        }
-                    }
-                    if !sha_ok {
-                        match sha256_file(&p) {
-                            Ok(actual) if actual == *expected_sha => {
-                                if let Some((sz, mt)) = sig {
-                                    ac_cache.insert(
-                                        ckey,
-                                        serde_json::json!({
-                                            "size": sz,
-                                            "mtime": mt.to_string(),
-                                            "sha256": actual,
-                                        }),
-                                    );
-                                    cache_dirty = true;
-                                }
-                            }
-                            _ => {
-                                if ac_cache.remove(&ckey).is_some() {
-                                    cache_dirty = true;
-                                }
-                                violations.push(AnticheatViolation {
-                                    code: "modified_core_mod".into(),
-                                    target: rel,
-                                    message: format!("Нарушена целостность основного мода {}", fname),
-                                    severity: "severe".into(),
-                                });
-                            }
-                        }
+            if let Some(sha) = required_sha.get(fname) {
+                if p.parent() == Some(mods_dir.as_path()) && !sha.is_empty() {
+                    if !sha256_file(&p).is_ok_and(|hash| hash.eq_ignore_ascii_case(sha)) {
+                        violations.push(AnticheatViolation {
+                            code: "modified_core_mod".into(),
+                            target: rel,
+                            message: format!("Нарушена целостность основного мода {}", fname),
+                            severity: "severe".into(),
+                        });
                     }
                     continue;
                 }
@@ -1227,30 +1912,7 @@ pub fn scan_prelaunch(
                 continue;
             }
 
-            let ckey = format!("v{}:clean:{}", ANTICHEAT_CACHE_VERSION, p.to_string_lossy());
-            let cached_clean = sig
-                .and_then(|(sz, mt)| {
-                    let mt_s = mt.to_string();
-                    let entry = ac_cache.get(&ckey)?.as_object()?;
-                    if entry.get("size").and_then(|x| x.as_u64()) == Some(sz)
-                        && entry.get("mtime").and_then(|x| x.as_str()) == Some(mt_s.as_str())
-                        && entry.get("clean").and_then(|x| x.as_bool()) == Some(true)
-                    {
-                        Some(true)
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(false);
-
-            if cached_clean {
-                continue;
-            }
-
             if let Some((reason, sev)) = inspect_mod_jar_detailed(&p) {
-                if ac_cache.remove(&ckey).is_some() {
-                    cache_dirty = true;
-                }
                 violations.push(AnticheatViolation {
                     code: if sev == "severe" { "blacklisted_cheat_mod" } else { "blacklisted_utility_mod" }.into(),
                     target: rel,
@@ -1262,21 +1924,8 @@ pub fn scan_prelaunch(
                     ),
                     severity: sev.into(),
                 });
-            } else if let Some((sz, mt)) = sig {
-                ac_cache.insert(
-                    ckey,
-                    serde_json::json!({
-                        "size": sz,
-                        "mtime": mt.to_string(),
-                        "clean": true,
-                    }),
-                );
-                cache_dirty = true;
             }
         }
-    }
-    if cache_dirty {
-        save_ac_cache(&ac_cache_path, &ac_cache);
     }
 
     // 4. Scan resourcepacks/ (ZIPs and unpacked dirs)
@@ -1356,6 +2005,7 @@ pub fn scan_prelaunch(
 
 /// Zero-CPU OS event-driven watcher (ReadDirectoryChangesW on Windows via `notify`).
 pub struct EventWatcherHandle {
+    failed: Arc<std::sync::atomic::AtomicBool>,
     stop_flag: Arc<Mutex<bool>>,
     _watcher: RecommendedWatcher,
 }
@@ -1368,13 +2018,15 @@ impl EventWatcherHandle {
     ) -> Result<Self, notify::Error> {
         let stop_flag = Arc::new(Mutex::new(false));
         let stop_clone = stop_flag.clone();
+        let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let fault = failed.clone();
         let (tx, rx) = channel::<Result<Event, notify::Error>>();
 
         let mut watcher = notify::recommended_watcher(tx)?;
         for sub in ["mods", "resourcepacks", "shaderpacks"] {
             let p = game_dir.join(sub);
-            let _ = fs::create_dir_all(&p);
-            let _ = watcher.watch(&p, RecursiveMode::Recursive);
+            fs::create_dir_all(&p).map_err(notify::Error::io)?;
+            watcher.watch(&p, RecursiveMode::Recursive)?;
         }
 
         let cb = Arc::new(on_violation);
@@ -1421,6 +2073,15 @@ impl EventWatcherHandle {
                                             };
                                             console.anticheat(format!("RUNTIME: {}", v.message));
                                             cb(v);
+                                        } else if let Some((reason, sev)) = inspect_custom_jar_capabilities(&p) {
+                                            let v = AnticheatViolation {
+                                                code: "runtime_custom_cheat_mod".into(),
+                                                target: rel.clone(),
+                                                message: format!("Во время игры добавлен самописный мод {} ({})", rel, reason),
+                                                severity: sev.into(),
+                                            };
+                                            console.anticheat(format!("RUNTIME: {}", v.message));
+                                            cb(v);
                                         }
                                     }
                                 } else if low.starts_with("resourcepacks/") {
@@ -1457,18 +2118,29 @@ impl EventWatcherHandle {
                                 }
                             }
                         }
-                        Ok(Err(_)) => {}
+                        Ok(Err(_)) => {
+                            fault.store(true, std::sync::atomic::Ordering::Release);
+                            break;
+                        }
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                            fault.store(true, std::sync::atomic::Ordering::Release);
+                            break;
+                        }
                     }
                 }
             })
-            .ok();
+            .map_err(notify::Error::io)?;
 
         Ok(Self {
             stop_flag,
             _watcher: watcher,
+            failed,
         })
+    }
+
+    pub fn healthy(&self) -> bool {
+        !self.failed.load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn stop(self) {
@@ -1696,7 +2368,29 @@ mod tests {
     }
 
     #[test]
+    fn mod_lease_pins_scanned_files_and_detects_additions() {
+        let dir = std::env::temp_dir().join(format!("cm-lease-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let jar = dir.join("test.JAR");
+        fs::write(&jar, b"fixture").unwrap();
+        let lease = ModLease::acquire(&dir).unwrap();
+        assert!(lease.unchanged(&dir));
+        assert_eq!(fs::read(&jar).unwrap(), b"fixture");
+        #[cfg(windows)] {
+            assert!(fs::write(&jar, b"changed").is_err());
+            assert!(fs::remove_file(&jar).is_err());
+        }
+        fs::write(dir.join("added.jar"), b"fixture").unwrap();
+        assert!(!lease.unchanged(&dir));
+        drop(lease);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn validates_jvm_injection_flags() {
+        for arg in ["-XX:-DisableAttachMechanism", "-XX:+EnableDynamicAgentLoading", "-Dfabric.addMods=test.jar"] {
+            assert_eq!(validate_jvm_args(&[arg.to_string()]).len(), 1);
+        }
         let bad = vec!["-Xmx6G".to_string(), "-javaagent:cheat.jar".to_string()];
         assert_eq!(validate_jvm_args(&bad).len(), 1);
         let ok = vec!["-Xmx6G".to_string(), "-XX:+UseG1GC".to_string()];
@@ -1734,5 +2428,125 @@ mod tests {
             assert!(!detected.ok && !detected.violations.is_empty());
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn make_minimal_class_with_utf8(entries: &[&str]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"\xCA\xFE\xBA\xBE"); // magic
+        out.extend_from_slice(&0u16.to_be_bytes()); // minor
+        out.extend_from_slice(&65u16.to_be_bytes()); // major
+        let cp_count = (entries.len() + 1) as u16;
+        out.extend_from_slice(&cp_count.to_be_bytes());
+        for s in entries {
+            out.push(1u8); // CONSTANT_Utf8
+            out.extend_from_slice(&(s.len() as u16).to_be_bytes());
+            out.extend_from_slice(s.as_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn detects_self_written_obfuscated_custom_cheats_with_zero_known_names() {
+        let dir = std::env::temp_dir().join(format!("cm-custom-cheat-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+
+        // (1) Self-written combat/movement cheat with neutral mod id + obfuscated class names
+        let j_combat = dir.join("my-fps-booster-2026.jar");
+        let cls_combat = make_minimal_class_with_utf8(&[
+            "a/b/c",
+            "net/minecraft/client/player/LocalPlayer",
+            "net/minecraft/network/protocol/game/ServerboundAttackPacket",
+        ]);
+        make_zip(
+            &j_combat,
+            &[
+                ("fabric.mod.json", br#"{"id":"my_fps_2026","name":"My FPS Helper"}"#),
+                ("a/b/c.class", &cls_combat),
+            ],
+        );
+        let hit1 = inspect_custom_jar_capabilities(&j_combat).expect("must catch self-written combat cheat");
+        assert_eq!(hit1.1, "severe");
+
+        // (2) Self-written autoclicker using java.awt.Robot
+        let j_robot = dir.join("mouse-smooth.jar");
+        let cls_robot = make_minimal_class_with_utf8(&["com/user/Smooth", "java/awt/Robot"]);
+        make_zip(
+            &j_robot,
+            &[
+                ("fabric.mod.json", br#"{"id":"mousesmooth","name":"Mouse Smooth"}"#),
+                ("com/user/Smooth.class", &cls_robot),
+            ],
+        );
+        let hit2 = inspect_custom_jar_capabilities(&j_robot).expect("must catch Robot autoclicker");
+        assert_eq!(hit2.1, "severe");
+
+        // (3) Self-written encrypted dynamic payload loader using ClassLoader.defineClass
+        let j_loader = dir.join("helper-loader.jar");
+        let cls_loader = make_minimal_class_with_utf8(&["x/Y", "java/lang/ClassLoader", "defineClass"]);
+        make_zip(
+            &j_loader,
+            &[
+                ("fabric.mod.json", br#"{"id":"helper_loader","name":"Helper"}"#),
+                ("x/Y.class", &cls_loader),
+            ],
+        );
+        let hit3 = inspect_custom_jar_capabilities(&j_loader).expect("must catch defineClass loader");
+        assert_eq!(hit3.1, "severe");
+
+        // (4) Self-written X-Ray hooking SectionCompiler
+        let j_xray = dir.join("chunk-tweak.jar");
+        let cls_xray = make_minimal_class_with_utf8(&[
+            "p/q/R",
+            "net/minecraft/client/renderer/chunk/SectionCompiler",
+        ]);
+        make_zip(
+            &j_xray,
+            &[
+                ("fabric.mod.json", br#"{"id":"chunktweak","name":"Chunk Tweak"}"#),
+                ("p/q/R.class", &cls_xray),
+            ],
+        );
+        let hit4 = inspect_custom_jar_capabilities(&j_xray).expect("must catch custom SectionCompiler X-Ray");
+        assert_eq!(hit4.1, "blocked");
+
+        // (5) Self-written JAR embedding a native DLL payload
+        let j_dll = dir.join("audio-extra.jar");
+        make_zip(
+            &j_dll,
+            &[
+                ("fabric.mod.json", br#"{"id":"audio_extra","name":"Audio Extra"}"#),
+                ("natives/inject.dll", b"MZ\x90\x00"),
+            ],
+        );
+        let hit5 = inspect_custom_jar_capabilities(&j_dll).expect("must catch embedded DLL");
+        assert_eq!(hit5.1, "severe");
+
+        // (6) Headerless self-written JAR without fabric.mod.json
+        let j_no_fmj = dir.join("mystery.jar");
+        make_zip(&j_no_fmj, &[("a/Main.class", b"\xCA\xFE\xBA\xBE\x00\x00\x00\x41\x00\x01")]);
+        let hit6 = inspect_custom_jar_capabilities(&j_no_fmj).expect("must catch headerless JAR");
+        assert_eq!(hit6.1, "severe");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detects_cheat_tools_and_injected_dlls_without_false_positives() {
+        assert!(is_known_cheat_tool_exe("cheatengine-x86_64.exe").is_some());
+        assert!(is_known_cheat_tool_exe("ExtremeInjectorV3.exe").is_some());
+        assert!(is_known_cheat_tool_exe("OPAutoClicker.exe").is_some());
+        assert!(is_known_cheat_tool_exe("x64dbg.exe").is_some());
+        for clean in ["chrome.exe", "discord.exe", "obs64.exe", "javaw.exe", "explorer.exe", "Steam.exe"] {
+            assert!(is_known_cheat_tool_exe(clean).is_none(), "false positive on {}", clean);
+        }
+
+        let gdir = Path::new(r"D:\Games\CopiMine");
+        let java = Path::new(r"D:\Games\CopiMine\runtime\java25\bin\javaw.exe");
+        assert!(is_suspicious_injected_dll(r"C:\Users\Player\Downloads\my_hook.dll", gdir, java).is_some());
+        assert!(is_suspicious_injected_dll(r"C:\Users\Player\Desktop\vape_jni.dll", gdir, java).is_some());
+        assert!(is_suspicious_injected_dll(r"C:\Windows\System32\opengl32.dll", gdir, java).is_none());
+        assert!(is_suspicious_injected_dll(r"C:\Program Files\NVIDIA Corporation\nvoglv64.dll", gdir, java).is_none());
+        assert!(is_suspicious_injected_dll(r"D:\Games\CopiMine\natives\26.4\lwjgl\lwjgl.dll", gdir, java).is_none());
+        assert!(is_suspicious_injected_dll(r"D:\Games\CopiMine\runtime\java25\bin\java.dll", gdir, java).is_none());
     }
 }

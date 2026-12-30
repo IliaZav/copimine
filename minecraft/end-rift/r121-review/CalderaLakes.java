@@ -1,0 +1,41 @@
+package me.copimine.fabric.event;
+import java.io.*;import java.nio.file.*;import java.util.*;
+import me.copimine.fabric.RiftMobs.Guardian;
+import net.fabricmc.api.ModInitializer;
+import net.minecraft.core.*;import net.minecraft.core.registries.*;import net.minecraft.resources.*;
+import net.minecraft.server.level.ServerLevel;import net.minecraft.world.level.*;import net.minecraft.world.level.block.*;import net.minecraft.world.level.block.state.*;import net.minecraft.world.level.storage.LevelResource;import net.minecraft.world.phys.Vec3;
+/** Recoverable meteor debris. Only AIR in the same authored legal footprint can ever be claimed. */
+public final class CalderaLakes implements ModInitializer{
+ static final int MAX=4096; static Block POOL,BREACH;static final LinkedHashMap<BlockPos,Long> owned=new LinkedHashMap<>();static final Map<UUID,Long> touched=new HashMap<>();
+ static final Map<BlockPos,Character> type=new HashMap<>();static Path wal;static boolean blocked;static ServerLevel world;
+ private static Block register(String id,int light){var key=ResourceKey.create(Registries.BLOCK,Identifier.fromNamespaceAndPath("copimine",id));return Registry.register(BuiltInRegistries.BLOCK,key,new Block(BlockBehaviour.Properties.of().setId(key).noCollision().noOcclusion().noLootTable().strength(-1f,3600000f).lightLevel(s->light)));}
+ public void onInitialize(){POOL=register("meteoric_lava_pool",14);BREACH=register("kiln_wall_breach",12);}
+ private static Block wanted(char k){return switch(k){case 'L'->Blocks.LAVA;case 'M'->Blocks.MAGMA_BLOCK;case 'P'->POOL;default->throw new IllegalArgumentException("unknown pool type");};}
+ public static boolean claimed(Object level,BlockPos p){return level==world&&type.containsKey(p);}
+ public static boolean lava(Object level,BlockPos p){return level==world&&type.getOrDefault(p,'?')=='L';}
+ static void flush()throws IOException{if(wal==null)throw new IOException("unbound");if(owned.isEmpty()){Files.deleteIfExists(wal);return;}Files.createDirectories(wal.getParent());var tmp=wal.resolveSibling(wal.getFileName()+".tmp");var out=new StringBuilder("CALDERA_POOL_2\n");for(var p:owned.keySet())out.append(p.asLong()).append(' ').append(type.get(p)).append('\n');Files.writeString(tmp,out.toString());CalderaDuel.fsync(tmp);Files.move(tmp,wal,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+ static void load(ServerLevel w){world=w;owned.clear();type.clear();touched.clear();blocked=false;wal=w.getServer().getWorldPath(LevelResource.ROOT).resolve("data/copimine-caldera/active-pool.wal");try{if(!Files.exists(wal))return;if(Files.size(wal)>MAX*32L+40L)throw new IOException("oversize");var rows=Files.readAllLines(wal);if(rows.isEmpty()||rows.size()>MAX+1)throw new IOException("length");String ver=rows.removeFirst();boolean old=ver.equals("CALDERA_POOL_1");if(!old&&!ver.equals("CALDERA_POOL_2"))throw new IOException("version");var checked=new LinkedHashMap<BlockPos,Character>();
+ for(String s:rows){var a=s.split(" ",-1);if(a.length!=(old?1:2)||(!old&&(a[1].length()!=1||"LMP".indexOf(a[1].charAt(0))<0)))throw new IOException("type");var p=BlockPos.of(Long.parseLong(a[0]));if(Math.abs((long)p.getX())>29999000||Math.abs((long)p.getZ())>29999000||w.isOutsideBuildHeight(p)||checked.putIfAbsent(p,old?'P':a[1].charAt(0))!=null)throw new IOException("pos");}type.putAll(checked);for(var p:checked.keySet())owned.put(p,-1L);clear(w);}
+ catch(Exception e){blocked=true;CalderaDuel.LOG.warn("CALDERA_POOL_DISABLED invalid or inaccessible journal; no unknown elements replaced");}}
+ static void restore(ServerLevel w,BlockPos p){var k=type.get(p);if(k!=null&&w.getBlockState(p).is(wanted(k)))w.setBlock(p,Blocks.AIR.defaultBlockState(),50,0);}
+ /** Persist restored before-images before discarding the last receipt, including on cold recovery. */
+ static void finishRemoval(ServerLevel w,List<BlockPos> rest){if(rest.isEmpty())return;try{for(var p:rest)restore(w,p);var cm=w.getChunkSource().chunkMap;var chunks=new HashSet<net.minecraft.world.level.chunk.ChunkAccess>();for(var p:rest)chunks.add(w.getChunkAt(p));for(var chunk:chunks)((me.copimine.fabric.meteor.MeteorChunkSave)(Object)cm).pool$save(chunk);cm.synchronize(true).join();for(var p:rest){type.remove(p);owned.remove(p);}flush();}catch(Exception e){blocked=true;CalderaDuel.LOG.warn("CALDERA_POOL_RECOVERY_REQUIRED");}}
+ static void clear(ServerLevel w){if(w!=world||blocked)return;finishRemoval(w,List.copyOf(owned.keySet()));touched.clear();}
+ static int add(ServerLevel w,InfernoGeometry.Plan plan,Vec3 impact,long seed,long end){if(w!=world||blocked||plan==null||POOL==null)return 0;var grid=plan.grid();int x=(int)Math.floor(impact.x),z=(int)Math.floor(impact.z);var footprint=new LinkedHashSet<BlockPos>();double turn=(seed%1231)*.008;
+ for(int dz=-4;dz<=4;dz++)for(int dx=-4;dx<=4;dx++){double ang=Math.atan2(dz,dx);if(Math.hypot(dx,dz)>2.65+.54*Math.sin(3*ang+turn)+.34*Math.cos(5*ang-turn))continue;int i=grid.at(x+dx,z+dz);if(i<0||!plan.legal().get(i)||plan.safe().get(i)||grid.underCore(i))continue;int floor=grid.floor()[i];if(floor==Integer.MIN_VALUE||floor%16!=0)continue;var p=new BlockPos(x+dx,floor/16,z+dz);if(Math.abs(p.getY()-impact.y)>1.3||owned.containsKey(p)||!w.getBlockState(p).is(Blocks.AIR)||!w.getBlockState(p.below()).isFaceSturdy(w,p.below(),Direction.UP)||FurnaceLease.owned(w,p))continue;footprint.add(p);}
+ if(footprint.size()<2||owned.size()+footprint.size()>MAX)return 0;var cores=new LinkedHashSet<BlockPos>();for(var p:footprint)if(footprint.contains(p.north())&&footprint.contains(p.south())&&footprint.contains(p.east())&&footprint.contains(p.west()))cores.add(p);
+ // Irregular footprints may be clipped by protected paths; never enlarge them to force a pond.
+ if(cores.isEmpty())cores.add(footprint.stream().min(Comparator.comparingDouble(p->Vec3.atCenterOf(p).distanceToSqr(impact))).orElseThrow());
+ for(var p:footprint){owned.put(p,end);type.put(p,cores.contains(p)?'L':'M');}try{flush();}catch(IOException e){for(var p:footprint){owned.remove(p);type.remove(p);}blocked=true;return 0;}
+ int lava=0,rock=0;for(char k:new char[]{'M','L'})for(var p:footprint)if(type.get(p)==k&&w.getBlockState(p).is(Blocks.AIR)&&w.setBlock(p,wanted(k).defaultBlockState(),50,0)){if(k=='L')lava++;else rock++;}
+  CalderaDuel.LOG.info("METEOR_REAL_DEBRIS lava={} magma={} originalAir={} expiry={}",lava,rock,footprint.size(),end);return lava+rock;}
+ /** One atomic intent on disk before a whole advancing front. Never modify a non-air destination. */
+ static int grow(ServerLevel w,Map<BlockPos,Character> front,long expiry){
+ if(world!=w||blocked||front.isEmpty())return 0;var accepted=new LinkedHashMap<BlockPos,Character>();for(var e:front.entrySet()){var p=e.getKey();if(owned.size()+accepted.size()>=MAX)break;if(!owned.containsKey(p)&&w.hasChunkAt(p)&&w.getBlockState(p).isAir()&&w.getBlockState(p.below()).isFaceSturdy(w,p.below(),Direction.UP)&&!FurnaceLease.owned(w,p))accepted.put(p,e.getValue());}
+ if(accepted.isEmpty())return 0;for(var e:accepted.entrySet()){owned.put(e.getKey(),expiry);type.put(e.getKey(),e.getValue());}try{flush();}catch(IOException ex){for(var p:accepted.keySet()){owned.remove(p);type.remove(p);}blocked=true;return 0;}
+ int n=0;for(var e:accepted.entrySet())if(w.getBlockState(e.getKey()).isAir()&&w.setBlock(e.getKey(),wanted(e.getValue()).defaultBlockState(),50,0))n++;return n;}
+ static void shatter(ServerLevel w,Vec3 impact){for(var b:new Block[]{Blocks.MAGMA_BLOCK,Blocks.BLACKSTONE})w.sendParticles(new net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK,b.defaultBlockState()),impact.x,impact.y+.7,impact.z,16,.7,.5,.7,.17);}
+ static int impact(ServerLevel w,InfernoGeometry.Plan plan,Vec3 impact,long seed,long end){shatter(w,impact);return add(w,plan,impact,seed,end);}
+ static void tick(ServerLevel w,long now,Guardian guard){if(w!=world||owned.isEmpty()||blocked)return;var expired=new ArrayList<BlockPos>();for(var e:owned.entrySet())if(e.getValue()<=now)expired.add(e.getKey());finishRemoval(w,expired);if(guard!=null&&now%4==0&&!owned.isEmpty())CalderaDuel.poolAmbient(w,owned,now);/* Real vanilla lava/magma supply their own hazard; never stack a synthetic hit on it. */}
+}
+

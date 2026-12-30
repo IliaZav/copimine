@@ -1,0 +1,21 @@
+package me.copimine.client;
+import java.awt.*;import java.awt.image.*;import java.nio.file.*;import java.util.*;
+import javax.imageio.ImageIO;import net.minecraft.client.model.geom.builders.*;import net.minecraft.client.model.player.PlayerModel;import net.minecraft.world.phys.Vec3;
+/** Replay ordinary walking from native tick traces, with exactly the original/new authored rig. */
+public class StrideFilm extends ReplayGripFilm{
+ public static void main(String[] args)throws Exception{
+ read(args[0]);boolean fixed=!args[3].equals("old");
+ var set=take.get(begin);var center=set.b.p();R=take.floorEntry(end).getValue().b.p().subtract(center).multiply(1,0,1).normalize();var view=new Vec3(-R.z,0,R.x);U=view.scale(-.19).add(0,Math.sqrt(1-.19*.19),0);D=R.cross(U);scale=44;baseline=H*.51;
+ steve=ImageIO.read(StrideFilm.class.getResourceAsStream("/assets/minecraft/textures/entity/player/wide/steve.png"));artist=tex("end_rift_tentacle_hd");skin=tex("end_rift_user_boss_stage3");man=LayerDefinition.create(PlayerModel.createMesh(CubeDeformation.NONE,false),64,64).bakeRoot();
+ var tr=new GuardianStride.Track();java.lang.reflect.Method visualYaw=null,headPose=null;try{visualYaw=GuardianStride.Track.class.getDeclaredMethod("renderYaw",Vec3.class,double.class,double.class,boolean.class,boolean.class,float.class);headPose=GuardianStride.class.getDeclaredMethod("applyPose",GuardianStride.Frame.class,ChameleonGuardianGeometry.GuardianPose.class,boolean.class,double.class);}catch(NoSuchMethodException ignored){}screen=((DataBufferInt)canvas.getRaster().getDataBuffer()).getData();depth=new float[W*H];byte[] bytes=new byte[W*H*3];int nf=(end-begin)*3/2;
+ var proc=new ProcessBuilder(args[2],"-n","-loglevel","error","-f","rawvideo","-pix_fmt","bgr24","-s",W+"x"+H,"-r","30","-i","-","-c:v","libx264","-c:a","aac","-crf","17","-pix_fmt","yuv420p","-movflags","+faststart",args[1]).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+ try(var stream=proc.getOutputStream()){for(int i=0;i<nf;i++){double at=begin+i*2./3.;int t=(int)Math.floor(at);double sub=at-t;var f=take.floorEntry(t).getValue();var nx=take.getOrDefault(t+1,f);var pos=f.b.p().lerp(nx.b.p(),sub);var speed=nx.b.p().distanceTo(f.b.p());float actual=f.b.yaw();double dy=Math.IEEEremainder(nx.b.yaw()-actual,360.);actual+=dy*sub;float yaw=actual;
+ if(visualYaw!=null)yaw=(float)Math.toDegrees((double)visualYaw.invoke(tr,pos,at,Math.toRadians(actual),true,true,0f));
+ var frame=tr.advance(pos,at,Math.toRadians(yaw),1.75f,true);var pose=PhaseFourMotion.sample(0,0,20,(float)at,(float)Math.max(.08,speed));
+ if(fixed)pose=headPose==null?GuardianStride.applyPose(frame,pose):(ChameleonGuardianGeometry.GuardianPose)headPose.invoke(null,frame,pose,true,Math.clamp(Math.IEEEremainder(actual-yaw,360.),-62.,62.));
+ cx=pos.x;cy=pos.y+4.0;cz=pos.z;Arrays.fill(screen,0x354351);Arrays.fill(depth,Float.NEGATIVE_INFINITY);var g=canvas.createGraphics();g.setColor(new Color(70,84,94));for(int j=-16;j<=16;j++){double x=Math.floor(pos.x)+j,z=Math.floor(pos.z)+j;line(g,new Vec3(x,pos.y,z-17),new Vec3(x,pos.y,z+17));line(g,new Vec3(x-17,pos.y,z),new Vec3(x+17,pos.y,z));}g.dispose();
+ guardian(pos,yaw,pose,f.b.hp());rig(pos,yaw,pose,f,nx,0,t,sub);for(var e:f.p.entrySet()){var v=e.getValue();var p=v.p().lerp(nx.p.getOrDefault(e.getKey(),v).p(),sub);if(p.distanceToSqr(pos)<12*12)player(p,v.yaw());}
+ g=canvas.createGraphics();g.setColor(new Color(21,28,37));g.fillRect(0,0,W,45);g.fillRect(0,H-30,W,30);g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,RenderingHints.VALUE_TEXT_ANTIALIAS_ON);g.setColor(Color.WHITE);g.setFont(new Font("Segoe UI",Font.BOLD,22));g.drawString(args[3].equals("heavy")?"Новый: естественное сгибание коленей":args[3].equals("prior")?"Предыдущая походка":"Старая походка",15,30);g.setFont(new Font("Segoe UI",Font.PLAIN,14));g.drawString(String.format(Locale.ROOT,"%.2f с  •  реальные координаты IV  •  исходный риг, без игровой сцены и звука",(at-begin)/20.),15,H-10);g.dispose();
+ for(int px=0,j=0;px<screen.length;px++){int rgb=screen[px];bytes[j++]=(byte)rgb;bytes[j++]=(byte)(rgb>>>8);bytes[j++]=(byte)(rgb>>>16);}stream.write(bytes);}}
+ if(proc.waitFor()!=0)throw new IllegalStateException("encoder");System.out.println("NATIVE_GAIT frames="+nf+" mode="+args[3]);}
+}

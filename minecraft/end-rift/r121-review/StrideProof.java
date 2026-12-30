@@ -1,0 +1,29 @@
+package me.copimine.client;
+import java.nio.file.*;import java.util.*;import net.minecraft.world.phys.Vec3;
+public class StrideProof {
+ static Vec3 world(GuardianStride.Frame f,Vec3 v){double s=f.scale()/16.,c=Math.cos(f.yaw()),a=Math.sin(f.yaw());return f.center().add((c*v.x+a*v.z)*s,-v.y*s+.0182938*f.scale(),(a*v.x-c*v.z)*s);}
+ static double measure(GuardianStride.Frame f,ChameleonGuardianGeometry.GuardianPose p,boolean left){
+ var q=world(f,GuardianStride.foot(ChameleonGuardianGeometry.load(),p,left));var target=(left?f.left():f.right()).world();return Math.hypot(q.x-target.x,q.z-target.z);}
+ static double errorY(GuardianStride.Frame f,ChameleonGuardianGeometry.GuardianPose p,boolean left){
+ var q=world(f,GuardianStride.foot(ChameleonGuardianGeometry.load(),p,left));var target=(left?f.left():f.right());return Math.abs(q.y-target.world().y-target.lift());}
+ static double bend(ChameleonGuardianGeometry.GuardianPose p,boolean left){
+ var geo=ChameleonGuardianGeometry.load();var h=GuardianStride.hip(geo,p,left,true);var foot=GuardianStride.foot(geo,p,left);
+ var k=GuardianStride.attachment(geo,p,left?"left_leg_low":"right_leg_low",left?3f:-3f,-23.5f,1.75f);double t=Math.clamp((k.y-h.y)/Math.max(.001,foot.y-h.y),0,1);return k.z-h.lerp(foot,t).z;
+ }
+ static void summarize(String label,ArrayList<Double> e,ArrayList<Double> y){Collections.sort(e);Collections.sort(y);int n=e.size();if(n<10)throw new AssertionError(label+" no stride samples");System.out.printf(Locale.ROOT,"%s n=%d horizontal med=%.4f p95=%.4f max=%.4f vertical med=%.4f p95=%.4f max=%.4f%n",label,n,e.get(n/2),e.get(n*95/100),e.getLast(),y.get(n/2),y.get(n*95/100),y.getLast());}
+ public static void main(String[] args)throws Exception{
+ for(int phase=0;phase<4;phase++){var tr=new GuardianStride.Track();var xs=new ArrayList<Double>();var ys=new ArrayList<Double>();var base=new ArrayList<Double>();var baseY=new ArrayList<Double>();var flat=new ArrayList<Double>();var bends=new ArrayList<Double>();Vec3 prev=null,lastPlant=null;int support=0,steps=0,drift=0;float scale=phase==3?1.75f:1f;for(int t=0;t<500;t++){double x=t*.12;double z=t*.18;var pos=new Vec3(x,72,z);var f=tr.advance(pos,t,Math.atan2(-.12,.18),scale,true);
+ if(f==null||f.blend()<.999)continue;var p=PhaseFourMotion.sample(0,0,20,t,.4f);var out=GuardianStride.applyPose(f,p);
+ for(boolean left:new boolean[]{true,false}){if(left!=f.leftSupport())continue;xs.add(measure(f,out,left));ys.add(errorY(f,out,left));base.add(measure(f,p,left));baseY.add(errorY(f,p,left));var plane=GuardianStride.solePlane(ChameleonGuardianGeometry.load(),out,left);flat.add(Math.hypot(plane[0],plane[1])*f.scale()/16.);bends.add(bend(out,left));if(GuardianStride.hip(ChameleonGuardianGeometry.load(),out,left,true).distanceTo(GuardianStride.hip(ChameleonGuardianGeometry.load(),out,left,false))>.01)throw new AssertionError("hip detached");if(out.deltaFor(left?"left_leg_low":"right_leg_low").rotation().x() < -15.001f)throw new AssertionError("knee hyperextension");}
+ Vec3 anchor=(f.leftSupport()?f.left():f.right()).world();if(lastPlant!=null&&support==(f.leftSupport()?1:2)&&lastPlant.distanceTo(anchor)>.003)drift++;if(support!=(f.leftSupport()?1:2))steps++;lastPlant=anchor;support=f.leftSupport()?1:2;}
+ summarize("OLD straight phase"+(phase+1),base,baseY);summarize("NEW straight phase"+(phase+1),xs,ys);Collections.sort(flat);System.out.printf(Locale.ROOT,"SOLE phase%d p95 height difference %.4f blocks%n",phase+1,flat.get(flat.size()*95/100));Collections.sort(bends);System.out.printf(Locale.ROOT,"KNEE MODEL SIGN phase%d min=%.3f p95=%.3f max=%.3f%n",phase+1,bends.getFirst(),bends.get(bends.size()*95/100),bends.getLast());if(drift!=0||steps<20)throw new AssertionError("locked feet not alternating; drift="+drift+" steps="+steps);}
+ var geo=ChameleonGuardianGeometry.load();var b0=new ArrayList<Double>();var b1=new ArrayList<Double>();var y0=new ArrayList<Double>();var y1=new ArrayList<Double>();var tr=new GuardianStride.Track();var nativeBends=new ArrayList<Double>();var per=new TreeMap<Integer,Integer>();int lastPhase=-1;
+ try(var reader=Files.newBufferedReader(Path.of(args[0]))){String line;while((line=reader.readLine())!=null){if(!line.startsWith("B\t"))continue;var a=line.split("\t");int phase=Integer.parseInt(a[a.length-1]),tick=Integer.parseInt(a[1]),cast=Integer.parseInt(a[8]);if(phase<0||phase>3)continue;
+ int duration=Integer.parseInt(a[9]);if(lastPhase!=phase){tr=new GuardianStride.Track();lastPhase=phase;}
+ var p=new Vec3(Double.parseDouble(a[3]),Double.parseDouble(a[4]),Double.parseDouble(a[5]));float yaw=Float.parseFloat(a[6]);if(cast!=0){tr.reset(p,tick,Math.toRadians(yaw),phase==3?1.75f:1f);continue;}
+ double visual=tr.renderYaw(p,tick,Math.toRadians(yaw),true,true,0);var f=tr.advance(p,tick,visual,phase==3?1.75f:1f,true);if(f==null||f.blend()<.999)continue;float age=Float.parseFloat(a[10]);var old=switch(phase){case 0->PhaseOneMotion.sample(cast,age,duration,tick,.4f);case 1->PhaseTwoMotion.sample(cast,age,duration,tick,.4f);case 2->PhaseThreeMotion.furnaceCast(cast,age,duration,tick);default->PhaseFourMotion.sample(cast,age,duration,tick,.4f);};
+ if(old==null)continue;var now=GuardianStride.applyPose(f,old);boolean left=f.leftSupport();b0.add(measure(f,old,left));y0.add(errorY(f,old,left));b1.add(measure(f,now,left));y1.add(errorY(f,now,left));for(boolean l:new boolean[]{true,false}){if(now.deltaFor(l?"left_leg_low":"right_leg_low").rotation().x() < -15.001f)throw new AssertionError("negative native knee flexion");nativeBends.add(bend(now,l));}per.merge(phase,1,Integer::sum);
+ }}
+ summarize("OLD actual position trace",b0,y0);summarize("NEW actual position trace",b1,y1);Collections.sort(nativeBends);System.out.println("NATIVE_KNEE_SIGN samples="+nativeBends.size()+" p95="+nativeBends.get(nativeBends.size()*95/100)+" max="+nativeBends.getLast());System.out.println("ACTUAL_TRACE phases="+per);
+ }
+}

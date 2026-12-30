@@ -19,6 +19,10 @@ class DailyMailTests(unittest.TestCase):
             self.assertEqual(enqueue(d,cfg,'test@example.invalid',x+timedelta(days=1))['id'], 'mail-health-2026-12-31')
             with d.transaction() as q:
                 self.assertEqual(q.execute('select count(*) as n from cm_site_mail_outbox').fetchone()['n'],2)
+            self.assertEqual(enqueue(d,cfg,'test2@example.invalid',x,slot='evening')['id'], 'mail-health-evening-slot-2026-12-30')
+            self.assertEqual(enqueue(d,cfg,'test2@example.invalid',x,slot='evening')['id'], 'mail-health-evening-slot-2026-12-30')
+            with d.transaction() as con:
+                self.assertEqual(con.execute('select count(*) as n from cm_site_mail_outbox').fetchone()['n'],3)
 
 
 if __name__ == '__main__':

@@ -8,7 +8,9 @@ import time
 from .security import normalize_email
 
 
-def enqueue(database, settings, recipient, now=None):
+def enqueue(database, settings, recipient, now=None, slot="morning"):
+    if slot not in {"morning", "evening"}:
+        raise ValueError("Invalid mail check slot")
     if not settings.mail_domain_ready or not (settings.smtp_host or os.getenv("MAILOPOST_API_TOKEN", "").strip()):
         raise RuntimeError("CopiMine mail transport is not configured")
     email = normalize_email(recipient)
@@ -17,11 +19,11 @@ def enqueue(database, settings, recipient, now=None):
         raise ValueError("Timezone required")
     date = now.date().isoformat()
     stamp = int(now.timestamp())
-    identifier = "mail-health-" + date
+    identifier = ("mail-health-" if slot == "morning" else "mail-health-evening-slot-") + date
     subject = "CopiMine — ежедневная проверка почты"
     body = ("Проверочное письмо CopiMine за " + date + ".\n"
-            "Если оно пришло, почтовый канал сайта работает.\n"
-            "Письмо отправляется системой автоматически каждый день в 10:00 по Москве.\n"
+            "Если оно пришло, почтовый канал сайта работает.\n" +
+            ("Письмо отправляется системой автоматически каждый день в 10:00 по Москве.\n" if slot == "morning" else "Это вечерняя автоматическая проверка.\n") +
             "Ответ не требуется.\n")
     with database.transaction() as db:
         db.execute("INSERT INTO cm_site_mail_outbox(id,recipient,subject,body,html,created_s,expires_s) "
@@ -38,7 +40,7 @@ def main():
     recipient = os.environ.get("COPIMINE_MAIL_KEEPALIVE_RECIPIENT", "")
     if not recipient:
         raise RuntimeError("Mail keepalive recipient has not been configured")
-    print(json.dumps(enqueue(Database(settings.database_url), settings, recipient), ensure_ascii=False))
+    print(json.dumps(enqueue(Database(settings.database_url), settings, recipient, slot=os.environ.get("COPIMINE_MAIL_KEEPALIVE_SLOT", "morning")), ensure_ascii=False))
 
 
 if __name__ == "__main__":

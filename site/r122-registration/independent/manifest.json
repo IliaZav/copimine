@@ -1,0 +1,42 @@
+[
+  {
+    "path": "backend/app.py",
+    "before": "f4ed667a0309fc1e628904a6fc8ca009b7d8f39485cd834fcb66ea7d6fc184fb",
+    "after": "685437dcad7458503d5f13f08c6c9f7deaf30b134387650ea416f062f5df52ab"
+  },
+  {
+    "path": "backend/auth.py",
+    "before": "80a3a87c37f8732eb218a757092933d67274a616d02677e273f592912c8ece1b",
+    "after": "0ca6ec9461fea1137ea8b26cb567ea7a1d9d8363d4ea88ca76c613982a01217b"
+  },
+  {
+    "path": "backend/mail.py",
+    "before": "7a2770613092ab9802e42432443759d62711e7aa51f95c64336819c5d8ead829",
+    "after": "32f6f01635628217ac8972cc6975d08126ab0c71e2ad9d090903f79e60e5dd00"
+  },
+  {
+    "path": "backend/admin_accounts.py",
+    "before": null,
+    "after": "5cc7c9b63e33689ca032407ecfae3fbcd26488d7eaf3cc6f1a2ccb4f04133771"
+  },
+  {
+    "path": "backend/launcher_security.py",
+    "before": "288c52f06ac8f1b8cafe7b87f6255298f10c4d48fbd3c36751d832ebfd7229fe",
+    "after": "e3a5ba17b9bd455461ebe2b3d70cf1dbbbd04fe7335d333b92e05b272ff5875c"
+  },
+  {
+    "path": "frontend/index.html",
+    "before": "a3d5ed13a91c10382c31eb8a949e940731817eaa2f6f6bada7d00396fd361b2d",
+    "after": "b719e2108ce67c68f32fbdea78db759af0017eb00159c274f8565b66b0c9923c"
+  },
+  {
+    "path": "frontend/assets/js/admin-dossier-20261222.js",
+    "before": "56ef7545f76e0c30fb7a820cda238695b8870c7a3193ac4200e0d32c7f98a1cc",
+    "after": "afab21a12d31ebfe9519da7a823515e5dec56c7da96fc36d9ec1abd6b3b8616e"
+  },
+  {
+    "path": "frontend/assets/js/app-bundle.register-415dde501a76.js",
+    "before": "415dde501a761b5f534e8466d2c38570daf4f74273d4cee7f34f7308e601bc81",
+    "after": "3d8cd11382e7be05980acd237604ba7d9ae0abb28f218f031758974934584ba6"
+  }
+]

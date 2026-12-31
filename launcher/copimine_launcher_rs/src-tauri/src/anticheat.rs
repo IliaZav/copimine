@@ -671,6 +671,31 @@ const INJECTED_DLL_PATTERNS: &[&str] = &[
     "bypass_ac",
 ];
 
+/// Exact known external hacked-client / ghost-client overlay window titles.
+/// Matched strictly against known cheat names; non-matching window titles are NEVER logged or stored.
+const KNOWN_CHEAT_OVERLAY_TITLES: &[(&str, &str)] = &[
+    ("vape v4", "Vape V4"),
+    ("vape lite", "Vape Lite"),
+    ("doomsday client", "Doomsday Client"),
+    ("liquidbounce", "LiquidBounce"),
+    ("wurst client", "Wurst Client"),
+    ("meteor client", "Meteor Client"),
+    ("future client", "Future Client"),
+    ("rusherhack", "RusherHack"),
+    ("drip lite", "Drip Lite"),
+    ("dream client", "Dream Client"),
+    ("entropy client", "Entropy Client"),
+    ("slinky", "Slinky"),
+    ("boze client", "Boze Client"),
+    ("prestige client", "Prestige Client"),
+    ("krypton client", "Krypton Client"),
+    ("nursultan", "Nursultan"),
+    ("celestial client", "Celestial Client"),
+    ("expensive client", "Expensive Client"),
+    ("akrien", "Akrien"),
+    ("cheat engine", "Cheat Engine"),
+];
+
 /// Fast, zero-dependency JVM `.class` constant-pool UTF-8 string extractor.
 /// Parses `0xCAFEBABE` constant pool tags properly so obfuscated custom cheats cannot hide
 /// Mixin targets, packet classes, or dynamic loader calls inside compiled bytecode.
@@ -981,7 +1006,7 @@ pub fn scan_process_injected_dlls(pid: u32, game_dir: &Path, java_exe: &Path) ->
                     let mend = entry.szModule.iter().position(|&c| c == 0).unwrap_or(entry.szModule.len());
                     let mod_name = String::from_utf16_lossy(&entry.szModule[..mend]);
                     violations.push(AnticheatViolation {
-                        code: "injected_dll".into(),
+                        code: "runtime_injected_dll".into(),
                         target: mod_name,
                         message: format!("Обнаружено внешнее внедрение в процесс игры: {}", reason),
                         severity: "severe".into(),
@@ -995,6 +1020,112 @@ pub fn scan_process_injected_dlls(pid: u32, game_dir: &Path, java_exe: &Path) ->
         CloseHandle(snap);
     }
     violations
+}
+
+/// Checks a visible window title strictly against known external cheat overlay names.
+/// Returns ONLY the canonical cheat label, never user/browser/app titles.
+pub fn is_known_cheat_overlay_title(title: &str) -> Option<&'static str> {
+    let trimmed = title.trim();
+    if trimmed.len() < 4 || trimmed.len() > 140 {
+        return None;
+    }
+    let low = trimmed.to_ascii_lowercase();
+    // Never false-positive on browsers, chats, terminals, or editors discussing cheat names
+    if ["google chrome", "mozilla firefox", "microsoft edge", "yandex", "opera", "brave", "discord", "telegram", "visual studio", "notepad", "explorer", "github", "youtube", "copimine launcher"]
+        .iter()
+        .any(|safe| low.contains(safe))
+    {
+        return None;
+    }
+    for (pat, label) in KNOWN_CHEAT_OVERLAY_TITLES {
+        if low == *pat
+            || low.starts_with(&format!("{} ", pat))
+            || low.starts_with(&format!("{}-", pat))
+            || low.ends_with(&format!(" {}", pat))
+            || (pat.contains(' ') && low.contains(pat))
+        {
+            return Some(*label);
+        }
+    }
+    None
+}
+
+/// Runtime tray watchdog check:
+/// 1. Checks if a native debugger is attached to our spawned Minecraft Java process (`pid`).
+/// 2. Checks visible top-level windows strictly against known external cheat overlays (zero logging of other windows).
+pub fn scan_process_debugger_and_overlays(pid: u32) -> Vec<AnticheatViolation> {
+    let mut violations = Vec::new();
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM};
+        use windows_sys::Win32::System::Diagnostics::Debug::CheckRemoteDebuggerPresent;
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, IsWindowVisible};
+
+        if pid > 0 {
+            let hproc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if !hproc.is_null() {
+                let mut present: BOOL = 0;
+                if CheckRemoteDebuggerPresent(hproc, &mut present) != 0 && present != 0 {
+                    violations.push(AnticheatViolation {
+                        code: "runtime_debugger_attached".into(),
+                        target: "java_process".into(),
+                        message: "Обнаружено подключение отладчика к процессу Minecraft.".into(),
+                        severity: "severe".into(),
+                    });
+                }
+                CloseHandle(hproc);
+            }
+        }
+
+        struct EnumCtx {
+            hits: Vec<&'static str>,
+        }
+        unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            if IsWindowVisible(hwnd) == 0 {
+                return 1;
+            }
+            let mut buf = [0u16; 256];
+            let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+            if len > 0 {
+                let title = String::from_utf16_lossy(&buf[..(len as usize)]);
+                if let Some(label) = is_known_cheat_overlay_title(&title) {
+                    let ctx = &mut *(lparam as *mut EnumCtx);
+                    if !ctx.hits.contains(&label) {
+                        ctx.hits.push(label);
+                    }
+                }
+            }
+            1
+        }
+        let mut ctx = EnumCtx { hits: Vec::new() };
+        let _ = EnumWindows(Some(enum_proc), (&mut ctx as *mut EnumCtx) as LPARAM);
+        for label in ctx.hits {
+            violations.push(AnticheatViolation {
+                code: "runtime_cheat_overlay".into(),
+                target: label.into(),
+                message: format!("Обнаружено активное окно внешнего чита: {}.", label),
+                severity: "severe".into(),
+            });
+        }
+    }
+    violations
+}
+
+/// Returns true for severe runtime cheats that warrant live server-side enforcement.
+pub fn is_severe_live_ban_violation(v: &AnticheatViolation) -> bool {
+    v.severity == "severe"
+        && matches!(
+            v.code.as_str(),
+            "runtime_cheat_mod"
+                | "runtime_custom_cheat_mod"
+                | "runtime_forbidden_executable"
+                | "runtime_injected_dll"
+                | "injected_dll"
+                | "external_cheat_tool"
+                | "runtime_debugger_attached"
+                | "runtime_cheat_overlay"
+        )
 }
 
 /// Layer 1 + Layer 2 anti-custom-cheat verification:
@@ -2548,5 +2679,41 @@ mod tests {
         assert!(is_suspicious_injected_dll(r"C:\Program Files\NVIDIA Corporation\nvoglv64.dll", gdir, java).is_none());
         assert!(is_suspicious_injected_dll(r"D:\Games\CopiMine\natives\26.4\lwjgl\lwjgl.dll", gdir, java).is_none());
         assert!(is_suspicious_injected_dll(r"D:\Games\CopiMine\runtime\java25\bin\java.dll", gdir, java).is_none());
+    }
+
+    #[test]
+    fn detects_cheat_overlay_titles_without_false_positives() {
+        assert_eq!(is_known_cheat_overlay_title("Vape V4"), Some("Vape V4"));
+        assert_eq!(is_known_cheat_overlay_title("Vape Lite 3.4"), Some("Vape Lite"));
+        assert_eq!(is_known_cheat_overlay_title("Doomsday Client"), Some("Doomsday Client"));
+        assert_eq!(is_known_cheat_overlay_title("Cheat Engine 7.5"), Some("Cheat Engine"));
+        assert_eq!(is_known_cheat_overlay_title("Nursultan NextGen"), Some("Nursultan"));
+        for safe in [
+            "Minecraft 26.4",
+            "CopiMine Launcher",
+            "Google Chrome - Vape V4 review",
+            "Discord - CopiMine",
+            "Telegram Desktop",
+            "Visual Studio Code",
+            "OBS Studio 30.2",
+            "Slinky Toy Store - Microsoft Edge",
+        ] {
+            assert!(is_known_cheat_overlay_title(safe).is_none(), "false positive on window: {}", safe);
+        }
+
+        let sev = AnticheatViolation {
+            code: "runtime_injected_dll".into(),
+            target: "vape.dll".into(),
+            message: "test".into(),
+            severity: "severe".into(),
+        };
+        assert!(is_severe_live_ban_violation(&sev));
+        let non_sev = AnticheatViolation {
+            code: "xray_resourcepack".into(),
+            target: "pack.zip".into(),
+            message: "test".into(),
+            severity: "blocked".into(),
+        };
+        assert!(!is_severe_live_ban_violation(&non_sev));
     }
 }

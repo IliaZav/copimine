@@ -281,7 +281,7 @@
     }
   }
 
-  function showToast(level, title, message, durationMs) {
+  function showToast(level, title, message, durationMs, action) {
     const stack = $('toast-stack');
     if (!stack) return;
     const item = document.createElement('div');
@@ -297,6 +297,18 @@
     const body = document.createElement('span');
     body.textContent = message || '';
     textWrap.appendChild(body);
+    if (action && action.label && typeof action.onClick === 'function') {
+      const actBtn = document.createElement('button');
+      actBtn.type = 'button';
+      actBtn.textContent = action.label;
+      actBtn.style.cssText = 'display:inline-flex;align-items:center;margin-top:6px;padding:4px 10px;border-radius:6px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.12);color:#fff;font-size:11px;font-weight:700;cursor:pointer;';
+      actBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        action.onClick();
+      });
+      textWrap.appendChild(document.createElement('br'));
+      textWrap.appendChild(actBtn);
+    }
 
     const close = document.createElement('button');
     close.type = 'button';
@@ -487,6 +499,18 @@
       card.appendChild(top);
       card.appendChild(reason);
       card.appendChild(meta);
+      if (b.active) {
+        const codeMatch = String(b.reason || '').match(/CM-AC-[A-Z0-9]{4,12}/i);
+        const appealUrl = codeMatch
+          ? `${SITE_URL}/#appeal?code=${encodeURIComponent(codeMatch[0].toUpperCase())}`
+          : `${SITE_URL}/#appeal`;
+        const appealBtn = document.createElement('button');
+        appealBtn.type = 'button';
+        appealBtn.textContent = codeMatch ? `Подать апелляцию (${codeMatch[0].toUpperCase()})` : 'Подать апелляцию на copimine.ru';
+        appealBtn.style.cssText = 'margin-top:8px;padding:5px 11px;border-radius:6px;border:1px solid rgba(74,222,128,.35);background:rgba(34,197,94,.14);color:#bbf7d0;font-size:11px;font-weight:700;cursor:pointer;';
+        appealBtn.addEventListener('click', () => getApi().open_external(appealUrl));
+        card.appendChild(appealBtn);
+      }
       listEl.appendChild(card);
     }
   }
@@ -1253,10 +1277,15 @@
         };
         renderAuthAndBans();
         break;
-      case 'anticheat_alert':
-        showToast('anticheat', data.title || 'Античит CopiMine', data.message || 'Обнаружена модификация файлов клиента.', 0);
+      case 'anticheat_alert': {
+        const appealUrl = data.appealUrl || (data.appealCode ? `${SITE_URL}/#appeal?code=${encodeURIComponent(data.appealCode)}` : '');
+        const act = appealUrl
+          ? { label: data.appealCode ? `Подать апелляцию (${data.appealCode})` : 'Подать апелляцию', onClick: () => getApi().open_external(appealUrl) }
+          : null;
+        showToast('anticheat', data.title || 'Античит CopiMine', data.message || 'Обнаружена модификация файлов клиента.', 0, act);
         appendLog({ level: 'ANTICHEAT', message: `${data.title || 'Нарушение'}: ${data.message || ''}` });
         break;
+      }
       case 'manifest_updated':
         state.manifest = { ...state.manifest, ...data };
         // DISABLED seasonal/holiday themes (preserved in comments):

@@ -298,6 +298,7 @@ impl GameRunner {
         profile: serde_json::Value,
         on_hide_to_tray: impl Fn() + Send + 'static,
         on_restore_from_tray: impl Fn() + Send + Sync + 'static,
+        on_tray_status: impl Fn(&str) + Send + Sync + 'static,
     ) -> Result<(), String> {
         {
             let mut flag = self.running.lock().unwrap();
@@ -308,6 +309,7 @@ impl GameRunner {
         }
 
         let on_restore_arc = Arc::new(on_restore_from_tray);
+        let on_tray_status_arc = Arc::new(on_tray_status);
         let res = self
             .launch_inner(
                 &api,
@@ -319,9 +321,11 @@ impl GameRunner {
                 &profile,
                 on_hide_to_tray,
                 on_restore_arc,
+                on_tray_status_arc.clone(),
             )
             .await;
 
+        on_tray_status_arc("CopiMine Launcher — Античит готов");
         p2p_seeder.set_paused_for_game(false);
         *self.child.lock().unwrap() = None;
         *self.running.lock().unwrap() = false;
@@ -340,6 +344,7 @@ impl GameRunner {
         profile: &serde_json::Value,
         on_hide_to_tray: impl Fn() + Send + 'static,
         on_restore_from_tray: Arc<dyn Fn() + Send + Sync + 'static>,
+        on_tray_status: Arc<dyn Fn(&str) + Send + Sync + 'static>,
     ) -> Result<(), String> {
         let prep_started = Instant::now();
         let gdir = PathBuf::from(&settings.game_dir);
@@ -648,30 +653,76 @@ impl GameRunner {
 
         console.info("mc", format!("Подготовка заняла {:.2}с.", prep_started.elapsed().as_secs_f64()));
         // Zero-CPU OS event-driven anticheat watcher running while game is active
+        let ac_stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ac_stopped_watch = ac_stopped.clone();
         let c_watch = console.clone();
         let api_watch = api.clone();
         let runner_watch = self.clone();
         let restore_watch = on_restore_from_tray.clone();
+        let tray_watch = on_tray_status.clone();
         let account_watch = account_id.clone();
         let mod_watch = security_mod_version.clone();
         let rt_watch = tokio::runtime::Handle::current();
         let watcher = EventWatcherHandle::start(gdir.clone(), console.clone(), move |v| {
-            c_watch.emit_event(
-                "anticheat_alert",
-                serde_json::json!({ "title": "Игра остановлена античитом", "message": v.message }),
-            );
-            c_watch.emit_event(
-                "game_state",
-                serde_json::json!({ "state": "error", "sub": v.message }),
-            );
+            if ac_stopped_watch.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            tray_watch("CopiMine Античит — обнаружено нарушение!");
+            let base_msg = v.message.clone();
             let a = api_watch.clone();
+            let c_async = c_watch.clone();
             let account = account_watch.clone();
             let mv = mod_watch.clone();
+            let r_async = runner_watch.clone();
+            let rest_async = restore_watch.clone();
             rt_watch.spawn(async move {
-                crate::security_report::record(&a, &account, &mv, true, &[v]).await;
+                let (_, enf) = crate::security_report::record_and_enforce(&a, &account, &mv, true, &[v.clone()]).await;
+                let (title, msg, appeal_code, appeal_url, action) = match enf {
+                    Some(ref res) if res.action == "banned" && !res.appeal_code.is_empty() => {
+                        let _ = crate::security_report::save_local_appeal_bundle(&res.appeal_code, &mv, &[v]);
+                        let url = format!("https://copimine.ru/#appeal?code={}", res.appeal_code);
+                        (
+                            "Аккаунт заблокирован античитом".to_string(),
+                            format!("{} · Код апелляции: {}", base_msg, res.appeal_code),
+                            res.appeal_code.clone(),
+                            url,
+                            res.action.clone(),
+                        )
+                    }
+                    Some(ref res) if res.action == "supreme_kick" => (
+                        "Сработал античит (высший админ)".to_string(),
+                        format!("{} · Сессия остановлена без бана (защита высшего администратора).", base_msg),
+                        String::new(),
+                        String::new(),
+                        res.action.clone(),
+                    ),
+                    _ => (
+                        "Игра остановлена античитом".to_string(),
+                        base_msg,
+                        String::new(),
+                        String::new(),
+                        "stopped".to_string(),
+                    ),
+                };
+                c_async.emit_event(
+                    "anticheat_alert",
+                    serde_json::json!({
+                        "title": title,
+                        "message": msg,
+                        "appealCode": appeal_code,
+                        "appealUrl": appeal_url,
+                        "action": action,
+                    }),
+                );
+                c_async.emit_event(
+                    "game_state",
+                    serde_json::json!({ "state": "error", "sub": msg }),
+                );
+                let (_, fresh_bans) = a.fetch_profile_and_bans().await;
+                c_async.emit_event("bans_updated", fresh_bans);
+                r_async.terminate();
+                rest_async();
             });
-            runner_watch.terminate();
-            restore_watch();
         })
         .map_err(|e| format!("Не удалось включить наблюдение античита: {}", e))?;
 
@@ -687,9 +738,10 @@ impl GameRunner {
         let pid = child.id();
         *self.child.lock().unwrap() = Some(child);
 
+        on_tray_status(&format!("CopiMine Античит — защита в реальном времени (PID {})", pid));
         console.emit_event(
             "game_state",
-            serde_json::json!({ "state": "running", "pid": pid, "sub": "В игре (античит активен в трее)" }),
+            serde_json::json!({ "state": "running", "pid": pid, "sub": "В игре (живая защита в трее)" }),
         );
         on_hide_to_tray();
 
@@ -759,31 +811,89 @@ impl GameRunner {
         let mut last_inventory = Instant::now();
         let exit_code = loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            if last_inventory.elapsed() >= Duration::from_secs(3) {
+            if ac_stopped.load(std::sync::atomic::Ordering::SeqCst) {
+                self.terminate();
+                break -2;
+            }
+            if last_inventory.elapsed() >= Duration::from_secs(2) {
                 last_inventory = Instant::now();
                 if !watcher.healthy() || !lease.unchanged(&gdir.join("mods")) {
                     // Local integrity failure, never an accusation or ban.
+                    ac_stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+                    on_tray_status("CopiMine Античит — проверка файлов");
                     let message = "Изменился набор модов или прервалась проверка файлов. Перезапустите игру.";
                     console.error("anticheat", message.to_string());
                     console.emit_event("anticheat_alert", serde_json::json!({"title":"Проверка файлов","message":message}));
                     self.terminate();
-                    break -1;
+                    break -2;
                 }
                 let mut rt_violations = crate::anticheat::scan_external_cheat_tools();
                 rt_violations.extend(crate::anticheat::scan_process_injected_dlls(pid, &gdir, &java_exe));
+                rt_violations.extend(crate::anticheat::scan_process_debugger_and_overlays(pid));
                 if !rt_violations.is_empty() {
+                    ac_stopped.store(true, std::sync::atomic::Ordering::SeqCst);
+                    on_tray_status("CopiMine Античит — обнаружено нарушение!");
                     let details = rt_violations
                         .iter()
                         .map(|v| v.message.as_str())
                         .collect::<Vec<_>>()
                         .join("; ");
-                    let message = format!("Игра остановлена античитом: {}", details);
-                    console.anticheat(format!("RUNTIME: {}", message));
-                    console.emit_event("anticheat_alert", serde_json::json!({"title":"Игра остановлена античитом","message":message}));
+                    let base_msg = format!("Игра остановлена античитом: {}", details);
+                    console.anticheat(format!("RUNTIME: {}", base_msg));
+                    let (_, enf) = crate::security_report::record_and_enforce(
+                        api,
+                        &account_id,
+                        &security_mod_version,
+                        true,
+                        &rt_violations,
+                    )
+                    .await;
+                    let (title, message, appeal_code, appeal_url, action) = match enf {
+                        Some(ref res) if res.action == "banned" && !res.appeal_code.is_empty() => {
+                            let _ = crate::security_report::save_local_appeal_bundle(
+                                &res.appeal_code,
+                                &security_mod_version,
+                                &rt_violations,
+                            );
+                            let url = format!("https://copimine.ru/#appeal?code={}", res.appeal_code);
+                            (
+                                "Аккаунт заблокирован античитом".to_string(),
+                                format!("{} · Код апелляции: {}", base_msg, res.appeal_code),
+                                res.appeal_code.clone(),
+                                url,
+                                res.action.clone(),
+                            )
+                        }
+                        Some(ref res) if res.action == "supreme_kick" => (
+                            "Сработал античит (высший админ)".to_string(),
+                            format!("{} · Сессия остановлена без бана (защита высшего администратора).", base_msg),
+                            String::new(),
+                            String::new(),
+                            res.action.clone(),
+                        ),
+                        _ => (
+                            "Игра остановлена античитом".to_string(),
+                            base_msg,
+                            String::new(),
+                            String::new(),
+                            "stopped".to_string(),
+                        ),
+                    };
+                    console.emit_event(
+                        "anticheat_alert",
+                        serde_json::json!({
+                            "title": title,
+                            "message": message,
+                            "appealCode": appeal_code,
+                            "appealUrl": appeal_url,
+                            "action": action,
+                        }),
+                    );
                     console.emit_event("game_state", serde_json::json!({"state":"error","sub":message}));
-                    let _ = crate::security_report::record(api, &account_id, &security_mod_version, true, &rt_violations).await;
+                    let (_, fresh_bans) = api.fetch_profile_and_bans().await;
+                    console.emit_event("bans_updated", fresh_bans);
                     self.terminate();
-                    break -1;
+                    break -2;
                 }
             }
             if settings.send_launcher_presence && last_hb.elapsed() >= Duration::from_secs(45) {
@@ -830,8 +940,14 @@ impl GameRunner {
         }
 
         // Transparent consent-gated crash report handling (ZERO silent upload before consent!)
-        let mc_crash = crate::crash::read_latest_mc_crash_report(&gdir, started_epoch_s);
-        let crash_summary_opt = if exit_code != 0 || mc_crash.is_some() {
+        // Skip crash modal when anti-cheat intentionally terminated the session (`ac_stopped`).
+        let was_ac_stopped = ac_stopped.load(std::sync::atomic::Ordering::SeqCst);
+        let mc_crash = if was_ac_stopped {
+            None
+        } else {
+            crate::crash::read_latest_mc_crash_report(&gdir, started_epoch_s)
+        };
+        let crash_summary_opt = if !was_ac_stopped && (exit_code != 0 || mc_crash.is_some()) {
             let summary = if let Some((ref name, _)) = mc_crash {
                 format!("Краш Minecraft ({}, код {})", name, exit_code)
             } else {

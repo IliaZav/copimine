@@ -74,6 +74,7 @@ struct AppState {
     manifest: Arc<RwLock<serde_json::Value>>,
     last_manifest_ok_at: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     moving_game_dir: Arc<AtomicBool>,
+    tray_status_item: Arc<std::sync::Mutex<Option<MenuItem<tauri::Wry>>>>,
 }
 
 struct MoveFlagGuard(Arc<AtomicBool>);
@@ -720,7 +721,9 @@ async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<serde
     let p2p_seeder = state.p2p.clone();
     let app_hide = app.clone();
     let app_show = app.clone();
+    let app_tray = app.clone();
     let app_err = app.clone();
+    let tray_status_ref = state.tray_status_item.clone();
 
     tokio::spawn(async move {
         let res = runner
@@ -741,6 +744,14 @@ async fn launch_game(app: AppHandle, state: State<'_, AppState>) -> Result<serde
                     if let Some(w) = app_show.get_webview_window("main") {
                         let _ = w.show();
                         let _ = w.set_focus();
+                    }
+                },
+                move |status_text| {
+                    if let Some(tray) = app_tray.tray_by_id("copimine-tray") {
+                        let _ = tray.set_tooltip(Some(status_text));
+                    }
+                    if let Some(item) = tray_status_ref.lock().unwrap().as_ref() {
+                        let _ = item.set_text(status_text);
                     }
                 },
             )
@@ -1244,6 +1255,7 @@ pub fn run() {
     let moving_game_dir = Arc::new(AtomicBool::new(false));
     let last_manifest_ok_at = Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
 
+    let tray_status_item = Arc::new(std::sync::Mutex::new(None));
     let state = AppState {
         config: config.clone(),
         api: api.clone(),
@@ -1254,6 +1266,7 @@ pub fn run() {
         manifest: manifest.clone(),
         last_manifest_ok_at: last_manifest_ok_at.clone(),
         moving_game_dir: moving_game_dir.clone(),
+        tray_status_item: tray_status_item.clone(),
     };
 
     let bg_config = config;
@@ -1452,12 +1465,16 @@ pub fn run() {
                 }
             });
 
-            // Build Windows System Tray Icon (no manual Console button — opens automatically on errors!)
+            // Build Windows System Tray Icon with live Anti-Cheat status + quick Appeal link
+            let status_item = MenuItem::with_id(app, "ac_status", "CopiMine Античит — готов", false, None::<&str>)?;
+            *tray_status_item.lock().unwrap() = Some(status_item.clone());
+            let sep_top = PredefinedMenuItem::separator(app)?;
             let open_item = MenuItem::with_id(app, "open", "Открыть лаунчер", true, None::<&str>)?;
             let folder_item = MenuItem::with_id(app, "folder", "Открыть папку игры", true, None::<&str>)?;
+            let appeal_item = MenuItem::with_id(app, "appeal", "Подать апелляцию (copimine.ru)", true, None::<&str>)?;
             let sep = PredefinedMenuItem::separator(app)?;
             let quit_item = MenuItem::with_id(app, "quit", "Выйти (остановить игру)", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &folder_item, &sep, &quit_item])?;
+            let menu = Menu::with_items(app, &[&status_item, &sep_top, &open_item, &folder_item, &appeal_item, &sep, &quit_item])?;
 
             let mut tray = TrayIconBuilder::with_id("copimine-tray")
                 .tooltip("CopiMine Launcher — Античит готов")
@@ -1476,6 +1493,9 @@ pub fn run() {
                         let gdir = PathBuf::from(st.config.get().game_dir);
                         let _ = std::fs::create_dir_all(&gdir);
                         let _ = open::that(gdir);
+                    }
+                    "appeal" => {
+                        let _ = open::that("https://copimine.ru/#appeal");
                     }
                     "quit" => {
                         let app_c = app.clone();

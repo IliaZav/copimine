@@ -1009,16 +1009,50 @@ pub fn is_suspicious_injected_dll(dll_path: &str, game_dir: &Path, java_exe: &Pa
         || (!game_prefix.is_empty() && low.starts_with(&game_prefix))
         || (!java_root.is_empty() && low.starts_with(&java_root));
 
-    if !trusted_location
-        && (low.contains("\\downloads\\")
-            || low.contains("\\desktop\\")
-            || low.contains("\\appdata\\local\\temp\\"))
-    {
-        // Allow well-known legitimate GPU / overlay / runtime helper DLLs even if unpacked in Temp
-        let known_safe_temp = ["jna", "lwjgl", "netty", "discord", "obs", "vulkan", "rtss", "overwolf", "steam", "nvidia", "amd", "intel", "ucrt", "vcruntime", "msvcp"]
+    let in_temp = low.contains("\\appdata\\local\\temp\\");
+    let in_user_drop = low.contains("\\downloads\\") || low.contains("\\desktop\\");
+    if !trusted_location && (in_temp || in_user_drop) {
+        // Known legitimate GPU / overlay / VC runtime helper DLLs
+        let known_safe_runtime = [
+            "jna", "lwjgl", "netty", "discord", "obs", "vulkan", "rtss", "overwolf",
+            "steam", "nvidia", "nvoglv", "amd", "ati", "intel", "ucrt", "vcruntime",
+            "msvcp", "concrt", "eosoverlay", "medal", "bandicam", "nahimic",
+            "logitech", "lghub", "razer", "steelseries", "corsair",
+        ]
+        .iter()
+        .any(|k| fname.contains(k));
+        // Legitimate JNI native libraries unpacked strictly into %TEMP% by Minecraft 26.4,
+        // Fabric, Simple Voice Chat (opus/rnnoise/speex/lame), CopiMine SQLite, JNA,
+        // LWJGL 3.4.3, Discord RPC (junixsocket), OneConfig/Skiko, and lz4/zstd.
+        let known_safe_mod_temp_native = in_temp
+            && [
+                "libopus4j",
+                "librnnoise4j",
+                "libspeex4j",
+                "liblame4j",
+                "jnidispatch",
+                "junixsocket",
+                "sqlitejdbc",
+                "sqlite-",
+                "liblz4-java",
+                "lz4-java",
+                "jtracy",
+                "freetype",
+                "jemalloc",
+                "openal",
+                "sdl3",
+                "shaderc",
+                "spirv-cross",
+                "glfw",
+                "skiko",
+                "zstd",
+                "libzstd",
+                "conscrypt",
+                "tcnative",
+            ]
             .iter()
-            .any(|k| fname.contains(k));
-        if !known_safe_temp {
+            .any(|p| fname.starts_with(p));
+        if !known_safe_runtime && !known_safe_mod_temp_native {
             return Some(format!("посторонняя DLL из временной/пользовательской папки ({})", fname));
         }
     }
@@ -2850,5 +2884,34 @@ mod tests {
         assert!(is_severe_live_ban_violation(&tamper_hits[0]));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v2025_allows_legit_voicechat_and_mod_temp_natives_without_weakening_cheat_blocks() {
+        let gdir = Path::new(r"D:\Games\CopiMine");
+        let java = Path::new(r"D:\Games\CopiMine\runtime\java25\bin\java.exe");
+        // Simple Voice Chat + Minecraft 26.4 / Fabric / CopiMine JNI natives unpacked in %TEMP% must NOT trigger FP
+        for safe in [
+            r"C:\Users\Player\AppData\Local\Temp\libopus4j.dll",
+            r"C:\Users\Player\AppData\Local\Temp\librnnoise4j.dll",
+            r"C:\Users\Player\AppData\Local\Temp\libspeex4j.dll",
+            r"C:\Users\Player\AppData\Local\Temp\liblame4j.dll",
+            r"C:\Users\Player\AppData\Local\Temp\jnidispatch.dll",
+            r"C:\Users\Player\AppData\Local\Temp\junixsocket-native-2.10.1.dll",
+            r"C:\Users\Player\AppData\Local\Temp\sqlitejdbc.dll",
+            r"C:\Users\Player\AppData\Local\Temp\liblz4-java.dll",
+            r"C:\Users\Player\AppData\Local\Temp\openal.dll",
+            r"C:\Users\Player\AppData\Local\Temp\sdl3.dll",
+        ] {
+            assert!(
+                is_suspicious_injected_dll(safe, gdir, java).is_none(),
+                "expected safe temp native DLL to be allowed: {}",
+                safe
+            );
+        }
+        // Cheat DLLs in Temp or spoofed voicechat names with cheat keywords or placed on Desktop MUST still be blocked
+        assert!(is_suspicious_injected_dll(r"C:\Users\Player\AppData\Local\Temp\my_custom_hook.dll", gdir, java).is_some());
+        assert!(is_suspicious_injected_dll(r"C:\Users\Player\AppData\Local\Temp\libopus4j_vape.dll", gdir, java).is_some());
+        assert!(is_suspicious_injected_dll(r"C:\Users\Player\Desktop\libopus4j.dll", gdir, java).is_some());
     }
 }

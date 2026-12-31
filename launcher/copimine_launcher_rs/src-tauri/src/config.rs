@@ -240,7 +240,6 @@ impl LauncherSettings {
             "-Djava.net.preferIPv4Stack=true".to_string(),
             "-XX:+UseCompactObjectHeaders".to_string(),
             "-XX:+UseG1GC".to_string(),
-            "-XX:+ParallelRefProcEnabled".to_string(),
             "-XX:MaxGCPauseMillis=100".to_string(),
             "-XX:SoftRefLRUPolicyMSPerMB=50".to_string(),
             "-XX:+UnlockExperimentalVMOptions".to_string(),

@@ -34,8 +34,8 @@ EXPECTED_ACTIVE = {
 STAGED_MOD = Path("/tmp/r130-stage/CopiMine-R130-26.4.jar")
 EXPECTED_MOD_SHA = "ae81e450372fa22d838ef2a56521a551df09f8c5649403acb6288c8fac2ab770"
 
-STAGED_LAUNCHER = Path("/tmp/r130-stage/CopimineLauncher.exe")
-EXPECTED_LAUNCHER_SHA = "b2a386f68d1e88f05c85eebd663b2d9d60ee85012601f1ca040b36ea28db7e37"
+STAGED_LAUNCHER = Path("/tmp/r130-stage/CopimineLauncher-2.0.25.exe")
+EXPECTED_LAUNCHER_SHA = "de6e4230e127b6f41e4d7b32a91842b076df0ab54864f3d6e562d7c9f7c7d9ea"
 
 
 def hash_and_blocks(path: Path) -> tuple[str, int, list[str]]:
@@ -73,7 +73,7 @@ def main() -> None:
     assert lnch_sha == EXPECTED_LAUNCHER_SHA, f"LAUNCHER SHA mismatch: {lnch_sha} != {EXPECTED_LAUNCHER_SHA}"
 
     mod_dest = RELEASES_ROOT / "mod" / f"{mod_sha[:12]}-CopiMine-R130-26.4.jar"
-    lnch_dest = RELEASES_ROOT / "launcher" / f"{lnch_sha[:12]}-CopimineLauncher-2.0.24.exe"
+    lnch_dest = RELEASES_ROOT / "launcher" / f"{lnch_sha[:12]}-CopimineLauncher-2.0.25.exe"
 
     con = psycopg.connect(os.environ["DATABASE_URL"])
     try:
@@ -128,7 +128,7 @@ def main() -> None:
                 (id, kind, version, mc_version, loader_version, filename, storage_path, sha256, size_bytes,
                  changelog, is_active, uploaded_by, created_s, pack_version, java_min, min_launcher_version,
                  block_size, block_hashes_json, meta_json)
-                VALUES (%s,'mod','0.15.2-rift-R130','26.4','0.20.1','CopiMine-R130-26.4.jar',%s,%s,%s,%s,1,'release-bot',%s,'',25,'2.0.24',%s,%s,'{}')
+                VALUES (%s,'mod','0.15.2-rift-R130','26.4','0.20.1','CopiMine-R130-26.4.jar',%s,%s,%s,%s,1,'release-bot',%s,'',25,'2.0.25',%s,%s,'{}')
                 """,
                 (
                     mod_id,
@@ -147,7 +147,7 @@ def main() -> None:
                 (id, kind, version, mc_version, loader_version, filename, storage_path, sha256, size_bytes,
                  changelog, is_active, uploaded_by, created_s, pack_version, java_min, min_launcher_version,
                  block_size, block_hashes_json, meta_json)
-                VALUES (%s,'launcher','2.0.24','26.4','0.20.1','CopimineLauncher.exe',%s,%s,%s,%s,1,'release-bot',%s,'',25,'2.0.24',%s,%s,'{}')
+                VALUES (%s,'launcher','2.0.25','26.4','0.20.1','CopimineLauncher-2.0.25.exe',%s,%s,%s,%s,1,'release-bot',%s,'',25,'2.0.25',%s,%s,'{}')
                 """,
                 (
                     lnch_id,

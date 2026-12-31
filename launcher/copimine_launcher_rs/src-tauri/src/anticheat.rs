@@ -895,6 +895,91 @@ pub fn is_known_cheat_tool_exe(exe_name: &str) -> Option<&'static str> {
     None
 }
 
+/// JVM dynamic agent / debugger DLLs that NEVER load in a clean production Minecraft run.
+/// If loaded inside our spawned Java PID, a dynamic Java agent or JDWP debugger was attached!
+pub const FORBIDDEN_JVM_AGENT_DLLS: &[(&str, &str)] = &[
+    ("instrument.dll", "JVM JavaAgent (instrument.dll)"),
+    ("jdwp.dll", "JVM Debugger (jdwp.dll)"),
+    ("attach.dll", "JVM Dynamic Attach (attach.dll)"),
+    ("dt_socket.dll", "JDWP Socket Transport (dt_socket.dll)"),
+    ("dt_shmem.dll", "JDWP SharedMem Transport (dt_shmem.dll)"),
+];
+
+pub fn is_forbidden_jvm_agent_dll(dll_path: &str) -> Option<&'static str> {
+    let low = dll_path.replace('/', "\\").to_ascii_lowercase();
+    let fname = low.rsplit('\\').next().unwrap_or(&low);
+    for (dll, label) in FORBIDDEN_JVM_AGENT_DLLS {
+        if fname == *dll {
+            return Some(*label);
+        }
+    }
+    None
+}
+
+/// Detects JVM dynamic-attach handshake files (`.attach_pid<pid>`) created by jattach/VirtualMachine.attach.
+pub fn scan_jvm_attach_artifacts(pid: u32, game_dir: &Path) -> Vec<AnticheatViolation> {
+    let mut violations = Vec::new();
+    if pid == 0 {
+        return violations;
+    }
+    let marker = format!(".attach_pid{}", pid);
+    let mut dirs_to_check = vec![game_dir.to_path_buf(), std::env::temp_dir()];
+    if let Ok(cwd) = std::env::current_dir() {
+        if !dirs_to_check.contains(&cwd) {
+            dirs_to_check.push(cwd);
+        }
+    }
+    for dir in dirs_to_check {
+        let candidate = dir.join(&marker);
+        if candidate.exists() {
+            violations.push(AnticheatViolation {
+                code: "runtime_jvm_attach".into(),
+                target: marker.clone(),
+                message: format!("Обнаружена попытка динамического подключения JVM-агента ({}).", marker),
+                severity: "severe".into(),
+            });
+            break;
+        }
+    }
+    violations
+}
+
+/// Periodic runtime SHA-256 integrity re-verification of mandatory CopiMine core JARs on disk.
+/// Catches kernel/driver lock bypasses or live swapping of required mods during play.
+pub fn verify_runtime_core_integrity(game_dir: &Path, manifest: &serde_json::Value) -> Vec<AnticheatViolation> {
+    let mut violations = Vec::new();
+    let mods_dir = game_dir.join("mods");
+    for key in ["mod", "voicechat"] {
+        let Some(item) = manifest.get(key) else { continue };
+        let file = item.get("file").and_then(|x| x.as_str()).unwrap_or("");
+        let expected = item.get("sha256").and_then(|x| x.as_str()).unwrap_or("");
+        if file.is_empty() || expected.len() != 64 {
+            continue;
+        }
+        let target_path = mods_dir.join(file);
+        match sha256_file(&target_path) {
+            Ok(actual) if actual.eq_ignore_ascii_case(expected) => {}
+            Ok(_) => {
+                violations.push(AnticheatViolation {
+                    code: "runtime_core_tampered".into(),
+                    target: file.to_string(),
+                    message: format!("Обнаружена подмена обязательного мода {} во время игры.", file),
+                    severity: "severe".into(),
+                });
+            }
+            Err(_) => {
+                violations.push(AnticheatViolation {
+                    code: "runtime_core_tampered".into(),
+                    target: file.to_string(),
+                    message: format!("Обязательный мод {} был удалён или повреждён во время игры.", file),
+                    severity: "severe".into(),
+                });
+            }
+        }
+    }
+    violations
+}
+
 pub fn is_suspicious_injected_dll(dll_path: &str, game_dir: &Path, java_exe: &Path) -> Option<String> {
     let low = dll_path.replace('/', "\\").to_ascii_lowercase();
     let fname = low.rsplit('\\').next().unwrap_or(&low);
@@ -1002,7 +1087,16 @@ pub fn scan_process_injected_dlls(pid: u32, game_dir: &Path, java_exe: &Path) ->
             loop {
                 let pend = entry.szExePath.iter().position(|&c| c == 0).unwrap_or(entry.szExePath.len());
                 let full_path = String::from_utf16_lossy(&entry.szExePath[..pend]);
-                if let Some(reason) = is_suspicious_injected_dll(&full_path, game_dir, java_exe) {
+                if let Some(agent_label) = is_forbidden_jvm_agent_dll(&full_path) {
+                    let mend = entry.szModule.iter().position(|&c| c == 0).unwrap_or(entry.szModule.len());
+                    let mod_name = String::from_utf16_lossy(&entry.szModule[..mend]);
+                    violations.push(AnticheatViolation {
+                        code: "runtime_jvm_agent_dll".into(),
+                        target: mod_name,
+                        message: format!("Обнаружен запрещённый модуль отладки/агента JVM в процессе игры: {}.", agent_label),
+                        severity: "severe".into(),
+                    });
+                } else if let Some(reason) = is_suspicious_injected_dll(&full_path, game_dir, java_exe) {
                     let mend = entry.szModule.iter().position(|&c| c == 0).unwrap_or(entry.szModule.len());
                     let mod_name = String::from_utf16_lossy(&entry.szModule[..mend]);
                     violations.push(AnticheatViolation {
@@ -1121,6 +1215,9 @@ pub fn is_severe_live_ban_violation(v: &AnticheatViolation) -> bool {
                 | "runtime_custom_cheat_mod"
                 | "runtime_forbidden_executable"
                 | "runtime_injected_dll"
+                | "runtime_jvm_agent_dll"
+                | "runtime_jvm_attach"
+                | "runtime_core_tampered"
                 | "injected_dll"
                 | "external_cheat_tool"
                 | "runtime_debugger_attached"
@@ -2715,5 +2812,43 @@ mod tests {
             severity: "blocked".into(),
         };
         assert!(!is_severe_live_ban_violation(&non_sev));
+    }
+
+    #[test]
+    fn v2024_detects_jvm_agent_dlls_attach_files_and_core_tamper() {
+        // 1. JVM dynamic agent / debugger DLLs are caught even inside Java runtime dir
+        assert!(is_forbidden_jvm_agent_dll(r"D:\Games\CopiMine\runtime\java25\bin\instrument.dll").is_some());
+        assert!(is_forbidden_jvm_agent_dll(r"C:\Program Files\Java\jdk-25\bin\jdwp.dll").is_some());
+        assert!(is_forbidden_jvm_agent_dll(r"D:\Games\CopiMine\runtime\java25\bin\attach.dll").is_some());
+        assert!(is_forbidden_jvm_agent_dll(r"D:\Games\CopiMine\runtime\java25\bin\dt_socket.dll").is_some());
+        assert!(is_forbidden_jvm_agent_dll(r"D:\Games\CopiMine\runtime\java25\bin\java.dll").is_none());
+        assert!(is_forbidden_jvm_agent_dll(r"D:\Games\CopiMine\runtime\java25\bin\server\jvm.dll").is_none());
+
+        // 2. .attach_pid<pid> handshake file detection
+        let dir = std::env::temp_dir().join(format!("cm-v2024-attach-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(dir.join("mods")).unwrap();
+        let pid = 424242u32;
+        assert!(scan_jvm_attach_artifacts(pid, &dir).is_empty());
+        fs::write(dir.join(format!(".attach_pid{}", pid)), b"").unwrap();
+        let att_hits = scan_jvm_attach_artifacts(pid, &dir);
+        assert_eq!(att_hits.len(), 1);
+        assert_eq!(att_hits[0].code, "runtime_jvm_attach");
+        assert!(is_severe_live_ban_violation(&att_hits[0]));
+
+        // 3. Periodic runtime core JAR SHA-256 verification
+        let core_jar = dir.join("mods").join("CopiMine-R130-26.4.jar");
+        fs::write(&core_jar, b"official-copimine-bytes").unwrap();
+        let good_sha = sha256_file(&core_jar).unwrap();
+        let manifest = serde_json::json!({
+            "mod": { "file": "CopiMine-R130-26.4.jar", "sha256": good_sha }
+        });
+        assert!(verify_runtime_core_integrity(&dir, &manifest).is_empty());
+        fs::write(&core_jar, b"tampered-bytes").unwrap();
+        let tamper_hits = verify_runtime_core_integrity(&dir, &manifest);
+        assert_eq!(tamper_hits.len(), 1);
+        assert_eq!(tamper_hits[0].code, "runtime_core_tampered");
+        assert!(is_severe_live_ban_violation(&tamper_hits[0]));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

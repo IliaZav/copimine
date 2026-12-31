@@ -791,6 +791,7 @@ impl GameRunner {
         let started_epoch_s = crate::crash::now_s();
         let mut last_hb = Instant::now();
         let mut last_inventory = Instant::now();
+        let mut last_core_hash = Instant::now();
         let exit_code = loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
             if ac_stopped.load(std::sync::atomic::Ordering::SeqCst) {
@@ -812,6 +813,19 @@ impl GameRunner {
                 let mut rt_violations = crate::anticheat::scan_external_cheat_tools();
                 rt_violations.extend(crate::anticheat::scan_process_injected_dlls(pid, &gdir, &java_exe));
                 rt_violations.extend(crate::anticheat::scan_process_debugger_and_overlays(pid));
+                rt_violations.extend(crate::anticheat::scan_jvm_attach_artifacts(pid, &gdir));
+                if last_core_hash.elapsed() >= Duration::from_secs(30) {
+                    last_core_hash = Instant::now();
+                    let gd_c = gdir.clone();
+                    let mf_c = manifest.clone();
+                    if let Ok(core_v) = tokio::task::spawn_blocking(move || {
+                        crate::anticheat::verify_runtime_core_integrity(&gd_c, &mf_c)
+                    })
+                    .await
+                    {
+                        rt_violations.extend(core_v);
+                    }
+                }
                 if !rt_violations.is_empty() {
                     ac_stopped.store(true, std::sync::atomic::Ordering::SeqCst);
                     on_tray_status("CopiMine Античит — обнаружено нарушение!");

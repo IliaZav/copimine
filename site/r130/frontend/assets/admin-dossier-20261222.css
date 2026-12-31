@@ -1,0 +1,631 @@
+/* CopiMine Admin Full Player Moderation Dossier (2026-12-22) */
+
+.cmdos-wrap {
+  margin: 16px 0;
+  padding: 16px;
+  scroll-margin-top: 90px;
+  background: #141c20;
+  border: 2px solid #2d3e47;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.04), 0 4px 0 rgba(0, 0, 0, 0.35);
+  color: #eef5f2;
+  font-family: 'Monocraft', monospace;
+  contain: layout style;
+}
+.cmdos-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid #243238;
+}
+.cmdos-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cmdos-head h3 {
+  margin: 0;
+  font-family: 'Tiny5', 'Monocraft', monospace;
+  font-size: 20px;
+  color: #f3f7f5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cmdos-sub {
+  font-size: 11px;
+  color: #9bb5aa;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 3px;
+}
+.cmdos-dot {
+  width: 10px;
+  height: 10px;
+  display: inline-block;
+  background: #5c6e75;
+  border: 1px solid #0b0f11;
+}
+.cmdos-dot.is-on {
+  background: #3ee88b;
+  box-shadow: 0 0 6px rgba(62, 232, 139, 0.7);
+}
+.cmdos-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.cmdos-kpi {
+  padding: 8px 10px;
+  background: #0f1619;
+  border: 2px solid #233138;
+  min-width: 0;
+}
+.cmdos-kpi small {
+  display: block;
+  font-size: 10px;
+  color: #8ca49b;
+  text-transform: uppercase;
+}
+.cmdos-kpi strong {
+  display: block;
+  font-family: 'Tiny5', 'Monocraft', monospace;
+  font-size: 15px;
+  color: #eef5f2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdos-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+.cmdos-tab {
+  font-family: 'Tiny5', 'Monocraft', monospace;
+  font-size: 13px;
+  padding: 6px 10px;
+  background: #1d282e;
+  color: #c8dad2;
+  border: 2px solid #0b0f11;
+  cursor: pointer;
+  border-radius: 0 !important;
+}
+.cmdos-tab.active {
+  background: var(--cm-dot-bg, #3cb971);
+  color: var(--cm-dot-fg, #06140c);
+}
+.cmdos-search-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.cmdos-search-row input {
+  flex: 1 1 240px;
+  padding: 8px 10px;
+  background: #0e1417;
+  color: #eef5f2;
+  border: 2px solid #30424b;
+  font-family: 'Monocraft', monospace;
+  font-size: 12px;
+  border-radius: 0 !important;
+}
+.cmdos-search-row input:focus {
+  outline: none;
+  border-color: #49d187;
+}
+.cmdos-list {
+  display: grid;
+  gap: 5px;
+  max-height: 440px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.cmdos-row {
+  display: grid;
+  grid-template-columns: 112px 138px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 7px 10px;
+  background: #0f1619;
+  border: 1px solid #223036;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.cmdos-row time {
+  font-size: 11px;
+  color: #829b92;
+  white-space: nowrap;
+}
+.cmdos-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  font-size: 10px;
+  text-transform: uppercase;
+  text-align: center;
+  border: 1px solid #0b0f11;
+  background: #24333a;
+  color: #cde0d8;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cmdos-tag.k-chat     { background: #1e3b5c; color: #9ed2ff; }
+.cmdos-tag.k-command  { background: #3b2d5c; color: #d1b8ff; }
+.cmdos-tag.k-join     { background: #19402b; color: #7ef2b2; }
+.cmdos-tag.k-quit     { background: #422c23; color: #ffbfa0; }
+.cmdos-tag.k-death    { background: #521d26; color: #ff99a8; }
+.cmdos-tag.k-audit    { background: #4d3a14; color: #ffe08a; }
+.cmdos-tag.k-shop,
+.cmdos-tag.k-finance  { background: #1b423a; color: #7bf0d5; }
+.cmdos-tag.k-sanction { background: #5c1f2b; color: #ff8c9e; }
+.cmdos-tag.k-ticket   { background: #2d3852; color: #adc4ff; }
+.cmdos-tag.k-login    { background: #29383c; color: #b7d4dc; }
+.cmdos-msg {
+  color: #e6f1ec;
+  word-break: break-word;
+}
+.cmdos-msg small {
+  display: block;
+  font-size: 10px;
+  color: #7c968d;
+  margin-top: 2px;
+}
+.cmdos-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.cmdos-act-group {
+  padding: 10px;
+  background: #0f1619;
+  border: 2px solid #223036;
+}
+.cmdos-act-group h4 {
+  margin: 0 0 8px;
+  font-family: 'Tiny5', 'Monocraft', monospace;
+  font-size: 14px;
+  color: #9bb5aa;
+  text-transform: uppercase;
+}
+.cmdos-act-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cmdos-act-btn {
+  padding: 5px 9px;
+  background: #1d2a30;
+  color: #eef5f2;
+  border: 2px solid #0b0f11;
+  font-family: 'Monocraft', monospace;
+  font-size: 11px;
+  cursor: pointer;
+  border-radius: 0 !important;
+}
+.cmdos-act-btn:hover { background: #283a42; }
+.cmdos-act-btn.is-danger { background: #4f1c24; color: #ffb3be; border-color: #2b0c11; }
+.cmdos-act-btn.is-danger:hover { background: #692530; }
+.cmdos-act-btn.is-good { background: #1c4730; color: #8ff5bd; border-color: #0b2416; }
+.cmdos-act-btn.is-warn { background: #4f3a12; color: #ffe08a; border-color: #261b07; }
+.cmdos-tp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.cmdos-tp-row input {
+  width: 72px;
+  padding: 4px 6px;
+  background: #0b1013;
+  color: #eef5f2;
+  border: 1px solid #30424b;
+  font-family: 'Monocraft', monospace;
+  font-size: 11px;
+}
+.cmdos-select {
+  padding: 7px 10px;
+  background: #0e1417;
+  color: #eef5f2;
+  border: 2px solid #30424b;
+  font-family: 'Monocraft', monospace;
+  font-size: 12px;
+  border-radius: 0 !important;
+}
+.cmdos-act-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cmdos-reason {
+  width: 100%;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: #0e1417;
+  color: #eef5f2;
+  border: 2px solid #30424b;
+  font-family: 'Monocraft', monospace;
+  font-size: 12px;
+  box-sizing: border-box;
+}
+.cmdos-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-family: 'Tiny5', 'Monocraft', monospace;
+  font-size: 12px;
+  background: #203c2e;
+  color: #82f0b5;
+  border: 2px solid #0b0f11;
+  cursor: pointer;
+  text-decoration: none;
+  border-radius: 0 !important;
+}
+.cmdos-inline-btn:hover { background: #29523d; }
+
+/* Modal overlay when opening dossier straight from players list */
+.cmdos-modal-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 99980;
+  background: rgba(5, 8, 10, 0.82);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 24px 16px;
+}
+.cmdos-modal-bg .cmdos-wrap {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0;
+}
+
+@media (max-width: 960px) {
+  .cmdos-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cmdos-actions-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .cmdos-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmdos-row { grid-template-columns: 1fr; gap: 4px; }
+}
+
+/* 2026-12-24: Launcher source badges + per-player crash tags */
+.cmdos-src-launcher { background: #194d32 !important; color: #8ff5bd !important; border-color: #0b2416 !important; }
+.cmdos-src-modonly  { background: #523814 !important; color: #ffd47a !important; border-color: #2b1b06 !important; }
+.cmdos-src-unknown  { background: #263036 !important; color: #a7b8c0 !important; }
+.cmdos-tag.k-launcher  { background: #194534; color: #86f2c0; }
+.cmdos-tag.k-crash     { background: #591c22; color: #ff9c92; }
+.cmdos-tag.k-mod_error { background: #4f2b5c; color: #eab8ff; }
+.cmdos-tag.k-anticheat { background: #5e1d42; color: #ff9fd3; }
+.cmdos-lnch-bar {
+  display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center;
+  padding: 10px 12px; margin-bottom: 12px;
+  background: #0f1619; border: 2px solid #233138; font-size: 12px;
+}
+.cmdos-row-crash { grid-template-columns: 112px 138px minmax(0, 1fr); }
+
+/* R129 Narcotics & Effects Admin Control Panel (Operate Craft-Floor) */
+.cmdos-narc-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(146, 180, 170, 0.22);
+  background: #0f161b;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+.cmdos-narc-banner.is-active {
+  border-color: rgba(200, 130, 255, 0.5);
+  background: #171324;
+}
+
+.cmdos-narc-state {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cmdos-narc-state strong {
+  font-size: 14px;
+  color: #f2f8f5;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmdos-narc-meta {
+  font-size: 12px;
+  color: #9cb5ad;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmdos-narc-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cmdos-narc-panel {
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+.cmdos-narc-picked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cmdos-narc-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.cmdos-narc-picked strong {
+  display: block;
+  font-size: 14.5px;
+  color: #f4faf7;
+}
+
+.cmdos-narc-picked-sub {
+  display: block;
+  font-size: 12.5px;
+  color: #9cdac0;
+  margin-top: 2px;
+}
+
+.cmdos-narc-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(110px, 150px)) minmax(200px, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.cmdos-narc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cmdos-narc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+.cmdos-narc-card {
+  appearance: none;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(154, 188, 178, 0.16);
+  background: #10171d;
+  color: #e6f2ed;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.cmdos-narc-card:hover {
+  border-color: rgba(62, 232, 158, 0.45);
+  background: #141f27;
+}
+
+.cmdos-narc-card:focus-visible {
+  outline: 2px solid #22e585;
+  outline-offset: 2px;
+}
+
+.cmdos-narc-card.is-selected {
+  border-color: #3ee89e;
+  background: #142621;
+}
+
+.cmdos-narc-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cmdos-narc-card-top strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #f4faf7;
+  flex: 1 1 auto;
+}
+
+.cmdos-narc-sec {
+  font-size: 11px;
+  color: #8ea7a0;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmdos-narc-perk,
+.cmdos-narc-trip {
+  margin: 0;
+  font-size: 11.8px;
+  line-height: 1.38;
+  color: #c2dad2;
+}
+
+.cmdos-narc-perk b {
+  color: #79f0ba;
+  font-weight: 600;
+}
+
+.cmdos-narc-trip b {
+  color: #d6a4ff;
+  font-weight: 600;
+}
+
+@media (max-width: 960px) {
+  .cmdos-narc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmdos-narc-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cmdos-narc-reason-lbl { grid-column: 1 / -1; }
+}
+
+@media (max-width: 560px) {
+  .cmdos-narc-grid { grid-template-columns: 1fr; }
+  .cmdos-narc-inputs { grid-template-columns: 1fr; }
+}
+
+/* R130 Unified Single Player Card + Grants + Live Editable Inventory */
+.v71-admin-surface.cm130-single-card > :not(#cmdos-root) {
+  display: none !important;
+}
+
+.v71-admin-surface.cm130-single-card > #cmdos-root {
+  margin-top: 0;
+}
+
+.cmdos-top-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(154, 188, 178, 0.14);
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+.cmdos-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(154, 188, 178, 0.22);
+  background: #10181d;
+  color: #cfe4dc;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-decoration: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.cmdos-back-link:hover,
+.cmdos-back-link:focus-visible {
+  border-color: #3ee89e;
+  background: #172724;
+  color: #f3fff9;
+}
+
+.cmdos-live-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmdos-pill-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(62, 232, 158, 0.35);
+  background: #122620;
+  color: #8bf5c3;
+  font-weight: 600;
+}
+
+.cmdos-pill-trip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(200, 130, 255, 0.45);
+  background: #231833;
+  color: #ebd4ff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cmdos-pill-trip:hover {
+  border-color: #d6a4ff;
+  background: #2d1f42;
+}
+
+.cmdos-grants-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+.cmdos-grant-status {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+}
+
+.cmdos-grant-status.is-pending { background: #3b2e10; color: #ffd97d; border: 1px solid rgba(255, 217, 125, 0.35); }
+.cmdos-grant-status.is-delivered { background: #143625; color: #83f2bc; border: 1px solid rgba(131, 242, 188, 0.3); }
+.cmdos-grant-status.is-cancelled { background: #361a20; color: #ff9eaa; border: 1px solid rgba(255, 158, 170, 0.3); }
+
+.cmdos-inv-live-wrap {
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(154, 188, 178, 0.18);
+  background: #0f161b;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+.cmdos-inv-live-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cmdos-inv-live-head strong {
+  font-size: 13.5px;
+  color: #f0f8f4;
+}
+
+.cmdos-inv-live-hint {
+  font-size: 11.8px;
+  color: #8ea7a0;
+}
+
+.cmdos-inv-live-wrap .cm128-slot-grid {
+  max-width: 560px;
+}

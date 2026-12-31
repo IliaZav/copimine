@@ -980,8 +980,89 @@ pub fn verify_runtime_core_integrity(game_dir: &Path, manifest: &serde_json::Val
     violations
 }
 
+/// Normalizes a Windows/POSIX path for prefix comparison:
+/// strips extended-length `\\?\` / `\\?\UNC\`, converts `/` -> `\`, and lowercases on Windows.
+pub fn normalize_path_for_match(raw: &str) -> String {
+    let mut s = raw.trim().replace('/', "\\");
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        s = format!(r"\\{}", rest);
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        s = rest.to_string();
+    }
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s
+    }
+}
+
+/// Returns strict directory prefixes (each ending with `\`) for BOTH the raw normalized path
+/// and its `canonicalize()` target (handles NTFS junctions, symlinks, casing, and `\\?\`).
+pub fn dir_match_prefixes(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut push_one = |p: &Path| {
+        let mut s = normalize_path_for_match(&p.to_string_lossy());
+        if s.is_empty() {
+            return;
+        }
+        while s.len() > 3 && s.ends_with('\\') {
+            s.pop();
+        }
+        if !s.ends_with('\\') {
+            s.push('\\');
+        }
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    };
+    push_one(dir);
+    let resolved = crate::game_move::resolve_normalized(dir);
+    push_one(&resolved);
+    if let Ok(canon) = fs::canonicalize(dir) {
+        push_one(&canon);
+    }
+    out
+}
+
+/// Extracts a normalized forward-slash relative path inside `game_dir` from an OS watcher path,
+/// resilient to `\\?\` prefixes, drive-letter casing differences, and NTFS junctions/symlinks.
+pub fn extract_watched_rel_path(event_path: &Path, root_prefixes: &[String]) -> String {
+    let norm = normalize_path_for_match(&event_path.to_string_lossy());
+    for pref in root_prefixes {
+        if let Some(rest) = norm.strip_prefix(pref.as_str()) {
+            return rest.replace('\\', "/");
+        }
+    }
+    if let Ok(canon) = fs::canonicalize(event_path) {
+        let cnorm = normalize_path_for_match(&canon.to_string_lossy());
+        for pref in root_prefixes {
+            if let Some(rest) = cnorm.strip_prefix(pref.as_str()) {
+                return rest.replace('\\', "/");
+            }
+        }
+    }
+    norm.replace('\\', "/")
+}
+
+/// Adapts anticheat state & local path-bound caches when the player picks a custom folder
+/// or moves their Minecraft directory. Preserves content-addressed Modrinth SHA-512 cache.
+pub fn adapt_to_game_dir(new_game_dir: &Path, console: &DevConsole) {
+    let resolved = crate::game_move::resolve_normalized(new_game_dir);
+    for sub in ["mods", "resourcepacks", "shaderpacks"] {
+        let _ = fs::create_dir_all(resolved.join(sub));
+    }
+    let data_dir = crate::config::app_data_dir();
+    for stale_cache in ["mods_clean_cache.json", "deps_cache.json"] {
+        let _ = fs::remove_file(data_dir.join(stale_cache));
+    }
+    console.anticheat(format!(
+        "Античит адаптирован под папку игры: {}",
+        resolved.display()
+    ));
+}
+
 pub fn is_suspicious_injected_dll(dll_path: &str, game_dir: &Path, java_exe: &Path) -> Option<String> {
-    let low = dll_path.replace('/', "\\").to_ascii_lowercase();
+    let low = normalize_path_for_match(dll_path);
     let fname = low.rsplit('\\').next().unwrap_or(&low);
     if !fname.ends_with(".dll") {
         return None;
@@ -994,20 +1075,17 @@ pub fn is_suspicious_injected_dll(dll_path: &str, game_dir: &Path, java_exe: &Pa
         }
     }
 
-    let natives_prefix = game_dir.join("natives").to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-    let game_prefix = game_dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-    let java_root = java_exe
-        .parent()
-        .and_then(|p| p.parent())
-        .map(|p| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase())
-        .unwrap_or_default();
+    let mut trusted_prefixes = dir_match_prefixes(game_dir);
+    trusted_prefixes.extend(dir_match_prefixes(&game_dir.join("natives")));
+    trusted_prefixes.extend(dir_match_prefixes(&game_dir.join("runtime")));
+    if let Some(java_root) = java_exe.parent().and_then(|p| p.parent()) {
+        trusted_prefixes.extend(dir_match_prefixes(java_root));
+    }
 
     let trusted_location = low.starts_with("c:\\windows\\")
         || low.starts_with("c:\\program files\\")
         || low.starts_with("c:\\program files (x86)\\")
-        || (!natives_prefix.is_empty() && low.starts_with(&natives_prefix))
-        || (!game_prefix.is_empty() && low.starts_with(&game_prefix))
-        || (!java_root.is_empty() && low.starts_with(&java_root));
+        || trusted_prefixes.iter().any(|pref| low.starts_with(pref.as_str()));
 
     let in_temp = low.contains("\\appdata\\local\\temp\\");
     let in_user_drop = low.contains("\\downloads\\") || low.contains("\\desktop\\");
@@ -2284,6 +2362,8 @@ impl EventWatcherHandle {
         let fault = failed.clone();
         let (tx, rx) = channel::<Result<Event, notify::Error>>();
 
+        let game_dir = crate::game_move::resolve_normalized(&game_dir);
+        let root_prefixes = dir_match_prefixes(&game_dir);
         let mut watcher = notify::recommended_watcher(tx)?;
         for sub in ["mods", "resourcepacks", "shaderpacks"] {
             let p = game_dir.join(sub);
@@ -2305,10 +2385,7 @@ impl EventWatcherHandle {
                                 if !p.is_file() && !p.is_dir() {
                                     continue;
                                 }
-                                let rel = p
-                                    .strip_prefix(&game_dir)
-                                    .map(|x| x.to_string_lossy().replace('\\', "/"))
-                                    .unwrap_or_else(|_| p.to_string_lossy().to_string());
+                                let rel = extract_watched_rel_path(&p, &root_prefixes);
                                 let low = rel.to_ascii_lowercase();
                                 if low.starts_with("mods/") && p.is_file() {
                                     if FORBIDDEN_EXECUTABLE_EXTENSIONS.iter().any(|e| low.ends_with(e)) {
@@ -2913,5 +2990,26 @@ mod tests {
         assert!(is_suspicious_injected_dll(r"C:\Users\Player\AppData\Local\Temp\my_custom_hook.dll", gdir, java).is_some());
         assert!(is_suspicious_injected_dll(r"C:\Users\Player\AppData\Local\Temp\libopus4j_vape.dll", gdir, java).is_some());
         assert!(is_suspicious_injected_dll(r"C:\Users\Player\Desktop\libopus4j.dll", gdir, java).is_some());
+    }
+
+    #[test]
+    fn v2026_anticheat_adapts_to_custom_moved_and_verbatim_game_dirs() {
+        // Player installed or moved Minecraft into Desktop / Downloads / Cyrillic custom folder
+        let desktop_game = Path::new(r"C:\Users\Ivan\Desktop\CopiMine");
+        let desktop_java = Path::new(r"C:\Users\Ivan\Desktop\CopiMine\runtime\java25\bin\java.exe");
+        // Legitimate game/Java DLLs inside the custom Desktop game_dir (including \\?\ verbatim paths) are ALLOWED
+        assert!(is_suspicious_injected_dll(r"C:\Users\Ivan\Desktop\CopiMine\natives\26.4\lwjgl.dll", desktop_game, desktop_java).is_none());
+        assert!(is_suspicious_injected_dll(r"\\?\C:\Users\Ivan\Desktop\CopiMine\runtime\java25\bin\server\jvm.dll", desktop_game, desktop_java).is_none());
+        // Cheat DLL sitting right next to it on Desktop OR in a prefix-spoofing sibling folder is STILL BLOCKED!
+        assert!(is_suspicious_injected_dll(r"C:\Users\Ivan\Desktop\hook.dll", desktop_game, desktop_java).is_some());
+        assert!(is_suspicious_injected_dll(r"C:\Users\Ivan\Desktop\CopiMine_cheat\hook.dll", desktop_game, desktop_java).is_some());
+        // Known cheat pattern inside game_dir is STILL BLOCKED!
+        assert!(is_suspicious_injected_dll(r"C:\Users\Ivan\Desktop\CopiMine\natives\vape_inject.dll", desktop_game, desktop_java).is_some());
+
+        // Watcher relative path extraction works with \\?\, mixed slashes, and case differences
+        let cyr_dir = Path::new(r"E:\Игры\КопиМайн");
+        let prefixes = dir_match_prefixes(cyr_dir);
+        let rel = extract_watched_rel_path(Path::new(r"\\?\e:\игры\копимайн\mods\SecretCheat.jar"), &prefixes);
+        assert_eq!(rel, "mods/secretcheat.jar");
     }
 }

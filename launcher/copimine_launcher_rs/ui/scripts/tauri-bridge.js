@@ -26,6 +26,8 @@
       respond_crash_consent: (sendNow, rememberAlways) => invoke('respond_crash_consent', { sendNow: Boolean(sendNow), rememberAlways: Boolean(rememberAlways) }),
       save_settings: (patch) => invoke('save_settings', { patch }),
       get_game_dir_info: () => invoke('get_game_dir_info'),
+      pick_install_dir: () => invoke('pick_install_dir'),
+      confirm_install_dir: (targetDir) => invoke('confirm_install_dir', { targetDir: String(targetDir || '') }),
       choose_game_dir: () => invoke('choose_game_dir'),
       pick_move_target: () => invoke('pick_move_target'),
       move_game_dir: (targetDir) => invoke('move_game_dir', { targetDir: String(targetDir || '') }),

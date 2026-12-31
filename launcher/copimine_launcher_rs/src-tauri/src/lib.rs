@@ -811,7 +811,15 @@ fn save_settings(state: State<'_, AppState>, mut patch: serde_json::Value) -> se
             obj.remove("gameDir");
         }
     }
+    let prev_dir = state.config.get().game_dir;
     let updated = state.config.update(&patch);
+    if !locked_dir && updated.game_dir != prev_dir {
+        let dest = PathBuf::from(&updated.game_dir);
+        anticheat::adapt_to_game_dir(&dest, &state.console);
+        let manifest = state.manifest.read().unwrap().clone();
+        state.p2p.clear_files();
+        reregister_p2p_after_dir_change(&manifest, &dest, &state.p2p, &state.console);
+    }
     state.api.set_base_url(&updated.base_url);
     state.p2p.set_enabled(updated.p2p_enabled);
     state.p2p.set_upload_limit_mbps(updated.p2p_upload_mbps);
@@ -823,7 +831,78 @@ fn save_settings(state: State<'_, AppState>, mut patch: serde_json::Value) -> se
 fn get_game_dir_info(state: State<'_, AppState>) -> serde_json::Value {
     let cur = PathBuf::from(state.config.get().game_dir);
     let info = game_move::inspect_game_dir(&cur);
-    serde_json::json!({ "ok": true, "info": info })
+    let preview = game_move::preview_install_dir(&cur);
+    serde_json::json!({ "ok": true, "info": info, "installPreview": preview })
+}
+
+#[tauri::command]
+async fn pick_install_dir(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return Ok(serde_json::json!({ "ok": false, "message": "Дождитесь завершения переноса." }));
+    }
+    if state.runner.is_running() {
+        return Ok(serde_json::json!({ "ok": false, "message": "Закройте Minecraft перед выбором папки." }));
+    }
+    let cur = PathBuf::from(state.config.get().game_dir);
+    let picked = tokio::task::spawn_blocking(move || {
+        let mut dlg = rfd::FileDialog::new();
+        if let Some(start) = game_move::nearest_existing_ancestor(&cur)
+            .and_then(|p| p.parent().map(Path::to_path_buf).or(Some(p)))
+        {
+            dlg = dlg.set_directory(start);
+        }
+        dlg.pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(dir) = picked else {
+        return Ok(serde_json::json!({ "ok": false, "cancelled": true }));
+    };
+    let preview = tokio::task::spawn_blocking(move || game_move::preview_install_dir(&dir))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": preview.ok, "preview": preview }))
+}
+
+#[tauri::command]
+fn confirm_install_dir(state: State<'_, AppState>, target_dir: String) -> serde_json::Value {
+    if state.moving_game_dir.load(Ordering::SeqCst) {
+        return serde_json::json!({ "ok": false, "error": "moving", "message": "Дождитесь завершения переноса." });
+    }
+    if state.runner.is_running() {
+        return serde_json::json!({ "ok": false, "error": "running", "message": "Закройте Minecraft перед сменой папки." });
+    }
+    let raw = PathBuf::from(target_dir.trim());
+    let dest = game_move::strip_verbatim_prefix(&raw);
+    if game_move::is_forbidden_root(&dest) {
+        return serde_json::json!({
+            "ok": false,
+            "error": "forbidden_root",
+            "message": "Выберите отдельную папку, например E:\\Games\\CopiMine."
+        });
+    }
+    if let Err(err) = game_move::probe_dir_writable(&dest) {
+        return serde_json::json!({ "ok": false, "error": "not_writable", "message": err });
+    }
+    let p = dest.to_string_lossy().to_string();
+    match state.config.set_game_dir(&p) {
+        Ok(updated) => {
+            let final_dir = PathBuf::from(&updated.game_dir);
+            anticheat::adapt_to_game_dir(&final_dir, &state.console);
+            let info = game_move::inspect_game_dir(&final_dir);
+            let manifest = state.manifest.read().unwrap().clone();
+            state.p2p.clear_files();
+            reregister_p2p_after_dir_change(&manifest, &final_dir, &state.p2p, &state.console);
+            state.console.info("config", format!("Выбрана папка установки Minecraft: {}", updated.game_dir));
+            serde_json::json!({
+                "ok": true,
+                "path": updated.game_dir,
+                "info": info,
+                "settings": updated.to_ui_json()
+            })
+        }
+        Err(e) => serde_json::json!({ "ok": false, "error": "save_failed", "message": e }),
+    }
 }
 
 #[tauri::command]
@@ -840,12 +919,13 @@ fn choose_game_dir(state: State<'_, AppState>) -> serde_json::Value {
         dlg = dlg.set_directory(start);
     }
     if let Some(picked) = dlg.pick_folder() {
-        let dest = game_move::strip_verbatim_prefix(&picked);
-        if game_move::is_forbidden_root(&dest) {
+        let preview = game_move::preview_install_dir(&picked);
+        let dest = PathBuf::from(&preview.path);
+        if !preview.ok && preview.error.contains("отдельную папку") {
             return serde_json::json!({
                 "ok": false,
                 "error": "forbidden_root",
-                "message": "Выберите отдельную папку, например E:\\Games\\CopiMine."
+                "message": preview.error
             });
         }
         if let Err(err) = game_move::probe_dir_writable(&dest) {
@@ -855,15 +935,19 @@ fn choose_game_dir(state: State<'_, AppState>) -> serde_json::Value {
         let p = dest.to_string_lossy().to_string();
         match state.config.set_game_dir(&p) {
             Ok(updated) => {
-                let info = game_move::inspect_game_dir(&dest);
+                let final_dir = PathBuf::from(&updated.game_dir);
+                anticheat::adapt_to_game_dir(&final_dir, &state.console);
+                let info = game_move::inspect_game_dir(&final_dir);
                 let manifest = state.manifest.read().unwrap().clone();
                 state.p2p.clear_files();
-                reregister_p2p_after_dir_change(&manifest, &dest, &state.p2p, &state.console);
+                reregister_p2p_after_dir_change(&manifest, &final_dir, &state.p2p, &state.console);
                 state.console.info("config", format!("Папка игры изменена на {}", updated.game_dir));
                 return serde_json::json!({
                     "ok": true,
                     "path": updated.game_dir,
                     "info": info,
+                    "existingInstall": preview.existing_install,
+                    "suggestedSubfolder": preview.suggested_subfolder,
                     "hadPreviousFiles": had_files && !game_move::is_child_or_same(&cur, &dest) && cur != dest
                 });
             }
@@ -959,6 +1043,7 @@ async fn move_game_dir(state: State<'_, AppState>, target_dir: String) -> Result
 
     match move_res {
         Ok(res) => {
+            anticheat::adapt_to_game_dir(&new_gdir, &state.console);
             if !res.warning.is_empty() {
                 state.console.warn("move", res.warning.clone());
             } else {
@@ -1566,6 +1651,8 @@ pub fn run() {
             respond_crash_consent,
             save_settings,
             get_game_dir_info,
+            pick_install_dir,
+            confirm_install_dir,
             choose_game_dir,
             pick_move_target,
             move_game_dir,

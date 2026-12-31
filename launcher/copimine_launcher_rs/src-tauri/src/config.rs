@@ -27,6 +27,9 @@ pub struct LauncherSettings {
     pub fullscreen: bool,
     #[serde(default = "default_game_dir_str")]
     pub game_dir: String,
+    /// True once the user explicitly confirmed or moved their game folder (or an install already exists).
+    #[serde(default)]
+    pub game_dir_confirmed: bool,
     #[serde(default = "default_true")]
     pub auto_update_game: bool,
     #[serde(default = "default_true")]
@@ -155,6 +158,7 @@ impl Default for LauncherSettings {
             resolution: default_resolution(),
             fullscreen: false,
             game_dir: default_game_dir_str(),
+            game_dir_confirmed: false,
             auto_update_game: true,
             auto_update_launcher: true,
             night_mode: false,
@@ -273,6 +277,7 @@ impl LauncherSettings {
             "height": h,
             "fullscreen": self.fullscreen,
             "gameDir": self.game_dir,
+            "gameDirConfirmed": self.game_dir_confirmed,
             "autoUpdateGame": self.auto_update_game,
             "autoUpdateLauncher": self.auto_update_launcher,
             "nightMode": self.night_mode,
@@ -349,12 +354,18 @@ impl ConfigStore {
         if clean.is_empty() {
             return Err("Пустой путь папки игры.".into());
         }
+        let normalized = crate::game_move::strip_verbatim_prefix(Path::new(clean))
+            .to_string_lossy()
+            .to_string();
         let mut cfg = self.inner.write().unwrap();
         let prev = cfg.game_dir.clone();
-        cfg.game_dir = clean.to_string();
+        let prev_conf = cfg.game_dir_confirmed;
+        cfg.game_dir = normalized;
+        cfg.game_dir_confirmed = true;
         cfg.normalize();
         if let Err(e) = Self::write_file(&self.path, &cfg) {
             cfg.game_dir = prev;
+            cfg.game_dir_confirmed = prev_conf;
             return Err(format!("Не удалось сохранить settings.json: {}", e));
         }
         Ok(cfg.clone())

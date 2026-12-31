@@ -201,7 +201,8 @@ pub async fn sync_required_mods(
             // Skip opening every JAR as a ZIP on warm launches when mods/ fingerprint matches last clean sweep.
             let clean_cache_path = crate::config::app_data_dir().join("mods_clean_cache.json");
             let current_fp = mods_dir_fingerprint(&mods_dir);
-            let clean_key = format!("{}:{}", key, file);
+            let dir_scope = crate::anticheat::normalize_path_for_match(&game_dir.to_string_lossy());
+            let clean_key = format!("{}|{}|{}", dir_scope, key, file);
             let mut clean_map = read_json_map(&clean_cache_path);
             let already_swept = !need_dl
                 && !current_fp.is_empty()
@@ -317,7 +318,7 @@ impl GameRunner {
         on_tray_status: Arc<dyn Fn(&str) + Send + Sync + 'static>,
     ) -> Result<(), String> {
         let prep_started = Instant::now();
-        let gdir = PathBuf::from(&settings.game_dir);
+        let gdir = crate::game_move::resolve_normalized(&PathBuf::from(&settings.game_dir));
         fs::create_dir_all(gdir.join("mods"))
             .map_err(|e| format!("Папка игры недоступна ({}): {}", gdir.display(), e))?;
         crate::game_move::probe_dir_writable(&gdir)?;
@@ -333,11 +334,11 @@ impl GameRunner {
         // 1.5 Ensure required Fabric libraries exist for user-installed mods (skip Modrinth API if mods/ unchanged!)
         let mods_fp = mods_dir_fingerprint(&gdir.join("mods"));
         let deps_cache_path = config.data_dir().join("deps_cache.json");
+        let gdir_scope = crate::anticheat::normalize_path_for_match(&gdir.to_string_lossy());
+        let deps_map = read_json_map(&deps_cache_path);
         let deps_cache_ok = !mods_fp.is_empty()
-            && read_json_map(&deps_cache_path)
-                .get("modsFp")
-                .and_then(|v| v.as_str())
-                == Some(mods_fp.as_str());
+            && deps_map.get("modsFp").and_then(|v| v.as_str()) == Some(mods_fp.as_str())
+            && deps_map.get("gameDir").and_then(|v| v.as_str()) == Some(gdir_scope.as_str());
         if !deps_cache_ok {
             console.emit_event(
                 "game_state",
@@ -349,7 +350,7 @@ impl GameRunner {
                         console.info("library", format!("Доустановлены библиотеки: {}", installed.join(", ")));
                     }
                     let new_fp = mods_dir_fingerprint(&gdir.join("mods"));
-                    write_json_value(&deps_cache_path, &serde_json::json!({ "modsFp": new_fp }));
+                    write_json_value(&deps_cache_path, &serde_json::json!({ "modsFp": new_fp, "gameDir": gdir_scope }));
                 }
                 Err(e) => {
                     console.warn("library", format!("Не удалось проверить библиотеки: {}", e));

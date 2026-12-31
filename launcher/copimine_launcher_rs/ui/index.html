@@ -469,6 +469,44 @@
         </div>
       </div>
 
+      <!-- INSTALL / DOWNLOAD FOLDER PICKER MODAL -->
+      <div class="overlay hidden" id="ov-install-dir" role="dialog" aria-modal="true" aria-labelledby="install-dir-title">
+        <div class="dialog move-dialog">
+          <div class="dlg-head">
+            <h2 class="dlg-title" id="install-dir-title">
+              <svg class="ico" width="14" height="12" style="color:var(--xp-hi)"><use href="#i-folder"/></svg>
+              <span>Куда установить Minecraft 26.4</span>
+            </h2>
+            <button type="button" class="px-btn dlg-x" id="btn-close-install-dir" aria-label="Отменить">
+              <svg class="ico" width="10" height="10"><use href="#i-x"/></svg>
+            </button>
+          </div>
+          <div class="dlg-body move-body">
+            <dl class="move-facts">
+              <div><dt>Папка</dt><dd id="inst-path-val">—</dd></div>
+              <div><dt>Свободно</dt><dd id="inst-free-val">—</dd></div>
+              <div><dt>Нужно</dt><dd id="inst-need-val">~1,8 ГБ (игра, моды и Java 25)</dd></div>
+            </dl>
+            <p class="move-note" id="inst-subfolder-note" hidden>В выбранной папке есть другие файлы — игра установится в подпапку <strong>CopiMine</strong>.</p>
+            <p class="move-note" id="inst-existing-note" hidden>Обнаружена готовая сборка CopiMine — заново скачивать не придётся, античит и пути подстроятся автоматически.</p>
+            <p class="move-warn" id="inst-hint-note">Можно выбрать любой диск или указать папку, куда вы перенесли игру. Античит и Java 25 автоматически подстроятся под выбранный путь.</p>
+            <div class="upd-error-box hidden" id="inst-error-box" role="alert">
+              <span id="inst-error-text"></span>
+            </div>
+          </div>
+          <div class="dlg-foot">
+            <button type="button" class="px-btn sm" id="btn-inst-pick">
+              <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
+              <span>Выбрать папку…</span>
+            </button>
+            <div class="s-ctrl">
+              <button type="button" class="px-btn sm" id="btn-inst-cancel">Отмена</button>
+              <button type="button" class="px-btn-green" id="btn-inst-confirm"><span id="btn-inst-confirm-txt">Скачать и играть</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- SAFE MOVE GAME DIR MODAL -->
       <div class="overlay hidden" id="ov-move-game" role="dialog" aria-modal="true" aria-labelledby="move-game-title">
         <div class="dialog move-dialog">

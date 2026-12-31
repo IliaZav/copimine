@@ -37,10 +37,25 @@ pub struct GameDirInfo {
     pub path: String,
     pub exists: bool,
     pub has_files: bool,
+    pub is_installed: bool,
     pub file_count: u64,
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub drive_label: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallDirPreview {
+    pub ok: bool,
+    pub path: String,
+    pub drive_label: String,
+    pub free_bytes: u64,
+    pub required_bytes: u64,
+    pub has_enough_space: bool,
+    pub existing_install: bool,
+    pub suggested_subfolder: bool,
+    pub error: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -384,9 +399,96 @@ fn scan_tree(root: &Path) -> Result<(Vec<FilePlanEntry>, Vec<PathBuf>, u64), Str
     Ok((files, dirs, total_bytes))
 }
 
+/// Returns true when `path` already looks like an installed CopiMine / Minecraft 26.4 directory
+/// (e.g. player manually moved their game folder and pointed the launcher to it).
+pub fn is_existing_copimine_dir(path: &Path) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    if path.join("versions").join("26.4").join("26.4.jar").is_file() {
+        return true;
+    }
+    if let Ok(rd) = fs::read_dir(path.join("mods")) {
+        for ent in rd.flatten() {
+            let fname = ent.file_name().to_string_lossy().to_ascii_lowercase();
+            if fname.starts_with("copimine") && fname.ends_with(".jar") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Normalizes a folder picked for initial download or pointing to a manually moved game directory.
+/// - If `picked` already contains a CopiMine installation, keeps it verbatim (never nests `\CopiMine`).
+/// - Otherwise, if `picked` is a drive root or non-empty unrelated folder, suggests `<picked>\CopiMine`.
+pub fn preview_install_dir(picked: &Path) -> InstallDirPreview {
+    const FRESH_INSTALL_REQUIRED_BYTES: u64 = 1800 * 1024 * 1024; // ~1.8 GB (MC 26.4 + assets + Java 25 + mods)
+    let clean = strip_verbatim_prefix(picked);
+    let existing_direct = is_existing_copimine_dir(&clean);
+    let (target, suggested_subfolder) = if existing_direct {
+        (clean, false)
+    } else {
+        normalize_picked_move_target(&clean)
+    };
+    let existing_install = existing_direct || is_existing_copimine_dir(&target);
+    let target_str = strip_verbatim_prefix(&target).to_string_lossy().to_string();
+    let free = available_disk_bytes(&target);
+    let req = if existing_install { 0 } else { FRESH_INSTALL_REQUIRED_BYTES };
+    let drv = drive_label(&target);
+
+    if is_forbidden_root(&target) {
+        return InstallDirPreview {
+            ok: false,
+            path: target_str,
+            drive_label: drv,
+            free_bytes: free,
+            required_bytes: req,
+            has_enough_space: false,
+            existing_install,
+            suggested_subfolder,
+            error: "Выберите отдельную папку, например E:\\Games\\CopiMine.".into(),
+        };
+    }
+    if let Err(err) = probe_dir_writable(&target) {
+        return InstallDirPreview {
+            ok: false,
+            path: target_str,
+            drive_label: drv,
+            free_bytes: free,
+            required_bytes: req,
+            has_enough_space: free >= req,
+            existing_install,
+            suggested_subfolder,
+            error: err,
+        };
+    }
+    let has_space = existing_install || free == 0 || free >= req;
+    let err = if has_space {
+        String::new()
+    } else {
+        format!(
+            "На диске {} недостаточно места: нужно около 1,8 ГБ.",
+            drv
+        )
+    };
+    InstallDirPreview {
+        ok: has_space,
+        path: target_str,
+        drive_label: drv,
+        free_bytes: free,
+        required_bytes: req,
+        has_enough_space: has_space,
+        existing_install,
+        suggested_subfolder,
+        error: err,
+    }
+}
+
 /// Fast metadata-only scan for Settings UI (`file_count`, `total_bytes`, `free_bytes`).
 pub fn inspect_game_dir(path: &Path) -> GameDirInfo {
     let exists = path.is_dir();
+    let is_installed = is_existing_copimine_dir(path);
     let (file_count, total_bytes) = if exists {
         let mut fc: u64 = 0;
         let mut tb: u64 = 0;
@@ -418,6 +520,7 @@ pub fn inspect_game_dir(path: &Path) -> GameDirInfo {
         path: strip_verbatim_prefix(path).to_string_lossy().to_string(),
         exists,
         has_files: file_count > 0,
+        is_installed,
         file_count,
         total_bytes,
         free_bytes: available_disk_bytes(path),
@@ -1052,6 +1155,32 @@ mod tests {
         assert_eq!(res.mode, "empty");
         assert!(dst.is_dir());
         assert_eq!(resolve_normalized(Path::new(&saved)), resolve_normalized(&dst));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn install_dir_preview_detects_moved_install_and_suggests_subfolder_for_generic_dirs() {
+        let root = mk_tmp("inst");
+        // 1. Non-empty generic folder -> suggests <folder>\CopiMine
+        let generic = root.join("MyGames");
+        fs::create_dir_all(&generic).unwrap();
+        fs::write(generic.join("other.txt"), b"x").unwrap();
+        let p1 = preview_install_dir(&generic);
+        assert!(p1.ok);
+        assert!(p1.suggested_subfolder);
+        assert!(!p1.existing_install);
+        assert!(p1.path.ends_with("CopiMine"));
+
+        // 2. Folder containing an existing moved CopiMine installation -> reuses directly!
+        let moved = root.join("CustomMC");
+        fs::create_dir_all(moved.join("mods")).unwrap();
+        fs::write(moved.join("mods").join("CopiMine-R130-26.4.jar"), b"jar").unwrap();
+        let p2 = preview_install_dir(&moved);
+        assert!(p2.ok);
+        assert!(p2.existing_install);
+        assert!(!p2.suggested_subfolder);
+        assert_eq!(p2.required_bytes, 0);
+        assert_eq!(resolve_normalized(Path::new(&p2.path)), resolve_normalized(&moved));
         let _ = fs::remove_dir_all(&root);
     }
 }

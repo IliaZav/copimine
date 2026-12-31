@@ -200,7 +200,14 @@
         return { ok: true, path: mockSettings.gameDir };
       },
       async get_game_dir_info() {
-        return { ok: true, info: { path: mockSettings.gameDir, exists: true, hasFiles: true, fileCount: 120, totalBytes: 850 * 1048576, freeBytes: 120 * 1073741824, driveLabel: 'D:' } };
+        return { ok: true, info: { path: mockSettings.gameDir, exists: true, hasFiles: true, isInstalled: true, fileCount: 120, totalBytes: 850 * 1048576, freeBytes: 120 * 1073741824, driveLabel: 'D:' } };
+      },
+      async pick_install_dir() {
+        return { ok: true, preview: { ok: true, path: mockSettings.gameDir, driveLabel: 'D:', freeBytes: 120 * 1073741824, requiredBytes: 1887436800, hasEnoughSpace: true, existingInstall: false, suggestedSubfolder: false, error: '' } };
+      },
+      async confirm_install_dir(targetDir) {
+        mockSettings.gameDir = targetDir;
+        return { ok: true, path: targetDir, settings: { ...mockSettings, gameDirConfirmed: true } };
       },
       async pick_move_target() {
         return { ok: true, preview: { ok: true, src: mockSettings.gameDir, dst: 'E:\\Games\\CopiMine', suggestedSubfolder: false, sameDrive: false, fileCount: 120, totalBytes: 850 * 1048576, requiredBytes: 980 * 1048576, freeBytes: 80 * 1073741824, hasEnoughSpace: true, error: '' } };
@@ -1121,6 +1128,64 @@
     if (closeAfter) closeModals();
   }
 
+  function renderInstallDirModal(errText) {
+    const p = state.installDirPreview;
+    if (!p) return;
+    if ($('inst-path-val')) $('inst-path-val').textContent = p.path || state.settings.gameDir || '—';
+    if ($('inst-free-val')) $('inst-free-val').textContent = p.freeBytes ? `${fmtBytesRu(p.freeBytes)} (${p.driveLabel || 'диск'})` : '—';
+    if ($('inst-need-val')) {
+      $('inst-need-val').textContent = p.existingInstall
+        ? '0 МБ · найдена установленная игра'
+        : '~1,8 ГБ (Minecraft 26.4, моды и Java 25)';
+    }
+    if ($('inst-subfolder-note')) $('inst-subfolder-note').hidden = !p.suggestedSubfolder;
+    if ($('inst-existing-note')) $('inst-existing-note').hidden = !p.existingInstall;
+    if ($('btn-inst-confirm-txt')) {
+      $('btn-inst-confirm-txt').textContent = p.existingInstall ? 'Использовать и играть' : 'Скачать и играть';
+    }
+    const shownErr = errText || (!p.ok ? p.error : '');
+    if ($('inst-error-box')) $('inst-error-box').classList.toggle('hidden', !shownErr);
+    if (shownErr && $('inst-error-text')) $('inst-error-text').textContent = shownErr;
+    if ($('btn-inst-confirm')) $('btn-inst-confirm').disabled = !p.ok;
+  }
+
+  async function pickInstallFolderInModal() {
+    try {
+      const res = await getApi().pick_install_dir?.();
+      if (!res || res.cancelled) return;
+      if (res.preview) {
+        state.installDirPreview = res.preview;
+        renderInstallDirModal('');
+      } else if (res.message) {
+        renderInstallDirModal(res.message);
+      }
+    } catch (err) {
+      renderInstallDirModal(err?.message || String(err));
+    }
+  }
+
+  async function confirmInstallDirAndPlay() {
+    const p = state.installDirPreview;
+    if (!p || !p.ok) return;
+    if ($('btn-inst-confirm')) $('btn-inst-confirm').disabled = true;
+    try {
+      const res = await getApi().confirm_install_dir?.(p.path);
+      if (res && res.ok) {
+        const newDir = res.path || p.path;
+        state.settings.gameDir = newDir;
+        state.settings.gameDirConfirmed = true;
+        if ($('set-gamedir')) $('set-gamedir').value = newDir;
+        refreshGameDirInfo();
+        closeModals();
+        await proceedLaunchGame();
+      } else {
+        renderInstallDirModal(res?.message || 'Не удалось сохранить папку установки.');
+      }
+    } catch (err) {
+      renderInstallDirModal(err?.message || String(err));
+    }
+  }
+
   async function handlePlayClick() {
     window.CMSeasons?.triggerPlayAnimation();
 
@@ -1134,6 +1199,34 @@
       return;
     }
 
+    // If Minecraft isn't installed yet in the configured folder (first download or manually moved folder),
+    // let the player choose any drive/folder or point to their relocated folder before downloading!
+    try {
+      const dirRes = await getApi().get_game_dir_info?.();
+      if (dirRes?.ok && dirRes.info && !dirRes.info.isInstalled) {
+        state.installDirPreview = dirRes.installPreview || {
+          ok: true,
+          path: dirRes.info.path || state.settings.gameDir,
+          driveLabel: dirRes.info.driveLabel || 'диск',
+          freeBytes: dirRes.info.freeBytes || 0,
+          requiredBytes: 1887436800,
+          hasEnoughSpace: true,
+          existingInstall: false,
+          suggestedSubfolder: false,
+          error: '',
+        };
+        openModal('ov-install-dir');
+        renderInstallDirModal('');
+        return;
+      }
+    } catch {
+      // Fall through to launch if inspection unavailable
+    }
+
+    await proceedLaunchGame();
+  }
+
+  async function proceedLaunchGame() {
     const api = getApi();
     try {
       appendLog({ level: 'INFO', message: `Запрос запуска Minecraft ${state.manifest?.minecraft || '26.4'} (Fabric ${state.manifest?.fabricLoader || '0.20.1'})` });
@@ -1423,10 +1516,12 @@
           $('set-gamedir').value = res.path;
           state.settings.gameDir = res.path;
           refreshGameDirInfo();
-          if (res.hadPreviousFiles) {
-            showToast('info', 'Папка изменена', 'Старые файлы остались на прежнем месте. Для переноса используйте «Перенести».', 7000);
+          if (res.existingInstall) {
+            showToast('success', 'Сборка найдена', `Античит подстроился под папку ${res.path}`, 7000);
+          } else if (res.hadPreviousFiles) {
+            showToast('info', 'Папка изменена', 'Античит перенастроен. Старые файлы остались на прежнем месте — для переноса нажмите «Перенести».', 7000);
           } else {
-            showToast('success', 'Папка выбрана', res.path);
+            showToast('success', 'Папка выбрана', `Античит подстроился под ${res.path}`);
           }
         } else if (res?.message) {
           showToast('error', 'Не удалось выбрать папку', res.message);
@@ -1443,6 +1538,10 @@
     $('btn-close-move')?.addEventListener('click', () => {
       if (!state.moveProgress?.active) openModal('ov-settings');
     });
+    $('btn-inst-pick')?.addEventListener('click', pickInstallFolderInModal);
+    $('btn-inst-confirm')?.addEventListener('click', confirmInstallDirAndPlay);
+    $('btn-inst-cancel')?.addEventListener('click', closeModals);
+    $('btn-close-install-dir')?.addEventListener('click', closeModals);
     $('btn-open-dir')?.addEventListener('click', () => getApi().open_path($('set-gamedir')?.value || 'game_dir'));
     $('btn-open-logs')?.addEventListener('click', (e) => {
       e.preventDefault();

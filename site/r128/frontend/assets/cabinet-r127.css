@@ -1,0 +1,364 @@
+/* CopiMine R127 — Personal Cabinet Redesign (Operate Mode, Zero AI-Slop)
+ * Unified obsidian surfaces, restrained emerald accent, tabular numerals,
+ * no eyebrows/kickers, no nested cards, no left accent bars, no transition: all.
+ */
+
+/* Hide legacy noisy cover when R127 cabinet header is mounted */
+body.cm-cab-r127-on .v71-account-cover,
+body.cm-cab-r127-on .account-cover,
+body.cm-cab-r127-on .v71-account-intro .kicker,
+body.cm-cab-r127-on .v71-account-intro .v71-account-eyebrow {
+  display: none !important;
+}
+
+/* Main Personal Cabinet Wrapper & Summary Bar */
+.cm-cab-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 20px 24px;
+  margin: 0 0 16px;
+  background: #121821;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  color: #edf3f8;
+  font-family: var(--font-sans, 'Inter', system-ui, -apple-system, sans-serif);
+}
+
+.cm-cab-id {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  flex: 1 1 300px;
+}
+
+.cm-cab-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0b0f15;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.cm-cab-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cm-cab-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cm-cab-name {
+  margin: 0;
+  font-size: 1.35rem !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  letter-spacing: -0.02em !important;
+  color: #f4f7fb !important;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif) !important;
+}
+
+.cm-cab-handle {
+  font-size: 0.85rem;
+  color: #8f9fb3;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-cab-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cm-cab-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.35;
+  background: #1a2330;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cdd8e5;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-cab-pill svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.cm-cab-pill.is-ok {
+  background: rgba(34, 211, 128, 0.11);
+  border-color: rgba(34, 211, 128, 0.3);
+  color: #8ef0be;
+}
+
+.cm-cab-pill.is-warn {
+  background: rgba(235, 179, 64, 0.12);
+  border-color: rgba(235, 179, 64, 0.34);
+  color: #f5d388;
+}
+
+.cm-cab-pill.is-role {
+  background: rgba(96, 165, 250, 0.12);
+  border-color: rgba(96, 165, 250, 0.32);
+  color: #a8cdfc;
+}
+
+.cm-cab-pill-btn {
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.cm-cab-pill-btn:hover {
+  background: #233042;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.cm-cab-pill-btn:focus-visible {
+  outline: 2px solid #22e585;
+  outline-offset: 2px;
+}
+
+/* Right side: quiet balances + single clean CTA */
+.cm-cab-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.cm-cab-balances {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.cm-cab-bal {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 14px;
+  background: #0e141c;
+  min-width: 88px;
+}
+
+.cm-cab-bal span {
+  font-size: 0.72rem;
+  color: #8c9db1;
+  font-weight: 500;
+}
+
+.cm-cab-bal strong {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #f3f7fb;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+
+.cm-cab-bal.is-cm strong {
+  color: #5ce6a2;
+}
+
+.cm-cab-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 15px;
+  border-radius: 9px;
+  background: #22c574;
+  color: #06140d !important;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.cm-cab-cta:hover {
+  background: #2ed984;
+}
+
+.cm-cab-cta:focus-visible {
+  outline: 2px solid #8ef0be;
+  outline-offset: 2px;
+}
+
+/* Unified Horizontal-Scroll ARIA Tab Strip in Personal Cabinet */
+body.cm-cab-r127-on nav.tabs,
+body.cm-cab-r127-on .v71-account-tabs,
+body.cm-cab-r127-on .v71-tabs,
+body.cm-cab-r127-on .v7-tabs,
+body.cm-cab-r127-on .account-tabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 4px !important;
+  overflow-x: auto !important;
+  scrollbar-width: thin;
+  padding: 5px !important;
+  margin: 0 0 18px !important;
+  background: #10161f !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border-radius: 10px !important;
+}
+
+body.cm-cab-r127-on nav.tabs a,
+body.cm-cab-r127-on .v71-account-tabs a,
+body.cm-cab-r127-on .v71-tabs a,
+body.cm-cab-r127-on .v7-tabs a,
+body.cm-cab-r127-on .account-tabs a {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  flex: 0 0 auto !important;
+  min-height: 38px !important;
+  padding: 6px 12px !important;
+  border-radius: 7px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #a8b7c9 !important;
+  font-size: 0.86rem !important;
+  font-weight: 500 !important;
+  white-space: nowrap !important;
+  text-decoration: none !important;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease !important;
+}
+
+body.cm-cab-r127-on nav.tabs a:hover,
+body.cm-cab-r127-on .v71-account-tabs a:hover,
+body.cm-cab-r127-on .v71-tabs a:hover,
+body.cm-cab-r127-on .v7-tabs a:hover,
+body.cm-cab-r127-on .account-tabs a:hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+  color: #eef4fa !important;
+}
+
+body.cm-cab-r127-on nav.tabs a.active,
+body.cm-cab-r127-on nav.tabs a[aria-current="page"],
+body.cm-cab-r127-on .v71-account-tabs a.active,
+body.cm-cab-r127-on .v71-tabs a.active,
+body.cm-cab-r127-on .v7-tabs a.active,
+body.cm-cab-r127-on .account-tabs a.active {
+  background: #1b2635 !important;
+  border-color: rgba(34, 211, 128, 0.34) !important;
+  color: #f3f8fc !important;
+  font-weight: 600 !important;
+}
+
+body.cm-cab-r127-on nav.tabs a:focus-visible {
+  outline: 2px solid #22e585 !important;
+  outline-offset: 2px !important;
+}
+
+/* Remove nested card clutter & pixel borders inside Personal Cabinet panels */
+body.cm-cab-r127-on .v71-account-grid .panel,
+body.cm-cab-r127-on .account-grid .panel,
+body.cm-cab-r127-on .cm-gid-card,
+body.cm-cab-r127-on .v7-settings-panel,
+body.cm-cab-r127-on #view section.panel {
+  background: #121821 !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
+  border-image: none !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+
+body.cm-cab-r127-on .panel .panel,
+body.cm-cab-r127-on .cm-gid-card .cm-gid-box {
+  background: #0e131b !important;
+  border: 1px solid rgba(255, 255, 255, 0.07) !important;
+  border-radius: 9px !important;
+  box-shadow: none !important;
+}
+
+body.cm-cab-r127-on .v71-account-grid h2,
+body.cm-cab-r127-on .v71-account-grid h3,
+body.cm-cab-r127-on .cm-gid-card h2,
+body.cm-cab-r127-on .cm-gid-card h3 {
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif) !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+  color: #f1f6fb !important;
+}
+
+body.cm-cab-r127-on .v71-account-grid input:not([type="checkbox"]):not([type="radio"]),
+body.cm-cab-r127-on .cm-gid-card input:not([type="checkbox"]):not([type="radio"]),
+body.cm-cab-r127-on .v71-account-grid textarea,
+body.cm-cab-r127-on .v71-account-grid select {
+  background: #0b1016 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 8px !important;
+  color: #f1f6fb !important;
+  min-height: 42px !important;
+  font-size: 0.92rem !important;
+}
+
+body.cm-cab-r127-on .v71-account-grid input:focus-visible,
+body.cm-cab-r127-on .cm-gid-card input:focus-visible,
+body.cm-cab-r127-on .v71-account-grid textarea:focus-visible,
+body.cm-cab-r127-on .v71-account-grid select:focus-visible {
+  outline: 2px solid #22e585 !important;
+  outline-offset: 2px !important;
+  border-color: #22e585 !important;
+}
+
+/* Mobile 390px responsiveness — zero overflow */
+@media (max-width: 720px) {
+  .cm-cab-hero {
+    padding: 16px;
+    gap: 14px;
+  }
+  .cm-cab-avatar {
+    width: 46px;
+    height: 46px;
+  }
+  .cm-cab-name {
+    font-size: 1.15rem !important;
+  }
+  .cm-cab-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .cm-cab-balances {
+    flex: 1 1 auto;
+  }
+  .cm-cab-bal {
+    flex: 1 1 50%;
+    min-width: 0;
+    padding: 7px 10px;
+  }
+  .cm-cab-cta {
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+  }
+  body.cm-cab-r127-on nav.tabs a {
+    min-height: 42px !important;
+    padding: 8px 12px !important;
+  }
+}

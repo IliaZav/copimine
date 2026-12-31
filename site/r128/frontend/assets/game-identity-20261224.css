@@ -1,0 +1,100 @@
+/* CopiMine — Minecraft identity panel styles (matches pixel-theme-20261222) */
+/* Hide redundant empty login box rendered below v7-auth-layout on #account/link */
+main:has(.v7-auth-layout) .cm-link-flow {
+  display: none !important;
+}
+/* Also keep authenticated #account/link layout clean */
+.cm-gid-panel {
+  border: 2px solid #090b0e;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.06), 0 4px 0 rgba(0, 0, 0, 0.35);
+}
+.cm-gid-status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.cm-gid-status > div {
+  padding: 10px 12px;
+  background: #12181d;
+  border: 2px solid #090b0e;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.05);
+}
+.cm-gid-status span {
+  display: block;
+  font-size: 11px;
+  color: #9eb3ad;
+  margin-bottom: 4px;
+}
+.cm-gid-status strong {
+  font-size: 14px;
+  color: #eef5f2;
+  word-break: break-word;
+}
+.cm-gid-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+.cm-gid-card {
+  padding: 16px;
+  background: #161d22;
+  border: 2px solid #090b0e;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.05);
+}
+.cm-gid-card h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #f3f7f5;
+}
+.cm-gid-card p.hint {
+  margin: 0;
+  line-height: 1.45;
+  color: #a7bcb6;
+}
+.cm-gid-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.cm-gid-form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #c8dad4;
+}
+.cm-gid-form input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  background: #0d1216;
+  color: #eef5f2;
+  border: 2px solid #2b3840;
+  border-radius: 0;
+  font-size: 13.5px;
+}
+.cm-gid-form input:focus {
+  outline: none;
+  border-color: var(--cm-dot-bg, #4ad985);
+}
+.cm-gid-form input:disabled,
+.cm-gid-form button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.cm-gid-form button[type="submit"] {
+  align-self: flex-start;
+}
+.cm-gid-msg {
+  font-size: 12.5px;
+  line-height: 1.45;
+  min-height: 1em;
+}
+.cm-gid-msg.is-ok { color: #7ff0a8; }
+.cm-gid-msg.is-err { color: #ff8e86; }
+@media (max-width: 600px) {
+  .cm-gid-card { padding: 13px; }
+  .cm-gid-form button[type="submit"] { width: 100%; }
+}

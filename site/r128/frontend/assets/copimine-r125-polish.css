@@ -1,0 +1,738 @@
+/* CopiMine R125 Site-Wide UI/UX, Operate Typography, Map, Elections, Shop & Admin Polish
+ * Loaded last after all legacy stylesheets. Zero AI-slop, crisp Operate/Persuade separation,
+ * compact non-blocking cookie bar, unified Obsidian/Emerald palette.
+ */
+
+/* ===== 1. Compact Non-Blocking Cookie Bar (<8% viewport height, never blocks forms) ===== */
+#v6-cookie-banner,
+.v6-cookie-banner {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: 12px !important;
+  top: auto !important;
+  transform: translateX(-50%) !important;
+  z-index: 120 !important;
+  width: min(880px, calc(100vw - 24px)) !important;
+  max-width: calc(100vw - 24px) !important;
+  padding: 10px 16px !important;
+  background: rgba(15, 20, 30, 0.94) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52) !important;
+}
+
+#v6-cookie-banner .v6-cookie-copy,
+.v6-cookie-banner .v6-cookie-copy {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 14px !important;
+}
+
+#v6-cookie-banner h2,
+#v6-cookie-banner h3,
+.v6-cookie-banner h2,
+.v6-cookie-banner h3,
+#v6-cookie-banner .v6-cookie-illustration {
+  display: none !important;
+}
+
+#v6-cookie-banner p,
+.v6-cookie-banner p {
+  margin: 0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.4 !important;
+  color: var(--muted, #a3b1c4) !important;
+  flex: 1 1 auto !important;
+}
+
+#v6-cookie-banner .v6-cookie-info,
+.v6-cookie-banner .v6-cookie-info {
+  font-size: 12px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+#v6-cookie-banner .v6-cookie-actions,
+.v6-cookie-banner .v6-cookie-actions {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+#v6-cookie-banner .v6-cookie-actions .btn,
+.v6-cookie-banner .v6-cookie-actions .btn {
+  flex: 0 0 auto !important;
+  padding: 7px 12px !important;
+  min-height: 34px !important;
+  font-size: 12.5px !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+}
+
+@media (max-width: 780px) {
+  #v6-cookie-banner,
+  .v6-cookie-banner {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: 10px !important;
+    transform: none !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 10px 12px !important;
+  }
+  #v6-cookie-banner .v6-cookie-copy,
+  .v6-cookie-banner .v6-cookie-copy {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+  #v6-cookie-banner p,
+  .v6-cookie-banner p {
+    font-size: 12px !important;
+  }
+  #v6-cookie-banner .v6-cookie-actions,
+  .v6-cookie-banner .v6-cookie-actions {
+    width: 100% !important;
+  }
+  #v6-cookie-banner .v6-cookie-actions .btn,
+  .v6-cookie-banner .v6-cookie-actions .btn {
+    flex: 1 1 50% !important;
+  }
+}
+
+/* Give auth & page bottoms breathing room above the compact cookie bar and never cover inputs */
+html:has(#v6-cookie-banner) {
+  scroll-padding-bottom: 112px;
+}
+
+body:has(#v6-cookie-banner) {
+  padding-bottom: 92px;
+}
+
+@media (min-width: 960px) {
+  body:has(.v7-auth-layout) #v6-cookie-banner,
+  body:has(.v9-auth-layout) #v6-cookie-banner {
+    left: 16px !important;
+    right: auto !important;
+    bottom: 16px !important;
+    transform: none !important;
+    width: min(390px, calc(100vw - 32px)) !important;
+    padding: 10px 14px !important;
+  }
+  body:has(.v7-auth-layout) #v6-cookie-banner .v6-cookie-copy,
+  body:has(.v9-auth-layout) #v6-cookie-banner .v6-cookie-copy {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+  }
+  body:has(.v7-auth-layout) #v6-cookie-banner .v6-cookie-actions,
+  body:has(.v9-auth-layout) #v6-cookie-banner .v6-cookie-actions {
+    width: 100% !important;
+  }
+}
+
+.v7-auth-layout,
+.v9-auth-layout {
+  margin-bottom: 120px !important;
+}
+
+/* ===== 2. Operate-Mode Typography Discipline (Admin, Account, Map, Elections, Shop, Auth) ===== */
+.admin-shell h1,
+.admin-shell h2,
+.admin-shell h3,
+.v71-admin-shell h1,
+.v71-admin-shell h2,
+.v71-admin-shell h3,
+.cm-gid-card h2,
+.cm-reg-ready h2,
+.v71-account-cover h1,
+.v71-account-grid h2,
+.v71-account-grid h3,
+.v7-auth-main h1,
+.v6-map-page h1,
+.v6-map-page h2,
+.cmcv-page h1,
+.cmcv-page h2,
+.cmcv-page h3,
+.cmcv-wrap h2,
+.cmcv-wrap h3,
+.page-head h1,
+.download-top h1,
+.installation-steps h2,
+.server-address,
+.v6-server-summary strong,
+.production-metric,
+.cm-adm-kpi strong,
+.cmcv-metric strong,
+.product .price,
+.cm-price {
+  font-family: var(--font-sans, 'Inter', sans-serif) !important;
+  letter-spacing: -0.022em !important;
+}
+
+.admin-shell h1,
+.v71-admin-heading h1 {
+  font-size: 26px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+}
+.admin-shell h2,
+.v71-admin-surface h2 {
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  line-height: 1.28 !important;
+}
+.admin-shell h3,
+.v71-admin-surface h3 {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  line-height: 1.32 !important;
+}
+
+.v6-map-page h1,
+.page-head h1,
+.download-top h1,
+.v7-auth-main h1 {
+  font-size: clamp(24px, 2.6vw, 32px) !important;
+  font-weight: 700 !important;
+  line-height: 1.18 !important;
+}
+
+/* Remove banned kickers/eyebrows & AI-slop 01/02/03 section numbers */
+.v71-account-intro .kicker,
+.v71-account-intro .v71-account-eyebrow,
+.v71-account-intro .v71-status,
+.v71-account-badge-dot,
+.cm72-feature-number,
+.v6-map-page .kicker {
+  display: none !important;
+}
+
+/* ===== 3. Home Hero Crisp Line-Break & Mobile Balance ===== */
+.cm72-hero h1,
+.cm-react-hero h1 {
+  font-size: clamp(1.85rem, 3.65vw, 3.05rem) !important;
+  max-width: 22ch !important;
+  line-height: 1.1 !important;
+  text-wrap: balance !important;
+}
+
+@media (max-width: 600px) {
+  .cm72-hero,
+  .cm-react-hero {
+    min-height: 340px !important;
+    padding: 28px 18px !important;
+  }
+}
+
+/* ===== 4. Shop Page Cleanup (Kill 6px white pixel border-image, Monocraft & nested cards) ===== */
+.cmux-wallet-strip {
+  background: var(--surface, #0f141e) !important;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.11)) !important;
+  border-width: 1px !important;
+  border-image: none !important;
+  border-radius: var(--radius, 10px) !important;
+  padding: 12px 16px !important;
+  margin: 0 0 18px !important;
+  box-shadow: none !important;
+}
+
+.cmux-bal-pill {
+  font-family: var(--font-sans, 'Inter', sans-serif) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  background: var(--surface-2, #151c29) !important;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.11)) !important;
+  border-radius: 8px !important;
+  padding: 5px 10px !important;
+  color: var(--text, #f3f6fb) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmux-bal-pill strong {
+  font-family: var(--font-sans, 'Inter', sans-serif) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  color: var(--accent, #22e585) !important;
+}
+
+.cmux-cm-tag {
+  font-family: var(--font-sans, 'Inter', sans-serif) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  color: #bcebd0 !important;
+  background: rgba(34, 229, 133, 0.1) !important;
+  border: 1px solid rgba(34, 229, 133, 0.25) !important;
+  border-radius: 8px !important;
+  padding: 5px 10px !important;
+}
+
+.cmux-mini-btn {
+  font-family: var(--font-sans, 'Inter', sans-serif) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--line-strong, rgba(255, 255, 255, 0.2)) !important;
+  background: var(--surface-2, #151c29) !important;
+  color: var(--text, #f3f6fb) !important;
+  box-shadow: none !important;
+  padding: 6px 12px !important;
+  min-height: 34px !important;
+}
+.cmux-mini-btn:hover {
+  background: var(--hover, #212d40) !important;
+  border-color: var(--line-accent, rgba(34, 229, 133, 0.48)) !important;
+}
+.cmux-mini-btn.is-warn,
+a.cmux-mini-btn.is-warn {
+  background: rgba(230, 180, 80, 0.14) !important;
+  border-color: rgba(230, 180, 80, 0.42) !important;
+  color: #f6d58b !important;
+}
+.cmux-mini-btn.is-warn:hover,
+a.cmux-mini-btn.is-warn:hover {
+  background: rgba(230, 180, 80, 0.22) !important;
+  color: #fff0c7 !important;
+}
+
+/* Remove nested cards inside Shop sidebar */
+.shop-side .wallet-note {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07)) !important;
+  border-radius: 0 !important;
+  padding: 14px 2px 2px !important;
+  margin-top: 14px !important;
+  box-shadow: none !important;
+}
+
+.page-head {
+  padding: 20px 0 18px !important;
+}
+
+/* ===== 5. Dual-Scope Map Page (#map & #admin/world) ===== */
+.v6-map-page.is-public-map {
+  max-width: 1280px !important;
+  margin: 0 auto !important;
+  padding: 24px clamp(16px, 3vw, 28px) 56px !important;
+}
+
+.v6-map-page.is-admin-map {
+  max-width: none !important;
+  padding: 0 !important;
+}
+
+.cm-map-head {
+  padding: 0 0 14px !important;
+  margin-bottom: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+}
+.cm-map-head p {
+  margin: 6px 0 0 !important;
+  color: var(--muted, #a3b1c4) !important;
+  font-size: 14px !important;
+}
+
+.production-map-controls.cm-map-toolbar {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin: 0 0 16px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+.cm-map-seg {
+  display: inline-flex !important;
+  flex-wrap: wrap !important;
+  gap: 4px !important;
+  padding: 4px !important;
+  background: var(--surface, #0f141e) !important;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.11)) !important;
+  border-radius: 10px !important;
+}
+
+.cm-map-tab {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 32px !important;
+  padding: 0 12px !important;
+  border: 1px solid transparent !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  color: var(--muted, #a3b1c4) !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  white-space: nowrap !important;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease !important;
+}
+.cm-map-tab:hover {
+  color: var(--text, #f3f6fb) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+.cm-map-tab.active {
+  color: #e4fbf0 !important;
+  background: rgba(34, 229, 133, 0.13) !important;
+  border-color: rgba(34, 229, 133, 0.36) !important;
+}
+
+.cm-map-fs-btn {
+  margin-left: auto !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 14px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 7px !important;
+  white-space: nowrap !important;
+}
+
+.v6-map-layout {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) 316px !important;
+  gap: 18px !important;
+  align-items: start !important;
+}
+
+.production-map-stage {
+  height: clamp(480px, 68vh, 720px) !important;
+  min-height: 440px !important;
+  border-radius: var(--radius, 10px) !important;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.11)) !important;
+  background: #090d14 !important;
+  overflow: hidden !important;
+}
+
+.production-map-frame {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+  display: block !important;
+}
+
+.production-map-caption {
+  margin: 10px 0 0 !important;
+  font-size: 12.5px !important;
+  color: var(--quiet, #7d8da3) !important;
+}
+
+.v6-map-sidebar {
+  padding: 18px !important;
+}
+.v6-map-sidebar h2 {
+  font-size: 17px !important;
+  margin: 10px 0 0 !important;
+}
+
+.cm-map-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+}
+.cm-map-mode-badge.is-public {
+  background: rgba(34, 229, 133, 0.12);
+  border-color: rgba(34, 229, 133, 0.32);
+  color: #79f2b6;
+}
+.cm-map-mode-badge.is-admin {
+  background: rgba(230, 180, 80, 0.13);
+  border-color: rgba(230, 180, 80, 0.36);
+  color: #f4cf7a;
+}
+
+.cm-map-err-txt {
+  display: block;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--danger, #f07178);
+}
+
+@media (max-width: 1040px) {
+  .v6-map-layout {
+    grid-template-columns: 1fr !important;
+  }
+  .cm-map-fs-btn {
+    margin-left: 0 !important;
+  }
+  .production-map-stage {
+    height: clamp(380px, 56vh, 520px) !important;
+    min-height: 360px !important;
+  }
+}
+
+/* ===== 6. Civic v2 Elections Unified Obsidian Surface Palette ===== */
+.cmcv-page,
+.cmcv-wrap {
+  --cv-bg: #0c1018;
+  --cv-panel: #0f141e;
+  --cv-head: #151c29;
+  --cv-row: #121824;
+  --cv-row-hi: #182132;
+  --cv-line: rgba(255, 255, 255, 0.1);
+  --cv-bevel: rgba(255, 255, 255, 0.12);
+  --cv-edge: transparent;
+  --cv-ink: #f3f6fb;
+  --cv-muted: #9aa8bc;
+  --cv-gold: #efc579;
+  --cv-mint: #3de091;
+  --cv-amber: #e6b450;
+  --cv-alert: #e86c6c;
+}
+
+.cmcv-surface {
+  background: var(--cv-panel) !important;
+  border: 1px solid var(--cv-bevel) !important;
+  outline: 0 !important;
+  border-radius: 12px !important;
+  padding: 20px 22px !important;
+}
+
+.cmcv-metric {
+  padding: 12px 14px !important;
+  border-radius: 10px !important;
+  background: rgba(255, 255, 255, 0.025) !important;
+  border: 1px solid rgba(255, 255, 255, 0.075) !important;
+}
+.cmcv-metric strong {
+  font-size: 17px !important;
+  line-height: 1.25 !important;
+}
+
+.cmcv-btn {
+  font-family: var(--font-sans, 'Inter', sans-serif) !important;
+  border-radius: 8px !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  outline: 0 !important;
+  background: #17202f !important;
+  color: #f3f6fb !important;
+  font-weight: 600 !important;
+}
+.cmcv-btn:hover:not(:disabled) {
+  background: #202c40 !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+}
+.cmcv-btn.is-gold {
+  background: rgba(239, 197, 121, 0.14) !important;
+  border-color: rgba(239, 197, 121, 0.45) !important;
+  color: #f7d99c !important;
+}
+.cmcv-btn.is-danger {
+  background: rgba(232, 108, 108, 0.14) !important;
+  border-color: rgba(232, 108, 108, 0.42) !important;
+  color: #ffb8b8 !important;
+}
+
+/* ===== 7. Admin Panel Overhaul (#admin/*) ===== */
+.v71-admin-surface .v6-server-summary {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 14px !important;
+  margin-bottom: 16px !important;
+}
+.v71-admin-surface .v6-server-summary > section.panel {
+  padding: 16px 18px !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 6px !important;
+}
+.v71-admin-surface .v6-server-summary .label {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  color: var(--quiet, #7d8da3) !important;
+}
+.v71-admin-surface .v6-server-summary strong.production-metric,
+.v71-admin-surface .v6-server-summary > section.panel > strong {
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  color: var(--text, #f3f6fb) !important;
+  font-variant-numeric: tabular-nums !important;
+}
+.v71-admin-surface .v6-server-summary strong.is-live-ok {
+  color: var(--accent, #22e585) !important;
+}
+
+@media (max-width: 780px) {
+  .v71-admin-surface .v6-server-summary {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Console Card inside .v71-admin-surface */
+.cm-console-card {
+  width: 100% !important;
+  margin: 16px 0 !important;
+  padding: 18px 20px !important;
+}
+.cm-console-pill {
+  font-size: 12.5px !important;
+  line-height: 1.25 !important;
+  padding: 5px 11px !important;
+}
+.cm-console-pill strong {
+  font-family: var(--font-sans, 'Inter', sans-serif) !important;
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+}
+.cm-console-typed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.cm-console-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+.cm-console-controls-row label,
+.cm-console-ranges label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted, #a3b1c4);
+  min-width: 180px;
+  flex: 1 1 200px;
+}
+.cm-console-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex: 2 1 320px;
+}
+.cm-console-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.cm-console-status {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted, #a3b1c4);
+}
+
+/* #admin/players compact 2-col alert bar BELOW h1 */
+.cm-players-alerts-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.cm-players-alert-card {
+  display: block !important;
+  margin: 0 !important;
+  padding: 12px 15px !important;
+  border-radius: 10px !important;
+  background: var(--surface, #0f141e) !important;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.11)) !important;
+}
+@media (max-width: 780px) {
+  .cm-players-alerts-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Fix double-border search box inside #admin/players, #admin topbar & #shop */
+.search-box input,
+label.search-box input,
+.input-wrap.search-box input,
+.v71-search input,
+.v73-search input,
+.v73-search-box input,
+.admin-top input[type="search"],
+.admin-top .v73-search input,
+.v71-players-tools input[type="search"],
+.v71-players-tools label input {
+  border: 0 !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Fix #admin/launcher file picker row so filename is never truncated */
+.cm-lnch-row,
+.cm-lnch-form .cm-lnch-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+.cm-lnch-row > :nth-child(4),
+.cm-lnch-form .cm-lnch-grid > :has(input[type="file"]) {
+  grid-column: 1 / -1 !important;
+}
+@media (max-width: 720px) {
+  .cm-lnch-row,
+  .cm-lnch-form .cm-lnch-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Align player table row action buttons cleanly */
+.v71-admin-surface td .btn.small,
+.v71-admin-surface td .cmdos-inline-btn {
+  height: 32px !important;
+  min-height: 32px !important;
+  padding: 0 11px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 12.5px !important;
+  border-radius: 7px !important;
+  vertical-align: middle !important;
+}
+
+/* Live Anti-Cheat & Appeals panels inside .v71-admin-surface */
+#cm-ac-live-box,
+#cm-ac-admin-box {
+  margin-top: 16px !important;
+  padding: 18px 20px !important;
+  background: var(--surface, #0f141e) !important;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.11)) !important;
+  border-radius: var(--radius, 10px) !important;
+}
+
+/* Fix #admin/launcher file input truncation */
+.cm-lnch-grid input[type="file"],
+.v71-admin-surface input[type="file"] {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  font-size: 12.5px !important;
+  padding: 6px 8px !important;
+}
+
+/* Ensure all admin tables scroll horizontally cleanly on narrow viewports */
+.v71-admin-surface .table-wrap,
+.cmcv-table-wrap {
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  max-width: 100% !important;
+}

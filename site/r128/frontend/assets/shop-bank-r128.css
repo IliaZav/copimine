@@ -1,0 +1,152 @@
+/* CopiMine R128: Crisp Pixel-Art Visual Upgrade for Website Lavka (#shop, #donate) & Bank (#bank / #account) */
+
+.cm128-px-banner {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(164, 196, 184, 0.18);
+  background: #141c21;
+}
+
+.cm128-px-banner.is-shop {
+  border-color: rgba(62, 232, 158, 0.28);
+  background: #131e1b;
+}
+
+.cm128-px-banner.is-cm {
+  border-color: rgba(192, 132, 252, 0.34);
+  background: #1a1524;
+}
+
+.cm128-px-banner.is-bank {
+  border-color: rgba(242, 203, 110, 0.28);
+  background: #141b20;
+}
+
+.cm128-px-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 10px;
+  border: 1px solid rgba(164, 196, 184, 0.2);
+  background: #0d1317;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.cm128-px-badge img {
+  width: 44px;
+  height: 44px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+.cm128-px-banner-copy {
+  min-width: 0;
+}
+
+.cm128-px-banner-copy h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  color: #f0f8f4;
+}
+
+.cm128-px-banner-copy p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #9cb4ac;
+  line-height: 1.45;
+}
+
+.cm128-px-banner-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cm128-bal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(164, 196, 184, 0.2);
+  background: #0e1418;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cm128-bal-pill.is-ar {
+  color: #5ef0a8;
+  border-color: rgba(94, 240, 168, 0.3);
+}
+
+.cm128-bal-pill.is-cm {
+  color: #d0a4ff;
+  border-color: rgba(208, 164, 255, 0.34);
+}
+
+.cm128-coin-inline {
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: inline-block;
+  vertical-align: -3px;
+  flex: none;
+}
+
+/* Crisp pixelated rendering on all shop/donate item icons & custom textures */
+.shop-card img,
+.product-card img,
+.cmux-co-item img,
+.cm73-catalog-item img,
+img[src*="assets/custom/"],
+img[src*="assets/materials/"],
+img[src*="assets/px-r128/"] {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.cm128-px-blocks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cm128-px-blocks img {
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+  border: 1px solid rgba(164, 196, 184, 0.18);
+  background: #0e1418;
+  padding: 2px;
+  image-rendering: pixelated;
+}
+
+@media (max-width: 700px) {
+  .cm128-px-banner {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .cm128-px-badge {
+    width: 44px;
+    height: 44px;
+  }
+  .cm128-px-badge img {
+    width: 34px;
+    height: 34px;
+  }
+  .cm128-px-banner-right {
+    grid-column: 1 / -1;
+  }
+}

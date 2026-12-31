@@ -1,0 +1,701 @@
+/* CopiMine R127 — Web Admin Search, Persistent State, Ctrl+K Palette & Expanded Dossier
+ * Strict Operate Mode (impeccable craft-floor + operate.md):
+ * - Unified dark obsidian palette (#0d1218 / #121821 / #18212e)
+ * - No eyebrow kickers, no nested card borders, no left-bar accent cards, no transition: all
+ * - Tabular numerals, accessible focus rings, 44px touch targets on mobile, 0px horizontal overflow
+ */
+
+/* ===== 1. Persistent Admin Players Directory (#admin/players) ===== */
+.cm-adm-dir {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 18px;
+  font-family: var(--font-sans, 'Inter', system-ui, -apple-system, sans-serif);
+  color: #edf3f8;
+}
+
+.cm-adm-dir-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #121821;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+}
+
+.cm-adm-search-wrap {
+  position: relative;
+  flex: 1 1 260px;
+  min-width: 200px;
+  display: flex;
+  align-items: center;
+}
+
+.cm-adm-search-ico {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: #7d90a5;
+  pointer-events: none;
+}
+
+.cm-adm-search-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 34px 8px 36px !important;
+  border-radius: 8px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background: #0b1016 !important;
+  color: #f3f7fb !important;
+  font-size: 0.9rem !important;
+  font-family: inherit !important;
+  transition: border-color 0.15s ease;
+}
+
+.cm-adm-search-input:focus-visible,
+.cm-adm-sel:focus-visible,
+.cm-adm-btn:focus-visible,
+.cm-adm-pill:focus-visible,
+.cm-cmdk-btn:focus-visible {
+  outline: 2px solid #22e585;
+  outline-offset: 2px;
+}
+
+.cm-adm-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #8ea0b5;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.cm-adm-search-clear:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.cm-adm-sel {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0b1016;
+  color: #eef4fa;
+  font-size: 0.86rem;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.cm-adm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #182230;
+  color: #edf3f8;
+  font-size: 0.85rem;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.cm-adm-btn:hover:not(:disabled) {
+  background: #212e40;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.cm-adm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cm-adm-btn.is-primary {
+  background: #22c574;
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #06140d;
+  font-weight: 600;
+}
+
+.cm-adm-btn.is-primary:hover:not(:disabled) {
+  background: #2ed984;
+}
+
+.cm-adm-btn.is-danger {
+  background: rgba(239, 98, 98, 0.14);
+  border-color: rgba(239, 98, 98, 0.4);
+  color: #ffb4b4;
+}
+
+.cm-adm-btn.is-danger:hover:not(:disabled) {
+  background: rgba(239, 98, 98, 0.24);
+}
+
+.cm-adm-btn.is-warn {
+  background: rgba(235, 179, 64, 0.14);
+  border-color: rgba(235, 179, 64, 0.4);
+  color: #f7d98e;
+}
+
+.cm-adm-btn.is-sm {
+  min-height: 31px;
+  padding: 0 9px;
+  font-size: 0.78rem;
+}
+
+/* Facet Filter Pills */
+.cm-adm-facets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cm-adm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #10161f;
+  color: #a9b8ca;
+  font-size: 0.8rem;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cm-adm-pill:hover {
+  background: #172130;
+  color: #eef4fa;
+}
+
+.cm-adm-pill.is-active {
+  background: rgba(34, 211, 128, 0.14);
+  border-color: rgba(34, 211, 128, 0.45);
+  color: #93f5c4;
+  font-weight: 600;
+}
+
+.cm-adm-pill .cm-adm-cnt {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.74rem;
+  color: inherit;
+}
+
+/* Players Table Card */
+.cm-adm-tbl-card {
+  background: #121821;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.cm-adm-tbl-wrap {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.cm-adm-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-adm-tbl th {
+  text-align: left;
+  padding: 11px 14px;
+  background: #0e131b;
+  color: #8ea0b5;
+  font-size: 0.76rem;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  white-space: nowrap;
+}
+
+.cm-adm-tbl td {
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  vertical-align: middle;
+}
+
+.cm-adm-tbl tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cm-adm-tbl tbody tr:hover td {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.cm-adm-user-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 180px;
+}
+
+.cm-adm-user-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0a0e14;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.cm-adm-user-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cm-adm-user-link {
+  color: #f3f7fb;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cm-adm-user-link:hover {
+  color: #5ce6a2;
+  text-decoration: underline;
+}
+
+.cm-adm-user-sub {
+  font-size: 0.76rem;
+  color: #889ab0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.cm-adm-dot-on {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22e585;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.cm-adm-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.07);
+  color: #ced9e6;
+  white-space: nowrap;
+}
+
+.cm-adm-tag.is-ok { background: rgba(34, 211, 128, 0.13); color: #8ef0be; }
+.cm-adm-tag.is-bad { background: rgba(239, 98, 98, 0.16); color: #ffb4b4; }
+.cm-adm-tag.is-warn { background: rgba(235, 179, 64, 0.14); color: #f6d58b; }
+.cm-adm-tag.is-role { background: rgba(96, 165, 250, 0.14); color: #a8cdfc; }
+
+.cm-adm-row-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.cm-adm-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  background: #0e131b;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.82rem;
+  color: #8ea0b5;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-adm-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Hide ALL redundant legacy player search/list/table underneath our upgraded R127 directory */
+body.cm-adm-dir-active .v71-admin-surface > :not(#cm-adm-dir-root):not(#cm-players-alerts-strip):not(#cmdos-root):not(.v71-admin-heading) {
+  display: none !important;
+}
+
+.cm-adm-bal-col {
+  white-space: nowrap;
+}
+
+.cm-adm-bal-col div {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cm-adm-bal-col strong,
+.cm-adm-bal-col small {
+  display: inline !important;
+}
+
+/* ===== 2. Global Ctrl+K Command Palette (<dialog>) ===== */
+.cm-cmdk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: #0d131b;
+  color: #a6b5c7;
+  font-size: 0.82rem;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.cm-cmdk-btn:hover {
+  border-color: rgba(34, 229, 133, 0.45);
+  color: #edf4fa;
+}
+
+.cm-cmdk-kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 0.72rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #dce6f2;
+}
+
+dialog.cm-adm-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(82vh, 680px);
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  background: #10161f;
+  color: #eef4fa;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  font-family: var(--font-sans, 'Inter', system-ui, sans-serif);
+}
+
+dialog.cm-adm-dialog::backdrop {
+  background: rgba(5, 8, 13, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.cm-cmdk-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: #0c1118;
+}
+
+.cm-cmdk-input {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  color: #f4f8fc;
+  font-size: 0.96rem;
+  font-family: inherit;
+  outline: none;
+}
+
+.cm-cmdk-body {
+  padding: 10px 12px 14px;
+  overflow-y: auto;
+  max-height: 500px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cm-cmdk-group-title {
+  margin: 0 0 6px 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #8294a9;
+}
+
+.cm-cmdk-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #e9f1f8;
+  font-size: 0.88rem;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cm-cmdk-item:hover,
+.cm-cmdk-item.is-selected {
+  background: #182332;
+  border-color: rgba(34, 211, 128, 0.34);
+}
+
+.cm-cmdk-item small {
+  color: #8a9cb1;
+  font-size: 0.78rem;
+}
+
+/* Manual Account Creation Dialog */
+.cm-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.cm-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  background: #0c1118;
+}
+
+.cm-modal-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.cm-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.84rem;
+  color: #c9d5e3;
+}
+
+.cm-modal-field input,
+.cm-modal-field select,
+.cm-modal-field textarea {
+  min-height: 40px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0a0f15;
+  color: #f3f7fb;
+  font-family: inherit;
+  font-size: 0.9rem;
+}
+
+/* ===== 3. Expanded Dossier Sub-Panels (Account Control, Grief Rollback, Economy) ===== */
+#cmdos-root,
+#cmdos-modal-inner,
+#cmdos-root h3,
+#cmdos-root h4,
+#cmdos-root button,
+#cmdos-root .cmdos-tab,
+#cmdos-root .cmdos-kpi,
+#cmdos-root .cmdos-kpi small,
+#cmdos-root .cmdos-kpi strong,
+#cmdos-root .cmdos-tag,
+#cmdos-modal-inner h3,
+#cmdos-modal-inner h4,
+#cmdos-modal-inner button,
+#cmdos-modal-inner .cmdos-tab {
+  font-family: var(--font-sans, 'Inter', system-ui, -apple-system, sans-serif) !important;
+  letter-spacing: -0.01em !important;
+  font-variant-numeric: tabular-nums;
+}
+
+#cmdos-root .cmdos-tab,
+#cmdos-modal-inner .cmdos-tab {
+  border-radius: 7px !important;
+  font-size: 0.82rem !important;
+  font-weight: 500 !important;
+  padding: 6px 11px !important;
+}
+
+#cmdos-root .cmdos-tab.active,
+#cmdos-modal-inner .cmdos-tab.active {
+  background: rgba(34, 211, 128, 0.16) !important;
+  border-color: rgba(34, 211, 128, 0.45) !important;
+  color: #9af6c8 !important;
+  font-weight: 600 !important;
+}
+
+.cmdos-r127-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+  margin-top: 6px;
+}
+
+.cmdos-r127-box {
+  background: #0e141c;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cmdos-r127-box h4 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #f2f7fb;
+}
+
+.cmdos-r127-box p.cmdos-muted {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #8b9eb3;
+  line-height: 1.4;
+}
+
+.cmdos-r127-box label.cmdos-lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: #c3d1e0;
+}
+
+.cmdos-r127-box input:not([type="checkbox"]),
+.cmdos-r127-box select,
+.cmdos-r127-box textarea {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #090d13;
+  color: #f2f7fb;
+  font-family: inherit;
+  font-size: 0.86rem;
+}
+
+.cmdos-r127-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.cmdos-chk-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: #d6e2ee;
+  cursor: pointer;
+}
+
+.cmdos-chk-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #22c574;
+}
+
+.cmdos-grief-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cmdos-grief-kpi {
+  padding: 10px 12px;
+  background: #0e141c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmdos-grief-kpi small {
+  display: block;
+  font-size: 0.74rem;
+  color: #889ab0;
+}
+
+.cmdos-grief-kpi strong {
+  font-size: 1.05rem;
+  color: #f3f7fb;
+}
+
+.cmdos-status-line {
+  font-size: 0.82rem;
+  min-height: 1.2em;
+  color: #8ef0be;
+}
+
+.cmdos-status-line.is-err {
+  color: #ff9c9c;
+}
+
+@media (max-width: 720px) {
+  .cm-adm-dir-bar {
+    padding: 12px;
+  }
+  .cm-adm-search-wrap,
+  .cm-adm-sel,
+  .cm-adm-btn {
+    width: 100%;
+  }
+  .cm-adm-facets {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .cm-adm-row-acts {
+    flex-wrap: wrap;
+  }
+  .cmdos-r127-grid {
+    grid-template-columns: 1fr;
+  }
+}

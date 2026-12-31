@@ -263,9 +263,13 @@
                 <div class="s-label">Папка игры<small id="gamedir-meta">Загрузка размера…</small></div>
               </div>
               <div class="s-ctrl s-ctrl-gamedir">
-                <input class="px-input gamedir-input" id="set-gamedir" value="D:\Games\CopiMine" readonly>
+                <div class="path-input-group">
+                  <input class="px-input gamedir-input path-input" id="set-gamedir" type="text" spellcheck="false" autocomplete="off" value="" placeholder="C:\Users\...\AppData\Local\CopiMine\Game">
+                  <button type="button" class="px-btn sm path-browse-btn" id="btn-choose-dir" title="Выбрать папку в проводнике" aria-label="Выбрать папку в проводнике">
+                    <svg class="ico" width="14" height="12"><use href="#i-folder"/></svg>
+                  </button>
+                </div>
                 <div class="gamedir-actions">
-                  <button type="button" class="px-btn sm" id="btn-choose-dir">Выбрать</button>
                   <button type="button" class="px-btn sm" id="btn-move-dir">Перенести</button>
                   <button type="button" class="px-btn sm" id="btn-open-dir" aria-label="Открыть папку с игрой">
                     <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
@@ -482,24 +486,28 @@
             </button>
           </div>
           <div class="dlg-body move-body">
+            <div class="path-field-wrap">
+              <label class="path-field-label" for="inst-path-input">Папка установки (можно вписать путь или выбрать в проводнике)</label>
+              <div class="path-input-group">
+                <input class="px-input path-input" id="inst-path-input" type="text" spellcheck="false" autocomplete="off" placeholder="C:\Users\...\AppData\Local\CopiMine\Game">
+                <button type="button" class="px-btn sm path-browse-btn" id="btn-inst-pick" title="Выбрать папку в проводнике" aria-label="Выбрать папку в проводнике">
+                  <svg class="ico" width="14" height="12"><use href="#i-folder"/></svg>
+                </button>
+              </div>
+            </div>
             <dl class="move-facts">
-              <div><dt>Папка</dt><dd id="inst-path-val">—</dd></div>
               <div><dt>Свободно</dt><dd id="inst-free-val">—</dd></div>
               <div><dt>Нужно</dt><dd id="inst-need-val">~1,8 ГБ (игра, моды и Java 25)</dd></div>
             </dl>
             <p class="move-note" id="inst-subfolder-note" hidden>В выбранной папке есть другие файлы — игра установится в подпапку <strong>CopiMine</strong>.</p>
             <p class="move-note" id="inst-existing-note" hidden>Обнаружена готовая сборка CopiMine — заново скачивать не придётся, античит и пути подстроятся автоматически.</p>
-            <p class="move-warn" id="inst-hint-note">Можно выбрать любой диск или указать папку, куда вы перенесли игру. Античит и Java 25 автоматически подстроятся под выбранный путь.</p>
+            <p class="move-warn" id="inst-hint-note">По умолчанию игра ставится на диск C:, но можно вписать любой путь или нажать на иконку папки справа. Античит и Java 25 подстроятся автоматически.</p>
             <div class="upd-error-box hidden" id="inst-error-box" role="alert">
               <span id="inst-error-text"></span>
             </div>
           </div>
           <div class="dlg-foot">
-            <button type="button" class="px-btn sm" id="btn-inst-pick">
-              <svg class="ico" width="13" height="11"><use href="#i-folder"/></svg>
-              <span>Выбрать папку…</span>
-            </button>
-            <div class="s-ctrl">
+            <div class="s-ctrl" style="margin-left:auto">
               <button type="button" class="px-btn sm" id="btn-inst-cancel">Отмена</button>
               <button type="button" class="px-btn-green" id="btn-inst-confirm"><span id="btn-inst-confirm-txt">Скачать и играть</span></button>
             </div>

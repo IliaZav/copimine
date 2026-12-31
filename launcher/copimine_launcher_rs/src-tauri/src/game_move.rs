@@ -423,10 +423,62 @@ pub fn is_existing_copimine_dir(path: &Path) -> bool {
 /// - If `picked` already contains a CopiMine installation, keeps it verbatim (never nests `\CopiMine`).
 /// - Otherwise, if `picked` is a drive root or non-empty unrelated folder, suggests `<picked>\CopiMine`.
 pub fn preview_install_dir(picked: &Path) -> InstallDirPreview {
+    preview_install_dir_raw(&picked.to_string_lossy(), true)
+}
+
+/// Validates either a user-typed path (`auto_subfolder = false`, kept verbatim while typing)
+/// or an Explorer-picked directory (`auto_subfolder = true`, appends `\CopiMine` for generic folders).
+pub fn preview_install_dir_raw(raw: &str, auto_subfolder: bool) -> InstallDirPreview {
     const FRESH_INSTALL_REQUIRED_BYTES: u64 = 1800 * 1024 * 1024; // ~1.8 GB (MC 26.4 + assets + Java 25 + mods)
-    let clean = strip_verbatim_prefix(picked);
+    let trimmed = raw.trim().trim_matches('"').trim();
+    if trimmed.is_empty() {
+        return InstallDirPreview {
+            ok: false,
+            path: String::new(),
+            drive_label: "диск".into(),
+            free_bytes: 0,
+            required_bytes: FRESH_INSTALL_REQUIRED_BYTES,
+            has_enough_space: false,
+            existing_install: false,
+            suggested_subfolder: false,
+            error: "Укажите путь к папке установки, например C:\\Games\\CopiMine.".into(),
+        };
+    }
+    let raw_path = PathBuf::from(trimmed);
+    if !raw_path.is_absolute() {
+        return InstallDirPreview {
+            ok: false,
+            path: trimmed.to_string(),
+            drive_label: "диск".into(),
+            free_bytes: 0,
+            required_bytes: FRESH_INSTALL_REQUIRED_BYTES,
+            has_enough_space: false,
+            existing_install: false,
+            suggested_subfolder: false,
+            error: "Укажите полный путь с буквой диска, например C:\\Games\\CopiMine.".into(),
+        };
+    }
+    let clean = strip_verbatim_prefix(&raw_path);
+    #[cfg(windows)]
+    {
+        let vol = volume_root_key(&clean);
+        if vol.is_empty() || !Path::new(&vol).exists() {
+            let lbl = if vol.is_empty() { "Указанный диск".to_string() } else { format!("Диск {}", vol.trim_end_matches('\\')) };
+            return InstallDirPreview {
+                ok: false,
+                path: clean.to_string_lossy().to_string(),
+                drive_label: drive_label(&clean),
+                free_bytes: 0,
+                required_bytes: FRESH_INSTALL_REQUIRED_BYTES,
+                has_enough_space: false,
+                existing_install: false,
+                suggested_subfolder: false,
+                error: format!("{} не найден. Проверьте букву диска.", lbl),
+            };
+        }
+    }
     let existing_direct = is_existing_copimine_dir(&clean);
-    let (target, suggested_subfolder) = if existing_direct {
+    let (target, suggested_subfolder) = if existing_direct || !auto_subfolder {
         (clean, false)
     } else {
         normalize_picked_move_target(&clean)
@@ -447,7 +499,7 @@ pub fn preview_install_dir(picked: &Path) -> InstallDirPreview {
             has_enough_space: false,
             existing_install,
             suggested_subfolder,
-            error: "Выберите отдельную папку, например E:\\Games\\CopiMine.".into(),
+            error: "Выберите отдельную папку, например C:\\Games\\CopiMine.".into(),
         };
     }
     if let Err(err) = probe_dir_writable(&target) {
@@ -1181,6 +1233,40 @@ mod tests {
         assert!(!p2.suggested_subfolder);
         assert_eq!(p2.required_bytes, 0);
         assert_eq!(resolve_normalized(Path::new(&p2.path)), resolve_normalized(&moved));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn v2027_default_dir_is_on_c_and_typed_path_handles_quotes_and_validation() {
+        let def = crate::config::default_game_dir();
+        let def_str = def.to_string_lossy();
+        assert!(
+            def_str.to_ascii_lowercase().ends_with("copimine\\game") || def_str.to_ascii_lowercase().ends_with("copimine/game"),
+            "default_game_dir should stay in local_data_dir/Game on C:, got: {}",
+            def_str
+        );
+
+        let root = mk_tmp("typed");
+        let target = root.join("CustomTypedDir");
+        // Surrounding quotes from Windows "Copy as path" must be stripped cleanly
+        let quoted = format!("  \"{}\"  ", target.to_string_lossy());
+        let p_ok = preview_install_dir_raw(&quoted, false);
+        assert!(p_ok.ok, "quoted absolute path must validate: {}", p_ok.error);
+        assert!(!p_ok.suggested_subfolder, "typed path must stay verbatim while typing");
+        assert_eq!(resolve_normalized(Path::new(&p_ok.path)), resolve_normalized(&target));
+
+        // Relative or empty paths must be rejected clearly
+        let p_rel = preview_install_dir_raw("Games\\CopiMine", false);
+        assert!(!p_rel.ok);
+        let p_empty = preview_install_dir_raw("   ", false);
+        assert!(!p_empty.ok);
+
+        // Forbidden root must be rejected
+        #[cfg(windows)]
+        {
+            let p_root = preview_install_dir_raw("C:\\", false);
+            assert!(!p_root.ok);
+        }
         let _ = fs::remove_dir_all(&root);
     }
 }

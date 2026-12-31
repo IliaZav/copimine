@@ -836,14 +836,27 @@ fn get_game_dir_info(state: State<'_, AppState>) -> serde_json::Value {
 }
 
 #[tauri::command]
-async fn pick_install_dir(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+async fn preview_install_dir(target_dir: String) -> Result<serde_json::Value, String> {
+    let preview = tokio::task::spawn_blocking(move || game_move::preview_install_dir_raw(&target_dir, false))
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": preview.ok, "preview": preview }))
+}
+
+#[tauri::command]
+async fn pick_install_dir(state: State<'_, AppState>, current_dir: Option<String>) -> Result<serde_json::Value, String> {
     if state.moving_game_dir.load(Ordering::SeqCst) {
         return Ok(serde_json::json!({ "ok": false, "message": "Дождитесь завершения переноса." }));
     }
     if state.runner.is_running() {
         return Ok(serde_json::json!({ "ok": false, "message": "Закройте Minecraft перед выбором папки." }));
     }
-    let cur = PathBuf::from(state.config.get().game_dir);
+    let cur = current_dir
+        .as_deref()
+        .map(|s| s.trim().trim_matches('"').trim())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(state.config.get().game_dir));
     let picked = tokio::task::spawn_blocking(move || {
         let mut dlg = rfd::FileDialog::new();
         if let Some(start) = game_move::nearest_existing_ancestor(&cur)
@@ -872,18 +885,21 @@ fn confirm_install_dir(state: State<'_, AppState>, target_dir: String) -> serde_
     if state.runner.is_running() {
         return serde_json::json!({ "ok": false, "error": "running", "message": "Закройте Minecraft перед сменой папки." });
     }
-    let raw = PathBuf::from(target_dir.trim());
-    let dest = game_move::strip_verbatim_prefix(&raw);
-    if game_move::is_forbidden_root(&dest) {
+    let preview = game_move::preview_install_dir_raw(&target_dir, false);
+    if !preview.ok {
+        let err_msg = if preview.error.is_empty() {
+            "Неподходящая папка установки.".to_string()
+        } else {
+            preview.error.clone()
+        };
         return serde_json::json!({
             "ok": false,
-            "error": "forbidden_root",
-            "message": "Выберите отдельную папку, например E:\\Games\\CopiMine."
+            "error": "invalid_dir",
+            "message": err_msg,
+            "preview": preview
         });
     }
-    if let Err(err) = game_move::probe_dir_writable(&dest) {
-        return serde_json::json!({ "ok": false, "error": "not_writable", "message": err });
-    }
+    let dest = PathBuf::from(&preview.path);
     let p = dest.to_string_lossy().to_string();
     match state.config.set_game_dir(&p) {
         Ok(updated) => {
@@ -898,6 +914,7 @@ fn confirm_install_dir(state: State<'_, AppState>, target_dir: String) -> serde_
                 "ok": true,
                 "path": updated.game_dir,
                 "info": info,
+                "existingInstall": preview.existing_install,
                 "settings": updated.to_ui_json()
             })
         }
@@ -1651,6 +1668,7 @@ pub fn run() {
             respond_crash_consent,
             save_settings,
             get_game_dir_info,
+            preview_install_dir,
             pick_install_dir,
             confirm_install_dir,
             choose_game_dir,

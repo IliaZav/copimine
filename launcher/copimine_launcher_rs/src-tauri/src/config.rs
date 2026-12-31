@@ -124,9 +124,6 @@ pub fn local_data_dir() -> PathBuf {
 }
 
 pub fn default_game_dir() -> PathBuf {
-    if cfg!(windows) && Path::new("D:\\").exists() {
-        return PathBuf::from("D:\\Games\\CopiMine");
-    }
     local_data_dir().join("Game")
 }
 

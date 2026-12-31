@@ -1105,6 +1105,24 @@
       sendLauncherPresence: $('set-launcher-presence') ? $('set-launcher-presence').checked : true,
       p2pEnabled: $('set-p2p-enabled') ? $('set-p2p-enabled').checked : true,
     };
+    const typedGameDir = String($('set-gamedir')?.value || '').trim();
+    const curGameDir = String(state.settings?.gameDir || '').trim();
+    if (typedGameDir && typedGameDir !== curGameDir && typeof getApi().confirm_install_dir === 'function') {
+      try {
+        const dirRes = await getApi().confirm_install_dir(typedGameDir);
+        if (!dirRes || !dirRes.ok) {
+          showToast('error', 'Некорректная папка игры', dirRes?.message || 'Укажите существующий путь на диске.');
+          return;
+        }
+        state.settings.gameDir = dirRes.path || typedGameDir;
+        if ($('set-gamedir')) $('set-gamedir').value = state.settings.gameDir;
+        refreshGameDirInfo();
+      } catch (err) {
+        showToast('error', 'Ошибка папки игры', err?.message || String(err));
+        return;
+      }
+    }
+
     const prevRam = Number(state.settings?.ramGb || 6);
     const prevTheme = String(state.settings?.themeOverride || 'auto');
     state.settings = { ...state.settings, ...patch };
@@ -1128,10 +1146,16 @@
     if (closeAfter) closeModals();
   }
 
-  function renderInstallDirModal(errText) {
+  let installDirCheckTimer = null;
+  let installDirReqSeq = 0;
+
+  function renderInstallDirModal(errText, syncInput = true) {
     const p = state.installDirPreview;
     if (!p) return;
-    if ($('inst-path-val')) $('inst-path-val').textContent = p.path || state.settings.gameDir || '—';
+    const inp = $('inst-path-input');
+    if (inp && syncInput) {
+      inp.value = p.path || state.settings.gameDir || '';
+    }
     if ($('inst-free-val')) $('inst-free-val').textContent = p.freeBytes ? `${fmtBytesRu(p.freeBytes)} (${p.driveLabel || 'диск'})` : '—';
     if ($('inst-need-val')) {
       $('inst-need-val').textContent = p.existingInstall
@@ -1149,29 +1173,57 @@
     if ($('btn-inst-confirm')) $('btn-inst-confirm').disabled = !p.ok;
   }
 
-  async function pickInstallFolderInModal() {
+  async function validateTypedInstallPath(rawPath) {
+    const seq = ++installDirReqSeq;
     try {
-      const res = await getApi().pick_install_dir?.();
-      if (!res || res.cancelled) return;
-      if (res.preview) {
+      const res = await getApi().preview_install_dir?.(rawPath);
+      if (seq !== installDirReqSeq) return null;
+      if (res && res.preview) {
         state.installDirPreview = res.preview;
-        renderInstallDirModal('');
-      } else if (res.message) {
-        renderInstallDirModal(res.message);
+        renderInstallDirModal('', false);
+        return res.preview;
       }
     } catch (err) {
-      renderInstallDirModal(err?.message || String(err));
+      if (seq === installDirReqSeq) renderInstallDirModal(err?.message || String(err), false);
+    }
+    return null;
+  }
+
+  function onInstallPathInputChanged() {
+    const val = $('inst-path-input')?.value || '';
+    clearTimeout(installDirCheckTimer);
+    installDirCheckTimer = setTimeout(() => { validateTypedInstallPath(val); }, 200);
+  }
+
+  async function pickInstallFolderInModal() {
+    try {
+      const currentVal = ($('inst-path-input')?.value || '').trim();
+      const res = await getApi().pick_install_dir?.(currentVal || null);
+      if (!res || res.cancelled) return;
+      if (res.preview) {
+        clearTimeout(installDirCheckTimer);
+        state.installDirPreview = res.preview;
+        renderInstallDirModal('', true);
+      } else if (res.message) {
+        renderInstallDirModal(res.message, false);
+      }
+    } catch (err) {
+      renderInstallDirModal(err?.message || String(err), false);
     }
   }
 
   async function confirmInstallDirAndPlay() {
-    const p = state.installDirPreview;
-    if (!p || !p.ok) return;
+    clearTimeout(installDirCheckTimer);
+    const typed = ($('inst-path-input')?.value || state.installDirPreview?.path || '').trim();
+    if (!typed) {
+      renderInstallDirModal('Укажите путь к папке установки.', false);
+      return;
+    }
     if ($('btn-inst-confirm')) $('btn-inst-confirm').disabled = true;
     try {
-      const res = await getApi().confirm_install_dir?.(p.path);
+      const res = await getApi().confirm_install_dir?.(typed);
       if (res && res.ok) {
-        const newDir = res.path || p.path;
+        const newDir = res.path || typed;
         state.settings.gameDir = newDir;
         state.settings.gameDirConfirmed = true;
         if ($('set-gamedir')) $('set-gamedir').value = newDir;
@@ -1179,10 +1231,11 @@
         closeModals();
         await proceedLaunchGame();
       } else {
-        renderInstallDirModal(res?.message || 'Не удалось сохранить папку установки.');
+        if (res?.preview) state.installDirPreview = res.preview;
+        renderInstallDirModal(res?.message || 'Не удалось сохранить папку установки.', false);
       }
     } catch (err) {
-      renderInstallDirModal(err?.message || String(err));
+      renderInstallDirModal(err?.message || String(err), false);
     }
   }
 
@@ -1537,6 +1590,13 @@
     });
     $('btn-close-move')?.addEventListener('click', () => {
       if (!state.moveProgress?.active) openModal('ov-settings');
+    });
+    $('inst-path-input')?.addEventListener('input', onInstallPathInputChanged);
+    $('inst-path-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); confirmInstallDirAndPlay(); }
+    });
+    $('set-gamedir')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); saveSettingsFromForm(false); }
     });
     $('btn-inst-pick')?.addEventListener('click', pickInstallFolderInModal);
     $('btn-inst-confirm')?.addEventListener('click', confirmInstallDirAndPlay);

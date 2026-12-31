@@ -1,0 +1,201 @@
+/* CopiMine Admin Launcher & Mod Releases (#admin/launcher) */
+.cm-lnch-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+@media (max-width: 960px) {
+  .cm-lnch-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .cm-lnch-kpis { grid-template-columns: 1fr; }
+}
+.cm-lnch-kpi {
+  padding: 16px 18px;
+  background: #1a1e24 url('/assets/px-20261222/tex-panel.png') repeat;
+  background-size: 64px 64px;
+  border: 6px solid transparent;
+  border-image: url('/assets/px-20261222/b-panel.png') 3 / 6px / 0 stretch;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.34);
+}
+.cm-lnch-kpi.is-warn {
+  border-image-source: url('/assets/px-20261222/b-panel-warn.png');
+}
+.cm-lnch-kpi.is-em {
+  border-image-source: url('/assets/px-20261222/b-panel-em.png');
+}
+.cm-lnch-kpi span {
+  display: block;
+  font-size: 12px;
+  color: #9bb0b8;
+  margin-bottom: 6px;
+}
+.cm-lnch-kpi strong {
+  display: block;
+  font-size: 26px;
+  line-height: 1.1;
+  color: #f4faf7;
+}
+.cm-lnch-kpi small {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #7d929b;
+}
+
+.cm-lnch-cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+.cm-lnch-card {
+  padding: 18px 20px;
+  background: #1a1e24 url('/assets/px-20261222/tex-panel.png') repeat;
+  background-size: 64px 64px;
+  border: 6px solid transparent;
+  border-image: url('/assets/px-20261222/b-panel.png') 3 / 6px / 0 stretch;
+  box-shadow: 0 6px 0 rgba(0, 0, 0, 0.34);
+}
+.cm-lnch-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.cm-lnch-card-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+.cm-lnch-card-head p {
+  margin: 0;
+  font-size: 13px;
+  color: #9bb0b8;
+}
+.cm-lnch-active-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(108, 217, 78, 0.14);
+  border: 2px solid #59b842;
+  font-size: 12px;
+  color: #d6ffd0;
+}
+.cm-lnch-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: end;
+  padding: 14px;
+  margin-bottom: 14px;
+  background: rgba(9, 12, 16, 0.45);
+  border: 2px solid #2d3742;
+}
+.cm-lnch-form .cm-lnch-wide {
+  grid-column: 1 / -1;
+}
+.cm-lnch-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: #b7c8cf;
+}
+.cm-lnch-form input[type="text"],
+.cm-lnch-form input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+.cm-lnch-progress {
+  grid-column: 1 / -1;
+  height: 12px;
+  background: #0d1115;
+  border: 2px solid #2c3540;
+  overflow: hidden;
+}
+.cm-lnch-progress > i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: #6cd94e;
+  transition: width 0.12s linear;
+}
+.cm-lnch-table-wrap {
+  overflow-x: auto;
+}
+.cm-lnch-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.cm-lnch-table th,
+.cm-lnch-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #29333d;
+  text-align: left;
+  vertical-align: middle;
+}
+.cm-lnch-table th {
+  color: #8ea1a8;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.cm-lnch-sha {
+  font-family: monospace;
+  font-size: 11px;
+  color: #9dc5d1;
+}
+.cm-lnch-split {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: 18px;
+}
+@media (max-width: 980px) {
+  .cm-lnch-split { grid-template-columns: 1fr; }
+}
+.cm-lnch-dist-list {
+  display: grid;
+  gap: 10px;
+}
+.cm-lnch-dist-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: rgba(9, 12, 16, 0.45);
+  border: 1px solid #2a343e;
+  font-size: 12px;
+}
+.cm-lnch-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.cm-lnch-ev-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  font-size: 11px;
+  border: 1px solid #3c4b58;
+  background: #141a20;
+}
+.cm-lnch-ev-badge.is-danger {
+  border-color: #d9534f;
+  background: rgba(217, 83, 79, 0.18);
+  color: #ffb8b5;
+}
+.cm-lnch-ev-badge.is-ok {
+  border-color: #5cb85c;
+  background: rgba(92, 184, 92, 0.16);
+  color: #c8ffc4;
+}
+.cm-lnch-ev-badge.is-warn {
+  border-color: #f0ad4e;
+  background: rgba(240, 173, 78, 0.16);
+  color: #ffe2b3;
+}

@@ -1274,6 +1274,7 @@ fn read_installed_visual(path: &Path) -> (Option<String>, Option<String>) {
     (None, icon_data_url)
 }
 
+#[cfg(test)]
 fn list_installed_for_types(game_dir: &Path, types: &[&str]) -> Vec<InstalledItem> {
     let mut out = Vec::new();
     for ptype in types {
@@ -1309,6 +1310,7 @@ fn list_installed_for_types(game_dir: &Path, types: &[&str]) -> Vec<InstalledIte
     out
 }
 
+#[cfg(test)]
 pub fn list_installed(game_dir: &Path, project_type: &str) -> Vec<InstalledItem> {
     if project_type == "all" || project_type.trim().is_empty() {
         list_installed_for_types(game_dir, ALL_PROJECT_TYPES)

@@ -101,36 +101,6 @@ fn write_json_value(path: &Path, val: &serde_json::Value) {
     }
 }
 
-fn cached_sha256_matches(cache_path: &Path, dest: &Path, expected_hex: &str) -> bool {
-    let Some((sz, mt)) = file_sig(dest) else {
-        return false;
-    };
-    let key = dest.to_string_lossy().to_string();
-    let expected = expected_hex.to_ascii_lowercase();
-    let mut map = read_json_map(cache_path);
-    if let Some(entry) = map.get(&key).and_then(|v| v.as_object()) {
-        if entry.get("size").and_then(|x| x.as_u64()) == Some(sz)
-            && entry.get("mtime").and_then(|x| x.as_str()) == Some(mt.to_string().as_str())
-            && entry.get("sha256").and_then(|x| x.as_str()) == Some(expected.as_str())
-        {
-            return true;
-        }
-    }
-    let Ok(actual) = crate::anticheat::sha256_file(dest) else {
-        return false;
-    };
-    map.insert(
-        key,
-        serde_json::json!({
-            "size": sz,
-            "mtime": mt.to_string(),
-            "sha256": actual,
-        }),
-    );
-    write_json_value(cache_path, &serde_json::Value::Object(map));
-    actual == expected
-}
-
 pub async fn sync_required_mods(
     api: &ApiClient,
     game_dir: &Path,
@@ -676,14 +646,22 @@ impl GameRunner {
             let r_async = runner_watch.clone();
             let rest_async = restore_watch.clone();
             rt_watch.spawn(async move {
-                let (_, enf) = crate::security_report::record_and_enforce(&a, &account, &mv, true, &[v.clone()]).await;
+                let severe = crate::anticheat::is_severe_live_ban_violation(&v);
+                let enf = if severe {
+                    let (_, res) = crate::security_report::record_and_enforce(&a, &account, &mv, true, &[v.clone()]).await;
+                    res
+                } else {
+                    let _ = crate::security_report::record(&a, &account, &mv, true, &[v.clone()]).await;
+                    None
+                };
                 let (title, msg, appeal_code, appeal_url, action) = match enf {
                     Some(ref res) if res.action == "banned" && !res.appeal_code.is_empty() => {
                         let _ = crate::security_report::save_local_appeal_bundle(&res.appeal_code, &mv, &[v]);
                         let url = format!("https://copimine.ru/#appeal?code={}", res.appeal_code);
+                        let detail = if res.reason.trim().is_empty() { base_msg.clone() } else { format!("{} ({})", base_msg, res.reason.trim()) };
                         (
                             "Аккаунт заблокирован античитом".to_string(),
-                            format!("{} · Код апелляции: {}", base_msg, res.appeal_code),
+                            format!("{} · Код апелляции: {}", detail, res.appeal_code),
                             res.appeal_code.clone(),
                             url,
                             res.action.clone(),
@@ -691,7 +669,11 @@ impl GameRunner {
                     }
                     Some(ref res) if res.action == "supreme_kick" => (
                         "Сработал античит (высший админ)".to_string(),
-                        format!("{} · Сессия остановлена без бана (защита высшего администратора).", base_msg),
+                        format!(
+                            "{}{} · Сессия остановлена без бана (защита высшего администратора).",
+                            base_msg,
+                            if res.reason.trim().is_empty() { String::new() } else { format!(" ({})", res.reason.trim()) }
+                        ),
                         String::new(),
                         String::new(),
                         res.action.clone(),
@@ -840,14 +822,30 @@ impl GameRunner {
                         .join("; ");
                     let base_msg = format!("Игра остановлена античитом: {}", details);
                     console.anticheat(format!("RUNTIME: {}", base_msg));
-                    let (_, enf) = crate::security_report::record_and_enforce(
-                        api,
-                        &account_id,
-                        &security_mod_version,
-                        true,
-                        &rt_violations,
-                    )
-                    .await;
+                    let has_severe = rt_violations
+                        .iter()
+                        .any(crate::anticheat::is_severe_live_ban_violation);
+                    let enf = if has_severe {
+                        let (_, res) = crate::security_report::record_and_enforce(
+                            api,
+                            &account_id,
+                            &security_mod_version,
+                            true,
+                            &rt_violations,
+                        )
+                        .await;
+                        res
+                    } else {
+                        let _ = crate::security_report::record(
+                            api,
+                            &account_id,
+                            &security_mod_version,
+                            true,
+                            &rt_violations,
+                        )
+                        .await;
+                        None
+                    };
                     let (title, message, appeal_code, appeal_url, action) = match enf {
                         Some(ref res) if res.action == "banned" && !res.appeal_code.is_empty() => {
                             let _ = crate::security_report::save_local_appeal_bundle(
@@ -856,9 +854,14 @@ impl GameRunner {
                                 &rt_violations,
                             );
                             let url = format!("https://copimine.ru/#appeal?code={}", res.appeal_code);
+                            let detail = if res.reason.trim().is_empty() {
+                                base_msg.clone()
+                            } else {
+                                format!("{} ({})", base_msg, res.reason.trim())
+                            };
                             (
                                 "Аккаунт заблокирован античитом".to_string(),
-                                format!("{} · Код апелляции: {}", base_msg, res.appeal_code),
+                                format!("{} · Код апелляции: {}", detail, res.appeal_code),
                                 res.appeal_code.clone(),
                                 url,
                                 res.action.clone(),
@@ -866,7 +869,15 @@ impl GameRunner {
                         }
                         Some(ref res) if res.action == "supreme_kick" => (
                             "Сработал античит (высший админ)".to_string(),
-                            format!("{} · Сессия остановлена без бана (защита высшего администратора).", base_msg),
+                            format!(
+                                "{}{} · Сессия остановлена без бана (защита высшего администратора).",
+                                base_msg,
+                                if res.reason.trim().is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" ({})", res.reason.trim())
+                                }
+                            ),
                             String::new(),
                             String::new(),
                             res.action.clone(),

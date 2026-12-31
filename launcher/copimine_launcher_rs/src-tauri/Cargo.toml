@@ -1,6 +1,6 @@
 [package]
 name = "copimine-launcher-rs"
-version = "2.0.22"
+version = "2.0.23"
 description = "Official CopiMine Rust/Tauri v2 desktop launcher for Minecraft Java 26.4 + Fabric"
 authors = ["CopiMine"]
 edition = "2021"

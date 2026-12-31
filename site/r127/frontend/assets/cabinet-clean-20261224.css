@@ -1,0 +1,63 @@
+/* Clean Cabinet Layout, Promos Tab Badge & Admin Agent Tokens (2026-12-24) */
+.tabs a.cm-promos-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cm-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  background: #3cb971;
+  color: #06140c;
+  font: 700 10.5px/1 'Monocraft', monospace;
+  border: 1px solid #0a2415;
+}
+
+/* Declutter account overview — keep calm breathable spacing, no duplicate promo banners */
+.cm-wrapped-teaser {
+  margin: 14px 0 !important;
+  padding: 12px 16px !important;
+  background: #141c20 !important;
+  border: 2px solid #28363e !important;
+}
+.v71-account-grid {
+  gap: 16px !important;
+}
+.v71-balances {
+  gap: 14px !important;
+}
+.v71-balance-main, .v71-balance-cm {
+  padding: 18px !important;
+}
+
+/* Owner Agent API Tokens Panel inside #admin/launcher */
+.cm-agt-wrap {
+  margin-top: 22px;
+  padding: 18px;
+  background: rgba(16, 20, 26, 0.9);
+  border: 2px solid #2a313d;
+  color: #e6ecf2;
+}
+.cm-agt-wrap h3 { margin: 0 0 6px; font-size: 16px; color: #fff; }
+.cm-agt-form {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 12px 0 14px;
+}
+.cm-agt-scopes {
+  display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 12px; color: #c8dad2;
+}
+.cm-agt-scopes label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+.cm-agt-raw {
+  padding: 10px 12px; margin: 10px 0;
+  background: #0f1f16; border: 2px solid #3cb971; color: #9effc2;
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+}
+.cm-agt-raw code { word-break: break-all; font-size: 12px; }
+.cm-agt-tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cm-agt-tbl th, .cm-agt-tbl td {
+  text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(255,255,255,.07);
+}
+.cm-agt-tbl th { color: #8e9aac; font-size: 11px; text-transform: uppercase; }

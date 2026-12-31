@@ -1,0 +1,254 @@
+/* CopiMine R129 — Admin BlueMap Interactive Player Heads & Hovercard Layer
+ * Loaded ONLY inside /maps/private/{version}/settings.json["styles"] (never on public map).
+ */
+
+.bm-marker-player {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+  display: inline-flex !important;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform-origin: center center;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), filter 150ms ease;
+  outline: none;
+}
+
+.bm-marker-player img {
+  width: 30px !important;
+  height: 30px !important;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 5px;
+  border: 2px solid #3ee89e;
+  background: #0d1419;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65);
+  display: block;
+}
+
+.bm-marker-player.cm129-tripping img {
+  border-color: #c882ff;
+  box-shadow: 0 3px 12px rgba(176, 86, 255, 0.55);
+}
+
+.bm-marker-player.cm129-vanished img {
+  border-color: #f3c464;
+  opacity: 0.82;
+}
+
+.bm-marker-player:hover,
+.bm-marker-player:focus-visible {
+  transform: scale(1.16);
+  z-index: 40;
+}
+
+.bm-marker-player:focus-visible img {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.bm-marker-player .bm-player-name {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(11, 17, 22, 0.92);
+  border: 1px solid rgba(130, 175, 162, 0.34);
+  color: #f2f8f5;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-shadow: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.bm-marker-player.cm129-tripping .bm-player-name {
+  border-color: rgba(200, 130, 255, 0.55);
+  color: #f3e4ff;
+}
+
+/* Interactive WCAG 1.4.13 Hovercard (Popover API + smooth @starting-style) */
+#cm129-bm-hovercard {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 9999;
+  width: 286px;
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(138, 186, 170, 0.32);
+  background: #10171c;
+  color: #eef6f2;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.4;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.62);
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    overlay 140ms allow-discrete,
+    display 140ms allow-discrete;
+}
+
+#cm129-bm-hovercard.is-open,
+#cm129-bm-hovercard:popover-open {
+  display: block;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  #cm129-bm-hovercard.is-open,
+  #cm129-bm-hovercard:popover-open {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+#cm129-bm-hovercard:not(.is-open):not(:popover-open) {
+  display: none;
+}
+
+.cm129-hc-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid rgba(154, 188, 178, 0.16);
+}
+
+.cm129-hc-head img {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  border: 1px solid rgba(62, 232, 158, 0.45);
+  background: #0a1014;
+  image-rendering: pixelated;
+  flex: none;
+}
+
+.cm129-hc-title {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cm129-hc-name {
+  font-size: 14px;
+  font-weight: 650;
+  color: #f4faf7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm129-hc-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #99b5ac;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm129-hc-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 9px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cm129-hc-stat {
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #151f26;
+  color: #d7eae3;
+}
+
+.cm129-hc-stat span {
+  display: block;
+  font-size: 10.5px;
+  color: #89a59c;
+}
+
+.cm129-hc-stat strong {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: #f1f8f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm129-hc-trip {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #191627;
+  border: 1px solid rgba(200, 130, 255, 0.36);
+  color: #edd8ff;
+  font-size: 11.5px;
+}
+
+.cm129-hc-trip.is-sober {
+  background: #131c22;
+  border-color: rgba(146, 178, 170, 0.16);
+  color: #9eb5ae;
+}
+
+.cm129-hc-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cm129-hc-btn {
+  appearance: none;
+  border: 1px solid rgba(154, 188, 178, 0.24);
+  background: #18232b;
+  color: #e6f2ed;
+  border-radius: 7px;
+  padding: 7px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: center;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cm129-hc-btn:hover,
+.cm129-hc-btn:focus-visible {
+  background: #22323d;
+  border-color: rgba(62, 232, 158, 0.55);
+  outline: none;
+}
+
+.cm129-hc-btn.is-primary {
+  grid-column: 1 / -1;
+  background: #1c7c54;
+  border-color: #36d48f;
+  color: #f4fff9;
+}
+
+.cm129-hc-btn.is-primary:hover,
+.cm129-hc-btn.is-primary:focus-visible {
+  background: #239666;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-marker-player,
+  #cm129-bm-hovercard,
+  .cm129-hc-btn {
+    transition: none !important;
+  }
+}

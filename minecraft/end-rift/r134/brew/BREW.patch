@@ -1,0 +1,267 @@
+--- a/src/me/copimine/fabric/brew/BrewEngineering.java
++++ b/src/me/copimine/fabric/brew/BrewEngineering.java
+@@ -68,7 +68,12 @@
+     static void send(ServerPlayer p,Status s){if(ServerPlayNetworking.canSend(p,Status.ID))ServerPlayNetworking.send(p,s);}
+     static void act(ServerPlayer p,BlockPos hit,boolean edit){if(!mayUse(p)){send(p,new Status(false,false,p.level().getGameTime(),""));return;}
+         long now=p.level().getGameTime();if(now-clicks.getOrDefault(p.getUUID(),-1000L)<3)return;clicks.put(p.getUUID(),now);
+-        var lab=BrewLabModule.instance();if(!edit&&hit!=null&&lab!=null){var s=lab.stillAt(hit);if(s!=null&&s.level==p.level()&&s.commissioned)pinned.put(p.getUUID(),s.anchor());else if(BrewGraph.isCauldron(p.level().getBlockState(hit)))pinned.put(p.getUUID(),hit);}
++        var lab=BrewLabModule.instance();if(!edit&&hit!=null&&lab!=null){
++            var s=lab.stillAt(hit);
++            if(s!=null&&s.level==p.level()&&s.commissioned)pinned.put(p.getUUID(),s.anchor());
++            else {var topo=BrewFactoryInspection.locate(p.level(),hit);
++                if(topo!=null)pinned.put(p.getUUID(),topo.anchor());else pinned.remove(p.getUUID());}
++        }
+         if(edit&&hit!=null&&p.distanceToSqr(Vec3.atCenterOf(hit))<8*8)ghostOrigins.put(p.getUUID(),hit.above());
+         snapshot(p,!edit);}
+     static void snapshot(ServerPlayer p,boolean menu){
+@@ -76,8 +81,14 @@
+         var pin=pinned.get(p.getUUID());if(pin!=null&&(p.distanceToSqr(Vec3.atCenterOf(pin))>20*20||!level.hasChunkAt(pin))){pinned.remove(p.getUUID());pin=null;}
+         var hit=p.pick(6,1,false);var target=hit instanceof BlockHitResult bh&&hit.getType()==HitResult.Type.BLOCK?bh.getBlockPos():p.blockPosition();
+         BrewLabModule.Still s=lab==null?null:lab.stillAt(pin!=null?pin:target);
+-        if(s!=null&&(s.level!=level||!s.commissioned))s=null;if(s==null&&lab!=null)s=lab.nearestStill(level,pin!=null?pin:target,8);
+-        var seed=s!=null?s.anchor():pin!=null?pin:target;var topo=s!=null?s.topo:level.hasChunkAt(seed)&&BrewGraph.isCauldron(level.getBlockState(seed))?BrewGraph.scan(level,seed):null;
++        if(s!=null&&(s.level!=level||!s.commissioned))s=null;
++        var seed=s!=null?s.anchor():pin!=null?pin:target;
++        // A deliberately selected dormant vat takes precedence over an unrelated running factory.
++        var topo=s!=null?s.topo:level.hasChunkAt(seed)&&BrewGraph.isCauldron(level.getBlockState(seed))?BrewGraph.scan(level,seed):null;
++        if(topo==null&&s==null&&lab!=null&&pin==null){
++            s=lab.nearestStill(level,target,8);
++            if(s!=null&&s.commissioned){seed=s.anchor();topo=s.topo;}else s=null;
++        }
+         var o=new JsonObject();o.addProperty("dimension",level.dimension().toString());o.addProperty("anchor",seed.asLong());o.addProperty("active",s!=null&&s.commissioned);o.addProperty("tick",now);o.addProperty("preset",p.getMainHandItem().get(DataComponents.CUSTOM_DATA).copyTag().getIntOr("cm_engineer_preset",0));
+         var gh=ghostOrigins.get(p.getUUID());if(gh!=null&&p.distanceToSqr(Vec3.atCenterOf(gh))<24*24)o.addProperty("origin",gh.asLong());
+ 
+@@ -88,12 +99,18 @@
+         var n=new JsonArray();n.add(p.asLong());n.add(BuiltInRegistries.BLOCK.getKey(l.getBlockState(p).getBlock()).toString());n.add(role);n.add(issue);arr.add(n);}
+     static void describe(JsonObject o,ServerLevel l,BrewLabModule.Still s,BrewGraph.Topology t){
+         var nodes=new JsonArray();var known=new LinkedHashSet<BlockPos>();var a=t.anchor();o.addProperty("anchor",a.asLong());o.add("nodes",nodes);
+-        for(var e:t.vats())node(nodes,known,l,e,"vat",""); for(var e:t.heatBeds())node(nodes,known,l,e,"heat","");
++        var service=BrewFactoryInspection.service(l,t);
++        var start=BrewFactoryInspection.startPoint(l,t);
++        if(start!=null)o.addProperty("service",start.asLong());
++        if(service!=null)node(nodes,known,l,service.pos(),"service","Люк: Shift+ПКМ железным слитком; после запуска через него подаётся сырьё.");
++        for(var e:t.vats())node(nodes,known,l,e,"vat",BrewGraph.waterLevel(l.getBlockState(e))==0?"Нет воды":"");
++        for(var e:t.heatBeds())node(nodes,known,l,e,"heat","");
++        if(t.heatBeds().isEmpty())for(var e:t.vats())node(nodes,known,l,e.below(),"heat_missing","Поставь магму или горящий источник жара под котёл.");
+         node(nodes,known,l,t.valvePos(),t.hasPhysicalValve()?"valve":"tap","");node(nodes,known,l,t.barrelPos(),"receiver","");node(nodes,known,l,t.powderPos(),"tray","");node(nodes,known,l,t.pressPos(),"press","");node(nodes,known,l,t.rackPos(),"rack","");
+         for(var e:t.exhausts())node(nodes,known,l,e.pos(),"exhaust","");for(var e:t.pipes())node(nodes,known,l,e,"pipe","");for(var e:t.shell())node(nodes,known,l,e,"shell","");
+         var outs=new ArrayList<BlockPos>();for(var pos:new BlockPos[]{t.barrelPos(),t.rackPos(),t.pressPos(),t.powderPos()})if(pos!=null)outs.add(pos);
+         var roots=new ArrayList<BlockPos>(t.vats());roots.addAll(t.shell());var flow=StillFlow.trace(roots,t.pipes(),outs);var edges=new JsonArray();for(var edge:flow.edges()){if(edges.size()>=96)break;var q=new JsonArray();q.add(edge.a().asLong());q.add(edge.b().asLong());q.add(edge.carries());edges.add(q);}o.add("edges",edges);
+-        int wet=0;for(var v:t.vats())if(l.getBlockState(v).is(Blocks.WATER_CAULDRON))wet++;o.addProperty("vats",t.vatCount());o.addProperty("wet",wet);o.addProperty("pipes",t.pipeSpan());o.addProperty("cool",t.pipeCoolingBonus());o.addProperty("purity",t.pipePurityBonus());o.addProperty("fuelSave",t.fuelEfficiency());o.addProperty("exhaust",t.exhausts().size());o.addProperty("pressure",s==null?0:s.pressure);o.addProperty("heat",s==null?0:s.temperature);o.addProperty("fuel",s==null?0:s.fuelTicks);o.addProperty("open",s!=null&&s.valveOpen);
++        int wet=0;for(var v:t.vats())if(l.getBlockState(v).is(Blocks.WATER_CAULDRON))wet++;o.addProperty("vats",t.vatCount());o.addProperty("wet",wet);o.addProperty("pipes",t.pipeSpan());o.addProperty("cool",t.pipeCoolingBonus());o.addProperty("purity",t.pipePurityBonus());o.addProperty("fuelSave",t.fuelEfficiency());o.addProperty("exhaust",t.exhausts().size());o.addProperty("pressure",s==null?0:s.pressure);o.addProperty("heat",s==null?0:s.temperature);o.addProperty("fuel",s==null?0:s.fuelTicks);o.addProperty("open",s==null?t.hasPhysicalValve()&&t.valveOpenFromWorld():s.valveOpen);
+         BrewContracts.Card exact=null;String suspension="";int assigned=0;
+         if(s!=null)for(var g:l.getEntitiesOfClass(CopperGolem.class,new AABB(a).inflate(16))){var c=BrewContracts.read(g);if(c!=null&&c.anchor()==a.asLong()&&c.dimension().equals(BrewContracts.dimension(l))){assigned++;if(exact==null){exact=c;suspension=BrewContracts.check(c,l,s);o.addProperty("soot",BrewSoot.percent(g));}}}
+         BlockPos supply=exact==null?null:BlockPos.of(exact.input()),output=exact==null?null:BlockPos.of(exact.output()),suggestion=null;
+@@ -106,10 +123,12 @@
+         // Look only at the loaded local envelope. A pipe immediately behind one missing connector is specifically diagnosable.
+         for(var from:new ArrayList<>(known)){if(!t.vats().contains(from)&&!t.pipes().contains(from)&&!t.shell().contains(from))continue;
+           for(var dir:Direction.values()){var gap=from.relative(dir);var after=gap.relative(dir);if(known.contains(gap)||known.contains(after)||!l.hasChunkAt(after)||!l.hasChunkAt(gap)||!l.getBlockState(gap).isAir())continue;
+-           var b=l.getBlockState(after);if(!BrewGraph.isThinPipe(b)&&!BrewGraph.isBarrel(b)&&!BrewGraph.isPressBlock(b))continue;
+-           node(nodes,known,l,after,"broken","Модуль отделён одним пропущенным блоком");node(nodes,known,l,gap,"gap","Нужен соединитель, например громоотвод");errors++;}}
++           var b=l.getBlockState(after);if(!BrewGraph.isThinPipe(b)&&!BrewGraph.isBarrel(b)&&!BrewGraph.isPressBlock(b)&&!BrewGraph.isPowderTray(b)&&!BrewGraph.isPhysicalValve(b))continue;
++           boolean lever=BrewGraph.isPhysicalValve(b);
++           node(nodes,known,l,after,"broken",lever?"Клапан не связан с котлом. Переставь рычаг на корпус или трубу.":"Модуль отделён одним пропущенным блоком");node(nodes,known,l,gap,"gap",lever?"Клапан должен прилегать к установке":"Нужен соединитель, например громоотвод");errors++;}}
+         if(s!=null)for(var g:l.getEntitiesOfClass(CopperGolem.class,new AABB(a).inflate(16))){var ws=BrewLabModule.instance().golemManager().workerState(g.getUUID());if(ws!=null&&a.equals(ws.anchor)){o.addProperty("golem",g.blockPosition().asLong());o.addProperty("job",ws.task.name());if(ws.workPos!=null)o.addProperty("work",ws.workPos.asLong());break;}}
+         String sizeIssue=s!=null?s.boundsProblem:BrewGraph.limitReason(l,t);
+-        o.addProperty("why",sizeIssue!=null?sizeIssue:!suspension.isEmpty()?suspension:supply==null?(suggestion==null?"Нет места для сундука: освободи прямую линию в 1–3 блоках":"Нет назначения. Железом: голем, котёл, подача, выход, голем"):errors>0?"Есть неподключённые или резервные элементы":wet==0?"Для работы налей воду в котёл":outs.isEmpty()?"Нет выхода для продукта":"Связи исправны");}
++        String readiness=s==null||!s.commissioned?BrewFactoryInspection.activationHint(l,t):null;
++        o.addProperty("why",sizeIssue!=null?sizeIssue:readiness!=null?readiness:wet==0?"Для работы налей воду в котёл":!suspension.isEmpty()?suspension:errors>0?"Есть неподключённые или резервные элементы":outs.isEmpty()?"Проверь требуемый выход для выбранного продукта":supply==null?"Ручная варка доступна. Голем необязателен. Для автоматики назначь голема, котёл, подачу и выход железным слитком.":"Связи исправны");}
+     static boolean validChest(ServerLevel l,BlockPos q){return l.getBlockState(q).is(Blocks.CHEST)&&l.getBlockEntity(q) instanceof ChestBlockEntity b&&!b.isLocked()&&b.getLootTable()==null;}
+ }
+--- /dev/null
++++ b/src/me/copimine/fabric/brew/BrewFactoryInspection.java
+@@ -0,0 +1,91 @@
++package me.copimine.fabric.brew;
++
++import java.util.HashSet;
++import net.minecraft.core.BlockPos;
++import net.minecraft.core.Direction;
++import net.minecraft.world.level.Level;
++
++/** Bounded, read-only discovery for a deliberate commissioning/engineering click.
++ * Never creates simulation state or scans on the passive server tick. */
++final class BrewFactoryInspection {
++    private BrewFactoryInspection() {}
++
++    static boolean owns(BrewGraph.Topology t, BlockPos p) {
++        return t != null && t.containsStructureBlock(p);
++    }
++
++    static BrewGraph.Topology locate(Level world, BlockPos clicked) {
++        if (!world.hasChunkAt(clicked)) return null;
++        var state=world.getBlockState(clicked);
++        if (BrewGraph.isCauldron(state)) return BrewGraph.scan(world,clicked);
++        if (!BrewLabModule.component(state)) return null;
++
++        var seen=new HashSet<BlockPos>();
++        BlockPos first=BrewGraph.findNearbyCauldronSeed(world,clicked);
++        if(first!=null){
++            var t=BrewGraph.scan(world,first);
++            if(owns(t,clicked))return t;
++            if(t!=null)seen.addAll(t.vats());
++        }
++        // The older seed BFS is only four cells high and 40 connected blocks.
++        // A physically recognized cabinet permits a higher, more distant exterior hatch.
++        // Search only when a builder deliberately clicks a supported casing/port, and accept
++        // a real topology containing that exact world cell; no proximity-only attachment.
++        if(!BrewGraph.isStrongShell(state)&&!ModuleCasings.metal(state))return null;
++        BrewGraph.Topology result=null;
++        int scanned=0;
++        for(int dist=1;dist<=8;dist++)for(int x=-Math.min(dist,8);x<=Math.min(dist,8);x++)
++          for(int y=-Math.min(dist,5);y<=Math.min(dist,2);y++)
++            for(int z=-Math.min(dist,8);z<=Math.min(dist,8);z++){
++                if(Math.abs(x)+Math.abs(y)+Math.abs(z)!=dist)continue;
++                var cell=clicked.offset(x,y,z);
++                if(seen.contains(cell)||!world.hasChunkAt(cell)||!BrewGraph.isCauldron(world.getBlockState(cell)))continue;
++                if(++scanned>8)return null; // pathological adjacent banks are ambiguous
++                var t=BrewGraph.scan(world,cell);
++                if(t==null)continue;
++                seen.addAll(t.vats());
++                if(!owns(t,clicked))continue;
++                if(result!=null&&!result.anchor().equals(t.anchor()))return null;
++                result=t;
++            }
++        return result;
++    }
++
++    static StillCircuit.Port service(Level w,BrewGraph.Topology t){
++        return StillCircuit.service(w,t.vats(),t.shell(),t.pipes(),t.valvePos());
++    }
++
++    static BlockPos startPoint(Level w,BrewGraph.Topology t){
++        var service=service(w,t);
++        if(service!=null)return service.pos();
++        for(var v:t.vats()){
++            var above=v.above();
++            if(w.hasChunkAt(above)&&w.getBlockState(above).getCollisionShape(w,above).isEmpty())return v;
++        }
++        return null;
++    }
++
++    static String coords(BlockPos p){return p.getX()+" "+p.getY()+" "+p.getZ();}
++
++    static String issue(Level w,BrewGraph.Topology t){
++        String size=BrewGraph.limitReason(w,t);
++        if(size!=null)return size;
++        if(t.heatBeds().isEmpty())return "1. Нет жара: поставь магму или горящий костёр/печь под котёл.";
++        if(t.waterLevelMax()<=0)return "2. Нет воды: наполни котёл ведром.";
++        if(startPoint(w,t)==null)return "3. Нет доступного люка: открой верх котла или поставь точёную медь на наружной стенке. Для корпуса с зазором нужен также стеклянный блок.";
++        return null;
++    }
++
++    static String activationHint(Level w,BrewGraph.Topology t){
++        String issue=issue(w,t);
++        if(issue!=null)return issue;
++        var service=service(w,t);
++        var target=startPoint(w,t);
++        return "3. Запуск: Shift+ПКМ железным слитком по "+(service!=null?"люку ":"котлу ")+coords(target)+
++            (service!=null?" (грань "+side(service.face())+")":"")+".";
++    }
++
++    private static String side(Direction d){return switch(d){
++        case NORTH->"север";case SOUTH->"юг";case EAST->"восток";case WEST->"запад";case UP->"верх";case DOWN->"низ";
++    };}
++}
+--- a/src/me/copimine/fabric/brew/BrewLabModule.java
++++ b/src/me/copimine/fabric/brew/BrewLabModule.java
+@@ -704,9 +704,18 @@
+                         return handleInteract(sp,sl,owner.topo.heatBeds().getFirst(),hand,stack);
+                     return handleInteract(sp,sl,owner.anchor(),hand,stack);
+                 }
+-            }else if(owner==null && sp.isShiftKeyDown()&&stack.is(Items.IRON_INGOT)&&BrewGraph.isStrongShell(state)){
+-                var vat=BrewGraph.findNearbyCauldronSeed(sl,pos);if(vat!=null){var t=BrewGraph.scan(sl,vat);
+-                  if(t!=null){var m=StillCircuit.service(sl,t.vats(),t.shell(),t.pipes(),t.valvePos());if(m!=null&&pos.equals(m.pos()))return handleInteract(sp,sl,vat,hand,stack);}}
++            }else if(sp.isShiftKeyDown()&&stack.is(Items.IRON_INGOT)&&BrewGraph.isStrongShell(state)){
++                var t=owner!=null?owner.topo:BrewFactoryInspection.locate(sl,pos);
++                if(BrewFactoryInspection.owns(t,pos)){
++                    var m=BrewFactoryInspection.service(sl,t);
++                    if(owner==null&&m!=null&&pos.equals(m.pos()))return handleInteract(sp,sl,t.anchor(),hand,stack);
++                    // Wrong side of a recognized housing is not a silent vanilla no-op.
++                    // Keep the single service port, never commission or dismantle from arbitrary walls.
++                    sendHint(sp,owner!=null&&owner.commissioned?
++                        "Завод запущен. Для обслуживания: "+BrewFactoryInspection.activationHint(sl,t):
++                        BrewFactoryInspection.activationHint(sl,t));
++                    return InteractionResult.SUCCESS;
++                }
+             }
+         }
+         // 1. Wash soot/condensation with wet sponge / sponge / water bucket on any stained wall.
+@@ -1034,7 +1043,7 @@
+             return InteractionResult.SUCCESS;
+         }
+ 
+-        // 2.5 Explicit Factory Commissioning on a dormant vanilla build (Shift+ПКМ Iron Ingot on Cauldron — or Copper Ingot / Flint & Steel).
++        // 2.5 Explicit commissioning on a dormant vanilla build: Shift+ПКМ iron ingot on a vat or its recognized hatch.
+         boolean ironCommission = stack.is(Items.IRON_INGOT) && sp.isShiftKeyDown() && BrewGraph.isCauldron(state);
+         if (s == null && ironCommission) {
+             BlockPos seed = BrewGraph.findNearbyCauldronSeed(sl, pos);
+--- a/src/me/copimine/fabric/brew/StillCircuit.java
++++ b/src/me/copimine/fabric/brew/StillCircuit.java
+@@ -100,6 +100,7 @@
+         if(vats.isEmpty()||shell.isEmpty())return null;
+         Set<BlockPos> blocked=new HashSet<>(shell);blocked.addAll(vats);blocked.addAll(pipes);if(valve!=null)blocked.add(valve);
+         Port best=null;int rank=Integer.MAX_VALUE;
++        double cx=vats.stream().mapToInt(BlockPos::getX).average().orElse(0),cz=vats.stream().mapToInt(BlockPos::getZ).average().orElse(0);
+         boolean covered=vats.stream().allMatch(v->level.hasChunkAt(v.above())&&!level.getBlockState(v.above()).getCollisionShape(level,v.above()).isEmpty());
+         for(BlockPos p:shell){if(!level.hasChunkAt(p)||p.equals(valve))continue;
+             String name=BrewGraph.blockPath(level.getBlockState(p));boolean explicit=name.contains("chiseled_copper");
+@@ -107,7 +108,9 @@
+             int near=vats.stream().mapToInt(p::distManhattan).min().orElse(100);
+             if(near>8)continue;
+             for(var d:Direction.Plane.HORIZONTAL){BlockPos out=p.relative(d);if(blocked.contains(out)||!level.hasChunkAt(out)||!level.getBlockState(out).getCollisionShape(level,out).isEmpty())continue;
+-                int floor=p.getY()-vats.getFirst().getY();int score=(explicit?0:10000)+100*near+Math.abs(floor)*20+d.get2DDataValue();
++                int floor=p.getY()-vats.getFirst().getY();boolean outward=(p.getX()-cx)*d.getStepX()+(p.getZ()-cz)*d.getStepZ()>0;
++                // Prefer the exterior face of the same socket, not the empty cavity inside a cabinet.
++                int score=(explicit?0:10000)+100*near+Math.abs(floor)*20+(outward?0:8)+d.get2DDataValue();
+                 if(score<rank||score==rank&&best!=null&&p.compareTo(best.pos())<0){best=new Port(p.immutable(),d);rank=score;}}
+         }return best;
+     }
+--- a/client/me/copimine/client/brew/BrewEngineerClient.java
++++ b/client/me/copimine/client/brew/BrewEngineerClient.java
+@@ -27,8 +27,8 @@
+   edges.clear();for(var v:o.getAsJsonArray("edges")){if(edges.size()>=96)break;var a=v.getAsJsonArray();edges.add(new E(BlockPos.of(a.get(0).getAsLong()),BlockPos.of(a.get(1).getAsLong()),a.get(2).getAsBoolean()));}
+   if(pkt.open()&&!(m.gui.screen() instanceof EngineerScreen))m.gui.setScreen(new EngineerScreen());
+  }catch(RuntimeException invalid){clear(m);}}
+- static int color(N n){return n.role.equals("suggest")?GREEN:n.role.equals("gap")||!n.reason.isEmpty()?RED:n.role.equals("valve")||n.role.equals("heat")?GOLD:GREEN;}
+- static String role(String r){return switch(r){case "vat"->"Котёл";case "heat"->"Топка";case "pipe"->"Труба";case "both"->"Подача и выход";case "dispatch"->"Сундук выхода";case "available"->"Не назначен";case "supply"->"Снабжение";case "chest_bad"->"Сундук";case "suggest"->"Место сундука";case "gap"->"Пропуск";case "broken"->"Не подключено";case "press"->"Пресс";case "rack"->"Сушилка";case "tray"->"Лоток";case "receiver"->"Бочка";case "valve","tap"->"Клапан";case "exhaust"->"Вытяжка";default->"Корпус";};}
++ static int color(N n){return n.role.equals("suggest")?GREEN:n.role.equals("gap")||!n.reason.isEmpty()&&!n.role.equals("service")?RED:n.role.equals("valve")||n.role.equals("heat")||n.role.equals("service")?GOLD:GREEN;}
++ static String role(String r){return switch(r){case "vat"->"Котёл";case "heat"->"Топка";case "service"->"Люк запуска";case "heat_missing"->"Нет жара";case "pipe"->"Труба";case "both"->"Подача и выход";case "dispatch"->"Сундук выхода";case "available"->"Не назначен";case "supply"->"Снабжение";case "chest_bad"->"Сундук";case "suggest"->"Место сундука";case "gap"->"Пропуск";case "broken"->"Не подключено";case "press"->"Пресс";case "rack"->"Сушилка";case "tray"->"Лоток";case "receiver"->"Бочка";case "valve","tap"->"Клапан";case "exhaust"->"Вытяжка";default->"Корпус";};}
+  static N at(BlockPos p){for(var n:nodes)if(n.p.equals(p))return n;return null;}
+  static BlockPos transform(BlockPos p){int x=mirror?-p.getX():p.getX(),z=p.getZ();return switch(rot&3){case 1->new BlockPos(-z,p.getY(),x);case 2->new BlockPos(-x,p.getY(),-z);case 3->new BlockPos(z,p.getY(),-x);default->new BlockPos(x,p.getY(),z);};}
+  static BlockPos untransform(BlockPos p){int x=p.getX(),z=p.getZ();for(int i=0;i<(rot&3);i++){int last=x;x=z;z=-last;}return new BlockPos(mirror?-x:x,p.getY(),z);}
+--- a/client/me/copimine/client/brew/EngineerScreen.java
++++ b/client/me/copimine/client/brew/EngineerScreen.java
+@@ -25,14 +25,16 @@
+    btn(g,tx,yy,bw,"+ на грань",()->{var p=preferred();if(p==null||origin==null)return;var q=p.relative(placeFace);if(draft.containsKey(untransform(q.subtract(origin)))){say("Эта ячейка занята · выбери другую грань");return;}if(addAt(q,MATERIALS[material])){selected=q;say("Добавлен только призрачный блок");}},false);btn(g,tx+bw+3,yy,bw,"− блок",()->{removeAt(preferred());say("Удалён только блок чертежа");},false);yy+=19;
+    word(g,"Грань: "+faceName(placeFace)+" · R: сменить",tx,yy,MUTED,tw);yy+=11;Forecast f=forecast();word(g,"Оценка ёмкости: "+num("wet")+" → "+f.wet+"    Трубы: "+num("pipes")+" → "+f.tubes,tx,yy,GREENI,tw);yy+=11;
+    word(g,"Охлаждение: "+Math.round(real("cool")*100)+" → "+Math.round(Math.min(.45f,f.tubes*.012f)*100)+"%",tx,yy,MUTED,tw);yy+=11;
+-   word(g,"Точная проверка после постройки",tx,yy,MUTED,tw);yy+=12;scrollExtent=Math.max(0,yy+panelScroll+20-y1);{btn(g,tx,yy,bw,"Сохранить",()->say(save(minecraft)?"Эскиз сохранён на клиенте":"Не удалось записать эскиз"),false);btn(g,tx+bw+3,yy,bw,"Загрузить",()->say(load(minecraft)?"Открыт сохранённый эскиз":"Нет сохранённого эскиза"),false);}
++   word(g,"Поставь блоки вручную по синему эскизу.",tx,yy,MUTED,tw);yy+=12;
++   if(!bool("active")){yy=wrap(g,str("why","Начни с котла и источника жара"),tx,yy,tw,GOLDI,yy+40);yy+=3;}
++   scrollExtent=Math.max(0,yy+panelScroll+20-y1);{btn(g,tx,yy,bw,"Сохранить",()->say(save(minecraft)?"Эскиз сохранён на клиенте":"Не удалось записать эскиз"),false);btn(g,tx+bw+3,yy,bw,"Загрузить",()->say(load(minecraft)?"Открыт сохранённый эскиз":"Нет сохранённого эскиза"),false);}
+   }else{String[] values={"Мокрых котлов: "+num("wet")+"/"+num("vats"),"Труб: "+num("pipes")+" · охлаждение +"+Math.round(real("cool")*100)+"%","Жар: "+Math.round(real("heat")*100)+"% · давление: "+Math.round(real("pressure")*100)+"%","Клапан: "+(bool("open")?"открыт":"закрыт")+" · вытяжек: "+num("exhaust"),"Топлива: "+num("fuel")/20+" с · экономия "+Math.round(real("fuelSave")*100)+"%","Голем: "+workerLabel(str("job",""))};for(String t:values){word(g,t,tx,yy,INK,tw);yy+=11;}
+    if(data.has("work")){BlockPos w=BlockPos.of(data.get("work").getAsLong());word(g,"Идёт к: "+w.getX()+", "+w.getY()+", "+w.getZ(),tx,yy,MUTED,tw);yy+=11;}
+    var n=at(selected);if(n==null){for(var q:nodes)if(!q.reason().isEmpty()&&!q.role().equals("suggest")){n=q;break;}}
+    if(n!=null){word(g,role(n.role())+"  "+n.p().getX()+" / "+n.p().getY()+" / "+n.p().getZ(),tx,yy,n.reason().isEmpty()?GREENI:REDI,tw);yy+=11;String reason=n.reason().isEmpty()?n.id():n.reason();yy=wrap(g,reason,tx,yy,tw,INK,y1-8);}
+    if(yy<y1-10)wrap(g,str("why","Подойди к котлу"),tx,yy+2,tw,MUTED,y1-6);
+   }
+-  g.disableScissor();int by=bottom-31;int w=(pw-22)/3;btn(g,left+9,by,w,overlay?"Связи: вкл":"Связи: выкл",()->{overlay=!overlay;},overlay);btn(g,left+12+w,by,w,ghosts?"Эскиз: вкл":"Эскиз: выкл",()->{if(draft.isEmpty())existing();else ghosts=!ghosts;},ghosts);btn(g,left+15+2*w,by,w,spin?"Вращение: вкл":"Вращение: выкл",()->spin=!spin,spin);
++  g.disableScissor();int by=bottom-31;int w=(pw-22)/3;btn(g,left+9,by,w,overlay?"Связи: вкл":"Связи: выкл",()->{overlay=!overlay;},overlay);btn(g,left+12+w,by,w,ghosts?"Эскиз в мире: вкл":"Эскиз в мире: выкл",()->{if(draft.isEmpty())existing();else ghosts=!ghosts;},ghosts);btn(g,left+15+2*w,by,w,spin?"Вращение: вкл":"Вращение: выкл",()->spin=!spin,spin);
+   String hint=System.nanoTime()-lastToast<3200000000L?toast:planner?"ЛКМ: грань · колесо над панелью: прокрутка · Shift+ПКМ: начало чертежа.":"Убери визир из руки: все подсказки исчезнут.";word(g,hint,left+10,bottom-12,MUTED,pw-16);
+  }
+  int wrap(GuiGraphicsExtractor g,String v,int x,int y,int w,int c,int stop){while(!v.isEmpty()&&y<stop){String q=font.plainSubstrByWidth(v,w);if(q.isEmpty())break;if(q.length()<v.length()&&q.lastIndexOf(' ')>2)q=q.substring(0,q.lastIndexOf(' '));word(g,q,x,y,c,w);v=v.substring(q.length()).stripLeading();y+=10;}return y;}
+@@ -45,10 +47,12 @@
+  Pt proj(double x,double y,double z,double s,double cx,double cy){double xn=x*Math.cos(yaw)-z*Math.sin(yaw),zn=x*Math.sin(yaw)+z*Math.cos(yaw);return new Pt(cx+xn*s,cy+(-y*Math.cos(pitch)+zn*Math.sin(pitch))*s);}
+  double depth(double x,double y,double z){return (x*Math.sin(yaw)+z*Math.cos(yaw))*Math.cos(pitch)+y*Math.sin(pitch);}
+  int shade(int col,double v){return 0xff000000|Math.min(255,(int)(((col>>16)&255)*v))<<16|Math.min(255,(int)(((col>>8)&255)*v))<<8|Math.min(255,(int)((col&255)*v));}
+- void model(GuiGraphicsExtractor g,int l,int t,int r,int b){if(anchor==null||nodes.isEmpty()){word(g,"Наведи на котёл и нажми ПКМ",l+5,(t+b)/2,MUTED,r-l-9);return;}var work=new ArrayList<N>();work.addAll(nodes);if(planner&&ghosts&&origin!=null){for(var e:draft.values()){BlockPos pp=origin.offset(transform(e.delta()));if(at(pp)==null&&work.size()<210)work.add(new N(pp,e.id(),"ghost",""));}}
++ void model(GuiGraphicsExtractor g,int l,int t,int r,int b){if(anchor==null||nodes.isEmpty()&&(!planner||origin==null||draft.isEmpty())){word(g,"Наведи на котёл и нажми ПКМ",l+5,(t+b)/2,MUTED,r-l-9);return;}var work=new ArrayList<N>();
++  if(planner&&!draft.isEmpty()&&origin!=null){for(var e:draft.values()){if(work.size()>=480)break;BlockPos pp=origin.offset(transform(e.delta()));work.add(new N(pp,e.id(),"draft",""));}}
++  else work.addAll(nodes);
+   int minX=88888888,minY=88888888,minZ=88888888,maxX=-88888888,maxY=-88888888,maxZ=-88888888;for(var o:work){minX=Math.min(minX,o.p().getX());maxX=Math.max(maxX,o.p().getX());minY=Math.min(minY,o.p().getY());maxY=Math.max(maxY,o.p().getY());minZ=Math.min(minZ,o.p().getZ());maxZ=Math.max(maxZ,o.p().getZ());}
+   double mx=(minX+maxX+1)/2.,my=(minY+maxY+1)/2.,mz=(minZ+maxZ+1)/2.;double span=Math.max(Math.hypot(maxX-minX+1,maxZ-minZ+1),maxY-minY+2);double sz=Math.min((r-l-14)/span,(b-t-19)/(span*.76))*zoom;sz=Math.min(24,Math.max(3,sz));
+-  for(var o:work){boolean air=o.role().equals("suggest")||o.role().equals("gap")||o.role().equals("ghost");var bs=minecraft.level.getBlockState(o.p());List<AABB> shapes=air?List.of(new AABB(.12,.06,.12,.88,o.role().equals("suggest")?.81:.9,.88)):bs.getShape(minecraft.level,o.p()).toAabbs();if(shapes.isEmpty())shapes=List.of(new AABB(.08,.02,.08,.92,.19,.92));int rgb=air?o.role().equals("suggest")?0x69947b:o.role().equals("gap")?0x985e57:0x7094a6:bs.getMapColor(minecraft.level,o.p()).col;if(rgb<0x141414)rgb=0x5b625b;if(!o.reason().isEmpty()&&!air)rgb=mix(rgb,RED,.48);if(o.p().equals(selected))rgb=mix(rgb,GOLD,.54);if(!air&&baked(o,bs,mx,my,mz,sz,(l+r)/2.,(t+b)/2.-1))continue;int limit=0;for(var h:shapes){if(limit++>=7)break;double x=o.p().getX()-mx,y=o.p().getY()-my,z=o.p().getZ()-mz;double[][] c={{x+h.minX,y+h.minY,z+h.minZ},{x+h.maxX,y+h.minY,z+h.minZ},{x+h.maxX,y+h.minY,z+h.maxZ},{x+h.minX,y+h.minY,z+h.maxZ},{x+h.minX,y+h.maxY,z+h.minZ},{x+h.maxX,y+h.maxY,z+h.minZ},{x+h.maxX,y+h.maxY,z+h.maxZ},{x+h.minX,y+h.maxY,z+h.maxZ}};int[][] faces={{4,5,6,7},{0,1,5,4},{1,2,6,5},{2,3,7,6},{3,0,4,7}};double[] bright={1.16,.64,.78,.85,.67};for(int f=0;f<5;f++){int[] fc=faces[f];Pt[] pp=new Pt[4];double dep=0;for(int i=0;i<4;i++){double[] q=c[fc[i]];pp[i]=proj(q[0],q[1],q[2],sz,(l+r)/2.,(t+b)/2.-1);dep+=depth(q[0],q[1],q[2]);}double area=0;for(int i=0;i<4;i++)area+=pp[i].x*pp[(i+1)&3].y-pp[(i+1)&3].x*pp[i].y;if(Math.abs(area)>=.5)visible.add(new Face(pp,dep/4,shade(rgb,bright[f]),o.p(),new Direction[]{Direction.UP,Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST}[f],null));}}}
++  for(var o:work){boolean air=o.role().equals("suggest")||o.role().equals("gap")||o.role().equals("ghost");var bs=o.role().equals("draft")?BuiltInRegistries.BLOCK.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(o.id())).defaultBlockState():minecraft.level.getBlockState(o.p());List<AABB> shapes=air?List.of(new AABB(.12,.06,.12,.88,o.role().equals("suggest")?.81:.9,.88)):bs.getShape(minecraft.level,o.p()).toAabbs();if(shapes.isEmpty())shapes=List.of(new AABB(.08,.02,.08,.92,.19,.92));int rgb=air?o.role().equals("suggest")?0x69947b:o.role().equals("gap")?0x985e57:0x7094a6:bs.getMapColor(minecraft.level,o.p()).col;if(rgb<0x141414)rgb=0x5b625b;if(!o.reason().isEmpty()&&!air)rgb=mix(rgb,RED,.48);if(o.p().equals(selected))rgb=mix(rgb,GOLD,.54);if(!air&&baked(o,bs,mx,my,mz,sz,(l+r)/2.,(t+b)/2.-1))continue;int limit=0;for(var h:shapes){if(limit++>=7)break;double x=o.p().getX()-mx,y=o.p().getY()-my,z=o.p().getZ()-mz;double[][] c={{x+h.minX,y+h.minY,z+h.minZ},{x+h.maxX,y+h.minY,z+h.minZ},{x+h.maxX,y+h.minY,z+h.maxZ},{x+h.minX,y+h.minY,z+h.maxZ},{x+h.minX,y+h.maxY,z+h.minZ},{x+h.maxX,y+h.maxY,z+h.minZ},{x+h.maxX,y+h.maxY,z+h.maxZ},{x+h.minX,y+h.maxY,z+h.maxZ}};int[][] faces={{4,5,6,7},{0,1,5,4},{1,2,6,5},{2,3,7,6},{3,0,4,7}};double[] bright={1.16,.64,.78,.85,.67};for(int f=0;f<5;f++){int[] fc=faces[f];Pt[] pp=new Pt[4];double dep=0;for(int i=0;i<4;i++){double[] q=c[fc[i]];pp[i]=proj(q[0],q[1],q[2],sz,(l+r)/2.,(t+b)/2.-1);dep+=depth(q[0],q[1],q[2]);}double area=0;for(int i=0;i<4;i++)area+=pp[i].x*pp[(i+1)&3].y-pp[(i+1)&3].x*pp[i].y;if(Math.abs(area)>=.5)visible.add(new Face(pp,dep/4,shade(rgb,bright[f]),o.p(),new Direction[]{Direction.UP,Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST}[f],null));}}}
+   visible.sort(Comparator.comparingDouble(Face::depth));for(var f:visible)poly(g,f.pts,f.c,f.tex,l,t,r,b);
+  }
+  static int mix(int a,int b,double n){int v=0;for(int sh:new int[]{0,8,16})v|=(int)(((a>>sh&255)*(1-n)+(b>>sh&255)*n))<<sh;return v;}

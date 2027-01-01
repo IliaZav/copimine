@@ -1,0 +1,290 @@
+--- a/me/copimine/fabric/admin/DeskServer.java
++++ b/me/copimine/fabric/admin/DeskServer.java
+@@ -24,34 +24,25 @@
+     public void onInitializeServer(){
+         CommandRegistrationCallback.EVENT.register((dispatcher,registry,selection)->{
+             var root=dispatcher.getRoot();
+-            var legacy=root.getChild("cmadmin").getChild("gui").getCommand();
+             var help=root.getChild("admin").getCommand();
+             Command<CommandSourceStack> open=ctx->{
+                 var src=ctx.getSource();
+                 ServerPlayer user=src.getPlayer();
+                 if(user==null)return help.run(ctx);
+-                if(!allowed(src,user))return denied(src);
+-                if(!ServerPlayNetworking.canSend(user,DeskFrame.ID))return legacy.run(ctx);
+-                var server=src.getServer();
+-                var vm=Runtime.getRuntime();
+-                var rift=RiftService.get();
+-                String info=String.format(Locale.ROOT,"%d онлайн   •   %.1f мс/тик   •   %d МБ   •   AR %s",
+-                    server.getPlayerList().getPlayerCount(),server.getAverageTickTimeNanos()/1e6,
+-                    (vm.totalMemory()-vm.freeMemory())/1048576,EconomyModule.ready()?"✓":"—");
+-                String event="Волна "+rift.wave()+"   •   "+rift.phase().name();
+-                ServerPlayNetworking.send(user,new DeskFrame(0,info+"\n"+event,catalog(root,src)));
+-                return 1;
++                return AdminHubRoute.open(src,0);
+             };
+             dispatcher.register(Commands.literal("admin").requires(Commands.hasPermission(ADMIN)).executes(open));
+             dispatcher.register(Commands.literal("cmadmin").requires(Commands.hasPermission(ADMIN)).executes(open)
+                 .then(Commands.literal("gui").executes(open))
+-                .then(Commands.literal("classic").executes(ctx->allowed(ctx.getSource(),ctx.getSource().getPlayer())?legacy.run(ctx):denied(ctx.getSource())))
++                .then(Commands.literal("classic").executes(open))
+                 .then(Commands.literal("help").executes(help))
+                 .then(Commands.literal("finance").then(Commands.argument("request",IntegerArgument.integer(1))
+                     .executes(ctx->finance(ctx.getSource(),IntegerArgument.getInteger(ctx,"request"),null))
+                     .then(Commands.argument("player",EntityArgument.player()).executes(ctx->finance(ctx.getSource(),
+                         IntegerArgument.getInteger(ctx,"request"),EntityArgument.getPlayer(ctx,"player").getUUID()))))));
+-            if(root.getChild("cmadmin").getCommand()!=open || root.getChild("admin").getCommand()!=open)
++            if(root.getChild("cmadmin").getCommand()!=open || root.getChild("admin").getCommand()!=open
++                || root.getChild("cmadmin").getChild("gui").getCommand()!=open
++                || root.getChild("cmadmin").getChild("classic").getCommand()!=open)
+                 throw new IllegalStateException("CopiMine desk registration failed");
+         });
+     }
+--- a/me/copimine/client/DeskReceiver.java
++++ b/me/copimine/client/DeskReceiver.java
+@@ -1,16 +1,20 @@
+ package me.copimine.client;
+ 
+ import me.copimine.fabric.admin.DeskFrame;
++import me.copimine.client.admin.AdminHubScreen;
+ import net.fabricmc.api.ClientModInitializer;
+ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+ 
+ public final class DeskReceiver implements ClientModInitializer {
+     public void onInitializeClient(){
+         ClientPlayNetworking.registerGlobalReceiver(DeskFrame.ID,(frame,ctx)->{
+-            var client=ctx.client();
+-            if(client.player==null || client.getConnection()==null)return;
+-            if(frame.request()==0)client.gui.setScreen(new ControlDesk(frame));
+-            else if(client.gui.screen() instanceof ControlDesk desk)desk.report(frame);
++            // request zero was a legacy open packet. Never construct ControlDesk.
++            if (frame.request() <= 0) return;
++            ctx.client().execute(() -> {
++                var client = ctx.client();
++                if (client.player == null || client.getConnection() == null || client.gui == null) return;
++                if (client.gui.screen() instanceof AdminHubScreen hub) hub.offerDeskReport(frame);
++            });
+         });
+     }
+ }
+--- a/me/copimine/client/admin/AdminHubScreen.java
++++ b/me/copimine/client/admin/AdminHubScreen.java
+@@ -2,6 +2,7 @@
+ 
+ import java.util.*;
+ import me.copimine.fabric.admin.AdminHubWire;
++import me.copimine.fabric.admin.DeskFrame;
+ import me.copimine.fabric.admin.AdminPrankEngine;
+ import me.copimine.fabric.artifacts.Artifacts;
+ import me.copimine.fabric.narcotics.NarcoticsModule;
+@@ -35,6 +36,11 @@
+ 
+     private AdminHubWire.SyncFrame data;
+     private int tab, group, ticks;
++    private long receivedAt = System.nanoTime();
++    private static final java.util.concurrent.atomic.AtomicInteger FINANCE_NEXT = new java.util.concurrent.atomic.AtomicInteger();
++    private int financeRequest, financeDeadline;
++    private String financeTarget = "", financeLabel = "";
++    private List<String> financeReport = List.of();
+     private int griefWinIdx = 3, griefRadIdx = 0, griefModeIdx = 0;
+     private int playerFilterIdx = 0, playerSortIdx = 0;
+     private String selected = "", appealCode = "", query = "", value = "", reason = "", nonce = "", dimension = "";
+@@ -142,18 +148,29 @@
+     @Override protected void init() {
+         int keep = scroll;
+         super.init();
++        // The large hub may use more space than the shared dungeon-workshop chrome.
++        // Leave the separate workshop screens and their layout unchanged.
++        w = Math.min(width - 10, 1120);
++        h = Math.min(height - 10, 640);
++        left = (width - w) / 2;
++        top = (height - h) / 2;
++        x = left + (w >= 480 ? 124 : 40);
++        wide = left + w - 10 - x;
++        y = top + 36;
++        bottom = top + h - 25;
+         reset();
+         scroll = keep;
+     }
+ 
+     public AdminHubScreen(AdminHubWire.SyncFrame frame) {
+-        super("Управление CopiMine · R131");
++        super("Управление CopiMine");
+         data = frame;
+         tab = Math.clamp(frame.openTab(), 0, 7);
+     }
+ 
+     public void applySync(AdminHubWire.SyncFrame next) {
+         data = next;
++        receivedAt = System.nanoTime();
+         if (next.openTab() >= 0 && next.openTab() != tab) { open(next.openTab()); return; }
+         if (!selected.isEmpty() && player() == null) {
+             selected = ""; reason = ""; group = 0; reset();
+@@ -164,6 +181,38 @@
+     @Override public void tick() {
+         super.tick();
+         if (++ticks % 20 == 0) AdminHubClient.requestRefresh(tab);
++        if (financeRequest != 0 && ticks > financeDeadline) {
++            financeRequest = 0;
++            financeReport = List.of("\u041d\u0435\u0442 \u043e\u0442\u0432\u0435\u0442\u0430 \u0431\u0430\u043d\u043a\u0430. \u041f\u043e\u0432\u0442\u043e\u0440\u0438\u0442\u0435 \u0437\u0430\u043f\u0440\u043e\u0441.");
++        }
++    }
++
++    /** Same gated server command used by the former desk. Only the matching request is displayed. */
++    private void loadFinance(AdminHubWire.PlayerRow row) {
++        if (row != null && data.players().stream().noneMatch(p -> p.uuid().equals(row.uuid()) && p.name().equals(row.name()))) {
++            showToast(false, "\u0418\u0433\u0440\u043e\u043a \u0432\u044b\u0448\u0435\u043b. \u041e\u0431\u043d\u043e\u0432\u0438\u0442\u0435 \u0441\u043f\u0438\u0441\u043e\u043a."); return;
++        }
++        if (row != null && !row.name().matches("[A-Za-z0-9_]{1,16}")) return;
++        financeRequest = FINANCE_NEXT.updateAndGet(i -> i == Integer.MAX_VALUE ? 1 : i + 1);
++        financeTarget = row == null ? "" : row.uuid();
++        financeLabel = row == null ? "\u0421\u0432\u043e\u0434\u043a\u0430 \u0431\u0430\u043d\u043a\u0430" : row.name();
++        financeDeadline = ticks + 240;
++        financeReport = List.of("\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0435\u043c\u2026");
++        scroll = 0;
++        command("cmadmin finance " + financeRequest + (row == null ? "" : " " + row.name()));
++    }
++
++    public void offerDeskReport(DeskFrame frame) {
++        if (frame.request() <= 0 || frame.request() != financeRequest) return;
++        if (!frame.info().isEmpty() && !frame.info().equals(financeTarget)) return;
++        if (!financeTarget.isEmpty() && data.players().stream().noneMatch(p -> p.uuid().equals(financeTarget))) {
++            financeRequest = 0;
++            financeReport = List.of("\u0418\u0433\u0440\u043e\u043a \u0432\u044b\u0448\u0435\u043b; \u0437\u0430\u043f\u0440\u043e\u0441\u0438\u0442\u0435 \u0434\u0430\u043d\u043d\u044b\u0435 \u0437\u0430\u043d\u043e\u0432\u043e.");
++            return;
++        }
++        financeRequest = 0;
++        financeReport = frame.data().lines().toList();
++        if (tab == 6 && group == 3) scroll = 0;
+     }
+ 
+     private void open(int id) {
+@@ -227,7 +276,7 @@
+             case 2 -> new String[]{"Время и погода", "Правила и миры", "Обслуживание"}[Math.clamp(group, 0, 2)];
+             case 3 -> new String[]{"Событие", "Волны и фазы", "Босс R131", "Музыка"}[Math.clamp(group, 0, 3)];
+             case 5 -> new String[]{"Блокировки", "Чат", "Апелляции", "Античит·Радар"}[Math.clamp(group, 0, 3)];
+-            case 6 -> new String[]{"Гриф · Модули", "Плагины сервера", "Журнал"}[Math.clamp(group, 0, 2)];
++            case 6 -> new String[]{"Гриф · Модули", "Плагины сервера", "Журнал", "Банк"}[Math.clamp(group, 0, 3)];
+             case 7 -> new String[]{"Доступ (Whitelist)", "Граница и миры", "Обслуживание"}[Math.clamp(group, 0, 2)];
+             default -> "";
+         };
+@@ -238,7 +287,7 @@
+     }
+ 
+     @Override protected String caption() {
+-        return switch (tab) {
++        String caption = switch (tab) {
+             case 1 -> player() == null
+                 ? "Онлайн " + data.onlineCount() + " · кликни по игроку для карточки (7 вкладок + Гриф·Откат + AC)"
+                 : (int) player().hp() + "/" + (int) player().maxHp() + " HP · еда " + player().food()
+@@ -252,6 +301,8 @@
+             default -> "Игроки " + data.onlineCount() + "/" + data.maxPlayers() + " · Админы " + data.adminCount() + " · Апелляции " + data.appeals().size()
+                 + (data.president().isEmpty() ? "" : " · Президент: " + data.president());
+         };
++        long age = Math.max(0, (System.nanoTime() - receivedAt) / 1_000_000_000L);
++        return age >= 8 ? "\u0414\u0430\u043d\u043d\u044b\u0435 \u0443\u0441\u0442\u0430\u0440\u0435\u043b\u0438 (" + age + " \u0441) \u00b7 " + caption : caption;
+     }
+ 
+     private static String diffLabel(String raw) {
+@@ -694,19 +745,31 @@
+         cells.clear();
+         String backTip = back.isEmpty() ? "" : back.peekLast().label();
+         String fwdTip = forward.isEmpty() ? "" : forward.peekLast().label();
++        if (wide < 350) {
++            int b = 24, refresh = 28;
++            btn(x, caret, b, 17, "\u2039", backTip, WHITE, back.isEmpty() ? null : () -> stepHistory(true));
++            btn(x + b + 4, caret, b, 17, "\u203a", fwdTip, WHITE, forward.isEmpty() ? null : () -> stepHistory(false));
++            int qx = x + (b + 4) * 2;
++            dropdownBtn(qx, caret, Math.max(20, wide - (b + 4) * 2 - refresh - 4), 17, "\u041f\u0435\u0440\u0435\u0439\u0442\u0438", "\u0411\u044b\u0441\u0442\u0440\u043e\u0435 \u043c\u0435\u043d\u044e", GREEN, quickJumpOptions());
++            btn(x + wide - refresh, caret, refresh, 17, "\u21bb", "\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c", BLUE, () -> AdminHubClient.requestRefresh(tab));
++            caret += 22;
++        } else {
+         navBar(!back.isEmpty(), backTip, () -> stepHistory(true),
+             !forward.isEmpty(), fwdTip, () -> stepHistory(false),
+             "Перейти", quickJumpOptions(),
+             () -> AdminHubClient.requestRefresh(tab));
++        }
+ 
+         int cols = wide >= 450 ? 3 : 2;
+         switch (tab) {
+             case 0 -> {
+-                metric(0, 4, "Игроки", data.onlineCount() + " / " + data.maxPlayers(), data.onlineCount() / (double) Math.max(1, data.maxPlayers()), GREEN);
+-                metric(1, 4, "TPS / MSPT", String.format(Locale.ROOT, "%.1f · %.1fмс", data.tps(), data.mspt()), data.tps() / 20.0, data.tps() < 18 ? RED : GREEN);
++                int metricCols = wide < 450 && bottom - caret >= 126 ? 2 : 4;
++                metric(0, metricCols, "Игроки", data.onlineCount() + " / " + data.maxPlayers(), data.onlineCount() / (double) Math.max(1, data.maxPlayers()), GREEN);
++                metric(1, metricCols, "TPS / MSPT", String.format(Locale.ROOT, "%.1f · %.1fмс", data.tps(), data.mspt()), data.tps() / 20.0, data.tps() < 18 ? RED : GREEN);
+                 double ram = data.heapUsedMb() / (double) Math.max(1, data.heapMaxMb());
+-                metric(2, 4, "Память", data.heapUsedMb() + "/" + data.heapMaxMb() + " МБ", ram, ram > 0.85 ? RED : GOLD);
+-                metric(3, 4, "Апелляции / Баны", data.appeals().size() + " новых · " + data.bannedCount(), Math.min(1.0, data.appeals().size() / 5.0), data.appeals().isEmpty() ? BLUE : GOLD);
++                if (metricCols == 2) caret += 39;
++                metric(2 % metricCols, metricCols, "Память", data.heapUsedMb() + "/" + data.heapMaxMb() + " МБ", ram, ram > 0.85 ? RED : GOLD);
++                metric(3 % metricCols, metricCols, "Апелляции / Баны", data.appeals().size() + " новых · " + data.bannedCount(), Math.min(1.0, data.appeals().size() / 5.0), data.appeals().isEmpty() ? BLUE : GOLD);
+                 caret += 39;
+ 
+                 int px = x;
+@@ -881,7 +944,7 @@
+                 }
+             }
+             case 6 -> {
+-                tabs(new String[]{"Гриф · Модули", "Плагины сервера", "Журнал"}, group, this::section);
++                tabs(new String[]{"Гриф · Модули", "Плагины сервера", "Журнал", "Банк"}, group, this::section);
+                 if (group == 2) {
+                     cols = 1;
+                     for (String line : data.recentFeed()) item(line, WHITE, () -> showToast(true, line));
+@@ -902,6 +965,21 @@
+                     item("Редактор данжа", "Открыть 2D/3D редактор зон, триггеров и ворот данжа", PURPLE, () -> command("cmdungeon editor"));
+                     action("Статус цехов варки", "Проверить все активные заводы", "brew_cmd", "status", BLUE, false);
+                     action("Статус Разлома", "Текущая фаза и преграды арены", "ev_cmd", "status", GOLD, false);
++                } else if (group == 3) {
++                    cols = 1;
++                    int bw = Math.max(48, (wide - 4) / 2);
++                    btn(x, caret, bw, 19, "\u0421\u0432\u043e\u0434\u043a\u0430 \u0431\u0430\u043d\u043a\u0430", "\u041f\u043e\u043b\u0443\u0447\u0438\u0442\u044c \u043e\u0431\u0449\u0438\u0439 \u043e\u0442\u0447\u0451\u0442", GREEN, () -> loadFinance(null));
++                    List<DropOption> accounts = new ArrayList<>();
++                    for (var row : data.players()) {
++                        accounts.add(DropOption.item(row.name(), false, () -> loadFinance(row)));
++                    }
++                    dropdownBtn(x + bw + 4, caret, wide - bw - 4, 19, "\u0421\u0447\u0451\u0442 \u0438\u0433\u0440\u043e\u043a\u0430", "\u041e\u0442\u0447\u0451\u0442 \u043f\u043e \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u043e\u043c\u0443 \u0438\u0433\u0440\u043e\u043a\u0443", BLUE, accounts);
++                    caret += 23;
++                    if (!financeLabel.isEmpty()) info(financeLabel, GREEN);
++                    if (financeReport.isEmpty()) info("\u0412\u044b\u0431\u0435\u0440\u0438\u0442\u0435 \u0441\u0432\u043e\u0434\u043a\u0443 \u0438\u043b\u0438 \u0438\u0433\u0440\u043e\u043a\u0430.", DIM);
++                    for (String line : financeReport) {
++                        if (!line.isBlank()) item(line, line, WHITE, () -> showToast(true, line));
++                    }
+                 } else {
+                     String[] ops = {
+                         "list", "whitelist reload", "cmelection status", "cmelection admin applications",
+--- /dev/null
++++ b/me/copimine/fabric/admin/AdminHubRoute.java
+@@ -0,0 +1,32 @@
++package me.copimine.fabric.admin;
++
++import me.copimine.fabric.auth.AuthModule;
++import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
++import net.minecraft.commands.CommandSourceStack;
++import net.minecraft.network.chat.Component;
++import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.server.permissions.PermissionCheck;
++import net.minecraft.server.permissions.Permissions;
++
++/** Only explicit, authorized admin opens reach the single unified hub. */
++public final class AdminHubRoute {
++    private static final PermissionCheck ADMIN = new PermissionCheck.Require(Permissions.COMMANDS_ADMIN);
++    private AdminHubRoute() {}
++    public static int open(CommandSourceStack src, int tab) {
++        if (src == null) return 0;
++        ServerPlayer user = src.getPlayer();
++        // Keep every check from DeskServer.allowed. Do not fall back to AdminFrame or DeskFrame.
++        if (user == null || user.connection == null || user.hasDisconnected()
++            || !ADMIN.check(src.permissions()) || !ADMIN.check(user.permissions())
++            || src.getServer().getPlayerList().getPlayer(user.getUUID()) != user
++            || !AuthModule.isAuthenticated(user) || !AdminHubServer.isAdmin(src.getServer(), user)) {
++            src.sendFailure(Component.literal("\u0412\u043e\u0439\u0434\u0438\u0442\u0435 \u043f\u043e\u0434 \u0443\u0447\u0451\u0442\u043d\u043e\u0439 \u0437\u0430\u043f\u0438\u0441\u044c\u044e \u0430\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440\u0430."));
++            return 0;
++        }
++        if (!ServerPlayNetworking.canSend(user, AdminHubWire.SyncFrame.ID)) {
++            src.sendFailure(Component.literal("\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u0435 CopiMine \u0447\u0435\u0440\u0435\u0437 \u043b\u0430\u0443\u043d\u0447\u0435\u0440 \u0434\u043b\u044f \u043e\u0442\u043a\u0440\u044b\u0442\u0438\u044f \u0430\u0434\u043c\u0438\u043d\u043a\u0438."));
++            return 0;
++        }
++        return AdminHubServer.openHub(src, tab) ? 1 : 0;
++    }
++}

@@ -1,0 +1,19 @@
+{
+  "base": "42e4dc3c0c9ef063b0c3200f728acdce93c7e38940b5d98d82b7b178e884ba1f",
+  "candidate": "13c968bf164b4d19a2f941d48e1594b342dbc078362742880eac815933c7a41a",
+  "added": [
+    "me/copimine/fabric/brew/BrewFactoryInspection$1.class",
+    "me/copimine/fabric/brew/BrewFactoryInspection.class"
+  ],
+  "removed": [],
+  "modified": [
+    "me/copimine/client/brew/BrewEngineerClient.class",
+    "me/copimine/client/brew/EngineerScreen$1.class",
+    "me/copimine/client/brew/EngineerScreen.class",
+    "me/copimine/fabric/brew/BrewEngineering.class",
+    "me/copimine/fabric/brew/BrewLabModule$Preview.class",
+    "me/copimine/fabric/brew/BrewLabModule$Site.class",
+    "me/copimine/fabric/brew/BrewLabModule.class",
+    "me/copimine/fabric/brew/StillCircuit.class"
+  ]
+}

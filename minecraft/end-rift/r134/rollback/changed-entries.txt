@@ -1,0 +1,15 @@
+BASE SHA256 42e4dc3c0c9ef063b0c3200f728acdce93c7e38940b5d98d82b7b178e884ba1f
+CANDIDATE SHA256 336913ac2509156b9d92279dd3fa50dcd3a77ac140578ac27d394bdddc413dba
+ADD me/copimine/fabric/moderation/GriefRollbackEngine$MutationBatch.class
+CHANGE me/copimine/client/moderation/GriefSchematicRenderer$ParsedGhost.class
+CHANGE me/copimine/client/moderation/GriefSchematicRenderer.class
+CHANGE me/copimine/client/moderation/GriefZoneScreen.class
+CHANGE me/copimine/fabric/moderation/GriefRollbackEngine$1ActorBurst.class
+CHANGE me/copimine/fabric/moderation/GriefRollbackEngine$1Burst.class
+CHANGE me/copimine/fabric/moderation/GriefRollbackEngine$BlastCapture.class
+CHANGE me/copimine/fabric/moderation/GriefRollbackEngine$ZoneAnalysis.class
+CHANGE me/copimine/fabric/moderation/GriefRollbackEngine$ZoneSelection.class
+CHANGE me/copimine/fabric/moderation/GriefRollbackEngine.class
+CHANGE me/copimine/fabric/moderation/mixin/AuditBlockMutation.class
+CHANGE me/copimine/fabric/moderation/mixin/AuditPlayerBreak.class
+REMOVE none

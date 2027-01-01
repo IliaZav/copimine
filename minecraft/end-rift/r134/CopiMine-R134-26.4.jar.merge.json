@@ -1,0 +1,52 @@
+{
+  "base": "42e4dc3c0c9ef063b0c3200f728acdce93c7e38940b5d98d82b7b178e884ba1f",
+  "candidate": "eef24d543946fce892ff98c0a23fd43d8f3bea1d45d336d244236d8775539038",
+  "overlays": {
+    "admin/CopiMine-R134-admin-only.jar": {
+      "sha256": "f02cd98e5e646e2a13712c0fbacbbf8ec390e22e12455cde476c9700a6358597",
+      "entries": [
+        "me/copimine/client/DeskReceiver.class",
+        "me/copimine/client/admin/AdminHubScreen$View.class",
+        "me/copimine/client/admin/AdminHubScreen.class",
+        "me/copimine/fabric/RiftClient.class",
+        "me/copimine/fabric/admin/AdminHubRoute.class",
+        "me/copimine/fabric/admin/AdminModule.class",
+        "me/copimine/fabric/admin/DeskServer.class"
+      ]
+    },
+    "brew/CopiMine-R133-brew-candidate.jar": {
+      "sha256": "13c968bf164b4d19a2f941d48e1594b342dbc078362742880eac815933c7a41a",
+      "entries": [
+        "me/copimine/client/brew/BrewEngineerClient.class",
+        "me/copimine/client/brew/EngineerScreen$1.class",
+        "me/copimine/client/brew/EngineerScreen.class",
+        "me/copimine/fabric/brew/BrewEngineering.class",
+        "me/copimine/fabric/brew/BrewFactoryInspection$1.class",
+        "me/copimine/fabric/brew/BrewFactoryInspection.class",
+        "me/copimine/fabric/brew/BrewLabModule$Preview.class",
+        "me/copimine/fabric/brew/BrewLabModule$Site.class",
+        "me/copimine/fabric/brew/BrewLabModule.class",
+        "me/copimine/fabric/brew/StillCircuit.class"
+      ]
+    },
+    "rollback/CopiMine-R134-grief-candidate.jar": {
+      "sha256": "336913ac2509156b9d92279dd3fa50dcd3a77ac140578ac27d394bdddc413dba",
+      "entries": [
+        "me/copimine/client/moderation/GriefSchematicRenderer$ParsedGhost.class",
+        "me/copimine/client/moderation/GriefSchematicRenderer.class",
+        "me/copimine/client/moderation/GriefZoneScreen.class",
+        "me/copimine/fabric/moderation/GriefRollbackEngine$1ActorBurst.class",
+        "me/copimine/fabric/moderation/GriefRollbackEngine$1Burst.class",
+        "me/copimine/fabric/moderation/GriefRollbackEngine$BlastCapture.class",
+        "me/copimine/fabric/moderation/GriefRollbackEngine$MutationBatch.class",
+        "me/copimine/fabric/moderation/GriefRollbackEngine$ZoneAnalysis.class",
+        "me/copimine/fabric/moderation/GriefRollbackEngine$ZoneSelection.class",
+        "me/copimine/fabric/moderation/GriefRollbackEngine.class",
+        "me/copimine/fabric/moderation/mixin/AuditBlockMutation.class",
+        "me/copimine/fabric/moderation/mixin/AuditPlayerBreak.class"
+      ]
+    }
+  },
+  "total_changes": 29,
+  "verified_entries": 3922
+}

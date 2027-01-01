@@ -1337,6 +1337,36 @@ pub fn is_severe_live_ban_violation(v: &AnticheatViolation) -> bool {
         )
 }
 
+fn manifest_mod_hashes(manifest: &serde_json::Value) -> HashSet<String> {
+    let mut manifest_shas: HashSet<String> = HashSet::new();
+    for key in ["mod", "voicechat"] {
+        if let Some(sha) = manifest
+            .get(key)
+            .and_then(|v| v.get("sha256"))
+            .and_then(|s| s.as_str())
+        {
+            if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                manifest_shas.insert(sha.to_ascii_lowercase());
+            }
+        }
+    }
+    let extras = &manifest["extras"];
+    if let Some(extras) = extras.get("mods").and_then(|v| v.as_array()).or_else(|| extras.as_array()) {
+        for item in extras {
+            if !matches!(item.get("kind").and_then(|v| v.as_str()), None | Some("client_mod" | "mod")) {
+                continue;
+            }
+            if let Some(sha) = item.get("sha256").and_then(|s| s.as_str()) {
+                if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    manifest_shas.insert(sha.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+
+    manifest_shas
+}
+
 /// Layer 1 + Layer 2 anti-custom-cheat verification:
 /// Verifies every third-party JAR in `mods/` against CopiMine's signed manifest (SHA-256)
 /// OR Modrinth's official release database (SHA-512 batch lookup). Any locally compiled,
@@ -1355,27 +1385,7 @@ pub async fn verify_mod_origins_modrinth(
     }
 
     // 1. Collect all trusted SHA-256 hashes directly from CopiMine's official manifest
-    let mut manifest_shas: HashSet<String> = HashSet::new();
-    for key in ["mod", "voicechat"] {
-        if let Some(sha) = manifest
-            .get(key)
-            .and_then(|v| v.get("sha256"))
-            .and_then(|s| s.as_str())
-        {
-            if sha.len() == 64 {
-                manifest_shas.insert(sha.to_ascii_lowercase());
-            }
-        }
-    }
-    if let Some(extras) = manifest.get("extras").and_then(|v| v.as_array()) {
-        for item in extras {
-            if let Some(sha) = item.get("sha256").and_then(|s| s.as_str()) {
-                if sha.len() == 64 {
-                    manifest_shas.insert(sha.to_ascii_lowercase());
-                }
-            }
-        }
-    }
+    let manifest_shas = manifest_mod_hashes(manifest);
 
     // 2. Hash all third-party JARs in mods/ (under active ModLease read-lock -> zero TOCTOU!)
     let mut mod_files = Vec::new();
@@ -2492,6 +2502,18 @@ mod tests {
     use super::*;
     use std::io::Write;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn catalog_trust_is_limited_to_mod_hashes() {
+        let sha = "a".repeat(64);
+        let other = "b".repeat(64);
+        let live = serde_json::json!({"extras":{"mods":[{"sha256":sha},{"sha256":"X".repeat(64)}],
+            "shaders":[{"sha256":other}]}});
+        let legacy = serde_json::json!({"extras":[{"sha256":sha},{"kind":"shader","sha256":other}]});
+        for manifest in [live, legacy] {
+            assert_eq!(manifest_mod_hashes(&manifest), HashSet::from([sha.clone()]));
+        }
+    }
 
     fn make_zip(path: &Path, entries: &[(&str, &[u8])]) {
         let f = File::create(path).unwrap();

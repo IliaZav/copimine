@@ -10,6 +10,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use zip::ZipArchive;
 
+const ARMOR_CONFIG: &str = "shadowhunter22s-config-library";
+const ARMOR_PROJECT: &str = "vDRbR4L9";
+const ARMOR_VERSION: &str = "JZ83qfHv";
+
 const IGNORED_RUNTIME_MODS: &[&str] = &[
     "fabricloader",
     "minecraft",
@@ -83,6 +87,13 @@ fn read_fmj_from_archive<R: Read + std::io::Seek>(
                 }
             }
             if let Some(deps_out) = depends {
+                // Armor Indicator 13.0.1 uses a Modrinth version ID in recommends.
+                // Other recommendations stay optional and never trigger auto-install.
+                if v["id"].as_str() == Some("armor-indicator")
+                    && v["recommends"].get(ARMOR_CONFIG).is_some()
+                {
+                    deps_out.insert(ARMOR_CONFIG.into());
+                }
                 if let Some(map) = v.get("depends").and_then(|x| x.as_object()) {
                     for k in map.keys() {
                         let kl = k.trim().to_ascii_lowercase();
@@ -528,6 +539,23 @@ async fn resolve_mod_id_fallback(
     visited_projects: &mut HashSet<String>,
     provided_ids: &mut HashSet<String>,
 ) -> Option<Vec<String>> {
+    if dep_id == ARMOR_CONFIG {
+        let version = fetch_modrinth_version_by_id(api, ARMOR_VERSION).await?;
+        if version["project_id"].as_str() != Some(ARMOR_PROJECT)
+            || version["id"].as_str() != Some(ARMOR_VERSION)
+            || !version["files"].as_array()?.iter().find(|f| f["primary"] == true)?
+                ["hashes"]["sha512"].as_str()?.eq_ignore_ascii_case(
+                    "7b99497b512dafd2567a7f38142aa805e02c386d55d4533a76aea88eb2b80e76bfc78ec904fece665268eddd01f257d8e7165ea98d14adb626f6c26cc749cd56"
+                ) {
+            return None;
+        }
+        let (file, _, provided) = download_and_commit_version(
+            api, mods_dir, console, ARMOR_PROJECT, "mod", &version, Some(ARMOR_CONFIG), true,
+        ).await.ok()?;
+        provided_ids.extend(provided);
+        visited_projects.insert(ARMOR_PROJECT.to_ascii_lowercase());
+        return Some(vec![file]);
+    }
     let mut candidates: Vec<String> = Vec::new();
     if let Some(alias) = mod_id_to_modrinth_alias(dep_id) {
         candidates.push(alias.to_string());
@@ -708,6 +736,9 @@ pub async fn ensure_missing_dependencies(
         }
     }
 
+    if all_depends.contains(ARMOR_CONFIG) && !provided_ids.contains(ARMOR_CONFIG) {
+        return Err("Не удалось получить библиотеку Armor Indicator. Проверим её при следующем запуске.".into());
+    }
     Ok(installed_all)
 }
 
@@ -1575,6 +1606,35 @@ mod tests {
     use super::*;
     use std::io::Write;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn only_armor_indicator_requests_its_config_library() {
+        for (id, expected) in [("armor-indicator", true), ("other", false)] {
+            let buf = std::io::Cursor::new(Vec::new());
+            let mut writer = zip::ZipWriter::new(buf);
+            writer.start_file("fabric.mod.json", SimpleFileOptions::default()).unwrap();
+            let meta = serde_json::json!({"id":id, "recommends":{
+                "shadowhunter22s-config-library":">=JZ83qfHv", "unrelated":"*"}});
+            writer.write_all(meta.to_string().as_bytes()).unwrap();
+            let mut archive = ZipArchive::new(writer.finish().unwrap()).unwrap();
+            let mut deps = HashSet::new();
+            read_fmj_from_archive(&mut archive, &mut HashSet::new(), Some(&mut deps), 0);
+            assert_eq!(deps.contains(ARMOR_CONFIG), expected);
+            assert!(!deps.contains("unrelated"));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires official Armor Indicator and configuration library jars in CM_ARMOR_TEST_DIR"]
+    fn check_fabric_armor_pair() {
+        let dir = PathBuf::from(std::env::var_os("CM_ARMOR_TEST_DIR").unwrap());
+        let (provided, requested, _) = scan_installed_mod_graph(&dir);
+        assert!(provided.contains("armor-indicator") && provided.contains(ARMOR_CONFIG));
+        assert!(requested.contains(ARMOR_CONFIG));
+        for file in fs::read_dir(dir).unwrap().flatten() {
+            assert_eq!(inspect_mod_jar(&file.path()), None);
+        }
+    }
 
     #[test]
     fn resolves_known_mod_id_aliases() {

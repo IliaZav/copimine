@@ -1115,6 +1115,7 @@
           return;
         }
         state.settings.gameDir = dirRes.path || typedGameDir;
+        state.settings.gameDirConfirmed = true;
         if ($('set-gamedir')) $('set-gamedir').value = state.settings.gameDir;
         refreshGameDirInfo();
       } catch (err) {
@@ -1190,6 +1191,8 @@
   }
 
   function onInstallPathInputChanged() {
+    ++installDirReqSeq;
+    if ($('btn-inst-confirm')) $('btn-inst-confirm').disabled = true;
     const val = $('inst-path-input')?.value || '';
     clearTimeout(installDirCheckTimer);
     installDirCheckTimer = setTimeout(() => { validateTypedInstallPath(val); }, 200);
@@ -1201,6 +1204,7 @@
       const res = await getApi().pick_install_dir?.(currentVal || null);
       if (!res || res.cancelled) return;
       if (res.preview) {
+        ++installDirReqSeq;
         clearTimeout(installDirCheckTimer);
         state.installDirPreview = res.preview;
         renderInstallDirModal('', true);
@@ -1214,7 +1218,8 @@
 
   async function confirmInstallDirAndPlay() {
     clearTimeout(installDirCheckTimer);
-    const typed = ($('inst-path-input')?.value || state.installDirPreview?.path || '').trim();
+    ++installDirReqSeq;
+    const typed = ($('inst-path-input')?.value ?? state.installDirPreview?.path ?? '').trim();
     if (!typed) {
       renderInstallDirModal('Укажите путь к папке установки.', false);
       return;
@@ -1563,21 +1568,14 @@
     });
     $('btn-choose-dir')?.addEventListener('click', async () => {
       try {
-        const res = await getApi().choose_game_dir();
-        if (res && res.cancelled) return;
-        if (res?.ok && res.path && $('set-gamedir')) {
-          $('set-gamedir').value = res.path;
-          state.settings.gameDir = res.path;
-          refreshGameDirInfo();
-          if (res.existingInstall) {
-            showToast('success', 'Сборка найдена', `Античит подстроился под папку ${res.path}`, 7000);
-          } else if (res.hadPreviousFiles) {
-            showToast('info', 'Папка изменена', 'Античит перенастроен. Старые файлы остались на прежнем месте — для переноса нажмите «Перенести».', 7000);
-          } else {
-            showToast('success', 'Папка выбрана', `Античит подстроился под ${res.path}`);
-          }
-        } else if (res?.message) {
-          showToast('error', 'Не удалось выбрать папку', res.message);
+        const field = $('set-gamedir');
+        const res = await getApi().pick_install_dir(field?.value?.trim() || null);
+        if (!res || res.cancelled) return;
+        if (field && res.preview?.ok) {
+          field.value = res.preview.path;
+          showToast('info', 'Папка выбрана', 'Сохраните настройки, чтобы применить путь. Файлы останутся на прежнем месте.');
+        } else {
+          showToast('error', 'Не удалось выбрать папку', res.preview?.error || res.message || 'Проверьте путь.');
         }
       } catch (err) {
         showToast('error', 'Ошибка выбора папки', err?.message || String(err));

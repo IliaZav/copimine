@@ -155,7 +155,7 @@ fn comparable_key(path: &Path) -> String {
         s.pop();
     }
     if cfg!(windows) {
-        s.to_ascii_lowercase()
+        s.to_lowercase()
     } else {
         s
     }
@@ -419,6 +419,35 @@ pub fn is_existing_copimine_dir(path: &Path) -> bool {
     false
 }
 
+// No directory creation while the user is still editing the path.
+fn validate_install_target(path: &Path) -> Result<(), String> {
+    if path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err("Укажите прямой путь к папке без «..».".into());
+    }
+    #[cfg(windows)]
+    for component in path.components() {
+        if let Component::Normal(name) = component {
+            let text = name.to_string_lossy();
+            let stem = text.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+            if text.ends_with([' ', '.']) || text.contains([':', '*', '?', '"', '<', '>', '|'])
+                || matches!(stem.as_str(), "CON" | "NUL" | "AUX" | "PRN")
+                || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4
+                    && stem.as_bytes()[3].is_ascii_digit()) {
+                return Err(format!("Недопустимое имя папки «{}».", text));
+            }
+        }
+    }
+    for ancestor in path.ancestors() {
+        if ancestor.exists() {
+            if !ancestor.is_dir() {
+                return Err(format!("По пути {} находится файл.", ancestor.display()));
+            }
+            return probe_dir_writable(ancestor);
+        }
+    }
+    Err("Папка недоступна.".into())
+}
+
 /// Normalizes a folder picked for initial download or pointing to a manually moved game directory.
 /// - If `picked` already contains a CopiMine installation, keeps it verbatim (never nests `\CopiMine`).
 /// - Otherwise, if `picked` is a drive root or non-empty unrelated folder, suggests `<picked>\CopiMine`.
@@ -502,7 +531,7 @@ pub fn preview_install_dir_raw(raw: &str, auto_subfolder: bool) -> InstallDirPre
             error: "Выберите отдельную папку, например C:\\Games\\CopiMine.".into(),
         };
     }
-    if let Err(err) = probe_dir_writable(&target) {
+    if let Err(err) = validate_install_target(&target) {
         return InstallDirPreview {
             ok: false,
             path: target_str,
@@ -1234,6 +1263,23 @@ mod tests {
         assert_eq!(p2.required_bytes, 0);
         assert_eq!(resolve_normalized(Path::new(&p2.path)), resolve_normalized(&moved));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn typed_preview_leaves_no_folders_and_rejects_file_parents() {
+        let root = mk_tmp("preview");
+        let preview = |p: PathBuf| preview_install_dir_raw(&p.to_string_lossy(), false);
+        assert!(preview(root.join("Игры на диске").join("Сборка")).ok);
+        assert!(!root.join("Игры на диске").exists());
+        assert!(!preview(root.join("a").join("..").join("b")).ok);
+        fs::write(root.join("file"), b"keep").unwrap();
+        assert!(!preview(root.join("file").join("child")).ok);
+        #[cfg(windows)]
+        for bad in ["NUL.txt", "name.", "xx:yy", "COM1"] {
+            assert!(!preview(root.join(bad)).ok);
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -1,0 +1,14 @@
+*.jar
+*.class
+*.log
+*.db
+*.sqlite*
+*.bin
+__pycache__/
+fixed-*/
+baseline-*/
+merged-*/
+mods/
+config/
+world/
+logs/

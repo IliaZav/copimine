@@ -1,0 +1,12 @@
+{
+  "base": "eef24d543946fce892ff98c0a23fd43d8f3bea1d45d336d244236d8775539038",
+  "candidate": "de53ec4bff92cd0623f62f47346950fbff47b2ccf7ea0a0ada8bd04d76ab1f42",
+  "changed": [
+    "me/copimine/fabric/event/CmEndCommands.class",
+    "me/copimine/fabric/event/RiftService.class"
+  ],
+  "added": [
+    "me/copimine/fabric/event/WaveClear.class"
+  ],
+  "other_byte_identical": 3920
+}

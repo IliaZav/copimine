@@ -1,0 +1,19 @@
+{
+  "base": "eef24d543946fce892ff98c0a23fd43d8f3bea1d45d336d244236d8775539038",
+  "candidate": "a83321585c6ed18da639a3dbbb7531aa6e2e176679ee2e62776878da2f219d85",
+  "added": [
+    "me/copimine/client/RiftRenderers$CarrierRenderer$1.class",
+    "me/copimine/client/RiftRenderers$CarrierRenderer$LegacyEyes.class",
+    "me/copimine/client/WaveOneVisualPolicy$Skin.class",
+    "me/copimine/client/WaveOneVisualPolicy.class",
+    "me/copimine/fabric/event/WaveOneImpactFx.class"
+  ],
+  "removed": [],
+  "modified": [
+    "me/copimine/client/RiftRenderers$CarrierRenderer$PoseClock.class",
+    "me/copimine/client/RiftRenderers$CarrierRenderer$RitualModel.class",
+    "me/copimine/client/RiftRenderers$CarrierRenderer$State.class",
+    "me/copimine/client/RiftRenderers$CarrierRenderer.class",
+    "me/copimine/fabric/event/WaveOneRitual.class"
+  ]
+}

@@ -24,6 +24,10 @@ def run(name, args, folder, classes, entry):
     mods.mkdir(parents=True)
     shutil.copy(args.jar,mods/'CopiMine.jar')
     shutil.copy(args.sqlite,mods/'copimine-sqlite-jdbc.jar')
+    if name=='cloud':
+        for dep in ('grim.jar','lp.jar','CopiMine-Cloud-26.4.jar'):
+            shutil.copy(args.cloud_dir/dep,mods/dep)
+        shutil.copytree(args.cloud_dir/'libs',mods/'luckperms/libs')
     with zipfile.ZipFile(mods/'trial-only.jar','w') as z:
         z.writestr('fabric.mod.json', json.dumps(dict(schemaVersion=1,id='cm_trial_'+name,version='1.0.0',
             environment='server',entrypoints={'server':[entry]})))
@@ -83,8 +87,12 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     for arg in ('lab','jdk','jar','sqlite','alchemy','out'):
         parser.add_argument('--'+arg,type=lambda s:Path(s).resolve(),required=True)
+    parser.add_argument('--cloud-dir',type=Path)
     parser.add_argument('suites',nargs='*')
     args=parser.parse_args()
+    if args.cloud_dir:
+        TRIALS['cloud']=('r132/tests/CloudTrial.java','R132_CLOUD_PASS','System chat: /grim alerts',
+                         'System chat: Grim Version: 2.3.76-6fa07ea','grimCompat=true')
     folder=args.out/('qa-'+secrets.token_hex(4))
     print(folder,flush=True)
     classes=folder/'classes'

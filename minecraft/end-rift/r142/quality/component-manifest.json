@@ -1,0 +1,17 @@
+{
+  "sha256": "667a8e9e401b7ddb74a4e0ed8a728235553ae6125648b2e38c7dc7b46bf7a13c",
+  "base": "d58e9ac955b96f3fadbe9d1af72679ba47369d76a9b2f1ec9afac878e982cbcf",
+  "entries": [
+    "me/copimine/fabric/brew/SimpleBrewModule.class",
+    "me/copimine/fabric/brew/SimpleBrewState$Group.class",
+    "me/copimine/fabric/brew/SimpleBrewState$Store.class",
+    "me/copimine/fabric/brew/SimpleBrewState$Tx.class",
+    "me/copimine/fabric/brew/SimpleBrewState.class",
+    "me/copimine/fabric/narcotics/ElixirQuality.class",
+    "me/copimine/fabric/narcotics/NarcoticsModule$DrugItem.class",
+    "me/copimine/fabric/narcotics/NarcoticsModule.class",
+    "me/copimine/fabric/narcotics/QualityBalance$1.class",
+    "me/copimine/fabric/narcotics/QualityBalance$BadSchedule.class",
+    "me/copimine/fabric/narcotics/QualityBalance.class"
+  ]
+}

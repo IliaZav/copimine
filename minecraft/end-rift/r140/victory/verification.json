@@ -1,0 +1,26 @@
+{
+    "base":  "fa5162e5ce090ce86d8e9a9011a8b8a3b591cefdb42bc599a89e20794deb8f7c",
+    "jar":  "a72b48098f970b82eecf9144378a8eabff1d5ac755b8742a2535f393086085a9",
+    "added":  [
+                  "me/copimine/client/VictoryAsh$Dust.class",
+                  "me/copimine/client/VictoryAsh$Geometry.class",
+                  "me/copimine/client/VictoryAsh$Memo.class",
+                  "me/copimine/client/VictoryAsh.class",
+                  "me/copimine/fabric/event/VictoryAshCue.class"
+              ],
+    "changed":  [
+                    "me/copimine/client/Devour.class",
+                    "me/copimine/client/VictoryConsume.class",
+                    "me/copimine/client/VictoryCinemaPath.class",
+                    "me/copimine/client/VictorySkyVortex.class",
+                    "me/copimine/client/VictorySpace.class",
+                    "me/copimine/client/SealVictoryRenderer.class",
+                    "me/copimine/fabric/SealVictoryTimeline$Cue.class",
+                    "me/copimine/fabric/event/SealArenaPresentation.class"
+                ],
+    "render":  [
+                   "VICTORY_ASH_PASS checks=155781 limbsInitial=144 limbAllGone=93 firstBodyLoss=107 bodyAllGone=162 allDustGone=271 explosionStart=284 authoritativeTicks=400 seeds=3056 pathSamples=64176 maxMeshQuads=1083 peakAshQuads=852 bodyVerts=2616 timeline=0:144/0/375,20:142/8/381,40:96/172/499,60:45/352/628,80:6/492/729,100:0/512/743,120:0/542/773,140:0/746/977,160:0/830/1061,180:0/852/1083,200:0/852/1083,220:0/852/1083,240:0/852/1083,260:0/482/713,280:0/0/231,300:0/0/854,320:0/0/741,340:0/0/510,360:0/0/510,380:0/0/0"
+               ],
+    "native":  "VICTORY_NATIVE_PASS officialFixture=true nativeFinalHit=true duration=400 holdTicks=399 paidDelta=4 viewerFrames=43 lastAge=390 clear=1 guestFrames=0 sfx=[1, 1, 0] sfxTick=284 duplicateCollapseDenied=true",
+    "native_fixture_scope":  "Disposable official end-state fixture, two signed embedded Survival participants and an unrelated guest. Actual final accepted damage, exact inventory quantities, durable item and AR receipts, duplicate guard and sound-packet delivery. The economy site was offline so AR remained durably queued; no whole-raid or actual GPU claim."
+}

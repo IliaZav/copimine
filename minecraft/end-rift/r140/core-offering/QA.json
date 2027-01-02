@@ -1,0 +1,46 @@
+{
+  "artifact_sha256": "4061545a36c6b8e839eb1f65bd380fd97fef761e426e5a79e7bff14482c74e0c",
+  "component_sha256": "059d8cbf9dfc64b04da4603542ca6958282e099af589657ca39d5df499a5d3e6",
+  "environment": {
+    "minecraft": "26.4",
+    "fabric_loader": "0.20.1",
+    "fabric_api": "0.170.1+26.4.1",
+    "gui": "not opened"
+  },
+  "component": {
+    "entry_player_counts": [
+      2,
+      10
+    ],
+    "fixed_total": [
+      64,
+      16,
+      100,
+      32
+    ],
+    "journal_checks": 950,
+    "geometry_atlas_checks": 234
+  },
+  "merged_release": {
+    "native_2_player_entry": "passed",
+    "wrong_dimension_negative_controls": 2,
+    "guest_denied": true,
+    "old_shard_not_debited_again": true,
+    "rune_animation_ticks": 60,
+    "client_model_codec_checks": 336,
+    "forced_interrupted_commit": "passed",
+    "after_full_restart": {
+      "ledger": [
+        12,
+        0,
+        7,
+        32
+      ],
+      "remaining_amethyst": 3,
+      "remaining_blaze_rods": 32,
+      "pending": false,
+      "duplicate_debit": false
+    },
+    "fixture_limit": "Disposable loopback world and synthetic room-clear boundary; no graphical game client/production session used."
+  }
+}

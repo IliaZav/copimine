@@ -1,0 +1,11 @@
+{
+  "sha256": "1bf3d1f117657608ba71075dabca0b6309453e2d6fb95699bc245679ef603006",
+  "base": "fa5162e5ce090ce86d8e9a9011a8b8a3b591cefdb42bc599a89e20794deb8f7c",
+  "entries": [
+    "me/copimine/fabric/event/CmEndCommands.class",
+    "me/copimine/fabric/event/CoreSeats$Selection.class",
+    "me/copimine/fabric/event/CoreSeats.class",
+    "me/copimine/fabric/event/DungeonRiftEntry.class",
+    "me/copimine/fabric/event/InitialRuneMarkers.class"
+  ]
+}

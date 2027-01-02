@@ -1,0 +1,26 @@
+{
+  "sha256": "ebe133075360415ed7f4a78644e176217e263ccbdd4a5d3ed9b73c0a6f42faf7",
+  "base": "751442c7e8783a3cd101c47d748047b9cddbd7ec2bb912b6de83da8c1523a398",
+  "entries": [
+    "copimine.w4-linear.client.mixins.json",
+    "fabric.mod.json",
+    "me/copimine/client/WaveFourObeliskMesh.class",
+    "me/copimine/fabric/RiftMobs$Riftling.class",
+    "me/copimine/fabric/WaveFourFrame.class",
+    "me/copimine/fabric/WaveFourRules.class",
+    "me/copimine/fabric/event/ObeliskBall.class",
+    "me/copimine/fabric/event/ObeliskBallMotion.class",
+    "me/copimine/fabric/event/OwnedSurfaces.class",
+    "me/copimine/fabric/event/RunState.class",
+    "me/copimine/fabric/event/WaveFourEncounter.class",
+    "me/copimine/fabric/event/WaveFourFront$1.class",
+    "me/copimine/fabric/event/WaveFourFront$Guard.class",
+    "me/copimine/fabric/event/WaveFourFront.class",
+    "me/copimine/fabric/event/WaveFourObeliskTerrain.class",
+    "me/copimine/fabric/event/WaveFourSurfaceSlots.class",
+    "me/copimine/fabric/event/WaveFourVisualMotion$Track.class",
+    "me/copimine/fabric/event/WaveFourVisualMotion.class",
+    "me/copimine/w4/clientmixin/W4FireballSpriteMixin.class",
+    "me/copimine/w4/clientmixin/W4LinearOrbMixin.class"
+  ]
+}

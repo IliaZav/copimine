@@ -1,0 +1,21 @@
+{
+    "base":  "751442c7e8783a3cd101c47d748047b9cddbd7ec2bb912b6de83da8c1523a398",
+    "jar":  "81dd6bc592b132e8fa624213a1ef94f2d2bedc1acde005a82d25eb92da58069b",
+    "added":  [
+                  "me/copimine/client/SealClarity.class"
+              ],
+    "changed":  [
+                    "me/copimine/client/PhaseFourSpectacle.class",
+                    "me/copimine/client/AbyssalSpecialRenderer.class",
+                    "me/copimine/client/VictorySkyVortex.class",
+                    "me/copimine/client/input/SealSceneCameraMixin.class"
+                ],
+    "render":  [
+                   "PASS red checks=273 idle=80 enrage=104 actualTwoGrips=200 warnAlpha=68 strikeAlpha=142 footprintHash=a9bef3d37bab5126 footprintArea=735145.91 victoryFaces=717 whiteFlashAlpha=255 discAlpha=255 whiteArea=1133.0",
+                   "PASS green checks=1655 idle=0 enrage=0 actualTwoGrips=68 warnAlpha=21 strikeAlpha=42 footprintHash=a9bef3d37bab5126 footprintArea=735145.91 victoryFaces=623 whiteFlashAlpha=25 discAlpha=81 whiteArea=149.8"
+               ],
+    "camera":  [
+                   "CAMERA_HANDOFF_red PASS samples=328 helmetFalseThirdPerson=52 vanillaNullViews=2",
+                   "CAMERA_HANDOFF_green PASS samples=328 helmetFalseThirdPerson=0 vanillaNullViews=2"
+               ]
+}

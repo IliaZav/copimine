@@ -1,0 +1,15 @@
+{
+  "base": "130a0b05ad0082ffcfb9421522e04df0106829e991ae375d3028293f67f227cd",
+  "candidate": "9545671bfbbfbee106904792054ec30488550fa722d18fa29f4216527444d512",
+  "modified": [
+    "me/copimine/client/EventHud.class",
+    "me/copimine/fabric/event/CheckpointServer.class",
+    "me/copimine/fabric/event/RiftService.class",
+    "me/copimine/fabric/event/WaveTwoPersonal.class"
+  ],
+  "added": [
+    "me/copimine/client/WaveTwoProgressHud.class",
+    "me/copimine/fabric/event/WaveTwoProgressServer.class",
+    "me/copimine/fabric/event/WaveTwoProgressWire.class"
+  ]
+}

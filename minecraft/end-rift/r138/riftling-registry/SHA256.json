@@ -1,0 +1,10 @@
+{
+  "copimine.pe-riftling-geometry.server.mixins.json": "60b1250604b69bd8be75d4f5f0ce6b883208cf243b6e1dc0ba533f8c31c6f59e",
+  "README.md": "1d83ebb6de7b35f2ac8957436ba5810516dffa50964151ca8b7aa9aa7bd2b573",
+  "src/me/copimine/fabric/anticheat/riftlingmixin/RiftlingCompatibilityPlugin.java": "be950063597e80334ff7f5bcda85b10387accfa015bdfbafb0af0e3f88dc8a32",
+  "src/me/copimine/fabric/anticheat/riftlingmixin/RiftlingDimensionsMixin.java": "51e4b6b7c2f013c62c632d31a548e480db65f326fb3ba69b0802f6854f11ac26",
+  "src/me/copimine/fabric/anticheat/riftlingmixin/RiftlingEntityTypeMixin.java": "eba7006cb5b11746f47f9f4e401828c1f178859b496058aaf0f0d45f8029897a",
+  "src/me/copimine/fabric/anticheat/riftlingmixin/RiftlingInterpolationMixin.java": "519b454bc6f89d61c9150259d1f273be07907b86bd2008521e76f0fa6af0ca5e",
+  "src/me/copimine/fabric/anticheat/RiftlingRegistrySnapshot.java": "bd33cf283b76a2848a2ce59d436b47e9bb13acffec8994177cea9abaa313a36e",
+  "src/me/copimine/fabric/anticheat/RiftlingTypeMapping.java": "34cdcf4f6b77cd69f694acf7f149a6b4acd391fd52b2757bec11a7949d0b8166"
+}

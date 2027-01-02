@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.fabric.anticheat.riftlingmixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "me.copimine.fabric.anticheat.riftlingmixin.RiftlingCompatibilityPlugin",
+  "mixins": [
+    "RiftlingEntityTypeMixin",
+    "RiftlingDimensionsMixin",
+    "RiftlingInterpolationMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "base": "130a0b05ad0082ffcfb9421522e04df0106829e991ae375d3028293f67f227cd",
+  "candidate": "7f932ab45c6a1e8bef87b894eb7ec55b27e8fdb2a5d8101c959b08e564b52426",
+  "append_mixins": [
+    {
+      "config": "copimine.pe-riftling-geometry.server.mixins.json",
+      "environment": "server"
+    }
+  ],
+  "append_server_entrypoints": [
+    "me.copimine.fabric.anticheat.RiftlingRegistrySnapshot"
+  ],
+  "added": {
+    "copimine.pe-riftling-geometry.server.mixins.json": "60b1250604b69bd8be75d4f5f0ce6b883208cf243b6e1dc0ba533f8c31c6f59e",
+    "me/copimine/fabric/anticheat/RiftlingRegistrySnapshot$Row.class": "1a0c82138599a574850e7c8907d2947e7f479ccf4e700e0c090a6babbfde1f85",
+    "me/copimine/fabric/anticheat/RiftlingRegistrySnapshot.class": "5ae31094045e5675b1d20aa0cc03732ef2511f729815d08d3f2dc81dbb504cbd",
+    "me/copimine/fabric/anticheat/RiftlingTypeMapping$1.class": "5cea68c17302fbcae8f5703ba1efbcf28cb56561fa9bf54364a902f9885bbaaf",
+    "me/copimine/fabric/anticheat/RiftlingTypeMapping$Bind.class": "3cde7a3971c7e8523f9febe7519e8a8ffa3b49a58c4c5833b6e3d3f054add29e",
+    "me/copimine/fabric/anticheat/RiftlingTypeMapping.class": "64014ddf5a5e90767aee312a63c395ccc6212871af90a72925249d14a4658742",
+    "me/copimine/fabric/anticheat/riftlingmixin/RiftlingCompatibilityPlugin.class": "f35ca2217b4a10820710d419c710bf001b184d17fc50728f8e8c5b266c2b78fc",
+    "me/copimine/fabric/anticheat/riftlingmixin/RiftlingDimensionsMixin.class": "2f1bb169b9e114d118c82f74822726597f51e6e84bf52db98e3e560ec8e60232",
+    "me/copimine/fabric/anticheat/riftlingmixin/RiftlingEntityTypeMixin.class": "9540dba4a9a2a7365b8ba142b9f3f9f8b770d1f98b0e7fc3db07567396f8efe1",
+    "me/copimine/fabric/anticheat/riftlingmixin/RiftlingInterpolationMixin.class": "ea7377860ea2e6e97d4bde9b161aaebf9f86ea842672d7c564dde7bdb124af82"
+  }
+}

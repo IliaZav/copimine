@@ -1,0 +1,29 @@
+{
+  "base": "130a0b05ad0082ffcfb9421522e04df0106829e991ae375d3028293f67f227cd",
+  "jar": "68c7305b7fe6c8873ba2c7d1bb5cafcfd7897c15048628676a01152de0bf6454",
+  "overlay": "e6fe9f7d2467f065f3f1a4b5c393bed09417cc529711b998c8ea5f5f297c4a7a",
+  "added": [
+    "me/copimine/fabric/event/PortalSealPulse.class",
+    "me/copimine/client/PortalSealMesh.class"
+  ],
+  "changed": [
+    "me/copimine/fabric/event/WaveThreeHold.class",
+    "me/copimine/fabric/event/WaveThreePortalEncounter.class",
+    "me/copimine/client/WaveThreePortalRenderer.class"
+  ],
+  "native": {
+    "solo-final": "members=1 sourceHands=[0] realTrailPackets=187 hotPackets=49 observerPackets=0 guestPackets=0 breakPackets=4 nativeFixtureEnemyDeaths=60 realPressurePlateau=35 actualReceipt=true stage=4",
+    "party-final": "members=3 sourceHands=[0, 1] realTrailPackets=398 hotPackets=110 observerPackets=398 guestPackets=0 breakPackets=12 nativeFixtureEnemyDeaths=69 realPressurePlateau=37 actualReceipt=true stage=4"
+  },
+  "mesh": "PORTAL_MESH_PASS samples=156 assertions=5288 sides=2 stages=4 lod=2 maxExtraFaces=32 existingGeometryPreserved=true",
+  "referenceNegative": "R137: native 30 percent hold, no source hand trail packets observed",
+  "imageSha256": "9b11b471ad9cf76f99764911a5a808f14311ff268e2f7e2e8ac46cca4dc9aa89",
+  "integrated": {
+    "sha256": "751442c7e8783a3cd101c47d748047b9cddbd7ec2bb912b6de83da8c1523a398",
+    "native": {
+      "solo": "members=1 sourceHands=[0] realTrailPackets=187 hotPackets=49 observerPackets=0 guestPackets=0 breakPackets=4 nativeFixtureEnemyDeaths=60 realPressurePlateau=35 actualReceipt=true stage=4",
+      "party": "members=3 sourceHands=[0, 1] realTrailPackets=398 hotPackets=110 observerPackets=398 guestPackets=0 breakPackets=12 nativeFixtureEnemyDeaths=69 realPressurePlateau=37 actualReceipt=true stage=4"
+    },
+    "mesh": "PORTAL_MESH_PASS samples=156 assertions=5288 sides=2 stages=4 lod=2 maxExtraFaces=32 existingGeometryPreserved=true"
+  }
+}

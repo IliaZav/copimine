@@ -1,0 +1,46 @@
+{
+  "base_sha": "6e4b5f13ec2bce695d3f610c7691a7ddeb9926711d955ab6a22d44f8fbf025d7",
+  "transport_sha256": "0ee0c922d8695bebff0dd9d319d4e459ed05a37bb0648a6888fd86f8602bf542",
+  "transport_size": 80067599,
+  "entries": 4065,
+  "changed": [
+    "copimine.pe-riftling-geometry.server.mixins.json",
+    "fabric.mod.json",
+    "me/copimine/fabric/RiftMobs$Tentacle.class",
+    "me/copimine/fabric/anticheat/RiftlingRegistrySnapshot.class"
+  ],
+  "added": [
+    "copimine.grim-guardian-hull.server.mixins.json",
+    "me/copimine/fabric/anticheat/GuardianHardHull.class",
+    "me/copimine/fabric/anticheat/GuardianLeaseAccess.class",
+    "me/copimine/fabric/anticheat/GuardianLeaseState$Wire.class",
+    "me/copimine/fabric/anticheat/GuardianLeaseState.class",
+    "me/copimine/fabric/anticheat/GuardianPacketState$Access.class",
+    "me/copimine/fabric/anticheat/GuardianPacketState$Layout.class",
+    "me/copimine/fabric/anticheat/GuardianPacketState$State.class",
+    "me/copimine/fabric/anticheat/GuardianPacketState.class",
+    "me/copimine/fabric/anticheat/guardianhullmixin/GuardianCollisionMixin.class",
+    "me/copimine/fabric/anticheat/guardianhullmixin/GuardianLeaseOwnerMixin.class",
+    "me/copimine/fabric/anticheat/guardianhullmixin/GuardianLeasePacketsMixin.class",
+    "me/copimine/fabric/anticheat/riftlingmixin/GuardianMetadataMixin.class",
+    "me/copimine/fabric/anticheat/riftlingmixin/GuardianPacketViewMixin.class"
+  ],
+  "components": [
+    {
+      "name": "grip-collision",
+      "sha256": "7b3925125a9b6c8fdc98a4184e0061b70f13b37fc6b0d96224654f7f946df8e2"
+    },
+    {
+      "name": "static-geometry",
+      "sha256": "c48638578dbcbdeaa4ee4df9312ff8e5a0fcdbbc77c3ae9a792913ef842e9ac1"
+    },
+    {
+      "name": "guardian-identity",
+      "sha256": "ea00cd58a552cf8e742e42512068606bc97ff5ee94a4ba688dea1980f04b0f59"
+    },
+    {
+      "name": "guardian-lease-hull",
+      "sha256": "9256e760a40d0342ce89cc2ce40935f24212e0c6b0c893eb46dd5601dee377b9"
+    }
+  ]
+}

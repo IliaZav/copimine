@@ -1,0 +1,10 @@
+# R143 Guardian packet identity and transaction state
+This component starts from the exact previous R143 transport candidate b5c0478a… (which already has ordinary-mob registry coverage and role21 impulse correction). It is **not a standalone release**. Guardian's native type is raw 167, base 2.6 × 5 and 1-tick cadence; no vanilla aliases are used.
+
+Read native synchronized accessor IDs once, check serializers, and attach immutable state to each packet entity instance. A mixin at CompensatedEntities.updateEntityMetadata TAIL mirrors fields through the existing Grim transaction scheduling. A recycled entity ID receives fresh default state. No server-live position query is added to the prediction path.
+
+Accessor IDs actually measured by Minecraft 26.4: generation16/role17/phase20/cast21/start22/ticks23. All tested cast frames (1/16/0/5/35) were withheld before transaction ack and matched after ack. Normal body geometry, scale, interpolation and near/far Reach remained exact.
+
+Native GuardianHull is solid for cast != 16 and eligible per-recipient lease. This component exposes State for that lease/collision layer; it does not invent an always-solid boss. Guardian's first-beam anchor prevents the Guardian *receiving* passive displacement for phase0/cast1 and age <440. Vanilla LivingEntity.doPush invokes the other entity's push, independently applying impulse to a pushable player even if the Guardian is immovable. Grim's movement-prediction isPushable predicate denotes a possible source of player push, so treating the anchored Guardian as unable to emit it would be incorrect. The metadata State.receiverAnchored models the native client receiver condition for diagnostics, while the actual server pedestal lease and original gameplay are untouched.
+
+Build with Java25 against exact R143/Fabric/Grim/PE dependencies using the same build process as prior registry overlay. Include listed new classes + the existing RiftlingRegistrySnapshot override + two server-only mixins in its version-guarded mixin config. The test reuses prior isolated fixture helpers; no player records, private fixture worlds or real client logs are included here.

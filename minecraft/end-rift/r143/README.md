@@ -1,0 +1,12 @@
+# R143: native Guardian and grapple anti-cheat compatibility
+
+Exact R142 base `6e4b5f13ec2bce695d3f610c7691a7ddeb9926711d955ab6a22d44f8fbf025d7`.
+Exact R143 transport `0ee0c922d8695bebff0dd9d319d4e459ed05a37bb0648a6888fd86f8602bf542`, 80,067,599 bytes; 4,065 entries. See `integration.json` for decoded entry changes.
+
+- Nonpushable role-21 grapple tentacles no longer initiate an unintended vanilla passive shove. Other roles, deliberate grip/throw impulses, dynamic hitboxes and pickability are unchanged.
+- Six more exact ordinary living entity identities are correctly mapped to native dimensions, scale, metadata and cadence, with all vanilla IDs unchanged. Guardian identity is separately certified, not a generic vanilla alias.
+- Guardian hard collision is added to ordinary prediction geometry only for the precise recipient-local authenticated server-authored lease, transaction-compensated generation/ID/UUID and native cast. Cast16 is explicitly excluded. Client-tick and monotonic wall-time expiry are both enforced, including stale acknowledgements. Conservative intersection avoids phantom swept geometry during movement uncertainty. No threshold, check, sanction or blanket exemption changed.
+
+Actual R142 falsely kicked a genuine native survival client during ordinary gameplay (35 NoSlow + one AntiKB). Grip-only candidate eliminated role21 passive impulses but independently falsely kicked the same legal client because of the missing Guardian body. Final R143 exact native IV run completed 2,000 ticks with 1,843 movement samples, 1,357 native/compensated held-use samples, all 392 authored force applications matched by native velocity sync, zero role21 passive pushes and 53 actual Guardian side clips. One isolated NoSlow VL1 outside the grip remained (moving hull center interval 0.009766 blocks); no kick, no other gameplay anti-cheat flags. Actual top support was not naturally reproduced in this final run, but authoritative native side/top and actual Grim axis geometry positive/negative controls were independently verified. These tests are scoped, not exhaustive certification of all dynamic actors, network conditions or clients.
+
+Component source and tests are organized in subdirectories; independent static/role21 overlays are composed first, then Guardian identity/metadata, then Guardian lease and hard-hull. `canonical_zip.py` reuses byte-identical R142 archive entries for transport. The final transport was independently decoded to verify all entries. No private worlds, secrets or production databases are included.

@@ -1,0 +1,95 @@
+{
+  "base": "6e4b5f13ec2bce695d3f610c7691a7ddeb9926711d955ab6a22d44f8fbf025d7",
+  "sha256": "c48638578dbcbdeaa4ee4df9312ff8e5a0fcdbbc77c3ae9a792913ef842e9ac1",
+  "changed": [
+    "me/copimine/fabric/anticheat/RiftlingRegistrySnapshot.class"
+  ],
+  "version": {
+    "minecraft": "26.4",
+    "grim": "2.3.76-6fa07ea",
+    "packetevents": "2.15.2+15c3cc2-SNAPSHOT"
+  },
+  "rowDefinitions": [
+    {
+      "type": "copimine:rift_ender",
+      "rawId": 170,
+      "width": 0.65,
+      "height": 2.6,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:rift_spider",
+      "rawId": 171,
+      "width": 1.2,
+      "height": 1.0,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:rift_skeleton",
+      "rawId": 172,
+      "width": 0.65,
+      "height": 2.0,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:riftling",
+      "rawId": 169,
+      "width": 0.8,
+      "height": 1.5,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:rift_warden",
+      "rawId": 173,
+      "width": 1.0,
+      "height": 2.9,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:rift_marksman",
+      "rawId": 174,
+      "width": 0.65,
+      "height": 2.1,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:rift_archmage",
+      "rawId": 175,
+      "width": 0.65,
+      "height": 2.0,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:spire_harbinger",
+      "rawId": 176,
+      "width": 0.8,
+      "height": 3.4,
+      "updateInterval": 1
+    },
+    {
+      "type": "copimine:fog_shade",
+      "rawId": 177,
+      "width": 0.6,
+      "height": 1.9,
+      "updateInterval": 1
+    }
+  ],
+  "checks": {
+    "vanillaTypeIdentity": 163,
+    "customLivingIdentities": 10,
+    "nativeScaleDimensions": 30,
+    "metadataGeometry": 20,
+    "nativeTransactionPaths": 11,
+    "signedEmbeddedSurvivalNearAccepted": 11,
+    "signedEmbeddedSurvivalFarRejected": 11,
+    "dynamicAndStructureUnchanged": 13,
+    "extraNewTypes": 6
+  },
+  "testScope": "One real isolated Fabric headless server with loaded Grim and PE and synthetic signed survival peer. Native 26.4 encode/decode and actual Grim reach/prediction internals. No production client, no real player or graphical launch.",
+  "integratedArtifact": {
+    "sha256": "b5c0478ad5396378017223716989077eee741eca24687a61c8b8898e3e73b381",
+    "nativeGate": "PASS",
+    "exitCode": 0,
+    "allChecksRepeated": true
+  }
+}

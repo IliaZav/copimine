@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "me.copimine.fabric.anticheat.guardianhullmixin",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "me.copimine.fabric.anticheat.riftlingmixin.RiftlingCompatibilityPlugin",
+  "mixins": ["GuardianLeaseOwnerMixin", "GuardianLeasePacketsMixin", "GuardianCollisionMixin"],
+  "injectors": {"defaultRequire": 1}
+}

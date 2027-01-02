@@ -1,0 +1,29 @@
+{
+  "base": "6e4b5f13ec2bce695d3f610c7691a7ddeb9926711d955ab6a22d44f8fbf025d7",
+  "sha256": "7b3925125a9b6c8fdc98a4184e0061b70f13b37fc6b0d96224654f7f946df8e2",
+  "changed": [
+    "me/copimine/fabric/RiftMobs$Tentacle.class"
+  ],
+  "added": [],
+  "headlessBaseline": {
+    "exit": 1,
+    "role21Max": 0.04644002,
+    "role24": 0.03535534,
+    "role0": 0.03535534,
+    "vanilla": 0.03535534,
+    "stages": 5
+  },
+  "headlessCandidate": {
+    "exit": 0,
+    "checks": 182,
+    "poses": 160,
+    "stages": 5,
+    "role21Max": 0,
+    "role24": 0.03535534,
+    "role0": 0.03535534,
+    "vanilla": 0.03535534,
+    "explicitMotionPreserved": true,
+    "severPickabilityPreserved": true
+  },
+  "scope": "Cloud-only headless native method fixture, actual client/server cadence separately verified by integration QA. No gameplay or anti-cheat exemptions."
+}

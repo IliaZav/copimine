@@ -1,0 +1,67 @@
+{
+  "base": "b5c0478ad5396378017223716989077eee741eca24687a61c8b8898e3e73b381",
+  "sha256": "ea00cd58a552cf8e742e42512068606bc97ff5ee94a4ba688dea1980f04b0f59",
+  "changed": [
+    "copimine.pe-riftling-geometry.server.mixins.json",
+    "me/copimine/fabric/anticheat/GuardianPacketState$Access.class",
+    "me/copimine/fabric/anticheat/GuardianPacketState$Layout.class",
+    "me/copimine/fabric/anticheat/GuardianPacketState$State.class",
+    "me/copimine/fabric/anticheat/GuardianPacketState.class",
+    "me/copimine/fabric/anticheat/RiftlingRegistrySnapshot.class",
+    "me/copimine/fabric/anticheat/riftlingmixin/GuardianMetadataMixin.class",
+    "me/copimine/fabric/anticheat/riftlingmixin/GuardianPacketViewMixin.class"
+  ],
+  "version": {
+    "minecraft": "26.4",
+    "grim": "2.3.76-6fa07ea",
+    "packetevents": "2.15.2+15c3cc2-SNAPSHOT"
+  },
+  "guardian": {
+    "rawId": 167,
+    "width": 2.6,
+    "height": 5.0,
+    "updateInterval": 1,
+    "dataAccessorIndices": {
+      "generation": 16,
+      "role": 17,
+      "phase": 20,
+      "cast": 21,
+      "castStart": 22,
+      "castTicks": 23
+    },
+    "nativeScaleProbes": [
+      0.65,
+      1,
+      1.5
+    ],
+    "deferredNativeMetadataCasts": [
+      1,
+      16,
+      0,
+      5,
+      35
+    ],
+    "nativeFirstSealAnchorAgeBoundary": [
+      439,
+      440
+    ],
+    "ordinaryReachNearAccepted": true,
+    "ordinaryReachFarRejected": true,
+    "entityIDReuseStateClear": true
+  },
+  "checks": {
+    "vanillaTypeIdentity": 163,
+    "customLivingIdentities": 11,
+    "nativeScaleDimensions": 33,
+    "metadataGeometry": 22,
+    "nativeTransactionPaths": 12,
+    "dynamicAndStructureUnchanged": 12
+  },
+  "testScope": "Standalone packet mirror only. Guardian lease and hard collision need the separate hull overlay and real-player regression.",
+  "integratedMirrorGate": {
+    "sha256": "c642837030939f1a92dc3cfed26b3fb84c6d4ae0e2623d46c8ea961b247b5c32",
+    "native": "PASS",
+    "exitCode": 0,
+    "scope": "Guardian identity, scale, metadata, deferred transaction, posture, cadence, Reach; lease/hard clip separate gate."
+  }
+}

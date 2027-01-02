@@ -1,0 +1,86 @@
+{
+  "sha": "0ee0c922d8695bebff0dd9d319d4e459ed05a37bb0648a6888fd86f8602bf542",
+  "complete": true,
+  "admitted": true,
+  "nullOutput": true,
+  "scenarioFlags": {
+    "NoSlow": 1
+  },
+  "allFlags": {
+    "Timer": 4,
+    "TimerLimit": 1,
+    "NoSlow": 1
+  },
+  "peakVL": {
+    "NoSlow": 1.0,
+    "TimerLimit": 1.0,
+    "Timer": 4.0
+  },
+  "unexpectedKick": false,
+  "nativePassivePushesByRole": {
+    "8": 14
+  },
+  "nativeShieldPassivePushesByRole": {
+    "8": 5
+  },
+  "nativeHardCollisionSamples": 268,
+  "forceBySource": {
+    "group": 146,
+    "throw": 7,
+    "compact": 239
+  },
+  "actualForceApplications": 392,
+  "matchedNativeSync": 392,
+  "nativeSelfMotionPackets": 397,
+  "role21StageSamples": {
+    "0": 30,
+    "1": 63,
+    "3": 12,
+    "4": 28,
+    "2": 75
+  },
+  "role21ShieldStageSamples": {
+    "0": 19,
+    "1": 48,
+    "3": 8,
+    "4": 27,
+    "2": 42
+  },
+  "role21OverlapSamples": 118,
+  "bossCastSamples": {
+    "0": 235,
+    "14": 217,
+    "5": 228,
+    "35": 320
+  },
+  "positivePredictionSamples": 1,
+  "noSlowByCast": {
+    "cast0/stage-": 1
+  },
+  "lastTraceTick": "2000",
+  "completion": {
+    "scene": "BOSS_IV",
+    "movement": "1843",
+    "nativeHold": "1357",
+    "grimHold": "1357",
+    "hits": "7",
+    "uniqueMobs": "7"
+  },
+  "leaseMirrorCheckedSamples": 1346,
+  "leaseMirrorActiveSamples": 1346,
+  "leaseMirrorDefiniteColliderSamples": 1343,
+  "distinctRenewals": 136,
+  "validNativeLeaseSamples": 335,
+  "nativeAndMirrorIdGenerationTickMatchedWithin400ms": 1343,
+  "nativeGuardianColliderSamples": 162,
+  "nativeGuardianVerticalClippingNearSamples": 154,
+  "nativeGuardianTopSupportSamples": 0,
+  "nativeGuardianSideClipSamples": 53,
+  "noDefiniteColliderOutsideTickOrWallExpiry": true,
+  "cast16Samples": 0,
+  "noColliderDuringObservedCast16": true,
+  "suite": "actual independent signed survival client, exact release candidate, isolated cloud native SDL/EGL + OpenAL No Output",
+  "pureLeaseAndGeometryChecks": 41,
+  "nativeAuthoritativeTopAndSideControls": "passed in independent native fixture (canonical decoded game classes unchanged)",
+  "knownRemaining": "One isolated cast0 side-contact NoSlow VL1, correlated with 0.0097661-block possible center interval; no kick. Exact top support not naturally reached in signed IV route; independently verified native authoritative and actual Grim axis geometry."
+}

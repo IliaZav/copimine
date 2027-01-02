@@ -1,0 +1,14 @@
+{
+  "artifact": "10f4262bd0e8df51a26bb22e4ac1133ca890192462b6f30db605aaabc805b87a",
+  "exit": 0,
+  "nativeHullChecks": 60,
+  "embeddedParticipants": 3,
+  "unrelatedGuest": 1,
+  "requestedMotion": 0.9,
+  "ordinaryIV": {"side": 0.4, "top": 0.4, "cast35Side": 0.4, "cast5Top": 0.4, "guestSide": 0.9, "guestTop": 0.9, "cast16Side": 0.9, "cast16Top": 0.9, "outgoingPassive": 0.05000000074505806, "incomingPassive": 0.05000000074505806},
+  "lease": {"exactActorIdAndGeneration": true, "lifeTicks": 28, "participantFrames": 1, "guestFrames": 0},
+  "anchoredI": {"side": 0.4, "top": 0.4, "anchorCastAge": 5, "sourcePushable": false, "outgoingPassive": 0.050000000745058074, "incomingPassive": 0.0, "acceptedIncomingDamage": true, "anchorDisplacement": 0.0, "anchorVelocity": 0.0, "warningTicks": 40, "liveTicks": 400, "armoredHits": 22, "bareHits": 22, "released": true},
+  "damageScalars": [1.25, 1.25, 1.4375, 1.30],
+  "phaseIII": {"actualWristLinks": 18, "nativeLashHits": 2, "duplicateGuard": true, "cleanup": true},
+  "scope": "Actual native authoritative game-side fixture with real embedded players and disposable loopback-only server; no graphical client, audio, user PC, production or full raid. Separate Grim-enabled actual client/server integration is independent."
+}

@@ -1,0 +1,188 @@
+{
+  "base": "5d126925a43ad62821e7f611d849ad0613a58cd948587bdf1ecb861debdb056a",
+  "jar": "741e0dc638554f3de9b0236acb18460fd66c17f02eee7a7018e69e23d1df485d",
+  "added": [
+    "me/copimine/client/TripCameraCollision.class",
+    "me/copimine/client/TripCameraRig$State.class",
+    "me/copimine/client/TripCameraRig$View.class",
+    "me/copimine/client/TripCameraRig.class",
+    "me/copimine/client/input/TripScaleCameraMixin.class"
+  ],
+  "changed": [
+    "assets/copimine/post_effect/trip_ashveil.json",
+    "assets/copimine/post_effect/trip_borshevik.json",
+    "assets/copimine/post_effect/trip_chups.json",
+    "assets/copimine/post_effect/trip_current.json",
+    "assets/copimine/post_effect/trip_drun.json",
+    "assets/copimine/post_effect/trip_eclipse.json",
+    "assets/copimine/post_effect/trip_ember.json",
+    "assets/copimine/post_effect/trip_feta.json",
+    "assets/copimine/post_effect/trip_girion.json",
+    "assets/copimine/post_effect/trip_kola.json",
+    "assets/copimine/post_effect/trip_prism.json",
+    "assets/copimine/post_effect/trip_sbp.json",
+    "assets/copimine/post_effect/trip_sos.json",
+    "assets/copimine/post_effect/trip_soulfire.json",
+    "assets/copimine/post_effect/trip_voidtear.json",
+    "assets/copimine/post_effect/trip_zhuzevo.json",
+    "assets/copimine/shaders/post/batch_profile.fsh",
+    "copimine.client.mixins.json"
+  ],
+  "shaderSHA": "37a9cddded476c248dc81be0cbf39401ead50a018e49e34535c04189b1ac03d3",
+  "originalCandidate": "f5706475ae12df74d3f76227814ce35f5f7e297d8beba2c65fd07d110bf50a0e",
+  "rebase": {
+    "previousDeltaExactEntries": 23,
+    "preservedOtherBaseEntries": 3996,
+    "preservedR140VictoryEntries": 13,
+    "R140OverlappingEntries": [],
+    "addedMixin": "me.copimine.client.input.TripScaleCameraMixin",
+    "serverChanges": 0
+  },
+  "shaderRuntime": {
+    "modes": [
+      [
+        1,
+        19.72,
+        7.02,
+        0.88,
+        0.0,
+        1.64
+      ],
+      [
+        2,
+        6.79,
+        1.87,
+        0.19,
+        0.0,
+        0.28
+      ],
+      [
+        3,
+        16.58,
+        6.1,
+        1.31,
+        0.0001,
+        0.44
+      ],
+      [
+        4,
+        10.35,
+        3.03,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        5,
+        14.2,
+        4.98,
+        0.4,
+        0.0,
+        0.72
+      ],
+      [
+        6,
+        19.48,
+        7.86,
+        1.46,
+        0.0,
+        0.42
+      ],
+      [
+        7,
+        16.65,
+        5.05,
+        0.12,
+        0.0,
+        0.02
+      ],
+      [
+        8,
+        11.36,
+        3.25,
+        0.19,
+        0.0,
+        0.12
+      ],
+      [
+        9,
+        18.88,
+        6.71,
+        0.73,
+        0.0001,
+        0.34
+      ],
+      [
+        10,
+        31.33,
+        9.46,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        11,
+        12.22,
+        3.49,
+        0.04,
+        0.0,
+        0.2
+      ],
+      [
+        12,
+        19.6,
+        8.04,
+        1.01,
+        0.0,
+        0.21
+      ],
+      [
+        13,
+        15.44,
+        5.45,
+        0.57,
+        0.0,
+        0.11
+      ],
+      [
+        14,
+        17.72,
+        6.02,
+        0.69,
+        0.0,
+        0.12
+      ],
+      [
+        15,
+        18.39,
+        7.02,
+        1.37,
+        0.0002,
+        1.72
+      ],
+      [
+        16,
+        17.86,
+        6.82,
+        0.35,
+        0.0,
+        0.54
+      ]
+    ],
+    "minPairDiff": 11.417980324074074,
+    "maxFlatLumaSwing": 0.621402770833356,
+    "frames": 1312,
+    "renderer": "llvmpipe (LLVM 19.1.7, 256 bits)"
+  },
+  "jvmResults": [
+    "TRIP_CAMERA_PASS checks=771 giantEye=3.110 tinyEye=0.778 restoredEye=1.620 ceilingOffset=0.4398 floorOffset=-0.2996 openedFirstFrameOffset=0.4675 nativePoseEye=0.688",
+    "TRIP_LIFECYCLE_PASS checks=196 modes=18 profiles=16 giantScale=2.030 tinyScale=0.496 expiryClean=true staleUUIDDenied=true noStack=true",
+    "TRIP_NATIVE_VOXELS_PASS checks=1929 slabCeiling=1.1998 slabFloor=-0.4398 wallMargin=0.1999 unloadedCornerDenied=true sweptNativeVoxels=true",
+    "CAMERA_BINDINGS_PASS exactEyeLerps=2 nativeZoomCalls=1 newMixin=true existingCinematicMixin=true",
+    "PROFILE_BINDINGS_PASS 16 JSON profiles; one dynamic envelope; neutral fallback; exact compiled shader asset; candidate=741e0dc638554f3de9b0236acb18460fd66c17f02eee7a7018e69e23d1df485d"
+  ],
+  "victoryRegression": [
+    "VICTORY_ASH_PASS checks=155781 limbsInitial=144 limbAllGone=93 firstBodyLoss=107 bodyAllGone=162 allDustGone=271 explosionStart=284 authoritativeTicks=400 seeds=3056 pathSamples=64176 maxMeshQuads=1083 peakAshQuads=852 bodyVerts=2616 timeline=0:144/0/375,20:142/8/381,40:96/172/499,60:45/352/628,80:6/492/729,100:0/512/743,120:0/542/773,140:0/746/977,160:0/830/1061,180:0/852/1083,200:0/852/1083,220:0/852/1083,240:0/852/1083,260:0/482/713,280:0/0/231,300:0/0/854,320:0/0/741,340:0/0/510,360:0/0/510,380:0/0/0"
+  ],
+  "scope": "Cloud-only headless tests; not a live multiplayer or hardware GPU visual test. No server/gameplay modifications."
+}

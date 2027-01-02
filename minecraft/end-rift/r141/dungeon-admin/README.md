@@ -1,0 +1,38 @@
+# R141 Dungeon / Admin GUI — CopiMine
+
+Source-only patch for the Minecraft 26.4 / Fabric build. The candidate is composed over exact R140 transport SHA-256 `5d126925a43ad62821e7f611d849ad0613a58cd948587bdf1ecb861debdb056a`. Its 4,014 decoded JAR entries were independently compared to the un-recompressed R140 artifact `4061545a36c6b8e839eb1f65bd380fd97fef761e426e5a79e7bff14482c74e0c` and are identical.
+
+Build from a verified composed non-dungeon R141 base (after other admin/factory changes), using the Fabric 26.4 server/client library set and JDK 25:
+
+```sh
+python build_candidate.py --jar /path/to/merged-before-dungeon.jar \
+  --sha VERIFIED_SHA256 --jdk /path/to/jdk25 --lab /path/to/lab \
+  --out /path/to/merged-with-dungeon.jar
+```
+
+The `lab` directory contains `versions`, `libraries`, `api`, and the matching `client-api.jar`. The script requires the exact input SHA, refuses independent modifications to the full-source BuilderScreen/LogicEngine classes, and verifies that all unrelated JAR entries and all unrelated methods in the three method-patched classes retain their executable disassembly. It creates a fresh private build directory next to the output and removes that owned directory on success. No production config, worlds, private credentials, account/session receipts, binaries, or private authentication test harness are included.
+
+## Scope
+
+- `DungeonLogicEngine` + `LiveSlot`: dispatch through real native gate and immutable-layout save mechanisms instead of a player-only command attempted from console; retain claimed published room / polygon protections and GateMotion safety. Respect disabled/deleted trigger areas and authenticated living players, show errors rather than claiming success for rejected actions. Preserve keys before known unsafe gate/zone operations, with no automatic refund after partial actions. Invalid flag data rejected; definitions saved atomically before success, corrupted store retained and surfaced instead of overwritten.
+- `DungeonModule.edit`: only after successful native zone removal/save, remove its associated trigger logic. A rejected physical/published gate removal preserves the definition.
+- `BuilderScreen`: real event nav opens `/cmhub event` (public sixth wave remains personal Echo, internal saved key unchanged); save indicator follows exact synced server definition; Test does not execute stale data when edited draft has not been acknowledged. Correct event track aliases, short-screen scissor + vertical scroll, visible-only hit targets, compact zone actions, readable Russian runtime status. Existing staff authorization and confirmation paths retained.
+- `AdminHubScreen.content` event-specific anchors and one independently approved tools shortcut: clear-current-wave button uses existing confirmation flow, explanatory distinction from stop/arena journal restore and raw mob removal; actual accepted phase music aliases. Replace the misleading classic blocks-list button with the existing modern safe restoration preview shortcut; preserve the command itself.
+- `AdminHubServer.performApproved` event-specific anchors only: permit canonical `wave clear` and existing phase music keys; retain R140 six-wave whitelist/admin authorization. No factory branch edits in this component.
+
+## Native QA on isolated cloud-only stand
+
+- R140 exact merged route: pair completed 5 actual W5 cycles, 568 real attack packets, 2 Echo + 2 aftermath zombies, 54+6 real attack packets, guest/cross-owner denied, natural V → public VI → BOSS_ACTIVE, no archived Ram. Actual public VII denied, VI command + clear/resume succeeded. Genuine R139 old VII checkpoint loaded in separate R140 process at unchanged generation and completed.
+- R141 v3 (SHA `3470a4a9a1e2e1b161dd54470364035286fa1e1d502a065b4839ec7290f5d2a7`): real signed native gate panels 6→0→6, trigger zone disabled/re-enabled, actual unverified occupant denied, missing-target error feedback, actual blocked removal retains definition, successful removal cleans definition, malformed flag rejected, failed disk write preserves earlier file/state, unsafe occupied gate preserves real key, later legal activation consumes exactly one key and closes all three panels. AdminHub actual packets accept wave clear and four phase music aliases + stop, public VII/guest/unverified OP denied.
+- Earlier v2 with same published-progress engine path: real native Studio survey + authorized editor, actual three mob waves skeleton→evoker→warden, 34 real attack packets, 3 actual kills, both doors reopen, personal reward exactly 2 golden apples to hero and 0 to outsider/admin, 6411 authored blocks and original chest/barrel loot preserved. Published gate action/zone removal denied. Native logic regression suite passed 7 combinator/key/chain/mob/validation/wire checks. Corrupt original JSON preserved through failed write and shutdown.
+- The latest candidate’s additional changes after v3 are confined to client BuilderScreen responsive scrolling; no server gameplay class differences.
+
+Native visual QA uses a genuine signed client/server loopback on a cloud-only private synthetic world, verified OpenAL null-output and SDL/EGL offscreen. It does not open a window or play music on the user's PC. Test fixtures and screenshots stay private.
+
+Final visual candidate `10cadc1c4ac24e9cc303c31c3ad78ba744a6d6ed3c078a5a573458a8737f87c6` passed the actual signed 26.4 native client/server visual run: 12 captured real GUI frames, real server acknowledgement of saved edited trigger, stale sync did not erase pending edit, event clear invokes confirmation, public VI labels, real Builder shortcut opens event tab 3, all six editor pages render at 427×240 logical GUI size, wheel reaches final controls, no out-of-screen clickable rectangles at tested 854×480 and 427×240 logical sizes. Actual Studio opening/rendering verified in both sizes. All screenshots captured on a private offscreen cloud game with null-only audio. The previous visual fixture exposed 7 out-of-screen editor controls at 427×240; the final viewport fixed this regression.
+
+Final v5 also passed actual AdminHub `ev_cmd wave clear` packet in a live personal Echo encounter: signed ordinary guest sent identical packet, rejected with wave untouched; authenticated OP packet produced real RECOVERY_REQUIRED state; resume, 27 + 3 real accepted Echo/aftermath attack packets, natural VI → BOSS_ACTIVE. Native command and GUI action use the same authoritative clear path.
+
+Combined provisional R141 c8979294511fe24556f6194bb85640c7369799ddeb6c6fcba263b1e6dd9c08d5 passed all native GREEN/key/admin tests, full actual three-wave Studio publish/combat/reward run, and genuine native visual suite (13 images, exact current cauldron-only brew tab, kit confirmation). No factory branch edits in this component. V6 standalone 7996ed7a3b1724cfc8ca2d0d3364c5a04dcc9ae17decc3f88365ce085c178186 adds only the approved modern restoration shortcut tuple relative to visual-tested v5.
+
+Final release transport SHA-256 `d58e9ac955b96f3fadbe9d1af72679ba47369d76a9b2f1ec9afac878e982cbcf`: genuine native client/server final visual gate exited 0, 15 screenshots, all 21 admin tab/group views across 8 tabs plus all 7 player-card groups rendered at logical 427×240 with no outside clickable bounds; 6 editor pages + scroll verified. Real authenticated server save acknowledgement, public Echo VI, clear confirmation, both Studio sizes, modern cauldron-only brew tab + updated caption, actual safe restoration shortcut opens GriefZoneScreen. Native OpenAL null output and private SDL/EGL offscreen confirmed. All owned client/server processes stopped after the test.

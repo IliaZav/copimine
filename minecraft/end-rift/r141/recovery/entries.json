@@ -1,0 +1,33 @@
+{
+  "base": "5d126925a43ad62821e7f611d849ad0613a58cd948587bdf1ecb861debdb056a",
+  "jar": "15a593430d38c3176f861d0abb14ecc40e988e4aa7332f26cf880b0c837aaf40",
+  "added": [
+    "me/copimine/fabric/moderation/GriefRollbackEngine$Applied.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$Cell.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$Safety.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$Snap.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$Tail.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$Ticket.class"
+  ],
+  "changed": [
+    "me/copimine/client/moderation/GriefZoneScreen$FlatBtn.class",
+    "me/copimine/client/moderation/GriefZoneScreen.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$1ActorBurst.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$1Burst.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$BlastCapture.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$BlockSnap.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$GriefEvent.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$Mode.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$MutationBatch.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$PendingUse.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$PreviewHighlight.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$RollbackPlan.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$RollbackResult.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$RollbackStep.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$UndoBatch.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$UndoBlock.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$ZoneAnalysis.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine$ZoneSelection.class",
+    "me/copimine/fabric/moderation/GriefRollbackEngine.class"
+  ]
+}
